@@ -103,7 +103,7 @@ export function EmployeePayPanel({
               <Lines title={t('payslip.deductions')} lines={linesOfKind(payslip.lines, 'DEDUCTION')} total={payslip.deduction_amount} entries={calculated} lineLabel={lineLabel} />
             </>
           ) : null}
-          {payslip && run.status === 'LOCKED' ? <PaymentBlock run={run} payslipId={payslip.id} name={name} /> : null}
+          {payslip && run.status === 'LOCKED' ? <PaymentBlock run={run} payslipId={payslip.id} /> : null}
           <Section title={t('panel.entered')}>
             {mine.length === 0 ? <p className="text-sm text-muted-foreground">{t('panel.nothingEntered')}</p> : null}
             {mine.some((entry) => entry.kind === 'OVERTIME') ? <p className="text-sm text-muted-foreground">{t('cell.overtimeRate')}</p> : null}
@@ -133,7 +133,7 @@ export function EmployeePayPanel({
   );
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+export function Section({ title, children }: { title: string; children: ReactNode }) {
   const id = useId();
   return (
     <section aria-labelledby={id}>
@@ -144,7 +144,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 }
 
 /** The items of the payslip, each with its source and the note it was entered with. */
-function Lines({
+export function Lines({
   title,
   lines,
   total,

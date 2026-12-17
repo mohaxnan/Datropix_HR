@@ -158,7 +158,8 @@ export function PayrollRunsPage() {
       {creating ? (
         <NewRunDialog
           entities={entities.list.map((item) => ({ id: item.id, name: entities.name(item.id) }))}
-          defaultEntity={entity ?? entities.list[0]?.id ?? ''}
+          // With several entities HR chooses: a run of the wrong one cannot be deleted (walk 8).
+          defaultEntity={entity ?? (entities.list.length === 1 ? entities.list[0]!.id : '')}
           defaultMonth={newMonth}
           onClose={() => {
             setCreating(false);

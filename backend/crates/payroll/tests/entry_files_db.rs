@@ -398,6 +398,46 @@ async fn the_rights_of_the_entry_are_the_rights_of_its_files() {
     assert_eq!(w.listed_count().await, 0);
 }
 
+/// A name that needs the employee's written consent asks for its paper until a file is on the entry.
+#[tokio::test]
+async fn the_paper_of_a_written_consent_is_a_file_of_the_entry() {
+    use payroll::company_names::{CompanyEntryNamePatch, DeductionBasis, LegalGap};
+
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let input = RunEntryInput {
+        employee_id: w.employee,
+        kind: EntryKind::Deduction,
+        code: None,
+        name_ar: Some("عجز الصندوق".into()),
+        name_en: None,
+        amount: Some(Money::from_halalas(5_000)),
+        overtime_minutes: None,
+        days: None,
+        note: None,
+        idempotency_key: None,
+    };
+    let entry = payroll::runs::add_entry(&w.module, &hr, &meta(), w.run, &input)
+        .await
+        .unwrap();
+    let consent = CompanyEntryNamePatch {
+        legal_basis: Some(Some(DeductionBasis::WrittenConsent)),
+        ..CompanyEntryNamePatch::default()
+    };
+    payroll::company_names::update(&w.module, &hr, &meta(), &entry.code, &consent)
+        .await
+        .unwrap();
+    let gaps = async || -> Vec<LegalGap> {
+        let list = payroll::runs::list_entries(&w.module, &hr, w.run)
+            .await
+            .unwrap();
+        list.legal_warnings.iter().map(|w| w.gap).collect()
+    };
+    assert_eq!(gaps().await, [LegalGap::ConsentFileMissing]);
+    w.clean_file(entry.id).await;
+    assert!(gaps().await.is_empty());
+}
+
 #[tokio::test]
 async fn a_file_that_did_not_arrive_is_not_counted() {
     let w = world().await;
@@ -510,6 +550,27 @@ async fn files_are_read_only_once_the_run_is_not_open() {
         assert_eq!(opened.bytes, SAMPLE_PDF);
     }
     assert_eq!(w.listed_count().await, 1);
+}
+
+/// T-0226: a deleted run takes the files of its entries with it; looking first changes nothing.
+#[tokio::test]
+async fn a_deleted_run_takes_the_files_of_its_entries_with_it() {
+    let w = world().await;
+    let entry = w.entry().await;
+    let file = w.clean_file(entry.id).await;
+    let seen = payroll::run_delete::preview(&w.module, &caller(&w.hr), w.run)
+        .await
+        .unwrap();
+    assert_eq!((seen.people, seen.entries, seen.files), (0, 1, 1));
+    assert_eq!(w.row(file).await, ("CLEAN".into(), false));
+    payroll::run_delete::delete(&w.module, &caller(&w.hr), &meta(), w.run)
+        .await
+        .unwrap();
+    let gone = w.files.get(&caller(&w.hr), file).await.unwrap_err();
+    assert_eq!(gone, AppError::not_found());
+    w.run_jobs().await;
+    assert_eq!(w.row(file).await, ("REMOVED".into(), true));
+    assert!(w.bytes_gone(file).await);
 }
 
 #[tokio::test]

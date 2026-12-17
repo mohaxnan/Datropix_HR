@@ -17,6 +17,7 @@ append-only approval history; effects leave through the outbox.
 | `config::{list_types, create_type, update_type, list_chains, create_chain, update_chain}` | `src/config.rs` | `approvals.type.manage`; audited before/after; chain edit = `version + 1` |
 | `requests::{submit, decide, cancel, resubmit, get, list_mine, inbox, history_by_actor}` | `src/requests.rs` | row lock per transition; history + audit in the same tx |
 | `overview::{list, export_rows, record_export}` | `src/overview.rs` | T-0206; all requests in reach: one condition for rows, total, search and file |
+| `stand_in::{hand_over, decide_for}`, `StandInGuard` | `src/stand_in.rs`, `src/lib.rs` | T-0206; the approver is away |
 | `remind::{remind, before_limit}` | `src/remind.rs` | T-0206; by a press / daily scan; at most one a day for a request |
 | `delegations::{create, list_mine, revoke}` | `src/delegations.rs` | Saudi civil-date window; shares authority; audited |
 | `timeout::{StepTimeoutHandler, handle}` | `src/timeout.rs` | registered in `bins/worker` |
@@ -48,6 +49,7 @@ append-only approval history; effects leave through the outbox.
 | 18 | The list of all requests shows a request exactly when `get` opens it for a reader who is no party; total, search and file tell nothing more; no facts in it | `backend/crates/reports/tests/all_requests_db.rs::a_reader_learns_only_of_requests_he_may_open` |
 | 19 | Amounts of payroll, EOS, loans and penalties need the module's right for a reader who is no party | `…::amounts_need_the_right_of_their_module`, `money::tests::pay_facts_are_facts_of_their_type` |
 | 20 | One reminder a Saudi day for a request, only to people who may decide now; a request out of reach answers as an unknown one | `…::one_reminder_a_day_goes_to_whoever_may_decide`, `…::the_scan_reminds_before_the_limit_once` |
+| 21 | A step taken over: never by a party of the request, never a second step of the round, never by a preparer of the payroll run; both names in the history and the audit log | `backend/crates/reports/tests/all_requests_db.rs::the_step_of_an_absent_approver_is_taken_over`, `…::nobody_decides_two_steps_by_taking_one_over`, `backend/crates/payroll/tests/payroll_db.rs::whoever_prepared_a_run_never_approves_it_in_a_place` |
 
 ## 4. How to change X safely
 **Add an operator or a fact type.** Extend the enum in `condition.rs` + its parser + a table test; never add string

@@ -248,6 +248,14 @@
         "label": "تقريب دقائق التأخير إلى الأقل",
         "desc": "تُقرَّب دقائق تأخير كل يوم إلى الأقل فقط. يغيّر دقائق التأخير المعروضة، وحسم التأخير إن كان مفعّلًا."
       },
+      "time_short_absence_month_minutes": {
+        "label": "حد الاستئذان في الشهر بالدقائق",
+        "desc": "كم دقيقة استئذان يطلبها الموظف في الشهر الواحد. 0 يعني بلا حد، وهو الافتراضي. مثال: 240 دقيقة تساوي 4 ساعات. يُحسب ما اعتُمد وما ينتظر الموافقة. لا يغيّر هذا الراتب الآن."
+      },
+      "time_short_absence_over_limit": {
+        "label": "عند تجاوز حد الاستئذان",
+        "desc": "يعمل فقط إذا وضعت حدًا. التنبيه هو الافتراضي الآمن، فلا يُمنع طلب ضروري ويبقى القرار للمدير."
+      },
       "alerts_lead_days": {
         "label": "أيام التنبيه قبل الانتهاء",
         "desc": "يُنبَّه فريق الموارد البشرية والمدير قبل انتهاء وثيقة أو عقد أو فترة تجربة بهذه الأيام."
@@ -259,6 +267,10 @@
       "alerts_approval_pending_days": {
         "label": "أيام قبل تذكير المعتمدين",
         "desc": "يُذكَّر المعتمدون إذا انتظر الطلب هذه الأيام (1–90)."
+      },
+      "approvals_remind_before_days": {
+        "label": "تذكير المعتمِد قبل موعد قراره (بالأيام)",
+        "desc": "يصل تذكير واحد تلقائيًا إلى من ينتظر الطلب قراره، قبل انتهاء المدة المحددة لخطوته بهذه الأيام (1–14). اكتب 0 لإيقافه. لا ينطبق على الخطوات التي ليس لها مدة."
       },
       "alerts_disabled_kinds": {
         "label": "التنبيهات الموقوفة",
@@ -351,7 +363,6 @@
         "STOP": "منع التأكيد"
       },
       "close_day": {
-        "MONTH_END": "آخر الشهر",
         "20": "يوم 20",
         "21": "يوم 21",
         "22": "يوم 22",
@@ -360,13 +371,22 @@
         "25": "يوم 25",
         "26": "يوم 26",
         "27": "يوم 27",
-        "28": "يوم 28"
+        "28": "يوم 28",
+        "MONTH_END": "آخر الشهر"
       },
       "late_rounding": {
         "0": "بلا تقريب",
         "5": "5 دقائق",
         "10": "10 دقائق",
         "15": "15 دقيقة"
+      },
+      "short_absence_over": {
+        "WARN": "تنبيه: يُرسل الطلب، ويرى الموظف ومن يقرر فيه أنه فوق الحد",
+        "STOP": "منع: لا يمكن إرسال طلب يتجاوز الحد"
+      },
+      "short_absence_limit": {
+        "none": "بلا حد",
+        "minutes": "{{minutes}} دقيقة ({{hours}} بالساعات والدقائق)"
       },
       "late": {
         "NONE": "بلا خصم",
@@ -663,7 +683,8 @@
       "role_compare": "مقارنة دورين",
       "alert_schedule": "أيام التنبيه وأنواعه",
       "work_locations": "أماكن العمل",
-      "special_cases": "حالات خاصة"
+      "special_cases": "حالات خاصة",
+      "custody_types": "أنواع العهد والتعهد"
     },
     "syn": {
       "COMPANY": "الشركة، الشعار، السجل التجاري، الرقم الموحد، المنشأة، company profile, logo, commercial registration, unified number, establishment",
@@ -700,7 +721,8 @@
       "alert_schedule": "انتهاء الإقامة، انتهاء العقد، مواعيد التنبيه، expiry alerts, iqama, contract end",
       "work_locations": "الفروع، المواقع، مقر العمل، branches, sites, offices",
       "special_cases": "حالات خاصة، معفى من البصمة، دوام رمضان المخفض، الساعات المخفضة، special cases, punch exempt, ramadan reduced hours",
-      "TASK_RULES": "مهام، قواعد المهام، سير العمل، أتمتة، ماذا يحدث بعد الاعتماد، متابعة، tasks, rules, workflow, automation, after approval, follow-up"
+      "TASK_RULES": "مهام، قواعد المهام، سير العمل، أتمتة، ماذا يحدث بعد الاعتماد، متابعة، tasks, rules, workflow, automation, after approval, follow-up",
+      "custody_types": "أنواع العهد، نص التعهد، ملحقات، مدة العهدة، custody types, undertaking, accessories"
     },
     "key_syn": {
       "work_weekend_days": "الويكند، العطلة الأسبوعية، الإجازة الأسبوعية، أيام الراحة، weekend, days off, rest days",
@@ -717,6 +739,8 @@
       "time_sheet_open_exceptions": "كشف الحضور، استثناءات، exceptions",
       "time_sheet_close_day": "إقفال الشهر، تاريخ الإقفال، close day, cut-off",
       "time_late_rounding_minutes": "تقريب التأخير، rounding, late",
+      "time_short_absence_month_minutes": "استئذان، خروج، حد شهري، short absence, limit",
+      "time_short_absence_over_limit": "استئذان، تجاوز الحد، منع، short absence, limit",
       "leave_annual_carry_over_max_days": "الترحيل، رصيد الإجازة، carry over, balance",
       "security_session_idle_minutes": "الجلسة، تسجيل الخروج التلقائي، المهلة، session, timeout, auto sign out",
       "security_session_absolute_minutes": "الجلسة، المهلة، session, timeout",
@@ -725,6 +749,7 @@
       "alerts_lead_days": "انتهاء، الإقامة، أيام التذكير، expiry, iqama, reminder days",
       "alerts_custody_ack_days": "العهدة، الاستلام، custody, acknowledgement",
       "alerts_approval_pending_days": "الطلبات المعلقة، التأخر في الموافقة، pending, waiting, approvals",
+      "approvals_remind_before_days": "تذكير تلقائي، المعتمد، قبل الموعد، reminder, approver, due",
       "alerts_disabled_kinds": "إيقاف التنبيهات، turn off alerts",
       "today_show_birthdays": "أعياد الميلاد، الميلاد، birthday, birthdays",
       "discipline_statement_window_days": "الإفادة، مهلة الرد، الدفاع، statement, defence",
@@ -757,6 +782,7 @@
       "overtime_day": "أجر ساعة العمل الإضافي في مسير الرواتب",
       "sheet_payroll": "حساب الرواتب من كشف الحضور الشهري",
       "late_rounding": "دقائق التأخير في الحضور · حسم التأخير",
+      "short_absence": "طلبات الاستئذان الجديدة. الطلبات المرسلة تبقى كما هي",
       "weekend_days": "احتساب أيام الإجازة · الدوام الافتراضي · لوحة اليوم",
       "week_start": "عرض الأسابيع في جدول الدوام والتقارير",
       "weekly_hours": "احتساب العمل الإضافي وأجر الساعة",

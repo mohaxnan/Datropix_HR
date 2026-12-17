@@ -10,7 +10,8 @@
 //!   approvals engine, request type `payroll_run`) → APPROVED (a human decision, applied by the job
 //!   in [`decision`]) → LOCKED (a manual human click). One-off entries live on the run;
 //! - [`entry_files`] — who may attach, open and remove the files of an entry (T-0111 F3);
-//! - [`company_names`] — the company's own entry names: rename, stop, use again (T-0170);
+//! - [`company_names`] — the company's own entry names: rename, stop, use again, legal basis (T-0170);
+//! - [`run_table`] — the salary table of a run as an Excel workbook: the people and columns on the screen (T-0201);
 //! - [`entry_import`] — the entries of an open run from one Excel file: template, check, save, refused
 //!   rows (T-0170);
 //! - [`entry_names`] — what an entry is called: a listed type or a free name the company remembers,
@@ -19,10 +20,14 @@
 //! - [`payslips`] — payslips, run totals and the comparison with the previous month; the
 //!   employee's own payslips of LOCKED runs (T-0126) and the PDF download (HR: any payslip);
 //! - `inputs` — is a calculated run still what loans, contracts, leave and punches say (T-0217);
+//! - `legal_limits` — hints where a deduction by hand is above a special limit of the law (T-0170);
+//! - [`corrections`] — the correction of one locked payslip: paid, right, difference; paid by the next
+//!   open run as a line that names its month (T-0203);
 //! - [`month`] — before the run: who will not be paid, or not rightly, and the next step (T-0202);
 //! - [`history`] — one employee's payroll months of a year, entries + payslip totals (T-0168);
 //! - `overtime` — open runs whose overtime was priced with another company rule (T-0218);
 //! - [`payments`] — who was paid from a locked run and who is still due: a record, no transfer (T-0150);
+//! - [`receipts`] — did the salary arrive: the employee's answer, the signed sheet, one reminder (T-0150);
 //! - [`payslip_pdf`] — the payslip as an Arabic / English PDF (Typst via `documents`);
 //! - [`wps`] — the bank transfer file (WPS SIF layout), export only: it is returned to the caller,
 //!   never sent anywhere;
@@ -37,6 +42,8 @@ pub mod calc;
 pub mod columns;
 pub mod company_names;
 pub mod components;
+mod correction_pdf;
+pub mod corrections;
 pub mod decision;
 pub mod demo;
 pub mod entry_files;
@@ -45,13 +52,19 @@ pub mod entry_names;
 pub mod gosi;
 pub mod history;
 mod inputs;
+mod legal_limits;
 pub mod month;
+pub mod name_join;
 mod overtime;
 pub mod payments;
 pub mod payslip_pdf;
 pub mod payslips;
+pub mod receipts;
 pub mod reporting;
+pub mod run_delete;
+pub mod run_table;
 pub mod runs;
+pub mod stand_in;
 pub mod time_locks;
 pub mod work_days;
 pub mod wps;

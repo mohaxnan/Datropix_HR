@@ -326,9 +326,6 @@ export const EMPTY_ENTRY: EntryValues = { employee_id: '', kind: 'ADDITION', cod
 
 export type EntryErrors = Partial<Record<keyof EntryValues, string>>;
 
-/** Component codes: upper-case English letters, digits and `_` (they appear in the WPS file and the payslip). */
-const ENTRY_CODE = /^[A-Z][A-Z0-9_]{1,29}$/;
-
 /**
  * Client checks (the server repeats them); errors are i18n keys in the `payroll` namespace. An
  * addition / deduction needs a name: an offered one goes by its code, a typed one as it is (the server
@@ -384,7 +381,6 @@ export function validateEntry(values: EntryValues): { errors: EntryErrors; body?
 // --- recurring pay components --------------------------------------------------------------------
 
 export interface ComponentValues {
-  code: string;
   name_ar: string;
   name_en: string;
   amount: string;
@@ -395,15 +391,26 @@ export interface ComponentValues {
 export type ComponentErrors = Partial<Record<keyof ComponentValues, string>>;
 
 const CIVIL_DATE = /^\d{4}-\d{2}-\d{2}$/;
-/** Reserved: the contract's own components and the lines the calculation writes. */
-const RESERVED_CODES = new Set(KNOWN_LINE_CODES);
+
+/** The same name in another spelling, as the server folds the names of entries (`entry_names::match_key`). */
+const foldName = (name: string) =>
+  name.normalize('NFKD').replace(/[\p{M}\p{Cf}\u0640]/gu, '').toLowerCase().replace(/\u0649/g, '\u064a').replace(/\u0629/g, '\u0647').replace(/\s+/g, ' ').trim();
+const TRANSPORT_NAMES = new Set(['بدل النقل', 'بدل نقل'].map(foldName));
+
+/**
+ * The code of an allowance, made from its Arabic name (nobody in HR should invent one). The same name must give the
+ * same code for every employee: the run's columns, the payslips and the reports join by code. 64-bit FNV-1a.
+ */
+export function componentCode(nameAr: string): string {
+  const name = foldName(nameAr);
+  if (TRANSPORT_NAMES.has(name)) return 'TRANSPORT';
+  let hash = 0xcbf29ce484222325n;
+  for (const byte of new TextEncoder().encode(name)) hash = BigInt.asUintN(64, (hash ^ BigInt(byte)) * 0x100000001b3n);
+  return `PAY_${hash.toString(36).toUpperCase()}`;
+}
 
 export function validateComponent(values: ComponentValues) {
   const errors: ComponentErrors = {};
-  const code = values.code.trim().toUpperCase();
-  if (!code) errors.code = 'form.required';
-  else if (!ENTRY_CODE.test(code)) errors.code = 'entries.error.code';
-  else if (RESERVED_CODES.has(code as (typeof KNOWN_LINE_CODES)[number])) errors.code = 'pay.error.reserved';
   for (const field of ['name_ar', 'name_en'] as const) {
     const value = values[field].trim();
     if (!value) errors[field] = 'form.required';
@@ -418,7 +425,7 @@ export function validateComponent(values: ComponentValues) {
   return {
     errors,
     body: {
-      code,
+      code: componentCode(values.name_ar),
       name_ar: values.name_ar.trim(),
       name_en: values.name_en.trim(),
       amount: amount!,

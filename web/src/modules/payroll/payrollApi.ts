@@ -5,6 +5,7 @@ import type {
   CompanyEntryNamePatch,
   EmployeePay,
   EntryKind,
+  EntryNameJoinInput,
   PayComponent,
   PayComponentInput,
   PayrollRun,
@@ -19,6 +20,7 @@ import type {
   RunEntryList,
   RunEntryUpdate,
   RunStatus,
+  RunTableInput,
   WpsFile,
 } from './payrollTypes';
 
@@ -83,6 +85,9 @@ export const payrollApi = {
   /** The payslips of chosen employees, or of the whole run without `employee_ids`, as one PDF (T-0198). */
   payslipsPdf: (client: ApiClient, runId: string, body: { employee_ids?: string[]; language: 'AR' | 'EN' }) =>
     client.POST('/v1/payroll/runs/{run_id}/payslips/pdf', { params: { path: { run_id: runId } }, body, parseAs: 'blob' }),
+  /** The people and columns of the table on screen as Excel; every amount in it is read by the server (T-0201). */
+  runTable: (client: ApiClient, runId: string, body: RunTableInput) =>
+    client.POST('/v1/payroll/runs/{run_id}/table/xlsx', { params: { path: { run_id: runId } }, body, parseAs: 'blob' }),
   addComponent: (client: ApiClient, employeeId: string, body: PayComponentInput) =>
     draft(client).POST<PayComponent>('/v1/payroll/employees/{employee_id}/pay', {
       params: { path: { employee_id: employeeId } },
@@ -131,6 +136,11 @@ export const payrollApi = {
   companyNames: (client: ApiClient) => client.GET('/v1/payroll/company-entry-names'),
   updateCompanyName: (client: ApiClient, code: string, body: CompanyEntryNamePatch) =>
     client.PATCH('/v1/payroll/company-entry-names/{code}', { params: { path: { code } }, body }),
+  /** What joining `code` into `into` would do now; its `check` goes back with {@link joinNames}. */
+  previewNameJoin: (client: ApiClient, code: string, into: string) =>
+    client.GET('/v1/payroll/company-entry-names/{code}/join', { params: { path: { code }, query: { into } } }),
+  joinNames: (client: ApiClient, code: string, body: EntryNameJoinInput) =>
+    client.POST('/v1/payroll/company-entry-names/{code}/join', { params: { path: { code } }, body }),
   /** One column per item that occurs in the run, with its printed name. */
   columns: (client: ApiClient, runId: string) => client.GET('/v1/payroll/runs/{run_id}/columns', { params: run(runId) }),
   updateEntry: (client: ApiClient, runId: string, entryId: string, body: RunEntryUpdate) =>

@@ -210,7 +210,7 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
           </span>
         </div>
 
-        {current.status === 'LOCKED' ? <PaymentBlock run={current} payslipId={slip.id} name={name} /> : null}
+        {current.status === 'LOCKED' ? <PaymentBlock run={current} payslipId={slip.id} /> : null}
 
         <section className="break-inside-avoid">
           <h2 className="mb-2 text-sm font-semibold">{t('payslip.facts')}</h2>

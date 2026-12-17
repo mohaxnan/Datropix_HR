@@ -6,6 +6,7 @@ use axum::extract::State;
 use payroll::payments::{
     self, RunPayments, SalaryPaymentHistory, SalaryPaymentInput, SalaryPaymentUndoInput,
 };
+use payroll::receipts::{self, SalaryReceiptInput};
 use serde::Deserialize;
 use utoipa::IntoParams;
 use uuid::Uuid;
@@ -98,6 +99,56 @@ pub async fn undo_run_payments(
     let caller = caller(&state, principal);
     Ok(ApiJson(
         payments::undo(&module(&state), &caller, &meta, path.run_id, &input).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/payroll/runs/{run_id}/payments/received",
+    tag = "payroll",
+    operation_id = "recordSignedSalarySheet",
+    params(PayrollRunPath),
+    request_body = SalaryReceiptInput,
+    responses(
+        (status = 200, description = "Records the sheet these people signed: their money arrived. The changed rows and the new sums of the run; all of them or nobody. Needs payroll.run.manage; nobody records the receipt of his own salary here. 404 unknown run; 409 `status` RUN_NOT_LOCKED / NOT_TRACKED; the other refusals are in SalaryReceiptInput. Audited.", body = RunPayments),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn record_signed_salary_sheet(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<PayrollRunPath>,
+    ApiJson(input): ApiJson<SalaryReceiptInput>,
+) -> Result<ApiJson<RunPayments>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        receipts::record_sheet(&module(&state), &caller, &meta, path.run_id, &input).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/payroll/runs/{run_id}/payments/received/undo",
+    tag = "payroll",
+    operation_id = "undoSignedSalarySheet",
+    params(PayrollRunPath),
+    request_body = SalaryPaymentUndoInput,
+    responses(
+        (status = 200, description = "Takes recorded sheets back, with a reason: each payment is again what it was, also NOT_RECEIVED when the employee had said so. The changed rows and the new sums; all of them or none. Needs payroll.run.manage. 409 `payslips[n]` RECEIVED_BY_EMPLOYEE: what the employee confirmed himself stays. The other refusals as for recording. Audited.", body = RunPayments),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn undo_signed_salary_sheet(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<PayrollRunPath>,
+    ApiJson(input): ApiJson<SalaryPaymentUndoInput>,
+) -> Result<ApiJson<RunPayments>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        receipts::undo_sheet(&module(&state), &caller, &meta, path.run_id, &input).await?,
     ))
 }
 

@@ -10,6 +10,8 @@ export type RequestTypeUpdate = Schemas['RequestTypeUpdate'];
 export type SubmitMode = Schemas['SubmitMode'];
 export type Chain = Schemas['Chain'];
 export type ChainInput = Schemas['ChainInput'];
+/** A row of the list of all requests (T-0206): no facts, no answers. */
+export type RequestOverviewItem = Schemas['RequestOverviewItem'];
 export type StepSpec = Schemas['StepSpec'];
 export type StepActor = Schemas['StepActor'];
 export type OnTimeout = Schemas['OnTimeout'];
@@ -61,6 +63,7 @@ export const FIELD_TYPES: readonly FieldType[] = [
   'MULTI_CHOICE',
   'YES_NO',
   'EMPLOYEE',
+  'ATTACHMENT',
 ];
 export const CATEGORIES: readonly RequestCategory[] = ['PEOPLE', 'TIME', 'FINANCE', 'SERVICES', 'OTHER'];
 export const TEMPLATES: readonly RequestTemplate[] = ['GENERAL_HR', 'EXPENSE_CLAIM', 'SHIFT_CHANGE', 'TRAINING'];

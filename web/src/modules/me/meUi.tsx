@@ -143,7 +143,7 @@ export function PaidNote({ payment }: { payment: MyPayslipItem['payment'] }) {
   const { status, paid_on, method } = payment;
   return (
     <p className="text-xs text-muted-foreground">
-      {status === 'HANDED_OVER' && paid_on && method
+      {paid_on && method
         ? t('payslips.paid', { date: dates.civil(paid_on), method: t(`payslips.method.${method}`) })
         : t(status === 'NOTHING_TO_PAY' ? 'payslips.nothingToPay' : 'payslips.due')}
     </p>

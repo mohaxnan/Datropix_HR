@@ -39,6 +39,8 @@ const MAX_CELLS: usize = 200_000;
 const LAST_ROW: u32 = 20_000;
 /// Longer texts are cut: every field is refused long before.
 const MAX_TEXT: usize = 2_000;
+/// Days of the longest time of Excel that is read as hours; more overtime than that is refused anyway.
+const LONGEST_TIME: f64 = 14.0;
 
 const ENTRIES_SHEET: &str = "البنود";
 const NAMES_SHEET: &str = "الأسماء";
@@ -51,6 +53,7 @@ pub(super) enum Column {
     Kind,
     Name,
     Amount,
+    Hours,
     Minutes,
     Note,
 }
@@ -67,7 +70,7 @@ struct ColumnDef {
 }
 
 /// In the order of the template; `Column as usize` is the index.
-const COLUMNS: [ColumnDef; 7] = [
+const COLUMNS: [ColumnDef; 8] = [
     ColumnDef {
         column: Column::Code,
         field: "employee_code",
@@ -109,10 +112,23 @@ const COLUMNS: [ColumnDef; 7] = [
         needed: true,
     },
     ColumnDef {
+        column: Column::Hours,
+        field: "overtime_hours",
+        header: "ساعات العمل الإضافي (مثل 2:30)",
+        aliases: &["ساعات العمل الإضافي", "ساعات الوقت الإضافي", "overtime hours"],
+        width: 20.0,
+        needed: false,
+    },
+    ColumnDef {
         column: Column::Minutes,
         field: "overtime_minutes",
-        header: "دقائق الوقت الإضافي",
-        aliases: &["الدقائق", "overtime minutes", "minutes"],
+        header: "دقائق العمل الإضافي",
+        aliases: &[
+            "دقائق الوقت الإضافي",
+            "الدقائق",
+            "overtime minutes",
+            "minutes",
+        ],
         width: 18.0,
         needed: false,
     },
@@ -137,6 +153,8 @@ pub(super) enum Cell {
     Text(String),
     /// Always finite.
     Number(f64),
+    /// A time of Excel (`2:30`), in whole minutes.
+    Time(i64),
     /// An error value (`#N/A`), a date or a check box: not a value of any of our columns.
     Unreadable,
 }
@@ -161,7 +179,7 @@ impl Cell {
             Cell::Empty => Ok(String::new()),
             Cell::Text(text) => Ok(text.clone()),
             Cell::Number(number) => Ok(number.to_string()),
-            Cell::Unreadable => Err("INVALID_VALUE"),
+            Cell::Time(_) | Cell::Unreadable => Err("INVALID_VALUE"),
         }
     }
 
@@ -175,10 +193,24 @@ impl Cell {
         self.scaled(0, "INVALID_VALUE")
     }
 
-    fn scaled(&self, decimals: u32, too_fine: &'static str) -> Result<i64, &'static str> {
+    /// Hours as minutes: `2:30`, a time of Excel, or whole hours (`4`). 2.5 and 2,5 are not guessed (two
+    /// and a half hours, or 2:50?): DECIMAL_HOURS.
+    pub(super) fn hours(&self) -> Result<i64, &'static str> {
         match self {
             Cell::Empty => Err("REQUIRED"),
             Cell::Unreadable => Err("INVALID_VALUE"),
+            Cell::Time(minutes) => Ok(*minutes),
+            Cell::Text(text) => hours_text(text),
+            Cell::Number(number) if number.fract() != 0.0 => Err("DECIMAL_HOURS"),
+            Cell::Number(number) if (0.0..=9_999.0).contains(number) => Ok(*number as i64 * 60),
+            Cell::Number(_) => Err("OUT_OF_RANGE"),
+        }
+    }
+
+    fn scaled(&self, decimals: u32, too_fine: &'static str) -> Result<i64, &'static str> {
+        match self {
+            Cell::Empty => Err("REQUIRED"),
+            Cell::Time(_) | Cell::Unreadable => Err("INVALID_VALUE"),
             Cell::Text(text) => scaled_text(text, decimals as usize, too_fine),
             Cell::Number(number) => {
                 if !(0.0..=1e10).contains(number) {
@@ -193,6 +225,41 @@ impl Cell {
             }
         }
     }
+}
+
+/// `2:30` or `4` as minutes, in Western or Arabic digits.
+fn hours_text(text: &str) -> Result<i64, &'static str> {
+    const BAD: &str = "INVALID_VALUE";
+    let text = match_key(text);
+    let number = |part: &str| -> Result<i64, &'static str> {
+        if (1..=4).contains(&part.len()) && part.bytes().all(|b| b.is_ascii_digit()) {
+            part.parse().map_err(|_| BAD)
+        } else {
+            Err(BAD)
+        }
+    };
+    let Some((hours, minutes)) = text.split_once(':') else {
+        if text.contains(['.', ',', '٫', '٬', '،']) {
+            return Err("DECIMAL_HOURS");
+        }
+        return Ok(number(&text)? * 60);
+    };
+    // Two digits: 2:5 may be 2:05 or 2:50.
+    let past = number(minutes)?;
+    if minutes.len() != 2 || past >= 60 {
+        return Err(BAD);
+    }
+    Ok(number(hours)? * 60 + past)
+}
+
+/// A time of Excel (parts of a day) in whole minutes. A date is a large number of days: Excel makes one
+/// of `2.5` in some languages, and it is not a time. Seconds are not dropped.
+fn minutes_of_day(days: f64) -> Option<i64> {
+    const DAY: f64 = 24.0 * 60.0;
+    let minutes = days * DAY;
+    let is_time =
+        (0.0..=LONGEST_TIME * DAY).contains(&minutes) && (minutes - minutes.round()).abs() < 1e-3;
+    is_time.then(|| minutes.round() as i64)
 }
 
 /// A number typed as text: Western or Arabic digits, thousands separators only in groups of three.
@@ -462,6 +529,9 @@ fn to_cell(value: &DataRef<'_>) -> Cell {
         DataRef::SharedString(text) => Cell::text(text),
         DataRef::Int(number) => Cell::Number(*number as f64),
         DataRef::Float(number) if number.is_finite() => Cell::Number(*number),
+        DataRef::DateTime(time) => {
+            minutes_of_day(time.as_f64()).map_or(Cell::Unreadable, Cell::Time)
+        }
         _ => Cell::Unreadable,
     }
 }
@@ -498,7 +568,8 @@ fn build(
         .set_bold()
         .set_text_wrap()
         .set_align(FormatAlign::Center);
-    // A code such as 0012 typed into the column stays text.
+    // A code such as 0012 typed into the column stays text, and so does 2:30 (or 2.5, which Excel would
+    // turn into a date in some languages).
     let text = Format::new().set_num_format("@");
     let mut workbook = Workbook::new();
 
@@ -508,7 +579,7 @@ fn build(
     for (index, def) in COLUMNS.iter().enumerate() {
         let col = col_num(index)?;
         sheet.set_column_width(col, def.width)?;
-        if def.column == Column::Code {
+        if is_text_column(def.column) {
             sheet.set_column_format(col, &text)?;
         }
         sheet.write_string_with_format(0, col, def.header, &header)?;
@@ -522,7 +593,7 @@ fn build(
     for (index, row) in rows.iter().enumerate() {
         let line = row_num(index + 1)?;
         for (index, cell) in row.cells.iter().enumerate() {
-            let format = (COLUMNS[index].column == Column::Code).then_some(&text);
+            let format = is_text_column(COLUMNS[index].column).then_some(&text);
             write_cell(sheet, line, col_num(index)?, cell, format)?;
         }
         if let Some(reason) = &row.reason {
@@ -553,6 +624,11 @@ fn build(
     workbook.save_to_buffer()
 }
 
+/// What is typed into these columns stays as it was typed.
+const fn is_text_column(column: Column) -> bool {
+    matches!(column, Column::Code | Column::Hours)
+}
+
 fn write_cell(
     sheet: &mut Worksheet,
     line: u32,
@@ -567,6 +643,10 @@ fn write_cell(
         }
         (Cell::Text(text), None) => {
             sheet.write_string(line, col, text)?;
+        }
+        (Cell::Time(minutes), format) => {
+            let text = Cell::Text(format!("{}:{:02}", minutes / 60, minutes % 60));
+            write_cell(sheet, line, col, &text, format)?;
         }
         // No display format: 333.3333 must not look like 333.33.
         (Cell::Number(number), _) => {
@@ -593,22 +673,35 @@ pub(super) fn reason(problems: &[FieldError]) -> String {
                 ("employee_code", "REQUIRED") => "الرقم الوظيفي مطلوب",
                 ("employee_code", "NOT_IN_RUN") => "لا يوجد في هذا المسير موظف بهذا الرقم",
                 ("employee_code", _) => "الرقم الوظيفي غير مقروء",
-                ("kind", _) => "اكتب النوع: إضافة أو حسم أو وقت إضافي",
+                ("kind", _) => "اكتب النوع: إضافة أو حسم أو عمل إضافي",
                 ("name", "REQUIRED") => "اسم البند مطلوب",
                 ("name", "TOO_LONG") => "اسم البند أطول من 60 حرفًا",
                 ("name", "RESERVED_NAME") => "هذا اسم بند يحسبه النظام، اكتب اسمًا آخر",
                 ("name", "NAME_STOPPED") => "أوقفت الشركة استخدام هذا الاسم، اختر اسمًا آخر",
-                ("name", "NOT_ALLOWED") => "الوقت الإضافي بلا اسم بند، اترك الخانة فارغة",
+                ("name", "NOT_ALLOWED") => "العمل الإضافي بلا اسم بند، اترك الخانة فارغة",
                 ("name", _) => "اسم البند غير مقروء",
                 ("amount", "REQUIRED") => "المبلغ مطلوب",
                 ("amount", "OUT_OF_RANGE") => "المبلغ يجب أن يكون أكبر من صفر وفي حدود المسموح",
                 ("amount", "TOO_MANY_DECIMALS") => "في المبلغ أكثر من خانتين بعد الفاصلة",
-                ("amount", "NOT_ALLOWED") => "الوقت الإضافي يُكتب بالدقائق، اترك المبلغ فارغًا",
+                ("amount", "NOT_ALLOWED") => {
+                    "العمل الإضافي يُكتب بالساعات أو الدقائق، اترك المبلغ فارغًا"
+                }
                 ("amount", _) => "المبلغ غير مقروء",
-                ("overtime_minutes", "REQUIRED") => "دقائق الوقت الإضافي مطلوبة",
-                ("overtime_minutes", "OUT_OF_RANGE") => "دقائق الوقت الإضافي من 1 إلى 20000",
-                ("overtime_minutes", "NOT_ALLOWED") => "الدقائق للوقت الإضافي فقط، اتركها فارغة",
-                ("overtime_minutes", _) => "دقائق الوقت الإضافي يجب أن تكون رقمًا صحيحًا",
+                ("overtime_hours", "DECIMAL_HOURS") => {
+                    "اكتب المدة ساعات ودقائق: ساعتان ونصف تُكتب 2:30، لا 2.5"
+                }
+                ("overtime_hours", "BOTH_FILLED") => {
+                    "كتبت المدة بالساعات وبالدقائق معًا، اترك واحدة منهما"
+                }
+                ("overtime_hours", "OUT_OF_RANGE") => "مدة العمل الإضافي من دقيقة إلى 333:20",
+                ("overtime_hours", "NOT_ALLOWED") => "الساعات للعمل الإضافي فقط، اتركها فارغة",
+                ("overtime_hours", _) => "مدة العمل الإضافي غير مقروءة، اكتبها مثل 2:30",
+                ("overtime_minutes", "REQUIRED") => "مدة العمل الإضافي مطلوبة، مثل 2:30",
+                ("overtime_minutes", "OUT_OF_RANGE") => "دقائق العمل الإضافي من 1 إلى 20000",
+                ("overtime_minutes", "NOT_ALLOWED") => "الدقائق للعمل الإضافي فقط، اتركها فارغة",
+                ("overtime_minutes", _) => {
+                    "الدقائق رقم صحيح مثل 150، أما 2:30 فتُكتب في عمود الساعات"
+                }
                 ("note", "REQUIRED") => "الملاحظة مطلوبة مع بند «أخرى»",
                 ("note", "TOO_LONG") => "الملاحظة أطول من 500 حرف",
                 ("note", _) => "الملاحظة غير مقروءة",
@@ -639,7 +732,7 @@ mod tests {
             })
             .collect();
         let names = BTreeSet::from(["عجز الصندوق".to_owned()]);
-        write(&rows, &["إضافة", "حسم", "وقت إضافي"], &names, with_reasons).unwrap()
+        write(&rows, &["إضافة", "حسم", "عمل إضافي"], &names, with_reasons).unwrap()
     }
 
     /// `bytes` with one part replaced (or added).
@@ -683,9 +776,12 @@ mod tests {
 
     #[test]
     fn a_written_file_is_read_back_without_the_untouched_rows() {
-        let typed = ["0012", "أحمد", "حسم", "=1+1", "150.50", "", "بلا"];
+        let typed = ["0012", "أحمد", "حسم", "=1+1", "150.50", "", "", "بلا"];
         for with_reasons in [false, true] {
-            let bytes = book(&[["0011", "سالم", "", "", "", "", ""], typed], with_reasons);
+            let bytes = book(
+                &[["0011", "سالم", "", "", "", "", "", ""], typed],
+                with_reasons,
+            );
             let rows = read(&bytes).unwrap();
             assert_eq!(rows.len(), 1);
             assert_eq!(rows[0].line, 3);
@@ -697,7 +793,7 @@ mod tests {
     #[test]
     fn a_formula_gives_its_saved_value_only() {
         const SHEET: &str = "xl/worksheets/sheet1.xml";
-        let bytes = book(&[["1", "", "حسم", "x", "7", "", ""]], false);
+        let bytes = book(&[["1", "", "حسم", "x", "7", "", "", ""]], false);
         let sheet = part(&bytes, SHEET);
         let start = sheet.find(r#"<c r="E2""#).unwrap();
         let end = start + sheet[start..].find("</c>").unwrap() + 4;
@@ -750,6 +846,77 @@ mod tests {
         assert_eq!(Cell::Number(1001.0).as_text(), Ok("1001".to_owned()));
     }
 
+    /// T-0226: what Excel keeps for a typed time, and what a person types; a decimal is not guessed.
+    #[test]
+    fn hours_are_read_exactly_or_refused() {
+        for (cell, expected) in [
+            (Cell::text("2:30"), Ok(150)),
+            (Cell::text(" ٢:٣٠ "), Ok(150)),
+            (Cell::text("0:05"), Ok(5)),
+            (Cell::text("26:00"), Ok(1_560)),
+            (Cell::text("4"), Ok(240)),
+            (Cell::Number(4.0), Ok(240)),
+            (Cell::Time(150), Ok(150)),
+            (Cell::Number(2.5), Err("DECIMAL_HOURS")),
+            (Cell::text("2.5"), Err("DECIMAL_HOURS")),
+            (Cell::text("2,5"), Err("DECIMAL_HOURS")),
+            (Cell::text("٢٫٥"), Err("DECIMAL_HOURS")),
+            (Cell::text("2:5"), Err("INVALID_VALUE")),
+            (Cell::text("2:60"), Err("INVALID_VALUE")),
+            (Cell::text("2:30:00"), Err("INVALID_VALUE")),
+            (Cell::text(":30"), Err("INVALID_VALUE")),
+            (Cell::text("-2:30"), Err("INVALID_VALUE")),
+            (Cell::text("2 ساعة"), Err("INVALID_VALUE")),
+            (Cell::Number(-2.0), Err("OUT_OF_RANGE")),
+            (Cell::Number(1e9), Err("OUT_OF_RANGE")),
+            (Cell::Empty, Err("REQUIRED")),
+            (Cell::Unreadable, Err("INVALID_VALUE")),
+        ] {
+            assert_eq!(cell.hours(), expected, "{cell:?}");
+        }
+        assert_eq!(minutes_of_day(2.5 / 24.0), Some(150));
+        assert_eq!(minutes_of_day(26.0 / 24.0), Some(1_560));
+        // Seconds, and the date that some languages make of 2.5.
+        assert_eq!(minutes_of_day((2.5 + 15.0 / 3_600.0) / 24.0), None);
+        assert_eq!(minutes_of_day(46_144.0), None);
+        // A time is neither an amount nor a number of minutes.
+        assert_eq!(Cell::Time(150).halalas(), Err("INVALID_VALUE"));
+        assert_eq!(Cell::Time(150).whole(), Err("INVALID_VALUE"));
+    }
+
+    /// A time cell of a real file, and the refused row that carries it back as 2:30.
+    #[test]
+    fn a_time_cell_is_read_and_written_back() {
+        let mut typed = Workbook::new();
+        let sheet = typed.add_worksheet();
+        let time = Format::new().set_num_format("h:mm");
+        let date = Format::new().set_num_format("dd/mm/yyyy");
+        for (col, header) in ["employee code", "type", "name", "amount", "overtime hours"]
+            .iter()
+            .enumerate()
+        {
+            let col = col_num(col).unwrap();
+            sheet.write_string(0, col, *header).unwrap();
+        }
+        for (line, value, format) in [(1, 2.5 / 24.0, &time), (2, 46_144.0, &date)] {
+            sheet.write_string(line, 0, "7").unwrap();
+            sheet
+                .write_number_with_format(line, 4, value, format)
+                .unwrap();
+        }
+        let rows = read(&typed.save_to_buffer().unwrap()).unwrap();
+        assert_eq!(*rows[0].cell(Column::Hours), Cell::Time(150));
+        assert_eq!(*rows[1].cell(Column::Hours), Cell::Unreadable);
+
+        let back = RowOut {
+            cells: rows[0].cells.clone(),
+            reason: Some("سبب".to_owned()),
+        };
+        let bytes = write(&[back], &["عمل إضافي"], &BTreeSet::new(), true).unwrap();
+        let rows = read(&bytes).unwrap();
+        assert_eq!(*rows[0].cell(Column::Hours), Cell::text("2:30"));
+    }
+
     #[test]
     fn a_file_that_is_not_ours_gets_one_clear_answer() {
         assert_eq!(read(b""), Err(Unfit::Empty));
@@ -760,7 +927,7 @@ mod tests {
             Err(Unfit::NotXlsx)
         );
         assert_eq!(read(&vec![0; MAX_FILE + 1]), Err(Unfit::TooLarge));
-        let only_employees = book(&[["1", "سالم", "", "", "", "", ""]], false);
+        let only_employees = book(&[["1", "سالم", "", "", "", "", "", ""]], false);
         assert_eq!(read(&only_employees), Err(Unfit::Empty));
         assert_eq!(
             read(&only_employees[..only_employees.len() / 2]),
@@ -810,18 +977,18 @@ mod tests {
         );
         assert_eq!(
             sheet_with("ملاحظات").unwrap()[0].cells,
-            cells(["7", "", "deduction", "Till", "5", "", "6"])
+            cells(["7", "", "deduction", "Till", "5", "", "", "6"])
         );
         // A column nobody knows is left alone.
         assert_eq!(
             sheet_with("سبب الرفض").unwrap()[0].cells,
-            cells(["7", "", "deduction", "Till", "5", "", ""])
+            cells(["7", "", "deduction", "Till", "5", "", "", ""])
         );
     }
 
     #[test]
     fn the_number_of_rows_is_limited() {
-        let row = ["1", "", "حسم", "x", "7", "", ""];
+        let row = ["1", "", "حسم", "x", "7", "", "", ""];
         assert_eq!(
             read(&book(&vec![row; MAX_ROWS], false)).unwrap().len(),
             MAX_ROWS
@@ -845,7 +1012,7 @@ mod tests {
 
     #[test]
     fn a_file_that_unpacks_into_a_large_one_is_refused() {
-        let good = book(&[["1", "", "حسم", "x", "7", "", ""]], false);
+        let good = book(&[["1", "", "حسم", "x", "7", "", "", ""]], false);
         assert!(read(&good).is_ok());
         let spaces = |count: u64| vec![b' '; usize::try_from(count).unwrap()];
         let packed = with_part(&good, "xl/media/image1.png", &spaces(MAX_UNPACKED + 1));
@@ -860,7 +1027,7 @@ mod tests {
     #[test]
     fn a_table_that_announces_too_many_texts_is_refused() {
         const TABLE: &str = "xl/sharedStrings.xml";
-        let good = book(&[["1", "", "حسم", "x", "7", "", ""]], false);
+        let good = book(&[["1", "", "حسم", "x", "7", "", "", ""]], false);
         let table = part(&good, TABLE);
         assert!(is_honest_table(table.as_bytes()));
         let count = table.split_once("uniqueCount=\"").unwrap().1;

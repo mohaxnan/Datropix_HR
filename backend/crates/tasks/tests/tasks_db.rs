@@ -1021,3 +1021,50 @@ async fn the_open_tasks_about_a_person_need_the_right_on_him() {
     assert_eq!(refused.code, ErrorCode::Forbidden);
     w.db.drop_database().await;
 }
+
+/// T-0150: a locked payroll run opens the task to pay it, also in a company that never saw its rules; the
+/// state PAID closes it. A month that opens again gets a new task about the one employee.
+#[tokio::test]
+async fn a_locked_payroll_run_is_a_task_until_it_is_paid() {
+    let w = world().await;
+    let run = Uuid::now_v7();
+    let state = |state: &str, again: Option<Uuid>, employee: Option<Uuid>| {
+        DomainEvent::new(
+            tasks::engine::RECORD_STATE_CHANGED,
+            json!({"record_type": "PAYROLL_RUN", "record_id": run, "state": state,
+                "legal_entity_id": Uuid::now_v7(), "source_ref": again, "employee_id": employee}),
+        )
+    };
+    // Delivered twice: one task.
+    publish(&w, state("LOCKED", None, None)).await;
+    publish(&w, state("LOCKED", None, None)).await;
+    drain(&w).await;
+    let open = tasks_of(&w, &w.admin, TaskView::Mine).await;
+    assert_eq!(open.len(), 1);
+    assert_eq!(open[0].source, TaskSource::Payroll);
+    assert_eq!(open[0].proof_mode, TaskProofMode::Record);
+    assert_eq!(open[0].proof_state.as_deref(), Some("PAID"));
+    publish(&w, state("PAID", None, None)).await;
+    drain(&w).await;
+    let detail = tasks::tasks::get(&w.module, &caller(&w.admin), open[0].id)
+        .await
+        .unwrap();
+    assert_eq!(detail.closed_as, Some(TaskClosure::Proven));
+
+    publish(
+        &w,
+        state("LOCKED", Some(Uuid::now_v7()), Some(w.staff_employee)),
+    )
+    .await;
+    drain(&w).await;
+    let again: Vec<_> = tasks_of(&w, &w.admin, TaskView::Mine)
+        .await
+        .into_iter()
+        .filter(|task| task.state != TaskState::Done)
+        .collect();
+    assert_eq!(again.len(), 1);
+    let detail = tasks::tasks::get(&w.module, &caller(&w.admin), again[0].id)
+        .await
+        .unwrap();
+    assert_eq!(detail.subject.map(|s| s.id), Some(w.staff_employee));
+}

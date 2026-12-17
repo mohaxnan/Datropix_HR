@@ -12,7 +12,7 @@ import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { useIsWide } from '@/lib/useIsWide';
 import { cn } from '@/lib/utils';
 import { FilterTabs, TableRegion, usePick } from '@/modules/approvals/approvalsUi';
-import { useEmployeeDirectory, useMonthLabel } from '@/modules/time/timeUi';
+import { useMonthLabel } from '@/modules/time/timeUi';
 import { leaveHandoverPick } from '../handoverPick';
 import { PAYROLL_PATHS } from '../paths';
 import { payrollApi } from '../payrollApi';
@@ -25,7 +25,7 @@ import { FILTER_FACTS, type FilterFact, type FilterOption, type Filters, filterO
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { RecordPaymentDialog, UndoPaymentDialog } from './PaymentDialogs';
 import { PAY_TABS, type PayTab, type RunPaymentItem, type RunPaymentSummary, type RunPayments, inTab, may, readTab, sumOf, withChanged } from './paymentsModel';
-import { BankFileResult, PaymentBadge, PaymentFact, useBankFile } from './paymentsUi';
+import { BankFileResult, PaymentBadge, PaymentFact, useBankFile, usePaidName } from './paymentsUi';
 
 const linkClasses = 'text-primary underline-offset-4 hover:underline';
 
@@ -93,7 +93,6 @@ function PaymentList({ run, list, onList, onReread }: { run: PayrollRun; list: R
   const permissions = usePermissions();
   const mayExport = permissions.can(PERMISSION.payrollRunExport);
   const maySheet = permissions.can(PERMISSION.payrollReportRead);
-  const directory = useEmployeeDirectory();
   const tab = readTab(useLocationSearch());
   const [query, setQuery] = useState('');
   const [wanted, setWanted] = useState<Filters>({});
@@ -105,10 +104,7 @@ function PaymentList({ run, list, onList, onReread }: { run: PayrollRun; list: R
   const bank = useBankFile(run);
 
   const { items, summary } = list;
-  const nameOf = (item: RunPaymentItem) => {
-    const person = directory.byId.get(item.employee.employee_id);
-    return person ? pick(person.full_name_ar, person.full_name_en) : t('common.unknownEmployee');
-  };
+  const nameOf = usePaidName();
   const fact = (item: RunPaymentItem, which: FilterFact) => factText(item.employee, which, pick, t);
   const options = Object.fromEntries(
     FILTER_FACTS.map((which) => [

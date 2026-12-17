@@ -29,9 +29,16 @@ const FACTS: Readonly<Record<string, readonly Fact[]>> = {
     { key: 'kind', label: 'loan_kind', type: 'SINGLE_CHOICE', codes: 'loanKind' },
   ],
   loan_change: [{ key: 'kind', label: 'loan_change_kind', type: 'SINGLE_CHOICE', codes: 'loanChange' }],
+  custody_request: [
+    { key: 'category', label: 'custody_category', type: 'SINGLE_CHOICE', codes: 'custodyCategory' },
+  ],
   letter: [
     { key: 'letter_type', label: 'letter_type', type: 'SINGLE_CHOICE', codes: 'letterType' },
     { key: 'language', label: 'language', type: 'SINGLE_CHOICE', codes: 'letterLanguage' },
+  ],
+  short_absence: [
+    { key: 'minutes', label: 'absence_minutes_number', type: 'NUMBER' },
+    { key: 'month_minutes', label: 'absence_month_number', type: 'NUMBER' },
   ],
   discipline_penalty: [
     { key: 'penalty_kind', label: 'penalty_kind', type: 'SINGLE_CHOICE', codes: 'penaltyKind' },

@@ -5,9 +5,10 @@ import { type ApiFailure, type ClientResult, callApi } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
 import { Badge, usePick } from '@/modules/approvals/approvalsUi';
 import { isoWeekday, saudiTimeOf } from '../timeModel';
+import { useDuration } from '../timeUi';
 import { useTimeTranslation } from '../useTimeTranslation';
 import { SHEET_MAX, SHEET_PAGE_SIZE } from './sheetApi';
-import type { ActionRights } from './sheetModel';
+import { type ActionRights, hasMinutes } from './sheetModel';
 import type { SheetDayValue, SheetEmployee, SheetItem, SheetKey, TimeSheet } from './sheetTypes';
 import { useSheetTranslation } from './useSheetTranslation';
 
@@ -32,6 +33,8 @@ export interface SheetAccess {
   readonly reviews: boolean;
   /** Confirms and reopens. */
   readonly confirms: boolean;
+  /** The numbers shown are the confirmed ones. */
+  readonly isConfirmed: boolean;
   readonly isOwner: boolean;
   readonly rights: ActionRights;
 }
@@ -184,18 +187,6 @@ export function useFollowChanges(source: string, refresh: () => unknown) {
 
 // --- words ---------------------------------------------------------------------------------------
 
-/** "ساعتان و5 دقائق" / "2 hours 5 minutes". */
-export function useDuration() {
-  const { t } = useSheetTranslation();
-  return (minutes: number): string => {
-    const hours = Math.floor(minutes / 60);
-    const rest = minutes % 60;
-    if (hours === 0) return t('unit.minutes', { count: rest });
-    const a = t('unit.hours', { count: hours });
-    return rest === 0 ? a : t('unit.join', { a, b: t('unit.minutes', { count: rest }) });
-  };
-}
-
 export function useSheetText() {
   const { t } = useSheetTranslation();
   const { t: time } = useTimeTranslation();
@@ -219,7 +210,7 @@ export function useSheetText() {
   /** What the day looks like, in one line: the type, the times, the minutes. */
   const facts = (item: SheetItem): string => {
     const parts: string[] = [];
-    if (item.type === 'POLICY') parts.push(...deviations(item));
+    if (item.type === 'POLICY') parts.push(...(hasMinutes(item) ? deviations(item) : [t('short.settled')]));
     else parts.push(item.overtime ? `${t(`type.${item.type}`)} ${duration(item.overtime.minutes)}` : t(`type.${item.type}`));
     const shown = times(item.check_in, item.check_out);
     if (item.type === 'ABSENCE' && shown.length > 0) parts.push(`${t('row.outside')} ${shown.join(' · ')}`);
@@ -237,6 +228,7 @@ export function useSheetText() {
     if (value.absence_excused) parts.push(t('diff.excused'));
     if (value.missing_punch) parts.push(t('diff.missing'));
     parts.push(...deviations(value));
+    if (value.excused_minutes) parts.push(t('short.covered', { value: duration(value.excused_minutes) }));
     if (value.minutes_waived) parts.push(t('diff.waived'));
     if (value.overtime_accepted_minutes > 0) parts.push(t('diff.accepted', { value: duration(value.overtime_accepted_minutes) }));
     if (value.overtime_refused_minutes > 0) parts.push(t('diff.refused', { value: duration(value.overtime_refused_minutes) }));

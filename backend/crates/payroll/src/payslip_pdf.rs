@@ -175,6 +175,17 @@ pub(crate) const SYSTEM_LABELS: &[(&str, &str, &str)] = &[
     // Days HR adds or takes off by hand (T-0198d).
     ("WORK_DAYS_ADDED", "إضافة أيام عمل", "Work days added"),
     ("WORK_DAYS_DEDUCTED", "حسم أيام عمل", "Work days deducted"),
+    // The difference of a corrected earlier payslip (T-0203); the line itself also names the month.
+    (
+        "CORRECTION_ADDED",
+        "فرق تصحيح قسيمة سابقة",
+        "Correction of an earlier payslip",
+    ),
+    (
+        "CORRECTION_DEDUCTED",
+        "استرداد فرق تصحيح قسيمة سابقة",
+        "Taken back: correction of an earlier payslip",
+    ),
     ("ABSENCE", "حسم الغياب", "Absence"),
     ("UNPAID_LEAVE", "إجازة بدون راتب", "Unpaid leave"),
     (
@@ -513,21 +524,20 @@ pub fn layout_inputs(
     })
 }
 
-/// The same words as on the screen (T-0222): days added by hand stand apart, "31 + 1 of 31", because
-/// "32 of 31" reads like a mistake. The sum is a left-to-right isolate: inside Arabic text its two
-/// numbers would change places.
+/// The same words as on the screen (T-0226): days added by hand are said in words after the days of the
+/// month. "32 of 31" reads like a mistake, and "31 + 1" reads as "1 + 31" from the right.
 fn days_paid(days: &WorkDays, ar: bool) -> String {
-    let paid = if days.days_added > 0 {
-        format!(
-            "\u{2066}{} + {}\u{2069}",
-            days.days_paid - days.days_added,
-            days.days_added
-        )
-    } else {
-        days.days_paid.to_string()
-    };
-    let of = if ar { "من" } else { "of" };
-    format!("{paid} {of} {}", days.days_in_month)
+    let (paid, month, added) = (
+        days.days_paid - days.days_added,
+        days.days_in_month,
+        days.days_added,
+    );
+    match (ar, added > 0) {
+        (true, false) => format!("{paid} من {month}"),
+        (true, true) => format!("{paid} من {month}، وأيام مضافة: {added}"),
+        (false, false) => format!("{paid} of {month}"),
+        (false, true) => format!("{paid} of {month}, plus days added: {added}"),
+    }
 }
 
 /// Payslips one file holds. A dense payslip takes about 8 KB without accessibility tags and the file
@@ -729,12 +739,7 @@ pub async fn prepare_file(
     language: PayslipLanguage,
     today: NaiveDate,
 ) -> Result<Prepared, AppError> {
-    let (company_ar, company_en) = tenancy::legal_entities::names(tx)
-        .await?
-        .into_iter()
-        .find(|(id, _, _)| *id == run.legal_entity_id)
-        .map(|(_, ar, en)| (ar, en))
-        .ok_or_else(AppError::internal)?;
+    let (company_ar, company_en) = company_of(tx, run).await?;
     let mut slips = Vec::with_capacity(payslips.len());
     for payslip in payslips {
         let company = (company_ar.clone(), company_en.clone());
@@ -750,6 +755,26 @@ pub async fn prepare_file(
         count: payslips.len(),
         file_name,
     })
+}
+
+/// (Arabic, English) name of the legal entity of `run`.
+async fn company_of(tx: &mut TenantTx, run: &PayrollRun) -> Result<(String, String), AppError> {
+    tenancy::legal_entities::names(tx)
+        .await?
+        .into_iter()
+        .find(|(id, _, _)| *id == run.legal_entity_id)
+        .map(|(_, ar, en)| (ar, en))
+        .ok_or_else(AppError::internal)
+}
+
+/// Who and where, as the payslip prints it (also the paper of a correction, T-0203).
+pub(crate) async fn full_header(
+    tx: &mut TenantTx,
+    payslip: &Payslip,
+    run: &PayrollRun,
+) -> Result<PayslipHeader, AppError> {
+    let company = company_of(tx, run).await?;
+    header_of(tx, payslip, run, company).await
 }
 
 async fn header_of(
@@ -792,6 +817,7 @@ mod tests {
             name_ar: None,
             name_en: None,
             overtime: None,
+            correction: None,
         }
     }
 
@@ -1050,7 +1076,7 @@ mod tests {
         slip.work_days.days_paid = 32;
         let added = inputs(&slip, PayslipLanguage::Ar);
         assert_eq!(added["facts"][5], plain["facts"][5]);
-        assert_eq!(added["facts"][6][1], "\u{2066}31 + 1\u{2069} من 31");
+        assert_eq!(added["facts"][6][1], "31 من 31، وأيام مضافة: 1");
         assert_eq!(
             (&added["net"], &added["sections"]),
             (&plain["net"], &plain["sections"])
@@ -1062,7 +1088,7 @@ mod tests {
         );
         assert_eq!(
             english["facts"][6],
-            json!(["Days paid", "\u{2066}31 + 1\u{2069} of 31"])
+            json!(["Days paid", "31 of 31, plus days added: 1"])
         );
         for language in [PayslipLanguage::Ar, PayslipLanguage::En] {
             let pdf = render_file(&file(1, &slip, RunStatus::Locked, language, day), true);

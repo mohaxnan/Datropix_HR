@@ -17,6 +17,7 @@ use uuid::Uuid;
 
 use crate::common::query_failed;
 use crate::crypto::{IBAN, IQAMA, NATIONAL_ID};
+use crate::insights::{name_columns, to_ref};
 
 /// The pay of one contract, money in halalas.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -235,12 +236,15 @@ pub async fn contracts_ended_before(
 pub struct PayrollRowFacts {
     pub employee_id: Uuid,
     pub employee_code: String,
+    pub full_name_ar: String,
+    pub full_name_en: String,
     /// (Arabic, English) name of the org unit.
     pub org_unit: Option<(String, String)>,
     /// (Arabic, English) title of the position.
     pub job_title: Option<(String, String)>,
     /// ISO 3166-1 alpha-3.
     pub nationality: String,
+    pub hire_date: NaiveDate,
     /// An IBAN is on file. Never the number itself.
     pub has_iban: bool,
 }
@@ -251,14 +255,16 @@ pub async fn row_facts(
     tx: &mut TenantTx,
     employees: &[Uuid],
 ) -> Result<Vec<PayrollRowFacts>, AppError> {
-    let rows = sqlx::query(
-        "SELECT e.id, e.employee_code, o.name_ar AS unit_ar, o.name_en AS unit_en, p.title_ar, p.title_en, \
-                e.nationality, e.iban_enc IS NOT NULL AS has_iban \
+    let rows = sqlx::query(concat!(
+        "SELECT ",
+        name_columns!(),
+        ", o.name_ar AS unit_ar, o.name_en AS unit_en, p.title_ar, p.title_en, \
+                e.nationality, e.hire_date, e.iban_enc IS NOT NULL AS has_iban \
          FROM employees e \
          LEFT JOIN org_units o ON o.tenant_id = e.tenant_id AND o.id = e.org_unit_id \
          LEFT JOIN positions p ON p.tenant_id = e.tenant_id AND p.id = e.position_id \
-         WHERE e.tenant_id = $1 AND e.id = ANY($2) ORDER BY e.employee_code",
-    )
+         WHERE e.tenant_id = $1 AND e.id = ANY($2) ORDER BY e.employee_code"
+    ))
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employees)
     .fetch_all(&mut **tx)
@@ -271,12 +277,16 @@ pub async fn row_facts(
                     (row.try_get(ar)?, row.try_get(en)?);
                 Ok(ar.zip(en))
             };
+            let person = to_ref(row)?;
             Ok(PayrollRowFacts {
-                employee_id: row.try_get("id")?,
-                employee_code: row.try_get("employee_code")?,
+                employee_id: person.id,
+                employee_code: person.employee_code,
+                full_name_ar: person.full_name_ar,
+                full_name_en: person.full_name_en,
                 org_unit: pair("unit_ar", "unit_en")?,
                 job_title: pair("title_ar", "title_en")?,
                 nationality: row.try_get("nationality")?,
+                hire_date: row.try_get("hire_date")?,
                 has_iban: row.try_get("has_iban")?,
             })
         })

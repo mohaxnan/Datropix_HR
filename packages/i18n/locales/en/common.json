@@ -28,6 +28,7 @@
       "jobChanges": "Moves and changes",
       "expiring": "Expiring documents",
       "custody": "Custody",
+      "custodyRequests": "Custody requests",
       "discipline": "Violations and penalties",
       "letters": "Employee letters"
     },
@@ -35,6 +36,7 @@
       "group": "Requests",
       "mine": "My requests",
       "inbox": "Approvals",
+      "all": "All requests",
       "types": "Request types",
       "loans": "My loans",
       "custody": "My custody",
@@ -55,7 +57,8 @@
       "sheet": "Monthly attendance sheet",
       "shifts": "Work patterns",
       "roster": "Roster",
-      "special": "Special cases"
+      "special": "Special cases",
+      "short": "Short absence"
     },
     "payroll": {
       "group": "Payroll",

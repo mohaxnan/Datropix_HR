@@ -1,11 +1,13 @@
 import { Link } from '@/app/router';
+import { Attachments } from '@/components/attachments';
 import { useDateFormatters } from '@/lib/date';
 import { useVisibleEmployees } from '@/modules/people/employeeDirectory';
 import { shortRef } from '../approvalsForms';
 import type { FormField } from '../approvalsTypes';
 import { NotSet, usePersonLabel, usePick } from '../approvalsUi';
 import { useApprovalsTranslation } from '../useApprovalsTranslation';
-import { formatUnits } from './formModel';
+import { REQUEST_OWNER_TYPE } from './FileAnswer';
+import { type FormValues, fileIds, formatUnits } from './formModel';
 
 /** One answer as people read it: option labels, «1,250.00 ر.س», Hijri · Gregorian dates, yes / no, a name. */
 function useAnswerText() {
@@ -41,8 +43,21 @@ function useAnswerText() {
   };
 }
 
-/** label → answer, in the form's order (EMPLOYEE answers as a name link to the profile). */
-export function AnswersList({ fields, answers }: { fields: readonly FormField[]; answers: Record<string, unknown> }) {
+/** label → answer, in the form's order (EMPLOYEE answers as a name link to the profile, files with their state). */
+export function AnswersList({
+  fields,
+  answers,
+  requestId,
+  values,
+}: {
+  fields: readonly FormField[];
+  answers: Record<string, unknown>;
+  /** The sent request: its files can be opened. */
+  requestId?: string;
+  /** Before sending: the form, which knows the names of the files. */
+  values?: FormValues;
+}) {
+  const { t } = useApprovalsTranslation();
   const pick = usePick();
   const text = useAnswerText();
   const hasEmployee = fields.some((field) => field.field_type === 'EMPLOYEE' && field.key && answers[field.key]);
@@ -51,6 +66,40 @@ export function AnswersList({ fields, answers }: { fields: readonly FormField[];
     <dl className="grid grid-cols-1 gap-x-8 gap-y-3 sm:grid-cols-2">
       {rows.map((field) => {
         const value = answers[field.key!];
+        if (field.field_type === 'ATTACHMENT' && requestId) {
+          const label = pick(field.label_ar, field.label_en);
+          return (
+            <div key={field.key} className="sm:col-span-2">
+              <dt className="sr-only">{label}</dt>
+              <dd>
+                <Attachments ownerType={REQUEST_OWNER_TYPE} ownerId={requestId} title={label} readOnly mayCheckAgain only={fileIds(value)} />
+              </dd>
+            </div>
+          );
+        }
+        if (field.field_type === 'ATTACHMENT') {
+          const held = values?.[field.key!];
+          const files = held && typeof held === 'object' && 'owner' in held ? held.files.filter((file) => fileIds(value).includes(file.id ?? '')) : [];
+          return (
+            <div key={field.key} className="flex flex-col gap-1">
+              <dt className="text-xs font-medium text-muted-foreground">{pick(field.label_ar, field.label_en)}</dt>
+              <dd className="text-sm">
+                {files.length > 0 ? (
+                  <ul className="flex flex-col gap-1">
+                    {files.map((file) => (
+                      <li key={file.id} className="wrap-anywhere">
+                        <bdi>{file.name}</bdi>
+                        {file.state === 'checking' ? <span className="text-muted-foreground"> ({t('rd.answer.files_checking')})</span> : null}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  t('rd.answer.files_count', { n: fileIds(value).length })
+                )}
+              </dd>
+            </div>
+          );
+        }
         return (
           <div key={field.key} className={field.field_type === 'LONG_TEXT' ? 'flex flex-col gap-1 sm:col-span-2' : 'flex flex-col gap-1'}>
             <dt className="text-xs font-medium text-muted-foreground">{pick(field.label_ar, field.label_en)}</dt>
@@ -83,10 +132,12 @@ export function AnswersSection({
   fields,
   answers,
   version,
+  requestId,
 }: {
   fields: readonly FormField[];
   answers: Record<string, unknown> | null | undefined;
   version: number | null | undefined;
+  requestId: string;
 }) {
   const { t } = useApprovalsTranslation();
   if (!answers || fields.length === 0) return null;
@@ -98,7 +149,7 @@ export function AnswersSection({
         </h2>
         {version ? <span className="text-xs text-muted-foreground">{t('rd.form.version', { n: version })}</span> : null}
       </div>
-      <AnswersList fields={fields} answers={answers} />
+      <AnswersList fields={fields} answers={answers} requestId={requestId} />
     </section>
   );
 }

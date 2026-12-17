@@ -8,7 +8,11 @@ use axum::http::StatusCode;
 use kernel::PageRequest;
 use people::contact::{EmployeeContact, EmployeeContactInput};
 use people::dependants::{Dependant, DependantInput, DependantList};
+use people::drafts::{
+    EmployeeDraft, EmployeeDraftData, EmployeeDraftFinish, EmployeeDraftList, EmployeeDraftUpdate,
+};
 use people::emergency::{EmergencyContact, EmergencyContactInput, EmergencyContactList};
+use people::employees::Employee;
 use people::employment_changes::{
     EmploymentChange, EmploymentChangeInput, EmploymentChangeList, EmploymentChangePage,
     EmploymentChangeStatus,
@@ -25,6 +29,12 @@ use crate::error::{ApiError, ErrorResponse};
 use crate::extract::{ApiJson, ApiPath, ApiQuery};
 use crate::routes::AppState;
 use crate::routes::people::{EmployeePath, caller, ctx};
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct DraftPath {
+    pub draft_id: Uuid,
+}
 
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Path)]
@@ -660,4 +670,140 @@ pub async fn list_employment_changes(
     Ok(ApiJson(
         people::employment_changes::page(&ctx(&state, &caller), query.status, &page).await?,
     ))
+}
+
+// --- half-entered people ---------------------------------------------------------------------------
+
+#[utoipa::path(
+    get,
+    path = "/v1/people/employee-drafts",
+    tag = "people",
+    operation_id = "listEmployeeDrafts",
+    responses(
+        (status = 200, description = "The people your company has not finished entering, last saved first.", body = EmployeeDraftList),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_employee_drafts(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+) -> Result<ApiJson<EmployeeDraftList>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(people::drafts::list(&ctx(&state, &caller)).await?))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/people/employee-drafts",
+    tag = "people",
+    operation_id = "createEmployeeDraft",
+    request_body = EmployeeDraftData,
+    responses(
+        (status = 201, description = "The saved draft. It is not an employee.", body = EmployeeDraft),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn create_employee_draft(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiJson(input): ApiJson<EmployeeDraftData>,
+) -> Result<(StatusCode, ApiJson<EmployeeDraft>), ApiError> {
+    let caller = caller(&state, principal);
+    let draft = people::drafts::create(&ctx(&state, &caller), &meta, &input).await?;
+    Ok((StatusCode::CREATED, ApiJson(draft)))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/people/employee-drafts/{draft_id}",
+    tag = "people",
+    operation_id = "getEmployeeDraft",
+    params(DraftPath),
+    responses(
+        (status = 200, description = "The draft with everything entered so far.", body = EmployeeDraft),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_employee_draft(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<DraftPath>,
+) -> Result<ApiJson<EmployeeDraft>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        people::drafts::get(&ctx(&state, &caller), path.draft_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/people/employee-drafts/{draft_id}",
+    tag = "people",
+    operation_id = "updateEmployeeDraft",
+    params(DraftPath),
+    request_body = EmployeeDraftUpdate,
+    responses(
+        (status = 200, description = "The saved draft; its 30 days start again.", body = EmployeeDraft),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn update_employee_draft(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<DraftPath>,
+    ApiJson(input): ApiJson<EmployeeDraftUpdate>,
+) -> Result<ApiJson<EmployeeDraft>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        people::drafts::update(&ctx(&state, &caller), &meta, path.draft_id, &input).await?,
+    ))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/v1/people/employee-drafts/{draft_id}",
+    tag = "people",
+    operation_id = "deleteEmployeeDraft",
+    params(DraftPath),
+    responses(
+        (status = 204, description = "Deleted for good."),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn delete_employee_draft(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<DraftPath>,
+) -> Result<StatusCode, ApiError> {
+    let caller = caller(&state, principal);
+    people::drafts::discard(&ctx(&state, &caller), &meta, path.draft_id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/people/employee-drafts/{draft_id}/finish",
+    tag = "people",
+    operation_id = "finishEmployeeDraft",
+    params(DraftPath),
+    request_body = EmployeeDraftFinish,
+    responses(
+        (status = 201, description = "The new employee; the draft is gone.", body = Employee),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn finish_employee_draft(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<DraftPath>,
+    ApiJson(input): ApiJson<EmployeeDraftFinish>,
+) -> Result<(StatusCode, ApiJson<Employee>), ApiError> {
+    let caller = caller(&state, principal);
+    let employee =
+        people::drafts::finish(&ctx(&state, &caller), &meta, path.draft_id, &input).await?;
+    Ok((StatusCode::CREATED, ApiJson(employee)))
 }

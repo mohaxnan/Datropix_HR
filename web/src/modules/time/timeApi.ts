@@ -6,6 +6,8 @@ import type {
   ShiftAssignmentInput,
   ShiftDetails,
   ShiftInput,
+  ShortAbsenceInput,
+  ShortAbsenceStatus,
 } from './timeTypes';
 
 function compact<T extends object>(query: T): T {
@@ -40,4 +42,16 @@ export const timeApi = {
   getCorrection: (client: ApiClient, id: string) =>
     client.GET('/v1/time/corrections/{correction_id}', { params: { path: { correction_id: id } } }),
   submitCorrection: (client: ApiClient, body: CorrectionInput) => client.POST('/v1/time/corrections', { body }),
+  listShortAbsences: (
+    client: ApiClient,
+    query: { employee_id?: string; status?: ShortAbsenceStatus; limit?: number; cursor?: string } = {},
+  ) => client.GET('/v1/time/short-absences', { params: { query: compact({ limit: TIME_PAGE_SIZE, ...query }) } }),
+  getShortAbsence: (client: ApiClient, id: string) =>
+    client.GET('/v1/time/short-absences/{short_absence_id}', { params: { path: { short_absence_id: id } } }),
+  /** Nothing is stored. Both times or none. */
+  previewShortAbsence: (client: ApiClient, query: { work_date: string; starts_at?: string; ends_at?: string; employee_id?: string }) =>
+    client.GET('/v1/time/short-absences/preview', { params: { query: compact(query) } }),
+  submitShortAbsence: (client: ApiClient, body: ShortAbsenceInput) => client.POST('/v1/time/short-absences', { body }),
+  withdrawShortAbsence: (client: ApiClient, id: string, reason: string) =>
+    client.POST('/v1/time/short-absences/{short_absence_id}/withdrawal', { params: { path: { short_absence_id: id } }, body: { reason } }),
 };

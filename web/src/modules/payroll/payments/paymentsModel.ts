@@ -23,7 +23,14 @@ const REASON_MIN = 10;
 
 export const PAY_TABS = ['due', 'paid', 'none', 'all'] as const;
 export type PayTab = (typeof PAY_TABS)[number];
-const STATUS_OF: Record<Exclude<PayTab, 'all'>, RunPaymentItem['status']> = { due: 'DUE', paid: 'HANDED_OVER', none: 'NOTHING_TO_PAY' };
+/** Every status stands in one tab; whatever HR recorded as paid is under "paid", with the employee's answer beside it. */
+const TAB_OF: Record<RunPaymentItem['status'], Exclude<PayTab, 'all'>> = {
+  DUE: 'due',
+  HANDED_OVER: 'paid',
+  RECEIVED: 'paid',
+  NOT_RECEIVED: 'paid',
+  NOTHING_TO_PAY: 'none',
+};
 
 /** `?tab=paid`; whoever comes without one sees who is still due. */
 export function readTab(search: string): PayTab {
@@ -31,7 +38,7 @@ export function readTab(search: string): PayTab {
   return PAY_TABS.find((tab) => tab === asked) ?? 'due';
 }
 
-export const inTab = (item: RunPaymentItem, tab: PayTab) => tab === 'all' || item.status === STATUS_OF[tab];
+export const inTab = (item: RunPaymentItem, tab: PayTab) => tab === 'all' || TAB_OF[item.status] === tab;
 export const may = (item: RunPaymentItem, action: RunPaymentItem['allowed_actions'][number]) => item.allowed_actions.includes(action);
 export const sumOf = (items: readonly RunPaymentItem[]) => items.reduce((sum, item) => sum + item.amount, 0);
 

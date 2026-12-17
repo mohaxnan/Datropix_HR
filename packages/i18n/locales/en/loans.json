@@ -411,5 +411,16 @@
     "hint": "Withdraw your request if you no longer want to pay early and have paid nothing. If you have paid, do not withdraw it: wait until HR records the payment. You can send a new request later.",
     "confirm": "Withdraw the request",
     "done": "The request is withdrawn. What is left and the schedule did not change."
+  },
+  "paper": {
+    "title": "Signed paper",
+    "about": "Attach the signed loan request or acknowledgement, as a file or a photo taken with your phone. Neither the payout nor the installments wait for it.",
+    "noAccess": "You see only how many papers there are. The employee and HR can open them.",
+    "closed": "This loan is closed, so its papers no longer change.",
+    "of": "Signed papers: {{kind}}, {{name}}",
+    "audienceMine": "Only you and HR can open them.",
+    "audience": "Only the employee and HR can open them.",
+    "addOnly": "You can add a paper. Whoever manages loans removes one that was attached by mistake.",
+    "removes": "You can add a paper, or remove one that was attached by mistake; the removal is recorded."
   }
 }

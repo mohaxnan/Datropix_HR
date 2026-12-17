@@ -371,6 +371,19 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .execute(&mut *tx)
     .await
     .expect("approved leave");
+    // T-0207: an approved short absence that can be taken back (withdrawn_by FK probe).
+    sqlx::query(
+        "INSERT INTO time_short_absences (tenant_id, employee_id, work_date, starts_at, ends_at, minutes, \
+         month_minutes, reason, status, decided_at) \
+         VALUES ($1, $2, DATE '2026-04-05', TIMESTAMPTZ '2026-04-05 05:00Z', TIMESTAMPTZ '2026-04-05 06:00Z', 60, 60, \
+         $3, 'APPROVED', now())",
+    )
+    .bind(id)
+    .bind(employee)
+    .bind(&marker)
+    .execute(&mut *tx)
+    .await
+    .expect("approved short absence");
     let shift: Uuid = sqlx::query_scalar(
         "INSERT INTO time_shifts (tenant_id, code, name_ar, name_en, start_time, end_time, work_days) \
          VALUES ($1, $2, 'وردية', $3, TIME '08:00', TIME '17:00', '{1,2,3,4,7}') RETURNING id",

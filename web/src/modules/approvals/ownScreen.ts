@@ -1,4 +1,5 @@
 import { PERMISSION } from '@/lib/permissions';
+import { CUSTODY_PATHS } from '@/modules/custody/paths';
 import { LETTERS_PATHS } from '@/modules/letters/paths';
 import { LOANS_PATHS } from '@/modules/loans/paths';
 import { TIME_PATHS } from '@/modules/time/paths';
@@ -14,6 +15,9 @@ interface ModuleScreens {
   forEmployee: (id: string) => string;
   onBehalf: string;
 }
+
+/** Asked for by the employee himself only: the server takes no request for somebody else. */
+const SELF_ONLY: Readonly<Record<string, string>> = { custody: CUSTODY_PATHS.mine };
 
 const ATTENDANCE: ModuleScreens = {
   mine: TIME_PATHS.attendance,
@@ -34,12 +38,22 @@ const MODULE_SCREENS: Readonly<Record<string, ModuleScreens>> = {
   loans: { mine: LOANS_PATHS.mine, forEmployee: LOANS_PATHS.manageFor, onBehalf: PERMISSION.loansRequestOnBehalf },
 };
 
+/** Types with a screen of their own, beside the one their module has for its other types. */
+const TYPE_SCREENS: Readonly<Record<string, ModuleScreens>> = {
+  short_absence: {
+    mine: TIME_PATHS.shortAbsences({ ask: true }),
+    forEmployee: (id) => TIME_PATHS.shortAbsences({ employee: id, ask: true }),
+    // The server has no right of its own for it (T-0207).
+    onBehalf: PERMISSION.timeCorrectionSubmitOnBehalf,
+  },
+};
+
 /** Built-in types that start on a record (a change starts on the loan itself), not on their module's request page. */
 const ON_A_RECORD: readonly string[] = ['loan_change'];
 
 function screensOf(type: TypeRef): ModuleScreens | null {
   if (!type.module || ON_A_RECORD.includes(type.code)) return null;
-  return MODULE_SCREENS[type.module] ?? null;
+  return (Object.hasOwn(TYPE_SCREENS, type.code) ? TYPE_SCREENS[type.code] : MODULE_SCREENS[type.module]) ?? null;
 }
 
 /**
@@ -47,6 +61,7 @@ function screensOf(type: TypeRef): ModuleScreens | null {
  * the form). With an employee chosen it is the staff screen of that employee, never the user's own page.
  */
 export function startScreen(type: TypeRef, subject: string | null, can: Can): string | null {
+  if (type.module && type.module in SELF_ONLY) return subject ? null : SELF_ONLY[type.module]!;
   const screens = screensOf(type);
   if (!screens) return null;
   if (!subject) return screens.mine;
@@ -61,11 +76,12 @@ const STAFF_STARTS = {
   loan_change: LOANS_PATHS.mine,
 } as const;
 
-export type StartText = keyof typeof STAFF_STARTS | 'loan_change_for' | 'not_allowed_for' | 'module';
+export type StartText = keyof typeof STAFF_STARTS | 'loan_change_for' | 'custody_request_for' | 'not_allowed_for' | 'module';
 
 /** What to tell someone who opens `/requests/new/<code>` of a type that `startScreen` has no screen for. */
 export function startOf(type: TypeRef, subject: string | null): { text: StartText; href: string | null } {
   if (type.code === 'loan_change' && subject) return { text: 'loan_change_for', href: null };
+  if (type.code === 'custody_request' && subject) return { text: 'custody_request_for', href: null };
   if (type.code in STAFF_STARTS) {
     const code = type.code as keyof typeof STAFF_STARTS;
     return { text: code, href: STAFF_STARTS[code] };

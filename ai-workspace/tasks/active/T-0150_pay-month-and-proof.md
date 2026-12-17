@@ -6,11 +6,11 @@
 | Deliverable | The end result under Goal, usable from start to finish |
 | Role | claude-ux (spec) → claude-db → claude-backend → claude-web |
 | Owner | claude-backend (slice 1, server) |
-| Status | ACTIVE: slice 1 server built, waits for CI, claude-db (migration 0056) and claude-qa; then claude-web |
+| Status | ACTIVE: slice 1 server in PR #509 (0056 signed off, waits for CI and claude-qa), slice 2 server built on top; then claude-web |
 | Priority | P0 |
 | Depends on | T-0168 (tried by the Owner) · T-0169 · T-0180. Not blocking: T-0148 A3 (the task event), T-0111 (receipt files) |
 | Reviewer | claude-qa |
-| Branch | task/T-0150-spec (part 0) · task/T-0150-s1-payments (slice 1, server) |
+| Branch | task/T-0150-spec (part 0) · task/T-0150-s1-payments (slice 1, server) · task/T-0150-s2-receipt (slice 2, server) |
 | Created / Started / Done | 2026-12-15 / 2026-12-17 / — |
 
 ## Goal
@@ -113,10 +113,12 @@ under the next net, not inside it (D5). Open legal points: spec §15. Questions 
 - W8 Bank file: only for a locked run, for all or for the chosen people. Who is left out stands by reason with the employee numbers. With nobody
   in it, no file is made.
 - W9 `entry.hasDue` of the spec is built: "pay of an earlier month" in the entry form names the salaries that are still due.
+- W10 Names come with the payments (`employee.full_name_ar` / `_en`), so a run with more people than one page of the employee list has them all.
+  The employee's answer (server of slice 2) is shown in words and under "paid"; giving it and the signed sheet are slice 2.
 - Not built: a notice (spec: none in slice 1), and choosing the sheet for people the report of the run does not show.
 
 ## Evidence (filled by owner before moving to review/)
-- Web of slice 1: `payments/payments.test.tsx` (14 tests), `me.test.tsx`, and the neighbours of the payroll pages. Looked at in Edge with the mock in
+- Web of slice 1: `payments/payments.test.tsx` (16 tests), `me.test.tsx`, and the neighbours of the payroll pages. Looked at in Edge with the mock in
   Arabic at 1280 and 375 px. Not tested: the real server.
 - Slice 1, server: nothing was compiled or run locally (memory). Proof = CI of the pull request. Tests: `payroll/tests/payments_db.rs`
   (5), unit tests in `payments.rs` (4), bank file in `payroll_db.rs`, permission matrix, both isolation suites, restore drill seed.
@@ -129,6 +131,8 @@ under the next net, not inside it (D5). Open legal points: spec §15. Questions 
   Datropix_HR-private/ai-workspace/plans/2026-12-16_gap-coverage.md). The check for missing IBAN and identity number is shared with T-0202.
 - 2026-12-17 claude-ux: part 0 done, spec `specs/ux/16-pay-the-month.md` (statuses, moves, sums, copy, contract and table proposal), six slices above.
   Read: main 49c93325, PRs #485 and #493, T-0203 slice 1 as it stands in its worktree. Nothing built or run.
+- 2026-12-17 claude-security: PR #501 (documents only) reviewed: no private content, no real names/IDs/IBANs (amounts invented),
+  only path pointer to the private plan already on main. APPROVE, merged locally (noreply). Card stays in backlog for slices 1–6.
 - 2026-12-17 claude-backend: slice 1, server. Migration 0056, `payroll/src/payments.rs`, 4 new operations, `payment` on run, run list, pay
   history, one payslip and own payslips, bank file only after the lock, for chosen people, without who is paid. Decisions:
   1. Names as in spec §10. The history carries who, when and why; the place carries only the payment. `version` = number of steps so far, so a
@@ -150,3 +154,30 @@ under the next net, not inside it (D5). Open legal points: spec §15. Questions 
     lists close d509-3 (a payment recorded while the file is made).
   - Slice 5 (hold, return): the date of the return is written while closing.
   - A correction paid at once is not only widening: the open index, the amount check and the event numbering are replaced.
+- 2026-12-17 claude-backend: slice 2, server, on top of slice 1. Migration 0057 (0058 before the merge), `payroll/src/receipts.rs`, 3 operations, 4 notices, setting
+  `payroll.receipt_reminder_days` (1–30, default 3), task rule `payroll_pay`. Decisions, where the spec leaves room:
+  1. A sheet that is taken back returns to "not received" when the employee had said so (spec move 7 says "paid"): otherwise HR could remove his
+     denial by recording a sheet and undoing it.
+  2. Two refusals the spec does not name: SHEET_BEFORE_PAYMENT (signed before the payment date) and RECEIPT_RECORDED (a payment with a signed sheet
+     is undone only after the sheet).
+  3. The employee's answer has no `idempotency_key`: the same answer again changes nothing.
+  4. Catalog event PAYROLL_RUN_LOCKED replaces PAYROLL_RUN_APPROVED, which was never published: after the approval comes the lock, after the lock the
+     payment. The rule is seeded and on for every company, pool HR admin, 2 days; a run locked before this release opens no task.
+  5. A paid month that opens again gets a new task. It names the employee when only one is open.
+  6. Lines that come after another task are refused for this event (NOT_ALLOWED): they are decided on the facts of a request.
+  7. The words of the task and of its event in `packages/i18n` (ar, en) are changed here, because the old ones said "lock the run". The words of the
+     notices, the setting and the new statuses belong to the web part.
+  Known and accepted: the task engine reads its events one by one; if "paid" is handled before "locked" of the same run, that task stays
+  open until somebody closes it without proof. The payments page is right in any case.
+- 2026-12-17 claude-backend: slice 2 after the reading of claude-db (signoff-0058, B1, R1, d58-2) and two decisions of claude-orch. 0058 changed, so it
+  needs a new sign-off; claude-security checks the part of the trigger that claude-db wrote first.
+  - B1: a sheet is compared with his last "not received" of the payslip over all its payments, so undoing and recording again does not help.
+  - R1: the trigger refuses to turn a sheet that is taken back into "paid" when he had denied. The proposed block also refused the other direction,
+    which his objection to a sheet needs, so only this direction is checked.
+  - d58-2: he may say "not received" after a signed sheet. He is told when HR records one (new notice SALARY_SHEET_RECORDED), otherwise he would
+    not know that there is something to object to. Spec §4 moves 5 to 7, §5.3, §11 and §13 changed.
+  - d58-1: the header of 0058 now says until when the release before works.
+- 2026-12-17 claude-backend: `PayslipEmployee` carries the full names (asked by the web part, #518). It stands in the payments list and in `employees[]`
+  of the payslip list, so the salary table has them too: its names came from the employee list, whose first page holds 200 people.
+- 2026-12-17 claude-security: integration PR #528 (0055-0058) reviewed: APPROVE (fast lane), merged --no-ff into main (noreply). Slice 1
+  (#509, 0056) and slice 2 (receipts, 0057) are on main. q528-4/5 in T-0116.

@@ -19,7 +19,7 @@ use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use crate::handover::isolated;
-use crate::request_words::{CODES, FACTS, Kind, NOT_PRINTED};
+use crate::request_words::{CODES, FACTS, Kind, NOT_PRINTED, label};
 use crate::{ReportFile, invalid};
 
 /// The layout (Typst source, part of the code).
@@ -119,6 +119,9 @@ fn event_words(event: HistoryEvent, reason: Option<&str>) -> (&'static str, &'st
         (HistoryEvent::Approve, _) => ("اعتُمد", "Approved"),
         (HistoryEvent::Reject, _) => ("رُفض", "Rejected"),
         (HistoryEvent::Return, _) => ("أُعيد للتعديل", "Returned for changes"),
+        (HistoryEvent::Delegate, "handed_over") => {
+            ("أُعطيت الخطوة لشخص آخر", "Step given to somebody else")
+        }
         (HistoryEvent::Delegate, _) => ("فُوِّض", "Delegated"),
         (HistoryEvent::Cancel, _) => ("أُلغي الطلب", "Request cancelled"),
         (HistoryEvent::Skip, "no_actor") => (
@@ -241,6 +244,7 @@ impl Words<'_> {
                 Some(months.join(self.separator()))
             }
             Kind::Day => day(value.as_str()?),
+            Kind::Time => Some(ltr(value.as_str()?)),
             Kind::Code => self.codes(key, value.as_str()?),
             Kind::LeaveType => {
                 let code = value.as_str()?;
@@ -317,7 +321,10 @@ impl Words<'_> {
         let mut unknown = 0;
         for (key, ar, en, kind) in FACTS.iter().filter(|_| builtin) {
             match self.fact(key, *kind, facts) {
-                Some(value) => rows.push([self.pick(ar, en).to_owned(), value]),
+                Some(value) => {
+                    let (ar, en) = label(code, key, (*ar, *en));
+                    rows.push([self.pick(ar, en).to_owned(), value]);
+                }
                 None if says_something(facts.get(*key)) => unknown += 1,
                 None => {}
             }
@@ -361,6 +368,15 @@ impl Words<'_> {
         if entry.on_behalf_of_membership_id.is_some() {
             let name = self.member(entry.on_behalf_of.as_ref());
             who.push(format!("{} {name}", self.pick("نيابةً عن", "on behalf of")));
+        }
+        // Taken over from a role in which nobody could decide: there is no name to print.
+        let taken_over = matches!(entry.reason.as_deref(), Some("in_place" | "handed_over"));
+        if taken_over && entry.on_behalf_of_membership_id.is_none() {
+            let nobody = self.pick(
+                "لم يكن في الدور من يبتّ في الخطوة",
+                "Nobody in the role could decide this step",
+            );
+            what.push(nobody.to_owned());
         }
         let to = if entry.to_membership_id.is_some() {
             Some(self.member(entry.to.as_ref()))
@@ -599,6 +615,7 @@ mod tests {
                 can_decide: false,
                 last_reminded_at: None,
                 can_remind: false,
+                can_act_for: false,
             },
             type_ar: "سلفة".to_owned(),
             type_en: "Loan".to_owned(),
@@ -662,6 +679,28 @@ mod tests {
         assert_eq!(decimal(1_205, 2), "12.05");
         assert_eq!(decimal(-5, 1), "-0.5");
         assert_eq!(decimal(7, 0), "7");
+    }
+
+    /// T-0206: a decision taken over says in whose place, or that the role had nobody.
+    #[test]
+    fn a_step_taken_over_says_from_whom() {
+        let nobody = "Nobody in the role could decide this step";
+        let mut line = entry(
+            HistoryEvent::Approve,
+            Some("in_place"),
+            Some("Synthetic reason"),
+        );
+        line.to_role_code = None;
+        let printed = |line: &HistoryEntry| {
+            let data = data("letter", json!({}), vec![line.clone()]);
+            let inputs = layout_inputs(&data, PayslipLanguage::En);
+            inputs["decisions"]["rows"][0].to_string()
+        };
+        assert!(printed(&line).contains(nobody));
+        line.on_behalf_of_membership_id = Some(Uuid::from_u128(9));
+        line.on_behalf_of = Some(person());
+        let row = printed(&line);
+        assert!(!row.contains(nobody) && row.contains("on behalf of Sara Sample"));
     }
 
     /// Both languages typeset, with markup in a comment as plain text and a long history.

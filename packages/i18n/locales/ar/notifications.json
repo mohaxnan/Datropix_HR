@@ -51,7 +51,9 @@
     "discipline_penalty": "قرار الجزاء",
     "payroll_run": "مسير الرواتب",
     "eos_settlement": "تسوية نهاية الخدمة",
-    "loan_change": "طلب تغيير السلفة"
+    "loan_change": "طلب تغيير السلفة",
+    "short_absence": "طلب الاستئذان",
+    "custody_request": "طلب العهدة"
   },
   "payrollRun": {
     "name": {
@@ -62,12 +64,26 @@
       "plain": "مسير رواتب"
     },
     "APPROVAL_WAITING": "{{run}} بانتظار قرارك.",
+    "APPROVAL_REMINDER": "تذكير: {{run}} ما زال بانتظار قرارك.",
+    "APPROVAL_REMINDER_DUE": "تذكير: {{run}} ما زال بانتظار قرارك. موعد القرار {{date}}.",
+    "APPROVAL_STEP_TAKEN": "تصرّف شخص آخر في خطوتك: {{run}}. افتح الطلب لترى من ولماذا.",
+    "APPROVAL_STEP_TAKEN_HANDED_OVER": "أُعطيت خطوتك لشخص آخر: {{run}}. افتح الطلب لترى الاسمين والسبب.",
+    "APPROVAL_STEP_TAKEN_APPROVED": "اعتُمدت خطوتك بدلًا عنك: {{run}}. افتح الطلب لترى من ولماذا.",
+    "APPROVAL_STEP_TAKEN_REJECTED": "رُفض بدلًا عنك: {{run}}. افتح الطلب لترى من ولماذا.",
+    "APPROVAL_STEP_TAKEN_RETURNED": "أُعيد للتعديل بدلًا عنك: {{run}}. افتح الطلب لترى من ولماذا.",
     "REQUEST_APPROVED": "تمت الموافقة على {{run}}.",
     "REQUEST_REJECTED": "تم رفض {{run}}.",
     "APPROVAL_PENDING_LONG": "{{run}} بانتظار القرار {{since}}."
   },
   "kind": {
     "APPROVAL_WAITING": "{{type}} لـ{{name}} بانتظار قرارك.",
+    "APPROVAL_REMINDER": "تذكير: {{type}} لـ{{name}} ما زال بانتظار قرارك.",
+    "APPROVAL_REMINDER_DUE": "تذكير: {{type}} لـ{{name}} ما زال بانتظار قرارك. موعد القرار {{date}}.",
+    "APPROVAL_STEP_TAKEN": "تصرّف شخص آخر في خطوتك: {{type}} لـ{{name}}. افتح الطلب لترى من ولماذا.",
+    "APPROVAL_STEP_TAKEN_HANDED_OVER": "أُعطيت خطوتك لشخص آخر: {{type}} لـ{{name}}. افتح الطلب لترى الاسمين والسبب.",
+    "APPROVAL_STEP_TAKEN_APPROVED": "اعتُمدت خطوتك بدلًا عنك: {{type}} لـ{{name}}. افتح الطلب لترى من ولماذا.",
+    "APPROVAL_STEP_TAKEN_REJECTED": "رُفض بدلًا عنك: {{type}} لـ{{name}}. افتح الطلب لترى من ولماذا.",
+    "APPROVAL_STEP_TAKEN_RETURNED": "أُعيد للتعديل بدلًا عنك: {{type}} لـ{{name}}. افتح الطلب لترى من ولماذا.",
     "REQUEST_APPROVED": "تمت الموافقة على {{type}} لـ{{name}}.",
     "REQUEST_REJECTED": "تم رفض {{type}} لـ{{name}}.",
     "LETTER_READY": "صدر خطاب «{{letter}}» لـ{{name}} وهو جاهز للتنزيل.",
@@ -110,7 +126,12 @@
     "LOAN_COMPLETED": "اكتمل سداد سلفتك.",
     "LOAN_CHANGE_DECIDED_NOT_APPLIED": "لم يُنفَّذ طلب تغيير سلفتك. افتح السلفة لترى السبب.",
     "LOAN_CHANGE_DECIDED": "صدر القرار في طلب تغيير سلفتك.",
-    "LEAVE_CANCELLED": "ألغت الموارد البشرية إجازتك المعتمدة التي تبدأ في {{date}}. السبب في صفحة إجازاتك."
+    "LEAVE_CANCELLED": "ألغت الموارد البشرية إجازتك المعتمدة التي تبدأ في {{date}}. السبب في صفحة إجازاتك.",
+    "SHORT_ABSENCE_WITHDRAWN": "ألغت الموارد البشرية استئذانك المعتمد ليوم {{date}}. السبب في صفحة الطلب.",
+    "CUSTODY_DISPUTED": "اعترض {{name}} على عهدة سُلّمت له في {{date}}. صحّح التسليم أو ألغه.",
+    "CUSTODY_REQUEST_WAITING": "طلب عهدة لـ{{name}} ينتظرك. المطلوب في {{date}}.",
+    "CUSTODY_RETURN_DUE": "موعد إعادة عهدة لديك: {{date}}.",
+    "CUSTODY_RETURN_OVERDUE": "لم يُعِد {{name}} عهدة كان موعد إعادتها {{date}}."
   },
   "settings": {
     "title": "إعدادات التنبيهات",

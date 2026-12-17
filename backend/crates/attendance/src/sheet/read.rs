@@ -95,7 +95,9 @@ pub(super) fn lines_of<'a>(person: &'a Person, records: &'a Records) -> Vec<Line
     }
     for day in records.days.get(&employee).into_iter().flatten() {
         for item in Decidable::ALL {
-            if !day.has(item) {
+            // An approved short absence that settled the day stays in the list, without minutes.
+            let excused = item == Decidable::Policy && day.excused_minutes > 0;
+            if !day.has(item) && !excused {
                 continue;
             }
             let item_type = match item {
@@ -171,6 +173,7 @@ pub(super) fn totals_of(person: &Person, records: &Records) -> SheetTotals {
             totals.early_leave_minutes += day.early_leave_minutes;
             totals.short_minutes += day.short_minutes;
         }
+        totals.excused_minutes += day.excused_minutes;
         match decided(Decidable::Overtime) {
             Some(decision) => {
                 let accepted = decision.accepted_minutes.unwrap_or(0);
@@ -700,6 +703,12 @@ pub(super) fn item_wire(
         } else {
             day.deducted_minutes(&scope.policy)
         },
+        excused_minutes: day.excused_minutes,
+        short_absences: records
+            .short_absences
+            .get(&(employee, day.date))
+            .cloned()
+            .unwrap_or_default(),
         overtime: (line.item_type == SheetItemType::Overtime).then(|| SheetOvertime {
             minutes: day.overtime_minutes,
             accepted_by_pattern: day.overtime_accepted_by_pattern,

@@ -1,5 +1,5 @@
 import { daysBetween, instantToCivilDate } from '@datropix/date-utils';
-import { BanIcon, CircleCheckIcon, ClockIcon, type LucideIcon } from 'lucide-react';
+import { BanIcon, CircleAlertIcon, CircleCheckIcon, ClockIcon, type LucideIcon } from 'lucide-react';
 import { useState } from 'react';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
@@ -13,10 +13,13 @@ import { Sar } from '../payrollUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import type { RunPaymentItem, RunPaymentSummary, SalaryPayment } from './paymentsModel';
 
-const LOOK: Record<RunPaymentItem['status'], { tone: 'success' | 'warning' | 'muted'; icon: LucideIcon }> = {
+const LOOK: Record<RunPaymentItem['status'], { tone: 'success' | 'warning' | 'danger' | 'muted'; icon: LucideIcon }> = {
   DUE: { tone: 'warning', icon: ClockIcon },
   HANDED_OVER: { tone: 'success', icon: CircleCheckIcon },
   NOTHING_TO_PAY: { tone: 'muted', icon: BanIcon },
+  // The employee's own answer: it is read here, the way to give it comes with slice 2.
+  RECEIVED: { tone: 'success', icon: CircleCheckIcon },
+  NOT_RECEIVED: { tone: 'danger', icon: CircleAlertIcon },
 };
 
 /** Where one salary is, as icon and word. */
@@ -55,6 +58,13 @@ export function useWho() {
   return (person: Person) => (person ? pick(person.full_name_ar, person.full_name_en) : t('payments.someone'));
 }
 
+/** The name as it comes with the payments: the list of employees is read in pages and may not have everybody. */
+export function usePaidName() {
+  const { t } = usePayrollTranslation();
+  const pick = usePick();
+  return ({ employee }: RunPaymentItem) => pick(employee.full_name_ar ?? '', employee.full_name_en ?? '') || t('common.unknownEmployee');
+}
+
 /** "for 3 days": a fact about the waiting, not a legal statement. */
 export function useWaiting() {
   const { t } = usePayrollTranslation();
@@ -71,7 +81,7 @@ export function PaymentFact({ item }: { item: RunPaymentItem }) {
   const { t } = usePayrollTranslation();
   const dates = useDateFormatters();
   const waiting = useWaiting();
-  if (item.status === 'HANDED_OVER' && item.payment) {
+  if (item.payment) {
     return (
       <>
         {t('payments.paidOn', { date: dates.civil(item.payment.paid_on) })} · <PaidHow payment={item.payment} />
@@ -108,7 +118,7 @@ export function PaidLine({ payment }: { payment: Payslip['payment'] }) {
   if (!payment) return null;
   return (
     <span className="block text-xs font-normal text-muted-foreground">
-      {payment.status === 'HANDED_OVER' && payment.paid_on && payment.method
+      {payment.paid_on && payment.method
         ? `${t('payments.paidOn', { date: dates.civil(payment.paid_on) })} · ${t(`payments.method.${payment.method}`)}`
         : t(`payments.status.${payment.status}`)}
     </span>

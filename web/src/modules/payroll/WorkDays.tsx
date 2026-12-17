@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next';
 import type { WorkDays } from './payrollTypes';
 import { Sar } from './payrollUi';
 import { usePayrollTranslation } from './usePayrollTranslation';
@@ -8,11 +9,17 @@ export function hasDayChanges(days: WorkDays): boolean {
 }
 
 /**
- * Days added by hand stand apart: "31 + 1 of 31", because "32 of 31" reads like a mistake. Isolated left to right:
- * between Arabic words the two numbers would otherwise change places.
+ * "Days paid: 31 of 31". Days added by hand are said in words after it: "32 of 31" reads like a mistake, and
+ * "31 + 1" reads as "1 + 31" from the right (walk 8). `short` = without the heading, for a column that has one.
  */
-export const paidDays = (days: WorkDays): string =>
-  days.days_added > 0 ? `\u2066${days.days_paid - days.days_added} + ${days.days_added}\u2069` : String(days.days_paid);
+export function paidDaysText(t: TFunction, days: WorkDays, short = false): string {
+  const form = days.days_added > 0 ? 'Added' : '';
+  return t(`workDays.${short ? 'count' : 'paid'}${form}`, {
+    paid: days.days_paid - days.days_added,
+    of: days.days_in_month,
+    added: days.days_added,
+  });
+}
 
 /** Days paid, days not paid and why, and days entered by hand, each with what it moved (T-0198d). */
 export function WorkDaysSection({ days }: { days: WorkDays }) {
@@ -36,7 +43,7 @@ export function WorkDaysSection({ days }: { days: WorkDays }) {
   return (
     <section className="break-inside-avoid">
       <h2 className="mb-2 text-sm font-semibold">{t('workDays.title')}</h2>
-      <p className="text-sm">{t('workDays.paid', { paid: paidDays(days), of: days.days_in_month })}</p>
+      <p className="text-sm">{paidDaysText(t, days)}</p>
       {rows.length > 0 ? (
         <table className="mt-2 w-full text-sm">
           <caption className="sr-only">{t('workDays.title')}</caption>

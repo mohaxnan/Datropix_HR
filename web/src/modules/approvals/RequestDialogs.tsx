@@ -20,6 +20,7 @@ import { FormDialog } from './approvalsUi';
 import { type AnswerErrors, type FormValues, serverAnswerErrors, toAnswers, valuesFromAnswers } from './designer/formModel';
 import { SentForLine } from './forWhom';
 import { RequestFactsLine } from './requestFactsUi';
+import { type Refusal, refusalOf } from './standIn';
 import { type FactsSource, RecordFacts, UnknownFacts } from './resubmitFacts';
 import { RequestFormFields } from './designer/RequestFormFields';
 import { useApprovalsTranslation } from './useApprovalsTranslation';
@@ -131,13 +132,14 @@ export function DecisionDialog({
   const [error, setError] = useState<string | undefined>();
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
-  const [conflict, setConflict] = useState(false);
+  const [refusal, setRefusal] = useState<Refusal | null>(null);
   const required = decision !== 'APPROVE';
   const key = decision === 'APPROVE' ? 'approve' : decision === 'REJECT' ? 'reject' : 'return';
   const confirmKey = decision === 'APPROVE' ? 'confirmApprove' : decision === 'REJECT' ? 'confirmReject' : 'confirmReturn';
 
   async function submit(): Promise<boolean> {
     setFailure(null);
+    setRefusal(null);
     const found = commentError(comment, required);
     setError(found);
     if (found) return true;
@@ -154,7 +156,10 @@ export function DecisionDialog({
       onDecided(outcome.data);
       return false;
     }
-    if (outcome.failure.code === 'CONFLICT') setConflict(true);
+    // Somebody who was given the step may still not decide it (T-0206): that is no "changed meanwhile".
+    const known = outcome.failure.code === 'CONFLICT' ? refusalOf(outcome.failure, 'you') : null;
+    if (known && !known.stale) setRefusal(known);
+    else if (outcome.failure.code === 'CONFLICT') setRefusal({ key: 'approvals:detail.conflict', at: 'form', stale: true });
     else setFailure(outcome.failure);
     return false;
   }
@@ -171,9 +176,9 @@ export function DecisionDialog({
       submitLabel={t(`decide.${confirmKey}`)}
       submitVariant={decision === 'REJECT' ? 'destructive' : 'default'}
     >
-      {conflict ? (
+      {refusal ? (
         <InlineMessage tone="warning" role="alert">
-          {t('detail.conflict')}
+          {t(refusal.key)}
         </InlineMessage>
       ) : null}
       <SentForLine request={request} className="text-sm font-medium" />
@@ -201,7 +206,7 @@ export function CancelDialog({
   onClose,
   onCancelled,
 }: {
-  request: ApprovalRequest;
+  request: Pick<ApprovalRequest, 'id'>;
   onClose: () => void;
   onCancelled: (request: ApprovalRequest) => void;
 }) {
@@ -329,7 +334,7 @@ export function ResubmitDialog({
       setFromRecord(true);
       return false;
     }
-    const fromServer = serverAnswerErrors(outcome.failure.details);
+    const fromServer = serverAnswerErrors(outcome.failure.details, 'answers', fields);
     if (Object.keys(fromServer).length > 0) {
       setAnswerErrors(fromServer);
       return true;
@@ -363,6 +368,7 @@ export function ResubmitDialog({
           values={values}
           errors={answerErrors}
           today={today}
+          requestId={request.id}
           onChange={(key, value) => {
             setValues((prev) => ({ ...prev, [key]: value }));
             if (answerErrors[key]) setAnswerErrors((prev) => Object.fromEntries(Object.entries(prev).filter(([k]) => k !== key)));

@@ -7,7 +7,6 @@ import {
   FileSpreadsheetIcon,
   LockIcon,
   PlusIcon,
-  PrinterIcon,
   SendIcon,
   Trash2Icon,
   TriangleAlertIcon,
@@ -31,11 +30,13 @@ import { filtersQuery } from '@/modules/reports/reportsModel';
 import { useEmployeeDirectory, useMonthLabel } from '@/modules/time/timeUi';
 import { CarriedForwardNote } from './CarriedForward';
 import { CellEntriesDialog } from './CellEntriesDialog';
+import { AmountButton, AmountPanel, TotalPanel } from './AmountPanel';
 import { EmployeePayPanel } from './EmployeePayPanel';
 import { EditEntryButton, EditEntryDialog } from './EntryList';
 import { DeleteEntryDialog, EntryDialog } from './EntryDialog';
 import { type EntryFileEnd, EntryFileSection } from './EntryFileDialog';
 import { EntryFilesButton, EntryFilesDialog, hasFiles } from './EntryFiles';
+import { LegalHint, LegalHintsNote, LegalHintsProvider } from './LegalHints';
 import { PAYROLL_PATHS } from './paths';
 import { BankFileResult, useBankFile } from './payments/paymentsUi';
 import { ReturnNotice, type RunReturn, useRunReturn } from './ReturnedRun';
@@ -84,9 +85,11 @@ import {
   EntryValue,
 } from './payrollUi';
 import { useReturnToRow } from './returnToRow';
-import { hasDayChanges, paidDays } from './WorkDays';
+import { MoneyWarnings, generalWarnings, moneyWarnings } from './MoneyWarnings';
+import { hasDayChanges, paidDaysText } from './WorkDays';
 import { type Chosen, PickBox, PrintResult, SelectionBar, usePayslipPrint } from './RunSelection';
 import { ROW_FACTS, type RowFact, factText } from './runSelectionModel';
+import { RunTableActions } from './RunTableActions';
 import { SortButton, TableTools, ariaSort, useTableView } from './RunTableView';
 import { type ColumnId, DEFAULT_VIEW, FILTER_FACTS, type FilterFact, type FilterOption, type Filters, type SortBy, filterOptions, isFactColumn, isItemColumn, offeredColumns, passes, sorted, validFilters } from './tableView';
 import { type ChangedEntry, uncalculatedChanges, withDeleted, withEdited } from './runEntries';
@@ -112,6 +115,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   const [tab, setTab] = useState<Tab>('employees');
   const [notice, setNotice] = useState<string | null>(null);
   const entries = useApiLoad(() => payrollApi.listEntries(client, run.id), [client, run.id]);
+  const entriesTurn = useRef(0);
   const [changedEntries, setChangedEntries] = useState<ChangedEntry[]>([]);
   const [chosen, setChosen] = useState<Chosen>(new Map());
   const [calculating, setCalculating] = useState(false);
@@ -131,8 +135,17 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
 
   /** Read again without clearing the screen: someone else may have added items. */
   async function refreshEntries() {
+    const turn = ++entriesTurn.current;
     const fresh = await callApi(() => payrollApi.listEntries(client, run.id));
-    if (fresh.ok) entries.setData(fresh.data);
+    // A change made meanwhile is newer than this answer.
+    if (fresh.ok && turn === entriesTurn.current) entries.setData(fresh.data);
+  }
+
+  /** Shows a change at once; what it means for the hints beside the entries only the server knows. */
+  function showEntries(next: RunEntry[]) {
+    if (entries.state.status !== 'ready') return entries.reload();
+    entries.setData({ ...entries.state.data, items: next });
+    void refreshEntries();
   }
 
   /** Entries changed, or the run closed meanwhile: its status and recalculation flag come from the server. */
@@ -171,14 +184,12 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   }
 
   function saved(entry: RunEntry, now: PayrollRun) {
-    if (entries.state.status === 'ready') entries.setData({ items: [...items, entry] });
-    else entries.reload();
+    showEntries([...items, entry]);
     void reread(t(now.status === 'DRAFT' ? 'saved.draft' : 'saved.calculated'));
   }
 
   function savedMany(added: RunEntry[]) {
-    if (entries.state.status === 'ready') entries.setData({ items: [...items, ...added] });
-    else entries.reload();
+    showEntries([...items, ...added]);
     // Done for this group: the bar with the recalculation takes its place.
     setChosen(new Map());
     void reread(t('saved.many', { count: added.length }));
@@ -192,13 +203,13 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   }
 
   function removed(entry: RunEntry) {
-    entries.setData({ items: items.filter((item) => item.id !== entry.id) });
+    showEntries(items.filter((item) => item.id !== entry.id));
     setChangedEntries((prev) => withDeleted(prev, entry, run.calculated_at));
     void reread(t('saved.deleted'));
   }
 
   function edited(before: RunEntry, after: RunEntry) {
-    entries.setData({ items: items.map((item) => (item.id === after.id ? after : item)) });
+    showEntries(items.map((item) => (item.id === after.id ? after : item)));
     setChangedEntries((prev) => withEdited(prev, before, after, run.calculated_at));
     void reread(t('saved.edited'));
   }
@@ -220,7 +231,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   };
 
   return (
-    <>
+    <LegalHintsProvider warnings={entries.state.status === 'ready' ? entries.state.data.legal_warnings : undefined}>
       <PageHeader
         title={t('run.title', { month: monthLabel(run.month) })}
         subtitle={
@@ -277,6 +288,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
           void calculate();
         }}
       />
+      <LegalHintsNote items={items} onShow={tab === 'entries' ? null : () => setTab('entries')} />
       <FilterTabs<Tab>
         label={t('run.sections')}
         value={tab}
@@ -300,7 +312,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
           onCalculate={() => void calculate()}
         />
       ) : null}
-    </>
+    </LegalHintsProvider>
   );
 }
 
@@ -540,7 +552,10 @@ function RunActions({
             ))}
           </dl>
           {run.warning_count > 0 ? (
-            <InlineMessage tone="warning">{t('run.openWarnings', { count: run.warning_count })}</InlineMessage>
+            <>
+              <InDoubt run={run} />
+              <InlineMessage tone="warning">{t('run.openWarnings', { count: run.warning_count })}</InlineMessage>
+            </>
           ) : null}
         </FormDialog>
       ) : null}
@@ -564,6 +579,34 @@ function RunActions({
         </FormDialog>
       ) : null}
     </section>
+  );
+}
+
+/** Before sending: by name, whose amount may be wrong. The other warnings are only counted. */
+function InDoubt({ run }: { run: PayrollRun }) {
+  const { t } = usePayrollTranslation();
+  const pick = usePick();
+  const directory = useEmployeeDirectory();
+  const { state } = useAllPayslips(run.id, run.calculated_at);
+  if (state.status === 'loading') return <p role="status" className="text-sm text-muted-foreground">{t('money.checking')}</p>;
+  if (state.status === 'failed') return <InlineMessage tone="warning" role="alert">{t('money.unknown')}</InlineMessage>;
+  const people = state.data.payslips.filter((payslip) => moneyWarnings(payslip).length > 0);
+  if (people.length === 0) return null;
+  return (
+    <InlineMessage tone="danger" role="alert">
+      <p className="font-semibold">{t('money.beforeSend')}</p>
+      <ul className="max-h-48 list-disc overflow-y-auto ps-5">
+        {people.map((payslip) => {
+          const person = directory.byId.get(payslip.employee_id);
+          return (
+            <li key={payslip.employee_id}>
+              {person ? pick(person.full_name_ar, person.full_name_en) : <bdi dir="ltr">{payslip.employee_code}</bdi>}:{' '}
+              {moneyWarnings(payslip).map((code) => t(`money.short.${code}`)).join(t('common.comma'))}
+            </li>
+          );
+        })}
+      </ul>
+    </InlineMessage>
   );
 }
 
@@ -984,8 +1027,11 @@ function EmployeesTable({
   const [query, setQuery] = useState('');
   const [changedOnly, setChangedOnly] = useState(false);
   const [warningsOnly, setWarningsOnly] = useState(false);
+  const [moneyOnly, setMoneyOnly] = useState(false);
   const [wanted, setWanted] = useState<Filters>({});
   const { view, change: setView } = useTableView();
+  /** The amount whose parts are open; `person` null = the total of those shown. */
+  const [parts, setParts] = useState<{ person: Person | null; column: string; label: string } | null>(null);
   const print = usePayslipPrint(run);
   const tableRef = useReturnToRow(run.id, payslips.state.status === 'ready');
 
@@ -1005,8 +1051,8 @@ function EmployeesTable({
   };
   const people = payslips.state.data.people;
   const factOf = (id: string, fact: RowFact) => factText(people.get(id), fact, pick, t);
-  const dayCount = ({ work_days: days }: Payslip) => (days ? t('payslip.daysOf', { n: paidDays(days), of: days.days_in_month }) : null);
-  const daysOf = ({ work_days: days }: Payslip) => (days ? t('workDays.paid', { paid: paidDays(days), of: days.days_in_month }) : null);
+  const dayCount = ({ work_days: days }: Payslip) => (days ? paidDaysText(t, days, true) : null);
+  const daysOf = ({ work_days: days }: Payslip) => (days ? paidDaysText(t, days) : null);
   // A server without the facts: no empty columns and nothing to choose.
   const offered = ROW_FACTS.filter((fact) => (fact === 'workDays' ? all.some((payslip) => payslip.work_days) : people.size > 0));
   const options = people.size > 0
@@ -1024,12 +1070,15 @@ function EmployeesTable({
       ) as Record<FilterFact, FilterOption[]>)
     : null;
   const filters = options ? validFilters(wanted, options) : {};
+  /** People whose amount may be wrong, not only incomplete. */
+  const inDoubt = all.filter((payslip) => moneyWarnings(payslip).length > 0).length;
   const needle = query.trim().toLowerCase();
   const matching = all
     .map((payslip) => ({ payslip, columns: payslipColumns(payslip), amounts: itemAmounts(payslip), diff: diffs.get(payslip.employee_id), name: nameOf(payslip.employee_id) }))
     .filter(({ payslip, diff, name }) => {
       if (changedOnly && !isChanged(diff)) return false;
       if (warningsOnly && payslip.warnings.length === 0) return false;
+      if (moneyOnly && moneyWarnings(payslip).length === 0) return false;
       if (!passes(people.get(payslip.employee_id), filters)) return false;
       const texts = [name, payslip.employee_code, factOf(payslip.employee_id, 'department'), factOf(payslip.employee_id, 'jobTitle')];
       if (needle && !texts.some((text) => text?.toLowerCase().includes(needle))) return false;
@@ -1093,6 +1142,12 @@ function EmployeesTable({
   };
   const open = { allowances: shownItems('allowances'), deductions: shownItems('deductions') };
   const anyOpen = open.allowances.length > 0 || open.deductions.length > 0;
+  /** Every column on screen in its order, the opened items after their total. */
+  const onScreen = visible.flatMap((id): ColumnId[] => (id === 'allowances' || id === 'deductions' ? [id, ...open[id].map(({ key }) => key).filter(isItemColumn)] : [id]));
+  const amountOf = (person: Person | null, column: string, label: string, halalas: number, signed = false) => (
+    <AmountButton halalas={halalas} signed={signed} about={[label, person ? person.name : t('amount.ofShown')].join(t('common.comma'))} onOpen={() => setParts({ person, column, label })} />
+  );
+  const partsOf = parts?.person ? all.find((payslip) => payslip.employee_id === parts.person?.id) : undefined;
   const sumItem = (key: string) => rows.reduce((total, row) => total + (row.amounts.get(key) ?? 0), 0);
   // With many columns the table scrolls sideways: the employee stays in view.
   const scrolls = anyOpen || visible.some((id) => isFactColumn(id) || isItemColumn(id));
@@ -1144,11 +1199,11 @@ function EmployeesTable({
   /** The last row: exact sums, in halalas, of the rows on screen. */
   const totalCells = (id: ColumnId) => {
     if (isFactColumn(id) || id === 'diff') return <td key={id} className={tdClasses} />;
-    if (isItemColumn(id)) return <td key={id} className={itemClasses}><Sar halalas={sumItem(id)} /></td>;
+    if (isItemColumn(id)) return <td key={id} className={itemClasses}>{amountOf(null, id, labelOf(id), sumItem(id))}</td>;
     return (
       <Fragment key={id}>
-        <td className={moneyClasses}><Sar halalas={sum((c) => c[id])} /></td>
-        {isGroup(id) ? open[id].map((item) => <td key={item.key} className={itemClasses}><Sar halalas={sumItem(item.key)} /></td>) : null}
+        <td className={moneyClasses}>{amountOf(null, id, labelOf(id), sum((c) => c[id]))}</td>
+        {isGroup(id) ? open[id].map((item) => <td key={item.key} className={itemClasses}>{amountOf(null, item.key, item.label, sumItem(item.key))}</td>) : null}
       </Fragment>
     );
   };
@@ -1161,16 +1216,9 @@ function EmployeesTable({
         </Field>
         <CheckboxField name="changed" label={t('table.changedOnly')} checked={changedOnly} onChange={setChangedOnly} />
         <CheckboxField name="warnings" label={t('table.warningsOnly')} checked={warningsOnly} onChange={setWarningsOnly} />
-        <Button
-          type="button"
-          variant="outline"
-          className="max-md:h-11"
-          disabled={print.busy || all.length === 0}
-          onClick={() => print.print('all', all.map((payslip) => payslip.employee_id), nameOf)}
-        >
-          <PrinterIcon aria-hidden="true" />
-          {t('print.all')}
-        </Button>
+        {moneyOnly || inDoubt > 0 ? (
+          <CheckboxField name="money" label={t('money.only', { n: inDoubt })} checked={moneyOnly} onChange={setMoneyOnly} />
+        ) : null}
         <TableTools
           wide={wide}
           view={{ ...view, sort }}
@@ -1182,13 +1230,18 @@ function EmployeesTable({
           onFilters={setWanted}
         />
       </div>
-      <div className="mb-2">
-        <PrintResult print={print} scope="all" run={run} outdated={changed} nameOf={nameOf} />
-      </div>
-      <p className="mb-2 text-sm text-muted-foreground" role="status">
-        <span>{t('table.count', { shown: rows.length, total: all.length })}</span>
-        {partial && rows.length > 0 ? <span className="block">{t('view.partNote')}</span> : null}
-      </p>
+      <RunTableActions
+        run={run}
+        calculatedAt={payslips.state.data.calculatedAt}
+        shown={shown.map(({ id }) => id)}
+        shownByCode={matching.map(({ payslip }) => payslip.employee_id)}
+        all={all.map((payslip) => payslip.employee_id)}
+        columns={onScreen}
+        print={print}
+        outdated={changed}
+        nameOf={nameOf}
+        onStale={month.onStale}
+      />
       {missing > 0 ? <p className="mb-2 text-sm text-muted-foreground">{t('view.missing', { count: missing })}</p> : null}
       {carriedCount > 0 ? (
         <InlineMessage tone="info" className="mb-2">
@@ -1239,11 +1292,12 @@ function EmployeesTable({
             <tbody>
               {rows.map(({ payslip, columns, amounts, diff, name }) => {
                 const highlighted = isChanged(diff);
-                const itemCell = (key: string) => {
+                const person = { id: payslip.employee_id, name };
+                const itemCell = (key: string, label: string) => {
                   const amount = amounts.get(key);
                   return (
                     <td key={key} className={itemClasses}>
-                      {amount === undefined ? '—' : <Sar halalas={amount} />}
+                      {amount === undefined ? '—' : amountOf(person, key, label, amount)}
                     </td>
                   );
                 };
@@ -1256,10 +1310,10 @@ function EmployeesTable({
                 const noAccount = !wide && people.get(payslip.employee_id)?.payment_method === 'NO_BANK_ACCOUNT';
                 const show = onShow(payslip.employee_id, name);
                 /** A cell HR can add to: the calculated amount, what is not in it yet, and the button. */
-                const entryCell = (kind: EntryKind, amount: number) => (
+                const entryCell = (kind: EntryKind, id: 'allowances' | 'overtime' | 'deductions', amount: number) => (
                   <td className={moneyClasses}>
                     <div className="flex flex-col items-end gap-1.5">
-                      <Sar halalas={amount} />
+                      {amountOf(person, id, labelOf(id), amount)}
                       {kind === 'OVERTIME' ? <OvertimeRate payslip={payslip} /> : null}
                       {wide ? <EntryMarks changes={changes} employeeId={payslip.employee_id} name={name} kind={kind} onShow={show} editable={add !== null} /> : null}
                       {wide && add ? <AddEntryButton kind={kind} name={name} onAdd={add} /> : null}
@@ -1268,24 +1322,24 @@ function EmployeesTable({
                 );
                 const cells = (id: ColumnId) => {
                   if (isFactColumn(id)) return <td key={id} className={tdClasses}>{(id === 'workDays' ? dayCount(payslip) : factOf(payslip.employee_id, id)) ?? '—'}</td>;
-                  if (isItemColumn(id)) return itemCell(id);
+                  if (isItemColumn(id)) return itemCell(id, labelOf(id));
                   if (isGroup(id)) {
                     return (
                       <Fragment key={id}>
-                        {entryCell(id === 'allowances' ? 'ADDITION' : 'DEDUCTION', columns[id])}
-                        {open[id].map((item) => itemCell(item.key))}
+                        {entryCell(id === 'allowances' ? 'ADDITION' : 'DEDUCTION', id, columns[id])}
+                        {open[id].map((item) => itemCell(item.key, item.label))}
                       </Fragment>
                     );
                   }
-                  if (id === 'overtime') return <Fragment key={id}>{entryCell('OVERTIME', columns.overtime)}</Fragment>;
+                  if (id === 'overtime') return <Fragment key={id}>{entryCell('OVERTIME', id, columns.overtime)}</Fragment>;
                   if (id === 'diff') {
                     return (
                       <td key={id} className={moneyClasses}>
-                        <DiffCell diff={diff} joined={directory.byId.get(payslip.employee_id)?.hire_date?.slice(0, 7) === run.month} />
+                        <DiffCell diff={diff} amount={(halalas) => amountOf(person, id, labelOf(id), halalas, true)} joined={directory.byId.get(payslip.employee_id)?.hire_date?.slice(0, 7) === run.month} />
                       </td>
                     );
                   }
-                  return <td key={id} className={cn(moneyClasses, id === 'net' && 'font-semibold')}><Sar halalas={columns[id]} /></td>;
+                  return <td key={id} className={cn(moneyClasses, id === 'net' && 'font-semibold')}>{amountOf(person, id, labelOf(id), columns[id])}</td>;
                 };
                 return (
                   <tr key={payslip.employee_id} data-employee={payslip.employee_id} className={`border-t border-border ${highlighted ? 'bg-warning-bg' : ''}`}>
@@ -1294,13 +1348,14 @@ function EmployeesTable({
                         <PersonButton name={name} onOpen={() => setPanel({ id: payslip.employee_id, name })} />
                         <span className="block text-xs font-normal text-muted-foreground">
                           <bdi dir="ltr" className="font-mono">{payslip.employee_code}</bdi>
-                          {payslip.warnings.length > 0 ? (
+                          {generalWarnings(payslip).length > 0 ? (
                             <span className="ms-2 inline-flex items-center gap-1 text-warning-fg">
                               <TriangleAlertIcon className="size-3.5" aria-hidden="true" />
-                              {t('table.hasWarnings', { count: payslip.warnings.length })}
+                              {t('table.hasWarnings', { count: generalWarnings(payslip).length })}
                             </span>
                           ) : null}
                         </span>
+                        <MoneyWarnings payslip={payslip} />
                         {under ? <span className="block text-xs font-normal text-muted-foreground">{under}</span> : null}
                         {payslip.work_days && hasDayChanges(payslip.work_days) && !factColumns.includes('workDays') ? (
                           <span className="block text-xs font-normal text-muted-foreground">{daysOf(payslip)}</span>
@@ -1341,6 +1396,25 @@ function EmployeesTable({
         ) : null}
         <PrintResult print={print} scope="chosen" run={run} outdated={changed} nameOf={nameOf} />
       </SelectionBar>
+      {parts && !parts.person ? (
+        <TotalPanel run={run} payslips={rows.map(({ payslip }) => payslip)} column={parts.column} columnLabel={parts.label} lineLabel={lineLabel} onClose={() => setParts(null)} />
+      ) : null}
+      {parts?.person && partsOf ? (
+        <AmountPanel
+          run={run}
+          payslip={partsOf}
+          name={parts.person.name}
+          column={parts.column}
+          columnLabel={parts.label}
+          entries={entered.filter((entry) => entry.employee_id === partsOf.employee_id && !month.isNew(entry))}
+          pending={changed}
+          lineLabel={lineLabel}
+          diff={diffs.get(partsOf.employee_id)}
+          comparison={comparison.state.status === 'ready' ? comparison.state.data : null}
+          onWhole={() => setPanel(parts.person)}
+          onClose={() => setParts(null)}
+        />
+      ) : null}
       {panel ? (
         <EmployeePayPanel
           {...panelMonth(month)}
@@ -1375,7 +1449,7 @@ function OvertimeRate({ payslip }: { payslip: Payslip }) {
 }
 
 /** Net difference vs last month: the signed amount + a word (never colour alone). */
-function DiffCell({ diff, joined }: { diff: ComparisonItem | undefined; /** Hired in this month: only then is he "new". */ joined: boolean }) {
+function DiffCell({ diff, amount, joined }: { diff: ComparisonItem | undefined; amount: (halalas: number) => ReactNode; /** Hired in this month: only then is he "new". */ joined: boolean }) {
   const { t } = usePayrollTranslation();
   if (!diff) return <span className="text-muted-foreground">—</span>;
   if (diff.change === 'NEW') {
@@ -1388,7 +1462,7 @@ function DiffCell({ diff, joined }: { diff: ComparisonItem | undefined; /** Hire
   if (diff.net_difference === 0) return <span className="text-muted-foreground">{t('diff.same')}</span>;
   return (
     <span className="font-semibold">
-      <Sar halalas={diff.net_difference} signed />{' '}
+      {amount(diff.net_difference)}{' '}
       <span className="sr-only">{diff.net_difference > 0 ? t('diff.up') : t('diff.down')}</span>
     </span>
   );
@@ -1453,6 +1527,7 @@ function EntriesPanel({ month }: { month: RunMonth }) {
                   <td className={tdClasses}>
                     {lineLabel(entry)}
                     {isNew(entry) ? null : <CorrectedNote entry={entry} stale={run.needs_recalculation} />}
+                    <LegalHint entry={entry} />
                   </td>
                   <td className={moneyClasses}>
                     {entry.kind === 'DEDUCTION' && entry.amount !== null ? <Sar halalas={-entry.amount} unit /> : <EntryValue entry={entry} />}

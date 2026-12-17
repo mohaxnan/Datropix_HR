@@ -6,6 +6,8 @@ import { Field, InlineMessage, Input } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
+import { PERMISSION, usePermissions } from '@/lib/permissions';
+import { PaperButton } from '@/modules/custody/custodyUi';
 import { useCustodyTranslation } from '@/modules/custody/useCustodyTranslation';
 import { eosApi } from './eosApi';
 import { type CustodyErrors, type CustodyFormValues, WAIVER_MAX, WAIVER_MIN, custodyFormOf, custodyServerErrors, uncharged, validateCustody } from './eosModel';
@@ -34,6 +36,7 @@ export function EosCustodySection({
 }) {
   const { t } = useEosTranslation();
   const client = useApiClient();
+  const { can } = usePermissions();
   const items = settlement.custody;
   const [values, setValues] = useState<CustodyFormValues>(() => custodyFormOf(settlement));
   const [errors, setErrors] = useState<CustodyErrors>({ amounts: {} });
@@ -68,7 +71,10 @@ export function EosCustodySection({
         {t('custody.title')}
       </h2>
       {items.length === 0 ? (
-        <InlineMessage tone="success">{t('custody.none')}</InlineMessage>
+        <>
+          <InlineMessage tone="success">{t('custody.none')}</InlineMessage>
+          {can(PERMISSION.custodyAssignmentRead) ? <PaperButton paper={{ kind: 'CLEARANCE', employeeId: settlement.employee_id }} /> : null}
+        </>
       ) : (
         <>
           <p className="text-sm text-muted-foreground">{editable ? t('custody.hint') : t('custody.readOnlyHint')}</p>

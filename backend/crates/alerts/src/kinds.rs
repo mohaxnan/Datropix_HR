@@ -94,6 +94,10 @@ pub enum NotificationKind {
     /// A request still waits for your decision: somebody reminded you, or its time limit is near
     /// (`due_date` = the limit, `pending_days` = days since it was sent, T-0206).
     ApprovalReminder,
+    /// A step that waited for you was given to somebody else or decided in your place (`decision` =
+    /// HANDED_OVER / APPROVED / REJECTED / RETURNED, with `actor` and `given_to`; the reason stands on
+    /// the request, T-0206).
+    ApprovalStepTaken,
     /// An employee reported a problem with a custody hand-over (never his text, T-0154).
     CustodyDisputed,
     /// A custody request waits for the hand-over or the collection (`due_date` = the day wanted,
@@ -103,10 +107,22 @@ pub enum NotificationKind {
     CustodyReturnDue,
     /// An item was expected back on `due_date` and is still with the employee (daily scan, T-0154).
     CustodyReturnOverdue,
+    /// HR took back an approved short absence of yours (`due_date` = its day, T-0207).
+    ShortAbsenceWithdrawn,
+    /// Your salary of `period` was recorded as paid: say whether it arrived (T-0150).
+    SalaryPaid,
+    /// You have not said yet whether that salary arrived (daily scan, once, T-0150).
+    SalaryReceiptReminder,
+    /// An employee says that his salary of `period` did not arrive (never his text, T-0150).
+    SalaryNotReceived,
+    /// HR recorded that you signed for your salary of `period`: say so when it did not arrive (T-0150).
+    SalarySheetRecorded,
+    /// The payment record of your salary of `period` was withdrawn (T-0150).
+    SalaryRecordUndone,
 }
 
 impl NotificationKind {
-    pub const ALL: [NotificationKind; 42] = [
+    pub const ALL: [NotificationKind; 49] = [
         NotificationKind::ApprovalWaiting,
         NotificationKind::RequestApproved,
         NotificationKind::RequestRejected,
@@ -145,10 +161,17 @@ impl NotificationKind {
         NotificationKind::AttendanceDifferenceAdded,
         NotificationKind::LeaveCancelled,
         NotificationKind::ApprovalReminder,
+        NotificationKind::ApprovalStepTaken,
         NotificationKind::CustodyDisputed,
         NotificationKind::CustodyRequestWaiting,
         NotificationKind::CustodyReturnDue,
         NotificationKind::CustodyReturnOverdue,
+        NotificationKind::ShortAbsenceWithdrawn,
+        NotificationKind::SalaryPaid,
+        NotificationKind::SalaryReceiptReminder,
+        NotificationKind::SalaryNotReceived,
+        NotificationKind::SalarySheetRecorded,
+        NotificationKind::SalaryRecordUndone,
     ];
 
     pub const fn db_value(self) -> &'static str {
@@ -191,10 +214,17 @@ impl NotificationKind {
             NotificationKind::AttendanceDifferenceAdded => "ATTENDANCE_DIFFERENCE_ADDED",
             NotificationKind::LeaveCancelled => "LEAVE_CANCELLED",
             NotificationKind::ApprovalReminder => "APPROVAL_REMINDER",
+            NotificationKind::ApprovalStepTaken => "APPROVAL_STEP_TAKEN",
             NotificationKind::CustodyDisputed => "CUSTODY_DISPUTED",
             NotificationKind::CustodyRequestWaiting => "CUSTODY_REQUEST_WAITING",
             NotificationKind::CustodyReturnDue => "CUSTODY_RETURN_DUE",
             NotificationKind::CustodyReturnOverdue => "CUSTODY_RETURN_OVERDUE",
+            NotificationKind::ShortAbsenceWithdrawn => "SHORT_ABSENCE_WITHDRAWN",
+            NotificationKind::SalaryPaid => "SALARY_PAID",
+            NotificationKind::SalaryReceiptReminder => "SALARY_RECEIPT_REMINDER",
+            NotificationKind::SalaryNotReceived => "SALARY_NOT_RECEIVED",
+            NotificationKind::SalarySheetRecorded => "SALARY_SHEET_RECORDED",
+            NotificationKind::SalaryRecordUndone => "SALARY_RECORD_UNDONE",
         }
     }
 
@@ -293,17 +323,18 @@ pub struct NotificationParams {
     /// Expiry / contract end / probation end date; CUSTODY_*: the date the asset was handed over,
     /// CUSTODY_REQUEST_WAITING: the day wanted, CUSTODY_RETURN_*: the expected return;
     /// VIOLATION_RECORDED: the last day of the statement window; OBJECTION_*: the answer deadline;
-    /// LEAVE_CANCELLED: the first day of the leave; APPROVAL_REMINDER: the time limit of the step.
+    /// LEAVE_CANCELLED: the first day of the leave; APPROVAL_REMINDER: the time limit of the step;
+    /// SHORT_ABSENCE_WITHDRAWN: the day of the absence.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub due_date: Option<CivilDate>,
     /// Scan alerts: the lead-days threshold reached (0 = the date has come).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub threshold_days: Option<i32>,
-    /// PAYSLIP_AVAILABLE, and the approval kinds of a `payroll_run`: the payroll month `YYYY-MM`;
+    /// PAYSLIP_AVAILABLE, SALARY_*, and the approval kinds of a `payroll_run`: the payroll month `YYYY-MM`;
     /// ATTENDANCE_*: the attendance month.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub period: Option<String>,
-    /// PAYSLIP_AVAILABLE: the payroll run of the payslip.
+    /// PAYSLIP_AVAILABLE, SALARY_*: the payroll run of the payslip.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub run_id: Option<Uuid>,
     /// APPROVAL_PENDING_LONG: the days-waiting threshold reached. CUSTODY_UNACKNOWLEDGED: the real
@@ -318,6 +349,13 @@ pub struct NotificationParams {
     /// notification's `legal_entity`, read live.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub legal_entity_id: Option<Uuid>,
+    /// APPROVAL_STEP_TAKEN: the employee who gave your step away or decided it; his name is the
+    /// notification's `actor`, read live (T-0206).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub actor_employee_id: Option<Uuid>,
+    /// APPROVAL_STEP_TAKEN: the employee who got the step; his name is the notification's `given_to`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub given_to_employee_id: Option<Uuid>,
 }
 
 impl NotificationParams {

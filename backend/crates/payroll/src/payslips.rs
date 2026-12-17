@@ -185,8 +185,16 @@ async fn name_components(tx: &mut TenantTx, payslip: &mut Payslip) -> Result<(),
 /// The free names on the lines of `payslips` (T-0180), by code; the Arabic name stands in for a missing
 /// English one.
 pub(crate) fn free_names(payslips: &[Payslip]) -> BTreeMap<String, PayComponentName> {
+    free_names_of_lines(payslips.iter().flat_map(|p| &p.lines))
+}
+
+/// [`free_names`] of single lines. The name of a correction line carries its month (T-0203): it is the name of
+/// that line, not of its code.
+pub(crate) fn free_names_of_lines<'a>(
+    lines: impl Iterator<Item = &'a PayLine>,
+) -> BTreeMap<String, PayComponentName> {
     let mut names: BTreeMap<String, PayComponentName> = BTreeMap::new();
-    for line in payslips.iter().flat_map(|p| &p.lines) {
+    for line in lines.filter(|line| line.correction.is_none()) {
         let Some(name_ar) = &line.name_ar else {
             continue;
         };
@@ -231,6 +239,11 @@ pub struct PayslipEmployee {
     pub employee_id: Uuid,
     /// The employee number today.
     pub employee_code: String,
+    /// His name: the list of employees is read in pages, so a larger run must not depend on it.
+    #[serde(default)]
+    pub full_name_ar: String,
+    #[serde(default)]
+    pub full_name_en: String,
     /// The department (org unit); null when none is set.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub org_unit_name_ar: Option<String>,
@@ -254,6 +267,8 @@ impl From<people::payroll::PayrollRowFacts> for PayslipEmployee {
         PayslipEmployee {
             employee_id: facts.employee_id,
             employee_code: facts.employee_code,
+            full_name_ar: facts.full_name_ar,
+            full_name_en: facts.full_name_en,
             org_unit_name_ar,
             org_unit_name_en,
             job_title_ar,
@@ -583,7 +598,7 @@ fn to_my_item(row: &sqlx::postgres::PgRow) -> Result<MyPayslipItem, sqlx::Error>
 
 /// The caller's own payslip of a LOCKED run with its run, or 404 (unknown run, not locked, or no
 /// payslip of the caller in it — the same answer, so nothing leaks about other runs).
-async fn own_payslip(
+pub(crate) async fn own_payslip(
     tx: &mut TenantTx,
     caller: &Caller<'_>,
     run_id: Uuid,
@@ -855,7 +870,8 @@ pub struct ComparisonItem {
     pub previous_gross: Option<Money>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub current_gross: Option<Money>,
-    /// The line codes whose amount differs, sorted.
+    /// The line codes whose amount differs, sorted. A name that was joined into another one counts as that
+    /// one, also in a month that still carries it.
     pub changed_codes: Vec<String>,
 }
 
@@ -894,20 +910,23 @@ pub async fn comparison(
         .await?
         .ok_or_else(AppError::not_found)?;
     let previous_start = previous_month(run.period_start.as_naive());
-    let previous_id: Option<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM payroll_runs WHERE tenant_id = $1 AND legal_entity_id = $2 AND period_start = $3",
-    )
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(run.legal_entity_id)
-    .bind(previous_start)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(query_failed("find previous run"))?;
-    let current = payslips_of(&mut tx, run_id, None).await?;
-    let previous = match previous_id {
+    let previous_id = previous_run_id(&mut tx, &run).await?;
+    let mut current = payslips_of(&mut tx, run_id, None).await?;
+    let mut previous = match previous_id {
         Some(id) => payslips_of(&mut tx, id, None).await?,
         None => Vec::new(),
     };
+    // A name that was joined into another one after one of the months was locked is no difference (T-0170).
+    let joined = crate::name_join::joined_codes(&mut tx).await?;
+    for line in previous
+        .iter_mut()
+        .chain(&mut current)
+        .flat_map(|payslip| &mut payslip.lines)
+    {
+        if let Some(code) = joined.get(&line.code) {
+            line.code.clone_from(code);
+        }
+    }
     let mut result = compare(&run, previous_id, previous_start, &previous, &current);
     let codes: BTreeSet<String> = result
         .items
@@ -921,6 +940,22 @@ pub async fn comparison(
     result.names = crate::reporting::printed_names(&mut tx, &codes, &free).await?;
     tx.commit().await?;
     Ok(result)
+}
+
+/// The run of the same legal entity in the month before `run`.
+pub(crate) async fn previous_run_id(
+    tx: &mut TenantTx,
+    run: &PayrollRun,
+) -> Result<Option<Uuid>, AppError> {
+    sqlx::query_scalar(
+        "SELECT id FROM payroll_runs WHERE tenant_id = $1 AND legal_entity_id = $2 AND period_start = $3",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run.legal_entity_id)
+    .bind(previous_month(run.period_start.as_naive()))
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("find previous run"))
 }
 
 fn previous_month(start: NaiveDate) -> NaiveDate {
@@ -1055,6 +1090,7 @@ mod tests {
             name_ar: None,
             name_en: None,
             overtime: None,
+            correction: None,
         }];
         if absence > 0 {
             lines.push(PayLine {
@@ -1067,6 +1103,7 @@ mod tests {
                 name_ar: None,
                 name_en: None,
                 overtime: None,
+                correction: None,
             });
         }
         Payslip {

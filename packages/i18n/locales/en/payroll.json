@@ -17,7 +17,7 @@
     "subtitle": "One run per legal entity and month: calculate it, review it, send it for approval, then lock it and download the WPS file.",
     "new": "New run",
     "newTitle": "New payroll run",
-    "newHint": "Choose the legal entity and month. The run starts as a draft; then calculate it.",
+    "newHint": "Choose the legal entity and month, and check them: a run can't be deleted once it is created. It starts as a draft; then calculate it.",
     "create": "Create run",
     "entity": "Legal entity",
     "allEntities": "All legal entities",
@@ -187,7 +187,7 @@
     "hasWarnings_one": "1 warning",
     "hasWarnings_other": "{{count}} warnings",
     "total": "Total",
-    "openHint": "Press a column name to sort the table by it. Press the arrow beside “Allowances and additions” or “Deductions” to see one column per item.",
+    "openHint": "Press any amount to see what it is made of. Press a column name to sort by it, and the arrow beside “Allowances and additions” or “Deductions” to see one column per item.",
     "byItem": "item by item",
     "itemOf": {
       "allowances": "Of allowances and additions:",
@@ -275,6 +275,8 @@
   "line": {
     "WORK_DAYS_ADDED": "Work days added",
     "WORK_DAYS_DEDUCTED": "Work days deducted",
+    "CORRECTION_ADDED": "Correction of an earlier payslip",
+    "CORRECTION_DEDUCTED": "Taken back: correction of an earlier payslip",
     "BASIC": "Basic salary",
     "HOUSING": "Housing allowance",
     "OTHER": "Other allowances",
@@ -322,7 +324,7 @@
     "addHint": "Paid every month from the effective date, like a transport or phone allowance.",
     "nameAr": "Name in Arabic",
     "nameEn": "Name in English",
-    "codeHint": "An English code, like TRANSPORT.",
+    "nameEnHint": "Shown on the English payslip.",
     "amountLabel": "Monthly amount in SAR",
     "remove": "Delete",
     "removeTitle": "Delete “{{name}}”?",
@@ -333,7 +335,6 @@
     "added": "The allowance was added.",
     "removed": "The allowance was deleted.",
     "error": {
-      "reserved": "This code is reserved by the system. Choose another one.",
       "toBeforeFrom": "The end date is before the start date."
     }
   },
@@ -413,6 +414,8 @@
     "notTracked": "The payment of this month was not followed in the system, because it was locked before payment records existed. This doesn't mean that anybody was left unpaid.",
     "status": {
       "DUE": "Not paid yet",
+      "RECEIVED": "Paid, receipt confirmed",
+      "NOT_RECEIVED": "Says not received",
       "HANDED_OVER": "Paid",
       "NOTHING_TO_PAY": "Nothing to pay"
     },
@@ -507,6 +510,9 @@
     "history": "History",
     "event": {
       "RECORDED": "{{name}} recorded the payment directly",
+      "RECEIVED": "Receipt confirmed, recorded by {{name}}",
+      "NOT_RECEIVED": "{{name}} said that nothing was received",
+      "RECEIPT_UNDONE": "{{name}} took the record of the receipt back",
       "UNDONE": "{{name}} undid the payment record",
       "LOCKED": "The run was locked, the amount is"
     },
@@ -534,9 +540,81 @@
     "SAUDI_NEW": "Saudi (new scheme)",
     "NON_SAUDI": "Non-Saudi (occupational hazards)"
   },
+  "join": {
+    "title": "Join “{{name}}” into another name",
+    "about": "For two names that were written for the same thing. Choose the name that stays, then look at what will happen before you confirm.",
+    "into": "The name that stays",
+    "intoHint": "Of the same kind, and in use now.",
+    "choose": "Choose a name",
+    "preview": "What joining will do",
+    "moves": "Items of open runs that take the name “{{name}}”: {{n}}.",
+    "offered": "“{{from}}” is no longer suggested. Whoever writes it finds “{{into}}”.",
+    "again": "Calculated runs to recalculate before you send them: {{n}}.",
+    "stays": "Items that keep the name “{{name}}” in runs sent for approval, approved or locked, with their payslips: {{n}}.",
+    "amounts": "No amount changes, and two items are never added up into one.",
+    "runs": "Runs with this name",
+    "runMoves": "Items that move: {{n}}",
+    "runStays": "Items that stay as they are: {{n}}",
+    "both": "Employees who have both names: {{n}}",
+    "bothHelp": "Somebody with both names in one month may have had the item entered twice. Check the items in the run; joining deletes neither.",
+    "basis": "The legal basis that stays: {{basis}}.",
+    "basisLeft": "The basis of “{{name}}” ({{basis}}) isn't taken over.",
+    "forever": "Joining can't be undone.",
+    "foreverWhy": "Afterwards nothing tells which item had which name.",
+    "confirm": "Join the names for good",
+    "cancel": "No, keep both",
+    "changed": "Something changed after this was shown, so nothing was joined. This is what will happen now: review it, then confirm.",
+    "unsure": "The connection was lost before the answer came, and we don't know whether the names were joined. Press the join button again: nothing happens twice.",
+    "outdated": "One of the names changed meanwhile: it was joined or stopped. Close this window to see the list now.",
+    "done": "“{{from}}” and “{{into}}” are one name now: “{{into}}”.",
+    "doneAgain": "Recalculate the calculated runs with this name before you send them ({{n}}).",
+    "wentInto": "Joined into “{{name}}”",
+    "another": "another name"
+  },
+  "basis": {
+    "label": "Legal basis of the deduction (optional)",
+    "hint": "What allows this deduction? A record for HR: it changes no amount and no run, and it stops nothing.",
+    "none": "Not recorded",
+    "note": "Note on the basis (optional)",
+    "noteHint": "Such as the number of a judgment or where the consents are kept. For HR only; never on a payslip.",
+    "noteLong": "The note is too long. Use at most 500 characters.",
+    "is": "Basis: {{basis}}",
+    "missing": "No basis recorded",
+    "name": {
+      "WRITTEN_CONSENT": "The employee's written consent",
+      "EMPLOYER_LOAN": "Repayment of a company loan",
+      "STATUTORY": "A contribution the law asks for",
+      "SAVINGS_FUND": "Savings fund",
+      "HOUSING_SCHEME": "Housing scheme for employees",
+      "VIOLATION_OR_DAMAGE": "Violation or damage",
+      "COURT_ORDER": "Court judgment"
+    },
+    "means": {
+      "WRITTEN_CONSENT": "Each employee agreed to this deduction in writing. Attach the consent to the item in the run.",
+      "EMPLOYER_LOAN": "The employee pays back a loan from the company in parts.",
+      "STATUTORY": "A contribution that the law requires, such as social insurance.",
+      "SAVINGS_FUND": "The employee's share in a savings fund the company runs.",
+      "HOUSING_SCHEME": "The employee's instalment in a housing scheme the company offers.",
+      "VIOLATION_OR_DAMAGE": "A fine for a violation, or the price of company property the employee damaged or lost.",
+      "COURT_ORDER": "A debt of the employee that a court decided."
+    }
+  },
+  "legal": {
+    "record": "Record the basis",
+    "show": "Show the items",
+    "gap": {
+      "BASIS_MISSING": "Please check: no legal basis is recorded for this name.",
+      "CONSENT_FILE_MISSING": "Please check: the basis of this name is the employee's written consent, and this item has no file that can be opened.",
+      "LOAN_ABOVE_TENTH": "Please check: this deduction is SAR {{amount}}, and a tenth of the wage due is SAR {{limit}} by the last calculation. That is the limit for repaying a loan in one deduction (Labor Law, Article 92).",
+      "COURT_DEBT_ABOVE_QUARTER": "Please check: this employee's court debts of the month are SAR {{amount}}, and a quarter of the wage due is SAR {{limit}} by the last calculation. That is the limit, unless the judgment says otherwise (Labor Law, Article 92).",
+      "DAMAGE_ABOVE_FIVE_DAYS": "Please check: this employee's deductions for violations and damage in the month are SAR {{amount}}, and five days' wage is SAR {{limit}} by the last calculation. That is the limit for a month (Labor Law, Article 91)."
+    },
+    "summary_one": "1 deduction deserves a check of its legal basis or limit. This is only a reminder; it doesn't stop the run.",
+    "summary_other": "{{count}} deductions deserve a check of their legal basis or limit. This is only a reminder; it doesn't stop the run."
+  },
   "names": {
     "title": "Addition and deduction names",
-    "subtitle": "Every name your company wrote for an addition or a deduction. Change a name, or stop it so that new items can't use it.",
+    "subtitle": "Every name your company wrote for an addition or a deduction. Change it, join two that mean the same, or stop it so that new items can't use it.",
     "caption": "Your company's names",
     "filter": "Names to show",
     "current": "In use ({{n}})",
@@ -553,6 +631,7 @@
     "usedPhone": "Items: {{n}}, last month: {{month}}",
     "noEnglish": "No English name",
     "edit": "Change name",
+    "join": "Join into another name",
     "stop": "Stop name",
     "resume": "Use again",
     "emptyTitle": "Your company hasn't written a name yet",
@@ -580,11 +659,12 @@
     "resumeKeeps": "No saved item and no payslip changes.",
     "cancelStop": "No, keep it",
     "taken": "Your company already has this name; it may be stopped. Write another name.",
-    "takenHelp": "Do both names mean the same? Changing the name doesn't join them. Stop this name and use the other one for new items. Earlier items keep the name “{{name}}”.",
-    "takenStop": "Stop “{{name}}”",
+    "takenHelp": "Do both names mean the same? Changing the name doesn't join them, but you can join them into one.",
+    "takenJoin": "Join into “{{name}}”",
+    "takenStopped": "The other name is stopped. If both mean the same, use it again first, then join this one into it.",
     "listedName": "This is one of the ready names every company has. Write another name.",
     "done": {
-      "edited": "The name “{{name}}” is saved.",
+      "edited": "“{{name}}” is saved.",
       "recalc": "The name “{{name}}” is saved. If it is in a calculated run you haven't sent yet, recalculate that run before you send it.",
       "stopped": "The name “{{name}}” is stopped. You will find it in the stopped list.",
       "resumed": "The name “{{name}}” is in use again."
@@ -693,7 +773,7 @@
     "title": "{{month}} items from an Excel file",
     "about": "Choose the file to see what will happen to every row. Nothing is saved until you press the save button.",
     "step1": "Download the template and fill it in",
-    "step1Text": "It has a row for every employee in the run. Fill in the type, item name and amount for those who have an item this month (for overtime, only the minutes), and leave the other rows as they are. For a second item, copy the employee's row.",
+    "step1Text": "It has a row for every employee in the run. Fill in the type, item name and amount for those who have an item this month (for overtime, only the time in minutes: two and a half hours = 150), and leave the other rows as they are. For a second item, copy the employee's row.",
     "template": "Download the template",
     "templateDone": "Template downloaded. Fill it in, save it in Excel, then choose it here.",
     "step2": "Choose the filled-in file",
@@ -783,7 +863,7 @@
         "REQUIRED": "Enter the overtime minutes.",
         "OUT_OF_RANGE": "Overtime minutes are from 1 to 20000.",
         "NOT_ALLOWED": "Minutes are for overtime only. Leave the cell empty.",
-        "other": "Enter the overtime minutes as a whole number, like 90."
+        "other": "Enter the time in minutes as a whole number: 2:30 is 150."
       },
       "note": {
         "REQUIRED": "An “Other” item needs a note that explains it.",
@@ -963,9 +1043,25 @@
       "entered": "Entered this month"
     }
   },
+  "money": {
+    "only": "Only those whose pay may be wrong ({{n}})",
+    "checking": "Checking the warnings that may mean wrong pay…",
+    "unknown": "The warnings that may mean wrong pay couldn't be checked. Look at the run's table before sending.",
+    "beforeSend": "Check these people before sending. Their pay may be wrong:",
+    "short": {
+      "NET_NEGATIVE": "Net below zero",
+      "NO_CONTRACT": "No contract in force",
+      "DEDUCTED_DAYS_MAY_REPEAT": "The same day may be deducted twice",
+      "UNPAID_DAYS_OVER_EMPLOYMENT": "More days deducted than employed",
+      "MANUAL_DEDUCTIONS_OVER_HALF_WAGE": "Deductions by hand exceed half the wage"
+    }
+  },
   "workDays": {
     "title": "Work days",
     "paid": "Days paid: {{paid}} of {{of}}",
+    "paidAdded": "Days paid: {{paid}} of {{of}}, plus days added: {{added}}",
+    "count": "{{paid}} of {{of}} days",
+    "countAdded": "{{paid}} of {{of}} days, plus days added: {{added}}",
     "why": "Reason",
     "days": "Days",
     "amount": "Effect (SAR)",
@@ -1012,7 +1108,7 @@
     "hidden_other": "{{count}} of them aren't in the current search, but what you do here includes them."
   },
   "print": {
-    "all": "Print all payslips",
+    "all": "Print all payslips of the run ({{n}})",
     "chosen": "Print selected payslips",
     "preparing": "Preparing the payslips in one file. A large file can take a while…",
     "done_one": "A file with 1 payslip was downloaded. Open it and print it.",
@@ -1027,7 +1123,8 @@
     "part": "Payslips {{from}} to {{to}}",
     "partDone": "(downloaded)",
     "without_one": "{{count}} ticked employee has no payslip in this run and is not in the file: {{names}}.",
-    "without_other": "{{count}} ticked employees have no payslip in this run and are not in the file: {{names}}."
+    "without_other": "{{count}} ticked employees have no payslip in this run and are not in the file: {{names}}.",
+    "shown": "Print payslips of those shown ({{n}})"
   },
   "many": {
     "title": {
@@ -1221,5 +1318,27 @@
       "count": "Check now",
       "open": "Open the list and the steps"
     }
+  },
+  "download": {
+    "all": "Download table as Excel ({{n}})",
+    "shown": "Download those shown as Excel ({{n}})",
+    "busy": "Preparing the file…",
+    "done_one": "Downloaded a file with 1 employee and the columns shown.",
+    "done_other": "Downloaded a file with {{count}} employees and the columns shown.",
+    "outdated": "Something changed after the last calculation; the amounts in the file are from that calculation.",
+    "stale": "The run was calculated again after this table was opened, so no file was made. The table is up to date now: check it, then download again."
+  },
+  "amount": {
+    "title": "Parts of {{column}}: {{name}}",
+    "totalTitle": "Parts of {{column}}: total of those shown",
+    "ofShown": "total of those shown",
+    "pending": "Something in the run changed after the last calculation. This amount does not include it until you press “Recalculate”.",
+    "netIs": "Net = earnings less deductions.",
+    "now": "Net of {{month}}",
+    "before": "Net of {{month}}",
+    "changed": "Items that changed",
+    "whole": "Open the whole pay",
+    "people_one": "1 employee",
+    "people_other": "{{count}} employees"
   }
 }

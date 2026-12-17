@@ -17,7 +17,9 @@ import type {
   PositionInput,
 } from '@/modules/people/peopleTypes';
 import { unitsWithoutHead, withHead } from './departmentHeads';
+import { createDraftHandlers } from './draftHandlers';
 import { createEmployeeFileHandlers, errorBody } from './employeeFileHandlers';
+import { type FileDecision, type FilesDb, fileCounts } from './filesHandlers';
 import { overviewHandlers } from './employeeOverviewMock';
 import { createJobHandlers } from './jobChangeHandlers';
 import { MOCK_LEGAL_ENTITIES, type PeopleDb, createPeopleDb, employeeId } from './peopleData';
@@ -255,12 +257,38 @@ function toPosition(base: Position | null, input: PositionInput): Position {
   };
 }
 
+/** The papers of moves and of raises: never in one's own file, and not on a move that was not made. */
+export function linkDecisionPapers(db: PeopleDb, files: FilesDb): void {
+  db.files = files;
+  const change = (employeeId: string | undefined, action: string): FileDecision => {
+    if (!employeeId) return { status: 404 };
+    // The signed-in mock user is employee 0.
+    return action !== 'open' && action !== 'check' && employeeId === db.employees[0]?.id ? { status: 409, field: 'employee_id', code: 'OWN_RECORD' } : null;
+  };
+  files.modules.employment_change_paper = (id, action) => {
+    const found = db.job.changes.find((one) => one.id === id);
+    const no = change(found?.employee.id, action);
+    if (no || action === 'open' || action === 'check') return no;
+    return found?.status === 'SCHEDULED' || found?.status === 'APPLIED' ? null : { status: 409, field: 'employment_change_id', code: 'CHANGE_CLOSED' };
+  };
+  files.modules.employment_event_paper = (id, action) => change([...db.events.values()].flat().find((one) => one.id === id)?.employee_id, action);
+}
+
 export function createPeopleHandlers(db: PeopleDb = createPeopleDb()): RequestHandler[] {
   const find = (id: unknown) => db.employees.find((e) => e.id === id);
   const notFound = () => errorBody(404, 'NOT_FOUND');
   return [
     ...createEmployeeFileHandlers(db),
     ...createJobHandlers(db),
+    ...createDraftHandlers(db, (input, contract) => {
+      const created = applyInput(db, input, null, employeeId(db.employees.length + 1000));
+      if (created instanceof Response) return created;
+      const first = contract ? toContract(created.id, `0c100000-0000-4000-8000-${String(++sequence).padStart(12, '0')}`, contract) : null;
+      if (first instanceof Response) return first;
+      db.employees.push(created);
+      if (first) db.contracts.set(created.id, [first]);
+      return created;
+    }),
     // T-0140: the caller's reporting line (the mock user is employee 0, everyone's manager): names + code only.
     http.get('*/v1/people/team', () =>
       HttpResponse.json({
@@ -353,10 +381,31 @@ export function createPeopleHandlers(db: PeopleDb = createPeopleDb()): RequestHa
       const contract = toContract(base.employee_id, base.id, (await request.json()) as ContractInput, base.created_at);
       if (contract instanceof Response) return contract;
       db.contracts.set(base.employee_id, list.map((c) => (c.id === base.id ? contract : c)));
-      return HttpResponse.json(contract);
+      const raised = contract.total_salary !== base.total_salary;
+      const changes = (['basic_salary', 'housing_allowance', 'other_allowances', 'end_date', 'weekly_hours'] as const)
+        .filter((field) => contract[field] !== base[field])
+        .map((field) => ({ field, before: base[field] === null ? null : String(base[field]), after: contract[field] === null ? null : String(contract[field]) }));
+      if (changes.length === 0) return HttpResponse.json(contract);
+      const event = {
+        id: `0f400000-0000-4000-8000-${String(++sequence).padStart(12, '0')}`,
+        employee_id: base.employee_id,
+        event_type: raised ? ('SALARY_CHANGE' as const) : ('CONTRACT_CHANGE' as const),
+        effective_date: db.today,
+        changes,
+        created_at: new Date().toISOString(),
+      };
+      db.events.set(base.employee_id, [event, ...(db.events.get(base.employee_id) ?? [])]);
+      return HttpResponse.json({ ...contract, history_event_id: event.id });
     }),
     http.get('*/v1/people/employees/:id/events', ({ params }) =>
-      find(params.id) ? HttpResponse.json({ items: db.events.get(String(params.id)) ?? [] }) : notFound(),
+      find(params.id) ? HttpResponse.json({
+            items: (db.events.get(String(params.id)) ?? []).map((event) => ({
+              ...event,
+              ...(event.employment_change_id
+                ? fileCounts(db.files, 'employment_change_paper', event.employment_change_id)
+                : fileCounts(db.files, 'employment_event_paper', event.id)),
+            })),
+          }) : notFound(),
     ),
     http.get('*/v1/people/org-units', ({ request }) => {
       // T-0191: the departments the entity's employees are (or were) in, and the ones above them.

@@ -248,6 +248,14 @@
         "label": "Round late minutes down",
         "desc": "Each day's late minutes are rounded down only. It changes the late minutes shown, and the late deduction if that is on."
       },
+      "time_short_absence_month_minutes": {
+        "label": "Monthly limit of short absence, in minutes",
+        "desc": "How many minutes of short absence an employee may ask for in one month. 0 means no limit, the default. Example: 240 minutes are 4 hours. Approved and waiting requests count. This changes no salary now."
+      },
+      "time_short_absence_over_limit": {
+        "label": "Above the short absence limit",
+        "desc": "Works only when you set a limit. Warning is the safe default: no necessary request is stopped, and the manager decides."
+      },
       "alerts_lead_days": {
         "label": "Days before an expiry to alert",
         "desc": "HR and the manager are alerted this many days before a document, contract or probation ends."
@@ -259,6 +267,10 @@
       "alerts_approval_pending_days": {
         "label": "Days before reminding approvers",
         "desc": "Approvers are reminded when a request has waited this many days (1–90)."
+      },
+      "approvals_remind_before_days": {
+        "label": "Days to remind an approver before the decision is due",
+        "desc": "One automatic reminder goes to whoever the request waits for, this many days before the time limit of the step (1–14). Enter 0 to turn it off. Steps without a time limit are not affected."
       },
       "alerts_disabled_kinds": {
         "label": "Alerts turned off",
@@ -351,7 +363,6 @@
         "STOP": "Stop the confirmation"
       },
       "close_day": {
-        "MONTH_END": "End of the month",
         "20": "Day 20",
         "21": "Day 21",
         "22": "Day 22",
@@ -360,13 +371,22 @@
         "25": "Day 25",
         "26": "Day 26",
         "27": "Day 27",
-        "28": "Day 28"
+        "28": "Day 28",
+        "MONTH_END": "End of the month"
       },
       "late_rounding": {
         "0": "No rounding",
         "5": "5 minutes",
         "10": "10 minutes",
         "15": "15 minutes"
+      },
+      "short_absence_over": {
+        "WARN": "Warn: the request is sent, and the employee and whoever decides see that it is above the limit",
+        "STOP": "Stop: a request above the limit cannot be sent"
+      },
+      "short_absence_limit": {
+        "none": "No limit",
+        "minutes": "{{minutes}} minutes ({{hours}} in hours and minutes)"
       },
       "late": {
         "NONE": "Do not deduct",
@@ -643,7 +663,8 @@
       "role_compare": "Compare two roles",
       "alert_schedule": "Alert days and alert types",
       "work_locations": "Work locations",
-      "special_cases": "Special cases"
+      "special_cases": "Special cases",
+      "custody_types": "Custody types and undertaking"
     },
     "syn": {
       "COMPANY": "company profile, logo, commercial registration, unified number, establishment, الشركة، الشعار، السجل التجاري، الرقم الموحد، المنشأة",
@@ -680,7 +701,8 @@
       "alert_schedule": "expiry alerts, iqama, contract end, انتهاء الإقامة، انتهاء العقد، مواعيد التنبيه",
       "work_locations": "branches, sites, offices, الفروع، المواقع، مقر العمل",
       "special_cases": "special cases, punch exempt, ramadan reduced hours, حالات خاصة، معفى من البصمة، دوام رمضان المخفض، الساعات المخفضة",
-      "TASK_RULES": "مهام، قواعد المهام، سير العمل، أتمتة، ماذا يحدث بعد الاعتماد، متابعة، tasks, rules, workflow, automation, after approval, follow-up"
+      "TASK_RULES": "مهام، قواعد المهام، سير العمل، أتمتة، ماذا يحدث بعد الاعتماد، متابعة، tasks, rules, workflow, automation, after approval, follow-up",
+      "custody_types": "custody types, undertaking, accessories, أنواع العهد، نص التعهد، ملحقات"
     },
     "key_syn": {
       "work_weekend_days": "weekend, days off, rest days, الويكند، العطلة الأسبوعية، الإجازة الأسبوعية، أيام الراحة",
@@ -697,6 +719,8 @@
       "time_sheet_open_exceptions": "exceptions, sheet, كشف الحضور، استثناءات",
       "time_sheet_close_day": "close day, cut-off, إقفال الشهر، تاريخ الإقفال",
       "time_late_rounding_minutes": "rounding, late minutes, تقريب التأخير",
+      "time_short_absence_month_minutes": "short absence, leave early, limit, استئذان، حد شهري",
+      "time_short_absence_over_limit": "short absence, limit, stop, warn, استئذان، تجاوز الحد",
       "leave_annual_carry_over_max_days": "carry over, balance, الترحيل، رصيد الإجازة",
       "security_session_idle_minutes": "session, timeout, auto sign out, الجلسة، تسجيل الخروج التلقائي، المهلة",
       "security_session_absolute_minutes": "session, timeout, الجلسة، المهلة",
@@ -705,6 +729,7 @@
       "alerts_lead_days": "expiry, iqama, reminder days, انتهاء، الإقامة، أيام التذكير",
       "alerts_custody_ack_days": "custody, acknowledgement, العهدة، الاستلام",
       "alerts_approval_pending_days": "pending, waiting, approvals, الطلبات المعلقة، التأخر في الموافقة",
+      "approvals_remind_before_days": "automatic reminder, approver, due, تذكير تلقائي، المعتمد، قبل الموعد",
       "alerts_disabled_kinds": "turn off alerts, إيقاف التنبيهات",
       "today_show_birthdays": "birthday, birthdays, أعياد الميلاد، الميلاد",
       "discipline_statement_window_days": "statement, defence, الإفادة، مهلة الرد، الدفاع",
@@ -737,6 +762,7 @@
       "overtime_day": "The overtime hour in the payroll run",
       "sheet_payroll": "Payroll from the monthly attendance sheet",
       "late_rounding": "Late minutes in attendance · the late deduction",
+      "short_absence": "new short absence requests. Requests already sent stay as they are",
       "weekend_days": "leave day counts · the default schedule · the Today board",
       "week_start": "how weeks show in schedules and reports",
       "weekly_hours": "overtime and hourly wage calculations",

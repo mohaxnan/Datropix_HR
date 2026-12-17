@@ -24,6 +24,8 @@ discipline = { workspace = true }
 jobs = { workspace = true }
 kernel = { workspace = true }
 leave = { workspace = true }
+# Payments whose receipt nobody confirmed, in the daily scan (T-0150).
+payroll = { workspace = true }
 people = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

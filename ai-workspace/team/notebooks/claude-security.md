@@ -12,6 +12,20 @@
 - Never review my own work.
 
 ## 2. Current state of my area (true today)
+- **2026-12-17 PR #528 integration 0055-0058 @ 7f150761: APPROVED + merged** (local --no-ff, noreply, in my own worktree
+  sec-528 checked out at origin/main: a second worktree outside the allowed folder is blocked for git). Joining code
+  (held_by_run, wage_due_of, makers_of_run) checked with numbers; 0055/0056 identical to signed heads, 0057/0058 comment-only.
+  Merge with #520: client NotificationKind description kept both. q528-1..5 in T-0116. Review
+  `reports/security/2026-12-17_claude-security_PR-528_integration-0055-0058.md`.
+  LESSON: when the signed "SQL hash" recipe is unknown, diff the migration against the signed head instead of guessing a hash.
+- **2026-12-17 PR #520 T-0206 act-for-twice @ 3c5623fb: APPROVED + merged** (local, --no-ff, noreply; follow-up of my
+  s499-1). Giving a step away now counts like deciding it (caller through `may_take_step`, ordinary approval checks
+  own and `on_behalf_of` hand-overs). Delegate's notice has no names. Backlog q520-1..3 (delegate-acted approval not
+  counted as the principal's in `may_take_step`). Nothing run (no cargo). Lesson: for four-eyes rules, list every row
+  that carries a person (actor AND on_behalf_of) and every entry point (decide, decide_for, hand_over) as a matrix.
+- **2026-12-17 PR #508 T-0210 s3 @ 663febaa: APPROVED, not merged** (goes via integration/0051-0054). Drafts: one
+  row-bound ciphertext, tenant-wide write only, expiry enforced in every read, finish under FOR UPDATE. Summary:
+  personal parts need personal.read, print audited (parts only). Backlog s508-1..7. Nothing run (no cargo).
 - **2026-12-16 PR #489 T-0224 @ cda12c21 (contains #481): APPROVED + merged** (local, --no-ff, noreply). CI images
   moved off Docker Hub to public.ecr.aws/docker/library, ghcr.io (publishers), mirror.gcr.io (frontend, now pinned).
   Every digest unchanged; I asked each registry's API anonymously (tag and pin → same sha256). Backlog s489-1..3.
@@ -746,3 +760,23 @@
   - Backlog s486-1..5 (self hand-over has no OWN rule; 404-vs-403 + row lock before reach).
 - Lesson: when a merge folder is outside the session's allowed dirs, reset the own clean detached worktree to origin/main and
   merge there instead; and in a type/category fallback join, check a UNIQUE index stops a second matching row (money count).
+
+## 7z17. 2026-12-17 — PR #504 T-0154 own hand-over + 404 parity; PR #501 T-0150 spec (fast lane, reviewer + merger)
+- #504 APPROVE @ 945ef773 (ci-gate green). `refuse_own` on assign (incl. request_id path → `complete_issue`) and on transfer
+  receiver; every other move via `lock_managed`; `require_on_record` = 404 unless read-reach, reach before row lock. Main had moved (#497,
+  T-0206 matrix rows); auto-merged, independent by reading, not compiled together. Card conflict only (kept both). Backlog s504-1 (employee-keyed routes 403/404).
+- #501 docs only, no private content; merged.
+- Lesson: git `-C <dir outside allowed>` works for plain commands, but a bare SHA arg may be taken as a path and blocked: use the
+  own allowed worktree for diffs (`HEAD...origin/main`) — and with root pathspecs (`:/backend`): the shell cwd had drifted into a
+  subfolder and a relative pathspec silently gave an empty diff ("main changed no code"), which was false.
+
+## 7z18. 2026-12-17 — PR #509 + task/T-0150-s2-receipt, T-0150 slices 1+2 server (fast lane, reviewer only, no merge)
+- APPROVE both @ e167362a (slice 1 PR head f48c4e68). Static only; CI pending / not seen. Review file
+  reports/security/2026-12-17_PR509-T-0150-s1-s2-review.md, backlog s509-1..6.
+  - Paid once: run row lock → is_repeat → pick (DUE only, expected_version) + open-place unique index + one RECORDED per
+    place; full net from the payslip + trigger; OWN_SALARY on every HR move; bank file LOCKED only, open places left out.
+  - "Not received": sheet date ≥ last denial over all places of the payslip (Rust); sheet undo returns NOT_RECEIVED, and
+    0058's new trigger block refuses RECEIVED → HANDED_OVER after a denial on that place. Undo + record again clears the
+    tile by design (s509-1).
+- Lesson: for "his word must stay", list every state move that can leave the denied state (undo, re-record, sheet,
+  sheet-undo) and check which one is guarded per place and which per payslip.

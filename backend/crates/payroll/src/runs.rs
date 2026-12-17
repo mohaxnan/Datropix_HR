@@ -13,7 +13,7 @@
 //! leave, punches, penalties, GOSI rates) is checked when the run is sent and when it is locked
 //! ([`crate::inputs`], T-0217, T-0219).
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use access::Caller;
 use approvals::requests::{RequestStatus, SubmitInput};
@@ -31,8 +31,9 @@ use crate::calc::{
     EmployeeMonth, LateRule, PayLine, SickReduction, calculate, deduction_budget,
     late_within_the_day, manual_deductions, monthly_penalty_cap,
 };
+use crate::company_names::{self, EntryLegalWarning};
 use crate::entry_files::{ENTRY_OWNER_TYPE, count_files};
-use crate::entry_names::{self, EntryItem};
+use crate::entry_names::{self, EntryItem, KnownName};
 use crate::gosi::{GosiRegime, terms_on};
 use crate::payslips::{CarriedLine, CarryReason, PayslipFacts};
 use crate::work_days::Employment;
@@ -253,6 +254,19 @@ pub struct RunEntry {
 pub struct RunEntryList {
     /// Oldest first.
     pub items: Vec<RunEntry>,
+    /// What to check for the lawfulness of deductions (T-0170): at most one per entry. They refuse nothing and
+    /// change no amount. Only in the list of an open run; otherwise empty. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub legal_warnings: Vec<EntryLegalWarning>,
+}
+
+impl RunEntryList {
+    fn of(items: Vec<RunEntry>) -> Self {
+        RunEntryList {
+            items,
+            legal_warnings: Vec::new(),
+        }
+    }
 }
 
 /// A new one-off entry.
@@ -491,20 +505,31 @@ pub(crate) async fn load(tx: &mut TenantTx, id: Uuid) -> Result<Option<PayrollRu
     Ok(run)
 }
 
-/// T-0218: a calculated run priced its overtime with another rule than the company has now: it asks
-/// for a new calculation. Runs already sent or approved are checked at the
-/// lock ([`crate::inputs`]); locked runs keep their figures.
+/// A calculated run asks for a new calculation when it priced its overtime with another rule than the
+/// company has now (T-0218), or when it was sent while one of its names was joined into another and is open
+/// again (T-0170). Runs already sent or approved are checked at the lock ([`crate::inputs`]); locked runs
+/// keep their figures.
 async fn flag_outdated(tx: &mut TenantTx, runs: &mut [PayrollRun]) -> Result<(), AppError> {
     let calculated: Vec<Uuid> = runs
         .iter()
         .filter(|run| run.status == RunStatus::Calculated && !run.needs_recalculation)
         .map(|run| run.id)
         .collect();
-    let outdated = crate::overtime::outdated(tx, &calculated).await?;
+    let outdated = outdated(tx, &calculated).await?;
     for run in runs {
         run.needs_recalculation |= outdated.contains(&run.id);
     }
     Ok(())
+}
+
+/// The runs among `calculated` that [`flag_outdated`] is about.
+pub(crate) async fn outdated(
+    tx: &mut TenantTx,
+    calculated: &[Uuid],
+) -> Result<HashSet<Uuid>, AppError> {
+    let mut found = crate::overtime::outdated(tx, calculated).await?;
+    found.extend(crate::name_join::runs_with_joined(tx, calculated).await?);
+    Ok(found)
 }
 
 /// The run's status, row-locked for the rest of the transaction (404 unknown).
@@ -557,7 +582,7 @@ const CHECK_ATTEMPTS: u8 = 3;
 /// 409 `run: PAYROLL_BUSY`: the data the pay depends on did not stand still.
 fn inputs_moving() -> AppError {
     conflict(
-        "Data this payroll run depends on is being changed right now. Nothing was done; try again in a moment.",
+        "The pay data of this company is being changed right now. Nothing was done; try again in a moment.",
         "run",
         loans::PAYROLL_BUSY,
     )
@@ -789,7 +814,7 @@ pub async fn add_entries(
             && stored_with_bulk_key(&mut tx, run_id, keys[0]).await? == stored.len()
         {
             count_files(&mut tx, &mut stored).await?;
-            return Ok(RunEntryList { items: stored });
+            return Ok(RunEntryList::of(stored));
         }
         if used || !stored.is_empty() {
             return Err(key_reused());
@@ -826,7 +851,7 @@ pub async fn add_entries(
     }
     mark_stale(&mut tx, &run).await?;
     tx.commit().await?;
-    Ok(RunEntryList { items })
+    Ok(RunEntryList::of(items))
 }
 
 /// The note as it is stored: trimmed, `None` when nothing is left.
@@ -1082,11 +1107,16 @@ pub async fn list_entries(
         .ok_or_else(AppError::not_found)?;
     let mut items = entries_of(&mut tx, run_id).await?;
     count_files(&mut tx, &mut items).await?;
+    let mut legal_warnings = Vec::new();
     if run.status.is_open() {
         use_current_names(&mut tx, items.iter_mut()).await?;
+        legal_warnings = company_names::legal_warnings(&mut tx, run_id, &items).await?;
     }
     tx.commit().await?;
-    Ok(RunEntryList { items })
+    Ok(RunEntryList {
+        items,
+        legal_warnings,
+    })
 }
 
 /// A change of one entry of an open run. Employee and kind stay: delete the entry and add another for
@@ -1386,8 +1416,9 @@ pub(crate) async fn entries_of(tx: &mut TenantTx, run_id: Uuid) -> Result<Vec<Ru
         .map_err(query_failed("decode payroll entry"))
 }
 
-/// T-0170: entries of an OPEN run take the name the company gives their code now. The copy in the entry
-/// stays as it was saved: it is what a run shows once it was sent for approval.
+/// T-0170: entries of an OPEN run take the name the company gives their code now; with a joined name, the
+/// name it was joined into. The copy in the entry stays as it was saved: it is what a run shows once it was
+/// sent for approval.
 pub(crate) async fn use_current_names(
     tx: &mut TenantTx,
     entries: impl Iterator<Item = &mut RunEntry>,
@@ -1396,15 +1427,17 @@ pub(crate) async fn use_current_names(
     if named.is_empty() {
         return Ok(());
     }
-    let names: HashMap<String, (String, Option<String>)> = entry_names::all_remembered(tx)
+    let names: HashMap<String, KnownName> = entry_names::all_remembered(tx)
         .await?
         .into_iter()
-        .map(|known| (known.name.0, (known.name.1, known.name.2)))
+        .map(|known| (known.name.0.clone(), known))
         .collect();
     for entry in &mut named {
-        if let Some((name_ar, name_en)) = names.get(&entry.code) {
-            entry.name_ar = Some(name_ar.clone());
-            entry.name_en.clone_from(name_en);
+        let known = names.get(&entry.code);
+        let joined = known.and_then(|known| names.get(known.joined_into.as_ref()?));
+        if let Some(KnownName { name, .. }) = joined.or(known) {
+            entry.name_ar = Some(name.1.clone());
+            entry.name_en.clone_from(&name.2);
         }
     }
     Ok(())
@@ -1476,6 +1509,7 @@ pub async fn calculate_run(
         .await?;
     caller.require(&mut tx, RUN_MANAGE).await?;
     reopen_returned(&mut tx, caller, meta, run_id).await?;
+    crate::name_join::follow(&mut tx, caller, meta, run_id).await?;
     let run = calculate_in(module, &mut tx, run_id).await?;
     audit::record(
         &mut tx,
@@ -1548,24 +1582,41 @@ pub async fn calculate_in(
     tx: &mut TenantTx,
     run_id: Uuid,
 ) -> Result<PayrollRun, AppError> {
-    calculate_up_to(module, tx, run_id, None).await
+    calculate_up_to(module, tx, run_id, None, None).await
 }
 
-/// [`calculate_in`] with the attendance of the month up to `counted_to`; None = up to yesterday.
-pub(crate) async fn calculate_up_to(
+/// One person's month as the calculation reads it, before loans and penalties.
+pub(crate) struct PersonMonth {
+    pub employee: people::payroll::PayrollEmployee,
+    pub regime: GosiRegime,
+    pub employed_days: i64,
+    pub facts: PayslipFacts,
+    /// None = no contract covers the month.
+    pub month: Option<EmployeeMonth>,
+}
+
+pub(crate) struct Months {
+    /// By employee code.
+    pub people: Vec<PersonMonth>,
+    /// The last day whose attendance is counted.
+    attendance_to: NaiveDate,
+    /// Nobody of the run has a punch in the month (T-0182).
+    unrecorded: bool,
+}
+
+/// What the modules say today about the month of `run`, for everyone it covers or for `only` one person (T-0203).
+/// Reads only, whatever the state of the run is.
+pub(crate) async fn months_of(
     module: &Payroll,
     tx: &mut TenantTx,
-    run_id: Uuid,
+    run: &PayrollRun,
+    entries: &[RunEntry],
     counted_to: Option<NaiveDate>,
-) -> Result<PayrollRun, AppError> {
-    let run = lock_status(tx, run_id).await?;
-    if !run.status.is_open() {
-        return Err(not_open());
-    }
-    ensure_setup(tx).await?;
+    only: Option<Uuid>,
+) -> Result<Months, AppError> {
     let (from, to) = (run.period_start.as_naive(), run.period_end.as_naive());
     let days_in_period = (to - from).num_days() + 1;
-    let employees =
+    let mut employees =
         people::payroll::employees_for_period(tx, run.legal_entity_id, from, to, None).await?;
     let ids: Vec<Uuid> = employees.iter().map(|e| e.id).collect();
     let settings = tenancy::current_settings(tx).await?;
@@ -1580,6 +1631,18 @@ pub(crate) async fn calculate_up_to(
     // Attendance: the days of the month up to yesterday (today is still running).
     let today = module.today();
     let attendance_to = to.min(counted_to.unwrap_or(today.pred_opt().unwrap_or(today)));
+    // T-0182: when nobody in the run punched all month, the default shift would count every work day
+    // as absent. Nobody loses pay because attendance was never recorded: it is left out, with the
+    // warning NO_ATTENDANCE_RECORDED (the cause can also be a file nobody imported).
+    let unrecorded =
+        attendance_to >= from && !attendance::punches::any_punch(tx, &ids, from, to).await?;
+    let ids: Vec<Uuid> = match only {
+        Some(one) => {
+            employees.retain(|e| e.id == one);
+            employees.iter().map(|e| e.id).collect()
+        }
+        None => ids,
+    };
     let facts: Vec<_> = people::directory::employees_employed_between(tx, from, to)
         .await?
         .into_iter()
@@ -1587,11 +1650,6 @@ pub(crate) async fn calculate_up_to(
         .collect();
     attendance::ensure_setup(tx).await?;
     let own_work_days = attendance::book::work_days_per_week(tx, &facts, to).await?;
-    // T-0182: when nobody in the run punched all month, the default shift would count every work day
-    // as absent. Nobody loses pay because attendance was never recorded: it is left out, with the
-    // warning NO_ATTENDANCE_RECORDED (the cause can also be a file nobody imported).
-    let unrecorded =
-        attendance_to >= from && !attendance::punches::any_punch(tx, &ids, from, to).await?;
     let days = if unrecorded {
         HashMap::new()
     } else {
@@ -1621,19 +1679,8 @@ pub(crate) async fn calculate_up_to(
         .map(|e| (e.id, e.end_date.map_or(to, |end| end.min(to))))
         .collect();
     let recurring = crate::components::recurring_on(tx, &last_days).await?;
-    let mut entries = entries_of(tx, run_id).await?;
-    use_current_names(tx, entries.iter_mut()).await?;
-    let free_names = free_names_of(&entries);
-
-    // Pass 1 (T-0125): each employee's month with the run's own entries only, to find the wage
-    // due and the legal room for loans and penalties — Labour Law Art. 93 (all deductions, the
-    // GOSI employee share included, ≤ half the wage due; T-0128) and Art. 70 (penalties ≤ 5 days'
-    // wage a month per kind).
-    let mut prepared = Vec::with_capacity(employees.len());
-    let mut budgets: HashMap<Uuid, i64> = HashMap::new();
-    let mut penalty_caps: HashMap<Uuid, i64> = HashMap::new();
-    let mut manual_over_half: Vec<Uuid> = Vec::new();
-    for employee in &employees {
+    let mut people = Vec::with_capacity(employees.len());
+    for employee in employees {
         let first = employee.hire_date.max(from);
         let last = employee.end_date.map_or(to, |end| end.min(to));
         let employed_days = if last >= first {
@@ -1726,8 +1773,61 @@ pub(crate) async fn calculate_up_to(
             last_day: CivilDate::from_naive(last),
             monthly_wage: month.as_ref().map_or(0, EmployeeMonth::monthly_wage),
         });
+        people.push(PersonMonth {
+            employee,
+            regime,
+            employed_days,
+            facts,
+            month,
+        });
+    }
+    Ok(Months {
+        people,
+        attendance_to,
+        unrecorded,
+    })
+}
+
+/// [`calculate_in`] with the attendance of the month up to `counted_to`; None = up to yesterday. `sent_at` = when
+/// the run was sent for approval: a correction of an earlier payslip made after it belongs to the run after
+/// this one (T-0203); None = every correction.
+pub(crate) async fn calculate_up_to(
+    module: &Payroll,
+    tx: &mut TenantTx,
+    run_id: Uuid,
+    counted_to: Option<NaiveDate>,
+    sent_at: Option<Timestamp>,
+) -> Result<PayrollRun, AppError> {
+    let run = lock_status(tx, run_id).await?;
+    if !run.status.is_open() {
+        return Err(not_open());
+    }
+    ensure_setup(tx).await?;
+    let (from, to) = (run.period_start.as_naive(), run.period_end.as_naive());
+    let days_in_period = (to - from).num_days() + 1;
+    let mut entries = entries_of(tx, run_id).await?;
+    use_current_names(tx, entries.iter_mut()).await?;
+    let free_names = free_names_of(&entries);
+    let Months {
+        people: prepared,
+        attendance_to,
+        unrecorded,
+    } = months_of(module, tx, &run, &entries, counted_to, None).await?;
+    let ids: Vec<Uuid> = prepared.iter().map(|p| p.employee.id).collect();
+
+    // Pass 1 (T-0125): each employee's month with the run's own entries only, to find the wage
+    // due and the legal room for loans and penalties — Labour Law Art. 93 (all deductions, the
+    // GOSI employee share included, ≤ half the wage due; T-0128) and Art. 70 (penalties ≤ 5 days'
+    // wage a month per kind).
+    let mut budgets: HashMap<Uuid, i64> = HashMap::new();
+    let mut penalty_caps: HashMap<Uuid, i64> = HashMap::new();
+    let mut manual_over_half: Vec<Uuid> = Vec::new();
+    for PersonMonth {
+        employee, month, ..
+    } in &prepared
+    {
         // Without a contract there is no pay: nothing is held (the budget stays 0).
-        if let Some(month) = &month {
+        if let Some(month) = month {
             let half = deduction_budget(&calculate(month));
             let manual = manual_deductions(month);
             if manual > half {
@@ -1738,7 +1838,6 @@ pub(crate) async fn calculate_up_to(
         } else {
             budgets.insert(employee.id, 0);
         }
-        prepared.push((employee, regime, employed_days, facts, month));
     }
 
     // Loan / advance installments due in (or before) this month, within the budget: held by this
@@ -1762,6 +1861,9 @@ pub(crate) async fn calculate_up_to(
         })
         .collect();
     let mut penalty_held = discipline::payroll::hold_for_run(tx, run_id, from, &limits).await?;
+    // Corrections of earlier locked payslips (T-0203): what is owed is paid in full, what is taken back
+    // gets what the loans and penalties left of the budget.
+    let mut corrections = crate::corrections::owed_for_run(tx, run_id, &ids, from, sent_at).await?;
 
     sqlx::query("DELETE FROM payroll_payslips WHERE tenant_id = $1 AND run_id = $2")
         .bind(tx.tenant().tenant_id.as_uuid())
@@ -1773,9 +1875,24 @@ pub(crate) async fn calculate_up_to(
     // Pass 2: the payslips with what was held; what the caps kept back is shown as carried.
     let (mut gross, mut deductions, mut net, mut employer, mut warned) =
         (0i64, 0i64, 0i64, 0i64, 0i32);
-    for (employee, regime, employed_days, mut facts, month) in prepared {
+    for PersonMonth {
+        employee,
+        regime,
+        employed_days,
+        mut facts,
+        month,
+    } in prepared
+    {
         let loans = loan_held.remove(&employee.id).unwrap_or_default();
         let penalties = penalty_held.remove(&employee.id).unwrap_or_default();
+        let taken: i64 = penalties.lines.iter().map(|(_, amount)| amount).sum();
+        let room = budgets.get(&employee.id).copied().unwrap_or(0) - loans.total() - taken;
+        let corrected = crate::corrections::allocate(
+            &corrections.remove(&employee.id).unwrap_or_default(),
+            month.is_some(),
+            room,
+        );
+        facts.carried_forward.extend(corrected.carried);
         let mut warnings: Vec<&str> = Vec::new();
         for (code, amount) in &loans.carried {
             facts.carried_forward.push(CarriedLine {
@@ -1828,11 +1945,13 @@ pub(crate) async fn calculate_up_to(
                 month.deductions.extend(penalties.lines);
                 // Penalty money deducted above an objection decision comes back (T-0142).
                 month.additions.extend(penalties.refunds);
-                let result = calculate(&month);
+                let mut result = calculate(&month);
+                name_lines(&mut result.lines, &free_names);
+                for line in corrected.lines {
+                    result.add(line);
+                }
                 warnings.extend(result.warnings.iter().copied());
-                let mut lines = result.lines.clone();
-                name_lines(&mut lines, &free_names);
-                (lines, Some(result))
+                (result.lines.clone(), Some(result))
             }
         };
         if attendance_to < to {
@@ -1885,7 +2004,7 @@ pub(crate) async fn calculate_up_to(
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(run_id)
-    .bind(i32::try_from(employees.len()).unwrap_or(i32::MAX))
+    .bind(i32::try_from(ids.len()).unwrap_or(i32::MAX))
     .bind(gross)
     .bind(deductions)
     .bind(net)
@@ -1897,9 +2016,34 @@ pub(crate) async fn calculate_up_to(
     load(tx, run_id).await?.ok_or_else(AppError::internal)
 }
 
+/// The open runs of months after `month_start`, row-locked by id, as a changed entry name locks them, for the
+/// rest of the transaction (T-0203): none of them can be calculated or sent while a correction is made or taken back.
+pub(crate) async fn lock_later_open(
+    tx: &mut TenantTx,
+    month_start: NaiveDate,
+) -> Result<Vec<PayrollRun>, AppError> {
+    let ids: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM payroll_runs WHERE tenant_id = $1 AND period_start > $2 \
+         AND status IN ('DRAFT', 'CALCULATED') ORDER BY id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(month_start)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("list later open runs"))?;
+    let mut runs = Vec::with_capacity(ids.len());
+    for id in ids {
+        let run = lock_status(tx, id).await?;
+        if run.status.is_open() {
+            runs.push(run);
+        }
+    }
+    Ok(runs)
+}
+
 /// The free names of a run's entries by line code (T-0180). One code has one name; an entry saved
 /// before the English name was known takes it from a later one.
-fn free_names_of(entries: &[RunEntry]) -> HashMap<&str, (&str, Option<&str>)> {
+pub(crate) fn free_names_of(entries: &[RunEntry]) -> HashMap<&str, (&str, Option<&str>)> {
     let mut names: HashMap<&str, (&str, Option<&str>)> = HashMap::new();
     for entry in entries {
         if let Some(name_ar) = entry.name_ar.as_deref() {
@@ -1911,7 +2055,7 @@ fn free_names_of(entries: &[RunEntry]) -> HashMap<&str, (&str, Option<&str>)> {
 }
 
 /// Freezes the free names on the payslip lines: a later change of a name never changes them.
-fn name_lines(lines: &mut [PayLine], names: &HashMap<&str, (&str, Option<&str>)>) {
+pub(crate) fn name_lines(lines: &mut [PayLine], names: &HashMap<&str, (&str, Option<&str>)>) {
     for line in lines {
         if let Some((name_ar, name_en)) = names.get(line.code.as_str()) {
             line.name_ar = Some((*name_ar).to_owned());
@@ -1968,7 +2112,7 @@ async fn review_once(
     if run.needs_recalculation {
         return Err(entries_changed());
     }
-    let changes = crate::inputs::committed_changes(&mut tx).await?;
+    let mark = audit::trail::mark(&mut tx).await?;
     let changed = crate::inputs::changed_since_calculation(module, &mut tx, &run).await?;
     if !changed.is_empty() {
         mark_stale(&mut tx, &run).await?;
@@ -2053,7 +2197,7 @@ async fn review_once(
         .await?
         .ok_or_else(AppError::internal)?;
     // The last statement before the commit: a change that landed during the check was not read.
-    if crate::inputs::committed_changes(&mut tx).await? != changes {
+    if crate::inputs::pay_moved_since(&mut tx, &mark, &run).await? {
         tx.rollback().await?;
         return Ok(None);
     }
@@ -2105,7 +2249,7 @@ async fn lock_once(
     // Checked under the run's row lock (taken above), which every loan change of this month also meets
     // (T-0164, `time_locks::LockedMonths`): no loan change can slip in before the commit. The other
     // inputs take no lock; the last look below finds what was saved meanwhile (T-0223).
-    let changes = crate::inputs::committed_changes(&mut tx).await?;
+    let mark = audit::trail::mark(&mut tx).await?;
     let refusal = if run.needs_recalculation {
         // T-0168: only a run approved before migration 0037 can be in this state.
         Some(entries_changed())
@@ -2195,8 +2339,9 @@ async fn lock_once(
     let updated = load(&mut tx, run_id)
         .await?
         .ok_or_else(AppError::internal)?;
+    crate::payments::announce_locked(&mut tx, &updated).await?;
     // The last statement before the commit: a change that landed during the check was not read.
-    if crate::inputs::committed_changes(&mut tx).await? != changes {
+    if crate::inputs::pay_moved_since(&mut tx, &mark, &run).await? {
         tx.rollback().await?;
         return Ok(None);
     }

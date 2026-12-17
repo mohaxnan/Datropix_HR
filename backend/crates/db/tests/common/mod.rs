@@ -49,7 +49,7 @@ macro_rules! sheet_version_cte {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 95] = [
+pub const TENANT_TABLES: [TenantTable; 98] = [
     // T-0113 approvals: parents (type, request) are created in the same statement; codes derive
     // from the user id so the fixture can run once per runtime role in the same tenant.
     TenantTable {
@@ -116,6 +116,11 @@ pub const TENANT_TABLES: [TenantTable; 95] = [
         name: "employee_dependants",
         insert: "INSERT INTO employee_dependants (tenant_id, employee_id, relationship, purposes) \
                  SELECT $1, id, 'SON', '{MEDICAL_INSURANCE}' FROM employees LIMIT 1",
+    },
+    // T-0210: a half-entered person.
+    TenantTable {
+        name: "employee_drafts",
+        insert: "INSERT INTO employee_drafts (tenant_id, created_by_membership_id) VALUES ($1, $3)",
     },
     TenantTable {
         name: "employee_emergency_contacts",
@@ -293,6 +298,14 @@ pub const TENANT_TABLES: [TenantTable; 95] = [
                  SELECT $1, id, DATE '2030-01-01' + (('x' || left(md5($2::text), 6))::bit(24)::int % 3000), now(), \
                  'Fixture' FROM employees LIMIT 1",
     },
+    // T-0207: hours away inside a work day.
+    TenantTable {
+        name: "time_short_absences",
+        insert: "INSERT INTO time_short_absences (tenant_id, employee_id, work_date, starts_at, ends_at, minutes, \
+                 month_minutes, reason) \
+                 SELECT $1, id, DATE '2030-01-01' + (('x' || left(md5($2::text), 6))::bit(24)::int % 3000), now(), \
+                 now() + interval '1 hour', 60, 60, 'Fixture' FROM employees LIMIT 1",
+    },
     TenantTable {
         name: "time_punches",
         insert: "INSERT INTO time_punches (tenant_id, employee_id, punched_at, direction, source) \
@@ -346,11 +359,26 @@ pub const TENANT_TABLES: [TenantTable; 95] = [
         insert: "INSERT INTO payroll_pay_components (tenant_id, employee_id, code, name_ar, name_en, amount, effective_from) \
                  SELECT $1, id, 'FIXTURE', 'بدل', 'Fixture', 100, DATE '2026-01-01' FROM employees LIMIT 1",
     },
+    // T-0203: the corrected payslip and its run are created in the same statement.
+    TenantTable {
+        name: "payroll_payslip_corrections",
+        insert: "WITH r AS (INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end) \
+                 SELECT $1, id, DATE '2070-01-01' + (('x' || left(md5($2::text), 6))::bit(24)::int % 3000), DATE '2080-01-01' \
+                 FROM legal_entities LIMIT 1 RETURNING tenant_id, id), \
+                 p AS (INSERT INTO payroll_payslips (tenant_id, run_id, employee_id, employee_code, days_in_period, \
+                 employed_days, gross_amount, deduction_amount, net_amount, employer_contribution, lines, facts) \
+                 SELECT r.tenant_id, r.id, e.id, e.employee_code, 30, 30, 100, 0, 100, 0, '[]', '{}' FROM r, employees e LIMIT 1 \
+                 RETURNING tenant_id, run_id, employee_id) \
+                 INSERT INTO payroll_payslip_corrections (tenant_id, run_id, employee_id, seq, wrong_lines, right_lines, net_difference, \
+                 employer_difference, reason, created_by_membership_id) \
+                 SELECT tenant_id, run_id, employee_id, 1, '[]', '[]', 100, 0, 'Synthetic reason', $3 FROM p",
+    },
     // T-0150: the seeded run is locked and its one payslip was paid and undone, so it is free again.
     TenantTable {
         name: "payroll_payment_events",
-        insert: "INSERT INTO payroll_payment_events (tenant_id, place_id, run_id, employee_id, seq, kind, by_membership_id) \
-                 SELECT $1, id, run_id, employee_id, 9, 'RECORDED', $3 FROM payroll_salary_places LIMIT 1",
+        insert: "INSERT INTO payroll_payment_events (tenant_id, place_id, run_id, employee_id, seq, kind, reason, \
+                 by_membership_id) \
+                 SELECT $1, id, run_id, employee_id, 9, 'UNDONE', 'Synthetic reason', $3 FROM payroll_salary_places LIMIT 1",
     },
     TenantTable {
         name: "payroll_salary_places",
@@ -912,6 +940,7 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          SELECT $1, id, 'SON', '{MEDICAL_INSURANCE}' FROM employees WHERE tenant_id = $1",
         "INSERT INTO employee_qualifications (tenant_id, employee_id, level, subject) \
          SELECT $1, id, 'BACHELOR', 'Synthetic subject' FROM employees WHERE tenant_id = $1",
+        "INSERT INTO employee_drafts (tenant_id, created_by_membership_id) VALUES ($1, $3)",
         "INSERT INTO employment_changes (tenant_id, employee_id, effective_date, reason, fields, work_location_id, \
            requested_by_membership_id) \
          SELECT $1, e.id, DATE '2027-01-01', 'Synthetic reason', '{WORK_LOCATION}', l.id, $3 \
@@ -937,6 +966,10 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          SELECT $1, id, TIMESTAMPTZ '2026-03-03 05:00Z', 'IN', 'MANUAL', $3 FROM employees WHERE tenant_id = $1",
         "INSERT INTO time_corrections (tenant_id, employee_id, work_date, check_out_at, reason, requested_by_membership_id) \
          SELECT $1, id, DATE '2026-03-03', TIMESTAMPTZ '2026-03-03 14:00Z', 'Seed', $3 FROM employees WHERE tenant_id = $1",
+        "INSERT INTO time_short_absences (tenant_id, employee_id, work_date, starts_at, ends_at, minutes, month_minutes, \
+         reason, requested_by_membership_id) \
+         SELECT $1, id, DATE '2026-03-03', TIMESTAMPTZ '2026-03-03 05:00Z', TIMESTAMPTZ '2026-03-03 06:00Z', 60, 60, \
+         'Seed', $3 FROM employees WHERE tenant_id = $1",
         // T-0144: one period of the seed shift and one special case.
         "INSERT INTO time_shift_periods (tenant_id, shift_id, weekday, seq, start_time, end_time, ends_next_day) \
          SELECT $1, id, 7, 1, TIME '08:00', TIME '17:00', false FROM time_shifts WHERE tenant_id = $1",
@@ -959,6 +992,11 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          gross_amount, deduction_amount, net_amount, employer_contribution, lines, facts) \
          SELECT $1, r.id, e.id, e.employee_code, 31, 31, 100000, 0, 100000, 0, '[]', '{}' \
          FROM payroll_runs r JOIN employees e ON e.tenant_id = r.tenant_id WHERE r.tenant_id = $1",
+        // T-0203: a correction of that payslip.
+        "INSERT INTO payroll_payslip_corrections (tenant_id, run_id, employee_id, seq, wrong_lines, right_lines, \
+         net_difference, employer_difference, reason, created_by_membership_id) \
+         SELECT tenant_id, run_id, employee_id, 1, '[]', '[]', 100, 0, 'Synthetic reason', $3 \
+         FROM payroll_payslips WHERE tenant_id = $1 LIMIT 1",
         // T-0122 loans + end of service: a loan with its installment held by the run, the rules, a draft.
         "INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month, \
          requested_by_membership_id) SELECT $1, id, 'LOAN', 120000, 1, DATE '2026-03-01', $3 FROM employees WHERE tenant_id = $1",

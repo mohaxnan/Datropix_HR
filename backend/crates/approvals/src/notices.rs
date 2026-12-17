@@ -133,6 +133,44 @@ pub(crate) async fn waiting(
     Ok(())
 }
 
+/// The employees behind a step that was taken over; none when the user has no employee record.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct StepTakenBy {
+    pub actor: Option<Uuid>,
+    /// Who got the step; none when it was decided.
+    pub given_to: Option<Uuid>,
+}
+
+/// Tells `recipient` that the step was taken over (T-0206): `code` = HANDED_OVER, or what was decided in
+/// the approver's place, and by whom as far as `who` says. The reason stands on the request.
+pub(crate) async fn step_taken(
+    tx: &mut TenantTx,
+    request: &RequestRow,
+    recipient: Uuid,
+    code: &'static str,
+    who: StepTakenBy,
+) -> Result<(), AppError> {
+    let subject = subject_of(tx, request).await?;
+    let notice = Notice::new(
+        NotificationKind::ApprovalStepTaken,
+        EntityType::ApprovalRequest,
+        request.id,
+    )
+    .about(subject.employee_id)
+    .with(NotificationParams {
+        request_type_code: Some(request.type_code.clone()),
+        decision: Some(code.to_owned()),
+        period: subject.period,
+        legal_entity_id: subject.legal_entity_id,
+        actor_employee_id: who.actor,
+        given_to_employee_id: who.given_to,
+        ..NotificationParams::default()
+    })
+    .once_per(request.activation.to_string());
+    alerts::notify(tx, &notice, &[recipient]).await?;
+    Ok(())
+}
+
 /// The round of `request` ended with `status`.
 pub(crate) async fn decided(
     tx: &mut TenantTx,

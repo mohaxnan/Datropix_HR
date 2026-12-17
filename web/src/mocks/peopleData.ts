@@ -1,7 +1,9 @@
 import { addDays, civilDateToHijri, formatHijriParts, todayCivilDate } from '@datropix/date-utils';
 import type { Contract, DocumentType, Employee, EmploymentEvent, IdentityDocument, OrgUnit, Position } from '@/modules/people/peopleTypes';
 import { MOCK_ME } from './approvalsHandlers';
+import type { DraftDb } from './draftHandlers';
 import { type EmployeeFileDb, createEmployeeFileDb } from './employeeFileHandlers';
+import type { FilesDb } from './filesHandlers';
 import { type JobDb, createJobDb } from './jobChangeHandlers';
 import { syntheticIban } from './synthetic';
 
@@ -72,12 +74,16 @@ export interface PeopleDb {
   positions: Position[];
   /** The fuller file (T-0200): contact, home, emergency, family, qualifications. */
   file: EmployeeFileDb;
+  /** The file store, for the papers of decisions (T-0208): `linkDecisionPapers` in `peopleHandlers.ts`. */
+  files?: FilesDb;
   /** Dated job changes and work locations (T-0200). */
   job: JobDb;
   /** Head per org unit id (T-0171); `headOf` in `departmentHeads.ts` builds the API shape. */
   heads: Map<string, { employee_id: string; since: string }>;
   /** Employee id → his user in this company. An employee without one cannot sign in or approve. */
   memberships: Map<string, string>;
+  /** People who are not entered completely yet, and the printed summaries (T-0210). */
+  drafts: DraftDb;
   today: string;
 }
 
@@ -244,6 +250,7 @@ export function createPeopleDb({ count = 32, today = todayCivilDate() }: { count
     job: createJobDb(employees, today),
     heads,
     memberships,
+    drafts: { drafts: [], prints: [] },
     today,
   };
 }

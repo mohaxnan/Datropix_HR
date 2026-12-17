@@ -1,5 +1,6 @@
 //! Who was paid from a locked run (card T-0150 slice 1, specs/ux/16-pay-the-month.md): HR records the
 //! payment it made, for one person or a chosen group, sees who is still due, and undoes a wrong record.
+//! Whether the money arrived is in [`crate::receipts`] (slice 2).
 //!
 //! The system RECORDS payments; it never sends money. Nothing here writes into a run or a payslip.
 //! - One locked payslip with a net above zero is one whole amount. It has one open row in
@@ -10,12 +11,13 @@
 //!   answer lists it (`allowed_actions`).
 //! - Runs locked before migration 0056 are not tracked: nobody in them is shown as unpaid.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use access::{Caller, Permission, Target};
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
+use jobs::{DomainEvent, EventType};
 use kernel::{AppError, CivilDate, ErrorCode, FieldError, Money, Timestamp};
 use loans::loans::PayoutMethod;
 use people::insights::EmployeeRef;
@@ -25,20 +27,27 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::payslips::PayslipEmployee;
+use crate::receipts;
 use crate::runs::{PayrollRun, RunStatus, load, lock_status};
 use crate::{Payroll, RUN_MANAGE, RUN_READ, conflict, field_error, invalid, query_failed};
 
 /// Who may record and undo payments: one constant, so that T-0181 can split the right.
-const PAYMENT_RECORD: Permission = RUN_MANAGE;
+pub(crate) const PAYMENT_RECORD: Permission = RUN_MANAGE;
 
 pub const PAYMENT_RECORDED: Action = Action::new("payroll.payment.record");
 pub const PAYMENT_UNDONE: Action = Action::new("payroll.payment.undo");
+pub const PAYMENT_RECEIVED: Action = Action::new("payroll.payment.received");
+pub const PAYMENT_NOT_RECEIVED: Action = Action::new("payroll.payment.not_received");
+pub const RECEIPT_UNDONE: Action = Action::new("payroll.payment.receipt_undo");
+
+/// The state change of a record, as the task engine reads it (`tasks::engine::RECORD_STATE_CHANGED`).
+const RECORD_STATE_CHANGED: EventType = EventType::from_static("record.state_changed");
 
 /// People one save takes.
 pub const MAX_PAYMENTS: usize = 500;
 const MAX_REFERENCE: usize = 60;
-const MAX_NOTE: usize = 300;
-const REASON: std::ops::RangeInclusive<usize> = 10..=300;
+pub(crate) const MAX_NOTE: usize = 300;
+pub(crate) const REASON: std::ops::RangeInclusive<usize> = 10..=300;
 
 // --- statuses and moves -------------------------------------------------------------------------
 
@@ -53,6 +62,31 @@ pub enum SalaryPaymentStatus {
     Due,
     /// HR recorded that the money was given or sent.
     HandedOver,
+    /// Paid, and the employee confirmed it or HR recorded the sheet he signed.
+    Received,
+    /// Recorded as paid, but the employee says that nothing arrived.
+    NotReceived,
+}
+
+/// Who says that the money arrived.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum SalaryReceiptVia {
+    /// The employee confirmed it himself.
+    Employee,
+    /// HR recorded the sheet he signed.
+    SignedSheet,
+}
+
+impl SalaryReceiptVia {
+    fn from_db(value: &str) -> Result<Self, sqlx::Error> {
+        match value {
+            "EMPLOYEE" => Ok(SalaryReceiptVia::Employee),
+            "SIGNED_SHEET" => Ok(SalaryReceiptVia::SignedSheet),
+            _ => Err(sqlx::Error::Decode("unknown salary receipt".into())),
+        }
+    }
 }
 
 impl SalaryPaymentStatus {
@@ -60,6 +94,8 @@ impl SalaryPaymentStatus {
     fn of(payable: bool, state: Option<&str>) -> Result<Self, sqlx::Error> {
         match state {
             Some("HANDED_OVER") => Ok(SalaryPaymentStatus::HandedOver),
+            Some("RECEIVED") => Ok(SalaryPaymentStatus::Received),
+            Some("NOT_RECEIVED") => Ok(SalaryPaymentStatus::NotReceived),
             Some(_) => Err(sqlx::Error::Decode("unknown salary place".into())),
             None if payable => Ok(SalaryPaymentStatus::Due),
             None => Ok(SalaryPaymentStatus::NothingToPay),
@@ -74,15 +110,46 @@ impl SalaryPaymentStatus {
 pub enum SalaryPaymentAction {
     Record,
     Undo,
+    /// Record the sheet the employee signed.
+    RecordReceipt,
+    /// Take the recorded sheet back.
+    UndoReceipt,
 }
 
 /// Every allowed move (spec §4); what is not here is refused.
-const fn moves(status: SalaryPaymentStatus) -> &'static [SalaryPaymentAction] {
-    match status {
-        SalaryPaymentStatus::NothingToPay => &[],
-        SalaryPaymentStatus::Due => &[SalaryPaymentAction::Record],
-        SalaryPaymentStatus::HandedOver => &[SalaryPaymentAction::Undo],
+/// The employee's own answer: [`can_answer`].
+const fn moves(
+    status: SalaryPaymentStatus,
+    via: Option<SalaryReceiptVia>,
+) -> &'static [SalaryPaymentAction] {
+    match (status, via) {
+        (SalaryPaymentStatus::NothingToPay, _) => &[],
+        (SalaryPaymentStatus::Due, _) => &[SalaryPaymentAction::Record],
+        (SalaryPaymentStatus::HandedOver | SalaryPaymentStatus::NotReceived, _) => &[
+            SalaryPaymentAction::Undo,
+            SalaryPaymentAction::RecordReceipt,
+        ],
+        (SalaryPaymentStatus::Received, Some(SalaryReceiptVia::SignedSheet)) => {
+            &[SalaryPaymentAction::UndoReceipt]
+        }
+        // The employee's word is not HR's to take back.
+        (SalaryPaymentStatus::Received, _) => &[],
     }
+}
+
+/// The employee may say whether the money arrived; also after he said that it did not, and after HR recorded a
+/// signed sheet: a wrong sheet must not silence him. Only his own "received" is final.
+pub(crate) const fn can_answer(status: SalaryPaymentStatus, via: Option<SalaryReceiptVia>) -> bool {
+    matches!(
+        (status, via),
+        (
+            SalaryPaymentStatus::HandedOver | SalaryPaymentStatus::NotReceived,
+            _
+        ) | (
+            SalaryPaymentStatus::Received,
+            Some(SalaryReceiptVia::SignedSheet)
+        )
+    )
 }
 
 // --- sums ---------------------------------------------------------------------------------------
@@ -96,9 +163,9 @@ pub enum RunPaymentState {
     NotTracked,
     /// Nobody is paid yet.
     NotStarted,
-    /// Some are paid, somebody is still due.
+    /// Some are paid, somebody is still due or says that nothing arrived.
     Partly,
-    /// Nobody is due.
+    /// Nobody is due and nobody says that nothing arrived. Employees who have not answered do not count.
     Done,
 }
 
@@ -117,7 +184,7 @@ impl RunPaymentSum {
     }
 }
 
-/// The payment of a whole run. Always `to_pay` = `due` + `paid`, and the run's `net_total` =
+/// The payment of a whole run. Always `to_pay` = `due` + `paid` + `not_received`, and the run's `net_total` =
 /// `to_pay` + `below_zero`. All zero when `state` is NOT_TRACKED.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -127,7 +194,14 @@ pub struct RunPaymentSummary {
     pub to_pay: RunPaymentSum,
     /// Not paid yet.
     pub due: RunPaymentSum,
+    /// Paid, whether the employee answered or not.
     pub paid: RunPaymentSum,
+    /// Recorded as paid, but these employees say that nothing arrived.
+    #[serde(default)]
+    pub not_received: RunPaymentSum,
+    /// How many of the paid have not answered yet, and no signed sheet is recorded.
+    #[serde(default)]
+    pub awaiting_receipt: i64,
     /// Net pay below zero: nothing is paid, and the system never deducts it later by itself. The amount
     /// is the negative sum.
     pub below_zero: RunPaymentSum,
@@ -144,6 +218,8 @@ fn summarize(
         to_pay: RunPaymentSum::default(),
         due: RunPaymentSum::default(),
         paid: RunPaymentSum::default(),
+        not_received: RunPaymentSum::default(),
+        awaiting_receipt: 0,
         below_zero: RunPaymentSum::default(),
     };
     if !tracked {
@@ -158,13 +234,19 @@ fn summarize(
                 continue;
             }
             SalaryPaymentStatus::Due => summary.due.add(people, amount),
-            SalaryPaymentStatus::HandedOver => summary.paid.add(people, amount),
+            SalaryPaymentStatus::HandedOver => {
+                summary.paid.add(people, amount);
+                summary.awaiting_receipt += people;
+            }
+            SalaryPaymentStatus::Received => summary.paid.add(people, amount),
+            SalaryPaymentStatus::NotReceived => summary.not_received.add(people, amount),
         }
         summary.to_pay.add(people, amount);
     }
-    summary.state = if summary.due.people == 0 {
+    let recorded = summary.paid.people + summary.not_received.people;
+    summary.state = if summary.due.people == 0 && summary.not_received.people == 0 {
         RunPaymentState::Done
-    } else if summary.paid.people == 0 {
+    } else if recorded == 0 {
         RunPaymentState::NotStarted
     } else {
         RunPaymentState::Partly
@@ -241,6 +323,26 @@ pub struct SalaryPayment {
     pub recorded_by: Option<EmployeeRef>,
 }
 
+/// The last answer to a payment: the money arrived, or it did not. For HR only.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct SalaryReceipt {
+    /// Who says that it arrived; null when the employee says it did not.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub via: Option<SalaryReceiptVia>,
+    /// SIGNED_SHEET: the day he signed.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub received_on: Option<CivilDate>,
+    /// What the employee wrote with "not received".
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub note: Option<String>,
+    pub at: Timestamp,
+    pub by_membership_id: Uuid,
+    /// The employee himself, or who recorded the sheet; null for a user without an employee record.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub by: Option<EmployeeRef>,
+}
+
 /// One person of a run and where his net pay is.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -256,9 +358,15 @@ pub struct RunPaymentItem {
     /// DUE only: since when, that is since the lock or since the last undo.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub due_since: Option<Timestamp>,
-    /// HANDED_OVER only.
+    /// HANDED_OVER, RECEIVED, NOT_RECEIVED.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub payment: Option<SalaryPayment>,
+    /// RECEIVED, NOT_RECEIVED; null for the others.
+    #[serde(default)]
+    pub receipt: Option<SalaryReceipt>,
+    /// He can answer himself. False: no user, or it is closed; record the signed sheet.
+    #[serde(default)]
+    pub has_login: bool,
     /// What the caller may do now; empty for a reader, for his own salary and when there is nothing to do.
     pub allowed_actions: Vec<SalaryPaymentAction>,
     /// The caller's own salary: somebody else records it.
@@ -284,12 +392,22 @@ pub struct RunPayments {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct PayslipPayment {
     pub status: SalaryPaymentStatus,
-    /// HANDED_OVER only.
+    /// Null for DUE and NOTHING_TO_PAY.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub paid_on: Option<CivilDate>,
-    /// HANDED_OVER only.
+    /// Null for DUE and NOTHING_TO_PAY.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub method: Option<PayoutMethod>,
+    /// RECEIVED: the employee himself, or the sheet he signed; null for the others.
+    #[serde(default)]
+    pub receipt_via: Option<SalaryReceiptVia>,
+    /// The employee may say now whether the money arrived (`POST /v1/me/payslips/{run_id}/receipt`). With RECEIVED (HR
+    /// recorded a signed sheet) the one answer left is NOT_RECEIVED.
+    #[serde(default)]
+    pub can_answer: bool,
+    /// Sent back with the answer as `expected_version`.
+    #[serde(default)]
+    pub version: i32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -298,6 +416,12 @@ pub struct PayslipPayment {
 pub enum SalaryPaymentEventKind {
     Recorded,
     Undone,
+    /// By the employee himself, or with `received_on` by HR from the signed sheet.
+    Received,
+    /// By the employee himself.
+    NotReceived,
+    /// The recorded sheet was taken back.
+    ReceiptUndone,
 }
 
 impl SalaryPaymentEventKind {
@@ -305,6 +429,9 @@ impl SalaryPaymentEventKind {
         match self {
             SalaryPaymentEventKind::Recorded => "RECORDED",
             SalaryPaymentEventKind::Undone => "UNDONE",
+            SalaryPaymentEventKind::Received => "RECEIVED",
+            SalaryPaymentEventKind::NotReceived => "NOT_RECEIVED",
+            SalaryPaymentEventKind::ReceiptUndone => "RECEIPT_UNDONE",
         }
     }
 
@@ -312,6 +439,9 @@ impl SalaryPaymentEventKind {
         match value {
             "RECORDED" => Ok(SalaryPaymentEventKind::Recorded),
             "UNDONE" => Ok(SalaryPaymentEventKind::Undone),
+            "RECEIVED" => Ok(SalaryPaymentEventKind::Received),
+            "NOT_RECEIVED" => Ok(SalaryPaymentEventKind::NotReceived),
+            "RECEIPT_UNDONE" => Ok(SalaryPaymentEventKind::ReceiptUndone),
             _ => Err(sqlx::Error::Decode("unknown payment event".into())),
         }
     }
@@ -327,10 +457,16 @@ pub struct SalaryPaymentEvent {
     /// Null for a user without an employee record.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub by: Option<EmployeeRef>,
-    /// UNDONE: why.
+    /// UNDONE, RECEIPT_UNDONE: why.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub reason: Option<String>,
-    /// The payment that was recorded, or that was undone.
+    /// RECEIVED from a signed sheet: the day he signed.
+    #[serde(default)]
+    pub received_on: Option<CivilDate>,
+    /// NOT_RECEIVED: what the employee wrote.
+    #[serde(default)]
+    pub note: Option<String>,
+    /// The payment the step is about.
     pub payment: SalaryPayment,
 }
 
@@ -390,7 +526,8 @@ pub struct SalaryPaymentInput {
 }
 
 /// Takes recorded payments back: the amounts are due again and the history keeps both steps. It brings
-/// no money back. Refusals as in SalaryPaymentInput; 409 STALE also when nothing is recorded any more.
+/// no money back. Refusals as in SalaryPaymentInput; 409 STALE also when nothing is recorded any more, 409
+/// RECEIVED_BY_EMPLOYEE when he confirmed it himself, RECEIPT_RECORDED when a signed sheet must be taken back first.
 #[derive(Debug, Clone, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(deny_unknown_fields)]
@@ -405,15 +542,15 @@ pub struct SalaryPaymentUndoInput {
 
 /// The payment fields of a save, checked and trimmed.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct PaymentFields {
-    paid_on: NaiveDate,
+pub(crate) struct PaymentFields {
+    pub(crate) paid_on: NaiveDate,
     method: PayoutMethod,
     reference: Option<String>,
     method_reason: Option<String>,
     note: Option<String>,
 }
 
-fn trimmed(text: Option<&str>) -> Option<String> {
+pub(crate) fn trimmed(text: Option<&str>) -> Option<String> {
     text.map(str::trim)
         .filter(|text| !text.is_empty())
         .map(str::to_owned)
@@ -470,7 +607,7 @@ fn check_payment(
     })
 }
 
-fn check_targets(targets: &[SalaryPaymentTarget]) -> Result<(), AppError> {
+pub(crate) fn check_targets(targets: &[SalaryPaymentTarget]) -> Result<(), AppError> {
     if targets.is_empty() {
         return Err(invalid("payslips", "REQUIRED"));
     }
@@ -494,8 +631,8 @@ fn check_targets(targets: &[SalaryPaymentTarget]) -> Result<(), AppError> {
 // --- rows ---------------------------------------------------------------------------------------
 
 /// A payment as stored, its recorder not yet named.
-struct StoredPayment {
-    fields: PaymentFields,
+pub(crate) struct StoredPayment {
+    pub(crate) fields: PaymentFields,
     recorded_by: Uuid,
     recorded_at: DateTime<Utc>,
 }
@@ -515,17 +652,31 @@ impl StoredPayment {
     }
 }
 
+/// An answer as stored, its author not yet named.
+struct StoredAnswer {
+    received_on: Option<NaiveDate>,
+    note: Option<String>,
+    at: DateTime<Utc>,
+    by: Uuid,
+}
+
 /// One payslip of a tracked run and its open place.
-struct Amount {
-    payslip_id: Uuid,
-    employee_id: Uuid,
+pub(crate) struct Amount {
+    pub(crate) payslip_id: Uuid,
+    pub(crate) employee_id: Uuid,
     net: i64,
-    status: SalaryPaymentStatus,
-    version: i32,
+    pub(crate) status: SalaryPaymentStatus,
+    pub(crate) via: Option<SalaryReceiptVia>,
+    pub(crate) version: i32,
     /// The last event of the amount.
     changed_at: Option<DateTime<Utc>>,
-    place_id: Option<Uuid>,
-    payment: Option<StoredPayment>,
+    pub(crate) place_id: Option<Uuid>,
+    pub(crate) payment: Option<StoredPayment>,
+    answer: Option<StoredAnswer>,
+    /// He said of the open place that nothing arrived, whatever was recorded since.
+    pub(crate) denied: bool,
+    /// When he last said so of this payslip, also of a payment that was undone since.
+    pub(crate) denied_at: Option<DateTime<Utc>>,
 }
 
 fn method_from_db(value: &str) -> Result<PayoutMethod, sqlx::Error> {
@@ -551,27 +702,50 @@ fn to_stored(row: &sqlx::postgres::PgRow) -> Result<StoredPayment, sqlx::Error> 
     })
 }
 
+fn to_answer(row: &sqlx::postgres::PgRow) -> Result<StoredAnswer, sqlx::Error> {
+    Ok(StoredAnswer {
+        received_on: row.try_get("received_on")?,
+        note: row.try_get("answer_note")?,
+        at: row.try_get("answered_at")?,
+        by: row.try_get("answered_by")?,
+    })
+}
+
 fn to_amount(row: &sqlx::postgres::PgRow) -> Result<Amount, sqlx::Error> {
     let net: i64 = row.try_get("net_amount")?;
     let state: Option<String> = row.try_get("state")?;
     let status = SalaryPaymentStatus::of(net > 0, state.as_deref())?;
+    let via: Option<String> = row.try_get("receipt_via")?;
+    let answered = matches!(
+        status,
+        SalaryPaymentStatus::Received | SalaryPaymentStatus::NotReceived
+    );
     Ok(Amount {
         payslip_id: row.try_get("payslip_id")?,
         employee_id: row.try_get("employee_id")?,
         net,
         status,
+        via: via.as_deref().map(SalaryReceiptVia::from_db).transpose()?,
         version: row.try_get("version")?,
         changed_at: row.try_get("changed_at")?,
         place_id: row.try_get("place_id")?,
-        payment: match status {
-            SalaryPaymentStatus::HandedOver => Some(to_stored(row)?),
-            SalaryPaymentStatus::Due | SalaryPaymentStatus::NothingToPay => None,
+        payment: if state.is_some() {
+            Some(to_stored(row)?)
+        } else {
+            None
         },
+        answer: if answered {
+            Some(to_answer(row)?)
+        } else {
+            None
+        },
+        denied: row.try_get("denied")?,
+        denied_at: row.try_get("denied_at")?,
     })
 }
 
 /// The amounts of a run (or of one person in it), by employee code.
-async fn amounts_of(
+pub(crate) async fn amounts_of(
     tx: &mut TenantTx,
     run_id: Uuid,
     employee_id: Option<Uuid>,
@@ -579,7 +753,13 @@ async fn amounts_of(
     let rows = sqlx::query(
         "SELECT p.id AS payslip_id, p.employee_id, p.net_amount, s.id AS place_id, s.state, s.paid_on, s.method, \
                 s.reference, s.method_reason, s.note, rec.by_membership_id AS recorded_by, rec.at AS recorded_at, \
-                COALESCE(newest.seq, 0) AS version, newest.at AS changed_at \
+                COALESCE(newest.seq, 0) AS version, newest.at AS changed_at, s.receipt_via, \
+                answer.received_on, answer.note AS answer_note, answer.at AS answered_at, \
+                answer.by_membership_id AS answered_by, \
+                EXISTS (SELECT 1 FROM payroll_payment_events d WHERE d.tenant_id = s.tenant_id AND d.run_id = s.run_id \
+                    AND d.employee_id = s.employee_id AND d.place_id = s.id AND d.kind = 'NOT_RECEIVED') AS denied, \
+                (SELECT max(d.at) FROM payroll_payment_events d WHERE d.tenant_id = p.tenant_id AND d.run_id = p.run_id \
+                    AND d.employee_id = p.employee_id AND d.kind = 'NOT_RECEIVED') AS denied_at \
          FROM payroll_payslips p \
          LEFT JOIN payroll_salary_places s ON s.tenant_id = p.tenant_id AND s.run_id = p.run_id \
                 AND s.employee_id = p.employee_id AND s.closed_at IS NULL \
@@ -588,6 +768,10 @@ async fn amounts_of(
          LEFT JOIN LATERAL (SELECT e.seq, e.at FROM payroll_payment_events e \
                              WHERE e.tenant_id = p.tenant_id AND e.run_id = p.run_id AND e.employee_id = p.employee_id \
                              ORDER BY e.seq DESC LIMIT 1) newest ON true \
+         LEFT JOIN LATERAL (SELECT e.received_on, e.note, e.at, e.by_membership_id FROM payroll_payment_events e \
+                             WHERE e.tenant_id = s.tenant_id AND e.run_id = s.run_id AND e.employee_id = s.employee_id \
+                               AND e.place_id = s.id AND e.kind = s.state \
+                             ORDER BY e.seq DESC LIMIT 1) answer ON true \
          WHERE p.tenant_id = $1 AND p.run_id = $2 AND ($3::uuid IS NULL OR p.employee_id = $3) \
          ORDER BY p.employee_code",
     )
@@ -647,9 +831,15 @@ async fn items_of(
         .collect();
     let recorders: BTreeSet<Uuid> = amounts
         .iter()
-        .filter_map(|a| a.payment.as_ref().map(|p| p.recorded_by))
+        .flat_map(|a| {
+            let recorder = a.payment.as_ref().map(|p| p.recorded_by);
+            recorder.into_iter().chain(a.answer.as_ref().map(|r| r.by))
+        })
         .collect();
     let names = names_of(tx, recorders).await?;
+    let logins = people::directory::memberships_of(tx, &employees).await?;
+    let memberships: Vec<Uuid> = logins.values().copied().collect();
+    let active: HashSet<Uuid> = access::pools::active_members(tx, &memberships).await?;
     let mut items = Vec::with_capacity(amounts.len());
     for amount in amounts {
         let is_own = viewer.own == Some(amount.employee_id);
@@ -658,7 +848,7 @@ async fn items_of(
                 .changed_at
                 .map(Timestamp::from_datetime)
                 .or(run.locked_at),
-            SalaryPaymentStatus::HandedOver | SalaryPaymentStatus::NothingToPay => None,
+            _ => None,
         };
         items.push(RunPaymentItem {
             payslip_id: amount.payslip_id,
@@ -670,8 +860,19 @@ async fn items_of(
             version: amount.version,
             due_since,
             payment: amount.payment.map(|payment| payment.show(&names)),
+            receipt: amount.answer.map(|answer| SalaryReceipt {
+                via: amount.via,
+                received_on: answer.received_on.map(CivilDate::from_naive),
+                note: answer.note,
+                at: Timestamp::from_datetime(answer.at),
+                by_membership_id: answer.by,
+                by: names.get(&answer.by).cloned(),
+            }),
+            has_login: logins
+                .get(&amount.employee_id)
+                .is_some_and(|membership| active.contains(membership)),
             allowed_actions: if viewer.records && !is_own {
-                moves(amount.status).to_vec()
+                moves(amount.status, amount.via).to_vec()
             } else {
                 Vec::new()
             },
@@ -692,7 +893,7 @@ fn not_locked() -> AppError {
 }
 
 /// 409 for a run that is not locked, or was locked before payments were recorded.
-fn require_tracked(run: &PayrollRun) -> Result<(), AppError> {
+pub(crate) fn require_tracked(run: &PayrollRun) -> Result<(), AppError> {
     match run.payment {
         None => Err(not_locked()),
         Some(summary) if summary.state == RunPaymentState::NotTracked => Err(conflict(
@@ -735,7 +936,7 @@ pub async fn list(
 }
 
 /// The tracked run as it is now; `only` = the payslips to show, the sums are always of everybody.
-async fn rows_now(
+pub(crate) async fn rows_now(
     tx: &mut TenantTx,
     caller: &Caller<'_>,
     run: &PayrollRun,
@@ -797,24 +998,28 @@ pub async fn history(
     })
 }
 
-/// What, when, who, why, and the payment it is about.
-type Step = (
-    SalaryPaymentEventKind,
-    DateTime<Utc>,
-    Uuid,
-    Option<String>,
-    StoredPayment,
-);
+/// An event as stored, nobody named yet.
+struct Step {
+    kind: SalaryPaymentEventKind,
+    at: DateTime<Utc>,
+    by: Uuid,
+    reason: Option<String>,
+    received_on: Option<NaiveDate>,
+    note: Option<String>,
+    payment: StoredPayment,
+}
 
 fn to_step(row: &sqlx::postgres::PgRow) -> Result<Step, sqlx::Error> {
     let kind: String = row.try_get("kind")?;
-    Ok((
-        SalaryPaymentEventKind::from_db(&kind)?,
-        row.try_get("at")?,
-        row.try_get("by_membership_id")?,
-        row.try_get("reason")?,
-        to_stored(row)?,
-    ))
+    Ok(Step {
+        kind: SalaryPaymentEventKind::from_db(&kind)?,
+        at: row.try_get("at")?,
+        by: row.try_get("by_membership_id")?,
+        reason: row.try_get("reason")?,
+        received_on: row.try_get("received_on")?,
+        note: row.try_get("answer_note")?,
+        payment: to_stored(row)?,
+    })
 }
 
 async fn events_of(
@@ -823,7 +1028,8 @@ async fn events_of(
     employee_id: Uuid,
 ) -> Result<Vec<SalaryPaymentEvent>, AppError> {
     let rows = sqlx::query(
-        "SELECT e.kind, e.at, e.by_membership_id, e.reason, s.paid_on, s.method, s.reference, s.method_reason, s.note, \
+        "SELECT e.kind, e.at, e.by_membership_id, e.reason, e.received_on, e.note AS answer_note, \
+                s.paid_on, s.method, s.reference, s.method_reason, s.note, \
                 rec.by_membership_id AS recorded_by, rec.at AS recorded_at \
          FROM payroll_payment_events e \
          JOIN payroll_salary_places s ON s.tenant_id = e.tenant_id AND s.id = e.place_id \
@@ -844,18 +1050,20 @@ async fn events_of(
         .map_err(query_failed("decode the history of a payment"))?;
     let memberships = steps
         .iter()
-        .flat_map(|(_, _, by, _, payment)| [*by, payment.recorded_by])
+        .flat_map(|step| [step.by, step.payment.recorded_by])
         .collect();
     let names = names_of(tx, memberships).await?;
     Ok(steps
         .into_iter()
-        .map(|(kind, at, by, reason, payment)| SalaryPaymentEvent {
-            kind,
-            at: Timestamp::from_datetime(at),
-            by_membership_id: by,
-            by: names.get(&by).cloned(),
-            reason,
-            payment: payment.show(&names),
+        .map(|step| SalaryPaymentEvent {
+            kind: step.kind,
+            at: Timestamp::from_datetime(step.at),
+            by_membership_id: step.by,
+            by: names.get(&step.by).cloned(),
+            reason: step.reason,
+            received_on: step.received_on.map(CivilDate::from_naive),
+            note: step.note,
+            payment: step.payment.show(&names),
         })
         .collect())
 }
@@ -867,9 +1075,20 @@ pub(crate) async fn of_employee(
     employee_id: Uuid,
     runs: &[Uuid],
 ) -> Result<HashMap<Uuid, PayslipPayment>, AppError> {
-    type Found = (Uuid, i64, Option<String>, Option<NaiveDate>, Option<String>);
+    type Found = (
+        Uuid,
+        i64,
+        Option<String>,
+        Option<NaiveDate>,
+        Option<String>,
+        Option<String>,
+        i32,
+    );
     let rows: Vec<Found> = sqlx::query_as(
-        "SELECT r.id, p.net_amount, s.state, s.paid_on, s.method FROM payroll_runs r \
+        "SELECT r.id, p.net_amount, s.state, s.paid_on, s.method, s.receipt_via, \
+                COALESCE((SELECT max(e.seq) FROM payroll_payment_events e WHERE e.tenant_id = p.tenant_id \
+                            AND e.run_id = p.run_id AND e.employee_id = p.employee_id), 0) AS version \
+         FROM payroll_runs r \
          JOIN payroll_payslips p ON p.tenant_id = r.tenant_id AND p.run_id = r.id AND p.employee_id = $2 \
          LEFT JOIN payroll_salary_places s ON s.tenant_id = p.tenant_id AND s.run_id = p.run_id \
                 AND s.employee_id = p.employee_id AND s.closed_at IS NULL \
@@ -882,11 +1101,16 @@ pub(crate) async fn of_employee(
     .await
     .map_err(query_failed("read the payments of an employee"))?;
     rows.into_iter()
-        .map(|(run, net, state, paid_on, method)| {
+        .map(|(run, net, state, paid_on, method, via, version)| {
+            let status = SalaryPaymentStatus::of(net > 0, state.as_deref())?;
+            let receipt_via = via.as_deref().map(SalaryReceiptVia::from_db).transpose()?;
             let payment = PayslipPayment {
-                status: SalaryPaymentStatus::of(net > 0, state.as_deref())?,
+                status,
                 paid_on: paid_on.map(CivilDate::from_naive),
                 method: method.as_deref().map(method_from_db).transpose()?,
+                receipt_via,
+                can_answer: can_answer(status, receipt_via),
+                version,
             };
             Ok((run, payment))
         })
@@ -913,14 +1137,36 @@ pub(crate) async fn paid_in(tx: &mut TenantTx, run_id: Uuid) -> Result<BTreeSet<
 
 /// One save, as its events tell it: what makes a repeat the same save.
 #[derive(Debug, PartialEq, Eq)]
-struct Save {
-    run_id: Uuid,
-    kind: SalaryPaymentEventKind,
-    payslips: BTreeSet<Uuid>,
+pub(crate) struct Save {
+    pub(crate) run_id: Uuid,
+    pub(crate) kind: SalaryPaymentEventKind,
+    pub(crate) payslips: BTreeSet<Uuid>,
     /// RECORDED only.
-    payment: Option<PaymentFields>,
-    /// UNDONE only.
-    reason: Option<String>,
+    pub(crate) payment: Option<PaymentFields>,
+    /// UNDONE and RECEIPT_UNDONE only.
+    pub(crate) reason: Option<String>,
+    /// RECEIVED from a signed sheet only.
+    pub(crate) received_on: Option<NaiveDate>,
+    /// NOT_RECEIVED only.
+    pub(crate) note: Option<String>,
+}
+
+impl Save {
+    pub(crate) fn new(
+        run_id: Uuid,
+        kind: SalaryPaymentEventKind,
+        payslips: impl IntoIterator<Item = Uuid>,
+    ) -> Self {
+        Save {
+            run_id,
+            kind,
+            payslips: payslips.into_iter().collect(),
+            payment: None,
+            reason: None,
+            received_on: None,
+            note: None,
+        }
+    }
 }
 
 /// The save that `row` belongs to, with this one person.
@@ -929,22 +1175,23 @@ fn to_save(row: &sqlx::postgres::PgRow) -> Result<Save, sqlx::Error> {
     let kind = SalaryPaymentEventKind::from_db(&kind)?;
     let payslip: Uuid = row.try_get("payslip_id")?;
     Ok(Save {
-        run_id: row.try_get("run_id")?,
-        kind,
-        payslips: BTreeSet::from([payslip]),
-        payment: match kind {
-            SalaryPaymentEventKind::Recorded => Some(to_fields(row)?),
-            SalaryPaymentEventKind::Undone => None,
+        payment: if kind == SalaryPaymentEventKind::Recorded {
+            Some(to_fields(row)?)
+        } else {
+            None
         },
         reason: row.try_get("reason")?,
+        received_on: row.try_get("received_on")?,
+        note: row.try_get("answer_note")?,
+        ..Save::new(row.try_get("run_id")?, kind, [payslip])
     })
 }
 
 /// True when this very save is stored already; 409 KEY_REUSED when its key was used for another one.
-async fn is_repeat(tx: &mut TenantTx, key: Uuid, save: &Save) -> Result<bool, AppError> {
+pub(crate) async fn is_repeat(tx: &mut TenantTx, key: Uuid, save: &Save) -> Result<bool, AppError> {
     let rows = sqlx::query(
-        "SELECT e.run_id, e.kind, e.reason, p.id AS payslip_id, s.paid_on, s.method, s.reference, s.method_reason, \
-                s.note \
+        "SELECT e.run_id, e.kind, e.reason, e.received_on, e.note AS answer_note, p.id AS payslip_id, \
+                s.paid_on, s.method, s.reference, s.method_reason, s.note \
          FROM payroll_payment_events e \
          JOIN payroll_salary_places s ON s.tenant_id = e.tenant_id AND s.id = e.place_id \
          JOIN payroll_payslips p ON p.tenant_id = e.tenant_id AND p.run_id = e.run_id AND p.employee_id = e.employee_id \
@@ -983,10 +1230,18 @@ fn refusal(
     action: SalaryPaymentAction,
     expected_version: i32,
 ) -> Option<&'static str> {
-    if !moves(amount.status).contains(&action) {
+    if !moves(amount.status, amount.via).contains(&action) {
         return Some(match (action, amount.status) {
-            (SalaryPaymentAction::Record, SalaryPaymentStatus::HandedOver) => "ALREADY_PAID",
             (_, SalaryPaymentStatus::NothingToPay) => "NOTHING_TO_PAY",
+            // Here the status is not DUE: it was recorded, answered or not.
+            (SalaryPaymentAction::Record, _) => "ALREADY_PAID",
+            (SalaryPaymentAction::RecordReceipt, SalaryPaymentStatus::Received) => {
+                "ALREADY_RECEIVED"
+            }
+            (_, SalaryPaymentStatus::Received) => match amount.via {
+                Some(SalaryReceiptVia::SignedSheet) => "RECEIPT_RECORDED",
+                _ => "RECEIVED_BY_EMPLOYEE",
+            },
             _ => "STALE",
         });
     }
@@ -1004,7 +1259,7 @@ fn refused_people(details: Vec<FieldError>) -> AppError {
 
 /// The amounts of `targets` in `run`, all of them free for `action`; otherwise every refused person is named.
 /// The caller holds the run's row lock.
-async fn pick(
+pub(crate) async fn pick(
     tx: &mut TenantTx,
     caller: &Caller<'_>,
     run_id: Uuid,
@@ -1044,22 +1299,23 @@ async fn pick(
 
 /// The history and the audit row of a save, in the transaction of the change. The audit row says who was
 /// paid (ids) and how much in all; no reference, reason or note.
-async fn log_save(
+pub(crate) async fn log_save(
     tx: &mut TenantTx,
     caller: &Caller<'_>,
     meta: &RequestMeta,
     save: &Save,
-    key: Uuid,
+    key: Option<Uuid>,
     places: &[Uuid],
     amounts: &[Amount],
 ) -> Result<(), AppError> {
     sqlx::query(
         "INSERT INTO payroll_payment_events \
-           (tenant_id, place_id, run_id, employee_id, seq, kind, reason, idempotency_key, by_membership_id) \
+           (tenant_id, place_id, run_id, employee_id, seq, kind, reason, idempotency_key, by_membership_id, \
+            received_on, note) \
          SELECT s.tenant_id, s.id, s.run_id, s.employee_id, \
                 1 + COALESCE((SELECT max(e.seq) FROM payroll_payment_events e WHERE e.tenant_id = s.tenant_id \
                                 AND e.run_id = s.run_id AND e.employee_id = s.employee_id), 0), \
-                $3::text, $4::text, $5::uuid, $6::uuid \
+                $3::text, $4::text, $5::uuid, $6::uuid, $7::date, $8::text \
          FROM payroll_salary_places s WHERE s.tenant_id = $1 AND s.id = ANY($2)",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -1068,6 +1324,8 @@ async fn log_save(
     .bind(save.reason.as_deref())
     .bind(key)
     .bind(caller.principal.membership_id)
+    .bind(save.received_on)
+    .bind(save.note.as_deref())
     .execute(&mut **tx)
     .await
     .map_err(query_failed("add payment events"))?;
@@ -1081,6 +1339,9 @@ async fn log_save(
             action: match save.kind {
                 SalaryPaymentEventKind::Recorded => PAYMENT_RECORDED,
                 SalaryPaymentEventKind::Undone => PAYMENT_UNDONE,
+                SalaryPaymentEventKind::Received => PAYMENT_RECEIVED,
+                SalaryPaymentEventKind::NotReceived => PAYMENT_NOT_RECEIVED,
+                SalaryPaymentEventKind::ReceiptUndone => RECEIPT_UNDONE,
             },
             entity_type: "payroll_run",
             entity_id: Some(save.run_id),
@@ -1089,6 +1350,7 @@ async fn log_save(
                 "people": employees.len(), "total_amount": total, "employee_ids": employees,
                 "paid_on": save.payment.as_ref().map(|p| CivilDate::from_naive(p.paid_on)),
                 "method": save.payment.as_ref().map(|p| p.method),
+                "received_on": save.received_on.map(CivilDate::from_naive),
             })),
         },
     )
@@ -1114,23 +1376,72 @@ pub async fn record(
     let run = lock_status(&mut tx, run_id).await?;
     require_tracked(&run)?;
     let fields = check_payment(input, module.today(), run.period_start.as_naive())?;
+    let chosen = input.payslips.iter().map(|t| t.payslip_id);
     let save = Save {
-        run_id,
-        kind: SalaryPaymentEventKind::Recorded,
-        payslips: input.payslips.iter().map(|t| t.payslip_id).collect(),
         payment: Some(fields.clone()),
-        reason: None,
+        ..Save::new(run_id, SalaryPaymentEventKind::Recorded, chosen)
     };
     let key = input.idempotency_key;
     if !is_repeat(&mut tx, key, &save).await? {
         let action = SalaryPaymentAction::Record;
         let amounts = pick(&mut tx, caller, run_id, &input.payslips, action).await?;
         let places = hand_over(&mut tx, run_id, &amounts, &fields).await?;
-        log_save(&mut tx, caller, meta, &save, key, &places, &amounts).await?;
+        log_save(&mut tx, caller, meta, &save, Some(key), &places, &amounts).await?;
+        receipts::tell_paid(&mut tx, &run, &places).await?;
     }
-    let shown = rows_now(&mut tx, caller, &run, Some(&save.payslips)).await?;
-    tx.commit().await?;
-    Ok(shown)
+    receipts::finish(tx, caller, &run, &save).await
+}
+
+/// Tells the task engine when the payment of a run is complete, or open again after it was. The caller holds
+/// the run's row lock, so `run.payment` is what stood before the change.
+///
+/// A run that opens again gets a new task: it names the person when only one is open (`open`).
+pub(crate) async fn announce(
+    tx: &mut TenantTx,
+    run: &PayrollRun,
+    now: &RunPaymentSummary,
+    open: &[Uuid],
+) -> Result<(), AppError> {
+    let was_done = run
+        .payment
+        .is_some_and(|before| before.state == RunPaymentState::Done);
+    match (was_done, now.state == RunPaymentState::Done) {
+        (false, true) => publish_state(tx, run, "PAID", None, None).await,
+        (true, false) => {
+            let person = match open {
+                [one] => Some(*one),
+                _ => None,
+            };
+            publish_state(tx, run, "LOCKED", Some(Uuid::now_v7()), person).await
+        }
+        _ => Ok(()),
+    }
+}
+
+/// The run is locked: there are salaries to pay (unless nobody has a net pay above zero).
+pub(crate) async fn announce_locked(tx: &mut TenantTx, run: &PayrollRun) -> Result<(), AppError> {
+    if run.payment.is_some_and(|payment| payment.due.people > 0) {
+        publish_state(tx, run, "LOCKED", None, None).await?;
+    }
+    Ok(())
+}
+
+/// Ids and codes only. `again` tells a later opening of the same run from the first one.
+async fn publish_state(
+    tx: &mut TenantTx,
+    run: &PayrollRun,
+    state: &str,
+    again: Option<Uuid>,
+    employee_id: Option<Uuid>,
+) -> Result<(), AppError> {
+    let payload = json!({
+        "record_type": "PAYROLL_RUN", "record_id": run.id, "state": state,
+        "legal_entity_id": run.legal_entity_id, "source_ref": again, "employee_id": employee_id,
+    });
+    jobs::publish(tx, DomainEvent::new(RECORD_STATE_CHANGED, payload))
+        .await
+        .map_err(|_| AppError::internal())?;
+    Ok(())
 }
 
 /// The new places of `amounts`, handed over.
@@ -1192,12 +1503,10 @@ pub async fn undo(
     }
     let run = lock_status(&mut tx, run_id).await?;
     require_tracked(&run)?;
+    let chosen = input.payslips.iter().map(|t| t.payslip_id);
     let save = Save {
-        run_id,
-        kind: SalaryPaymentEventKind::Undone,
-        payslips: input.payslips.iter().map(|t| t.payslip_id).collect(),
-        payment: None,
         reason: Some(reason.to_owned()),
+        ..Save::new(run_id, SalaryPaymentEventKind::Undone, chosen)
     };
     let key = input.idempotency_key;
     if !is_repeat(&mut tx, key, &save).await? {
@@ -1213,52 +1522,67 @@ pub async fn undo(
         .execute(&mut *tx)
         .await
         .map_err(query_failed("undo payments"))?;
-        log_save(&mut tx, caller, meta, &save, key, &places, &amounts).await?;
+        log_save(&mut tx, caller, meta, &save, Some(key), &places, &amounts).await?;
+        receipts::tell_undone(&mut tx, &run, &amounts).await?;
     }
-    let shown = rows_now(&mut tx, caller, &run, Some(&save.payslips)).await?;
-    tx.commit().await?;
-    Ok(shown)
+    receipts::finish(tx, caller, &run, &save).await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn amount(status: SalaryPaymentStatus, version: i32) -> Amount {
+    fn amount(status: SalaryPaymentStatus, via: Option<SalaryReceiptVia>, version: i32) -> Amount {
         Amount {
             payslip_id: Uuid::from_u128(1),
             employee_id: Uuid::from_u128(2),
             net: 100,
             status,
+            via,
             version,
             changed_at: None,
             place_id: None,
             payment: None,
+            answer: None,
+            denied: false,
+            denied_at: None,
         }
     }
 
     #[test]
     fn every_move_that_is_not_in_the_table_is_refused_with_its_code() {
-        use SalaryPaymentAction::{Record, Undo};
-        use SalaryPaymentStatus::{Due, HandedOver, NothingToPay};
-        for (status, action, expected) in [
-            (NothingToPay, Record, Some("NOTHING_TO_PAY")),
-            (NothingToPay, Undo, Some("NOTHING_TO_PAY")),
-            (Due, Record, None),
-            (Due, Undo, Some("STALE")),
-            (HandedOver, Record, Some("ALREADY_PAID")),
-            (HandedOver, Undo, None),
+        use SalaryPaymentAction::{Record, RecordReceipt, Undo, UndoReceipt};
+        use SalaryPaymentStatus::{Due, HandedOver, NotReceived, NothingToPay, Received};
+        let himself = Some(SalaryReceiptVia::Employee);
+        let sheet = Some(SalaryReceiptVia::SignedSheet);
+        let nothing = Some("NOTHING_TO_PAY");
+        let (stale, paid) = (Some("STALE"), Some("ALREADY_PAID"));
+        let (received, his) = (Some("ALREADY_RECEIVED"), Some("RECEIVED_BY_EMPLOYEE"));
+        let actions = [Record, Undo, RecordReceipt, UndoReceipt];
+        for (status, via, expected) in [
+            (NothingToPay, None, [nothing; 4]),
+            (Due, None, [None, stale, stale, stale]),
+            (HandedOver, None, [paid, None, None, stale]),
+            (NotReceived, None, [paid, None, None, stale]),
+            (Received, himself, [paid, his, received, his]),
+            (
+                Received,
+                sheet,
+                [paid, Some("RECEIPT_RECORDED"), received, None],
+            ),
         ] {
-            let now = amount(status, 3);
-            assert_eq!(refusal(&now, action, 3), expected, "{status:?} {action:?}");
-            // An old page never changes anything.
-            assert!(refusal(&now, action, 1).is_some(), "{status:?} {action:?}");
+            let now = amount(status, via, 3);
+            for (action, expected) in actions.into_iter().zip(expected) {
+                assert_eq!(refusal(&now, action, 3), expected, "{status:?} {action:?}");
+                // An old page never changes anything.
+                assert!(refusal(&now, action, 1).is_some(), "{status:?} {action:?}");
+            }
         }
     }
 
     #[test]
     fn the_numbers_add_up_and_name_the_state() {
-        use SalaryPaymentStatus::{Due, HandedOver, NothingToPay};
+        use SalaryPaymentStatus::{Due, HandedOver, NotReceived, NothingToPay, Received};
         let sum = |part: RunPaymentSum| (part.people, part.amount.halalas());
         // The example of the spec §7.
         let mut rows = vec![
@@ -1282,7 +1606,19 @@ mod tests {
         assert_eq!(partly.to_pay, before.to_pay);
         rows[1].0 = HandedOver;
         rows[2].0 = HandedOver;
-        assert_eq!(summarize(true, rows.clone()).state, RunPaymentState::Done);
+        let done = summarize(true, rows.clone());
+        assert_eq!(
+            (done.state, done.awaiting_receipt),
+            (RunPaymentState::Done, 4)
+        );
+        // Answers: a confirmed salary stays paid; one that did not arrive opens the month again.
+        rows[0].0 = Received;
+        rows[1].0 = NotReceived;
+        let denied = summarize(true, rows.clone());
+        assert_eq!(denied.state, RunPaymentState::Partly);
+        assert_eq!(sum(denied.not_received), (1, 406_125));
+        assert_eq!((denied.paid.people, denied.awaiting_receipt), (3, 2));
+        assert_eq!(denied.to_pay, before.to_pay);
         // Nobody to pay is complete; a run without records says nothing.
         assert_eq!(
             summarize(true, std::iter::empty()).state,

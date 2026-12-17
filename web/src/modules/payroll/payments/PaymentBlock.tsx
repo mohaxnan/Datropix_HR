@@ -11,14 +11,15 @@ import { Sar } from '../payrollUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { RecordPaymentDialog, UndoPaymentDialog } from './PaymentDialogs';
 import { may } from './paymentsModel';
-import { PaidHow, PaymentBadge, PaymentFact, useWho } from './paymentsUi';
+import { PaidHow, PaymentBadge, PaymentFact, usePaidName, useWho } from './paymentsUi';
 
 /** The payment of one salary: where it is, what can be done now, and every step so far. Only for a locked run. */
-export function PaymentBlock({ run, payslipId, name, onChanged }: { run: PayrollRun; payslipId: string; name: string; onChanged?: () => void }) {
+export function PaymentBlock({ run, payslipId, onChanged }: { run: PayrollRun; payslipId: string; onChanged?: () => void }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
   const dates = useDateFormatters();
   const who = useWho();
+  const nameOf = usePaidName();
   const heading = useId();
   const ref = useRef<HTMLElement>(null);
   const { state, reload, setData } = useApiLoad(() => payrollApi.paymentHistory(client, payslipId), [client, payslipId]);
@@ -56,7 +57,7 @@ export function PaymentBlock({ run, payslipId, name, onChanged }: { run: Payroll
           {data.item.payment ? (
             <p className="text-muted-foreground">{t('payments.recordedBy', { name: who(data.item.payment.recorded_by), at: dates.instant(data.item.payment.recorded_at) })}</p>
           ) : null}
-          {data.item.is_own && data.item.status === 'HANDED_OVER' ? <p className="text-muted-foreground">{t('payments.own')}</p> : null}
+          {data.item.is_own && data.item.payment ? <p className="text-muted-foreground">{t('payments.own')}</p> : null}
           <div className="flex flex-wrap gap-2 empty:hidden">
             {may(data.item, 'RECORD') ? (
               <Button type="button" size="sm" className="max-md:h-11" onClick={() => setOpen('record')}>
@@ -100,7 +101,7 @@ export function PaymentBlock({ run, payslipId, name, onChanged }: { run: Payroll
         <Dialog
           run={run}
           items={[data.item]}
-          nameOf={() => name}
+          nameOf={nameOf}
           onClose={() => setOpen(null)}
           onReread={reread}
           onSaved={() => {

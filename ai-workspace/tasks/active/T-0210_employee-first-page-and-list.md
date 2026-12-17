@@ -76,6 +76,23 @@ Decided here (routine, the safest simple answer):
   follow a person to another computer.
 - Nationality stands as its three-letter code in the file, because the server has no country names yet.
 
+## Spec, slice 3: finish later, and the printed summary (server built, migration 0053)
+**A person in steps.** `/v1/people/employee-drafts`: list, start, open, save, discard; `…/{id}/finish` makes the employee, and his first contract
+when it is filled in, through the checks of entering him at once, all or nothing.
+- A draft is not an employee. It has its own table that only `people::drafts` reads, so payroll, lists, reports, alerts and headcount cannot meet it.
+- **Who sees it**: everybody who may enter employees (`people.employee.write`, whole company), so that a colleague can finish it. Nobody else.
+- **Protection**: the whole content is one ciphertext (names, numbers, IBAN, pay). The audit log names the changed fields, never a value.
+- **End**: 30 days after the last save nobody can open it; a nightly job deletes the row for good. At most 100 open drafts in a company.
+- While saving, nothing is required and only the size is checked. `finish` names every missing or wrong field at once; those of the contract
+  begin with `contract.`. Two people saving the same draft: the second gets 409 `DRAFT_CHANGED`.
+- The fields are those of a new employee. The step is a text of the web's own; the server only keeps it.
+
+**The printed summary.** `POST /v1/people/employees/{id}/summary/pdf` with `parts` (in the order of the paper) and `language`.
+- Parts: PERSONAL, IDENTITY_NUMBERS, JOB, CONTACT, CONTRACT, PAY, DOCUMENTS, QUALIFICATIONS, HOME, EMERGENCY, DEPENDANTS.
+- Without pay = leave PAY out: salary and IBAN stand nowhere else; identity numbers stand only in IDENTITY_NUMBERS.
+- The last three need `people.personal.read`. One chosen part without its right refuses the paper: a gap nobody sees would mislead.
+- Every print is audited (who, whom, which parts). Opening private parts is audited as on the screen.
+
 ## Web of slices 1 and 2 (claude-web, 2026-12-17): decisions
 - W1 The first page is the first tab of the file. It takes the place of the two parts the web worked out by itself (place in the company,
   what is missing); the list "what does this file hold" stays below it. Work contact and qualifications no longer count as missing: the server's
@@ -89,6 +106,22 @@ Decided here (routine, the safest simple answer):
 - W6 The chooser of columns is the one of the salary table (T-0201), now shared: `components/common/ColumnPanel.tsx`, `lib/columnOrder.ts`.
   Kept per membership (one person in one company), as column codes only.
 - W7 The name is always the first column, in both languages, so the file begins with both names and then the shown columns in their order.
+
+## Web of slice 3 (claude-web, 2026-12-17): decisions
+- W8 Two ways in. "Add employee" stays the form in one go; its new button "save and finish later" turns what is typed into an unfinished person
+  (with nothing typed it only opens the steps). `/people/employee-drafts` is the list, `…/new` and `…/<id>` the steps. The employee list says how
+  many are unfinished, only when there are any and only to whoever may enter people.
+- W9 Steps: person, job, identity and bank, contract and pay (optional), check. Nothing is required to save; `*` = needed before finishing. Any step
+  can be opened at any time and says how many fields are left. The identity number is needed as in the form in one go (the server would let it pass).
+- W10 Saved by "save" and when a step is left with a change. A step is left only once it is saved; if saving fails the person stays there with all he
+  typed. Only a date, an amount or hours that are none stop the saving, because the server cannot keep them; a wrong identity number can wait.
+- W11 409 DRAFT_CHANGED: the saved draft is read, changes in different fields are joined, and for a field changed in both places the typed value stays
+  until "take the saved value" is pressed. Identity type and number count as one, a contract begun or taken away too. Nothing is saved until HR saves.
+- W12 A draft that is gone (finished, deleted, 30 days over): says so, keeps what was typed, offers the employee list in a new page and saving it as new.
+- W13 A link of the app pressed with unsaved entries asks first; closing the tab asks through the browser. The browser's Back button is not held.
+- W14 The data of a draft lives only in the open page: no browser storage, only its id in the address, read fresh at every opening.
+- W15 Print: pay, identity numbers and the three private parts are not chosen at first. Parts without a right stand as closed. The order is fixed, the
+  file is named after the employee number. The dialog says that every print is recorded.
 
 ## Files / areas locked
 - Hot spots, one card at a time: backend/migrations/<next, reserved by orch>, contracts/openapi.yaml, packages/api-client/src/**
@@ -119,6 +152,9 @@ Decided here (routine, the safest simple answer):
 - Slice 2, server: same; `reports_db.rs::the_employee_list_downloads_the_filtered_people_and_the_chosen_columns`, unit tests in `employee_list.rs`.
 - Web of slices 1 and 2: `file/firstPage.test.tsx` (9), `employeeList.test.tsx` (8), and the neighbours `employeeFile`, `people`, `jobChanges`, `tableView`;
   looked at in Edge with the mock at 1280 and 375 px in Arabic. Not tested: the real server.
+- Slice 3, server: `people/tests/drafts_db.rs`, `reports_db.rs::a_printed_summary_needs_the_right_to_every_part_and_is_audited`, unit tests in
+  `drafts.rs` and `person_summary.rs`. Nobody looked at the paper by eye yet.
+- Web of slice 3: `people/drafts/draftModel.test.ts`, `people/drafts/drafts.test.tsx` and the neighbours (see the daily report). Not tested: the real server.
 - Test command + result:
 - Screenshots / logs:
 
@@ -134,3 +170,11 @@ Decided here (routine, the safest simple answer):
 - 2026-12-17 claude-qa: PRs #492 (slice 2 server) + #506 (web of slices 1–2) fast lane APPROVE at ffee9883, merged --no-ff to main.
   Review `reports/reviews/2026-12-17_claude-qa_PR492-506_T-0210.md`; notes q506-1..5 in T-0116. Card stays active (slice 3;
   speed with 1,000 / 10,000 people still to measure).
+- 2026-12-17 claude-backend: spec and server of slice 3 (branch …-s3, on top of s2), migration 0053. Also locked: the table lists of `crates/db/tests`,
+  `tests/isolation` and the restore drill (one entry each for the new table).
+- 2026-12-17 claude-web: web of slice 3 on branch task/T-0210-web-s3 (stands on …-s3, PR #508); decisions W8 to W15.
+- 2026-12-17 claude-qa: integration PR #521 reviewed: APPROVE (fast lane); slice 3 server (#508, migration 0053, SQL hash c51939c8f6dbc5f2
+  as signed) merged to main locally (noreply). Backlog q521-1..4. Card stays ACTIVE: the web of slice 3 is open.
+- 2026-12-17 claude-qa: PR #526 (web of slice 3) fast lane APPROVE at badbb421 (CI green on that SHA), merged --no-ff to main locally
+  (noreply). Review `reports/reviews/2026-12-17_claude-qa_PR526_T-0210-web-s3.md`; notes q526-1..5 in T-0116. All three slices are on main;
+  card stays ACTIVE only for the open criteria: speed with 1,000 people, a first-time user on the demo, the paper looked at by eye.

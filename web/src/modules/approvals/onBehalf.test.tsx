@@ -27,16 +27,18 @@ vi.setConfig({ testTimeout: 20_000 });
 const TYPES = [
   ['leave', 'leave', PERMISSION.leaveSubmitOnBehalf, (id: string) => `/leave/balances?for=${id}`],
   ['attendance_correction', 'time', PERMISSION.timeCorrectionSubmitOnBehalf, (id: string) => `/time/attendance?employee=${id}`],
+  ['short_absence', 'time', PERMISSION.timeCorrectionSubmitOnBehalf, (id: string) => `/time/short-absences?employee=${id}&ask=1`],
   ['letter', 'letters', PERMISSION.lettersRequestOnBehalf, (id: string) => `/letters/manage?for=${id}`],
   ['loan', 'loans', PERMISSION.loansRequestOnBehalf, (id: string) => `/loans/manage?for=${id}`],
 ] as const;
 const STAFF_ONLY = [
   ['loan_change', 'loans'],
+  ['custody_request', 'custody'],
   ['payroll_run', 'payroll'],
   ['eos_settlement', 'eos'],
   ['discipline_penalty', 'discipline'],
 ] as const;
-const OWN_PAGES = ['/leave/mine', '/time/attendance', '/letters/mine', '/loans/mine'];
+const OWN_PAGES = ['/leave/mine', '/time/attendance', '/time/short-absences?ask=1', '/letters/mine', '/loans/mine'];
 const BASE = [PERMISSION.employeeRead, PERMISSION.approvalsSubmit, PERMISSION.approvalsSubmitOnBehalf];
 const here = () => window.location.pathname + window.location.search;
 
@@ -87,11 +89,12 @@ describe('a request on behalf of an employee opens the staff screen of that empl
     await waitFor(() => expect(here()).toBe(target));
   });
 
-  it.each(TYPES)('%s: not offered without the permission, and the direct link says so', async (code) => {
+  it.each(TYPES)('%s: not offered without the permission, and the direct link says so', async (code, _module, needed) => {
     const api = setup();
-    const others = TYPES.filter(([other]) => other !== code).map(([, , permission]) => permission);
+    // Two types may share one permission.
+    const others = TYPES.filter(([, , permission]) => permission !== needed).map(([, , permission]) => permission);
     const picker = open(api, `/requests/new?for=${api.chosen.id}`, <NewRequestPage />, [...BASE, ...others]);
-    expect(await screen.findByRole('link', { name: `Type ${TYPES.find(([other]) => other !== code)![0]}` })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: `Type ${TYPES.find(([, , permission]) => permission !== needed)![0]}` })).toBeInTheDocument();
     expect(screen.queryByText(`Type ${code}`)).not.toBeInTheDocument();
     picker.unmount();
     const path = `/requests/new/${code}?for=${api.chosen.id}`;
@@ -112,6 +115,12 @@ describe('a request on behalf of an employee opens the staff screen of that empl
     const api = setup();
     open(api, `/requests/new/loan_change?for=${api.chosen.id}`, <RequestFormPage code="loan_change" />, BASE);
     expect(await screen.findByText(/^Only the employee can send a change request for their own loan/)).toBeInTheDocument();
+  });
+
+  it('a custody request on behalf: says that only the employee can ask for it, and what HR can do', async () => {
+    const api = setup();
+    open(api, `/requests/new/custody_request?for=${api.chosen.id}`, <RequestFormPage code="custody_request" />, BASE);
+    expect(await screen.findByText(/^Only the employee can send a custody request/)).toBeInTheDocument();
   });
 
   it('for myself nothing changes: the own page, with or without the on-behalf permission', async () => {

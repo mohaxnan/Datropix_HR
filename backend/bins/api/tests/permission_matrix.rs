@@ -8,10 +8,10 @@ mod common;
 use access::testing::{member, member_with_role, set_membership_status, tenant_with_roles};
 use access::{DataScope, DefaultRole, Principal};
 use api::routes::PERMISSION_REGISTRY;
-use common::matrix::{Case, assert_covers_every_operation, check};
+use common::matrix::{Case, assert_covers_every_operation, check, check_hidden};
 use db::testing::TestDb;
 use kernel::TenantContext;
-use serde_json::json;
+use serde_json::{Value, json};
 use uuid::Uuid;
 
 const OWNER: &[&str] = &["owner"];
@@ -38,7 +38,9 @@ const PUBLIC: [(&str, &str); 8] = [
 /// payslip of a locked run (the matrix members are linked to no employee, so these answer 404
 /// here). Their every-role × endpoint table, with the callers refused everywhere, is
 /// `tests/me_api.rs`.
-const SELF_LINKED: [(&str, &str); 14] = [
+const SELF_LINKED: [(&str, &str); 15] = [
+    // T-0150: the answer whether one's OWN salary arrived; tested with linked employees in me_api.rs.
+    ("POST", "/v1/me/payslips/{run_id}/receipt"),
     // T-0154 B2: one's OWN request for an item or its return, and one's OWN objection to a hand-over
     // (403 for anyone else's); tested with a linked employee in crates/custody
     // tests/custody_lifecycle_db.rs.
@@ -91,6 +93,20 @@ const SHEET_ONCE: [(&str, &str); 4] = [
     ("POST", "/v1/time/sheet-differences/{difference_id}/decide"),
 ];
 
+/// T-0154 (s486-1): operations on ONE custody assignment or request that a manager and an employee may
+/// use for the people in their reach. The fixture employee is nobody's own and in no team, so to them
+/// the record does not exist: 404, not the 403 of a missing right.
+const CUSTODY_HIDDEN: [(&str, &str); 5] = [
+    ("GET", "/v1/custody/assignments/{assignment_id}"),
+    (
+        "POST",
+        "/v1/custody/assignments/{assignment_id}/acknowledge",
+    ),
+    ("GET", "/v1/custody/assignments/{assignment_id}/receipt/pdf"),
+    ("GET", "/v1/custody/requests/{request_id}"),
+    ("POST", "/v1/custody/requests/{request_id}/cancel"),
+];
+
 /// T-0148: operations on ONE task / series / template / rule. Who may act depends on the caller's
 /// relation to that task (assignee, creator, pool member, reach on its subject — D3, D5, D6), so
 /// they are tested per relation in crates/tasks tests/tasks_db.rs (every role gets 403 / 404 there
@@ -123,9 +139,13 @@ const TASK_OWNED: [(&str, &str); 24] = [
     ("GET", "/v1/task-progress"),
 ];
 
-/// T-0206: one reminder a day for a request, so no second role could get a 2xx here. Who may press it
-/// is tested in crates/reports tests/all_requests_db.rs.
-const REMIND_ONCE: [(&str, &str); 1] = [("POST", "/v1/approvals/requests/{request_id}/remind")];
+/// T-0206: what succeeds once per request and day (the reminder) or per waiting step (taking it over),
+/// so no second role could get a 2xx here. Who may is tested in crates/reports tests/all_requests_db.rs.
+const REMIND_ONCE: [(&str, &str); 3] = [
+    ("POST", "/v1/approvals/requests/{request_id}/remind"),
+    ("POST", "/v1/approvals/requests/{request_id}/hand-over"),
+    ("POST", "/v1/approvals/requests/{request_id}/decide-for"),
+];
 
 /// T-0111: a file belongs to a record of another module, and that module decides (`FileOwner`), so
 /// there is no permission code to put in a row. Tested per relation, for another person and for
@@ -147,6 +167,15 @@ const ENTRY_FILE_OWNED: [(&str, &str); 3] = [
     ("POST", "/v1/payroll/runs/{run_id}/entries-excel"),
     ("POST", "/v1/payroll/runs/{run_id}/entries-excel/check"),
     ("POST", "/v1/payroll/runs/{run_id}/entries-excel/refused"),
+];
+
+/// T-0210: one half-entered person, deleted by finishing and by discarding, so no second role could get a
+/// 2xx here. Every role, a colleague and another company are in crates/people tests/drafts_db.rs.
+const DRAFT_OWNED: [(&str, &str); 4] = [
+    ("GET", "/v1/people/employee-drafts/{draft_id}"),
+    ("PUT", "/v1/people/employee-drafts/{draft_id}"),
+    ("DELETE", "/v1/people/employee-drafts/{draft_id}"),
+    ("POST", "/v1/people/employee-drafts/{draft_id}/finish"),
 ];
 
 /// T-0148: the task lists, counts and report, the bulk bar (a task of nobody answers 200 with a
@@ -473,11 +502,21 @@ struct PayrollIds {
     entry: Uuid,
     /// CALCULATED (2026-09): to send for approval.
     calculated: Uuid,
+    /// T-0201: when `calculated` was calculated; its table is downloaded as of then.
+    calculated_at: kernel::Timestamp,
     /// APPROVED (2026-08): to export and lock.
     approved: Uuid,
     component: Uuid,
     /// T-0170: the hex digits of the line code of the entry's free name.
     entry_name: u64,
+    /// Two more names of that kind, the first one joined into the second.
+    joined_names: [u64; 2],
+    /// T-0203: LOCKED (2026-05), and a correction of its payslip that moves no money.
+    corrected: Uuid,
+    correction: Uuid,
+    /// LOCKED (2026-06), not corrected; the `check` of [`correction_draft`] on its payslip.
+    locked: Uuid,
+    correction_check: &'static str,
     /// T-0150: LOCKED (2026-04), nobody paid, and the payslip of the fixture employee in it.
     unpaid: Uuid,
     unpaid_payslip: Uuid,
@@ -486,11 +525,18 @@ struct PayrollIds {
     paid_payslip: Uuid,
 }
 
+/// T-0203: a bonus that was forgotten, beside what was paid.
+fn correction_draft() -> Value {
+    json!({ "start_from": "PAID", "lines": [{ "code": "BONUS", "amount": 5_000 }] })
+}
+
 #[derive(Clone, Copy)]
 struct TimeIds {
     shift: Uuid,
     assignment: Uuid,
     correction: Uuid,
+    /// T-0207: an approved short absence of the fixture employee.
+    short_absence: Uuid,
     /// T-0144: an unused pattern (deactivate / activate), a DRAFT change, a future PUBLISHED
     /// assignment (unpublish) and a special case.
     spare_pattern: Uuid,
@@ -790,6 +836,7 @@ fn time_cases(fixture: &Fixture) -> Vec<Case> {
         shift,
         assignment,
         correction,
+        short_absence,
         ..
     } = fixture.time;
     let case = |method, template, uri: String, body, allowed| Case {
@@ -915,6 +962,45 @@ fn time_cases(fixture: &Fixture) -> Vec<Case> {
             "/v1/time/corrections/{correction_id}",
             format!("/v1/time/corrections/{correction}"),
             None,
+            HR,
+        ),
+        // T-0207: his hours away. Asking and looking ahead: for oneself or HR; taking back: HR.
+        case(
+            "GET",
+            "/v1/time/short-absences",
+            "/v1/time/short-absences".into(),
+            None,
+            EVERYONE,
+        ),
+        case(
+            "POST",
+            "/v1/time/short-absences",
+            "/v1/time/short-absences".into(),
+            Some(json!({
+                "employee_id": employee, "work_date": "2026-11-11", "starts_at": "2026-11-11T05:00:00Z",
+                "ends_at": "2026-11-11T06:00:00Z", "reason": "Synthetic appointment"
+            })),
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/time/short-absences/preview",
+            format!("/v1/time/short-absences/preview?employee_id={employee}&work_date=2026-11-11"),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/time/short-absences/{short_absence_id}",
+            format!("/v1/time/short-absences/{short_absence}"),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/time/short-absences/{short_absence_id}/withdrawal",
+            format!("/v1/time/short-absences/{short_absence}/withdrawal"),
+            Some(json!({"reason": "Synthetic reason"})),
             HR,
         ),
     ]);
@@ -1230,14 +1316,21 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
         draft,
         entry,
         calculated,
+        calculated_at,
         approved,
         component,
         entry_name,
+        joined_names,
+        corrected,
+        correction,
+        locked,
+        correction_check,
         unpaid,
         unpaid_payslip,
         paid,
         paid_payslip,
     } = fixture.payroll;
+    let name = |digits: u64| format!("NAME_{digits:016X}");
     let case = |method, template, uri: String, body, allowed| Case {
         method,
         template,
@@ -1410,6 +1503,17 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             Some(json!({"employee_ids": [employee], "language": "EN"})),
             HR,
         ),
+        // T-0201: the salary table as Excel, with the right of the table itself.
+        case(
+            "POST",
+            "/v1/payroll/runs/{run_id}/table/xlsx",
+            format!("/v1/payroll/runs/{calculated}/table/xlsx"),
+            Some(json!({
+                "calculated_at": calculated_at, "employee_ids": [employee],
+                "columns": [{"column": "NET"}, {"column": "DIFFERENCE"}],
+            })),
+            HR,
+        ),
         case(
             "GET",
             "/v1/payroll/company-entry-names",
@@ -1422,6 +1526,28 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             "/v1/payroll/company-entry-names/{code}",
             format!("/v1/payroll/company-entry-names/NAME_{entry_name:016X}"),
             Some(json!({"stopped": true})),
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/company-entry-names/{code}/join",
+            format!(
+                "/v1/payroll/company-entry-names/{}/join?into={}",
+                name(entry_name),
+                name(joined_names[1])
+            ),
+            None,
+            ADMINS,
+        ),
+        // Joined already: the same join again answers 200.
+        case(
+            "POST",
+            "/v1/payroll/company-entry-names/{code}/join",
+            format!(
+                "/v1/payroll/company-entry-names/{}/join",
+                name(joined_names[0])
+            ),
+            Some(json!({"into": name(joined_names[1]), "check": ""})),
             ADMINS,
         ),
         case(
@@ -1478,12 +1604,33 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             })),
             ADMINS,
         ),
+        // In this order on one payment: the signed sheet, the sheet taken back, the payment taken back.
+        case(
+            "POST",
+            "/v1/payroll/runs/{run_id}/payments/received",
+            format!("/v1/payroll/runs/{paid}/payments/received"),
+            Some(json!({
+                "payslips": [{"payslip_id": paid_payslip, "expected_version": 1}],
+                "received_on": "2026-03-31", "idempotency_key": Uuid::now_v7()
+            })),
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/payroll/runs/{run_id}/payments/received/undo",
+            format!("/v1/payroll/runs/{paid}/payments/received/undo"),
+            Some(json!({
+                "payslips": [{"payslip_id": paid_payslip, "expected_version": 2}],
+                "reason": "Synthetic reason", "idempotency_key": Uuid::now_v7()
+            })),
+            ADMINS,
+        ),
         case(
             "POST",
             "/v1/payroll/runs/{run_id}/payments/undo",
             format!("/v1/payroll/runs/{paid}/payments/undo"),
             Some(json!({
-                "payslips": [{"payslip_id": paid_payslip, "expected_version": 1}],
+                "payslips": [{"payslip_id": paid_payslip, "expected_version": 3}],
                 "reason": "Synthetic reason", "idempotency_key": Uuid::now_v7()
             })),
             ADMINS,
@@ -1499,6 +1646,66 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             "POST",
             "/v1/payroll/runs/{run_id}/lock",
             format!("/v1/payroll/runs/{approved}/lock"),
+            None,
+            ADMINS,
+        ),
+        // T-0203: corrections of locked payslips.
+        case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/payslips/{employee_id}/corrections",
+            format!("/v1/payroll/runs/{corrected}/payslips/{employee}/corrections"),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/payslip-corrections",
+            "/v1/payroll/payslip-corrections".into(),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/payslip-corrections/{correction_id}/pdf",
+            format!("/v1/payroll/payslip-corrections/{correction}/pdf?language=EN"),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/payroll/runs/{run_id}/payslips/{employee_id}/corrections/preview",
+            format!("/v1/payroll/runs/{locked}/payslips/{employee}/corrections/preview"),
+            Some(correction_draft()),
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/payroll/runs/{run_id}/payslips/{employee_id}/corrections",
+            format!("/v1/payroll/runs/{locked}/payslips/{employee}/corrections"),
+            Some(json!({
+                "draft": correction_draft(), "check": correction_check, "reason": "Synthetic reason"
+            })),
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/payroll/payslip-corrections/{correction_id}/cancel",
+            format!("/v1/payroll/payslip-corrections/{correction}/cancel"),
+            Some(json!({ "reason": "MISTAKE" })),
+            ADMINS,
+        ),
+        // T-0226: what it would do first, then the deletion. Last: the cases above use the draft.
+        case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/deletion",
+            format!("/v1/payroll/runs/{draft}/deletion"),
+            None,
+            ADMINS,
+        ),
+        case(
+            "DELETE",
+            "/v1/payroll/runs/{run_id}",
+            format!("/v1/payroll/runs/{draft}"),
             None,
             ADMINS,
         ),
@@ -1534,37 +1741,48 @@ async fn payroll_ids(
     let draft = payroll::runs::create(&module, &as_owner, &meta, &run("2026-10"))
         .await
         .unwrap();
-    let entry = payroll::runs::add_entry(
-        &module,
-        &as_owner,
-        &meta,
-        draft.id,
-        &payroll::runs::RunEntryInput {
+    let mut added = Vec::new();
+    for name in ["اسم تجريبي", "اسم أول", "اسم ثان"] {
+        let input = payroll::runs::RunEntryInput {
             days: None,
             employee_id,
             kind: payroll::runs::EntryKind::Addition,
             code: None,
-            name_ar: Some("اسم تجريبي".into()),
+            name_ar: Some(name.into()),
             name_en: None,
             amount: Some(kernel::Money::from_halalas(10_000)),
             overtime_minutes: None,
             note: None,
             idempotency_key: None,
-        },
-    )
-    .await
-    .unwrap();
+        };
+        let entry = payroll::runs::add_entry(&module, &as_owner, &meta, draft.id, &input)
+            .await
+            .unwrap();
+        added.push(entry);
+    }
+    let codes = [1, 2].map(|at: usize| added[at].code.clone());
+    let shown = payroll::name_join::preview(&module, &as_owner, &codes[0], &codes[1])
+        .await
+        .unwrap();
+    let join = payroll::name_join::EntryNameJoinInput {
+        into: codes[1].clone(),
+        check: shown.check,
+    };
+    payroll::name_join::join(&module, &as_owner, &meta, &codes[0], &join)
+        .await
+        .unwrap();
+    let digits = |code: &str| u64::from_str_radix(code.trim_start_matches("NAME_"), 16).unwrap();
     let mut runs = Vec::new();
     for month in ["2026-09", "2026-08"] {
         let created = payroll::runs::create(&module, &as_owner, &meta, &run(month))
             .await
             .unwrap();
-        payroll::runs::calculate_run(&module, &as_owner, &meta, created.id)
+        let done = payroll::runs::calculate_run(&module, &as_owner, &meta, created.id)
             .await
             .unwrap();
-        runs.push(created.id);
+        runs.push((created.id, done.calculated_at.unwrap()));
     }
-    let approved = runs[1];
+    let approved = runs[1].0;
     payroll::runs::review(&module, &as_owner, &meta, approved)
         .await
         .unwrap();
@@ -1575,6 +1793,72 @@ async fn payroll_ids(
         .await
         .unwrap();
     tx.commit().await.unwrap();
+    // T-0203: two locked months; the first one has a correction that moves nothing between the totals.
+    let mut closed = Vec::new();
+    for month in ["2026-05", "2026-06"] {
+        let id = payroll::runs::create(&module, &as_owner, &meta, &run(month))
+            .await
+            .unwrap()
+            .id;
+        payroll::runs::calculate_run(&module, &as_owner, &meta, id)
+            .await
+            .unwrap();
+        payroll::runs::review(&module, &as_owner, &meta, id)
+            .await
+            .unwrap();
+        let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+        sqlx::query(
+            "UPDATE payroll_runs SET status = 'APPROVED', approved_at = now() WHERE id = $1",
+        )
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        payroll::runs::lock(&module, &as_owner, &meta, id)
+            .await
+            .unwrap();
+        closed.push(id);
+    }
+    let draft_of = |value: Value| -> payroll::corrections::PayslipCorrectionDraft {
+        serde_json::from_value(value).unwrap()
+    };
+    let both = json!({ "start_from": "PAID", "lines": [
+        { "code": "BONUS", "amount": 5_000 }, { "code": "PHONE_BILL", "amount": 5_000 }
+    ] });
+    let shown = payroll::corrections::preview(
+        &module,
+        &as_owner,
+        closed[0],
+        employee_id,
+        &draft_of(both.clone()),
+    )
+    .await
+    .unwrap();
+    let correction = payroll::corrections::create(
+        &module,
+        &as_owner,
+        &meta,
+        closed[0],
+        employee_id,
+        &payroll::corrections::PayslipCorrectionInput {
+            draft: draft_of(both),
+            check: shown.check,
+            reason: "Synthetic reason".into(),
+            consent_on: None,
+        },
+    )
+    .await
+    .unwrap();
+    let shown = payroll::corrections::preview(
+        &module,
+        &as_owner,
+        closed[1],
+        employee_id,
+        &draft_of(correction_draft()),
+    )
+    .await
+    .unwrap();
     // T-0150: two locked months, the payment of the second one recorded.
     let mut locked = Vec::new();
     for month in ["2026-04", "2026-03"] {
@@ -1634,9 +1918,9 @@ async fn payroll_ids(
         &meta,
         employee_id,
         &payroll::components::PayComponentInput {
-            code: "TRANSPORT".into(),
+            code: Some("TRANSPORT".into()),
             name_ar: "بدل نقل".into(),
-            name_en: "Transport".into(),
+            name_en: Some("Transport".into()),
             amount: kernel::Money::from_halalas(50_000),
             // After the months of the runs: their pay must not change before they are sent (T-0217).
             effective_from: kernel::CivilDate::from_ymd(2026, 12, 1).unwrap(),
@@ -1647,11 +1931,17 @@ async fn payroll_ids(
     .unwrap();
     PayrollIds {
         draft: draft.id,
-        entry: entry.id,
-        calculated: runs[0],
+        entry: added[0].id,
+        calculated: runs[0].0,
+        calculated_at: runs[0].1,
         approved,
         component: component.id,
-        entry_name: u64::from_str_radix(entry.code.trim_start_matches("NAME_"), 16).unwrap(),
+        entry_name: digits(&added[0].code),
+        joined_names: [digits(&codes[0]), digits(&codes[1])],
+        corrected: closed[0],
+        correction: correction.id,
+        locked: closed[1],
+        correction_check: Box::leak(shown.check.into_boxed_str()),
         unpaid,
         unpaid_payslip,
         paid,
@@ -2599,6 +2889,25 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
             "/v1/people/employees",
             "/v1/people/employees?q=synth&status=ACTIVE".into(),
             None,
+        ),
+        // T-0210: half-entered people, and the printed summary with a private part.
+        case(
+            "GET",
+            "/v1/people/employee-drafts",
+            "/v1/people/employee-drafts".into(),
+            None,
+        ),
+        case(
+            "POST",
+            "/v1/people/employee-drafts",
+            "/v1/people/employee-drafts".into(),
+            Some(json!({"first_name_en": "Synthetic"})),
+        ),
+        case(
+            "POST",
+            "/v1/people/employees/{employee_id}/summary/pdf",
+            format!("/v1/people/employees/{employee}/summary/pdf"),
+            Some(json!({"parts": ["JOB", "EMERGENCY"]})),
         ),
         case(
             "GET",
@@ -3605,6 +3914,35 @@ async fn time_ids(
     )
     .await
     .unwrap();
+    let hour = |h: u32| {
+        kernel::Timestamp::from_datetime(
+            chrono::TimeZone::with_ymd_and_hms(&chrono::Utc, 2026, 11, 10, h, 0, 0).unwrap(),
+        )
+    };
+    let short_absence = attendance::short_absence::submit(
+        &module,
+        &as_owner,
+        &meta,
+        &attendance::short_absence::ShortAbsenceInput {
+            employee_id: Some(employee_id),
+            work_date: kernel::CivilDate::from_ymd(2026, 11, 10).unwrap(),
+            starts_at: hour(10),
+            ends_at: hour(11),
+            reason: "Matrix absence".into(),
+        },
+    )
+    .await
+    .unwrap();
+    // Approved as the worker would leave it, so that it can be taken back (every role has its own company).
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    sqlx::query(
+        "UPDATE time_short_absences SET status = 'APPROVED', decided_at = now() WHERE id = $1",
+    )
+    .bind(short_absence.id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
     let date = |y, m, d| kernel::CivilDate::from_ymd(y, m, d).unwrap();
     let spare = attendance::shifts::create(
         &module,
@@ -3716,6 +4054,7 @@ async fn time_ids(
         shift: shift.id,
         assignment: assignment.id,
         correction: correction.id,
+        short_absence: short_absence.id,
         spare_pattern: spare.id,
         draft: draft.items[0].id,
         future: future.id,
@@ -3761,6 +4100,7 @@ async fn leave_ids(db: &TestDb, tenant: TenantContext, employee_id: Uuid) -> Lea
             start_date: kernel::CivilDate::from_ymd(2027, 2, 1).unwrap(),
             end_date: kernel::CivilDate::from_ymd(2027, 2, 1).unwrap(),
             note: None,
+            paper_file_ids: Vec::new(),
         },
     )
     .await
@@ -3939,6 +4279,7 @@ fn the_matrix_lists_every_documented_operation() {
             shift: Uuid::nil(),
             assignment: Uuid::nil(),
             correction: Uuid::nil(),
+            short_absence: Uuid::nil(),
             spare_pattern: Uuid::nil(),
             draft: Uuid::nil(),
             future: Uuid::nil(),
@@ -3949,9 +4290,15 @@ fn the_matrix_lists_every_documented_operation() {
             draft: Uuid::nil(),
             entry: Uuid::nil(),
             calculated: Uuid::nil(),
+            calculated_at: kernel::Timestamp::from_datetime(chrono::DateTime::UNIX_EPOCH),
             approved: Uuid::nil(),
             component: Uuid::nil(),
             entry_name: 0,
+            joined_names: [0; 2],
+            corrected: Uuid::nil(),
+            correction: Uuid::nil(),
+            locked: Uuid::nil(),
+            correction_check: "",
             unpaid: Uuid::nil(),
             unpaid_payslip: Uuid::nil(),
             paid: Uuid::nil(),
@@ -3997,6 +4344,7 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(REMIND_ONCE.iter())
         .chain(FILE_OWNED.iter())
         .chain(ENTRY_FILE_OWNED.iter())
+        .chain(DRAFT_OWNED.iter())
         .copied()
         .collect();
     assert_covers_every_operation(&cases(&fixture), &elsewhere);
@@ -4095,7 +4443,11 @@ async fn every_default_role_against_every_endpoint() {
         let principal = member_with_role(db.migrator(), db.app_user(), tenant, role).await;
         for case in cases(&fixture) {
             let allowed = case.allowed.contains(&role.code());
-            check(db.app_user(), role.code(), principal, &case, allowed).await;
+            if !allowed && CUSTODY_HIDDEN.contains(&(case.method, case.template)) {
+                check_hidden(db.app_user(), role.code(), principal, &case).await;
+            } else {
+                check(db.app_user(), role.code(), principal, &case, allowed).await;
+            }
         }
     }
     db.drop_database().await;
@@ -4392,6 +4744,7 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
             json!({"kind": "POSTPONE", "settle_amount": 1}),
         ),
         ("payroll_run", json!({"net_total": -1})),
+        ("short_absence", json!({"to_time": "16:00"})),
     ];
     let mut expected = BTreeMap::new();
     let mut tx = db::testing::owner_tenant_tx(db.migrator(), &tenant)

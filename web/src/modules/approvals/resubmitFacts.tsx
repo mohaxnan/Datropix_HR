@@ -33,9 +33,11 @@ export function hasSomethingToEdit(request: Pick<ApprovalRequest, 'form_version'
 const AFTER_CANCEL = [
   'leave',
   'attendance_correction',
+  'short_absence',
   'letter',
   'loan',
   'loan_change',
+  'custody_request',
   'discipline_penalty',
   'eos_settlement',
 ] as const;

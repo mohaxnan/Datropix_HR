@@ -132,6 +132,10 @@ pub const LATE_ALLOWANCE_MINUTES_RANGE: (i64, i64) = (0, 600);
 /// How many hours a day has when the overtime hour is priced (T-0218): `EIGHT_OR_CONTRACT` (default)
 /// or `CONTRACT`. See [`OvertimeDayRule`].
 pub const OVERTIME_DAY_HOURS: &str = "payroll.overtime_day_hours";
+/// Days after a recorded salary payment before the employee who has not answered is reminded, once (T-0150).
+pub const RECEIPT_REMINDER_DAYS: &str = "payroll.receipt_reminder_days";
+/// 1 to 30 days.
+pub const RECEIPT_REMINDER_DAYS_RANGE: (i64, i64) = (1, 30);
 /// The last day the monthly attendance sheet judges (T-0149, spec ux/15 §8): `MONTH_END` (default)
 /// or a day of the month; later days become differences of the next sheet. Owner question O1.
 pub const SHEET_CLOSE_DAY: &str = "time.sheet_close_day";
@@ -165,6 +169,11 @@ pub const SHEET_OPEN_EXCEPTIONS: &str = "time.sheet_open_exceptions";
 /// Late minutes of a day are rounded DOWN to this step (T-0157); 0 (default) = not rounded.
 pub const LATE_ROUNDING_MINUTES: &str = "time.late_rounding_minutes";
 pub const LATE_ROUNDING_STEPS: [i64; 4] = [0, 5, 10, 15];
+/// Minutes of short absence a person may ask for in a month; 0 = no limit (T-0207).
+pub const SHORT_ABSENCE_MONTH_MINUTES: &str = "time.short_absence_month_minutes";
+pub const SHORT_ABSENCE_MONTH_MINUTES_RANGE: (i64, i64) = (0, 6_000);
+/// Above that limit: the requester and the approver see it (`WARN`), or it cannot be sent (`STOP`).
+pub const SHORT_ABSENCE_OVER_LIMIT: &str = "time.short_absence_over_limit";
 /// Days before an expiry / contract end / probation end at which HR and the direct manager are
 /// alerted (card T-0130): 1–5 distinct values, each 1–365; default 60, 30, 7.
 pub const ALERT_LEAD_DAYS: &str = "alerts.lead_days";
@@ -258,7 +267,7 @@ pub const TASKS_ESCALATE_AFTER_DAYS_RANGE: (i64, i64) = (0, 30);
 pub const TASKS_REPEAT_LEAD_DAYS: &str = "tasks.repeat_lead_days";
 pub const TASKS_REPEAT_LEAD_DAYS_RANGE: (i64, i64) = (0, 30);
 
-pub const SETTINGS: [SettingDef; 50] = [
+pub const SETTINGS: [SettingDef; 53] = [
     SettingDef {
         key: TIMEZONE,
         group: SettingGroup::General,
@@ -405,6 +414,16 @@ pub const SETTINGS: [SettingDef; 50] = [
         },
     },
     SettingDef {
+        key: RECEIPT_REMINDER_DAYS,
+        group: SettingGroup::Payroll,
+        value_type: ValueType::Integer,
+        default: || json!(3),
+        check: |v| {
+            let (min, max) = RECEIPT_REMINDER_DAYS_RANGE;
+            int_in(v, min, max)
+        },
+    },
+    SettingDef {
         key: SHEET_CLOSE_DAY,
         group: SettingGroup::Attendance,
         value_type: ValueType::String,
@@ -463,6 +482,23 @@ pub const SETTINGS: [SettingDef; 50] = [
             Some(_) => Err("OUT_OF_RANGE"),
             None => Err("INVALID_VALUE"),
         },
+    },
+    SettingDef {
+        key: SHORT_ABSENCE_MONTH_MINUTES,
+        group: SettingGroup::Attendance,
+        value_type: ValueType::Integer,
+        default: || json!(0),
+        check: |v| {
+            let (min, max) = SHORT_ABSENCE_MONTH_MINUTES_RANGE;
+            int_in(v, min, max)
+        },
+    },
+    SettingDef {
+        key: SHORT_ABSENCE_OVER_LIMIT,
+        group: SettingGroup::Attendance,
+        value_type: ValueType::String,
+        default: || json!("WARN"),
+        check: |v| one_of(v, &["WARN", "STOP"]),
     },
     SettingDef {
         key: ALERT_LEAD_DAYS,
@@ -775,6 +811,8 @@ pub struct CompanySettings {
     pub late_allowance_minutes: u32,
     /// The hours of a day when the overtime hour is priced (T-0218).
     pub overtime_day: OvertimeDayRule,
+    /// Days before an employee is reminded to say whether his salary arrived (T-0150).
+    pub receipt_reminder_days: u16,
     /// Alert lead days, largest first, distinct (T-0130).
     pub alert_lead_days: Vec<u16>,
     /// Days without a custody acknowledgement before an alert (T-0130).
@@ -852,6 +890,26 @@ pub async fn loan_policy(tx: &mut TenantTx) -> Result<LoanPolicy, AppError> {
         block_on_probation: flag(LOANS_BLOCK_ON_PROBATION),
         max_postpones_per_year: small(LOANS_MAX_POSTPONES_PER_YEAR),
         advance_enabled: flag(LOANS_ADVANCE_ENABLED),
+    })
+}
+
+/// The company's limit for short absences (T-0207).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShortAbsencePolicy {
+    /// None = no limit.
+    pub month_minutes: Option<i64>,
+    /// Above the limit it cannot be sent; otherwise it is only shown.
+    pub stop: bool,
+}
+
+/// The short absence policy of the transaction's tenant, defaults filled in.
+pub async fn short_absence_policy(tx: &mut TenantTx) -> Result<ShortAbsencePolicy, AppError> {
+    let stored = load_stored(tx).await?;
+    Ok(ShortAbsencePolicy {
+        month_minutes: effective(&stored, SHORT_ABSENCE_MONTH_MINUTES)
+            .as_i64()
+            .filter(|minutes| *minutes > 0),
+        stop: effective(&stored, SHORT_ABSENCE_OVER_LIMIT).as_str() == Some("STOP"),
     })
 }
 
@@ -1013,6 +1071,7 @@ pub async fn current_settings(tx: &mut TenantTx) -> Result<CompanySettings, AppE
         } else {
             OvertimeDayRule::EightOrContract
         },
+        receipt_reminder_days: u16::try_from(int(RECEIPT_REMINDER_DAYS)).unwrap_or(3),
         alert_lead_days: lead_days(&get(ALERT_LEAD_DAYS)),
         alert_custody_ack_days: u16::try_from(int(ALERT_CUSTODY_ACK_DAYS)).unwrap_or(3),
         alert_approval_pending_days: u16::try_from(int(ALERT_APPROVAL_PENDING_DAYS)).unwrap_or(3),
@@ -1865,7 +1924,22 @@ mod tests {
 
     #[test]
     fn value_checks() {
-        let cases: [(&str, Value, Result<(), &str>); 51] = [
+        let cases: [(&str, Value, Result<(), &str>); 58] = [
+            (RECEIPT_REMINDER_DAYS, json!(30), Ok(())),
+            (RECEIPT_REMINDER_DAYS, json!(0), Err("OUT_OF_RANGE")),
+            (SHORT_ABSENCE_MONTH_MINUTES, json!(0), Ok(())),
+            (SHORT_ABSENCE_MONTH_MINUTES, json!(240), Ok(())),
+            (
+                SHORT_ABSENCE_MONTH_MINUTES,
+                json!(6_001),
+                Err("OUT_OF_RANGE"),
+            ),
+            (SHORT_ABSENCE_OVER_LIMIT, json!("STOP"), Ok(())),
+            (
+                SHORT_ABSENCE_OVER_LIMIT,
+                json!("NONE"),
+                Err("INVALID_VALUE"),
+            ),
             (OVERTIME_DAY_HOURS, json!("EIGHT_OR_CONTRACT"), Ok(())),
             (OVERTIME_DAY_HOURS, json!("CONTRACT"), Ok(())),
             (OVERTIME_DAY_HOURS, json!(8), Err("INVALID_VALUE")),

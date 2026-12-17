@@ -246,6 +246,13 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT tenant_id, id, 'SON', '{MEDICAL_INSURANCE}' FROM e"
         ),
     },
+    // T-0210: a half-entered person (nothing of him is in clear).
+    TenantTable {
+        name: "public.employee_drafts",
+        insert: with_params!(
+            "INSERT INTO employee_drafts (tenant_id, created_by_membership_id) SELECT tenant_id, membership_id FROM p"
+        ),
+    },
     TenantTable {
         name: "public.employee_emergency_contacts",
         insert: with_params!(
@@ -487,6 +494,17 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT tenant_id, id, TIMESTAMPTZ '2026-02-01 05:00Z', 'IN', 'MANUAL' FROM e"
         ),
     },
+    // T-0207 (0051): hours away inside a work day.
+    TenantTable {
+        name: "public.time_short_absences",
+        insert: with_params!(
+            employee_cte!(),
+            " INSERT INTO time_short_absences (tenant_id, employee_id, work_date, starts_at, ends_at, minutes, \
+             month_minutes, reason) \
+             SELECT e.tenant_id, e.id, DATE '2026-02-01', TIMESTAMPTZ '2026-02-01 05:00Z', \
+             TIMESTAMPTZ '2026-02-01 06:00Z', 60, 60, p.marker FROM e, p"
+        ),
+    },
     // T-0149 attendance month: the sheet, its version and the employee are created in the same statement. A
     // difference needs a confirmed version: it points at the tenant's own one (seed_tenant).
     TenantTable {
@@ -660,6 +678,23 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              INSERT INTO payroll_payslips (tenant_id, run_id, employee_id, employee_code, days_in_period, employed_days, \
              gross_amount, deduction_amount, net_amount, employer_contribution, lines, facts) \
              SELECT r.tenant_id, r.id, e.id, 'QA1', 31, 31, 100, 0, 100, 0, '[]', '{}' FROM r, e"
+        ),
+    },
+    // T-0203: the corrected payslip and its run are created in the same statement.
+    TenantTable {
+        name: "public.payroll_payslip_corrections",
+        insert: with_params!(
+            employee_cte!(),
+            ", r AS (INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end) \
+                    SELECT tenant_id, id, DATE '2026-01-01', DATE '2026-01-31' FROM l RETURNING tenant_id, id), \
+             s AS (INSERT INTO payroll_payslips (tenant_id, run_id, employee_id, employee_code, days_in_period, \
+                    employed_days, gross_amount, deduction_amount, net_amount, employer_contribution, lines, facts) \
+                    SELECT r.tenant_id, r.id, e.id, 'QA1', 31, 31, 100, 0, 100, 0, '[]', '{}' FROM r, e \
+                    RETURNING tenant_id, run_id, employee_id) \
+             INSERT INTO payroll_payslip_corrections (tenant_id, run_id, employee_id, seq, wrong_lines, right_lines, \
+             net_difference, employer_difference, reason, created_by_membership_id) \
+             SELECT s.tenant_id, s.run_id, s.employee_id, 1, '[]', '[]', 100, 0, 'Synthetic ' || p.marker, \
+             p.membership_id FROM s, p"
         ),
     },
     TenantTable {
@@ -1384,6 +1419,41 @@ pub const FK_PROBES: &[FkProbe] = &[
                     SELECT $2, e.id, DATE '2026-02-01', TIMESTAMPTZ '2026-02-01 05:00Z', 'probe', $1::uuid \
                     FROM employees e WHERE e.tenant_id = $2 LIMIT 1",
     },
+    // T-0207 (0051): hours away inside a work day. Only an APPROVED one is taken back (the fixture has one).
+    FkProbe {
+        constraint: "public.time_short_absences.time_short_absences_approval_fk",
+        target: FkTarget::ApprovalRequest,
+        statement: "INSERT INTO time_short_absences (tenant_id, employee_id, work_date, starts_at, ends_at, \
+                    minutes, month_minutes, reason, approval_request_id) \
+                    SELECT $2, e.id, DATE '2026-02-01', TIMESTAMPTZ '2026-02-01 05:00Z', \
+                    TIMESTAMPTZ '2026-02-01 06:00Z', 60, 60, 'probe', $1::uuid \
+                    FROM employees e WHERE e.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.time_short_absences.time_short_absences_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO time_short_absences (tenant_id, employee_id, work_date, starts_at, ends_at, \
+                    minutes, month_minutes, reason) \
+                    VALUES ($2, $1::uuid, DATE '2026-02-01', TIMESTAMPTZ '2026-02-01 05:00Z', \
+                    TIMESTAMPTZ '2026-02-01 06:00Z', 60, 60, 'probe')",
+    },
+    FkProbe {
+        constraint: "public.time_short_absences.time_short_absences_requested_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO time_short_absences (tenant_id, employee_id, work_date, starts_at, ends_at, \
+                    minutes, month_minutes, reason, requested_by_membership_id) \
+                    SELECT $2, e.id, DATE '2026-02-01', TIMESTAMPTZ '2026-02-01 05:00Z', \
+                    TIMESTAMPTZ '2026-02-01 06:00Z', 60, 60, 'probe', $1::uuid \
+                    FROM employees e WHERE e.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.time_short_absences.time_short_absences_withdrawn_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE time_short_absences SET status = 'WITHDRAWN', withdrawn_at = now(), \
+                    withdrawn_by_membership_id = $1::uuid, withdraw_reason = 'Synthetic reason' WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM time_short_absences WHERE tenant_id = $2 AND status = 'APPROVED' \
+                    ORDER BY id LIMIT 1)",
+    },
     FkProbe {
         constraint: "public.time_punches.time_punches_employee_fk",
         target: FkTarget::Employee,
@@ -1722,15 +1792,38 @@ pub const FK_PROBES: &[FkProbe] = &[
         constraint: "public.payroll_payment_events.payroll_payment_events_place_fk",
         target: FkTarget::PayrollRun,
         statement: "INSERT INTO payroll_payment_events (tenant_id, place_id, run_id, employee_id, seq, kind, \
-                    by_membership_id) SELECT $2, s.id, $1::uuid, s.employee_id, 1, 'RECORDED', $3 \
+                    by_membership_id) SELECT $2, s.id, $1::uuid, s.employee_id, 1, 'NOT_RECEIVED', $3 \
                     FROM payroll_salary_places s WHERE s.tenant_id = $2 ORDER BY s.id LIMIT 1",
     },
     FkProbe {
         constraint: "public.payroll_payment_events.payroll_payment_events_by_fk",
         target: FkTarget::Membership,
         statement: "INSERT INTO payroll_payment_events (tenant_id, place_id, run_id, employee_id, seq, kind, \
-                    by_membership_id) SELECT $2, s.id, s.run_id, s.employee_id, 99, 'RECORDED', $1::uuid \
+                    by_membership_id) SELECT $2, s.id, s.run_id, s.employee_id, 99, 'NOT_RECEIVED', $1::uuid \
                     FROM payroll_salary_places s WHERE s.tenant_id = $2 ORDER BY s.id LIMIT 1",
+    },
+    // T-0203: the correction of a payslip. Its run and employee are one key; A's own payslip is made beside
+    // the probe of the other key.
+    FkProbe {
+        constraint: "public.payroll_payslip_corrections.payroll_payslip_corrections_payslip_fk",
+        target: FkTarget::PayrollRun,
+        statement: "INSERT INTO payroll_payslip_corrections (tenant_id, run_id, employee_id, seq, wrong_lines, \
+                    right_lines, net_difference, employer_difference, reason, created_by_membership_id) \
+                    SELECT $2, $1::uuid, e.id, 1, '[]', '[]', 100, 0, 'Synthetic reason', $3 FROM employees e \
+                    WHERE e.tenant_id = $2 ORDER BY e.id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_payslip_corrections.payroll_payslip_corrections_created_by_fk",
+        target: FkTarget::Membership,
+        statement: "WITH s AS (INSERT INTO payroll_payslips (tenant_id, run_id, employee_id, employee_code, \
+                    days_in_period, employed_days, gross_amount, deduction_amount, net_amount, employer_contribution, \
+                    lines, facts) SELECT $2, r.id, e.id, 'P1', 31, 31, 0, 0, 0, 0, '[]', '{}' FROM payroll_runs r \
+                    JOIN employees e ON e.tenant_id = r.tenant_id WHERE r.tenant_id = $2 AND r.status = 'DRAFT' \
+                    AND NOT EXISTS (SELECT 1 FROM payroll_payslips x WHERE x.run_id = r.id AND x.employee_id = e.id) \
+                    ORDER BY r.id, e.id LIMIT 1 RETURNING tenant_id, run_id, employee_id) \
+                    INSERT INTO payroll_payslip_corrections (tenant_id, run_id, employee_id, seq, wrong_lines, \
+                    right_lines, net_difference, employer_difference, reason, created_by_membership_id) \
+                    SELECT tenant_id, run_id, employee_id, 1, '[]', '[]', 100, 0, 'Synthetic reason', $1::uuid FROM s",
     },
     // T-0200: the employee file.
     FkProbe {
@@ -1748,6 +1841,11 @@ pub const FK_PROBES: &[FkProbe] = &[
         constraint: "public.employee_emergency_contacts.employee_emergency_contacts_employee_fk",
         target: FkTarget::Employee,
         statement: "INSERT INTO employee_emergency_contacts (tenant_id, employee_id, call_order, relationship) VALUES ($2, $1::uuid, 1, 'SIBLING')",
+    },
+    FkProbe {
+        constraint: "public.employee_drafts.employee_drafts_created_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO employee_drafts (tenant_id, created_by_membership_id) VALUES ($2, $1::uuid)",
     },
     FkProbe {
         constraint: "public.employee_dependants.employee_dependants_employee_fk",

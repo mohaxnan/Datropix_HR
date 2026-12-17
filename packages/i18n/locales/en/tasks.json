@@ -551,7 +551,7 @@
     "violation_statement": "Give your statement on a recorded violation",
     "objection_answer": "Answer {{employee}}'s objection",
     "payroll_review": "Review the payroll run",
-    "payroll_pay": "Transfer salaries and lock the run",
+    "payroll_pay": "Pay the salaries and record who was paid",
     "document_renew": "Renew {{employee}}'s document",
     "onboarding": "Prepare the hiring of {{employee}}",
     "offboarding": "Clearance of {{employee}}"
@@ -582,7 +582,7 @@
       "VIOLATION_RECORDED": "A violation is recorded",
       "OBJECTION_FILED": "An objection to a violation is filed",
       "PAYROLL_RUN_CALCULATED": "A payroll run is calculated",
-      "PAYROLL_RUN_APPROVED": "A payroll run is approved",
+      "PAYROLL_RUN_LOCKED": "A payroll run is locked",
       "DOCUMENT_EXPIRING": "An employee's document is about to expire",
       "EMPLOYEE_HIRED": "A new employee is hired",
       "EOS_CASE_OPENED": "An employee's end of service starts"

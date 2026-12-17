@@ -29,10 +29,13 @@ The manual lock makes the same check (T-0219; it replaced its own checks of loan
 `CALCULATED` with the payslips the approver saw, and is calculated and sent again by HR.
 
 **A change saved during that check (T-0223).** Only loans and taken-back leaves meet the run's row lock. For everything else, sending
-and locking count the company's audit rows before the check and as the last statement before the commit: when somebody else committed
-one meanwhile, the attempt is rolled back and starts again, three times at most, then 409 `run: PAYROLL_BUSY` (nothing was done). No
-other module waits. It rests on one rule: **whatever changes an input of the pay writes its audit row in the same transaction**, jobs
-too (`audit::record_decision`). A change whose commit comes after that last statement counts as made after the lock.
+and locking mark the audit trail before the check and read, as the last statement before the commit, what others committed since. When
+one of these changes may move the pay of this run, the attempt is rolled back and starts again, three times at most, then 409
+`run: PAYROLL_BUSY` (nothing was done). No other module waits. `inputs::NO_INPUT_ACTIONS` names the changes the calculation never reads;
+whatever is not named counts. Punches count only when they may be of a day the run counts (`attendance::report::punch_spans`), so a
+device that records the new month holds nothing up. Two rules hold this up: **whatever changes an input of the pay writes its audit row
+in the same transaction**, jobs too (`audit::record_decision`), and **whoever makes the calculation read something new takes its action
+out of that list**. A change whose commit comes after the last statement counts as made after the lock.
 
 ## Pay history (src/history.rs, T-0168)
 `GET /v1/payroll/employees/{id}/pay-history?year=` (`payroll.run.read`): the months of a year with a payslip or an entry of
@@ -87,6 +90,19 @@ constant `PAYMENT_RECORD`), `GET /v1/payroll/payslips/{payslip_id}/payment-histo
 - The bank file (`wps.rs`) needs a LOCKED run and leaves out whoever has an open place (`ALREADY_PAID`); it takes chosen people.
 - The employee sees status, date and method (`PayslipPayment`), never the reference, the reason, the note or who recorded it.
 
+## Did it arrive (src/receipts.rs, T-0150 slice 2, migration 0057)
+`POST /v1/me/payslips/{run_id}/receipt` (`payroll.payslip.read_own`, the caller's own salary only), `POST …/payments/received` and
+`…/received/undo` (`payroll.run.manage`): the sheet the employee signed.
+- Statuses RECEIVED (by him or by the sheet, `receipt_via`) and NOT_RECEIVED. A received salary is paid; one that did not arrive has its own sum
+  and keeps the month open. Silence does not, and never becomes "received".
+- HR cannot take his "received" back, and after his "not received" only a sheet signed on that day or later counts, also when the payment was
+  undone and recorded again in between. Taking a sheet back returns the payment to what it was, also to NOT_RECEIVED (trigger too).
+- A sheet never silences him: he gets SALARY_SHEET_RECORDED and may still say "not received"; the sheet stays in the history.
+- Notices: SALARY_PAID, one SALARY_RECEIPT_REMINDER (`unanswered`, daily scan of `today`, setting `payroll.receipt_reminder_days`),
+  SALARY_NOT_RECEIVED to everybody who can record payments, SALARY_RECORD_UNDONE only to who was told SALARY_PAID.
+- `announce` publishes `record.state_changed` of the run for the task engine: LOCKED at the lock and when a paid month opens again, PAID when
+  nobody is due and nobody says that nothing arrived.
+
 ## Work days (src/work_days.rs, T-0198d, migration 0043)
 Every payslip answers `work_days`: days of the month, days paid, days not paid with the reason and the amount each reason took
 (`JOINED`, `LEFT`, `ABSENCE`, `UNPAID_LEAVE`, `SICK_LEAVE` per tier, `NO_CONTRACT`), and the days HR added or took off. It is READ
@@ -111,6 +127,15 @@ without names and note text. A late repeat of the original save finds other cont
 for none; `employee_ids[n]: NOT_IN_RUN` names every refused person. One key covers the call without a column of its own: the
 first employee (smallest id) gets the key itself, each other `key XOR employee id` (`bulk_keys`). A repeat must find all of them.
 
+## Deleting a run (src/run_delete.rs, T-0226, migration 0058)
+`DELETE /v1/payroll/runs/{id}` (`payroll.run.manage`): only DRAFT or CALCULATED and never sent for approval, else 409 `status`
+RUN_NOT_OPEN or WAS_SENT. Entries, their files and payslips go with it; loan installments, penalties and refunds it held are free
+again (`release_run` of loans and discipline). Later CALCULATED runs with somebody for whom something became free get
+`needs_recalculation`; a later run that was sent is refused at its lock by `inputs.rs`. `GET …/deletion` shows all of it before (the same
+work, rolled back). The trigger of 0058 refuses a run that was ever sent as well, so no other code can delete one.
+Corrections of earlier payslips that the run pays or takes are owed again as soon as its payslips are gone; `corrections::held_by_run` reads
+whose they are first, so these people count as freed too.
+
 ## Entries from one Excel file (src/entry_import.rs + entry_import/workbook.rs, T-0170)
 Only for an open run, all with `payroll.run.manage`. No table and no file kept: the same file is sent for each step.
 1. `GET …/runs/{id}/entries-excel/template`: one row per employee of the run, the names in use as a list. Audited (a count).
@@ -121,6 +146,8 @@ Only for an open run, all with `payroll.run.manage`. No table and no file kept: 
 
 - A row is recognised by what it says (employee, kind, name, amount or minutes, note), so the same rows in any file are saved once.
   Two equal rows inside one file: the second is refused (REPEATED_IN_FILE). Another amount = one more entry, `same_name_in_run` warns.
+- Overtime is typed as hours (`2:30`, a time cell of Excel, or whole hours) or in the minutes column of older files; both in one row is
+  refused, and so is 2.5 or 2,5 (`overtime_hours: DECIMAL_HOURS`). The hours column is a text column, so Excel changes nothing in it.
 - Rows follow the rules of an entry typed by hand (`runs::entry_problems`, `stored_item`, `insert_entry`). Amounts are never rounded.
 - Reading: `calamine` (rust_xlsxwriter only writes). The file is untrusted: 2 MiB, 10 MiB unpacked (measured before it is parsed), 1000
   filled rows, at most two files read at once. Formulas are never evaluated, the saved value counts. Text is written as text cells.
@@ -131,7 +158,44 @@ Only for an open run, all with `payroll.run.manage`. No table and no file kept: 
   their entries show the copy saved with them. Open runs show the new name (`runs::use_current_names`); a CALCULATED one that uses
   it gets `needs_recalculation`. Lock order: open runs, then the name, as a new entry does.
 - A stopped name is in no suggestion and no template; a new entry with it: 400 NAME_STOPPED (`name_ar`, `code`, or `name` in a file).
-- The new name is another remembered name: 409 NAME_TAKEN (joining is not built). A listed type: 409 LISTED_NAME.
+- The new name is another remembered name (also a stopped or joined one): 409 NAME_TAKEN. A listed type: 409 LISTED_NAME.
+- `legal_basis` + `legal_basis_note` (deductions only, migration 0054): what allows the deduction (Art. 92, R-DD-01), as HR recorded it.
+  A record: no amount, limit or approval reads it; the Art. 93 room and `MANUAL_DEDUCTIONS_OVER_HALF_WAGE` are as before. Nothing is
+  required to save an entry. The entry list of an open run answers `legal_warnings`: `BASIS_MISSING`, or `CONSENT_FILE_MISSING` when the
+  basis is WRITTEN_CONSENT and the entry has no usable file. The note is never logged.
+- Hints where a deduction by hand is above a special limit (`src/legal_limits.rs`; R-DD-01, R-DD-03): a loan above 10 % of the wage due, per
+  entry; court debts above a quarter of it, damages above the wage of 5 days, per employee and month. Read from the last payslips;
+  `amount` and `limit` come along. The listed type DAMAGE_OR_LOSS counts as damage; the other listed types get no hint.
+
+## Joining two names (src/name_join.rs, T-0170, migration 0054)
+`GET …/company-entry-names/{code}/join?into=` shows the effect, `POST …/{code}/join` with its `check` does it (409 `check: CHANGED` when the
+effect moved). Same kind only, into a name in use; it cannot be undone.
+- Entries of open runs take the other code and name (their `version` grows); a CALCULATED run gets `needs_recalculation`. Amounts stay:
+  two entries stay two lines, and `employees_with_both` says who has both.
+- Sent, approved and locked runs keep code, names, payslips, columns and reports, and an approved run is still locked as it is. One that is
+  opened again reads as `needs_recalculation` (`runs_with_joined`); the calculation moves its entries first (`follow`).
+- The joined name stays with `joined_into`, stopped for good. Typed by hand, in a file or as a code it gives the name that stayed, and
+  the suggestions find that one by the old letters. Links are one step: joining b into c moves every name joined into b along.
+- The month comparison counts a joined code as the one it was joined into. Nothing stored is changed for that.
+
+## The correction of a locked payslip (src/corrections.rs, T-0203, migration 0055)
+The locked payslip and its run never change. A row of `payroll_payslip_corrections` stands beside them: the paid lines, the right lines, the
+difference, the reason. Spec and reasons: card T-0203, slice 1.
+- **Right** = the month calculated again with today's data (`runs::months_of`, the reading half of a calculation) or the paid lines, then the
+  values HR types. Loans, penalties, refunds, LATE and earlier correction lines always stay as they were paid. What HR typed or kept once
+  (`by_hand`) stays in later corrections too.
+- **Preview, then save** with the preview's `check`: 409 `CHANGED` when anything moved. So a save that is sent twice is stored once.
+- **Settled by later runs**: a line `CORRECTION_ADDED` / `CORRECTION_DEDUCTED` with `correction {id, month}` and the month in its name. Still owed = the
+  difference less those lines on the payslips of other runs. There is no second counter; the row is locked while a run reads them.
+- In his favour: in full. Against him: what half the wage leaves after everything else, the rest is carried; `consent_on` is required (R-DD-01).
+- The line is no wage of the paying month: no social insurance, cap or award counts it. The employer's share is on the correction only.
+- A run that was sent takes no correction made after the sending (`calculate_up_to`, `sent_at`), so it can still be locked.
+- Closed by hand: `MISTAKE` (the last one of a payslip, while no sent, approved or locked run has a part of it) or `FINAL_SETTLEMENT` (he left and
+  HR settled the rest there; it counts as settled, and the next correction starts from it). Until T-0152 nothing closes it by itself.
+- The payment record (T-0150) knows only the net pay of locked payslips: the difference is paid once, inside the net of the later run, and the
+  corrected payslip, also when it is still unpaid, is paid with the net it was locked with.
+- "Paid now" (a correction paid at once, later slice of T-0150), when it comes, must count in `settlements_of`, or the next run pays the same money again.
+- Lock order: corrected run, open later runs by id, correction. A new way to write a correction must keep it.
 
 ## One column per item (src/columns.rs, T-0180)
 `GET /v1/payroll/runs/{id}/columns` (`payroll.run.read`): every code + kind on the stored payslips with its printed name, sum and
@@ -140,6 +204,16 @@ number of payslips. EARNING / DEDUCTION / EMPLOYER add up exactly to the run's t
 **Facts of a table row (T-0198).** The payslip list of a run carries `employees`: number, department, job title and payment method of the
 people on that page, as recorded today (`people::payroll::row_facts`). `BANK_TRANSFER` = an IBAN is on file, `NO_BANK_ACCOUNT` = none;
 nothing else is known about how a person is paid. Never a bank number.
+
+## The salary table as Excel (src/run_table.rs, T-0201)
+`POST /v1/payroll/runs/{id}/table/xlsx` (`payroll.run.read`): the people and the columns on the screen, in their order, with the total of
+those people. The browser names ids and columns only; every name and amount is read here. All or nothing: a person who is not in the run, an
+item the run does not have or a table read before another calculation (`calculated_at`, 409 STALE) refuses the file.
+- Amounts are number cells (halalas ÷ 100), text goes through `write_string` and is never a formula. Above the header: month, entity, whom the
+  file covers, and that the amounts may still change while the run is not approved.
+- `counts_in` is the rule of web `payrollModel.payslipColumns`, the heads are `col.*` / `facts.*` of the web: change both places.
+- Countries: `people::countries`, generated from the list the web uses. One audit row `payroll.run.download_table` with the employees' ids and
+  the columns, no amounts.
 
 ## Payslips in one file (src/payslip_pdf.rs, T-0198)
 `POST /v1/payroll/runs/{id}/payslips/pdf` (`payroll.run.read`): the payslips of chosen employees or of the whole run, by employee code, at

@@ -221,6 +221,9 @@ FROM employees e
 JOIN work_locations l ON l.tenant_id = e.tenant_id
 CROSS JOIN (SELECT id FROM user_memberships WHERE tenant_id = :'tenant'::uuid ORDER BY id LIMIT 1) AS m
 WHERE e.tenant_id = :'tenant'::uuid;
+-- T-0210 (migration 0053): one half-entered person (the content is ciphertext, left empty here).
+INSERT INTO employee_drafts (tenant_id, created_by_membership_id)
+SELECT tenant_id, id FROM user_memberships WHERE tenant_id = :'tenant'::uuid ORDER BY id LIMIT 1;
 -- T-0118 leave (migration 0017): one type, two holidays, a balance and one approved request per employee.
 INSERT INTO leave_types (tenant_id, code, effective_from, name_ar, name_en, balance_rule, day_count,
                          annual_days, annual_days_after, threshold_years)
@@ -254,6 +257,12 @@ SELECT tenant_id, id, TIMESTAMPTZ '2026-03-03 14:05Z', 'OUT', 'IMPORT' FROM empl
 INSERT INTO time_corrections (tenant_id, employee_id, work_date, check_in_at, reason, status, decided_at)
 SELECT tenant_id, id, DATE '2026-03-04', TIMESTAMPTZ '2026-03-04 05:00Z', 'Synthetic correction', 'APPROVED', now()
 FROM employees WHERE tenant_id = :'tenant'::uuid;
+-- T-0207 (migration 0051): hours away inside a work day, approved.
+INSERT INTO time_short_absences (tenant_id, employee_id, work_date, starts_at, ends_at, minutes, month_minutes, reason)
+SELECT tenant_id, id, DATE '2026-03-05', TIMESTAMPTZ '2026-03-05 05:00Z', TIMESTAMPTZ '2026-03-05 06:00Z', 60, 60,
+       'Synthetic absence'
+FROM employees WHERE tenant_id = :'tenant'::uuid;
+UPDATE time_short_absences SET status = 'APPROVED', decided_at = now() WHERE tenant_id = :'tenant'::uuid;
 -- T-0121 payroll (migration 0020): a GOSI rate, a component per employee, one run with an entry and payslips.
 INSERT INTO payroll_gosi_rates (tenant_id, regime, effective_from, employee_rate_bp, employer_rate_bp, min_wage, max_wage)
 VALUES (:'tenant'::uuid, 'SAUDI_LEGACY', DATE '2000-01-01', 975, 1175, 150000, 4500000);
@@ -276,6 +285,10 @@ SELECT e.tenant_id, r.id, e.id, e.employee_code, 'SAUDI_LEGACY', 31, 31, 1000000
        '{"absent_days": 0, "late_minutes": 0, "unpaid_leave_days": 0, "overtime_minutes": 60, "attendance_computed_to": null}'
 FROM employees AS e JOIN payroll_runs AS r ON r.tenant_id = e.tenant_id AND r.legal_entity_id = e.legal_entity_id
 WHERE e.tenant_id = :'tenant'::uuid;
+-- T-0203 (migration 0055): a correction of each payslip.
+INSERT INTO payroll_payslip_corrections (tenant_id, run_id, employee_id, seq, wrong_lines, right_lines, net_difference, employer_difference, reason, created_by_membership_id)
+SELECT p.tenant_id, p.run_id, p.employee_id, 1, p.lines, p.lines, 0, 0, 'Synthetic reason', (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = p.tenant_id ORDER BY m.id LIMIT 1)
+FROM payroll_payslips AS p WHERE p.tenant_id = :'tenant'::uuid;
 -- T-0122 loans + end of service (migration 0021): an active loan per employee with 3 installments, the rules,
 -- one draft settlement per employee.
 INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month)

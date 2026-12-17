@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use crate::entry_files::count_files;
 use crate::payments::{self, PayslipPayment};
-use crate::runs::{RunEntry, RunStatus, entries_of_employee, use_current_names};
+use crate::runs::{RunEntry, RunStatus, entries_of_employee, outdated, use_current_names};
 use crate::{Payroll, RUN_READ, invalid, query_failed};
 
 /// The years a caller may ask for.
@@ -108,15 +108,15 @@ pub async fn pay_history(
         .or_else(|| years.first().copied())
         .unwrap_or_else(|| module.today().year());
     let mut months = months_of(&mut tx, employee_id, year).await?;
-    // As in the run itself (T-0218): overtime priced with another rule asks for a new calculation.
+    // As in the run itself.
     let calculated: Vec<Uuid> = months
         .iter()
         .filter(|m| m.status == RunStatus::Calculated)
         .map(|m| m.run_id)
         .collect();
-    let outdated = crate::overtime::outdated(&mut tx, &calculated).await?;
+    let to_calculate = outdated(&mut tx, &calculated).await?;
     for month in &mut months {
-        month.needs_recalculation |= outdated.contains(&month.run_id);
+        month.needs_recalculation |= to_calculate.contains(&month.run_id);
     }
     let runs: Vec<Uuid> = months.iter().map(|m| m.run_id).collect();
     let mut paid = payments::of_employee(&mut tx, employee_id, &runs).await?;
