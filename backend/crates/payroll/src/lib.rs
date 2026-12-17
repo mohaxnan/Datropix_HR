@@ -20,6 +20,8 @@
 //!   employee's own payslips of LOCKED runs (T-0126) and the PDF download (HR: any payslip);
 //! - `inputs` — is a calculated run still what loans, contracts, leave and punches say (T-0217);
 //! - `legal_limits` — hints where a deduction by hand is above a special limit of the law (T-0170);
+//! - [`corrections`] — the correction of one locked payslip: paid, right, difference; paid by the next
+//!   open run as a line that names its month (T-0203);
 //! - [`month`] — before the run: who will not be paid, or not rightly, and the next step (T-0202);
 //! - [`history`] — one employee's payroll months of a year, entries + payslip totals (T-0168);
 //! - `overtime` — open runs whose overtime was priced with another company rule (T-0218);
@@ -37,6 +39,8 @@ pub mod calc;
 pub mod columns;
 pub mod company_names;
 pub mod components;
+mod correction_pdf;
+pub mod corrections;
 pub mod decision;
 pub mod demo;
 pub mod entry_files;

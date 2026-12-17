@@ -1052,9 +1052,6 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - d58-2 An employee cannot object once HR has recorded a sheet. The spec says so (move 5 starts at HANDED_OVER), but a wrongly recorded sheet then depends on HR alone. For claude-ux to confirm.
 - 2026-12-17 claude-db, 0055 (PR #516, T-0203 slice 1), signed off by reading:
   - d516-2 Checked by the code only: the run is LOCKED, the stored difference equals the two sides, and a correction in a sent run is not cancelled. A small trigger for the first one is cheap.
-  - d516-3 If HR saves a correction at the moment a later run is being sent, the correction can carry an earlier time than the sending without being in that run. The run is then refused at its lock and must be returned. Lock the later runs before the insert and stamp the row with `clock_timestamp()`.
-  - d516-4 Later runs are locked by month here and by id when two names are joined (0054). Both at once can deadlock; one of them fails and must be repeated. Use one order.
-  - d516-5 A difference that HR enters by hand in a final settlement stays open here. If that person is ever in a later run again, it is paid a second time. T-0152 must close it.
 - 2026-12-17 claude-qa, PR #507 + #512 (T-0154 W2, custody screens, web), APPROVE:
   - q512-1 `AssetPage` reads the item's assignment history even without `custody.assignment.read`; the server answers 403 (no leak), but load it only with the right.
   - q512-2 `UndertakingCard` (TypesPage) loads the undertaking before it checks `custody.assignment.read`: a needless 403 call; check first.

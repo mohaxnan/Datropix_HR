@@ -72,7 +72,9 @@ pub(crate) async fn changed_since_calculation(
     }
     // An error leaves the transaction to its caller, who drops it: that rolls everything back.
     // Boxed: the calculation is a large future inside the one that sends the run.
-    Box::pin(calculate_up_to(module, tx, run.id, counted_to)).await?;
+    // A run that was sent does not wait for a correction made after it (T-0203).
+    let sent_at = run.reviewed_at.filter(|_| !run.status.is_open());
+    Box::pin(calculate_up_to(module, tx, run.id, counted_to, sent_at)).await?;
     let now = payslips_of(tx, run.id, None).await?;
     sqlx::query("ROLLBACK TO SAVEPOINT payroll_inputs")
         .execute(&mut **tx)
@@ -219,7 +221,7 @@ fn due(p: &Payslip, of: fn(&str) -> bool) -> BTreeMap<(&str, bool), i64> {
     sums
 }
 
-fn is_penalty(code: &str) -> bool {
+pub(crate) fn is_penalty(code: &str) -> bool {
     code == PenaltyKind::Deduction.line_code()
         || code == PenaltyKind::Suspension.line_code()
         || code == discipline::payroll::REFUND_LINE
