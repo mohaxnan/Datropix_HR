@@ -11,6 +11,8 @@
 - Work happens in a git worktree per card (`C:\dev\Datropix_HR-wt\T-XXXX`), never in `C:\dev\Datropix_HR`.
 
 ## 2. Current state of my area (true today)
+- 2026-12-17: SQL sign-off of 0064 overtime requests (T-0207 slice 2, PR #544, SQL hash cb201a39), branch `records/db-0064`.
+  Lesson: an unnamed table CHECK is named `<table>_checkN` in the order written (single-column ones take the column name); count before DROP.
 - 2026-12-17: SQL sign-off of custody damage (#530, lands as 0059, SQL hash c602b1a4); joining work J1 to J3 with #528 in the record, branch `records/db-0059`.
   Lesson: a new payslip line must be known in four places: the half-wage room, the input check, the payslip correction and the deletion of a run.
 - 2026-12-17: SQL sign-off of #484 (0050), #496 (0051), #499 (0052), #500 (0055), no blocker; record branch `records/db-0050-0055`.

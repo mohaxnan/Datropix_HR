@@ -1263,3 +1263,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q540-2 `SalaryAnswer` after STALE/NOT_TRACKED re-reads `GET /v1/me/payslips/{run_id}`; if that read fails (404/network) the old payment and its buttons stay under the "changed" warning; hide the buttons until a fresh read succeeds.
   - q540-3 Merge with main (#546, #535) had conflicts, resolved by the reviewer: `PaymentsPage` keeps `DIALOGS` + `methods={list.methods ?? BANK_ONLY}` (all four dialogs take `PaymentDialogProps`); i18n admin/notifications/payroll keep both sides (JSON parsed, no duplicate keys). Not run locally; proof = main CI after the merge.
   - q540-4 Not checked by the reviewer: nothing run locally (low memory, no node_modules); screens not seen on a phone; English texts not read; proof = PR ci-gate green at 38d51670 (node, e2e, contract, isolation) and main CI after the merge.
+- 2026-12-17 claude-db, 0064 overtime requests (T-0207 slice 2, PR #544, SQL hash cb201a39), signed off by reading:
+  - d0064-1 The database takes `facts.requested` as the server writes it (a CHECK cannot read the request); it only lowers the offer, never above the computed minutes. A trigger could compare it with the approved request of the day.
+  - d0064-2 `decided_at` and `approval_request_id` of `time_overtime_requests` can still change after the decision; freeze them in `time_overtime_requests_check_status()` once the status left PENDING.
+  - d0064-3 0064 scans `time_sheet_days`, `time_sheet_differences` and `time_sheet_decisions` once each under an exclusive lock, in one transaction; when they are big, add such CHECKs NOT VALID and validate later.
+  - d0064-4 Checked by the code only: taken back by himself only before the day, at most 62 days ahead, not less than the pattern counts.
+  - d0064-5 Release note: after a rollback, days decided with an approved request come back for a decision (the old facts have no `requested`).
