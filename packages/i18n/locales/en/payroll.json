@@ -275,6 +275,8 @@
   "line": {
     "WORK_DAYS_ADDED": "Work days added",
     "WORK_DAYS_DEDUCTED": "Work days deducted",
+    "CORRECTION_ADDED": "Correction of an earlier payslip",
+    "CORRECTION_DEDUCTED": "Taken back: correction of an earlier payslip",
     "BASIC": "Basic salary",
     "HOUSING": "Housing allowance",
     "OTHER": "Other allowances",

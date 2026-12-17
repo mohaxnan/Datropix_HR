@@ -275,7 +275,7 @@ Types and undertaking text, catalogue search, page of one item, list of open ass
 - `GET /v1/custody/undertaking` answers the version in force only: earlier wordings, and the one a certain employee accepted, cannot be shown.
 - No count for "to be returned" in the summary. An archived type can still be the type of an approved request; the hand-over then offers its assets as usual.
 
-## Part B3, custody damage, server (claude-backend, 2026-12-17, branch `task/T-0154-b3-custody-damage`, migration 0057)
+## Part B3, custody damage, server (claude-backend, 2026-12-17, branch `task/T-0154-b3-custody-damage`, migration 0059)
 ### What works (server; screens are W2)
 1. HR opens a case for an item returned DAMAGED, LOST or without its accessories (one per assignment) and decides it with a reason: no charge, or a
    charge up to the estimated cost, taken from the salary or paid directly. Nothing is decided or charged by the system.
@@ -305,7 +305,11 @@ request (notices never carry free text); an overdue return is told to who may ta
 - B3-5 A case is opened by hand, not by the return: it needs a description and a cost. `damage_case` on the assignment shows what still has none.
 - B3-6 The end-of-service settlement does not take the rest of a charge by itself («from the settlement» of spec §16 is not built): the last pay run takes its
   share, HR records the rest as paid or waives it. The clearance PDF is refused until then (`DAMAGE_CASE_OPEN`).
-- B3-7 Items charged or waived on settlements confirmed before 0057 stay OPEN: HR records their return.
+- B3-7 Items charged or waived on settlements confirmed before 0059 stay OPEN: HR records their return.
+- B3-9 Nothing is taken before the last day to object has passed on the day of the calculation (d530-2): a run of a later month that is calculated or
+  locked early leaves the charge to the next run. One calculated before that day and sent or locked after it is refused once and calculated again.
+- B3-10 Whoever decided a charge that the run takes, or answered the objection to it, prepared that run: he does not approve it in somebody's place.
+- B3-11 With #528: a correction of a locked payslip leaves the charge alone, both stay together within half the wage, and deleting a run frees its charges.
 - B3-8 Open: an amount HR types by hand under «damage or loss of company property» is not counted in the five days of these charges. The hint of T-0170
   looks at the typed amounts alone, and takes the day from the full wage where the charges take it from the basic wage (the lower one).
 

@@ -291,6 +291,8 @@
   "line": {
     "WORK_DAYS_ADDED": "إضافة أيام عمل",
     "WORK_DAYS_DEDUCTED": "حسم أيام عمل",
+    "CORRECTION_ADDED": "فرق تصحيح قسيمة سابقة",
+    "CORRECTION_DEDUCTED": "استرداد فرق تصحيح قسيمة سابقة",
     "BASIC": "الراتب الأساسي",
     "HOUSING": "بدل السكن",
     "OTHER": "بدلات أخرى",

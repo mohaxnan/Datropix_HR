@@ -130,6 +130,24 @@ pub async fn notify(
     Ok(inserted)
 }
 
+/// Whether `recipient` has `notice` already: a later notice may only make sense to who was told the first.
+pub async fn was_told(
+    tx: &mut TenantTx,
+    notice: &Notice,
+    recipient: Uuid,
+) -> Result<bool, AppError> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM notifications \
+           WHERE tenant_id = $1 AND recipient_membership_id = $2 AND dedupe_key = $3)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(recipient)
+    .bind(notice.dedupe_key())
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("find a notification"))
+}
+
 /// When the last notification of `kind` about each of `entity_ids` was written, to anyone; an entity
 /// without one is left out. No permission check: whether somebody was told, never who (T-0206).
 pub async fn last_sent(

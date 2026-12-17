@@ -4,8 +4,13 @@
 //! another person, a run that no longer fits a changed case (at sending and at the lock), a waiver, a
 //! direct payment, the clearance, who sees a case, and what the database freezes.
 //!
-//! Basic 4 500 SAR: daily wage 150 SAR, Art. 91 cap 750 SAR a month. The clock stands on 2026-12-11, so
-//! the last day to object is 2026-12-31 and January is the first month that deducts. Synthetic data
+//! With #528: a correction never gives a charge back and stays with it inside half the wage, a deleted run
+//! frees it, whoever decided it prepared the run; a run calculated early takes nothing inside the window;
+//! a waiver and the lock at the same moment.
+//!
+//! Basic 4 500 SAR: daily wage 150 SAR, Art. 91 cap 750 SAR a month. Custody stands on 2026-12-11, so the
+//! last day to object is 2026-12-31 and January is the first month that deducts; payroll stands on
+//! 2027-02-05 unless a test says otherwise. Synthetic data
 //! only. (Lives in the payroll crate: it has custody, approvals and payroll together.)
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -14,6 +19,7 @@ use std::sync::Arc;
 use access::testing::{member, member_with_role, tenant_with_roles};
 use access::{Caller, DataScope, DefaultRole, Principal, Registry, RoleAccess};
 use approvals::requests::{Decision, DecisionInput, RequestStatus};
+use approvals::stand_in::{DecideForInput, decide_for};
 use audit::RequestMeta;
 use chrono::{TimeZone, Utc};
 use custody::Custody;
@@ -32,6 +38,11 @@ use db::testing::TestDb;
 use jobs::{Registry as JobRegistry, Retry, Worker, WorkerConfig};
 use kernel::{AppError, CivilDate, ErrorCode, FakeClock, Money, PageRequest, TenantContext};
 use payroll::Payroll;
+use payroll::corrections::{
+    self, PayslipCorrectedLine, PayslipCorrectionDraft, PayslipCorrectionInput,
+    PayslipCorrectionStart,
+};
+use payroll::payslips::Payslip;
 use payroll::runs::{PayrollRunInput, RunStatus};
 use uuid::Uuid;
 
@@ -91,6 +102,15 @@ fn problem(error: &AppError) -> (&str, &str) {
     (&error.details[0].field, &error.details[0].code)
 }
 
+fn payroll_on(db: &TestDb, clock: Arc<FakeClock>) -> Payroll {
+    Payroll::new(
+        db.app_user().clone(),
+        clock,
+        Arc::new(leave::calendar::LeaveCalendar),
+        None,
+    )
+}
+
 async fn world() -> World {
     let db = TestDb::create().await;
     let tenant = tenant_with_roles(db.migrator(), db.app_user(), &REGISTRY).await;
@@ -137,15 +157,9 @@ async fn world() -> World {
         .await
         .unwrap();
     tx.commit().await.unwrap();
-    let now = clock(2026, 12, 11);
     World {
-        custody: Custody::new(db.app_user().clone(), now.clone()),
-        payroll: Payroll::new(
-            db.app_user().clone(),
-            now,
-            Arc::new(leave::calendar::LeaveCalendar),
-            None,
-        ),
+        custody: Custody::new(db.app_user().clone(), clock(2026, 12, 11)),
+        payroll: payroll_on(&db, clock(2027, 2, 5)),
         db,
         tenant,
         owner,
@@ -227,9 +241,18 @@ async fn open(w: &World, code: &str) -> CustodyDamageCase {
 
 /// `hr` charges the whole cost, 1 200 SAR.
 async fn charge(w: &World, case: Uuid, recovery: CustodyRecovery) -> CustodyDamageCase {
+    charge_by(w, &w.hr, case, recovery).await
+}
+
+async fn charge_by(
+    w: &World,
+    who: &Principal,
+    case: Uuid,
+    recovery: CustodyRecovery,
+) -> CustodyDamageCase {
     custody::damage::decide(
         &w.custody,
-        &caller(&w.hr),
+        &caller(who),
         &meta(),
         case,
         &CustodyDamageDecisionInput {
@@ -661,4 +684,292 @@ async fn a_case_is_seen_by_the_employee_and_by_who_decides_it() {
     .await
     .unwrap_err();
     assert_eq!(problem(&error), ("employee_id", "OWN_CUSTODY"));
+}
+
+// --- with corrections, the deletion of a run and the preparers (#528) ------------------------------
+
+async fn slip(w: &World, run: Uuid) -> Payslip {
+    payroll::payslips::get(&w.payroll, &caller(&w.hr), run, w.employee)
+        .await
+        .unwrap()
+}
+
+fn amount(payslip: &Payslip, code: &str) -> Option<i64> {
+    let line = payslip.lines.iter().find(|l| l.code == code);
+    line.map(|l| l.amount)
+}
+
+/// `count` days of absence that nobody recorded, found by a new calculation of the month.
+fn absence(count: i32) -> PayslipCorrectionDraft {
+    PayslipCorrectionDraft {
+        start_from: Some(PayslipCorrectionStart::Data),
+        keep: None,
+        lines: Some(vec![PayslipCorrectedLine {
+            code: "ABSENCE".into(),
+            days: Some(count),
+            minutes: None,
+            amount: None,
+        }]),
+    }
+}
+
+/// J1: the month is calculated again without its charge, and the charge is still not owed back.
+#[tokio::test]
+async fn a_correction_never_gives_a_charge_back() {
+    let w = world().await;
+    let case = open(&w, "LT-1").await;
+    charge(&w, case.id, CustodyRecovery::Payroll).await;
+    let january = run_for(&w, "2027-01").await;
+    approve(&w, january).await;
+    lock(&w, january).await.unwrap();
+    assert_eq!(on_payslip(&w, january).await.0, Some(75_000));
+    let shown = corrections::preview(
+        &w.payroll,
+        &caller(&w.hr),
+        january,
+        w.employee,
+        &absence(1),
+    )
+    .await
+    .unwrap();
+    // One day of 150 SAR, and nothing of the 750 SAR.
+    assert_eq!(shown.figures.net_difference.halalas(), -15_000);
+}
+
+/// J2: half the wage is 2 250 SAR; the charge takes 750 of it first, the correction what is left.
+#[tokio::test]
+async fn a_charge_and_a_correction_stay_together_within_half_the_wage() {
+    let w = world().await;
+    let case = open(&w, "LT-1").await;
+    charge(&w, case.id, CustodyRecovery::Payroll).await;
+    let december = run_for(&w, "2026-12").await;
+    approve(&w, december).await;
+    lock(&w, december).await.unwrap();
+    let draft = absence(20);
+    let hr = caller(&w.hr);
+    let shown = corrections::preview(&w.payroll, &hr, december, w.employee, &draft)
+        .await
+        .unwrap();
+    assert_eq!(shown.figures.net_difference.halalas(), -300_000);
+    let input = PayslipCorrectionInput {
+        draft,
+        check: shown.check,
+        reason: "Synthetic reason".into(),
+        consent_on: CivilDate::from_ymd(2027, 1, 20),
+    };
+    corrections::create(&w.payroll, &hr, &meta(), december, w.employee, &input)
+        .await
+        .unwrap();
+    let january = run_for(&w, "2027-01").await;
+    let payslip = slip(&w, january).await;
+    assert_eq!(amount(&payslip, CODE), Some(75_000));
+    assert_eq!(amount(&payslip, "CORRECTION_DEDUCTED"), Some(150_000));
+    assert_eq!(payslip.deduction_amount.halalas(), 225_000);
+}
+
+/// J3: a run that holds a charge is deleted; the later run with him asks for a calculation and takes it.
+#[tokio::test]
+async fn a_deleted_run_frees_its_charge() {
+    let w = world().await;
+    let case = open(&w, "LT-1").await;
+    charge(&w, case.id, CustodyRecovery::Payroll).await;
+    let january = run_for(&w, "2027-01").await;
+    let february = run_for(&w, "2027-02").await;
+    assert_eq!(on_payslip(&w, january).await.0, Some(75_000));
+    assert_eq!(on_payslip(&w, february).await.0, None);
+    let hr = caller(&w.hr);
+    let shown = payroll::run_delete::preview(&w.payroll, &hr, january)
+        .await
+        .unwrap();
+    assert_eq!((shown.custody_charges, shown.later_runs.len()), (1, 1));
+    assert_eq!(seen(&w, case.id).await.in_payroll, sar(750));
+    payroll::run_delete::delete(&w.payroll, &hr, &meta(), january)
+        .await
+        .unwrap();
+    assert_eq!(seen(&w, case.id).await.in_payroll, sar(0));
+    let waiting = payroll::runs::get(&w.payroll, &hr, february).await.unwrap();
+    assert!(waiting.needs_recalculation);
+    calculate(&w, february).await;
+    assert_eq!(on_payslip(&w, february).await.0, Some(75_000));
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let released: i64 = sqlx::query_scalar(
+        "SELECT (before_data->>'custody_charges_released')::bigint FROM audit_events \
+         WHERE tenant_id = $1 AND action = 'payroll.run.delete'",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(released, 1);
+}
+
+/// Whoever decided a charge that the run takes, or answered the objection to it, does not approve that run
+/// in the owner's place.
+#[tokio::test]
+async fn whoever_settled_a_charge_never_approves_its_run_in_a_place() {
+    let w = world().await;
+    let admin = || {
+        member_with_role(
+            w.db.migrator(),
+            w.db.app_user(),
+            w.tenant,
+            DefaultRole::HrAdmin,
+        )
+    };
+    let (decider, answerer, other) = (admin().await, admin().await, admin().await);
+    let case = open(&w, "LT-1").await;
+    charge_by(&w, &decider, case.id, CustodyRecovery::Payroll).await;
+    object(&w.custody, &w, case.id).await.unwrap();
+    custody::objections::answer(
+        &w.custody,
+        &caller(&answerer),
+        &meta(),
+        case.id,
+        &CustodyObjectionAnswerInput {
+            outcome: CustodyObjectionOutcome::Rejected,
+            amount: None,
+            reason: "Synthetic answer".into(),
+        },
+    )
+    .await
+    .unwrap();
+    let january = run_for(&w, "2027-01").await;
+    let engine = w
+        .payroll
+        .attendance
+        .approvals
+        .clone()
+        .with_stand_in_guard(Arc::new(payroll::stand_in::PreparersGuard));
+    let sent = payroll::runs::review(&w.payroll, &caller(&w.hr), &meta(), january)
+        .await
+        .unwrap();
+    let id = sent.approval_request_id.unwrap();
+    let detail = approvals::requests::get(&engine, &caller(&w.owner), id)
+        .await
+        .unwrap();
+    let decision = DecideForInput {
+        decision: Decision::Approve,
+        activation: detail.request.activation,
+        reason: "Synthetic: the owner is travelling".into(),
+    };
+    for who in [&decider, &answerer] {
+        let refused = decide_for(&engine, &caller(who), &meta(), id, &decision)
+            .await
+            .unwrap_err();
+        assert_eq!(refused.details[0].code, "PREPARED_THE_RUN");
+    }
+    decide_for(&engine, &caller(&other), &meta(), id, &decision)
+        .await
+        .unwrap();
+}
+
+/// d530-2: January is calculated and locked in December, before the last day to object.
+#[tokio::test]
+async fn a_run_locked_before_the_last_day_to_object_takes_nothing() {
+    let mut w = world().await;
+    let case = open(&w, "LT-1").await;
+    charge(&w, case.id, CustodyRecovery::Payroll).await;
+    // On the last day itself he may still object.
+    w.payroll = payroll_on(&w.db, clock(2026, 12, 31));
+    let january = run_for(&w, "2027-01").await;
+    let february = run_for(&w, "2027-02").await;
+    for run in [january, february] {
+        assert_eq!(on_payslip(&w, run).await, (None, vec![]));
+    }
+    approve(&w, january).await;
+    assert_eq!(lock(&w, january).await.unwrap(), RunStatus::Locked);
+    let open = seen(&w, case.id).await;
+    assert!(open.may_object);
+    assert_eq!(open.remaining, sar(1_200));
+    // The day after, the run that was calculated before it no longer fits, and takes the charge.
+    w.payroll = payroll_on(&w.db, clock(2027, 1, 1));
+    let error = payroll::runs::review(&w.payroll, &caller(&w.hr), &meta(), february)
+        .await
+        .unwrap_err();
+    assert!(out_of_date(&error), "{error:?}");
+    calculate(&w, february).await;
+    assert_eq!(on_payslip(&w, february).await.0, Some(75_000));
+}
+
+/// Waits until `count` sessions of this database stand in front of a lock.
+async fn waiting(w: &World, count: i64) {
+    let admin = w.db.admin_pool().await;
+    for _ in 0..400 {
+        let now: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_stat_activity WHERE datname = $1 AND wait_event_type = 'Lock'",
+        )
+        .bind(w.db.name())
+        .fetch_one(&admin)
+        .await
+        .unwrap();
+        if now >= count {
+            admin.close().await;
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    panic!("the sessions never met at the lock");
+}
+
+/// d530-1: the waiver and the lock of the run stand in front of the charge together. Whoever comes first,
+/// the case and the payslip tell the same story.
+#[tokio::test]
+async fn a_waiver_and_the_lock_at_the_same_moment_agree() {
+    for lock_first in [true, false] {
+        let w = world().await;
+        let case = open(&w, "LT-1").await;
+        charge(&w, case.id, CustodyRecovery::Payroll).await;
+        let january = run_for(&w, "2027-01").await;
+        approve(&w, january).await;
+        let mut gate = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+            .await
+            .unwrap();
+        sqlx::query("SELECT id FROM custody_damage_cases WHERE tenant_id = $1 AND id = $2 FOR UPDATE")
+            .bind(w.tenant.tenant_id.as_uuid())
+            .bind(case.id)
+            .execute(&mut *gate)
+            .await
+            .unwrap();
+        let give_up = async {
+            if lock_first {
+                waiting(&w, 1).await;
+            }
+            custody::damage::waive(
+                &w.custody,
+                &caller(&w.hr),
+                &meta(),
+                case.id,
+                &CustodyWaiveInput {
+                    reason: "Synthetic waiver".into(),
+                },
+            )
+            .await
+        };
+        let finish = async {
+            if !lock_first {
+                waiting(&w, 1).await;
+            }
+            lock(&w, january).await
+        };
+        let (waived, locked, ()) = tokio::join!(give_up, finish, async {
+            waiting(&w, 2).await;
+            gate.commit().await.unwrap();
+        });
+        let waived = waived.unwrap();
+        assert_eq!(waived.status, CustodyDamageStatus::Waived);
+        let deducted = match locked {
+            Ok(status) => {
+                assert_eq!(status, RunStatus::Locked);
+                assert_eq!(on_payslip(&w, january).await.0, Some(75_000));
+                sar(750)
+            }
+            Err(error) => {
+                assert!(out_of_date(&error), "{error:?}");
+                sar(0)
+            }
+        };
+        let after = seen(&w, case.id).await;
+        assert_eq!((after.deducted_amount, after.in_payroll), (deducted, sar(0)));
+        w.db.drop_database().await;
+    }
 }

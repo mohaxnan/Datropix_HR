@@ -157,12 +157,14 @@ pub const CATALOG: &[EventDef] = &[
         "tasks.auto.payroll_review",
     ),
     event(
-        "PAYROLL_RUN_APPROVED",
+        // T-0150: published at the lock, and again when a paid month opens again. PAID = nobody is due and nobody
+        // says that nothing arrived.
+        "PAYROLL_RUN_LOCKED",
         TaskSource::Payroll,
         Some(TaskRecordType::PayrollRun),
-        Some("LOCKED"),
+        Some("PAID"),
         2,
-        false,
+        true,
         "tasks.auto.payroll_pay",
     ),
     event(
@@ -226,9 +228,18 @@ type SeedRule = (
     bool,
 );
 
-/// The seeded rules of §8.1 that use events of today. Off until their proof event is published
-/// (A3 / T-0154), so no task waits for a proof that cannot come yet.
-const SEED_RULES: [SeedRule; 2] = [
+/// The seeded rules of §8.1 that use events of today. Loans and letters are off until their proof event is
+/// published (A3 / T-0154), so no task waits for a proof that cannot come yet.
+const SEED_RULES: [SeedRule; 3] = [
+    (
+        "payroll_pay",
+        "PAYROLL_RUN_LOCKED",
+        "صرف الرواتب بعد قفل المسير",
+        "Pay the salaries after the lock",
+        "hr_admin",
+        "صرف رواتب الشهر وتسجيل من دُفع له",
+        true,
+    ),
     (
         "loan_disburse",
         "LOAN_APPROVED",
@@ -607,7 +618,10 @@ async fn clean(tx: &mut TenantTx, input: &TaskRuleInput) -> Result<Clean, AppErr
                 .ok()
                 .and_then(|above| asked.get(above))
         });
-        if line.after.is_some() && parent.is_none() {
+        // What comes after a task is decided on the facts of a request: a record event has none.
+        if line.after.is_some() && input.event_code == "PAYROLL_RUN_LOCKED" {
+            problems.push(field_error(format!("{field}.after.line"), "NOT_ALLOWED"));
+        } else if line.after.is_some() && parent.is_none() {
             problems.push(field_error(format!("{field}.after.line"), "NOT_ABOVE"));
         } else {
             check_condition(
