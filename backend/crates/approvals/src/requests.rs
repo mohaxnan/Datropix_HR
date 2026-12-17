@@ -755,7 +755,8 @@ pub async fn decide(
     }
     if input.decision == Decision::Approve {
         let me = caller.principal.membership_id;
-        crate::stand_in::check_ordinary_approval(engine, &mut tx, &request, me).await?;
+        crate::stand_in::check_ordinary_approval(engine, &mut tx, &request, me, on_behalf_of)
+            .await?;
     }
     let event = match input.decision {
         Decision::Approve => HistoryEvent::Approve,

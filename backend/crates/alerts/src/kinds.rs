@@ -95,7 +95,8 @@ pub enum NotificationKind {
     /// (`due_date` = the limit, `pending_days` = days since it was sent, T-0206).
     ApprovalReminder,
     /// A step that waited for you was given to somebody else or decided in your place (`decision` =
-    /// HANDED_OVER / APPROVED / REJECTED / RETURNED; who and why stand on the request, T-0206).
+    /// HANDED_OVER / APPROVED / REJECTED / RETURNED, with `actor` and `given_to`; the reason stands on
+    /// the request, T-0206).
     ApprovalStepTaken,
     /// An employee reported a problem with a custody hand-over (never his text, T-0154).
     CustodyDisputed,
@@ -328,6 +329,13 @@ pub struct NotificationParams {
     /// notification's `legal_entity`, read live.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub legal_entity_id: Option<Uuid>,
+    /// APPROVAL_STEP_TAKEN: the employee who gave your step away or decided it; his name is the
+    /// notification's `actor`, read live (T-0206).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub actor_employee_id: Option<Uuid>,
+    /// APPROVAL_STEP_TAKEN: the employee who got the step; his name is the notification's `given_to`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub given_to_employee_id: Option<Uuid>,
 }
 
 impl NotificationParams {
