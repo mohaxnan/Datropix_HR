@@ -14,6 +14,7 @@ import { OvertimeDayRuns, OvertimeDayWarning } from './OvertimeDayHelp';
 import { SettingControl, formatSettingValue } from './SettingControl';
 import { SettingsHistory } from './SettingsHistory';
 import {
+  ATTENDANCE_SOURCE_KEY,
   DEDUCTION_KEYS,
   OVERTIME_DAY_KEY,
   type Drafts,
@@ -186,6 +187,7 @@ export function SettingsSectionPage({ def }: { def: SectionDef }) {
     return isDefault ? t('settings.review.default', { value: text }) : text;
   };
   const startsDeducting = pending.some((change) => DEDUCTION_KEYS.has(change.key) && change.value === 'MINUTE_RATE');
+  const source = pending.find((change) => change.key === ATTENDANCE_SOURCE_KEY);
   const overtimeDay = pending.find((change) => change.key === OVERTIME_DAY_KEY);
   const touchesSecurity = pending.some((change) => byKey.get(change.key)?.group === 'SECURITY');
 
@@ -293,6 +295,12 @@ export function SettingsSectionPage({ def }: { def: SectionDef }) {
             })}
           </ul>
           {startsDeducting ? <InlineMessage tone="warning">{t('settings.review.deduction')}</InlineMessage> : null}
+          {source ? (
+            <InlineMessage>
+              {source.value === null || source.value === 'CONFIRMED_SHEET' ? <p className="font-semibold">{t('settings.attendance_source.confirm')}</p> : null}
+              <p>{t('settings.attendance_source.runs')}</p>
+            </InlineMessage>
+          ) : null}
           {overtimeDay?.value === 'CONTRACT' ? <OvertimeDayWarning /> : null}
           {overtimeDay ? <OvertimeDayRuns /> : null}
           {touchesSecurity ? <InlineMessage>{t('settings.review.security')}</InlineMessage> : null}

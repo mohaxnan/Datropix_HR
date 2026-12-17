@@ -40,7 +40,7 @@ export const mockReason = (code: string, effect: CheckReason['effect'], place: C
 
 const ref = ({ id, employee_code, full_name_ar, full_name_en }: MockEmployee) => ({ id, employee_code, full_name_ar, full_name_en });
 const isOpen = (run: PayrollRun | null) => !run || run.status === 'DRAFT' || run.status === 'CALCULATED';
-const ABOUT_THE_MONTH = new Set(['ATTENDANCE_PARTIAL', 'NO_ATTENDANCE_RECORDED']);
+const ABOUT_THE_MONTH = new Set(['ATTENDANCE_PARTIAL', 'NO_ATTENDANCE_RECORDED', 'ATTENDANCE_NOT_CONFIRMED', 'ATTENDANCE_SOURCE_CHANGED']);
 
 /** The run of the month, or one that exists only for this answer. */
 function runFor(db: PayrollDb, entity: string, month: string): { run: PayrollRun | null; calculated: PayrollRun } {
@@ -66,7 +66,7 @@ function check(db: PayrollDb, entity: string, month: string): MonthCheck {
     if (slip && slip.net_amount <= 0) reasons.push(mockReason(slip.net_amount < 0 ? 'NET_NEGATIVE' : 'NET_ZERO', 'STOPS', 'RUN'));
     for (const code of slip?.warnings ?? []) {
       if (!ABOUT_THE_MONTH.has(code) && !['NO_IBAN', 'NET_NEGATIVE'].includes(code)) {
-        reasons.push(mockReason(code, 'CHANGES', code === 'ATTENDANCE_NOT_PRICED' ? 'ATTENDANCE' : 'RUN'));
+        reasons.push(mockReason(code, 'CHANGES', ['ATTENDANCE_NOT_PRICED', 'ATTENDANCE_LEFT_OUT', 'ATTENDANCE_DIFFERENCE_NOT_PAID'].includes(code) ? 'ATTENDANCE' : 'RUN'));
       }
     }
     reasons.push(...(db.month?.reasons?.get(employee.id) ?? []));
@@ -105,7 +105,7 @@ function state(db: PayrollDb, entity: string, month: string): MonthState {
   ];
   let next: MonthStep['step'] | null = null;
   const answer = steps.map(([step, done, at]): MonthStep => {
-    const required = step !== 'ATTENDANCE' && step !== 'REQUESTS';
+    const required = step === 'ATTENDANCE' ? db.attendance.source === 'CONFIRMED_SHEET' : step !== 'REQUESTS';
     const now = !done && !(sent && !required) && !next;
     if (now) next = step;
     const status = done ? 'DONE' : sent && !required ? 'PASSED' : now ? 'NOW' : 'LATER';

@@ -133,3 +133,7 @@ the warning.
 - 2026-12-17 claude-security: integration PR #528 (0055-0058) reviewed (joining code cb3d42f4, 4383b85c, d48ee6e4, 7f150761, run_table
   fixture): APPROVE (fast lane), merged --no-ff into main (noreply) with main's #520. Slice 1 server (#516, 0055) is on main. Review
   `reports/security/2026-12-17_claude-security_PR-528_integration-0055-0058.md`; q528-1..5 in T-0116.
+- 2026-12-17 claude-security: #527 (T-0203 basis: a correction reads attendance as the corrected payslip did; one changed day is settled
+  once) merged to main inside #529 (APPROVE, fast lane, noreply merge). Every order of difference / correction / run deletion / ignore /
+  setting change checked by reading: paid once (ignore = never, by HR's decision). Review
+  `reports/security/2026-12-17_claude-security_PR-529_525_527_payroll-from-sheet.md`.

@@ -1365,3 +1365,10 @@
 - 2026-12-17: fast lane #532 (T-0227 web leftovers) @ b4407c72 → APPROVE, merged locally (noreply); q532-1..4; card done, BOARD row.
   Lesson: when the server reuses one check for two people (`may_take_step(.., MEMBER|CALLER)`), list EVERY code that check can give under
   each field (including module errors that get their field rewritten) and match it against the web's map; here caller NOT_ALLOWED was missed.
+- 2026-12-17: #525 (T-0149 part 3, payroll from the sheet) @ d4b0a22c → APPROVE fast lane, not merged; q525-1..8.
+  Lesson: a difference priced as (month after − month before) in decided order telescopes; check every leave type is given back both ways.
+- 2026-12-17: fast lane #529 (T-0149 part 4b web, payroll from the confirmed sheet) @ 73112631 → APPROVE, NOT merged (goes with
+  #525/#527); q529-1..6; review reviews/PR-529_T-0149-part4b-web_review.md; records/claude-qa-529. Lesson: for "every pay text is
+  true per source", read the server's `match reading` AND what runs after it for every source (here `differences::due` runs for
+  NONE/LIVE too) — "attendance changes no pay" was almost true. Harness: a new worktree outside the session dir is unreadable →
+  switch the finished review worktree to the records branch instead.

@@ -26,6 +26,7 @@ import { createPayrollDb, createPayrollHandlers, linkPayrollApprovals } from './
 import { createPeopleHandlers, linkDecisionPapers } from './peopleHandlers';
 import { createReportsDb, createReportsHandlers } from './reportsHandlers';
 import { createScheduleDb, createScheduleHandlers } from './scheduleHandlers';
+import { createAttendanceMock } from './runAttendanceMock';
 import { createSettingsHandlers } from './settingsHandlers';
 import { createSheetDb, createSheetHandlers } from './sheetHandlers';
 import { createTaskRulesDb, createTaskRulesHandlers } from './taskRulesMock';
@@ -89,6 +90,17 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   leave.types.find((type) => type.code === 'SICK')!.paper_after_days = 1;
   const sheet = createSheetDb(time, { owner: true, seed: true });
   time.short.effect = (date) => ([...sheet.records].some(([key, record]) => record.confirmed && key.endsWith(`|${date.slice(0, 7)}`)) ? 'LATER_DIFFERENCE' : 'SHEET');
+  // As a company that never touched the setting: the run follows the sheet that is confirmed on its own page.
+  payroll.attendance = createAttendanceMock({
+    source: 'CONFIRMED_SHEET',
+    sheet: ({ legal_entity_id: entity, month }) => {
+      const confirmed = sheet.records.get(`${entity}|${month}`)?.confirmed?.sheet;
+      const by = people.employees.find(({ id }) => id === confirmed?.confirmed_by?.id) ?? null;
+      return confirmed ? { version_no: confirmed.version_no ?? 1, confirmed_at: confirmed.confirmed_at!, confirmed_by: by, without_effect: confirmed.without_effect } : null;
+    },
+    overtime: new Map(people.employees.slice(1, 4).map(({ id }) => [id, 120])),
+    sourceBefore: 'LIVE',
+  });
   const handlers: RequestHandler[] = [
     http.get('*/health', () => HttpResponse.json({ status: 'OK', version: 'mock' })),
     http.get('*/v1/auth/session', () =>

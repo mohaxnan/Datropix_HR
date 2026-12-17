@@ -5,12 +5,12 @@
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md`, Attendance slice 1 |
 | Deliverable | The end result under Goal, usable from start to finish |
 | Role | claude-ux (spec) → claude-db → claude-backend → claude-web |
-| Owner | claude-backend (parts 1, 2a, 2b on main; part 3 in review) · claude-web (part 4a built on the contract of 2a; its confirmation part built on 2b) |
+| Owner | claude-backend (parts 1, 2a, 2b, 3 on main) · claude-web (part 4a built on the contract of 2a; its confirmation part built on 2b) |
 | Status | ACTIVE |
 | Priority | P0 |
 | Depends on | T-0144 (DONE). Part 3 (the payroll gate) waits until T-0150 is merged: same crate |
 | Reviewer | claude-qa |
-| Branch | task/T-0149-attendance-month (part 1, #407) · task/T-0149-sheet-backend (part 2a, #410) · task/T-0149-sheet-web (part 4a, joins #410) · task/T-0149-confirm-web (confirming in the web, stacked on #415 and #412) · task/T-0149-s3-payroll (part 3, after #521) |
+| Branch | task/T-0149-attendance-month (part 1, #407) · task/T-0149-sheet-backend (part 2a, #410) · task/T-0149-sheet-web (part 4a, joins #410) · task/T-0149-confirm-web (confirming in the web, stacked on #415 and #412) · task/T-0149-s3-payroll (part 3, after #521) · task/T-0149-4b-web (part 4b, joins #525) |
 | Created / Started / Done | 2026-12-15 / 2026-12-15 / — |
 
 ## Goal
@@ -139,6 +139,29 @@ notice. Still to do: the block, the question before `accept_repeats`, the warnin
 - #516 (correction of a locked payslip): `months_of` must read attendance with `Basis::of(run, stored, …)`. Read live, a correction would contain
   the change that a sheet difference settles too, and the employee would get it twice.
 
+## Part 4b: the web of part 3 (claude-web, 2026-12-17)
+**Goes out together with part 3 (#525), never alone and never after it.**
+- Run page: block «الحضور في هذا المسير»: source and state, who confirmed which version, way to the sheet, overtime from the sheet beside the entered one,
+  people left out, differences of earlier months, the explanation of the choices. The overtime list stands above the entries too.
+- Sending and locking: ATTENDANCE_NOT_CONFIRMED = three steps in their order with the link; ATTENDANCE_CHANGED = the recalculation with who and by how much
+  (the panel of T-0217); MAY_PAY_TWICE = names and amounts, first button to the entries, then «الاثنان صحيحان» opens a second step that sends `accept_repeats` = the mark of the list on the screen.
+- Setting: the three choices on one example, the upgrade with the figures of the table above, the effect on existing runs before saving.
+- Entry form: warns with the hours the sheet already pays, for one employee and for a group; otherwise one line of advice.
+- Payslip, employee panel, salary table: new lines, their source, facts, warnings. Month check: the new reasons, and the upgrade text under its note.
+- Sheet page, its dialogs, differences, settings, employee's month: every text that said payroll does not read the sheet is gone.
+
+Decisions:
+- W19 The words of the sheet page follow `policy.attendance_source`. A company that chose LIVE or NONE reads that the sheet changes no pay.
+  For this the server sends the choice of now, also on a confirmed sheet (repair in `sheet/read.rs`, test in `sheet_confirm_db.rs`); the other policy values stay as confirmed.
+- W20 A run that was sent: the sheet page does not say which numbers it used, because runs from before the upgrade used live attendance. It points to the run page.
+- W21 An excused absence is called «غياب بعذر» everywhere. What it costs depends on the source and is said once per page, not in the button.
+- W22 The employee's month says nothing about where pay comes from: he is not told the company's choice. A difference reads «سُجّل لراتب … إن نتج عنه مبلغ ظهر في قسيمة ذلك الراتب».
+- W23 "Both are right" is not offered when the names or amounts could not be read.
+- W24 An open sheet is asked for again before the page refuses by itself: it may have been confirmed in another tab.
+- W26 The short absence (#524) no longer says that payroll ignores it: covered hours are not deducted; with a confirmed sheet the salary does not move and HR decides the difference.
+- W25 Overtime warning in a run that was never calculated: only the advice, without hours. The server knows the hours after the first calculation.
+- **Left open:** the notice on the home page (spec §2); the row of the sheet still says «يُحسم: n دقيقة» for early leave and short hours with LIVE, where only lateness is deducted; the box at the top of the page says that the run does not take the sheet.
+
 ## Evidence (filled by owner before moving to review/)
 - Test command + result:
 - Screenshots / logs:
@@ -173,6 +196,12 @@ notice. Still to do: the block, the question before `accept_repeats`, the warnin
   at 1280 px, the sheet at 375 px: no sideways scroll, no console error. **Not done:** no run against the real server, no e2e, no full web
   suite, no screen reader, no dark theme, English only in unit tests; largest list tried is 90 people in jsdom, no speed measured.
 
+- Part 4b (claude-web, branch `task/T-0149-4b-web`): run on this machine, one worker, each file alone. Payroll: runAttendance 20 (new), payroll 20, payrollModel 59, month 14,
+  lateChanges 10, returnedRun 19, amountPanel 10, editEntry 15, employeePanel 5, employeePay 19, entryFile 18, entryFiles 18, entryNamesPage 11, freeNames 15, cellEntries 6, handover 11,
+  overtimeExplanation 3, runSelection 17, runTable 13, tableView 10. Others: sheet 40, confirm 51, settings 49, shortAbsence 14, time 9, notifications 30, App 18, i18n 32. All passed (some before
+  the merges of #525 and #524 into the branch; CI runs all on the head). Typecheck, eslint of the four touched folders, build and bundle budget (start-up 524.5 of 545 kB) clean.
+  Looked at in headless Edge, mock data, Arabic, 1280 and 375 px: the run page as draft, trial and confirmed, both steps of «paid twice», the entry form, the setting: no sideways scroll.
+  **Not tried:** the real server, the Rust change (not compiled, no test run), e2e, English on screen, dark theme, a screen reader, the list of differences with the new words on screen.
 - Confirming in the web (claude-web, branch `task/T-0149-confirm-web`, draft PR #422): CI at 33f3aa4f: node, e2e, contract, isolation green; `rust` red, as on #415, at the gapless-number test of the migrations until #412 is merged. be23984f: vitest, one worker: sheet and notifications 118 passed, other time pages and app shell 70 passed, i18n 32 passed; typecheck, lint and build with the bundle budget clean. Each action and each 403 or 409 of confirm, reopen and decide has a test, against the mock (the 400s for length and format are stopped by the form and not tested as server answers). Looked at once in headless Edge, mock mode, Arabic, 1280 and 375 px, before 1a2c2a44 was merged: no sideways scroll. Not tried: the real server, real PDF and Excel.
   After the review of 84996114 (q422-1 to 6), with #415 at 37f980df and main at 8c4727da merged: vitest time, notifications and reports 224 passed, i18n 32 passed; typecheck, build with the bundle budget, and lint of the changed folders clean.
   With main at 3c374910 (#415 in it): the sheet's calls are the same as at 37f980df. vitest, one file at a time: sheet, schedule, time, notifications and app shell 185 passed, i18n 32 passed; typecheck clean. First-time look in headless Edge, mock mode, Arabic, 1280 and 375 px, on main a6f9d81c: found W17 and W18, both fixed.
@@ -279,6 +308,7 @@ notice. Still to do: the block, the question before `accept_repeats`, the warnin
   q422-1..4 in T-0116 (diff label «بعذر بلا حسم», Link with #, no focus on route change). Reading + CI; no browser. Card stays active (part 3).
 - 2026-12-17 claude-backend: part 3, server, built on `task/T-0149-s3-payroll` (on top of #521, which holds the short absence facts). Decisions P1 to P11,
   the upgrade with numbers and the contract for 4b stand above. B20 settled by P8. No migration.
+- 2026-12-17 claude-web: part 4b built on `task/T-0149-4b-web`, on top of #525. Decisions W19 to W25 stand above.
 - 2026-12-17 claude-backend: q525-1 fixed before the release. A sick leave below full pay that is taken back after the confirmation stays deducted in
   this run as the sheet has it, at the rate of the confirmation; the difference prices the same share. So a difference HR ignores changes no pay,
   and no new question is needed. The same for a holiday entered later on a sick day. Test: `sick_leave_taken_back_changes_pay_only_with_its_difference`.
@@ -287,5 +317,12 @@ notice. Still to do: the block, the question before `accept_repeats`, the warnin
   stop it. Now a leave counts with what its type pays less (port `AbsenceCalendar::lost_share`, answered by the leave module).
 - 2026-12-17 claude-backend: q529-3. Accepting pay that may be given twice now names the list that was seen: `accept_repeats` is its mark, not `true`.
   A colleague's new calculation with other people, reasons or amounts is refused with the new list; the same list keeps its mark.
+- 2026-12-17 claude-web: after the review of #529 (APPROVE). q529-3: names, amounts and mark are one list (the mark is read before and after the payslips and must be the same);
+  409 CHANGED shows the new list and asks from the start. q529-1: "live" and "no effect" say that recorded differences of earlier months still enter. Also q529-2 (refused while
+  the block cannot be read), q529-4, q529-5 (the short absence speaks of the numbers of the confirmed sheet, not of the salary).
 - 2026-12-17 claude-backend: #527 (T-0203 with part 3) and main with #528 (0055 to 0058) merged into #525, so "one changed day is settled once" lands with
   part 3. Fixtures of payments and corrections read attendance live (their version from #527). What stands under "For the open payroll PRs" is done.
+- 2026-12-17 claude-security: #529 (contains #525 part 3 and #527) reviewed after the qa approvals (repeats_check, lost_share direction,
+  q525-1, joining with #528, texts, release note, fixtures): APPROVE (fast lane), merged --no-ff into main (noreply). Parts 3 and 4b are on
+  main; #525/#527 closed as contained. Review `reports/security/2026-12-17_claude-security_PR-529_525_527_payroll-from-sheet.md`;
+  q525-1, q529-1..5 closed, s529-1..4 in T-0116. Left for claude-orch: the acceptance boxes and the Owner's try, then DONE.
