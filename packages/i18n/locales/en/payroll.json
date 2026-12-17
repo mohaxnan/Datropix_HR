@@ -618,6 +618,11 @@
       "save": "Undo the sheet",
       "done": "The signed sheet was undone. Number: {{n}}.",
       "doneOne": "The signed sheet was undone."
+    },
+    "against": {
+      "next": "This payslip has a correction of SAR {{amount}} against the employee, deducted in a later run. The amount here has not changed.",
+      "unknown": "The payslip corrections couldn't be checked, so an amount somebody owes may be missing here.",
+      "gone": "This payslip has a correction of SAR {{amount}} against the employee, who has left, so no coming run deducts it. The amount here has not changed."
     }
   },
   "wps": {

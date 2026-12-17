@@ -17,6 +17,7 @@ import { leaveHandoverPick } from '../handoverPick';
 import { PAYROLL_PATHS } from '../paths';
 import { payrollApi } from '../payrollApi';
 import type { PayrollRun } from '../payrollTypes';
+import { formatSar } from '../payrollModel';
 import { Sar, moneyClasses, tdClasses, thClasses, useLegalEntities } from '../payrollUi';
 import { PickBox, SelectionBar } from '../RunSelection';
 import { factText } from '../runSelectionModel';
@@ -26,7 +27,7 @@ import { usePayrollTranslation } from '../usePayrollTranslation';
 import { Objections } from './Objections';
 import { DIALOGS, type PaymentStep } from './paymentSteps';
 import {
-  BANK_ONLY, PAY_TABS, type PayTab, type RunPaymentItem, type RunPaymentSummary, type RunPayments, inTab, may, readTab, sumOf, withChanged } from './paymentsModel';
+  BANK_ONLY, PAY_TABS, type PayTab, type RunPaymentItem, type RunPaymentSummary, type RunPayments, inTab, may, owedBack, readTab, sumOf, withChanged } from './paymentsModel';
 import { BankFileResult, PaymentBadge, PaymentFact, ReceiptFact, useBankFile, usePaidName } from './paymentsUi';
 
 const linkClasses = 'text-primary underline-offset-4 hover:underline';
@@ -90,6 +91,7 @@ function Payments({ run }: { run: PayrollRun }) {
 function PaymentList({ run, list, onList, onReread }: { run: PayrollRun; list: RunPayments; onList: (next: RunPayments) => void; onReread: () => Promise<void> }) {
   const { t } = usePayrollTranslation();
   const { i18n } = useTranslation();
+  const client = useApiClient();
   const pick = usePick();
   const wide = useIsWide();
   const permissions = usePermissions();
@@ -104,6 +106,8 @@ function PaymentList({ run, list, onList, onReread }: { run: PayrollRun; list: R
   const [done, setDone] = useState<string | null>(null);
   const doneRef = useRef<HTMLDivElement>(null);
   const bank = useBankFile(run);
+  const corrections = useApiLoad(() => payrollApi.openCorrections(client), [client]);
+  const against = owedBack(run.id, corrections.state.status === 'ready' ? corrections.state.data.items : []);
 
   const { items, summary } = list;
   const nameOf = usePaidName();
@@ -178,6 +182,16 @@ function PaymentList({ run, list, onList, onReread }: { run: PayrollRun; list: R
       {may(item, 'UNDO') ? step(item, 'undo', item.status === 'NOT_RECEIVED' ? 'payments.undo.open' : 'payments.undo.short', 'ghost') : null}
     </span>
   );
+  /** The amount of the row is still the whole net: HR decides before paying. Nothing is netted by itself. */
+  const correction = (item: RunPaymentItem) => {
+    const owed = item.status === 'DUE' ? against.get(item.employee.employee_id) : undefined;
+    if (!owed) return null;
+    return (
+      <span className="mt-1 block max-w-80 text-xs whitespace-normal text-warning-fg">
+        {t(owed.gone ? 'payments.against.gone' : 'payments.against.next', { amount: formatSar(owed.amount) })}
+      </span>
+    );
+  };
   const box = (item: RunPaymentItem) =>
     item.allowed_actions.length > 0 ? (
       <PickBox label={t('pick.one', { name: nameOf(item) })} checked={chosen.has(item.payslip_id)} onChange={(on) => choose([item.payslip_id], on)} />
@@ -211,6 +225,14 @@ function PaymentList({ run, list, onList, onReread }: { run: PayrollRun; list: R
         ) : null}
       </div>
       {denied.length > 0 || tab === 'denied' ? <Objections items={denied} nameOf={nameOf} open={tab === 'denied'} onOpen={() => show('denied')} /> : null}
+      {corrections.state.status === 'failed' ? (
+        <InlineMessage tone="warning" role="status" className="mb-4">
+          <p>{t('payments.against.unknown')}</p>
+          <Button type="button" size="sm" variant="outline" className="mt-2 max-md:h-11" onClick={corrections.reload}>
+            {t('approval.retry')}
+          </Button>
+        </InlineMessage>
+      ) : null}
       <Tiles summary={summary} tab={tab} onTab={show} />
       <FilterTabs<PayTab>
         label={t('payments.tabs')}
@@ -271,6 +293,7 @@ function PaymentList({ run, list, onList, onReread }: { run: PayrollRun; list: R
                     <span className="mt-1 block max-w-80 text-xs whitespace-normal text-muted-foreground empty:hidden">
                       <ReceiptFact item={item} />
                     </span>
+                    {correction(item)}
                   </td>
                   <td className={tdClasses}>{action(item)}</td>
                 </tr>
@@ -322,6 +345,7 @@ function PaymentList({ run, list, onList, onReread }: { run: PayrollRun; list: R
                   <div className="mt-1 text-xs text-muted-foreground empty:hidden">
                     <ReceiptFact item={item} />
                   </div>
+                  {correction(item)}
                   <div className="mt-2">{action(item)}</div>
                 </div>
               </li>

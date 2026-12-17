@@ -203,3 +203,5 @@ A salary that is not paid stays in "still due". If a court ever orders one, it n
   (due + paid + not_received = to_pay), notice SALARY_NOT_RECEIVED opens the payments page of that run for whoever may record payments. The 17
   lines gone from payments.test.tsx (NOT_RECEIVED under "paid") moved to receipts.test.tsx (denied tab + `inTab` unit), as decision 1 wants.
   Conflicts with #546/#535 resolved (q540-3). Review `reports/reviews/PR-540_T-0150-s2-web_review.md`; q540-1..4 in T-0116. Card stays active for slices 3 to 6.
+- 2026-12-17 claude-web: `corr.against` (spec §6.2) on the payments page, branch `task/T-0150-corr-against`: shown on rows that are still due, from the list of open
+  corrections. For somebody who left it says that no coming run deducts it. If the corrections cannot be read, the page says so.
