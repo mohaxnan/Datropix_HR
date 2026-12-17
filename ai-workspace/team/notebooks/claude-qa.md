@@ -1348,3 +1348,8 @@
 - 2026-12-17: fast lane #524 (T-0207 web slice 1, short absence) @ b64d4425 → APPROVE, merged locally (noreply); q524-1..4; card log +
   BOARD row. Lesson: for "the figures are the server's", check the web's arithmetic against the server's own comparison (`over` is
   strict `>`, `month_minutes` is "without this one" in the preview but "with this one" in the request facts) — same name, two meanings.
+- 2026-12-17: fast lane #529 (T-0149 part 4b web, payroll from the confirmed sheet) @ 73112631 → APPROVE, NOT merged (goes with
+  #525/#527); q529-1..6; review reviews/PR-529_T-0149-part4b-web_review.md; records/claude-qa-529. Lesson: for "every pay text is
+  true per source", read the server's `match reading` AND what runs after it for every source (here `differences::due` runs for
+  NONE/LIVE too) — "attendance changes no pay" was almost true. Harness: a new worktree outside the session dir is unreadable →
+  switch the finished review worktree to the records branch instead.
