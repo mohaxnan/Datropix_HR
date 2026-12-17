@@ -1,0 +1,1823 @@
+//! The correction of one locked payslip (card T-0203, slice 1; the spec is in the card). The payslip and its
+//! run never change. A correction stands beside them: the lines that were paid, the right lines, the
+//! difference and the reason.
+//!
+//! **How "right" is found** ([`right_lines`]): the month calculated again with today's data (the default) or
+//! the paid lines, then the values HR types. Loans, penalties and differences of other months are never
+//! calculated again.
+//!
+//! **One day is settled once (T-0149):** attendance is read as the corrected payslip read it ([`Basis::of`]). A
+//! payslip that used the confirmed sheet is calculated again from that sheet, so a day that changed after the
+//! confirmation is no part of the correction: it is a difference of the sheet, and that one wins. For the same
+//! reason HR does not type absence, unpaid leave, overtime or late minutes of such a payslip (USE_SHEET). A
+//! payslip that read attendance live has no such difference (it would not be paid), so the correction takes it.
+//!
+//! **How the difference is settled:** a run of a later month takes it as a line of its payslip that carries
+//! the correction's id ([`owed_for_run`], [`allocate`]). What is still owed is the difference less those lines
+//! on the payslips of the other runs: there is no counter that could disagree with them. A run locks the
+//! correction's row before it reads them, so two runs never take the same money.
+//!
+//! Lock order: the corrected run, the open later runs by id, the correction. A calculation holds its own
+//! run and then the correction.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+use access::Caller;
+use audit::{Action, Actor, AuditEvent, RequestMeta};
+use chrono::{DateTime, Datelike, NaiveDate, Utc};
+use db::TenantTx;
+use kernel::{AppError, CivilDate, EmployeeRef, ErrorCode, FieldError, Money, Timestamp};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use sqlx::Row;
+use uuid::Uuid;
+
+use crate::attendance_month::Basis;
+use crate::calc::{
+    self, CORRECTION_ADDED, CORRECTION_DEDUCTED, CorrectedPayslip, EmployeeMonth, LineKind,
+    LineUnit, PayLine, WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED, calculate,
+};
+use crate::correction_pdf;
+use crate::entry_names::{is_remembered, is_reserved_code, listed};
+use crate::payslip_pdf::{PayslipLanguage, PayslipPdf, month_name};
+use crate::payslips::{CarriedLine, CarryReason, Payslip, free_names_of_lines, payslips_of};
+use crate::runs::{
+    self, EntryKind, PayrollRun, RunStatus, entries_of, free_names_of, lock_later_open,
+    lock_status, mark_stale, months_of, name_lines,
+};
+use crate::{Payroll, RUN_MANAGE, RUN_READ, conflict, field_error, invalid, is_code, query_failed};
+
+pub const CORRECTION_CREATED: Action = Action::new("payroll.payslip_correction.create");
+pub const CORRECTION_CANCELLED: Action = Action::new("payroll.payslip_correction.cancel");
+pub const CORRECTION_DOWNLOADED: Action = Action::new("payroll.payslip_correction.download");
+
+const MAX_LINES: usize = 50;
+const MAX_AMOUNT: i64 = 100_000_000_000;
+const MAX_CORRECTIONS: i32 = 100;
+
+macro_rules! correction_columns {
+    () => {
+        "c.id, c.run_id, c.employee_id, c.seq, c.wrong_lines, c.right_lines, c.by_hand, c.monthly_wage, \
+         c.net_difference, c.reason, c.consent_on, c.created_by_membership_id, c.created_at, c.cancelled_at, \
+         c.cancel_reason, \
+         r.period_start \
+         FROM payroll_payslip_corrections c \
+         JOIN payroll_runs r ON r.tenant_id = c.tenant_id AND r.id = c.run_id "
+    };
+}
+
+// --- what comes in --------------------------------------------------------------------------------
+
+/// Where the right values start from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum PayslipCorrectionStart {
+    /// The month calculated again with today's data: contract, leave, punches, rates, the entries of the run.
+    #[default]
+    Data,
+    /// What was paid (or the right values of the correction before).
+    Paid,
+}
+
+/// The right value of one line; exactly one of `days`, `minutes`, `amount`. 0 = the line should not be there.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct PayslipCorrectedLine {
+    /// `days`: ABSENCE, UNPAID_LEAVE, WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED. `minutes`: OVERTIME. `amount`: LATE, an
+    /// entry on the payslip, or a listed entry type. ABSENCE, UNPAID_LEAVE, OVERTIME and LATE only when the payslip
+    /// did not use a confirmed attendance sheet.
+    pub code: String,
+    /// Whole days, 0–31.
+    pub days: Option<i32>,
+    /// 0–20000. Only with `start_from` DATA.
+    pub minutes: Option<i32>,
+    /// Halalas, 0–100000000000.
+    pub amount: Option<Money>,
+}
+
+/// How the right values are found.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct PayslipCorrectionDraft {
+    /// Default DATA.
+    pub start_from: Option<PayslipCorrectionStart>,
+    /// Codes of lines the new calculation must leave as they were paid. At most 50.
+    pub keep: Option<Vec<String>>,
+    /// The lines HR types, each code once. At most 50.
+    pub lines: Option<Vec<PayslipCorrectedLine>>,
+}
+
+/// A new correction.
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct PayslipCorrectionInput {
+    /// The draft of the preview.
+    pub draft: PayslipCorrectionDraft,
+    /// `check` of the preview: what is saved is what was shown.
+    pub check: String,
+    /// 10–500 characters. Printed on the paper.
+    pub reason: String,
+    /// The date of the employee's written consent. Required when the difference is against him, else not allowed.
+    pub consent_on: Option<CivilDate>,
+}
+
+/// Why a correction is closed without a run (T-0203).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum PayslipCorrectionCancelReason {
+    /// It should not have been made: it never counted.
+    Mistake,
+    /// It is right, and HR entered what was still owed in the final settlement of an employee who left. No run
+    /// pays or takes it any more, also when he is in a later run again.
+    FinalSettlement,
+}
+
+impl PayslipCorrectionCancelReason {
+    const fn db_value(self) -> &'static str {
+        match self {
+            PayslipCorrectionCancelReason::Mistake => "MISTAKE",
+            PayslipCorrectionCancelReason::FinalSettlement => "FINAL_SETTLEMENT",
+        }
+    }
+
+    fn from_db(value: &str) -> Option<Self> {
+        match value {
+            "MISTAKE" => Some(PayslipCorrectionCancelReason::Mistake),
+            "FINAL_SETTLEMENT" => Some(PayslipCorrectionCancelReason::FinalSettlement),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct PayslipCorrectionCancelInput {
+    pub reason: PayslipCorrectionCancelReason,
+}
+
+// --- what goes out --------------------------------------------------------------------------------
+
+/// One line code: paid, right, difference.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayslipCorrectionLine {
+    pub code: String,
+    pub kind: LineKind,
+    /// The printed name.
+    pub name_ar: String,
+    pub name_en: String,
+    /// ≥ 0, as on the payslip; 0 = no such line.
+    pub wrong_amount: Money,
+    pub right_amount: Money,
+    /// What it means for the employee: > 0 in his favour. For kind EMPLOYER: the company pays more.
+    pub difference: Money,
+    /// Days or minutes of the line, when it is counted.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub wrong_quantity: Option<i64>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub right_quantity: Option<i64>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub unit: Option<LineUnit>,
+}
+
+/// What was paid, what is right, the difference.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayslipCorrectionFigures {
+    /// Every line of both sides, also the unchanged ones.
+    pub lines: Vec<PayslipCorrectionLine>,
+    pub wrong_gross: Money,
+    pub right_gross: Money,
+    pub wrong_deductions: Money,
+    pub right_deductions: Money,
+    pub wrong_net: Money,
+    pub right_net: Money,
+    /// `right_net` − `wrong_net`: > 0 is owed to the employee, < 0 is taken back from him.
+    pub net_difference: Money,
+    /// The employer's social insurance share, right − wrong. HR reports it; it is in no run's totals.
+    pub employer_difference: Money,
+}
+
+/// Who settles a difference that is still owed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum PayslipCorrectionWaitsFor {
+    /// The next calculation of an open run of a later month that covers him.
+    NextRun,
+    /// He left and no later run covers him: HR enters it in his final settlement and then closes the correction
+    /// with FINAL_SETTLEMENT. Until it is closed, a later run that covers him again pays or takes it.
+    FinalSettlement,
+}
+
+/// What the correction would be. Nothing is stored.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayslipCorrectionPreview {
+    /// Send it back with the correction.
+    pub check: String,
+    /// False: paid and right are the same, there is nothing to save.
+    pub changed: bool,
+    /// The difference is against the employee: `consent_on` is required.
+    pub consent_required: bool,
+    /// Null when no money is owed.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub waits_for: Option<PayslipCorrectionWaitsFor>,
+    /// How the payslip took attendance, and what is settled through the sheet instead.
+    pub attendance: PayslipCorrectionAttendance,
+    /// Late minutes counted today differ from those of the payslip. They are not priced here: type the right
+    /// amount of LATE when it matters.
+    pub late_minutes_changed: bool,
+    pub figures: PayslipCorrectionFigures,
+}
+
+/// Attendance in a correction (T-0149).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayslipCorrectionAttendance {
+    /// The payslip used a confirmed sheet: a day that changed later is settled as a difference of that sheet and
+    /// is not part of the correction. False: the correction itself takes changed days.
+    pub from_sheet: bool,
+    /// Changed days of this person and month that wait for HR's decision on the sheet.
+    pub differences_waiting: i64,
+    /// Changed days HR added to a salary already.
+    pub differences_added: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum PayslipCorrectionStatus {
+    /// Something is owed and no run that is not locked yet has it.
+    Waiting,
+    /// A run that is not locked yet has it, or a part of it.
+    InRun,
+    /// Nothing is owed: locked runs or the final settlement settled it, or it moved no money.
+    Settled,
+    /// Taken back as a mistake.
+    Cancelled,
+}
+
+/// What one run pays or takes of a correction.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayslipCorrectionSettlement {
+    pub run_id: Uuid,
+    /// `YYYY-MM` of that run.
+    pub month: String,
+    /// Final only when LOCKED.
+    pub run_status: RunStatus,
+    /// > 0; the direction is that of the correction.
+    pub amount: Money,
+}
+
+/// The correction of a locked payslip.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayslipCorrection {
+    pub id: Uuid,
+    /// The run of the corrected payslip.
+    pub run_id: Uuid,
+    /// `YYYY-MM` of that run.
+    pub month: String,
+    pub employee: EmployeeRef,
+    /// 1, 2, …: each starts from the right values of the one before that still stands.
+    pub seq: i32,
+    pub status: PayslipCorrectionStatus,
+    pub figures: PayslipCorrectionFigures,
+    /// Not settled by a locked run yet, ≥ 0; 0 when cancelled.
+    pub still_owed: Money,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub waits_for: Option<PayslipCorrectionWaitsFor>,
+    pub settlements: Vec<PayslipCorrectionSettlement>,
+    pub reason: String,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub consent_on: Option<CivilDate>,
+    /// Null when he has no employee record.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub created_by: Option<EmployeeRef>,
+    pub created_at: Timestamp,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub cancelled_at: Option<Timestamp>,
+    /// Null while it is not closed by hand.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub cancel_reason: Option<PayslipCorrectionCancelReason>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayslipCorrectionList {
+    pub items: Vec<PayslipCorrection>,
+}
+
+// --- stored ---------------------------------------------------------------------------------------
+
+#[derive(Debug, Clone)]
+struct Stored {
+    id: Uuid,
+    run_id: Uuid,
+    employee_id: Uuid,
+    seq: i32,
+    month_start: NaiveDate,
+    wrong_lines: Vec<PayLine>,
+    right_lines: Vec<PayLine>,
+    by_hand: Vec<String>,
+    monthly_wage: Option<i64>,
+    net_difference: i64,
+    reason: String,
+    consent_on: Option<NaiveDate>,
+    created_by: Uuid,
+    created_at: DateTime<Utc>,
+    cancelled_at: Option<DateTime<Utc>>,
+    cancel_reason: Option<PayslipCorrectionCancelReason>,
+}
+
+impl Stored {
+    /// Its right values hold: the next correction starts from them.
+    fn stands(&self) -> bool {
+        self.cancel_reason != Some(PayslipCorrectionCancelReason::Mistake)
+    }
+}
+
+fn to_stored(row: &sqlx::postgres::PgRow) -> Result<Stored, sqlx::Error> {
+    let lines = |column: &str| -> Result<Vec<PayLine>, sqlx::Error> {
+        let stored: serde_json::Value = row.try_get(column)?;
+        serde_json::from_value(stored)
+            .map_err(|_| sqlx::Error::Decode("bad correction lines".into()))
+    };
+    let closed: Option<String> = row.try_get("cancel_reason")?;
+    let cancel_reason = closed
+        .map(|reason| {
+            PayslipCorrectionCancelReason::from_db(&reason)
+                .ok_or_else(|| sqlx::Error::Decode("unknown cancel reason".into()))
+        })
+        .transpose()?;
+    Ok(Stored {
+        cancel_reason,
+        id: row.try_get("id")?,
+        run_id: row.try_get("run_id")?,
+        employee_id: row.try_get("employee_id")?,
+        seq: row.try_get("seq")?,
+        month_start: row.try_get("period_start")?,
+        wrong_lines: lines("wrong_lines")?,
+        right_lines: lines("right_lines")?,
+        by_hand: row.try_get("by_hand")?,
+        monthly_wage: row.try_get("monthly_wage")?,
+        net_difference: row.try_get("net_difference")?,
+        reason: row.try_get("reason")?,
+        consent_on: row.try_get("consent_on")?,
+        created_by: row.try_get("created_by_membership_id")?,
+        created_at: row.try_get("created_at")?,
+        cancelled_at: row.try_get("cancelled_at")?,
+    })
+}
+
+fn decoded(rows: &[sqlx::postgres::PgRow]) -> Result<Vec<Stored>, AppError> {
+    rows.iter()
+        .map(to_stored)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(query_failed("decode payslip correction"))
+}
+
+/// The corrections of one payslip, the first one first, the cancelled ones too.
+async fn of_payslip(
+    tx: &mut TenantTx,
+    run_id: Uuid,
+    employee_id: Uuid,
+) -> Result<Vec<Stored>, AppError> {
+    let rows = sqlx::query(concat!(
+        "SELECT ",
+        correction_columns!(),
+        "WHERE c.tenant_id = $1 AND c.run_id = $2 AND c.employee_id = $3 ORDER BY c.seq"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run_id)
+    .bind(employee_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("list payslip corrections"))?;
+    decoded(&rows)
+}
+
+async fn by_id(tx: &mut TenantTx, id: Uuid) -> Result<Stored, AppError> {
+    let rows = sqlx::query(concat!(
+        "SELECT ",
+        correction_columns!(),
+        "WHERE c.tenant_id = $1 AND c.id = $2"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("find payslip correction"))?;
+    decoded(&rows)?
+        .into_iter()
+        .next()
+        .ok_or_else(AppError::not_found)
+}
+
+/// What each run has of the corrections `ids` of `employees`, by correction, oldest run first.
+async fn settlements_of(
+    tx: &mut TenantTx,
+    ids: &[Uuid],
+    employees: &[Uuid],
+) -> Result<HashMap<Uuid, Vec<PayslipCorrectionSettlement>>, AppError> {
+    let mut found: HashMap<Uuid, Vec<PayslipCorrectionSettlement>> = HashMap::new();
+    if ids.is_empty() {
+        return Ok(found);
+    }
+    let rows: Vec<(Uuid, Uuid, NaiveDate, String, i64)> = sqlx::query_as(
+        "SELECT (l.line->'correction'->>'id')::uuid, r.id, r.period_start, r.status, \
+                SUM((l.line->>'amount')::bigint)::bigint \
+         FROM payroll_payslips p JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
+         CROSS JOIN LATERAL jsonb_array_elements(p.lines) AS l(line) \
+         WHERE p.tenant_id = $1 AND p.employee_id = ANY($2) \
+           AND l.line->'correction'->>'id' IN (SELECT unnest($3::uuid[])::text) \
+         GROUP BY 1, r.id, r.period_start, r.status ORDER BY r.period_start, r.id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employees)
+    .bind(ids)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read what runs have of corrections"))?;
+    for (id, run_id, start, status, amount) in rows {
+        found
+            .entry(id)
+            .or_default()
+            .push(PayslipCorrectionSettlement {
+                run_id,
+                month: month_text(start),
+                run_status: RunStatus::from_db(&status).ok_or_else(AppError::internal)?,
+                amount: Money::from_halalas(amount),
+            });
+    }
+    Ok(found)
+}
+
+fn month_text(start: NaiveDate) -> String {
+    format!("{:04}-{:02}", start.year(), start.month())
+}
+
+// --- in a run -------------------------------------------------------------------------------------
+
+/// What is still owed of one correction: > 0 to the employee, < 0 by him.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Owed {
+    pub correction: CorrectedPayslip,
+    pub amount: i64,
+}
+
+/// What is owed to or by `employees` from corrections of months before `month_start`, less what other runs
+/// than `run_id` have already; the oldest correction first. The rows stay locked until the transaction
+/// ends: another run that covers the same person waits, and then sees this run's payslips.
+pub(crate) async fn owed_for_run(
+    tx: &mut TenantTx,
+    run_id: Uuid,
+    employees: &[Uuid],
+    month_start: NaiveDate,
+    made_until: Option<Timestamp>,
+) -> Result<HashMap<Uuid, Vec<Owed>>, AppError> {
+    let rows: Vec<(Uuid, Uuid, NaiveDate, i64)> = sqlx::query_as(
+        "SELECT c.id, c.employee_id, r.period_start, c.net_difference FROM payroll_payslip_corrections c \
+         JOIN payroll_runs r ON r.tenant_id = c.tenant_id AND r.id = c.run_id \
+         WHERE c.tenant_id = $1 AND c.employee_id = ANY($2) AND c.cancelled_at IS NULL \
+           AND c.net_difference <> 0 AND r.period_start < $3 AND ($4::timestamptz IS NULL OR c.created_at <= $4) \
+         ORDER BY c.employee_id, c.created_at, c.id FOR UPDATE OF c",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employees)
+    .bind(month_start)
+    .bind(made_until.map(|at| at.as_datetime()))
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("lock payslip corrections"))?;
+    // A statement of its own: only one that begins after the lock sees what the run before us wrote.
+    let ids: Vec<Uuid> = rows.iter().map(|(id, ..)| *id).collect();
+    let settled = settlements_of(tx, &ids, employees).await?;
+    let mut owed: HashMap<Uuid, Vec<Owed>> = HashMap::new();
+    for (id, employee, start, difference) in rows {
+        let elsewhere = settled.get(&id).map_or(0, |list| {
+            let others = list.iter().filter(|s| s.run_id != run_id);
+            others.map(|s| s.amount.halalas()).sum::<i64>()
+        });
+        let left = (difference.abs() - elsewhere).max(0);
+        if left > 0 {
+            owed.entry(employee).or_default().push(Owed {
+                correction: CorrectedPayslip {
+                    id,
+                    month: month_text(start),
+                },
+                amount: left * difference.signum(),
+            });
+        }
+    }
+    Ok(owed)
+}
+
+/// What a run does with the corrections of one person.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(crate) struct Allocated {
+    pub lines: Vec<PayLine>,
+    pub carried: Vec<CarriedLine>,
+}
+
+impl Allocated {
+    fn carry(&mut self, code: &str, amount: i64, reason: CarryReason) {
+        if amount <= 0 {
+            return;
+        }
+        let mut carried = self.carried.iter_mut();
+        match carried.find(|c| c.code == code && c.reason == reason) {
+            Some(line) => line.amount += amount,
+            None => self.carried.push(CarriedLine {
+                code: code.to_owned(),
+                amount,
+                reason,
+            }),
+        }
+    }
+}
+
+/// One line per correction. What is owed to him is paid in full; what is taken back fits into `room`, the
+/// oldest first, and the rest waits for a later run. Without a contract in the run nothing is paid or
+/// taken, and all of it stays owed.
+pub(crate) fn allocate(owed: &[Owed], has_contract: bool, room: i64) -> Allocated {
+    let mut room = room.max(0);
+    let mut out = Allocated::default();
+    for item in owed {
+        let (code, kind) = if item.amount > 0 {
+            (CORRECTION_ADDED, LineKind::Earning)
+        } else {
+            (CORRECTION_DEDUCTED, LineKind::Deduction)
+        };
+        let due = item.amount.abs();
+        if !has_contract {
+            out.carry(code, due, CarryReason::NoContract);
+            continue;
+        }
+        let now = if item.amount > 0 { due } else { due.min(room) };
+        if item.amount < 0 {
+            room -= now;
+            out.carry(code, due - now, CarryReason::Art93HalfWageCap);
+        }
+        if now > 0 {
+            out.lines
+                .push(correction_line(code, kind, now, &item.correction));
+        }
+    }
+    out
+}
+
+/// The line carries the month in its own name: everything that shows payslip lines shows it.
+fn correction_line(
+    code: &str,
+    kind: LineKind,
+    amount: i64,
+    correction: &CorrectedPayslip,
+) -> PayLine {
+    let ar = month_name(&correction.month, PayslipLanguage::Ar);
+    let en = month_name(&correction.month, PayslipLanguage::En);
+    let (name_ar, name_en) = if kind == LineKind::Earning {
+        (
+            format!("فرق تصحيح قسيمة {ar}"),
+            format!("Correction of the {en} payslip"),
+        )
+    } else {
+        (
+            format!("استرداد فرق تصحيح قسيمة {ar}"),
+            format!("Taken back: correction of the {en} payslip"),
+        )
+    };
+    PayLine {
+        name_ar: Some(name_ar),
+        name_en: Some(name_en),
+        correction: Some(correction.clone()),
+        ..calc::line(code, kind, amount)
+    }
+}
+
+// --- the right values -----------------------------------------------------------------------------
+
+const LATE: &str = "LATE";
+const OVERTIME: &str = "OVERTIME";
+const ABSENCE: &str = "ABSENCE";
+const UNPAID_LEAVE: &str = "UNPAID_LEAVE";
+
+/// Lines other modules are the proof of. Late minutes too, unless the sheet keeps the rule of that time.
+fn never_calculated_again(code: &str, from_sheet: bool) -> bool {
+    loans::payroll::is_line_code(code)
+        || crate::inputs::is_penalty(code)
+        || crate::attendance_difference::is_line_code(code)
+        || [CORRECTION_ADDED, CORRECTION_DEDUCTED].contains(&code)
+        || (code == LATE && !from_sheet)
+}
+
+/// The kind of a line counted in days that HR may type.
+fn days_kind(code: &str) -> Option<LineKind> {
+    match code {
+        WORK_DAYS_ADDED => Some(LineKind::Earning),
+        ABSENCE | UNPAID_LEAVE | WORK_DAYS_DEDUCTED => Some(LineKind::Deduction),
+        _ => None,
+    }
+}
+
+/// The kind of a line whose amount HR may type: LATE, an entry of `base`, a listed entry type.
+fn amount_kind(code: &str, base: &[PayLine]) -> Option<LineKind> {
+    if code == LATE {
+        return Some(LineKind::Deduction);
+    }
+    if never_calculated_again(code, false) || is_reserved_code(code) {
+        return None;
+    }
+    // The wage components are counted in days, entries are not.
+    if let Some(entry) = base.iter().find(|l| l.code == code && l.unit.is_none()) {
+        return Some(entry.kind);
+    }
+    if listed(EntryKind::Addition).contains(&code) {
+        return Some(LineKind::Earning);
+    }
+    listed(EntryKind::Deduction)
+        .contains(&code)
+        .then_some(LineKind::Deduction)
+}
+
+/// A typed value, checked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Typed {
+    Days(LineKind, i64),
+    Minutes(i64),
+    Amount(LineKind, i64),
+}
+
+type TypedLines = BTreeMap<String, Typed>;
+
+/// The checked `lines` and `keep` of a draft.
+fn read_draft(
+    draft: &PayslipCorrectionDraft,
+    base: &[PayLine],
+    from_sheet: bool,
+) -> Result<(TypedLines, BTreeSet<String>), AppError> {
+    let lines = draft.lines.as_deref().unwrap_or_default();
+    let keep = draft.keep.as_deref().unwrap_or_default();
+    for (field, count) in [("draft.lines", lines.len()), ("draft.keep", keep.len())] {
+        if count > MAX_LINES {
+            return Err(invalid(field, "TOO_MANY"));
+        }
+    }
+    let from_paid = draft.start_from.unwrap_or_default() == PayslipCorrectionStart::Paid;
+    let mut problems: Vec<FieldError> = Vec::new();
+    let mut typed = TypedLines::new();
+    for (index, line) in lines.iter().enumerate() {
+        let mut problem = |name: &str, code: &str| {
+            problems.push(field_error(format!("draft.lines[{index}].{name}"), code))
+        };
+        let code = line.code.as_str();
+        if from_sheet && [ABSENCE, UNPAID_LEAVE, OVERTIME, LATE].contains(&code) {
+            problem("code", "USE_SHEET");
+            continue;
+        }
+        let value = match (line.days, line.minutes, line.amount) {
+            (Some(days), None, None) => {
+                if !(0..=31).contains(&days) {
+                    problem("days", "OUT_OF_RANGE");
+                }
+                days_kind(code).map(|kind| Typed::Days(kind, i64::from(days)))
+            }
+            (None, Some(minutes), None) => {
+                if !(0..=20_000).contains(&minutes) {
+                    problem("minutes", "OUT_OF_RANGE");
+                }
+                if from_paid {
+                    // Only the month's own data say what an hour is worth.
+                    problem("minutes", "NEEDS_DATA");
+                }
+                (code == OVERTIME).then(|| Typed::Minutes(i64::from(minutes)))
+            }
+            (None, None, Some(amount)) => {
+                if !(0..=MAX_AMOUNT).contains(&amount.halalas()) {
+                    problem("amount", "OUT_OF_RANGE");
+                }
+                amount_kind(code, base).map(|kind| Typed::Amount(kind, amount.halalas()))
+            }
+            _ => {
+                problem("code", "ONE_VALUE");
+                continue;
+            }
+        };
+        match value {
+            None => problem("code", "NOT_ALLOWED"),
+            Some(value) => {
+                if typed.insert(code.to_owned(), value).is_some() {
+                    problem("code", "DUPLICATE");
+                }
+            }
+        }
+    }
+    let mut kept = BTreeSet::new();
+    for (index, code) in keep.iter().enumerate() {
+        let problem = if !is_code(code) && !is_remembered(code) {
+            "INVALID_FORMAT"
+        } else if typed.contains_key(code) {
+            "ALSO_IN_LINES"
+        } else {
+            kept.insert(code.clone());
+            continue;
+        };
+        problems.push(field_error(format!("draft.keep[{index}]"), problem));
+    }
+    if problems.is_empty() {
+        Ok((typed, kept))
+    } else {
+        Err(AppError::validation(problems))
+    }
+}
+
+/// The days and minutes HR typed, as inputs of the month.
+fn apply_to_month(month: &mut EmployeeMonth, typed: &TypedLines) {
+    for (code, value) in typed {
+        match (code.as_str(), *value) {
+            (ABSENCE, Typed::Days(_, days)) => month.absent_days = days,
+            (UNPAID_LEAVE, Typed::Days(_, days)) => month.unpaid_leave_days = days,
+            (WORK_DAYS_ADDED, Typed::Days(_, days)) => month.days_added = days,
+            (WORK_DAYS_DEDUCTED, Typed::Days(_, days)) => month.days_deducted = days,
+            (_, Typed::Minutes(minutes)) => month.overtime_minutes = minutes,
+            _ => {}
+        }
+    }
+}
+
+/// The right lines: `calculated` (None = start from what was paid) with the lines of `base` that stand
+/// (`stands`, and those never calculated again), then what HR typed.
+fn right_lines(
+    base: &[PayLine],
+    calculated: Option<Vec<PayLine>>,
+    stands: &BTreeSet<String>,
+    typed: &TypedLines,
+    monthly_wage: Option<i64>,
+    from_sheet: bool,
+) -> Result<Vec<PayLine>, AppError> {
+    let from_data = calculated.is_some();
+    let mut lines: Vec<PayLine> = match calculated {
+        None => base.to_vec(),
+        Some(calculated) => {
+            let keeps = |line: &PayLine| {
+                never_calculated_again(&line.code, from_sheet)
+                    || (stands.contains(&line.code) && !typed.contains_key(&line.code))
+            };
+            let new = calculated.into_iter().filter(|line| !keeps(line));
+            let old = base.iter().filter(|line| keeps(line)).cloned();
+            new.chain(old).collect()
+        }
+    };
+    for (code, value) in typed {
+        let line = match *value {
+            // Already inside the calculated month.
+            Typed::Minutes(_) => continue,
+            Typed::Days(..) if from_data => continue,
+            Typed::Days(kind, days) => {
+                let wage = monthly_wage.ok_or_else(|| {
+                    draft_conflict(
+                        "WAGE_UNKNOWN",
+                        "This payslip does not say the full wage: calculate the month again instead of starting from what was paid.",
+                    )
+                })?;
+                calc::days_line(code, kind, wage, days)
+            }
+            Typed::Amount(kind, amount) => {
+                // The free name stays with the line.
+                let named = base.iter().find(|l| l.code == *code && l.kind == kind);
+                PayLine {
+                    name_ar: named.and_then(|l| l.name_ar.clone()),
+                    name_en: named.and_then(|l| l.name_en.clone()),
+                    ..calc::line(code, kind, amount)
+                }
+            }
+        };
+        lines.retain(|l| l.code != *code);
+        if line.amount > 0 {
+            lines.push(line);
+        }
+    }
+    lines.sort_by_key(|line| line.kind);
+    Ok(lines)
+}
+
+/// 409 about where the right values start from.
+fn draft_conflict(code: &str, message: &str) -> AppError {
+    conflict(message, "draft.start_from", code)
+}
+
+fn sum(lines: &[PayLine], kind: LineKind) -> i64 {
+    lines
+        .iter()
+        .filter(|l| l.kind == kind)
+        .map(|l| l.amount)
+        .sum()
+}
+
+/// (amount, quantity, unit) of a code on one side: several lines of it (sick tiers) are added up.
+fn side(lines: &[PayLine], kind: LineKind, code: &str) -> (i64, Option<i64>, Option<LineUnit>) {
+    let of: Vec<&PayLine> = lines
+        .iter()
+        .filter(|l| l.kind == kind && l.code == code)
+        .collect();
+    let unit = of.iter().find_map(|l| l.unit);
+    let quantity = unit.map(|_| of.iter().filter_map(|l| l.quantity).sum());
+    (of.iter().map(|l| l.amount).sum(), quantity, unit)
+}
+
+/// The two sides beside each other, one row per code and kind.
+fn figures(
+    wrong: &[PayLine],
+    right: &[PayLine],
+    names: &HashMap<String, (String, String)>,
+) -> PayslipCorrectionFigures {
+    let mut keys: Vec<(LineKind, &str)> = Vec::new();
+    for line in wrong.iter().chain(right) {
+        let key = (line.kind, line.code.as_str());
+        if !keys.contains(&key) {
+            keys.push(key);
+        }
+    }
+    keys.sort_by_key(|(kind, _)| *kind);
+    let money = Money::from_halalas;
+    let lines = keys
+        .into_iter()
+        .map(|(kind, code)| {
+            let (wrong_amount, wrong_quantity, wrong_unit) = side(wrong, kind, code);
+            let (right_amount, right_quantity, right_unit) = side(right, kind, code);
+            let difference = match kind {
+                LineKind::Deduction => wrong_amount - right_amount,
+                LineKind::Earning | LineKind::Employer => right_amount - wrong_amount,
+            };
+            let (name_ar, name_en) = names
+                .get(code)
+                .cloned()
+                .unwrap_or_else(|| (code.to_owned(), code.to_owned()));
+            PayslipCorrectionLine {
+                code: code.to_owned(),
+                kind,
+                name_ar,
+                name_en,
+                wrong_amount: money(wrong_amount),
+                right_amount: money(right_amount),
+                difference: money(difference),
+                wrong_quantity,
+                right_quantity,
+                unit: wrong_unit.or(right_unit),
+            }
+        })
+        .collect();
+    let totals = |lines: &[PayLine]| {
+        let gross = sum(lines, LineKind::Earning);
+        let deductions = sum(lines, LineKind::Deduction);
+        (gross, deductions, gross - deductions)
+    };
+    let (wrong_gross, wrong_deductions, wrong_net) = totals(wrong);
+    let (right_gross, right_deductions, right_net) = totals(right);
+    PayslipCorrectionFigures {
+        lines,
+        wrong_gross: money(wrong_gross),
+        right_gross: money(right_gross),
+        wrong_deductions: money(wrong_deductions),
+        right_deductions: money(right_deductions),
+        wrong_net: money(wrong_net),
+        right_net: money(right_net),
+        net_difference: money(right_net - wrong_net),
+        employer_difference: money(sum(right, LineKind::Employer) - sum(wrong, LineKind::Employer)),
+    }
+}
+
+/// The printed (Arabic, English) name of every code of `lines`.
+async fn names_of(
+    tx: &mut TenantTx,
+    lines: &[PayLine],
+) -> Result<HashMap<String, (String, String)>, AppError> {
+    let codes: BTreeSet<String> = lines.iter().map(|l| l.code.clone()).collect();
+    let codes: Vec<String> = codes.into_iter().collect();
+    let free = free_names_of_lines(lines.iter());
+    Ok(crate::reporting::printed_names(tx, &codes, &free)
+        .await?
+        .into_iter()
+        .map(|name| (name.code, (name.name_ar, name.name_en)))
+        .collect())
+}
+
+/// A correction before it is stored.
+struct Built {
+    seq: i32,
+    wrong: Vec<PayLine>,
+    right: Vec<PayLine>,
+    by_hand: BTreeSet<String>,
+    monthly_wage: Option<i64>,
+    late_minutes_changed: bool,
+    attendance: PayslipCorrectionAttendance,
+    figures: PayslipCorrectionFigures,
+}
+
+impl Built {
+    fn changed(&self) -> bool {
+        self.figures
+            .lines
+            .iter()
+            .any(|l| l.wrong_amount != l.right_amount || l.wrong_quantity != l.right_quantity)
+    }
+
+    /// One text for what is shown: the place in the row of corrections and every line of both sides.
+    fn check(&self) -> Result<String, AppError> {
+        let shown = serde_json::to_vec(&(self.seq, &self.wrong, &self.right))
+            .map_err(|_| AppError::internal())?;
+        let digest = ring::digest::digest(&ring::digest::SHA256, &shown);
+        Ok(digest
+            .as_ref()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect())
+    }
+}
+
+async fn build(
+    module: &Payroll,
+    tx: &mut TenantTx,
+    run: &PayrollRun,
+    payslip: &Payslip,
+    draft: &PayslipCorrectionDraft,
+) -> Result<Built, AppError> {
+    let before = of_payslip(tx, run.id, payslip.employee_id).await?;
+    let seq = before.last().map_or(1, |c| c.seq + 1);
+    let standing = before.iter().rfind(|c| c.stands());
+    let base: &[PayLine] = standing.map_or(payslip.lines.as_slice(), |c| c.right_lines.as_slice());
+    let used = payslip.facts.attendance.as_ref();
+    let versions: Vec<Uuid> = used
+        .into_iter()
+        .flat_map(|attendance| &attendance.sheets)
+        .filter_map(|sheet| sheet.version_id)
+        .collect();
+    let from_sheet = !versions.is_empty();
+    let (typed, mut by_hand) = read_draft(draft, base, from_sheet)?;
+    by_hand.extend(standing.into_iter().flat_map(|c| c.by_hand.iter().cloned()));
+
+    let mut monthly_wage = match standing {
+        Some(correction) => correction.monthly_wage,
+        None => payslip.facts.employment.as_ref().map(|e| e.monthly_wage),
+    }
+    .filter(|wage| *wage > 0);
+    let mut late_minutes_changed = false;
+    let calculated = if draft.start_from.unwrap_or_default() == PayslipCorrectionStart::Data {
+        let entries = entries_of(tx, run.id).await?;
+        // As the payslip read it, whatever the company chose since.
+        let to = Some(run.period_end.as_naive());
+        let basis = Basis::of(run, std::slice::from_ref(payslip), to);
+        // Boxed: it is the reading half of a calculation.
+        let only = Some(payslip.employee_id);
+        let months = Box::pin(months_of(module, tx, run, &entries, basis, only)).await?;
+        let person = months.people.into_iter().next().ok_or_else(|| {
+            draft_conflict(
+                "NOT_IN_RUN",
+                "This employee no longer belongs to the legal entity of this run in that month. Start from what was paid.",
+            )
+        })?;
+        late_minutes_changed = person.facts.late_minutes != payslip.facts.late_minutes;
+        let mut month = person.month.ok_or_else(|| {
+            draft_conflict(
+                "NO_CONTRACT",
+                "No contract covers that month today. Repair the contract, or start from what was paid.",
+            )
+        })?;
+        // The overtime hour as it was priced, not as the company prices it today (T-0218).
+        if let Some(basis) = base.iter().find_map(|l| l.overtime.as_ref()) {
+            month.overtime_day = basis.day_rule;
+        }
+        apply_to_month(&mut month, &typed);
+        monthly_wage = Some(month.monthly_wage());
+        let mut lines = calculate(&month).lines;
+        name_lines(&mut lines, &free_names_of(&entries));
+        Some(lines)
+    } else {
+        None
+    };
+    let right = right_lines(base, calculated, &by_hand, &typed, monthly_wage, from_sheet)?;
+    let employee = payslip.employee_id;
+    let changed_days = attendance::sheet::differences_of(tx, &versions, employee).await?;
+    by_hand.extend(typed.into_keys());
+    let all: Vec<PayLine> = base.iter().chain(&right).cloned().collect();
+    let names = names_of(tx, &all).await?;
+    Ok(Built {
+        seq,
+        figures: figures(base, &right, &names),
+        wrong: base.to_vec(),
+        right,
+        by_hand,
+        monthly_wage,
+        late_minutes_changed: late_minutes_changed && !from_sheet,
+        attendance: PayslipCorrectionAttendance {
+            from_sheet,
+            differences_waiting: changed_days.waiting,
+            differences_added: changed_days.added,
+        },
+    })
+}
+
+/// A person whose service ended by the last day of the latest closed run with his payslip is in no later run.
+async fn waits_for(
+    tx: &mut TenantTx,
+    employees: &[Uuid],
+) -> Result<HashMap<Uuid, PayslipCorrectionWaitsFor>, AppError> {
+    let closed: Vec<(Uuid, NaiveDate)> = sqlx::query_as(
+        "SELECT p.employee_id, MAX(r.period_end) FROM payroll_payslips p \
+         JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
+         WHERE p.tenant_id = $1 AND p.employee_id = ANY($2) AND r.status NOT IN ('DRAFT', 'CALCULATED') \
+         GROUP BY p.employee_id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employees)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the last closed month of employees"))?;
+    let closed: HashMap<Uuid, NaiveDate> = closed.into_iter().collect();
+    let people = people::directory::employee_facts_of(tx, employees).await?;
+    Ok(people
+        .into_iter()
+        .map(|person| {
+            let left = person
+                .end_date
+                .zip(closed.get(&person.id))
+                .is_some_and(|(end, closed)| end <= *closed);
+            let waits = if left {
+                PayslipCorrectionWaitsFor::FinalSettlement
+            } else {
+                PayslipCorrectionWaitsFor::NextRun
+            };
+            (person.id, waits)
+        })
+        .collect())
+}
+
+/// The run and the payslip to correct: 404 unknown, 409 while the run is not locked, 403 for one's own.
+async fn locked_payslip(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    run_id: Uuid,
+    employee_id: Uuid,
+) -> Result<(PayrollRun, Payslip), AppError> {
+    // Its row lock puts the corrections of one run one after the other.
+    let run = lock_status(tx, run_id).await?;
+    let payslip = payslip_of(tx, run_id, employee_id)
+        .await?
+        .ok_or_else(AppError::not_found)?;
+    if run.status != RunStatus::Locked {
+        return Err(conflict(
+            "This payroll run is not locked yet: change its entries and calculate it again.",
+            "status",
+            "NOT_LOCKED",
+        ));
+    }
+    refuse_own(tx, caller, employee_id).await?;
+    Ok((run, payslip))
+}
+
+async fn payslip_of(
+    tx: &mut TenantTx,
+    run_id: Uuid,
+    employee_id: Uuid,
+) -> Result<Option<Payslip>, AppError> {
+    let found = payslips_of(tx, run_id, Some(employee_id)).await?;
+    Ok(found.into_iter().next())
+}
+
+async fn refuse_own(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    employee_id: Uuid,
+) -> Result<(), AppError> {
+    let own = people::directory::employee_of_membership(tx, caller.principal.membership_id).await?;
+    if own == Some(employee_id) {
+        return Err(AppError {
+            code: ErrorCode::Forbidden,
+            message: "Somebody else corrects your own payslip.".to_owned(),
+            details: vec![field_error("employee_id", "OWN_PAYSLIP")],
+        });
+    }
+    Ok(())
+}
+
+/// Needs `payroll.run.manage`. What [`create`] would store with the same draft. 404 unknown run or no payslip of
+/// that employee; 409 `status` NOT_LOCKED, `draft.start_from` NOT_IN_RUN / NO_CONTRACT / WAGE_UNKNOWN; 403 one's own.
+pub async fn preview(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    run_id: Uuid,
+    employee_id: Uuid,
+    draft: &PayslipCorrectionDraft,
+) -> Result<PayslipCorrectionPreview, AppError> {
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, RUN_MANAGE).await?;
+    let (run, payslip) = locked_payslip(&mut tx, caller, run_id, employee_id).await?;
+    let built = build(module, &mut tx, &run, &payslip, draft).await?;
+    let waits = waits_for(&mut tx, &[employee_id]).await?;
+    tx.rollback().await?;
+    let difference = built.figures.net_difference.halalas();
+    Ok(PayslipCorrectionPreview {
+        check: built.check()?,
+        changed: built.changed(),
+        consent_required: difference < 0,
+        waits_for: waits.get(&employee_id).copied().filter(|_| difference != 0),
+        attendance: built.attendance,
+        late_minutes_changed: built.late_minutes_changed,
+        figures: built.figures,
+    })
+}
+
+/// Needs `payroll.run.manage`. Stores the correction the caller saw; later runs that are calculated and not sent
+/// are marked `needs_recalculation`. As [`preview`], and: 409 `check` CHANGED (something moved since the preview),
+/// `draft` NO_DIFFERENCE, `employee_id` TOO_MANY (100 corrections of one payslip); 400 `reason`, `consent_on`
+/// (REQUIRED, NOT_ALLOWED, IN_THE_FUTURE). Sent twice it is stored once: the second finds another check. Audited.
+pub async fn create(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    run_id: Uuid,
+    employee_id: Uuid,
+    input: &PayslipCorrectionInput,
+) -> Result<PayslipCorrection, AppError> {
+    let reason = input.reason.trim();
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, RUN_MANAGE).await?;
+    if !(10..=500).contains(&reason.chars().count()) {
+        return Err(invalid("reason", "OUT_OF_RANGE"));
+    }
+    let (run, payslip) = locked_payslip(&mut tx, caller, run_id, employee_id).await?;
+    let built = build(module, &mut tx, &run, &payslip, &input.draft).await?;
+    if built.check()? != input.check {
+        return Err(conflict(
+            "Something changed since you looked: look at the figures again.",
+            "check",
+            "CHANGED",
+        ));
+    }
+    if !built.changed() {
+        return Err(conflict(
+            "What was paid and what is right are the same.",
+            "draft",
+            "NO_DIFFERENCE",
+        ));
+    }
+    if built.seq > MAX_CORRECTIONS {
+        return Err(conflict(
+            "This payslip has been corrected too often.",
+            "employee_id",
+            "TOO_MANY",
+        ));
+    }
+    let difference = built.figures.net_difference.halalas();
+    let consent_problem = match input.consent_on {
+        None if difference < 0 => Some("REQUIRED"),
+        Some(_) if difference >= 0 => Some("NOT_ALLOWED"),
+        Some(day) if day.as_naive() > module.today() => Some("IN_THE_FUTURE"),
+        _ => None,
+    };
+    if let Some(code) = consent_problem {
+        return Err(invalid("consent_on", code));
+    }
+    // Held before the row is written: its time is then after the sending of every run that was sent without it.
+    let later_runs = lock_later_open(&mut tx, run.period_start.as_naive()).await?;
+    let id = insert(&mut tx, caller, (run_id, employee_id), &built, input).await?;
+    if difference != 0 {
+        for later in later_runs {
+            if covers(&mut tx, later.id, employee_id).await? {
+                mark_stale(&mut tx, &later).await?;
+            }
+        }
+    }
+    let changed: Vec<&str> = built
+        .figures
+        .lines
+        .iter()
+        .filter(|l| l.difference.halalas() != 0)
+        .map(|l| l.code.as_str())
+        .collect();
+    audit::record(
+        &mut tx,
+        &Actor::from_principal(&caller.principal),
+        meta,
+        AuditEvent {
+            action: CORRECTION_CREATED,
+            entity_type: "payroll_payslip_correction",
+            entity_id: Some(id),
+            before: None,
+            after: Some(json!({
+                "run_id": run_id, "employee_id": employee_id, "seq": built.seq, "codes": changed,
+                "net_difference": difference,
+                "employer_difference": built.figures.employer_difference,
+                "start_from": input.draft.start_from.unwrap_or_default(),
+                "consent_on": input.consent_on,
+            })),
+        },
+    )
+    .await?;
+    let view = view_of(module, &mut tx, id).await?;
+    tx.commit().await?;
+    Ok(view)
+}
+
+async fn insert(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    (run_id, employee_id): (Uuid, Uuid),
+    built: &Built,
+    input: &PayslipCorrectionInput,
+) -> Result<Uuid, AppError> {
+    let json = |lines: &[PayLine]| serde_json::to_value(lines).map_err(|_| AppError::internal());
+    let by_hand: Vec<String> = built.by_hand.iter().cloned().collect();
+    sqlx::query_scalar(
+        "INSERT INTO payroll_payslip_corrections (tenant_id, run_id, employee_id, seq, wrong_lines, right_lines, \
+         by_hand, monthly_wage, net_difference, employer_difference, reason, consent_on, created_by_membership_id) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run_id)
+    .bind(employee_id)
+    .bind(built.seq)
+    .bind(json(&built.wrong)?)
+    .bind(json(&built.right)?)
+    .bind(by_hand)
+    .bind(built.monthly_wage)
+    .bind(built.figures.net_difference.halalas())
+    .bind(built.figures.employer_difference.halalas())
+    .bind(input.reason.trim())
+    .bind(input.consent_on.map(|day| day.as_naive()))
+    .bind(caller.principal.membership_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("insert payslip correction"))
+}
+
+/// The run `run_id` has a payslip of the employee.
+async fn covers(tx: &mut TenantTx, run_id: Uuid, employee_id: Uuid) -> Result<bool, AppError> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM payroll_payslips WHERE tenant_id = $1 AND run_id = $2 AND employee_id = $3)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run_id)
+    .bind(employee_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("check for a payslip in a run"))
+}
+
+/// Needs `payroll.run.manage`. Closes a correction without a run. MISTAKE: only the last one of a payslip, and only
+/// while no sent, approved or locked run has a part of it. FINAL_SETTLEMENT: only when he has left and something is
+/// still owed; what locked runs settled stays settled. 404 unknown; 403 one's own payslip; 409 `status` CANCELLED
+/// (closed already) / IN_SENT_RUN, `seq` LATER_CORRECTION, `reason` NOT_LEFT / NOTHING_OWED. A calculated run that
+/// has it is marked `needs_recalculation`. Audited.
+pub async fn cancel(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    id: Uuid,
+    reason: PayslipCorrectionCancelReason,
+) -> Result<PayslipCorrection, AppError> {
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, RUN_MANAGE).await?;
+    let found = by_id(&mut tx, id).await?;
+    refuse_own(&mut tx, caller, found.employee_id).await?;
+    lock_status(&mut tx, found.run_id).await?;
+    // No later run can be calculated or sent from here on: what they have of it is final for us.
+    let later = lock_later_open(&mut tx, found.month_start).await?;
+    let all = of_payslip(&mut tx, found.run_id, found.employee_id).await?;
+    let now = all
+        .iter()
+        .find(|c| c.id == id)
+        .ok_or_else(AppError::not_found)?;
+    if now.cancelled_at.is_some() {
+        return Err(conflict(
+            "This correction is closed already.",
+            "status",
+            "CANCELLED",
+        ));
+    }
+    let mistake = reason == PayslipCorrectionCancelReason::Mistake;
+    let starts_from_it = |c: &Stored| c.seq > now.seq && c.stands();
+    if mistake && all.iter().any(starts_from_it) {
+        return Err(conflict(
+            "A later correction starts from this one: take that one back first.",
+            "seq",
+            "LATER_CORRECTION",
+        ));
+    }
+    let held = settlements_of(&mut tx, &[id], &[found.employee_id])
+        .await?
+        .remove(&id)
+        .unwrap_or_default();
+    // A locked run is final: a mistake cannot undo it, and a final settlement adds the rest to it.
+    let in_the_way = |s: &PayslipCorrectionSettlement| match s.run_status {
+        RunStatus::Draft | RunStatus::Calculated => false,
+        RunStatus::Reviewed | RunStatus::Approved => true,
+        RunStatus::Locked => mistake,
+    };
+    if held.iter().any(in_the_way) {
+        return Err(conflict(
+            "A payroll run that was sent, approved or locked has a part of this correction. Make a new correction instead.",
+            "status",
+            "IN_SENT_RUN",
+        ));
+    }
+    if !mistake {
+        let waits = waits_for(&mut tx, &[found.employee_id]).await?;
+        let left = waits.get(&found.employee_id);
+        if left != Some(&PayslipCorrectionWaitsFor::FinalSettlement) {
+            return Err(conflict(
+                "This employee has not left: the next payroll run settles the difference.",
+                "reason",
+                "NOT_LEFT",
+            ));
+        }
+        if status_of(now.net_difference, None, &held).1 == 0 {
+            return Err(conflict(
+                "Nothing of this correction is owed any more.",
+                "reason",
+                "NOTHING_OWED",
+            ));
+        }
+    }
+    for run in &later {
+        if held.iter().any(|s| s.run_id == run.id) {
+            mark_stale(&mut tx, run).await?;
+        }
+    }
+    sqlx::query(
+        "UPDATE payroll_payslip_corrections SET cancelled_at = now(), cancel_reason = $3 \
+         WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .bind(reason.db_value())
+    .execute(&mut *tx)
+    .await
+    .map_err(query_failed("cancel payslip correction"))?;
+    audit::record(
+        &mut tx,
+        &Actor::from_principal(&caller.principal),
+        meta,
+        AuditEvent {
+            action: CORRECTION_CANCELLED,
+            entity_type: "payroll_payslip_correction",
+            entity_id: Some(id),
+            before: Some(json!({ "cancelled": false })),
+            after: Some(json!({
+                "cancelled": true, "reason": reason, "net_difference": found.net_difference,
+            })),
+        },
+    )
+    .await?;
+    let view = view_of(module, &mut tx, id).await?;
+    tx.commit().await?;
+    Ok(view)
+}
+
+// --- reading --------------------------------------------------------------------------------------
+
+/// Needs `payroll.run.read`. The corrections of one payslip, the first one first, the cancelled ones too. 404 unknown
+/// run or no payslip of that employee.
+pub async fn list(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    run_id: Uuid,
+    employee_id: Uuid,
+) -> Result<PayslipCorrectionList, AppError> {
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, RUN_READ).await?;
+    if !covers(&mut tx, run_id, employee_id).await? {
+        return Err(AppError::not_found());
+    }
+    let stored = of_payslip(&mut tx, run_id, employee_id).await?;
+    let items = views(module, &mut tx, stored).await?;
+    tx.commit().await?;
+    Ok(PayslipCorrectionList { items })
+}
+
+/// Needs `payroll.run.read`. Every correction of the company that locked runs have not settled in full, the oldest month
+/// first (at most 1000): nobody with a difference is forgotten, also when he has left.
+pub async fn open(
+    module: &Payroll,
+    caller: &Caller<'_>,
+) -> Result<PayslipCorrectionList, AppError> {
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, RUN_READ).await?;
+    let rows = sqlx::query(concat!(
+        "SELECT ",
+        correction_columns!(),
+        "WHERE c.tenant_id = $1 AND c.cancelled_at IS NULL AND c.net_difference <> 0 \
+           AND abs(c.net_difference) > COALESCE(( \
+               SELECT SUM((l.line->>'amount')::bigint) FROM payroll_payslips p \
+               JOIN payroll_runs s ON s.tenant_id = p.tenant_id AND s.id = p.run_id AND s.status = 'LOCKED' \
+               CROSS JOIN LATERAL jsonb_array_elements(p.lines) AS l(line) \
+               WHERE p.tenant_id = c.tenant_id AND p.employee_id = c.employee_id \
+                 AND l.line->'correction'->>'id' = c.id::text), 0) \
+         ORDER BY r.period_start, c.created_at, c.id LIMIT 1000"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(query_failed("list open payslip corrections"))?;
+    let stored = decoded(&rows)?;
+    let items = views(module, &mut tx, stored).await?;
+    tx.commit().await?;
+    Ok(PayslipCorrectionList { items })
+}
+
+async fn view_of(
+    module: &Payroll,
+    tx: &mut TenantTx,
+    id: Uuid,
+) -> Result<PayslipCorrection, AppError> {
+    let stored = by_id(tx, id).await?;
+    let mut views = views(module, tx, vec![stored]).await?;
+    views.pop().ok_or_else(AppError::internal)
+}
+
+async fn views(
+    module: &Payroll,
+    tx: &mut TenantTx,
+    stored: Vec<Stored>,
+) -> Result<Vec<PayslipCorrection>, AppError> {
+    let ids: Vec<Uuid> = stored.iter().map(|c| c.id).collect();
+    let employees: BTreeSet<Uuid> = stored.iter().map(|c| c.employee_id).collect();
+    let employees: Vec<Uuid> = employees.into_iter().collect();
+    let mut settlements = settlements_of(tx, &ids, &employees).await?;
+    let waits = waits_for(tx, &employees).await?;
+    let refs: BTreeSet<Uuid> = stored
+        .iter()
+        .flat_map(|c| [c.employee_id, c.created_by])
+        .collect();
+    let refs: Vec<Uuid> = refs.into_iter().collect();
+    let org = module.attendance.approvals.org.clone();
+    let people = org.names(tx, &refs).await?;
+    let all: Vec<PayLine> = stored
+        .iter()
+        .flat_map(|c| c.wrong_lines.iter().chain(&c.right_lines))
+        .cloned()
+        .collect();
+    let names = names_of(tx, &all).await?;
+    stored
+        .into_iter()
+        .map(|c| {
+            let settlements = settlements.remove(&c.id).unwrap_or_default();
+            let (status, owed) = status_of(c.net_difference, c.cancel_reason, &settlements);
+            let employee = people.get(&c.employee_id).cloned();
+            Ok(PayslipCorrection {
+                id: c.id,
+                run_id: c.run_id,
+                month: month_text(c.month_start),
+                employee: employee.ok_or_else(AppError::internal)?,
+                seq: c.seq,
+                status,
+                figures: figures(&c.wrong_lines, &c.right_lines, &names),
+                still_owed: Money::from_halalas(owed),
+                waits_for: waits.get(&c.employee_id).copied().filter(|_| owed > 0),
+                settlements,
+                reason: c.reason,
+                consent_on: c.consent_on.map(CivilDate::from_naive),
+                created_by: people.get(&c.created_by).cloned(),
+                created_at: Timestamp::from_datetime(c.created_at),
+                cancelled_at: c.cancelled_at.map(Timestamp::from_datetime),
+                cancel_reason: c.cancel_reason,
+            })
+        })
+        .collect()
+}
+
+/// (status, what locked runs have not settled).
+fn status_of(
+    net_difference: i64,
+    closed: Option<PayslipCorrectionCancelReason>,
+    settlements: &[PayslipCorrectionSettlement],
+) -> (PayslipCorrectionStatus, i64) {
+    match closed {
+        Some(PayslipCorrectionCancelReason::Mistake) => {
+            return (PayslipCorrectionStatus::Cancelled, 0);
+        }
+        Some(PayslipCorrectionCancelReason::FinalSettlement) => {
+            return (PayslipCorrectionStatus::Settled, 0);
+        }
+        None => {}
+    }
+    let is_locked = |s: &PayslipCorrectionSettlement| s.run_status == RunStatus::Locked;
+    let locked: i64 = settlements
+        .iter()
+        .filter(|s| is_locked(s))
+        .map(|s| s.amount.halalas())
+        .sum();
+    let owed = (net_difference.abs() - locked).max(0);
+    let status = if owed == 0 {
+        PayslipCorrectionStatus::Settled
+    } else if settlements.iter().any(|s| !is_locked(s)) {
+        PayslipCorrectionStatus::InRun
+    } else {
+        PayslipCorrectionStatus::Waiting
+    };
+    (status, owed)
+}
+
+/// Needs `payroll.run.read`. The paper of a correction (A4 PDF): paid, right, difference, reason, who settles it,
+/// places to sign. 404 unknown. Audited, as a payslip.
+pub async fn pdf(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    id: Uuid,
+    language: PayslipLanguage,
+) -> Result<PayslipPdf, AppError> {
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, RUN_READ).await?;
+    let correction = view_of(module, &mut tx, id).await?;
+    let run = runs::load(&mut tx, correction.run_id)
+        .await?
+        .ok_or_else(AppError::internal)?;
+    let payslip = payslip_of(&mut tx, run.id, correction.employee.id)
+        .await?
+        .ok_or_else(AppError::internal)?;
+    let header = crate::payslip_pdf::full_header(&mut tx, &payslip, &run).await?;
+    tx.commit().await?;
+    // No connection is held while it is typeset, and only a paper that was made is audited (T-0156).
+    let inputs = correction_pdf::inputs(&correction, &header, language, module.today());
+    let bytes = correction_pdf::render(inputs).await?;
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    audit::record(
+        &mut tx,
+        &Actor::from_principal(&caller.principal),
+        meta,
+        AuditEvent {
+            action: CORRECTION_DOWNLOADED,
+            entity_type: "payroll_payslip_correction",
+            entity_id: Some(id),
+            before: None,
+            after: Some(json!({ "run_id": run.id, "language": language })),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(PayslipPdf {
+        file_name: format!(
+            "payslip-correction-{}-{}.pdf",
+            correction.month,
+            correction_pdf::reference(id)
+        ),
+        bytes,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn counted(code: &str, kind: LineKind, amount: i64, quantity: i64) -> PayLine {
+        PayLine {
+            quantity: Some(quantity),
+            unit: Some(LineUnit::Days),
+            ..calc::line(code, kind, amount)
+        }
+    }
+
+    fn paid() -> Vec<PayLine> {
+        vec![
+            counted("BASIC", LineKind::Earning, 600_000, 30),
+            calc::line("BONUS", LineKind::Earning, 10_000),
+            counted(ABSENCE, LineKind::Deduction, 40_000, 2),
+            calc::line(LATE, LineKind::Deduction, 500),
+            calc::line("LOAN_INSTALLMENT", LineKind::Deduction, 30_000),
+            calc::line("GOSI_EMPLOYEE", LineKind::Deduction, 58_500),
+            calc::line("GOSI_EMPLOYER", LineKind::Employer, 70_500),
+        ]
+    }
+
+    fn typed(code: &str, value: Typed) -> TypedLines {
+        BTreeMap::from([(code.to_owned(), value)])
+    }
+
+    fn net(lines: &[PayLine]) -> i64 {
+        sum(lines, LineKind::Earning) - sum(lines, LineKind::Deduction)
+    }
+
+    #[test]
+    fn loans_penalties_and_late_minutes_stay_as_they_were_paid() {
+        // Today's data: no absence, another late amount, no loan (its own module deducts it).
+        let calculated = || {
+            Some(vec![
+                counted("BASIC", LineKind::Earning, 600_000, 30),
+                calc::line("BONUS", LineKind::Earning, 10_000),
+                calc::line(LATE, LineKind::Deduction, 9_999),
+                calc::line("GOSI_EMPLOYEE", LineKind::Deduction, 58_500),
+                calc::line("GOSI_EMPLOYER", LineKind::Employer, 70_500),
+            ])
+        };
+        let (base, nothing) = (paid(), TypedLines::new());
+        let right =
+            right_lines(&base, calculated(), &BTreeSet::new(), &nothing, None, false).unwrap();
+        assert_eq!(net(&right) - net(&base), 40_000);
+        let amount = |code: &str| right.iter().find(|l| l.code == code).map(|l| l.amount);
+        assert_eq!(amount("LOAN_INSTALLMENT"), Some(30_000));
+        assert_eq!(amount(LATE), Some(500));
+        // HR keeps the absence: nothing is left of the correction.
+        let stands = BTreeSet::from([ABSENCE.to_owned()]);
+        let right = right_lines(&base, calculated(), &stands, &nothing, None, false).unwrap();
+        assert_eq!(net(&right), net(&base));
+    }
+
+    #[test]
+    fn typed_values_replace_their_line_and_nothing_else() {
+        let (base, none) = (paid(), BTreeSet::new());
+        let one_day = typed(ABSENCE, Typed::Days(LineKind::Deduction, 1));
+        let right = right_lines(&base, None, &none, &one_day, Some(600_000), false).unwrap();
+        assert_eq!(net(&right) - net(&base), 20_000);
+        let no_bonus = typed("BONUS", Typed::Amount(LineKind::Earning, 0));
+        let right = right_lines(&base, None, &none, &no_bonus, None, false).unwrap();
+        assert!(!right.iter().any(|l| l.code == "BONUS"));
+        assert_eq!(net(&right) - net(&base), -10_000);
+        // The wage of an old payslip is not known: days have no price.
+        let error = right_lines(&base, None, &none, &one_day, None, false).unwrap_err();
+        assert_eq!(error.details[0].code, "WAGE_UNKNOWN");
+        // Kinds stay together: the payslip layout reads them in this order.
+        let added = typed(WORK_DAYS_ADDED, Typed::Days(LineKind::Earning, 2));
+        let right = right_lines(&base, None, &none, &added, Some(600_000), false).unwrap();
+        assert!(right.is_sorted_by_key(|l| l.kind));
+    }
+
+    #[test]
+    fn only_lines_nobody_else_is_the_proof_of_are_typed() {
+        let line = |code: &str, days, minutes, amount: Option<i64>| PayslipCorrectedLine {
+            code: code.to_owned(),
+            days,
+            minutes,
+            amount: amount.map(Money::from_halalas),
+        };
+        let refused_as = |line: &PayslipCorrectedLine, from_sheet: bool| {
+            let draft = PayslipCorrectionDraft {
+                lines: Some(vec![line.clone()]),
+                ..PayslipCorrectionDraft::default()
+            };
+            let error = read_draft(&draft, &paid(), from_sheet).err();
+            error.map(|e| e.details[0].code.clone())
+        };
+        let refused = |line: &PayslipCorrectedLine| refused_as(line, false);
+        for accepted in [
+            line(ABSENCE, Some(0), None, None),
+            line(OVERTIME, None, Some(90), None),
+            line(LATE, None, None, Some(0)),
+            line("BONUS", None, None, Some(5_000)),
+            line("TRAFFIC_FINE", None, None, Some(5_000)),
+        ] {
+            assert_eq!(refused(&accepted), None, "{accepted:?}");
+        }
+        for wrong in [
+            line("BASIC", None, None, Some(1)),
+            line("GOSI_EMPLOYEE", None, None, Some(1)),
+            line("LOAN_INSTALLMENT", None, None, Some(0)),
+            line("ADVANCE_RECOVERY", None, None, Some(0)),
+            line("DISCIPLINARY_DEDUCTION", None, None, Some(0)),
+            line(CORRECTION_ADDED, None, None, Some(1)),
+            line("SICK_LEAVE_REDUCED", Some(1), None, None),
+            line(ABSENCE, None, None, Some(1)),
+            line("UNKNOWN", None, None, Some(1)),
+        ] {
+            assert_eq!(refused(&wrong).as_deref(), Some("NOT_ALLOWED"), "{wrong:?}");
+        }
+        // T-0149: what a confirmed sheet holds is corrected on the sheet.
+        for of_sheet in [
+            line(ABSENCE, Some(0), None, None),
+            line(UNPAID_LEAVE, Some(0), None, None),
+            line(OVERTIME, None, Some(90), None),
+            line(LATE, None, None, Some(0)),
+        ] {
+            assert_eq!(refused_as(&of_sheet, true).as_deref(), Some("USE_SHEET"));
+        }
+        assert_eq!(refused_as(&line("BONUS", None, None, Some(1)), true), None);
+        let both = line(ABSENCE, Some(1), None, Some(1));
+        assert_eq!(refused(&both).as_deref(), Some("ONE_VALUE"));
+        let too_many = line(ABSENCE, Some(32), None, None);
+        assert_eq!(refused(&too_many).as_deref(), Some("OUT_OF_RANGE"));
+    }
+
+    fn owed(id: u128, month: &str, amount: i64) -> Owed {
+        Owed {
+            correction: CorrectedPayslip {
+                id: Uuid::from_u128(id),
+                month: month.to_owned(),
+            },
+            amount,
+        }
+    }
+
+    #[test]
+    fn what_is_owed_to_him_is_paid_in_full_and_what_he_owes_fits_the_room() {
+        let list = [
+            owed(1, "2026-09", -50_000),
+            owed(2, "2026-10", 80_000),
+            owed(3, "2026-10", -30_000),
+        ];
+        let out = allocate(&list, true, 60_000);
+        let amounts: Vec<(&str, i64)> = out
+            .lines
+            .iter()
+            .map(|l| (l.code.as_str(), l.amount))
+            .collect();
+        assert_eq!(
+            amounts,
+            [
+                (CORRECTION_DEDUCTED, 50_000),
+                (CORRECTION_ADDED, 80_000),
+                (CORRECTION_DEDUCTED, 10_000)
+            ]
+        );
+        assert_eq!(out.carried.len(), 1);
+        assert_eq!(out.carried[0].amount, 20_000);
+        assert_eq!(out.carried[0].reason, CarryReason::Art93HalfWageCap);
+        assert_eq!(
+            out.lines[1].name_ar.as_deref(),
+            Some("فرق تصحيح قسيمة أكتوبر 2026")
+        );
+        // No room at all: no line of zero.
+        let none = allocate(&list[..1], true, -5);
+        assert!(none.lines.is_empty());
+        assert_eq!(none.carried[0].amount, 50_000);
+        // No contract in the run: nothing moves and nothing is lost.
+        let none = allocate(&list, false, 60_000);
+        assert!(none.lines.is_empty());
+        let waiting: i64 = none.carried.iter().map(|c| c.amount).sum();
+        assert_eq!(waiting, 160_000);
+    }
+
+    #[test]
+    fn the_three_figures_add_up() {
+        let wrong = paid();
+        let mut right = wrong.clone();
+        right[0].amount = 700_000;
+        right[2].amount = 0;
+        right[6].amount = 80_000;
+        let figures = figures(&wrong, &right, &HashMap::new());
+        let of = |kinds: &[LineKind]| -> i64 {
+            let lines = figures.lines.iter().filter(|l| kinds.contains(&l.kind));
+            lines.map(|l| l.difference.halalas()).sum()
+        };
+        assert_eq!(of(&[LineKind::Earning, LineKind::Deduction]), 140_000);
+        assert_eq!(of(&[LineKind::Deduction]), 40_000);
+        assert_eq!(figures.net_difference.halalas(), 140_000);
+        assert_eq!(figures.employer_difference.halalas(), 9_500);
+    }
+
+    #[test]
+    fn a_correction_is_settled_by_locked_runs_only() {
+        let part = |run_status, amount| PayslipCorrectionSettlement {
+            run_id: Uuid::nil(),
+            month: "2026-12".to_owned(),
+            run_status,
+            amount: Money::from_halalas(amount),
+        };
+        use PayslipCorrectionStatus::{Cancelled, InRun, Settled, Waiting};
+        assert_eq!(status_of(-100, None, &[]), (Waiting, 100));
+        let calculated = part(RunStatus::Calculated, 100);
+        assert_eq!(status_of(-100, None, &[calculated]), (InRun, 100));
+        let locked = part(RunStatus::Locked, 60);
+        assert_eq!(
+            status_of(-100, None, std::slice::from_ref(&locked)),
+            (Waiting, 40)
+        );
+        let rest = part(RunStatus::Locked, 40);
+        assert_eq!(status_of(-100, None, &[locked, rest]), (Settled, 0));
+        assert_eq!(status_of(0, None, &[]), (Settled, 0));
+        assert_eq!(
+            status_of(100, Some(PayslipCorrectionCancelReason::Mistake), &[]),
+            (Cancelled, 0)
+        );
+        let settled_by_hand = Some(PayslipCorrectionCancelReason::FinalSettlement);
+        assert_eq!(status_of(100, settled_by_hand, &[]), (Settled, 0));
+    }
+}

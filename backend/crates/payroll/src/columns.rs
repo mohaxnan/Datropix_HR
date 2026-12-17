@@ -148,6 +148,7 @@ mod tests {
                     name_ar: None,
                     name_en: None,
                     overtime: None,
+                    correction: None,
                 })
                 .collect(),
             facts: PayslipFacts {

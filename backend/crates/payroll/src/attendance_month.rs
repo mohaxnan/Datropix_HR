@@ -19,7 +19,7 @@ use attendance::compute::{AttendanceTotals, DayStatus};
 use attendance::sheet::{PayDays, PayMonth, PaySheet, SheetDayValue};
 use chrono::NaiveDate;
 use db::TenantTx;
-use kernel::{AppError, FieldError};
+use kernel::{AppError, FieldError, Timestamp};
 use leave::law::PayTier;
 use people::directory::EmployeeFacts;
 use serde::{Deserialize, Serialize};
@@ -140,6 +140,9 @@ pub(crate) struct Basis {
     pub counted_to: Option<NaiveDate>,
     /// None = as the company chooses now.
     pub reading: Option<Reading>,
+    /// When the run was sent for approval: a correction of an earlier payslip made after it belongs to the run
+    /// after this one (T-0203). None = the run is open.
+    pub sent_at: Option<Timestamp>,
 }
 
 impl Basis {
@@ -148,6 +151,7 @@ impl Basis {
         let sent = stored.first().filter(|_| !run.status.is_open());
         Basis {
             counted_to,
+            sent_at: run.reviewed_at.filter(|_| !run.status.is_open()),
             reading: sent.map(|payslip| match &payslip.facts.attendance {
                 Some(attendance) => Reading::From(attendance.source),
                 None => Reading::Before,
@@ -307,12 +311,14 @@ pub(crate) struct RunMonth {
     warnings: HashMap<Uuid, Vec<&'static str>>,
 }
 
-/// Reads the month of `run` for `people` (those it pays).
+/// Reads the month of `run` for `people`. `crew` = everybody it pays: whether anybody punched is asked about them
+/// all, also when only one person is read (T-0203).
 pub(crate) async fn read(
     module: &Payroll,
     tx: &mut TenantTx,
     run: &PayrollRun,
     people: &[EmployeeFacts],
+    crew: &[Uuid],
     settings: &CompanySettings,
     basis: Basis,
 ) -> Result<RunMonth, AppError> {
@@ -344,7 +350,7 @@ pub(crate) async fn read(
             let last = to.min(basis.counted_to.unwrap_or(yesterday));
             month.partial = last < to;
             month.unrecorded =
-                last >= from && !attendance::punches::any_punch(tx, &ids, from, to).await?;
+                last >= from && !attendance::punches::any_punch(tx, crew, from, to).await?;
             if last >= from && !month.unrecorded {
                 month.computed_to = Some(last);
                 let before = reading == Reading::Before;
@@ -362,7 +368,7 @@ pub(crate) async fn read(
             let own_version = own.and_then(|sheet| sheet.version);
             month.unrecorded = match own_version {
                 Some(version) => version.without_effect,
-                None => last >= from && !attendance::punches::any_punch(tx, &ids, from, to).await?,
+                None => last >= from && !attendance::punches::any_punch(tx, crew, from, to).await?,
             };
             // After an early closing day the rest of the month becomes differences of the next one.
             month.partial = own_version.is_none() && last < to;

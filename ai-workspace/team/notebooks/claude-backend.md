@@ -12,6 +12,9 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-17 IN REVIEW T-0203 with T-0149 part 3 (branch task/T-0203-basis, worktree `.claude/worktrees/be-t0203b`, on #525 with #516 merged in, no migration):
+  a correction reads attendance with `Basis::of`; `Basis.sent_at` took the place of the second argument of `calculate_up_to`; `attendance_month::read`
+  takes `crew` (everybody of the run) beside the people it reads. From a sheet the difference wins, from live attendance the correction.
 - 2026-12-17 IN REVIEW T-0149 part 3, server (branch task/T-0149-s3-payroll, worktree `.claude/worktrees/be-t0149c`, on top of #521, no migration): the run
   reads the confirmed sheet, LIVE or NONE. `payroll/src/attendance_month.rs` (source, gate, what a payslip keeps), `attendance_difference.rs` (one line per
   earlier month), `run_attendance.rs` (block of the run page), `attendance/src/sheet/pay.rs`. A payslip without `facts.attendance` is from the release
@@ -21,6 +24,11 @@
   LESSONS: a counted array (`TENANT_TABLES`, `SETTINGS`, `NotificationKind::ALL`) merges to a wrong number without a conflict when both
   sides raised it to the same value: count the elements of every `[T; N]` after each merge; a new request type needs its facts in
   `reports/src/request_words.rs` since the printed request (T-0206).
+- 2026-12-17 IN REVIEW T-0203 slice 1, server (branch task/T-0203-after-the-pay-month-s1, worktree `.claude/worktrees/be-t0203`, migration 0055): the
+  correction of a locked payslip. `payroll/src/corrections.rs`, `correction_pdf.rs`; spec in the card. `runs::months_of` = the reading half of the
+  calculation, for everybody or one person. A new `PayLine` field needs every test literal (`payroll`, `reports`).
+  LESSONS: the OpenAPI schema names of all crates share one space (`CorrectionStatus` was taken by attendance): prefix them; what runs have taken
+  is read from their payslips after the row lock, in a second statement, because the first one keeps its old snapshot.
 - 2026-12-16 IN REVIEW T-0206 slice 1, all requests of the company, server (branch task/T-0206-all-requests-of-the-company-s1, worktree
   `.claude/worktrees/be-t0206`, no migration): `approvals/src/overview.rs` + `reports/src/all_requests.rs`. Slice 2 = branch `…-s2`, on top of it:
   `approvals/src/remind.rs` (press + daily scan), `reports/src/request_print.rs` (PDF), setting `approvals.remind_before_days`; no migration.

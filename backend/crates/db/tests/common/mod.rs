@@ -49,7 +49,7 @@ macro_rules! sheet_version_cte {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 95] = [
+pub const TENANT_TABLES: [TenantTable; 96] = [
     // T-0113 approvals: parents (type, request) are created in the same statement; codes derive
     // from the user id so the fixture can run once per runtime role in the same tenant.
     TenantTable {
@@ -358,6 +358,20 @@ pub const TENANT_TABLES: [TenantTable; 95] = [
         name: "payroll_pay_components",
         insert: "INSERT INTO payroll_pay_components (tenant_id, employee_id, code, name_ar, name_en, amount, effective_from) \
                  SELECT $1, id, 'FIXTURE', 'بدل', 'Fixture', 100, DATE '2026-01-01' FROM employees LIMIT 1",
+    },
+    // T-0203: the corrected payslip and its run are created in the same statement.
+    TenantTable {
+        name: "payroll_payslip_corrections",
+        insert: "WITH r AS (INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end) \
+                 SELECT $1, id, DATE '2070-01-01' + (('x' || left(md5($2::text), 6))::bit(24)::int % 3000), DATE '2080-01-01' \
+                 FROM legal_entities LIMIT 1 RETURNING tenant_id, id), \
+                 p AS (INSERT INTO payroll_payslips (tenant_id, run_id, employee_id, employee_code, days_in_period, \
+                 employed_days, gross_amount, deduction_amount, net_amount, employer_contribution, lines, facts) \
+                 SELECT r.tenant_id, r.id, e.id, e.employee_code, 30, 30, 100, 0, 100, 0, '[]', '{}' FROM r, employees e LIMIT 1 \
+                 RETURNING tenant_id, run_id, employee_id) \
+                 INSERT INTO payroll_payslip_corrections (tenant_id, run_id, employee_id, seq, wrong_lines, right_lines, net_difference, \
+                 employer_difference, reason, created_by_membership_id) \
+                 SELECT tenant_id, run_id, employee_id, 1, '[]', '[]', 100, 0, 'Synthetic reason', $3 FROM p",
     },
     TenantTable {
         name: "payroll_payslips",
@@ -965,6 +979,11 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          gross_amount, deduction_amount, net_amount, employer_contribution, lines, facts) \
          SELECT $1, r.id, e.id, e.employee_code, 31, 31, 100000, 0, 100000, 0, '[]', '{}' \
          FROM payroll_runs r JOIN employees e ON e.tenant_id = r.tenant_id WHERE r.tenant_id = $1",
+        // T-0203: a correction of that payslip.
+        "INSERT INTO payroll_payslip_corrections (tenant_id, run_id, employee_id, seq, wrong_lines, right_lines, \
+         net_difference, employer_difference, reason, created_by_membership_id) \
+         SELECT tenant_id, run_id, employee_id, 1, '[]', '[]', 100, 0, 'Synthetic reason', $3 \
+         FROM payroll_payslips WHERE tenant_id = $1 LIMIT 1",
         // T-0122 loans + end of service: a loan with its installment held by the run, the rules, a draft.
         "INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month, \
          requested_by_membership_id) SELECT $1, id, 'LOAN', 120000, 1, DATE '2026-03-01', $3 FROM employees WHERE tenant_id = $1",

@@ -197,8 +197,16 @@ async fn name_components(tx: &mut TenantTx, payslip: &mut Payslip) -> Result<(),
 /// The free names on the lines of `payslips` (T-0180), by code; the Arabic name stands in for a missing
 /// English one.
 pub(crate) fn free_names(payslips: &[Payslip]) -> BTreeMap<String, PayComponentName> {
+    free_names_of_lines(payslips.iter().flat_map(|p| &p.lines))
+}
+
+/// [`free_names`] of single lines. The name of a correction line carries its month (T-0203): it is the name of
+/// that line, not of its code.
+pub(crate) fn free_names_of_lines<'a>(
+    lines: impl Iterator<Item = &'a PayLine>,
+) -> BTreeMap<String, PayComponentName> {
     let mut names: BTreeMap<String, PayComponentName> = BTreeMap::new();
-    for line in payslips.iter().flat_map(|p| &p.lines) {
+    for line in lines.filter(|line| line.correction.is_none()) {
         let Some(name_ar) = &line.name_ar else {
             continue;
         };
@@ -1069,6 +1077,7 @@ mod tests {
             name_ar: None,
             name_en: None,
             overtime: None,
+            correction: None,
         }];
         if absence > 0 {
             lines.push(PayLine {
@@ -1081,6 +1090,7 @@ mod tests {
                 name_ar: None,
                 name_en: None,
                 overtime: None,
+                correction: None,
             });
         }
         Payslip {

@@ -206,6 +206,37 @@ pub struct AddedDifference {
     pub decided_at: DateTime<Utc>,
 }
 
+/// The changed days of one person behind confirmed versions of a month (T-0203).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ChangedDays {
+    /// HR has not decided them.
+    pub waiting: i64,
+    /// HR added them to a salary.
+    pub added: i64,
+}
+
+/// [`ChangedDays`] of `employee` against `versions`.
+pub async fn differences_of(
+    tx: &mut TenantTx,
+    versions: &[Uuid],
+    employee: Uuid,
+) -> Result<ChangedDays, AppError> {
+    if versions.is_empty() {
+        return Ok(ChangedDays::default());
+    }
+    let (waiting, added): (i64, i64) = sqlx::query_as(
+        "SELECT count(*) FILTER (WHERE status = 'PENDING'), count(*) FILTER (WHERE status = 'ADDED') \
+         FROM time_sheet_differences WHERE tenant_id = $1 AND version_id = ANY($2) AND employee_id = $3",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(versions)
+    .bind(employee)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("count the differences of a person"))?;
+    Ok(ChangedDays { waiting, added })
+}
+
 /// What HR added to the salaries of `entity` up to the month that starts on `until`, for `employees`,
 /// in the order it was decided.
 pub async fn added_differences(

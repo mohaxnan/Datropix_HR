@@ -229,7 +229,7 @@ fn due(p: &Payslip, of: fn(&str) -> bool) -> BTreeMap<(&str, bool), i64> {
     sums
 }
 
-fn is_penalty(code: &str) -> bool {
+pub(crate) fn is_penalty(code: &str) -> bool {
     code == PenaltyKind::Deduction.line_code()
         || code == PenaltyKind::Suspension.line_code()
         || code == discipline::payroll::REFUND_LINE

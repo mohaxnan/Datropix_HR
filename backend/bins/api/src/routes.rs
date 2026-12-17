@@ -22,6 +22,7 @@ pub mod letters;
 pub mod loans;
 pub mod me;
 pub mod payroll;
+pub mod payroll_corrections;
 pub mod payroll_month;
 pub mod people;
 pub mod people_file;
@@ -415,6 +416,16 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(payroll::lock_payroll_run))
         .routes(routes!(payroll::list_payslips))
         .routes(routes!(payroll::get_payslip))
+        .routes(routes!(
+            payroll_corrections::list_payslip_corrections,
+            payroll_corrections::create_payslip_correction
+        ))
+        .routes(routes!(payroll_corrections::preview_payslip_correction))
+        .routes(routes!(payroll_corrections::list_open_payslip_corrections))
+        .routes(routes!(payroll_corrections::cancel_payslip_correction))
+        .routes(routes!(
+            payroll_corrections::download_payslip_correction_pdf
+        ))
         .routes(routes!(payroll::download_payslip_pdf))
         .routes(routes!(payroll::create_payslips_pdf))
         .routes(routes!(payroll::create_payroll_run_table))

@@ -20,6 +20,7 @@
 
 use serde::{Deserialize, Serialize};
 use tenancy::settings::OvertimeDayRule;
+use uuid::Uuid;
 
 /// The longest day the default overtime rule divides by (the ministry's guide, T-0218).
 const EIGHT_HOURS: i128 = 8 * 60;
@@ -57,8 +58,10 @@ pub enum LineUnit {
 pub struct PayLine {
     /// Stable English code: BASIC, HOUSING, OTHER, a recurring component code, OVERTIME, ABSENCE,
     /// UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, EARLY_LEAVE, SHORT_HOURS, ATTENDANCE_DIFFERENCE_yyyy_mm (a day of
-    /// that month changed after its sheet was confirmed; its name carries the month, T-0149), GOSI_EMPLOYEE, GOSI_EMPLOYER, WORK_DAYS_ADDED,
-    /// WORK_DAYS_DEDUCTED (days entered by hand, T-0198d), or the code of a one-off
+    /// that month changed after its sheet was confirmed; its name carries the month, T-0149), GOSI_EMPLOYEE,
+    /// GOSI_EMPLOYER, WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED (days entered by hand, T-0198d), CORRECTION_ADDED,
+    /// CORRECTION_DEDUCTED (the difference of a corrected earlier payslip, one line per correction, T-0203), or the
+    /// code of a one-off
     /// entry. SICK_LEAVE_REDUCED comes once per sick-pay tier of the month (T-0169).
     pub code: String,
     pub kind: LineKind,
@@ -83,6 +86,20 @@ pub struct PayLine {
     /// Only with OVERTIME: how the hour was priced. Not sent for payslips calculated before T-0218.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub overtime: Option<OvertimeBasis>,
+    /// Only with CORRECTION_ADDED and CORRECTION_DEDUCTED: whose difference this is (T-0203). Not sent for any
+    /// other line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub correction: Option<CorrectedPayslip>,
+}
+
+/// The corrected payslip whose difference a line pays or takes (T-0203).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct CorrectedPayslip {
+    /// The correction (`/v1/payroll/payslip-corrections/{id}/pdf`).
+    pub id: Uuid,
+    /// `YYYY-MM`: the month the money belongs to.
+    pub month: String,
 }
 
 /// How the amount of an OVERTIME line was calculated (T-0218). All money in halalas:
@@ -198,6 +215,24 @@ pub struct Calculated {
     pub warnings: Vec<&'static str>,
 }
 
+impl Calculated {
+    /// Adds a line the month itself did not calculate (T-0203), behind those of its kind. It is no wage of
+    /// this month: whoever adds it has read the caps before.
+    pub fn add(&mut self, line: PayLine) {
+        match line.kind {
+            LineKind::Earning => self.gross += line.amount,
+            LineKind::Deduction => self.deductions += line.amount,
+            LineKind::Employer => self.employer += line.amount,
+        }
+        self.net = self.gross - self.deductions;
+        if self.net >= 0 {
+            self.warnings.retain(|code| *code != "NET_NEGATIVE");
+        }
+        let place = self.lines.partition_point(|l| l.kind <= line.kind);
+        self.lines.insert(place, line);
+    }
+}
+
 /// Lines that are pay not earned (no work, no pay) rather than deductions from the wage due. Sick
 /// days belong here: Art. 117 itself sets the wage of the day at 75 % or zero, so the rest was never
 /// due and is not an Art. 92 deduction from a wage (T-0169).
@@ -218,6 +253,10 @@ pub const SHORT_HOURS: &str = "SHORT_HOURS";
 /// HR entered, like the other entries: it is not in [`NOT_EARNED`].
 pub const WORK_DAYS_ADDED: &str = "WORK_DAYS_ADDED";
 pub const WORK_DAYS_DEDUCTED: &str = "WORK_DAYS_DEDUCTED";
+
+/// The line codes of a corrected earlier payslip (T-0203): what was paid too little, what is taken back.
+pub const CORRECTION_ADDED: &str = "CORRECTION_ADDED";
+pub const CORRECTION_DEDUCTED: &str = "CORRECTION_DEDUCTED";
 
 /// What the run's own deduction entries take, the days taken off by hand included.
 pub fn manual_deductions(month: &EmployeeMonth) -> i64 {
@@ -300,6 +339,7 @@ pub(crate) fn line(code: &str, kind: LineKind, amount: i64) -> PayLine {
         name_ar: None,
         name_en: None,
         overtime: None,
+        correction: None,
     }
 }
 
@@ -319,6 +359,21 @@ pub fn late_within_the_day(
     late_by_day.map(|minutes| minutes.min(day)).sum()
 }
 
+/// `days` at the daily wage of `monthly_wage`: the full monthly wage / 30 (D2), rounded once.
+fn days_of_wage(monthly_wage: i64, days: i64) -> i64 {
+    mul_div(
+        i128::from(monthly_wage),
+        i128::from(days.max(0)),
+        DAYS_PER_MONTH_BASIS,
+    )
+}
+
+/// The line of `days` whole days at the daily wage, as [`calculate`] writes it (T-0203).
+pub(crate) fn days_line(code: &str, kind: LineKind, monthly_wage: i64, days: i64) -> PayLine {
+    let amount = days_of_wage(monthly_wage, days);
+    counted(code, kind, amount, days, LineUnit::Days)
+}
+
 fn counted(code: &str, kind: LineKind, amount: i64, quantity: i64, unit: LineUnit) -> PayLine {
     PayLine {
         quantity: Some(quantity),
@@ -336,13 +391,9 @@ impl EmployeeMonth {
             + self.recurring.iter().map(|(_, amount)| amount).sum::<i64>()
     }
 
-    /// `days` at the daily wage: the full monthly wage / 30 (D2), rounded once.
+    /// `days` at the daily wage.
     fn days_at_daily_wage(&self, days: i64) -> i64 {
-        mul_div(
-            i128::from(self.monthly_wage()),
-            i128::from(days.max(0)),
-            DAYS_PER_MONTH_BASIS,
-        )
+        days_of_wage(self.monthly_wage(), days)
     }
 
     /// Days taken off by hand have no date, so one can be a day that absence or leave already took

@@ -20,9 +20,13 @@ use attendance::shifts::ShiftInput;
 use audit::RequestMeta;
 use chrono::{Datelike, NaiveDate, NaiveTime, TimeZone, Utc, Weekday};
 use db::testing::TestDb;
-use kernel::{AppError, ErrorCode, FakeClock, PageRequest, TenantContext, Timestamp};
+use kernel::{AppError, ErrorCode, FakeClock, Money, PageRequest, TenantContext, Timestamp};
 use payroll::Payroll;
 use payroll::calc::LineKind;
+use payroll::corrections::{
+    self, PayslipCorrectedLine, PayslipCorrectionDraft, PayslipCorrectionInput,
+    PayslipCorrectionPreview,
+};
 use payroll::payslips::Payslip;
 use payroll::run_attendance::{RunAttendance, RunAttendanceState};
 use payroll::runs::{EntryKind, PayrollRun, PayrollRunInput, RunEntryInput, RunStatus};
@@ -737,5 +741,148 @@ async fn live_attendance_deducts_no_approved_short_absence() {
     source(&w, "NONE").await;
     let december = run_of(&w, "2026-12").await;
     assert_eq!(block(&w, december).await.state, RunAttendanceState::None);
+    w.db.drop_database().await;
+}
+
+// --- T-0203: the correction of a locked payslip beside a difference of its sheet ---------------------
+
+/// The punches of Sun 8 November arrive: he was there. The change waits on the sheet; returns its id and key.
+async fn he_was_there(w: &World) -> (Uuid, String) {
+    let owner = caller(&w.owner);
+    for (hour, direction) in [(8, PunchDirection::In), (17, PunchDirection::Out)] {
+        let input = PunchInput {
+            employee_id: w.absent,
+            punched_at: Timestamp::from_datetime(instant(8, hour, 0)),
+            direction,
+            note: None,
+        };
+        attendance::punches::create(&w.time, &owner, &meta(), &input)
+            .await
+            .unwrap();
+    }
+    let filter = DifferenceFilter {
+        legal_entity_id: w.entity,
+        status: SheetDifferenceStatus::Pending,
+        month: None,
+        added_to_month: None,
+    };
+    let page = PageRequest::new(None, None).unwrap();
+    let waiting = sheet::differences(&w.time, &owner, &filter, &page)
+        .await
+        .unwrap()
+        .items;
+    assert_eq!(waiting.len(), 1);
+    (waiting[0].id, waiting[0].facts_key.clone())
+}
+
+async fn add_to_december(w: &World, (id, facts_key): (Uuid, String)) {
+    let add_it = SheetDifferenceInput {
+        action: SheetDifferenceAction::Add,
+        accepted_minutes: None,
+        reason: None,
+        facts_key,
+    };
+    let settled = sheet::decide_difference(&w.time, &caller(&w.owner), &meta(), id, &add_it)
+        .await
+        .unwrap();
+    assert_eq!(settled.added_to_month.as_deref(), Some("2026-12"));
+}
+
+/// By the owner: the absent employee is HR himself, and nobody corrects his own payslip.
+async fn shown(w: &World, run: Uuid, draft: &PayslipCorrectionDraft) -> PayslipCorrectionPreview {
+    corrections::preview(&w.module, &caller(&w.owner), run, w.absent, draft)
+        .await
+        .unwrap()
+}
+
+async fn correct(w: &World, run: Uuid, draft: PayslipCorrectionDraft) -> i64 {
+    let input = PayslipCorrectionInput {
+        check: shown(w, run, &draft).await.check,
+        draft,
+        reason: REASON.into(),
+        consent_on: None,
+    };
+    let owner = caller(&w.owner);
+    let made = corrections::create(&w.module, &owner, &meta(), run, w.absent, &input)
+        .await
+        .unwrap();
+    made.figures.net_difference.halalas()
+}
+
+fn typed(code: &str, days: Option<i32>, amount: Option<i64>) -> PayslipCorrectionDraft {
+    PayslipCorrectionDraft {
+        lines: Some(vec![PayslipCorrectedLine {
+            code: code.into(),
+            days,
+            minutes: None,
+            amount: amount.map(Money::from_halalas),
+        }]),
+        ..PayslipCorrectionDraft::default()
+    }
+}
+
+/// The payslip used the confirmed sheet: the changed day is the sheet's difference, and it wins. The
+/// correction of the same payslip takes everything else, and both together pay the day once.
+#[tokio::test]
+async fn a_changed_day_is_paid_by_its_difference_and_not_by_a_correction_too() {
+    let w = world().await;
+    confirm(&w).await;
+    let november = run_of(&w, MONTH).await;
+    send(&w, november).await.unwrap();
+    approve_and_lock(&w, november).await.unwrap();
+    let difference = he_was_there(&w).await;
+
+    let preview = shown(&w, november, &PayslipCorrectionDraft::default()).await;
+    assert!(!preview.changed, "{:?}", preview.figures.lines);
+    let seen = preview.attendance;
+    assert!(seen.from_sheet);
+    assert_eq!((seen.differences_waiting, seen.differences_added), (1, 0));
+    let by_hand = typed("ABSENCE", Some(0), None);
+    let error = corrections::preview(&w.module, &caller(&w.owner), november, w.absent, &by_hand)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::ValidationFailed);
+    assert_eq!(error.details[0].code, "USE_SHEET");
+
+    // Both are used: a forgotten bonus as a correction, the day as a difference.
+    let corrected = correct(&w, november, typed("BONUS", None, Some(5_000))).await;
+    assert_eq!(corrected, 5_000, "the day is not in it");
+    let december = run_of(&w, "2026-12").await;
+    add_to_december(&w, difference).await;
+    calculate(&w, december).await;
+    let slip = payslip(&w, december, w.absent).await;
+    assert_eq!(line(&slip, DIFFERENCE), Some((None, 20_000)));
+    assert_eq!(line(&slip, "CORRECTION_ADDED"), Some((None, 5_000)));
+    let after = shown(&w, november, &PayslipCorrectionDraft::default()).await;
+    assert!(!after.changed, "nothing is left to correct");
+    assert_eq!(after.attendance.differences_added, 1);
+    w.db.drop_database().await;
+}
+
+/// The payslip was paid from live attendance: a difference of the sheet cannot be priced against it and pays
+/// nothing, so here the correction takes the day, once.
+#[tokio::test]
+async fn a_changed_day_of_a_live_payslip_is_paid_by_the_correction_only() {
+    let w = world().await;
+    confirm(&w).await;
+    source(&w, "LIVE").await;
+    let november = run_of(&w, MONTH).await;
+    send(&w, november).await.unwrap();
+    approve_and_lock(&w, november).await.unwrap();
+    // The company's choice of today does not change how the old payslip is read.
+    source(&w, "CONFIRMED_SHEET").await;
+    let difference = he_was_there(&w).await;
+
+    let preview = shown(&w, november, &PayslipCorrectionDraft::default()).await;
+    assert!(!preview.attendance.from_sheet);
+    let corrected = correct(&w, november, PayslipCorrectionDraft::default()).await;
+    assert_eq!(corrected, 20_000);
+    let december = run_of(&w, "2026-12").await;
+    add_to_december(&w, difference).await;
+    calculate(&w, december).await;
+    let slip = payslip(&w, december, w.absent).await;
+    assert_eq!(line(&slip, "CORRECTION_ADDED"), Some((None, 20_000)));
+    assert_eq!(line(&slip, DIFFERENCE), None);
+    assert!(warns(&slip, "ATTENDANCE_DIFFERENCE_NOT_PAID"));
     w.db.drop_database().await;
 }

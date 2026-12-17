@@ -2693,6 +2693,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/payslip-corrections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listOpenPayslipCorrections"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/payslip-corrections/{correction_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["cancelPayslipCorrection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/payslip-corrections/{correction_id}/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["downloadPayslipCorrectionPdf"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/runs": {
         parameters: {
             query?: never;
@@ -2973,6 +3021,38 @@ export interface paths {
         get: operations["getPayslip"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/runs/{run_id}/payslips/{employee_id}/corrections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listPayslipCorrections"];
+        put?: never;
+        post: operations["createPayslipCorrection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/runs/{run_id}/payslips/{employee_id}/corrections/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["previewPayslipCorrection"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6666,6 +6746,16 @@ export interface components {
             reason: string;
             /** @description Up to 60 characters; required for a bank transfer. */
             reference?: string | null;
+        };
+        /** @description The corrected payslip whose difference a line pays or takes (T-0203). */
+        CorrectedPayslip: {
+            /**
+             * Format: uuid
+             * @description The correction (`/v1/payroll/payslip-corrections/{id}/pdf`).
+             */
+            id: string;
+            /** @description `YYYY-MM`: the month the money belongs to. */
+            month: string;
         };
         /** @description A new correction. */
         CorrectionInput: {
@@ -10461,11 +10551,14 @@ export interface components {
              * @description Stable English code: BASIC, HOUSING, OTHER, a recurring component code, OVERTIME, ABSENCE,
              *     UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, EARLY_LEAVE, SHORT_HOURS, ATTENDANCE_DIFFERENCE_yyyy_mm (a day of
              *     that month changed after its sheet was confirmed; its name carries the month, T-0149), GOSI_EMPLOYEE,
-             *     GOSI_EMPLOYER, WORK_DAYS_ADDED,
-             *     WORK_DAYS_DEDUCTED (days entered by hand, T-0198d), or the code of a one-off
+             *     GOSI_EMPLOYER, WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED (days entered by hand, T-0198d), CORRECTION_ADDED,
+             *     CORRECTION_DEDUCTED (the difference of a corrected earlier payslip, one line per correction, T-0203), or the
+             *     code of a one-off
              *     entry. SICK_LEAVE_REDUCED comes once per sick-pay tier of the month (T-0169).
              */
             code: string;
+            /** @description Only with CORRECTION_ADDED and CORRECTION_DEDUCTED: whose difference this is (T-0203). Not sent for any other line. */
+            correction?: components["schemas"]["CorrectedPayslip"] | null;
             kind: components["schemas"]["LineKind"];
             /**
              * @description The free name of a one-off entry when the run was calculated (T-0180): it stays when the name
@@ -10808,6 +10901,184 @@ export interface components {
             sheets: components["schemas"]["PayslipSheet"][];
             source: components["schemas"]["SheetAttendanceSource"];
         };
+        /** @description The right value of one line; exactly one of `days`, `minutes`, `amount`. 0 = the line should not be there. */
+        PayslipCorrectedLine: {
+            /** @description Halalas, 0–100000000000. */
+            amount?: components["schemas"]["Money"] | null;
+            /** @description `days`: ABSENCE, UNPAID_LEAVE, WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED. `minutes`: OVERTIME. `amount`: LATE, an entry on the payslip, or a listed entry type. ABSENCE, UNPAID_LEAVE, OVERTIME and LATE only when the payslip did not use a confirmed attendance sheet. */
+            code: string;
+            /**
+             * Format: int32
+             * @description Whole days, 0–31.
+             */
+            days?: number | null;
+            /**
+             * Format: int32
+             * @description 0–20000. Only with `start_from` DATA.
+             */
+            minutes?: number | null;
+        };
+        /** @description The correction of a locked payslip. The payslip and its run never change. */
+        PayslipCorrection: {
+            /** @description Null while it is not closed by hand. */
+            cancel_reason: components["schemas"]["PayslipCorrectionCancelReason"] | null;
+            cancelled_at: components["schemas"]["Timestamp"] | null;
+            /** @description The date of the employee's written consent; only when the difference is against him. */
+            consent_on: components["schemas"]["CivilDate"] | null;
+            created_at: components["schemas"]["Timestamp"];
+            /** @description Null when he has no employee record. */
+            created_by: components["schemas"]["EmployeeRef"] | null;
+            employee: components["schemas"]["EmployeeRef"];
+            figures: components["schemas"]["PayslipCorrectionFigures"];
+            /** Format: uuid */
+            id: string;
+            /** @description `YYYY-MM` of that run. */
+            month: string;
+            reason: string;
+            /**
+             * Format: uuid
+             * @description The run of the corrected payslip.
+             */
+            run_id: string;
+            /**
+             * Format: int32
+             * @description 1, 2, …: each starts from the right values of the one before that still stands.
+             */
+            seq: number;
+            /** @description The runs that have it or a part of it, the oldest first. */
+            settlements: components["schemas"]["PayslipCorrectionSettlement"][];
+            status: components["schemas"]["PayslipCorrectionStatus"];
+            /** @description Not settled by a locked run yet, ≥ 0; 0 when cancelled. */
+            still_owed: components["schemas"]["Money"];
+            /** @description Null when nothing is owed. */
+            waits_for: components["schemas"]["PayslipCorrectionWaitsFor"] | null;
+        };
+        /** @description Attendance in a correction (T-0149). */
+        PayslipCorrectionAttendance: {
+            /**
+             * Format: int64
+             * @description Changed days HR added to a salary already.
+             */
+            differences_added: number;
+            /**
+             * Format: int64
+             * @description Changed days of this person and month that wait for HR's decision on the sheet.
+             */
+            differences_waiting: number;
+            /** @description The payslip used a confirmed sheet: a day that changed later is settled as a difference of that sheet and is not part of the correction. False: the correction itself takes changed days. */
+            from_sheet: boolean;
+        };
+        /** @description Why a correction is closed without a run. */
+        PayslipCorrectionCancelInput: {
+            reason: components["schemas"]["PayslipCorrectionCancelReason"];
+        };
+        /**
+         * @description MISTAKE = it should not have been made and never counted. FINAL_SETTLEMENT = it is right, and HR entered what was still owed in the final settlement of an employee who left: no run pays or takes it any more, also when he is in a later run again.
+         * @enum {string}
+         */
+        PayslipCorrectionCancelReason: "MISTAKE" | "FINAL_SETTLEMENT";
+        /** @description How the right values are found. */
+        PayslipCorrectionDraft: {
+            /** @description Codes of lines the new calculation must leave as they were paid. At most 50. */
+            keep?: string[] | null;
+            /** @description The lines HR types, each code once. At most 50. */
+            lines?: components["schemas"]["PayslipCorrectedLine"][] | null;
+            /** @description Default DATA. */
+            start_from?: components["schemas"]["PayslipCorrectionStart"] | null;
+        };
+        /** @description What was paid, what is right, the difference. */
+        PayslipCorrectionFigures: {
+            /** @description The employer's social insurance share, right − wrong. HR reports it; it is in no run's totals. */
+            employer_difference: components["schemas"]["Money"];
+            /** @description Every line of both sides, also the unchanged ones. */
+            lines: components["schemas"]["PayslipCorrectionLine"][];
+            /** @description `right_net` − `wrong_net`: > 0 is owed to the employee, < 0 is taken back from him. */
+            net_difference: components["schemas"]["Money"];
+            right_deductions: components["schemas"]["Money"];
+            right_gross: components["schemas"]["Money"];
+            right_net: components["schemas"]["Money"];
+            wrong_deductions: components["schemas"]["Money"];
+            wrong_gross: components["schemas"]["Money"];
+            wrong_net: components["schemas"]["Money"];
+        };
+        /** @description A new correction. */
+        PayslipCorrectionInput: {
+            /** @description `check` of the preview: what is saved is what was shown. */
+            check: string;
+            /** @description The date of the employee's written consent. Required when the difference is against him, else not allowed. */
+            consent_on?: components["schemas"]["CivilDate"] | null;
+            /** @description The draft of the preview. */
+            draft: components["schemas"]["PayslipCorrectionDraft"];
+            /** @description 10–500 characters. Printed on the paper. */
+            reason: string;
+        };
+        /** @description One line code: paid, right, difference. */
+        PayslipCorrectionLine: {
+            code: string;
+            /** @description What it means for the employee: > 0 in his favour. For kind EMPLOYER: the company pays more. */
+            difference: components["schemas"]["Money"];
+            kind: components["schemas"]["LineKind"];
+            /** @description The printed name. */
+            name_ar: string;
+            name_en: string;
+            right_amount: components["schemas"]["Money"];
+            /** Format: int64 */
+            right_quantity: number | null;
+            unit: components["schemas"]["LineUnit"] | null;
+            /** @description ≥ 0, as on the payslip; 0 = no such line. */
+            wrong_amount: components["schemas"]["Money"];
+            /**
+             * Format: int64
+             * @description Days or minutes of the line, when it is counted.
+             */
+            wrong_quantity: number | null;
+        };
+        /** @description Corrections of payslips. */
+        PayslipCorrectionList: {
+            items: components["schemas"]["PayslipCorrection"][];
+        };
+        /** @description What the correction would be. Nothing is stored. */
+        PayslipCorrectionPreview: {
+            /** @description How the payslip took attendance, and what is settled through the sheet instead. */
+            attendance: components["schemas"]["PayslipCorrectionAttendance"];
+            /** @description False: paid and right are the same, there is nothing to save. */
+            changed: boolean;
+            /** @description Send it back with the correction. */
+            check: string;
+            /** @description The difference is against the employee: `consent_on` is required. */
+            consent_required: boolean;
+            figures: components["schemas"]["PayslipCorrectionFigures"];
+            /** @description Late minutes counted today differ from those of the payslip. They are not priced here: type the right amount of LATE when it matters. */
+            late_minutes_changed: boolean;
+            /** @description Null when no money is owed. */
+            waits_for: components["schemas"]["PayslipCorrectionWaitsFor"] | null;
+        };
+        /** @description What one run pays or takes of a correction. */
+        PayslipCorrectionSettlement: {
+            /** @description > 0; the direction is that of the correction. */
+            amount: components["schemas"]["Money"];
+            /** @description `YYYY-MM` of that run. */
+            month: string;
+            /** Format: uuid */
+            run_id: string;
+            /** @description Final only when LOCKED. */
+            run_status: components["schemas"]["RunStatus"];
+        };
+        /**
+         * @description Where the right values start from. DATA = the month calculated again with today's data (contract, leave, punches, rates, the entries of the run). PAID = what was paid, or the right values of the correction before. Loans, penalties and late minutes always stay as they were paid.
+         * @enum {string}
+         */
+        PayslipCorrectionStart: "DATA" | "PAID";
+        /**
+         * @description WAITING = something is owed and no run that is not locked yet has it. IN_RUN = a run that is not locked yet has it, or a part of it. SETTLED = nothing is owed: locked runs or the final settlement settled it, or it moved no money. CANCELLED = taken back as a mistake.
+         * @enum {string}
+         */
+        PayslipCorrectionStatus: "WAITING" | "IN_RUN" | "SETTLED" | "CANCELLED";
+        /**
+         * @description Who settles what is still owed. NEXT_RUN = the next calculation of an open run of a later month that covers him. FINAL_SETTLEMENT = he left and no later run covers him: HR enters it in his final settlement and then closes the correction with FINAL_SETTLEMENT; until it is closed, a later run that covers him again pays or takes it.
+         * @enum {string}
+         */
+        PayslipCorrectionWaitsFor: "NEXT_RUN" | "FINAL_SETTLEMENT";
         /**
          * @description A person of the payroll table as recorded today, not when the run was calculated. Match it to a payslip
          *     by `employee_id`.
@@ -20922,6 +21193,104 @@ export interface operations {
             };
         };
     };
+    listOpenPayslipCorrections: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every correction of the company that locked runs have not settled in full, the oldest month first (at most 1000), also of people who left. Needs payroll.run.read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayslipCorrectionList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    cancelPayslipCorrection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                correction_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayslipCorrectionCancelInput"];
+            };
+        };
+        responses: {
+            /** @description The correction, closed without a run; it stays in the list and no run pays or takes it any more. MISTAKE: only the last one of a payslip, and only while no sent, approved or locked run has a part of it. FINAL_SETTLEMENT: HR entered what was still owed in the final settlement of an employee who left; what locked runs settled stays settled. Needs payroll.run.manage. 404 unknown; 403 `employee_id` OWN_PAYSLIP; 409 `status` CANCELLED (closed already) / IN_SENT_RUN, `seq` LATER_CORRECTION, `reason` NOT_LEFT / NOTHING_OWED. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayslipCorrection"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    downloadPayslipCorrectionPdf: {
+        parameters: {
+            query?: {
+                /** @description The PDF language (default `AR`). */
+                language?: "AR" | "EN";
+            };
+            header?: never;
+            path: {
+                correction_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The paper of a correction (A4 PDF, attachment, not cached): paid, right and difference of every changed line, the totals, the reason, which run settles it, places to sign. Says so while it is not settled in full, or cancelled. Needs payroll.run.read. 404 unknown. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": components["schemas"]["PdfDocument"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listPayrollRuns: {
         parameters: {
             query?: {
@@ -21538,6 +21907,110 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Payslip"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listPayslipCorrections: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The corrections of one payslip, the first one first, the cancelled ones too. Needs payroll.run.read. 404 unknown run or no payslip of that employee. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayslipCorrectionList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createPayslipCorrection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayslipCorrectionInput"];
+            };
+        };
+        responses: {
+            /** @description The stored correction. The payslip and its run do not change; the next calculation of an open run of a later month takes the difference as its own line. A later run that is calculated and not sent is marked needs_recalculation; one that was sent is left alone. Needs payroll.run.manage. The errors of the preview, and: 409 `check` CHANGED, `draft` NO_DIFFERENCE, `employee_id` TOO_MANY; 400 `reason` OUT_OF_RANGE, `consent_on` REQUIRED / NOT_ALLOWED / IN_THE_FUTURE. Audited. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayslipCorrection"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    previewPayslipCorrection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayslipCorrectionDraft"];
+            };
+        };
+        responses: {
+            /** @description Paid, right and difference as the draft would store them; nothing is stored. Needs payroll.run.manage. 404 unknown run or no payslip of that employee; 403 `employee_id` OWN_PAYSLIP; 409 `status` NOT_LOCKED, `draft.start_from` NOT_IN_RUN / NO_CONTRACT (the month cannot be calculated again for him: start from PAID) / WAGE_UNKNOWN (start from DATA); 400 `draft.lines[n].code` NOT_ALLOWED / ONE_VALUE / DUPLICATE / USE_SHEET (the payslip used a confirmed attendance sheet: correct the day there), `.days` / `.minutes` / `.amount` OUT_OF_RANGE, `.minutes` NEEDS_DATA, `draft.keep[n]` INVALID_FORMAT / ALSO_IN_LINES. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayslipCorrectionPreview"];
                 };
             };
             /** @description Any error, in the standard error format. */
