@@ -1246,8 +1246,9 @@ async fn opening_the_case_at_midnight_counts_the_new_day() {
         .execute(&mut *gate)
         .await
         .unwrap();
+    let (staff, request) = (caller(&w.staff), meta());
     let (opened, ()) = tokio::join!(
-        custody::damage::seen(&late, &caller(&w.staff), &meta(), case.id),
+        custody::damage::seen(&late, &staff, &request, case.id),
         async {
             waiting(&w, 1).await;
             midnight.advance(chrono::TimeDelta::minutes(2));
