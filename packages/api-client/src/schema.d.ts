@@ -6061,6 +6061,11 @@ export interface components {
             /** Format: uuid */
             subject_ref: string;
             submitted_at: components["schemas"]["Timestamp"];
+            /**
+             * @description Only on an APPROVED request whose record was taken back afterwards (leave, short absence): since
+             *     when it counts no more. The approval itself stays APPROVED. Left out otherwise (T-0230).
+             */
+            taken_back_at?: null | components["schemas"]["Timestamp"];
         };
         /** @description A custody asset. */
         Asset: {
@@ -8564,6 +8569,13 @@ export interface components {
             options?: components["schemas"]["FieldOption"][];
             required?: boolean;
             show_if?: null | components["schemas"]["ShowIf"];
+            /**
+             * @description SHORT_TEXT / LONG_TEXT only, default false: whoever does a task that a rule makes for this request
+             *     may read the answer, although he may not open the request (T-0230). Free text can hold anything, so
+             *     HR allows it question by question. A request keeps what its form version said when it was sent.
+             *     No effect on the built-in request types. Left out when false.
+             */
+            show_in_tasks?: boolean;
         };
         /** @enum {string} */
         FormStatus: "DRAFT" | "PUBLISHED";
@@ -11888,6 +11900,8 @@ export interface components {
             /** @description The employee the request is about. Null for a payroll run (it is about nobody: show who sent it) and when the subject is not an employee. */
             subject: null | components["schemas"]["EmployeeRef"];
             submitted_at: components["schemas"]["Timestamp"];
+            /** @description As on the request: it was approved and taken back afterwards. Left out otherwise (T-0230). */
+            taken_back_at?: null | components["schemas"]["Timestamp"];
             /** @description Since when it waits for this person or role; null when it waits for nobody. */
             waiting_since: null | components["schemas"]["Timestamp"];
         };
@@ -13971,6 +13985,8 @@ export interface components {
              * @description Null = no limit.
              */
             limit_minutes: number | null;
+            /** @description What happens above the limit, also before it is reached: true = the request is refused, false = the company only warns, or has no limit (T-0230). */
+            limit_stops?: boolean;
             /**
              * Format: int64
              * @description The scheduled minutes the hours cover; null without hours, or when they cover none.
@@ -14427,12 +14443,26 @@ export interface components {
             /** Format: int32 */
             version?: number | null;
         };
+        /** @description What a request is about, for somebody who may not open it: show it as it is. */
+        TaskRecordBrief: {
+            lines: components["schemas"]["TaskRecordLine"][];
+            /** @description The kind of request. */
+            title_ar: string;
+            title_en: string;
+        };
         /** @description One key fact of the linked record (`code` names it for the UI); exactly one value is set. */
         TaskRecordFact: {
             code: string;
             date: components["schemas"]["CivilDate"] | null;
             money: components["schemas"]["Money"] | null;
             text: string | null;
+        };
+        /** @description One detail of it, label and value in both languages. */
+        TaskRecordLine: {
+            label_ar: string;
+            label_en: string;
+            value_ar: string;
+            value_en: string;
         };
         TaskRecordLink: {
             /** Format: uuid */
@@ -14442,6 +14472,8 @@ export interface components {
         /** @description The linked record as the caller may see it. `access` false = outside the caller's permissions: state, number and facts are null / empty (D3). */
         TaskRecordSummary: {
             access: boolean;
+            /** @description Only with `access` false, for whoever does a task that a rule made for this request: what it is about, in words, without pay, medical or personal details (T-0230). Left out otherwise. */
+            brief?: null | components["schemas"]["TaskRecordBrief"];
             facts: components["schemas"]["TaskRecordFact"][];
             /** Format: uuid */
             id: string;

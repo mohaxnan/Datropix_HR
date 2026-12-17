@@ -12,6 +12,11 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-17 IN REVIEW T-0230 (branch task/T-0230-server, worktree `.claude/worktrees/t0230`), no migration. `approvals::TakenBack` = port by which a module
+  says that an approved record was taken back (leave, short absence); `approvals/src/task_brief.rs` = what a task may tell of a request;
+  `notices::settle` ends "waits for your decision" where the step ends. Not compiled locally.
+  LESSONS: a notice that asks for something must be ended where the question ends; a new built-in request type shows nothing in a task until it is
+  listed in `task_brief::SHOWN`.
 - 2026-12-17 IN REVIEW T-0203 with T-0149 part 3 (branch task/T-0203-basis, worktree `.claude/worktrees/be-t0203b`, on #525 and integration/0055-0058 (#528), no migration):
   a correction reads attendance with `Basis::of`; `Basis.sent_at` took the place of the second argument of `calculate_up_to`; `attendance_month::read`
   takes `crew` (everybody of the run) beside the people it reads. From a sheet the difference wins, from live attendance the correction.

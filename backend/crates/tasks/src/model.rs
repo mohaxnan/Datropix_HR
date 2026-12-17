@@ -476,6 +476,30 @@ pub struct TaskRecordSummary {
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub number: Option<String>,
     pub facts: Vec<TaskRecordFact>,
+    /// Only with `access` false, for whoever does a task that a rule made for this request: what it is
+    /// about, in words, without pay, medical or personal details (T-0230). Left out otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub brief: Option<TaskRecordBrief>,
+}
+
+/// What a request is about, for somebody who may not open it: show it as it is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct TaskRecordBrief {
+    /// The kind of request.
+    pub title_ar: String,
+    pub title_en: String,
+    pub lines: Vec<TaskRecordLine>,
+}
+
+/// One detail of it, label and value in both languages.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct TaskRecordLine {
+    pub label_ar: String,
+    pub label_en: String,
+    pub value_ar: String,
+    pub value_en: String,
 }
 
 impl TaskRecordSummary {
@@ -488,6 +512,7 @@ impl TaskRecordSummary {
             state: None,
             number: None,
             facts: Vec::new(),
+            brief: None,
         }
     }
 }
