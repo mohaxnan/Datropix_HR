@@ -1254,3 +1254,10 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q535-1 `OBJECTION_WORKING_DAYS = 15` in `damageModel.ts` copies the server's period for the decide dialog ("المدة بأيام العمل"); a drift (0062 makes it a company value) shows a wrong count before the decision. Read it from the server.
   - q535-2 `damage.exit.hint` names only "record payment or waive"; a case still OPEN (undecided) or with an objection waiting needs a decision/answer first; name those steps too (`damageOpen` in the request errors already does).
   - q535-3 Not checked by the reviewer: nothing run locally (low memory, no node_modules); screens not seen on a phone; English texts not read; proof = PR ci-gate green at 6ed09c4c (node: tests, tsc, build) and main CI after the merge.
+- 2026-12-17 claude-db, 0062 custody charge told (T-0154, SQL hash 19c40daf), signed off by reading:
+  - d0062-1 The CHECK `custody_damage_cases_told` lets a told row with an empty `objection_deadline` pass (NULL comparison). If the SQL changes anyway, add `objection_deadline IS NOT NULL AND`.
+  - d0062-2 Checked by the code only: `told_on` not before the decision nor in the future; the new deadline of an old case not earlier than its old one.
+  - d0062-3 No database rule stops a charge being held before he was told; add `held_amount = 0 OR told_on IS NOT NULL OR answered_at IS NOT NULL` (NOT VALID, then validate) once the release before is gone.
+  - d0062-4 `seen` and `tell` take today before the row lock; read it again behind the lock, as `file` does.
+  - d0062-5 `app_worker` may write the four told columns although no job does; narrow with d445-1 and d542-1.
+  - d0062-6 An old charge already partly deducted waits until he is told; an accepted objection then gets BELOW_DEDUCTED. Check staging before the upgrade.

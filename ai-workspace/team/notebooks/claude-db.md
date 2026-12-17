@@ -11,6 +11,8 @@
 - Work happens in a git worktree per card (`C:\dev\Datropix_HR-wt\T-XXXX`), never in `C:\dev\Datropix_HR`.
 
 ## 2. Current state of my area (true today)
+- 2026-12-17: SQL sign-off of 0062 custody charge told (T-0154, SQL hash 19c40daf), branch `records/db-0062`.
+  Lesson: a CHECK like `a >= b` passes when a is NULL; say IS NOT NULL when the column must be there.
 - 2026-12-17: SQL sign-off of custody damage (#530, lands as 0059, SQL hash c602b1a4); joining work J1 to J3 with #528 in the record, branch `records/db-0059`.
   Lesson: a new payslip line must be known in four places: the half-wage room, the input check, the payslip correction and the deletion of a run.
 - 2026-12-17: SQL sign-off of #484 (0050), #496 (0051), #499 (0052), #500 (0055), no blocker; record branch `records/db-0050-0055`.
