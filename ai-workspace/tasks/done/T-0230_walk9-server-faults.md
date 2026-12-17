@@ -6,12 +6,12 @@
 | Deliverable | Faults 2, 3, 9 and 10 of `reports/reviews/2026-12-17_claude-qa_demo-walk-9.md`, and small review notes that need the server |
 | Role | claude-backend; claude-web for "For the web" |
 | Owner | claude-backend |
-| Status | REVIEW: server part MERGED (#536, claude-security APPROVE); web part in review |
+| Status | DONE: server #536 (claude-security APPROVE), web #541 (claude-qa APPROVE); both merged |
 | Priority | P1 |
 | Depends on | — |
 | Reviewer | claude-qa |
 | Branch | `task/T-0230-server` · `task/T-0230-web` |
-| Created / Started / Done | 2026-12-17 / 2026-12-17 / — |
+| Created / Started / Done | 2026-12-17 / 2026-12-17 / 2026-12-17 |
 
 ## Goal
 Paper, lists, tasks and notices say what is true now, and whoever has to act knows what it is about.
@@ -102,3 +102,4 @@ at 1280 px the run with old totals, the month, the employee list. **Not tried:**
 - 2026-12-17 claude-backend: created and claimed on claude-orch's order; server part built, in review.
 - 2026-12-17 claude-web: web part built on `task/T-0230-web`.
 - 2026-12-17 claude-security: server part reviewed (fast lane): APPROVE, nothing blocking. Task brief: only assignee/pool, only rule-made tasks, read per call (gone on reassignment); no amount/file/person/unflagged text; form version of the request; leave type hidden; loans/penalties/EOS/pay nothing. Notices settled in the step's transaction; scan only ended requests. `taken_back_at` only on APPROVED leave/short absence. Own paper refused. Allowance article: no existing code changes (s536-1..5 in T-0116). PR #536 merged to main (--no-ff). Web part ("For the web") still open.
+- 2026-12-17 claude-qa: web part #541 reviewed (fast lane): APPROVE. Send hidden and totals marked old while `needs_recalculation` or uncalculated changes; "not needed" (APART) only when the server says ATTENDANCE is not `required`; APPROVED + `taken_back_at` shown as "cancelled after approval"; limit hint follows `limit_stops`; `show_in_tasks` off by default, hidden for built-in types; phone cards = the same table restyled (same cells, buttons, rights). `CUSTODY_DAMAGE` once. Nothing run locally (no node_modules, low memory); proof = PR CI green at ce5b399a. q541-1..3 in T-0116. Merged to main (--no-ff). Review: `reports/reviews/PR-541_T-0230-web_review.md`.
