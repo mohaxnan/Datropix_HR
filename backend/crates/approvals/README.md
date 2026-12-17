@@ -57,7 +57,7 @@ People come through the `org::OrgDirectory` port (this crate may not call `peopl
 
 **After the approval** (T-0230): a module that can take back what was approved answers through the port `TakenBack` (`taken_back_at`; the status stays
 APPROVED). **Notices that ask** for a decision count as read in the transaction that ends the step (`notices::settle`). **A task for a request**
-tells its doer only what `task_brief` lists: a new built-in type shows nothing until it is added there.
+tells its doer only what `task_brief` lists, and a free text only when HR allowed it on the question (`FormField.show_in_tasks`): a new built-in type shows nothing until it is added there.
 
 Must NOT go here: business effects of a request (the owning module applies them on the event), names or free text in
 `facts` / conditions / outbox payloads, any eval of expressions, any other workflow technology.

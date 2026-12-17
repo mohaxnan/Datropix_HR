@@ -3,8 +3,9 @@
 //! does not read the requests of that person.
 //!
 //! He gets what the work needs and nothing that is nobody's business:
-//! - a request type of the company: the answers of its form, except amounts, files, people and long
-//!   texts. The company wrote the questions and chose who does the task;
+//! - a request type of the company: the answers of its form to numbers, days, choices and yes / no. A free
+//!   text can hold anything, so it is shown only when HR allowed it on that question
+//!   ([`FormField::show_in_tasks`]). Never an amount, a file or a person;
 //! - a built-in type: only the facts named in [`SHOWN`]. Of a leave the days, never its type (a sick
 //!   leave would tell) and no answer; of loans, penalties, end of service and pay nothing at all.
 //!
@@ -104,17 +105,14 @@ fn readable(fields: Vec<FormField>, answers: Option<Value>) -> (Vec<FormField>, 
     let fields: Vec<FormField> = fields
         .into_iter()
         .filter(|field| match field.field_type {
-            FieldType::ShortText
-            | FieldType::Number
+            FieldType::ShortText | FieldType::LongText => field.show_in_tasks,
+            FieldType::Number
             | FieldType::Date
             | FieldType::DateRange
             | FieldType::SingleChoice
             | FieldType::MultiChoice
             | FieldType::YesNo => true,
-            FieldType::LongText
-            | FieldType::Amount
-            | FieldType::Employee
-            | FieldType::Attachment => false,
+            FieldType::Amount | FieldType::Employee | FieldType::Attachment => false,
         })
         .collect();
     let answers = answers.and_then(|answers| match answers {
@@ -137,25 +135,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn answers_about_money_people_files_and_long_texts_stay_out() {
+    fn texts_stay_out_unless_allowed_and_money_people_and_files_always() {
         let fields: Vec<FormField> = [
-            ("f1", "SHORT_TEXT"),
-            ("f2", "LONG_TEXT"),
-            ("f3", "AMOUNT"),
-            ("f4", "EMPLOYEE"),
-            ("f5", "ATTACHMENT"),
-            ("f6", "YES_NO"),
+            ("f1", "SHORT_TEXT", true),
+            ("f2", "LONG_TEXT", false),
+            ("f3", "AMOUNT", true),
+            ("f4", "EMPLOYEE", true),
+            ("f5", "ATTACHMENT", true),
+            ("f6", "YES_NO", false),
+            ("f7", "SHORT_TEXT", false),
         ]
         .into_iter()
-        .map(|(key, kind)| {
-            serde_json::from_value(
-                json!({"key": key, "field_type": kind, "label_ar": "س", "label_en": "x"}),
-            )
+        .map(|(key, kind, allowed)| {
+            serde_json::from_value(json!({"key": key, "field_type": kind, "label_ar": "س",
+                "label_en": "x", "show_in_tasks": allowed}))
             .unwrap()
         })
         .collect();
         let answers = json!({"f1": "Synthetic ladder", "f2": "long", "f3": 5, "f4": "x", "f5": [],
-            "f6": true, "f9": "of no field"});
+            "f6": true, "f7": "private", "f9": "of no field"});
         let (fields, answers) = readable(fields, Some(answers));
         assert_eq!(fields.len(), 2);
         assert_eq!(answers, Some(json!({"f1": "Synthetic ladder", "f6": true})));

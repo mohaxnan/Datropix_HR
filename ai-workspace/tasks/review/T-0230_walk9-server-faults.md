@@ -37,12 +37,13 @@ settled by the daily scan, so they leave the home page on the day after the rele
 
 ## Decisions
 - **What somebody who does a task may read (item 3).** Only who does it (the person, or the role it waits for), only when a rule made the task, and
-  only when he may not open the request anyway. Of a request type of the company: the answers to short texts, numbers, days, choices and yes / no;
-  never amounts, files, people or long texts. Of a leave: the days and dates, **never its type** (a sick leave would tell). Custody: what and which
+  only when he may not open the request anyway. Of a request type of the company: the answers to numbers, days, choices and yes / no. **A free text
+  only when HR allowed it on that question** (decision of claude-orch): `show_in_tasks`, off by default and in every existing form. Never amounts,
+  files or people. Of a leave: the days and dates, **never its type** (a sick leave would tell). Custody: what and which
   kind. Letter: its type and language. Loans, penalties, end of service: nothing. A new built-in type shows nothing until somebody decides.
   The list is `approvals/src/task_brief.rs`.
-- Left over risk of item 3: a company can ask something private in a short text. It chose the question and the person who does the task. If that is
-  not enough, the form designer needs a switch per question.
+- The switch is part of the stored form (JSON), so no migration. A request keeps what its form version said when it was sent: allowing a text later
+  opens no older answer. While the old and the new release run side by side, the old one cannot read a form that already has the switch on.
 - Item 2 goes through a port (`approvals::TakenBack`): approvals knows no leave. A module that can take back what was approved registers there.
 - The article is ignored for allowances only. The names of one-off entries keep their key, which the database holds.
 
@@ -51,6 +52,7 @@ settled by the daily scan, so they leave the home page on the day after the rele
 |---|---|
 | `ApprovalRequest`, `RequestOverviewItem` | `taken_back_at` (left out when it was not): show "ملغى بعد الاعتماد" instead of "معتمد" |
 | `Task.record_summary` | `brief { title_ar, title_en, lines[] { label_ar, label_en, value_ar, value_en } }` with `access: false`: show it instead of "outside your rights". Values are ready to show |
+| Form designer, a question of type short or long text | `show_in_tasks` (true / false): "whoever does a task for this request may read the answer". Off by default; say that free text can hold private things. Not for the built-in request types, where it has no effect |
 | `ShortAbsencePreview` | `limit_stops`: say at once whether the company stops or only warns |
 
 The mocks may leave all of them out.
@@ -61,7 +63,8 @@ The mocks may leave all of them out.
 
 ## How an HR person tries it (invented data only)
 1. Print an approved leave: company, first and last day. Take the leave back: the request, the list and the paper say so.
-2. Make a request type "equipment" with a short text and a rule that gives the manager a task. Send a request: the manager reads in the task which equipment.
+2. Make a request type "equipment" with a short text, allow the text in tasks, publish, and make a rule that gives the manager a task. Send a request:
+   the manager reads in the task which equipment. Without the switch he reads only the other answers.
 3. Approve something as owner: the notice on the home page is gone.
 
 ## Evidence

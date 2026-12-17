@@ -8569,6 +8569,13 @@ export interface components {
             options?: components["schemas"]["FieldOption"][];
             required?: boolean;
             show_if?: null | components["schemas"]["ShowIf"];
+            /**
+             * @description SHORT_TEXT / LONG_TEXT only, default false: whoever does a task that a rule makes for this request
+             *     may read the answer, although he may not open the request (T-0230). Free text can hold anything, so
+             *     HR allows it question by question. A request keeps what its form version said when it was sent.
+             *     No effect on the built-in request types. Left out when false.
+             */
+            show_in_tasks?: boolean;
         };
         /** @enum {string} */
         FormStatus: "DRAFT" | "PUBLISHED";
