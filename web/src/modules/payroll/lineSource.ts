@@ -2,7 +2,7 @@ import { ENTRY_TYPES } from './payrollModel';
 import type { PayLine, Payslip, RunEntry } from './payrollTypes';
 
 /** Where an amount of a payslip comes from: the place to look when it is wrong. */
-export type LineSource = 'contract' | 'component' | 'attendance' | 'leave' | 'loan' | 'penalty' | 'gosi' | 'entered' | 'sheet' | 'sheetAndEntered' | 'difference' | 'correction';
+export type LineSource = 'contract' | 'component' | 'attendance' | 'leave' | 'loan' | 'penalty' | 'custody' | 'gosi' | 'entered' | 'sheet' | 'sheetAndEntered' | 'difference' | 'correction';
 
 const BY_CODE: Readonly<Record<string, LineSource>> = {
   BASIC: 'contract',
@@ -20,6 +20,7 @@ const BY_CODE: Readonly<Record<string, LineSource>> = {
   DISCIPLINARY_DEDUCTION: 'penalty',
   SUSPENSION_UNPAID: 'penalty',
   DISCIPLINARY_REFUND: 'penalty',
+  CUSTODY_DAMAGE: 'custody',
   GOSI_EMPLOYEE: 'gosi',
   GOSI_EMPLOYER: 'gosi',
 };

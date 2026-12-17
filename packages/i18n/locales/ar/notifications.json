@@ -145,7 +145,15 @@
     "CUSTODY_DISPUTED": "اعترض {{name}} على عهدة سُلّمت له في {{date}}. صحّح التسليم أو ألغه.",
     "CUSTODY_REQUEST_WAITING": "طلب عهدة لـ{{name}} ينتظرك. المطلوب في {{date}}.",
     "CUSTODY_RETURN_DUE": "موعد إعادة عهدة لديك: {{date}}.",
-    "CUSTODY_RETURN_OVERDUE": "لم يُعِد {{name}} عهدة كان موعد إعادتها {{date}}."
+    "CUSTODY_RETURN_OVERDUE": "لم يُعِد {{name}} عهدة كان موعد إعادتها {{date}}.",
+    "CUSTODY_CHARGED": "قرّرت الشركة عليك مبلغًا عن عهدة تلفت أو فُقدت أو نقصت. اقرأ السبب؛ يمكنك الاعتراض حتى {{date}}.",
+    "CUSTODY_CHARGE_OBJECTED": "اعترض {{name}} على مبلغ عن عهدة، وينتظر ردك. لا يُحسم شيء قبل الرد.",
+    "CUSTODY_CHARGE_DECIDED": "صدر القرار في المبلغ الذي عليك عن عهدة. افتح الحالة لتقرأه.",
+    "CUSTODY_CHARGE_DECIDED_ACCEPTED": "قُبل اعتراضك: لا مبلغ عليك عن العهدة.",
+    "CUSTODY_CHARGE_DECIDED_REDUCED": "رُدّ على اعتراضك، وخُفّض المبلغ عن العهدة. افتح الحالة لتقرأ الرد.",
+    "CUSTODY_CHARGE_DECIDED_REJECTED": "رُدّ على اعتراضك، وبقي المبلغ عن العهدة كما هو. افتح الحالة لتقرأ السبب.",
+    "CUSTODY_CHARGE_DECIDED_WAIVED": "أُعفيت مما بقي من المبلغ عن العهدة.",
+    "CUSTODY_REQUEST_CLOSED": "أغلقت الموارد البشرية طلب عهدة لك كان مطلوبًا في {{date}}. افتح «عهدتي» لترى الطلب."
   },
   "settings": {
     "title": "إعدادات التنبيهات",

@@ -32,7 +32,7 @@ import { formatSar } from '@/modules/payroll/payrollModel';
 import { CUSTODY_PATHS } from './paths';
 import { custodyApi } from './custodyApi';
 import { isOpenStage, refusalOf, stageOf } from './custodyModel';
-import type { AssetCategory, AssetState, Assignment, CustodyRequestStatus, CustodyStage, CustodyTypeRef } from './custodyTypes';
+import type { AssetCategory, AssetState, Assignment, CustodyRequest, CustodyRequestStatus, CustodyStage, CustodyTypeRef } from './custodyTypes';
 import { useCustodyTranslation } from './useCustodyTranslation';
 
 export const thClasses = 'px-3 py-2.5 text-start font-medium';
@@ -123,6 +123,17 @@ export function RequestBadge({ status, kind }: { status: CustodyRequestStatus; k
     <Badge tone={look.tone} icon={look.icon}>
       {t(status === 'APPROVED' ? `requestStatus.APPROVED_${kind}` : `requestStatus.${status}`)}
     </Badge>
+  );
+}
+
+/** Why HR closed an approved request, as the employee reads it too. */
+export function CloseReason({ request }: { request: CustodyRequest }) {
+  const { t } = useCustodyTranslation();
+  if (!request.close_reason) return null;
+  return (
+    <p className="mt-1 text-sm whitespace-pre-line wrap-anywhere">
+      <span className="text-muted-foreground">{t('request.closedBecause')}:</span> {request.close_reason}
+    </p>
   );
 }
 
@@ -302,6 +313,11 @@ export function AssignmentsTable({
                       <span className="block text-xs text-muted-foreground">{t(`condition.${assignment.condition_in}`)}</span>
                     ) : null}
                   </>
+                ) : assignment.settled_on ? (
+                  <>
+                    {dates.civil(assignment.settled_on)}
+                    {assignment.settled_as ? <span className="block text-xs text-muted-foreground">{t(`settled.${assignment.settled_as}`)}</span> : null}
+                  </>
                 ) : (
                   <span className="text-muted-foreground">{assignment.status === 'CANCELLED' || assignment.status === 'SETTLED' ? '—' : t('assignment.stillWithEmployee')}</span>
                 )}
@@ -316,6 +332,7 @@ export function AssignmentsTable({
                   {assignment.expected_return_on && isOpenStage(stageOf(assignment)) ? (
                     <span className="text-xs text-muted-foreground">{t('assignment.expected', { date: dates.civil(assignment.expected_return_on) })}</span>
                   ) : null}
+                  <DamageText assignment={assignment} />
                   <DisputeNote assignment={assignment} />
                 </div>
               </td>
@@ -359,6 +376,7 @@ export function CustodyTabs({ current }: { current: string }) {
     { href: CUSTODY_PATHS.assets, label: t('pages.assets'), show: can(PERMISSION.custodyAssetRead) },
     { href: CUSTODY_PATHS.assignments, label: t('pages.assignments'), show: can(PERMISSION.custodyAssignmentManage) },
     { href: CUSTODY_PATHS.requests, label: t('pages.requests'), show: can(PERMISSION.custodyAssignmentManage) },
+    { href: CUSTODY_PATHS.damageCases, label: t('pages.damage'), show: can(PERMISSION.custodyDamageManage) },
     { href: CUSTODY_PATHS.types, label: t('pages.types'), show: can(PERMISSION.custodyAssetManage) },
   ].filter((page) => page.show);
   if (pages.length < 2) return null;
@@ -422,6 +440,8 @@ export function AssignmentCard({
         {item.returned_on && item.condition_in ? (
           <p>{t('mine.returned', { date: dates.civil(item.returned_on), condition: t(`condition.${item.condition_in}`) })}</p>
         ) : null}
+        {item.settled_on && item.settled_as ? <p>{t('settled.on', { date: dates.civil(item.settled_on), how: t(`settled.${item.settled_as}`) })}</p> : null}
+        <DamageText assignment={item} own={own} />
         {item.expected_return_on && isOpenStage(stageOf(item)) ? (
           <p className={item.overdue ? 'font-medium text-danger-fg' : undefined}>{t('assignment.expected', { date: dates.civil(item.expected_return_on) })}</p>
         ) : null}
@@ -429,6 +449,17 @@ export function AssignmentCard({
       </div>
       <div className="flex flex-wrap items-start gap-2 empty:hidden">{children}</div>
     </li>
+  );
+}
+
+/** That a case about damage or loss exists, and where it stands; its details are on its own page. */
+function DamageText({ assignment, own = false }: { assignment: Assignment; own?: boolean }) {
+  const { t } = useCustodyTranslation();
+  if (!assignment.damage_case) return null;
+  return (
+    <span className="block text-xs text-muted-foreground">
+      {t('damage.ref')}: {t(`damage.status.${own ? 'own' : 'hr'}.${assignment.damage_case.status}`)}
+    </span>
   );
 }
 
