@@ -10,6 +10,7 @@ requests that run through the `approvals` engine. Migration `0017_leave.sql`.
 | `holidays` | public holidays (seeded; add / delete) |
 | `balances` | accrued / adjustments / used / pending / available, hundredths of a day; opening-balance adjustments |
 | `requests` | submit (leave row + approvals request in ONE transaction), get, list, day count, `me` |
+| `tiers` | the leaves with pay tiers as stored, and the sick year of a day; the only reader of them (T-0228) |
 | `decision` | worker job `leave.request.decided`, subscribed to `request.approved/rejected/cancelled`: status + `used` (idempotent) |
 | `cancel` | HR takes back an approved leave: preview and cancel, with a reason (T-0221) |
 | `demo` | synthetic demo data (bin `demo-seed-leave`, local only) |
@@ -24,6 +25,8 @@ requests that run through the `approvals` engine. Migration `0017_leave.sql`.
 - Taking back (T-0221, `leave.type.manage`, never one's own): APPROVED → CANCELLED with who, when and why (migration 0048);
   `used_x100` gets its days back, all else is computed from APPROVED requests. Refused when a day is in a LOCKED pay run:
   the port `cancel::PayRuns`, implemented by payroll; a composition root that forgets it gets an error, never a cancel.
+- Sick year (T-0228, Art. 117): 12 months from the first sick day; the next starts with the first sick day after it. `law::tier_days` gives every
+  sick day its year and place, out of ALL leaves since the first one: never read them with a date limit. Balance, request and payroll use it.
 - Weekend = company setting `work.weekend_days` (tenancy); WORKING types skip weekend days and holidays.
 - The paper of a request (T-0208, `paper`, migration 0050): `leave_types.paper_after_days` = required from more counted days than
   this on (0 always, NULL never; versioned like the rest of the type). It is sent before the request (`unsent`, crate `files`)

@@ -1431,3 +1431,110 @@ async fn a_changed_day_of_a_live_payslip_is_paid_by_the_correction_only() {
     assert!(warns(&slip, "ATTENDANCE_DIFFERENCE_NOT_PAID"));
     w.db.drop_database().await;
 }
+
+/// Every waiting difference of `employee` (one for each changed day), added to the next salary.
+async fn add_all_differences(w: &World, employee: Uuid) {
+    let owner = caller(&w.owner);
+    let filter = DifferenceFilter {
+        legal_entity_id: w.entity,
+        status: SheetDifferenceStatus::Pending,
+        month: None,
+        added_to_month: None,
+    };
+    let page = PageRequest::new(None, None).unwrap();
+    let waiting = sheet::differences(&w.time, &owner, &filter, &page)
+        .await
+        .unwrap()
+        .items;
+    for one in waiting.iter().filter(|one| one.employee.id == employee) {
+        let input = SheetDifferenceInput {
+            action: SheetDifferenceAction::Add,
+            accepted_minutes: None,
+            reason: None,
+            facts_key: one.facts_key.clone(),
+        };
+        sheet::decide_difference(&w.time, &owner, &meta(), one.id, &input)
+            .await
+            .unwrap();
+    }
+}
+
+/// T-0228: the difference of a sick leave taken back gives back what each day lost in ITS sick year, and the
+/// year follows from all leaves, also those of more than two years ago.
+#[tokio::test]
+async fn a_sick_leave_over_the_turn_of_the_sick_year_gives_back_the_right_share() {
+    let w = world().await;
+    let day = |y, m, d| NaiveDate::from_ymd_opt(y, m, d).unwrap();
+    // His year runs from 10 November 2025 to 9 November 2026, with 30 days in it: the 8th and 9th are at
+    // 75 %, the 10th and 11th open the next year and are paid in full.
+    approved_leave(&w, w.refused, "sick", day(2025, 11, 10), day(2025, 12, 9)).await;
+    approved_leave(&w, w.refused, "sick", nov(8), nov(11)).await;
+    // The day of June 2024 opens a year to the end of May 2025, so December 2025 opens the one that still runs.
+    // Without that old day, January 2025 would have opened one that ended in January 2026.
+    approved_leave(&w, w.extra, "sick", day(2024, 6, 1), day(2024, 6, 1)).await;
+    approved_leave(&w, w.extra, "sick", day(2025, 1, 10), day(2025, 2, 8)).await;
+    approved_leave(&w, w.extra, "sick", day(2025, 12, 1), day(2025, 12, 30)).await;
+    approved_leave(&w, w.extra, "sick", nov(8), nov(8)).await;
+    confirm(&w).await;
+    taken_back(&w, w.refused, nov(8), nov(11)).await;
+    taken_back(&w, w.extra, nov(8), nov(8)).await;
+    let november = paid_november(&w).await;
+    for (employee, taken) in [(w.refused, (Some(2), 10_000)), (w.extra, (Some(1), 5_000))] {
+        let slip = payslip(&w, november, employee).await;
+        assert_eq!(line(&slip, "SICK_LEAVE_REDUCED"), Some(taken));
+        add_all_differences(&w, employee).await;
+    }
+    // Their differences give it back, so HR's list of underpaid sick leave has nothing about them.
+    let listed = payroll::sick_review::list(&w.module, &caller(&w.owner))
+        .await
+        .unwrap();
+    assert!(listed.items.is_empty());
+    let december = run_of(&w, "2026-12").await;
+    for (employee, amount) in [(w.refused, 10_000), (w.extra, 5_000)] {
+        let slip = payslip(&w, december, employee).await;
+        assert_eq!(line(&slip, DIFFERENCE), Some((None, amount)));
+    }
+    w.db.drop_database().await;
+}
+
+/// T-0228 with T-0229: an older sick leave that is entered later moves the sick year, and with it the amount of a
+/// difference against the employee. The consent he gave covers the old amount only: the difference waits again.
+#[tokio::test]
+async fn a_moved_sick_year_needs_a_new_consent_to_the_new_amount() {
+    let w = world().await;
+    confirm(&w).await;
+    paid_november(&w).await;
+    let day = |y, m, d| NaiveDate::from_ymd_opt(y, m, d).unwrap();
+    // Thirty days from 10 November 2025: 8 and 9 November 2026 are the last of that year, both at 75 %.
+    approved_leave(&w, w.refused, "sick", day(2025, 11, 10), day(2025, 12, 9)).await;
+    approved_leave(&w, w.refused, "sick", nov(8), nov(9)).await;
+    add_all_differences(&w, w.refused).await;
+    let december = run_of(&w, "2026-12").await;
+    let slip = payslip(&w, december, w.refused).await;
+    assert_eq!(
+        waits(&slip),
+        [(DIFFERENCE, 10_000, CarryReason::ConsentMissing)]
+    );
+    consent(&w, december, w.refused, -10_000).await.unwrap();
+    calculate(&w, december).await;
+    let slip = payslip(&w, december, w.refused).await;
+    assert_eq!(line(&slip, DIFFERENCE), Some((None, 10_000)));
+
+    // One day more, the 9th of November 2025: the year ends with 8 November 2026, and the 9th is paid in full.
+    approved_leave(&w, w.refused, "sick", day(2025, 11, 9), day(2025, 11, 9)).await;
+    calculate(&w, december).await;
+    let slip = payslip(&w, december, w.refused).await;
+    assert_eq!(line(&slip, DIFFERENCE), None);
+    assert_eq!(
+        waits(&slip),
+        [(DIFFERENCE, 5_000, CarryReason::ConsentMissing)]
+    );
+    let error = consent(&w, december, w.refused, -10_000).await.unwrap_err();
+    assert_eq!(refusal(&error), [("amount", "CHANGED")]);
+    consent(&w, december, w.refused, -5_000).await.unwrap();
+    calculate(&w, december).await;
+    let slip = payslip(&w, december, w.refused).await;
+    assert!(waits(&slip).is_empty());
+    assert_eq!(line(&slip, DIFFERENCE), Some((None, 5_000)));
+    w.db.drop_database().await;
+}
