@@ -183,9 +183,23 @@ describe('the approver is away (T-0206, slice 3)', () => {
     await user.click(await button('Approve'));
     const dialog = within(await screen.findByRole('dialog'));
     await user.click(dialog.getByRole('button', { name: 'Approve' }));
-    expect(await dialog.findByText(/A paper the employee signed must be attached to the loan/)).toBeInTheDocument();
+    expect(await dialog.findByText(/a paper they signed is attached to the loan/)).toBeInTheDocument();
     expect(dialog.queryByText(/changed before your decision was saved/)).toBeNull();
     expect(dialog.getByRole('link', { name: 'Open the loan at the signed paper' })).toHaveAttribute('href', `/loans/${loan}#papers`);
+  });
+
+  it('a loan the employee refused: says that it needs a new request, and offers no paper (T-0228)', async () => {
+    const { db, request, view } = open();
+    Object.assign(request, { assignee_membership_id: MOCK_ME, request_type_code: 'loan', entity_ref: 'a0000000-0000-4000-8000-000000000001' });
+    request.steps = request.steps.slice(0, 1);
+    db.lastApproval = () => ({ field: 'consent', code: 'CONSENT_REFUSED' });
+    const { user } = view();
+    await user.click(await button('Approve'));
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.click(dialog.getByRole('button', { name: 'Approve' }));
+    expect(await dialog.findByText(/the employee said no to its deduction.*reject it, then a new one with a smaller installment/)).toBeInTheDocument();
+    expect(dialog.queryByRole('link', { name: 'Open the loan at the signed paper' })).toBeNull();
+    expect(request.status).toBe('IN_APPROVAL');
   });
 
   it('the approver decided meanwhile: nothing is saved, and one press shows the present state', async () => {

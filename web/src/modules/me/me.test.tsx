@@ -8,6 +8,7 @@ import { createDisciplineDb, createDisciplineHandlers, decideObjection, fileObje
 import { createLettersDb, createLettersHandlers } from '@/mocks/lettersHandlers';
 import { type MeDb, createMeDb, createMeHandlers, summaryOf } from '@/mocks/meHandlers';
 import { createMockApiClient } from '@/mocks/mockApiClient';
+import { createLoansDb, createLoansHandlers } from '@/mocks/loansHandlers';
 import { createPeopleDb } from '@/mocks/peopleData';
 import { testSession } from '@/test/apiStub';
 import { renderScreen } from '@/test/fakeApi';
@@ -111,6 +112,25 @@ describe('My home', () => {
     await waitFor(() => expect(within(card).getByText('تم تأكيد الاستلام')).toBeInTheDocument());
     const laptop = custody.assignments.find((item) => item.asset_name === 'حاسب محمول 14 بوصة')!;
     expect(laptop).toMatchObject({ acknowledged: true, acknowledged_via: 'EMPLOYEE' });
+  });
+
+  it('asks about a loan deduction that waits for my answer, above the cards (T-0228)', async () => {
+    const loans = createLoansDb({ people: createPeopleDb({ count: 6 }) });
+    const { client } = mockApi(createLoansHandlers(loans));
+    renderScreen(<MyHomePage />, { client });
+    const box = within(await screen.findByRole('region', { name: 'سؤال ينتظر جوابك' }));
+    expect(box.getByRole('link', { name: /^اقرأ المبالغ وأجب/ })).toHaveAttribute('href', `/loans/${loans.loans[0]!.id}/consent`);
+  });
+
+  it('says when it could not check the loans, and nothing to who may not read them', async () => {
+    const answer = (status: number, code: string) =>
+      http.get('*/v1/loans', () => HttpResponse.json({ error: { code, message: 'x', request_id: null, details: [] } }, { status }));
+    const broken = renderScreen(<MyHomePage />, { client: mockApi([answer(500, 'INTERNAL')]).client });
+    expect(await screen.findByText(/تعذّر التحقق مما إذا كانت سلفة لك تنتظر جوابك/)).toBeInTheDocument();
+    broken.unmount();
+    renderScreen(<MyHomePage />, { client: mockApi([answer(403, 'FORBIDDEN')]).client });
+    expect(await screen.findByRole('region', { name: 'قسائم الراتب' })).toBeInTheDocument();
+    expect(screen.queryByText(/سلفة لك تنتظر جوابك/)).toBeNull();
   });
 
   it('downloads the latest payslip PDF in the UI language', async () => {

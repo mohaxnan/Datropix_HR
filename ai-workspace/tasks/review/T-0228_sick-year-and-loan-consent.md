@@ -69,6 +69,19 @@ consent. HR sees what is already wrong; the system repairs nothing by itself.
 - He is told when HR requests such a loan; HR can ask about running ones (one notice a day). Whoever requested the loan is told the answer.
 - Answers are insert-only, with the figures he saw. Payroll still changes nothing by itself.
 
+## Second part on screen (claude-web, branch task/T-0228-consent-web, on #539 and #542)
+Locks: web/src/modules/{loans,me,notifications,approvals}, web/src/mocks, packages/i18n (loans, me, notifications, approvals).
+- The employee finds the question on his home page, in his loans, on the loan, on the request and through the notice. Page `/loans/<id>/consent`: this loan, every loan of the
+  heaviest month, his wage, the share. Yes and no look the same; each says what it does, and once more before it is sent.
+- STALE shows the new figures next to the old ones and asks again. ALREADY_ANSWERED and NOT_ASKED have their own sentence.
+- HR reads on the loan and in the list: no answer yet, yes, no (with the figures he saw); asks him; NO_ACCOUNT leads to the signed paper. Nothing on screen answers for him.
+- CONSENT_REFUSED at the approval and at the payout says that a paper does not help and that a new request is needed.
+Decisions:
+- A loan that already runs goes on above the limit whatever he answers. So there the page does not say that nothing is taken above the limit without his yes; it
+  says that the present installments go on and are not raised without it.
+- The page tells him that a paper he signs counts too.
+- Whether he was asked is not in the contract: see reports/issues/2026-12-17_loan-consent-asked-when.md.
+
 ## Waiting for the lawyer (our reading, not the text)
 - A leave over the end of a sick year is split by day between the two years (q534-5).
 - A sick year that starts on 29 February ends on 27 February (q534-7).

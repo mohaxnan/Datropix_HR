@@ -248,6 +248,10 @@ export function createLoansHandlers(db: LoansDb): RequestHandler[] {
       (loan) => is('status', loan.status) && is('stage', loan.stage) && is('kind', loan.kind) && is('employee_id', loan.employee_id),
     );
   };
+  const withCheck = (loan: Loan): Loan => {
+    const check = consentCheck(db, loan);
+    return check ? { ...loan, consent_check: check } : loan;
+  };
   return [
     http.post('*/v1/loans/preview', async ({ request }) => {
       const input = (await request.json()) as LoanInput;
@@ -265,7 +269,7 @@ export function createLoansHandlers(db: LoansDb): RequestHandler[] {
       });
       return HttpResponse.json({ items });
     }),
-    http.get('*/v1/loans', ({ request }) => HttpResponse.json({ items: matching(request).reverse(), page: { has_more: false, next_cursor: null } })),
+    http.get('*/v1/loans', ({ request }) => HttpResponse.json({ items: matching(request).reverse().map(withCheck), page: { has_more: false, next_cursor: null } })),
     http.get('*/v1/loans/summary', ({ request }) => {
       const loans = matching(request);
       const unpaid = loans.filter((loan) => loan.stage === 'AWAITING_PAYOUT');
