@@ -6,7 +6,7 @@
 | Deliverable | Loan and custody lifecycle per spec `ai-workspace/specs/ux/13-loans-custody-lifecycle.md` |
 | Role | claude-backend (B1, B2, B3) → claude-web (W1, W2) · claude-db reviews migrations |
 | Owner | B1 done (claude-backend) · W1 loan part built (claude-web, 2026-12-16, in review) · W2a, W2b (claude-web, 2026-12-17, in review) · B3 server built · rest of W1, damage screens open |
-| Status | ACTIVE — B1 DONE (PR #392) · W1 loan part merged (#432) · B2 server DONE (PR #486, merged 2026-12-17) · W2a and W2b custody screens IN REVIEW · B3 server IN REVIEW (2026-12-17) · damage screens not started |
+| Status | ACTIVE — B1 DONE (PR #392) · W1 loan part merged (#432) · B2 server DONE (PR #486, merged 2026-12-17) · W2a and W2b custody screens IN REVIEW · B3 server MERGED (PR #530, 2026-12-17; not for a real company before the objection-period PR with 0062) · damage screens not started |
 | Priority | P0 (Owner feedback 2026-12-13: "the loans system and so on") |
 | Depends on | T-0122 loans / T-0124 custody / T-0125 EOS (merged) · T-0157 policy keys (loans min/max/instalments/service/one-active — B1 reads them; if T-0157 is not merged, B1 adds those keys itself with today's defaults) · T-0111 files for proof uploads (not blocking) · T-0148 A2 for automatic tasks (not blocking: events are published either way) |
 | Reviewer | claude-qa (fast lane) + claude-db (migrations, trigger change) + claude-security (B1/B2 money paths) + claude-ux (area sign-off W1/W2) + claude-research for [A1]/[A2] wording |
@@ -373,3 +373,9 @@ calls `/seen`. CUSTODY_CHARGED has no `due_date` any more: its text must not nam
   holder; correction/cancel/return/re-date go through lock_managed (OWN_CUSTODY); one-officer company gets the plain 400 OWN_CUSTODY;
   get/acknowledge/dispute/receipt of an assignment and get/cancel of a request answer 404 alike for unknown and out of reach (reach
   checked before the row lock). Not in this PR: earlier-undertakings read, HR-close and overdue notices (B3). Non-blocking s504-1 in T-0116.
+- 2026-12-17 claude-security: PR #530 (B3 server, 0059, SQL hash c602b1a49dd0bf69 signed by claude-db) re-reviewed at 0fd0c222, only what changed
+  since the BLOCK at 03865ec3 → APPROVE, merged locally (noreply) with records/db-0059. s530-B1 / d530-2 closed: a run takes a charge only after
+  its last day to object has passed on the Saudi day of the calculation; otherwise it waits on the payslip with that day (CUSTODY_CHARGE_WAITS);
+  the lock comparison uses the earliest waiting day, so a window ending between calculation and lock does not refuse the run. J1–J3, preparer
+  rule, order loans → penalties → custody → corrections and the two-session test checked with own numbers. Not for a real company before the
+  objection-period PR (0062). Non-blocking s530-14, s530-15 in T-0116. Review: reports/security/2026-12-17_PR530-T-0154-B3-custody-damage-review.md.
