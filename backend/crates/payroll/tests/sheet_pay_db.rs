@@ -1592,11 +1592,16 @@ async fn hr_chooses_the_salary_that_takes_a_difference() {
         };
         sheet::decide_difference(&w.time, &owner, &meta(), id, &input).await
     };
-    let add = SheetDifferenceAction::Add;
+    let adding = SheetDifferenceAction::Add;
     for (action, month, code, detail) in [
-        (add, MONTH, ErrorCode::Conflict, "MONTH_NOT_OPEN"),
-        (add, "2027-03", ErrorCode::Conflict, "MONTH_NOT_OPEN"),
-        (add, "2027", ErrorCode::ValidationFailed, "INVALID_FORMAT"),
+        (adding, MONTH, ErrorCode::Conflict, "MONTH_NOT_OPEN"),
+        (adding, "2027-03", ErrorCode::Conflict, "MONTH_NOT_OPEN"),
+        (
+            adding,
+            "2027",
+            ErrorCode::ValidationFailed,
+            "INVALID_FORMAT",
+        ),
         (
             SheetDifferenceAction::Ignore,
             JANUARY,
@@ -1609,7 +1614,7 @@ async fn hr_chooses_the_salary_that_takes_a_difference() {
         assert_eq!(error.details[0].field, "salary_month");
         assert_eq!(error.details[0].code, detail, "{month}");
     }
-    let settled = choose(for_him, &his_key, add, JANUARY).await.unwrap();
+    let settled = choose(for_him, &his_key, adding, JANUARY).await.unwrap();
     assert_eq!(settled.added_to_month.as_deref(), Some(JANUARY));
     assert!(settled.open_months.is_empty());
 
@@ -1624,7 +1629,7 @@ async fn hr_chooses_the_salary_that_takes_a_difference() {
         .await
         .unwrap()
         .facts_key;
-    let settled = choose(id, &key, add, JANUARY).await.unwrap();
+    let settled = choose(id, &key, adding, JANUARY).await.unwrap();
     assert!(settled.against_employee);
 
     // One list, in pages and filtered.
