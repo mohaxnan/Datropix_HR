@@ -186,14 +186,16 @@ export function useLegalEntities() {
 }
 
 /** The run's progress: DRAFT → CALCULATED → REVIEWED → APPROVED → LOCKED, the current step marked. */
-export function RunSteps({ run }: { run: Pick<PayrollRun, 'status'> }) {
+export function RunSteps({ run }: { run: Pick<PayrollRun, 'status' | 'payment'> }) {
   const { t } = usePayrollTranslation();
   const current = RUN_STEPS.indexOf(run.status);
+  // After the lock the salaries are paid: a step that the server counts, not a status of the run (T-0150).
+  const payment = run.status === 'LOCKED' && run.payment && run.payment.state !== 'NOT_TRACKED' ? run.payment.state : null;
   return (
     <ol aria-label={t('run.steps')} className="mb-6 flex flex-wrap items-center gap-2 text-xs">
       {RUN_STEPS.map((step, index) => {
-        const done = index < current;
-        const here = index === current;
+        const done = index < current || (index === current && payment !== null);
+        const here = index === current && payment === null;
         return (
           <li
             key={step}
@@ -213,6 +215,18 @@ export function RunSteps({ run }: { run: Pick<PayrollRun, 'status'> }) {
           </li>
         );
       })}
+      {payment ? (
+        <li
+          aria-current="step"
+          className={cn(
+            'inline-flex items-center gap-1.5 rounded-badge border px-2 py-1',
+            payment === 'DONE' ? 'border-success-border bg-success-bg text-success-fg' : 'border-primary bg-primary text-primary-foreground',
+          )}
+        >
+          {payment === 'DONE' ? <CheckIcon className="size-3.5" aria-hidden="true" /> : null}
+          {t('payments.one')}: {t(`payments.state.${payment}`)}
+        </li>
+      ) : null}
     </ol>
   );
 }

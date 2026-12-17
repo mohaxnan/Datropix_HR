@@ -303,7 +303,7 @@ export function linesOfKind(lines: readonly PayLine[], kind: PayLine['kind']): P
 
 // --- status → what the user can do -----------------------------------------------------------------
 
-export type RunAction = 'calculate' | 'review' | 'lock' | 'wps' | 'entries' | 'handover';
+export type RunAction = 'calculate' | 'review' | 'lock' | 'wps' | 'entries' | 'handover' | 'payments';
 
 /** The actions a run offers in its status (the server re-checks every one). */
 export function actionsFor(status: RunStatus): RunAction[] {
@@ -315,9 +315,10 @@ export function actionsFor(status: RunStatus): RunAction[] {
     case 'REVIEWED':
       return [];
     case 'APPROVED':
-      return ['lock', 'handover', 'wps'];
+      // No bank file before the lock: the amounts may still change (T-0150).
+      return ['lock', 'handover'];
     case 'LOCKED':
-      return ['handover', 'wps'];
+      return ['payments', 'handover', 'wps'];
   }
 }
 

@@ -55,6 +55,12 @@ export function syntheticPayslips(today: string, count = 3): MyPayslipItem[] {
       deduction_amount: deduction,
       net_amount: gross - deduction,
       locked_at: `${lastDay(month)}T12:00:00Z`,
+      // The newest is still due, the one before was paid, older months were not followed.
+      ...(i === 0
+        ? { payment: { status: 'DUE' as const, paid_on: null, method: null } }
+        : i === 1
+          ? { payment: { status: 'HANDED_OVER' as const, paid_on: lastDay(month), method: 'BANK_TRANSFER' as const } }
+          : {}),
     };
   });
 }

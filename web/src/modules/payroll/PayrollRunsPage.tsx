@@ -15,6 +15,7 @@ import { monthOf } from '@/modules/leave/leaveModel';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { MonthCard } from './MonthCard';
 import { PAYROLL_PATHS, isMonth, readRunsQuery } from './paths';
+import { RunPaymentState } from './payments/paymentsUi';
 import { payrollApi } from './payrollApi';
 import type { PayrollRun } from './payrollTypes';
 import { PhoneNet, RunStatusBadge, Sar, moneyClasses, tdClasses, thClasses, useLegalEntities } from './payrollUi';
@@ -116,6 +117,7 @@ export function PayrollRunsPage() {
                   <th scope="col" className={moneyClasses}>{t('col.employees')}</th>
                   <th scope="col" className={moneyClasses}>{t('col.grossSar')}</th>
                   <th scope="col" className={moneyClasses}>{t('col.netSar')}</th>
+                  <th scope="col" className={thClasses}>{t('payments.one')}</th>
                   <th scope="col" className={moneyClasses}>{t('col.warnings')}</th>
                 </tr>
               </thead>
@@ -131,6 +133,7 @@ export function PayrollRunsPage() {
                       </Link>
                       {/* On a phone the net column is off the screen: it is said under the month. */}
                       {run.calculated_at ? <PhoneNet halalas={run.net_total} /> : null}
+                      <span className="block text-xs font-normal md:hidden"><Payment run={run} /></span>
                     </th>
                     <td className={tdClasses}>{entities.name(run.legal_entity_id)}</td>
                     <td className={tdClasses}>
@@ -139,6 +142,7 @@ export function PayrollRunsPage() {
                     <td className={moneyClasses}>{run.employee_count}</td>
                     <td className={moneyClasses}>{run.calculated_at ? <Sar halalas={run.gross_total} /> : '—'}</td>
                     <td className={moneyClasses}>{run.calculated_at ? <Sar halalas={run.net_total} /> : '—'}</td>
+                    <td className={tdClasses}><Payment run={run} /></td>
                     <td className={`${moneyClasses} ${run.warning_count > 0 ? 'font-semibold text-warning-fg' : ''}`}>
                       {run.warning_count}
                     </td>
@@ -166,6 +170,18 @@ export function PayrollRunsPage() {
         />
       ) : null}
     </>
+  );
+}
+
+/** Who is still due in a locked month, with the way there: an old month that is not finished stands out (T-0150). */
+function Payment({ run }: { run: PayrollRun }) {
+  const { t } = usePayrollTranslation();
+  if (!run.payment) return <span className="max-md:hidden">—</span>;
+  if (run.payment.state === 'NOT_TRACKED') return <RunPaymentState payment={run.payment} />;
+  return (
+    <Link href={PAYROLL_PATHS.payments(run.id)} className="underline-offset-4 hover:underline max-md:inline-flex max-md:min-h-11 max-md:items-center">
+      <span className="sr-only">{t('payments.open')}</span> <RunPaymentState payment={run.payment} />
+    </Link>
   );
 }
 

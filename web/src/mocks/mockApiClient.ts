@@ -24,6 +24,7 @@ import { createMeDb, createMeHandlers } from './meHandlers';
 import { createNotificationsDb, createNotificationsHandlers } from './notificationsHandlers';
 import { createPeopleDb } from './peopleData';
 import { createPayrollDb, createPayrollHandlers, linkPayrollApprovals } from './payrollHandlers';
+import { paidByColleague, trackRun } from './paymentsMock';
 import { createPeopleHandlers, linkDecisionPapers } from './peopleHandlers';
 import { createReportsDb, createReportsHandlers } from './reportsHandlers';
 import { createScheduleDb, createScheduleHandlers } from './scheduleHandlers';
@@ -73,6 +74,11 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   const payroll = createPayrollDb({ people, files });
   linkPayrollApprovals(payroll, approvals);
   seedCompanyNames(payroll);
+  // Last month is locked: two people are paid, the others are still due.
+  for (const run of payroll.runs.filter((one) => one.status === 'LOCKED')) {
+    trackRun(payroll, run);
+    for (const slip of (payroll.payslips.get(run.id) ?? []).slice(1, 3)) paidByColleague(payroll, run, slip);
+  }
   const loans = createLoansDb({ people });
   linkLoanPapers(loans, files);
   linkDecisionPapers(people, files);
