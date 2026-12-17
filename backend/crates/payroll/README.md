@@ -110,6 +110,8 @@ Only for an open run, all with `payroll.run.manage`. No table and no file kept: 
 
 - A row is recognised by what it says (employee, kind, name, amount or minutes, note), so the same rows in any file are saved once.
   Two equal rows inside one file: the second is refused (REPEATED_IN_FILE). Another amount = one more entry, `same_name_in_run` warns.
+- Overtime is typed as hours (`2:30`, a time cell of Excel, or whole hours) or in the minutes column of older files; both in one row is
+  refused, and so is 2.5 or 2,5 (`overtime_hours: DECIMAL_HOURS`). The hours column is a text column, so Excel changes nothing in it.
 - Rows follow the rules of an entry typed by hand (`runs::entry_problems`, `stored_item`, `insert_entry`). Amounts are never rounded.
 - Reading: `calamine` (rust_xlsxwriter only writes). The file is untrusted: 2 MiB, 10 MiB unpacked (measured before it is parsed), 1000
   filled rows, at most two files read at once. Formulas are never evaluated, the saved value counts. Text is written as text cells.

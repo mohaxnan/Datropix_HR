@@ -11,18 +11,21 @@ use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
 use kernel::{AppError, CivilDate, Money, Timestamp};
+use ring::digest;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
-use crate::entry_names::{is_remembered, is_reserved_code, is_reserved_name};
+use crate::entry_names::{is_remembered, is_reserved_code, is_reserved_name, label, match_key};
 use crate::{COMPONENT_MANAGE, Payroll, RUN_READ, field_error, is_code, query_failed};
 
 pub const COMPONENT_CREATED: Action = Action::new("payroll.component.create");
 pub const COMPONENT_DELETED: Action = Action::new("payroll.component.delete");
 /// Highest monthly amount of one component: 1 000 000 000 SAR.
 const MAX_AMOUNT: i64 = 100_000_000_000;
+/// The code of the transport allowance: it has a printed name of ours ([`label`]).
+const TRANSPORT: &str = "TRANSPORT";
 
 /// The contract components in force today.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -71,15 +74,17 @@ pub struct EmployeePay {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(deny_unknown_fields)]
 pub struct PayComponentInput {
-    /// `^[A-Z][A-Z0-9_]{0,30}$`, not a code that the contract or the calculation
-    /// writes itself (BASIC, ABSENCE, LATE, LOAN_INSTALLMENT, …) and not a `NAME_…` code: `code`
-    /// RESERVED_CODE.
+    /// Leave it out: the server gives the code the company already uses for this `name_ar` (also in
+    /// another spelling), else a new one that no other name has. Sent: `^[A-Z][A-Z0-9_]{0,30}$`, not a
+    /// code that the contract or the calculation writes itself (BASIC, ABSENCE, LATE,
+    /// LOAN_INSTALLMENT, …) and not a `NAME_…` code: `code` RESERVED_CODE.
     #[cfg_attr(feature = "openapi", schema(pattern = r"^[A-Z][A-Z0-9_]{0,30}$"))]
-    pub code: String,
+    pub code: Option<String>,
     /// 1–100 characters; not the name of a line that the calculation writes (RESERVED_NAME).
     pub name_ar: String,
-    /// As `name_ar`.
-    pub name_en: String,
+    /// As `name_ar`. Optional: without it the allowance gets the English name the company already gave
+    /// it, else the Arabic name is shown in English too.
+    pub name_en: Option<String>,
     /// Monthly amount in halalas, > 0.
     pub amount: Money,
     pub effective_from: CivilDate,
@@ -153,14 +158,21 @@ pub async fn create(
     input: &PayComponentInput,
 ) -> Result<PayComponent, AppError> {
     let name_ar = input.name_ar.trim();
-    let name_en = input.name_en.trim();
+    let sent = |text: &Option<String>| {
+        let text = text.as_deref().map(str::trim).unwrap_or_default();
+        (!text.is_empty()).then(|| text.to_owned())
+    };
+    let (code, name_en) = (sent(&input.code), sent(&input.name_en));
     let mut problems = Vec::new();
-    if !is_code(&input.code) {
-        problems.push(field_error("code", "INVALID_VALUE"));
-    } else if is_reserved_code(&input.code) || is_remembered(&input.code) {
-        problems.push(field_error("code", "RESERVED_CODE"));
+    if let Some(code) = &code {
+        if !is_code(code) {
+            problems.push(field_error("code", "INVALID_VALUE"));
+        } else if is_reserved_code(code) || is_remembered(code) {
+            problems.push(field_error("code", "RESERVED_CODE"));
+        }
     }
-    for (field, value) in [("name_ar", name_ar), ("name_en", name_en)] {
+    for (field, value) in [("name_ar", Some(name_ar)), ("name_en", name_en.as_deref())] {
+        let Some(value) = value else { continue };
         if !(1..=100).contains(&value.chars().count()) {
             problems.push(field_error(field, "INVALID_VALUE"));
         } else if is_reserved_name(value) {
@@ -190,6 +202,11 @@ pub async fn create(
     {
         return Err(AppError::not_found());
     }
+    let known = known_allowances(&mut tx).await?;
+    let code = code.unwrap_or_else(|| code_for(name_ar, &known));
+    let name_en = name_en
+        .or_else(|| same_name(name_ar, &known).map(|known| known.name_en.clone()))
+        .unwrap_or_else(|| name_ar.to_owned());
     let row = sqlx::query(
         "INSERT INTO payroll_pay_components (tenant_id, employee_id, code, name_ar, name_en, amount, \
          effective_from, effective_to) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) \
@@ -197,9 +214,9 @@ pub async fn create(
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employee_id)
-    .bind(&input.code)
+    .bind(&code)
     .bind(name_ar)
-    .bind(name_en)
+    .bind(&name_en)
     .bind(input.amount.halalas())
     .bind(input.effective_from.as_naive())
     .bind(input.effective_to.map(|d| d.as_naive()))
@@ -270,6 +287,63 @@ pub async fn delete(
     Ok(())
 }
 
+/// A code and the names it has in the company.
+#[derive(sqlx::FromRow)]
+struct Known {
+    code: String,
+    name_ar: String,
+    name_en: String,
+}
+
+/// The allowances of the whole company, oldest first. Held until the transaction ends: two people who
+/// add allowances at the same moment do it one after the other, so each sees the other's code.
+async fn known_allowances(tx: &mut TenantTx) -> Result<Vec<Known>, AppError> {
+    let tenant = *tx.tenant().tenant_id.as_uuid();
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('pay_components:' || $1::text, 0))")
+        .bind(tenant)
+        .execute(&mut **tx)
+        .await
+        .map_err(query_failed("lock pay component codes"))?;
+    sqlx::query_as(
+        "SELECT code, name_ar, name_en FROM payroll_pay_components WHERE tenant_id = $1 \
+         GROUP BY code, name_ar, name_en ORDER BY min(created_at), code, name_ar, name_en",
+    )
+    .bind(tenant)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read pay component codes"))
+}
+
+/// The allowance the company already calls `name_ar`, in any spelling.
+fn same_name<'a>(name_ar: &str, known: &'a [Known]) -> Option<&'a Known> {
+    let key = match_key(name_ar);
+    known.iter().find(|k| match_key(&k.name_ar) == key)
+}
+
+/// The code of an allowance that came without one. Columns, payslips and reports join allowances by
+/// code, so the same name gets the code it has; a new name gets one made from the name (the same again
+/// after the allowance was deleted) that no other name of the company uses.
+fn code_for(name_ar: &str, known: &[Known]) -> String {
+    if let Some(same) = same_name(name_ar, known) {
+        return same.code.clone();
+    }
+    let key = match_key(name_ar);
+    let is_free = |code: &str| known.iter().all(|k| k.code != code);
+    let is_transport =
+        key == "بدل نقل" || label(TRANSPORT).is_some_and(|(ar, _)| match_key(ar) == key);
+    if is_transport && is_free(TRANSPORT) {
+        return TRANSPORT.to_owned();
+    }
+    let hash = digest::digest(&digest::SHA256, key.as_bytes());
+    let hex: String = hash.as_ref().iter().map(|b| format!("{b:02X}")).collect();
+    // 64 bits of the name; longer only if another name already has the shorter one.
+    [16, 20, 24]
+        .into_iter()
+        .map(|length| format!("PAY_{}", &hex[..length]))
+        .find(|code| is_free(code))
+        .unwrap_or_else(|| format!("PAY_{}", &hex[..26]))
+}
+
 async fn list_of(tx: &mut TenantTx, employee_id: Uuid) -> Result<Vec<PayComponent>, AppError> {
     let rows = sqlx::query(
         "SELECT id, employee_id, code, name_ar, name_en, amount, effective_from, effective_to, created_at \
@@ -329,4 +403,39 @@ fn to_component(row: &sqlx::postgres::PgRow) -> Result<PayComponent, sqlx::Error
         effective_to: to.map(CivilDate::from_naive),
         created_at: Timestamp::from_datetime(created),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn known(code: &str, name_ar: &str) -> Known {
+        Known {
+            code: code.to_owned(),
+            name_ar: name_ar.to_owned(),
+            name_en: "Synthetic".to_owned(),
+        }
+    }
+
+    #[test]
+    fn a_code_belongs_to_one_name() {
+        let phone = code_for("بدل الهاتف", &[]);
+        assert!(is_code(&phone) && !is_reserved_code(&phone) && !is_remembered(&phone));
+        // The same name in another spelling, and the same again when nothing of it is left.
+        assert_eq!(code_for(" بَدل  الهاتف ", &[]), phone);
+        assert_ne!(code_for("بدل الجوال", &[]), phone);
+        // What the company already uses for the name wins, also a code typed by hand.
+        let company = [known("PHONE", "بدل الهاتف"), known("FOOD", "بدل طعام")];
+        assert_eq!(code_for("بدل الهاتف", &company), "PHONE");
+        // A code that another name has is never given.
+        let taken = code_for("بدل الهاتف", &[known(&phone, "بدل سكن إضافي")]);
+        assert!(is_code(&taken) && taken != phone);
+        for name in ["بدل النقل", "بدل نقل"] {
+            assert_eq!(code_for(name, &[]), "TRANSPORT");
+            assert_ne!(
+                code_for(name, &[known("TRANSPORT", "بدل مواصلات")]),
+                "TRANSPORT"
+            );
+        }
+    }
 }

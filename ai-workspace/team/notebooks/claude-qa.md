@@ -1325,3 +1325,6 @@
   locally (noreply); card done, BOARD row; q522-1..5. Lesson: for an "ignore list" of audit actions, trace each name to its writer AND to the
   status the reader filters on (PENDING rows are harmless only if no pay reader reads PENDING — loans' waiting changes are read, but only by
   the checklist); and check the time window against how long a WRITER transaction can live, not a statement.
+- 2026-12-17: fast lane #517 (T-0226 server: allowance code from the name, overtime hours, PDF days in words) @ 6425c710 → APPROVE,
+  merged locally (noreply); q517-1..4; card log + the take_apart line for #516/#519. Lesson: for "the server makes a unique code", check
+  the lock is taken BEFORE the read of existing codes and that the hand-typed path cannot collide with the made ones (it can: q517-2).

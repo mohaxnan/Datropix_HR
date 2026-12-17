@@ -1058,3 +1058,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q502-1 The search `q` (a typed name or employee number) is kept in the address of `/all-requests`, so it stays in browser history; it is a filter the reader typed (allowed), but consider keeping only state/type/dates in the address.
   - q502-2 On the request page the remind button gets `who={assignee ?? ''}`: when the step has no named person its accessible name reads "Remind  about #…" with an empty name; pass the role name or the generic "whom it waits for".
   - q502-3 Not checked by qa: no vitest/tsc/eslint run (low memory, no node_modules); PR CI node/e2e/contract green at f6beaca2 (allRequests.test 17, myPermissions.test 7, notifications.test 30) is the proof; not looked at in a browser, the PDF not opened.
+- PR #517 (T-0226 server: allowance code from the name, overtime hours, claude-qa 2026-12-17, fast lane APPROVE):
+  - q517-1 `match_key` keeps the article, so "بدل الهاتف" and "بدل هاتف" get two codes (only TRANSPORT is special-cased); consider an article-insensitive key for the code lookup.
+  - q517-2 A code typed by hand is not compared with the company's names: it can give one name a second code, or take a `PAY_…` code the server made for another name.
+  - q517-3 Without `name_en` the English name comes from the oldest row of that name (ORDER BY min(created_at)); a later English rename is not used.
+  - q517-4 Not checked by qa: no cargo/Docker run (low memory); PR CI rust/isolation/contract green at 6425c710 is the proof. A date cell of 1900-01-01..14 in the hours column would be read as a time.
