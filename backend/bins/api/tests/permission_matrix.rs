@@ -1694,6 +1694,21 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             Some(json!({ "reason": "MISTAKE" })),
             ADMINS,
         ),
+        // T-0226: what it would do first, then the deletion. Last: the cases above use the draft.
+        case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/deletion",
+            format!("/v1/payroll/runs/{draft}/deletion"),
+            None,
+            ADMINS,
+        ),
+        case(
+            "DELETE",
+            "/v1/payroll/runs/{run_id}",
+            format!("/v1/payroll/runs/{draft}"),
+            None,
+            ADMINS,
+        ),
     ]
 }
 

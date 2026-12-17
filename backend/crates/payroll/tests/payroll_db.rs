@@ -6369,3 +6369,283 @@ async fn a_change_saved_while_the_run_is_checked_is_not_missed() {
     assert_eq!(basic(run).await, Some(1_200_000));
     w.db.drop_database().await;
 }
+
+// --- T-0226: deleting a run that was never sent ---------------------------------------------------
+
+async fn delete_run(w: &World, who: &Principal, run: Uuid) -> Result<(), kernel::AppError> {
+    payroll::run_delete::delete(&w.module, &caller(who), &meta(), run).await
+}
+
+async fn number_of(w: &World, statement: &'static str) -> i64 {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let number = sqlx::query_scalar(statement)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    tx.rollback().await.unwrap();
+    number
+}
+
+/// The Saudi has a loan with one installment in November and a penalty for November.
+async fn loan_and_penalty(w: &World) {
+    elsewhere(
+        w,
+        &[
+            "INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month) \
+             VALUES ($1, $2, 'LOAN', 30000, 1, DATE '2026-11-01')",
+            "INSERT INTO loan_installments (tenant_id, loan_id, seq, due_month, amount) \
+             SELECT tenant_id, id, 1, DATE '2026-11-01', 30000 FROM loans WHERE tenant_id = $1 AND employee_id = $2",
+            "UPDATE loans SET status = 'ACTIVE', decided_at = now() WHERE tenant_id = $1 AND employee_id = $2",
+            "UPDATE loans SET disbursed_on = DATE '2026-11-05', disbursement_method = 'CASH', \
+             disbursement_recorded_at = now() WHERE tenant_id = $1 AND employee_id = $2",
+            "INSERT INTO discipline_violations (tenant_id, employee_id, violation_code, occurred_on, discovered_on, \
+             prior_count, occurrence, penalty_kind, deduction_bp, daily_wage, deduction_amount, investigation_notes) \
+             VALUES ($1, $2, 'LATE_15', DATE '2026-11-10', DATE '2026-11-10', 0, 1, 'DEDUCTION', 1000, 33333, 3333, \
+             'Synthetic investigation')",
+            "UPDATE discipline_violations SET status = 'APPROVED', decided_at = now(), \
+             deduct_month = DATE '2026-11-01' WHERE tenant_id = $1 AND employee_id = $2",
+        ],
+        w.saudi,
+    )
+    .await;
+}
+
+/// A calculated run goes with everything it has, and what it held is free: the same month for the
+/// same people gives the same pay again.
+#[tokio::test]
+async fn a_run_that_was_never_sent_is_deleted_and_frees_what_it_held() {
+    const HELD: &str = "SELECT (SELECT count(*) FROM loan_installments WHERE payroll_run_id IS NOT NULL) \
+                        + (SELECT count(*) FROM discipline_violations WHERE payroll_run_id IS NOT NULL)";
+    let w = world().await;
+    loan_and_penalty(&w).await;
+    let run = calculated_for(&w, w.entity, "2026-11").await;
+    let first = payslip_of(&w, run, w.saudi).await;
+    assert_eq!(amount(&first, "LOAN_INSTALLMENT"), Some(30_000));
+    assert_eq!(number_of(&w, HELD).await, 2);
+    add_bonus(&w, run, w.saudi, 40_000).await;
+
+    // Who may only read runs does not delete one; another company does not find it.
+    let error = delete_run(&w, &w.officer, run).await.unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    let other = tenant_with_roles(w.db.migrator(), w.db.app_user(), &REGISTRY).await;
+    let stranger =
+        member_with_role(w.db.migrator(), w.db.app_user(), other, DefaultRole::Owner).await;
+    let error = delete_run(&w, &stranger, run).await.unwrap_err();
+    assert_eq!(error.code, ErrorCode::NotFound);
+
+    // The preview says what goes, and changes nothing.
+    let seen = payroll::run_delete::preview(&w.module, &caller(&w.hr), run)
+        .await
+        .unwrap();
+    assert!(seen.people > 0);
+    assert_eq!(
+        (
+            seen.entries,
+            seen.files,
+            seen.loan_installments,
+            seen.penalties,
+            seen.refunds
+        ),
+        (1, 0, 1, 1, 0)
+    );
+    assert!(seen.later_runs.is_empty());
+    assert_eq!(number_of(&w, HELD).await, 2);
+    assert_eq!(payslip_of(&w, run, w.saudi).await, first);
+
+    // Two people at once: one deletes it, the other finds nothing.
+    let (one, two) = tokio::join!(delete_run(&w, &w.hr, run), delete_run(&w, &w.owner, run));
+    assert!(one.is_ok() != two.is_ok());
+    let refused = [one, two].into_iter().find_map(Result::err).unwrap();
+    assert_eq!(refused.code, ErrorCode::NotFound);
+    for statement in [
+        HELD,
+        "SELECT count(*) FROM payroll_runs",
+        "SELECT count(*) FROM payroll_run_entries",
+        "SELECT count(*) FROM payroll_payslips",
+    ] {
+        assert_eq!(number_of(&w, statement).await, 0, "{statement}");
+    }
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let kept: Vec<serde_json::Value> = sqlx::query_scalar(
+        "SELECT before_data FROM audit_events WHERE entity_id = $1 AND action = 'payroll.run.delete'",
+    )
+    .bind(run)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0]["month"], "2026-11");
+    assert_eq!(kept[0]["status"], "CALCULATED");
+    assert_eq!(kept[0]["entries"], 1);
+    assert_eq!(kept[0]["loan_installments_released"], 1);
+    assert_eq!(kept[0]["disciplinary_penalties_released"], 1);
+    assert!(kept[0]["employee_count"].as_i64().unwrap() > 0);
+
+    // The month starts again, with the loan and the penalty in it.
+    let again = calculated_for(&w, w.entity, "2026-11").await;
+    let second = payslip_of(&w, again, w.saudi).await;
+    assert_eq!(second.lines, first.lines);
+    w.db.drop_database().await;
+}
+
+/// What becomes free belongs into the next run: a later run with that person asks for a new
+/// calculation and then carries it; one that was already sent is named, and stays as it is.
+#[tokio::test]
+async fn a_later_run_asks_for_a_calculation_when_something_becomes_free() {
+    let w = world().await;
+    loan_and_penalty(&w).await;
+    let november = calculated_for(&w, w.entity, "2026-11").await;
+    let december = calculated_for(&w, w.entity, "2026-12").await;
+    assert_eq!(
+        amount(&payslip_of(&w, december, w.saudi).await, "LOAN_INSTALLMENT"),
+        None
+    );
+    let seen = payroll::run_delete::preview(&w.module, &caller(&w.hr), november)
+        .await
+        .unwrap();
+    let later: Vec<_> = seen
+        .later_runs
+        .iter()
+        .map(|run| (run.run_id, run.month.as_str(), run.status, run.people))
+        .collect();
+    assert_eq!(later, [(december, "2026-12", RunStatus::Calculated, 1)]);
+    assert_eq!(state(&w, december).await, (RunStatus::Calculated, false));
+
+    delete_run(&w, &w.hr, november).await.unwrap();
+    assert_eq!(state(&w, december).await, (RunStatus::Calculated, true));
+    calculate(&w, december).await;
+    assert_eq!(
+        amount(&payslip_of(&w, december, w.saudi).await, "LOAN_INSTALLMENT"),
+        Some(30_000)
+    );
+
+    // December holds them now; January was sent. January is named and not touched.
+    let january = calculated_for(&w, w.entity, "2027-01").await;
+    payroll::runs::review(&w.module, &caller(&w.hr), &meta(), january)
+        .await
+        .unwrap();
+    let seen = payroll::run_delete::preview(&w.module, &caller(&w.hr), december)
+        .await
+        .unwrap();
+    assert_eq!(seen.later_runs.len(), 1);
+    assert_eq!(seen.later_runs[0].status, RunStatus::Reviewed);
+    delete_run(&w, &w.hr, december).await.unwrap();
+    assert_eq!(state(&w, january).await, (RunStatus::Reviewed, false));
+    w.db.drop_database().await;
+}
+
+/// Two months deleted at the same moment, each touching the other's people: both go.
+#[tokio::test]
+async fn two_runs_are_deleted_at_once() {
+    let w = world().await;
+    loan_and_penalty(&w).await;
+    let november = calculated_for(&w, w.entity, "2026-11").await;
+    let december = calculated_for(&w, w.entity, "2026-12").await;
+    let (one, two) = tokio::join!(
+        delete_run(&w, &w.hr, november),
+        delete_run(&w, &w.owner, december)
+    );
+    one.unwrap();
+    two.unwrap();
+    assert_eq!(number_of(&w, "SELECT count(*) FROM payroll_runs").await, 0);
+    w.db.drop_database().await;
+}
+
+/// Deleting and calculating at the same moment: one waits for the other, and nothing is left held by a
+/// run that is gone.
+#[tokio::test]
+async fn a_run_is_not_calculated_and_deleted_at_once() {
+    let w = world().await;
+    let run = calculated_for(&w, w.entity, "2026-11").await;
+    let (hr, meta) = (caller(&w.hr), meta());
+    let (calculated, deleted) = tokio::join!(
+        payroll::runs::calculate_run(&w.module, &hr, &meta, run),
+        delete_run(&w, &w.owner, run)
+    );
+    deleted.unwrap();
+    if let Err(error) = calculated {
+        assert_eq!(error.code, ErrorCode::NotFound);
+    }
+    assert_eq!(
+        number_of(&w, "SELECT count(*) FROM payroll_payslips").await,
+        0
+    );
+    w.db.drop_database().await;
+}
+
+/// Once sent, a run stays: while it is sent, after it came back, and for the database as well.
+#[tokio::test]
+async fn a_run_that_was_ever_sent_is_not_deleted() {
+    const DELETE: &str = "DELETE FROM payroll_runs WHERE id = $1";
+    let w = world().await;
+    let run = calculated_for(&w, w.entity, "2026-11").await;
+    let sent = payroll::runs::review(&w.module, &caller(&w.hr), &meta(), run)
+        .await
+        .unwrap();
+    let kept = |error: kernel::AppError, code: &str| {
+        assert_eq!(
+            refusal_of(error),
+            (ErrorCode::Conflict, vec![detail("status", code)])
+        );
+    };
+    kept(
+        delete_run(&w, &w.hr, run).await.unwrap_err(),
+        "RUN_NOT_OPEN",
+    );
+    owner_decides(&w, sent.approval_request_id.unwrap(), Decision::Reject)
+        .await
+        .unwrap();
+    drain(&w).await;
+    // Back, and calculated again: it looks like a run that was never sent.
+    calculate(&w, run).await;
+    assert_eq!(state(&w, run).await.0, RunStatus::Calculated);
+    kept(delete_run(&w, &w.hr, run).await.unwrap_err(), "WAS_SENT");
+    let error = payroll::run_delete::preview(&w.module, &caller(&w.hr), run)
+        .await
+        .unwrap_err();
+    kept(error, "WAS_SENT");
+
+    // Without its payslips and entries nothing else would stop the database.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    for statement in [
+        "DELETE FROM payroll_payslips WHERE run_id = $1",
+        // Not even when the two columns are emptied: the approval request stays.
+        "UPDATE payroll_runs SET reviewed_at = NULL, approval_request_id = NULL WHERE id = $1",
+    ] {
+        sqlx::query(statement)
+            .bind(run)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    let error = sqlx::query(DELETE)
+        .bind(run)
+        .execute(&mut *tx)
+        .await
+        .unwrap_err();
+    let code = error.as_database_error().and_then(|e| e.code());
+    assert_eq!(code.as_deref(), Some("23514"));
+    tx.rollback().await.unwrap();
+
+    // A worker never deletes a run, not even one that was never sent.
+    let december = calculated_for(&w, w.entity, "2026-12").await;
+    let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
+    let error = sqlx::query(DELETE)
+        .bind(december)
+        .execute(&mut *tx)
+        .await
+        .unwrap_err();
+    let code = error.as_database_error().and_then(|e| e.code());
+    assert_eq!(code.as_deref(), Some("42501"));
+    tx.rollback().await.unwrap();
+
+    // Locked.
+    approve(&w, run).await;
+    lock(&w, run).await;
+    kept(
+        delete_run(&w, &w.hr, run).await.unwrap_err(),
+        "RUN_NOT_OPEN",
+    );
+    w.db.drop_database().await;
+}

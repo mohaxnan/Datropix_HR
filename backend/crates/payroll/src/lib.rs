@@ -61,6 +61,7 @@ pub mod payslip_pdf;
 pub mod payslips;
 pub mod receipts;
 pub mod reporting;
+pub mod run_delete;
 pub mod run_table;
 pub mod runs;
 pub mod stand_in;

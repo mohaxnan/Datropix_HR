@@ -2799,7 +2799,18 @@ export interface paths {
         get: operations["getPayrollRun"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * @description Deletes a run that was never sent for approval (DRAFT or CALCULATED, `reviewed_at` and
+         *     `approval_request_id` null), with its entries, their files and its payslips. The loan instalments,
+         *     penalties and refunds it held are free for the next run, and the month can be started again. A later
+         *     run that was calculated with somebody for whom something became free asks for a new calculation
+         *     (`needs_recalculation`); one that was already sent is refused when it is locked, when the pay differs.
+         *     Show `previewPayrollRunDeletion` first.
+         *     Needs `payroll.run.manage`. 404 unknown run, also when it was deleted a moment ago; 409 `status`
+         *     RUN_NOT_OPEN when it is sent, approved or locked, WAS_SENT when it is open again but was sent before.
+         *     Audited (month, legal entity, status, number of people, totals).
+         */
+        delete: operations["deletePayrollRun"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2845,6 +2856,26 @@ export interface paths {
             cookie?: never;
         };
         get: operations["getPayrollComparison"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/runs/{run_id}/deletion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description What deleting this run would take away and set free, to show before the confirmation. Nothing is changed.
+         *     The same right and the same 404 / 409 as `deletePayrollRun`.
+         */
+        get: operations["previewPayrollRunDeletion"];
         put?: never;
         post?: never;
         delete?: never;
@@ -8820,6 +8851,21 @@ export interface components {
          * @enum {string}
          */
         LateCountsFrom: "PERIOD_START" | "AFTER_GRACE";
+        /** @description A run of a later month that the deletion touches. */
+        LaterRun: {
+            /** Format: uuid */
+            legal_entity_id: string;
+            /** @description `YYYY-MM` */
+            month: string;
+            /**
+             * Format: int64
+             * @description People in it for whom something becomes free.
+             */
+            people: number;
+            /** Format: uuid */
+            run_id: string;
+            status: components["schemas"]["RunStatus"];
+        };
         LeaveBalance: {
             /**
              * Format: int64
@@ -10864,6 +10910,52 @@ export interface components {
              * @description Payslips with at least one warning.
              */
             warning_count: number;
+        };
+        /** @description What deleting a run takes away and sets free. */
+        PayrollRunDeletion: {
+            /**
+             * Format: int64
+             * @description One-off entries typed into the run. They are gone for good.
+             */
+            entries: number;
+            /**
+             * Format: int64
+             * @description Files of these entries, also those still being checked.
+             */
+            files: number;
+            /**
+             * @description The runs of later months, not locked, with a payslip of somebody for whom something becomes
+             *     free: oldest first. A CALCULATED one must be calculated again; one that was sent or approved is
+             *     refused when it is locked, when the pay is different then.
+             */
+            later_runs: components["schemas"]["LaterRun"][];
+            /** Format: uuid */
+            legal_entity_id: string;
+            /**
+             * Format: int64
+             * @description Loan and advance installments that are free for the next run.
+             */
+            loan_installments: number;
+            /** @description `YYYY-MM` */
+            month: string;
+            /**
+             * Format: int64
+             * @description Penalties that are free for the next run.
+             */
+            penalties: number;
+            /**
+             * Format: int64
+             * @description People with a payslip in the run; 0 for a draft.
+             */
+            people: number;
+            /**
+             * Format: int64
+             * @description Refunds after an objection that are owed again.
+             */
+            refunds: number;
+            /** Format: uuid */
+            run_id: string;
+            status: components["schemas"]["RunStatus"];
         };
         /** @description A new run. */
         PayrollRunInput: {
@@ -21625,6 +21717,35 @@ export interface operations {
             };
         };
     };
+    deletePayrollRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted, with its entries, their files and its payslips. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     calculatePayrollRun: {
         parameters: {
             query?: never;
@@ -21705,6 +21826,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunComparison"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    previewPayrollRunDeletion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What deleting the run would take away and set free. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollRunDeletion"];
                 };
             };
             /** @description Any error, in the standard error format. */
