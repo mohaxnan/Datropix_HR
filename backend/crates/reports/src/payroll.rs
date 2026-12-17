@@ -296,10 +296,12 @@ struct ComponentSum {
 
 impl ComponentSum {
     fn new(line: &PayLine) -> Self {
+        let own = |name: &Option<String>| name.clone().filter(|_| line.correction.is_none());
         ComponentSum {
             kind: line.kind,
-            name_ar: line.name_ar.clone().unwrap_or_default(),
-            name_en: line.name_en.clone(),
+            // A correction line is named after its month (T-0203), the sum over all of them is not.
+            name_ar: own(&line.name_ar).unwrap_or_default(),
+            name_en: own(&line.name_en),
             amount: 0,
             employees: BTreeSet::new(),
         }
@@ -525,6 +527,7 @@ mod tests {
             name_ar: None,
             name_en: None,
             overtime: None,
+            correction: None,
         }
     }
 
@@ -563,6 +566,7 @@ mod tests {
             },
             warnings: vec![],
             component_names: vec![],
+            payment: None,
         }
     }
 

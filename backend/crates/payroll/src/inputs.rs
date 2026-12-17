@@ -51,7 +51,7 @@ const NO_INPUT: [&str; 7] = [
 /// thought of counts and costs a second look, never a wrong payslip. Whoever makes the calculation
 /// read more takes its name out. The attendance sheet is missing on purpose: payroll will read it
 /// (T-0149 part 3).
-const NO_INPUT_ACTIONS: [&str; 33] = [
+const NO_INPUT_ACTIONS: [&str; 34] = [
     "discipline.violation.acknowledge",
     "discipline.violation.record",
     "discipline.violation.statement",
@@ -62,6 +62,7 @@ const NO_INPUT_ACTIONS: [&str; 33] = [
     "payroll.entry_file.template",
     "payroll.payslip.download",
     "payroll.payslip.download_many",
+    "payroll.payslip_correction.download",
     "payroll.run.export_wps",
     "people.employee.link_user",
     "people.employee_contact.update",
@@ -390,7 +391,7 @@ fn due(p: &Payslip, of: fn(&str) -> bool) -> BTreeMap<(&str, bool), i64> {
     sums
 }
 
-fn is_penalty(code: &str) -> bool {
+pub(crate) fn is_penalty(code: &str) -> bool {
     code == PenaltyKind::Deduction.line_code()
         || code == PenaltyKind::Suspension.line_code()
         || code == discipline::payroll::REFUND_LINE
@@ -485,6 +486,7 @@ mod tests {
             },
             warnings: vec![],
             component_names: vec![],
+            payment: None,
         }
     }
 

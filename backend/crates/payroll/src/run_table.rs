@@ -639,6 +639,7 @@ mod tests {
             name_ar: None,
             name_en: None,
             overtime: None,
+            correction: None,
         }
     }
 
@@ -680,6 +681,7 @@ mod tests {
             },
             warnings: Vec::new(),
             component_names: Vec::new(),
+            payment: None,
         }
     }
 

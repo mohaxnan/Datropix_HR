@@ -559,7 +559,7 @@
     "violation_statement": "تقديم إفادتك في مخالفة مسجّلة",
     "objection_answer": "الرد على اعتراض {{employee}}",
     "payroll_review": "مراجعة مسير الرواتب",
-    "payroll_pay": "تحويل الرواتب وقفل المسير",
+    "payroll_pay": "صرف الرواتب وتسجيل من دُفع له",
     "document_renew": "تجديد وثيقة {{employee}}",
     "onboarding": "تجهيز تعيين {{employee}}",
     "offboarding": "إخلاء طرف {{employee}}"
@@ -590,7 +590,7 @@
       "VIOLATION_RECORDED": "تُسجَّل مخالفة",
       "OBJECTION_FILED": "يُقدَّم اعتراض على مخالفة",
       "PAYROLL_RUN_CALCULATED": "يُحسب مسير الرواتب",
-      "PAYROLL_RUN_APPROVED": "يُعتمد مسير الرواتب",
+      "PAYROLL_RUN_LOCKED": "يُقفل مسير الرواتب",
       "DOCUMENT_EXPIRING": "تقترب وثيقة موظف من الانتهاء",
       "EMPLOYEE_HIRED": "يُعيَّن موظف جديد",
       "EOS_CASE_OPENED": "تبدأ نهاية خدمة موظف"
