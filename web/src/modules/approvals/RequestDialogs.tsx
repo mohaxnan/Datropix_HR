@@ -206,7 +206,7 @@ export function CancelDialog({
   onClose,
   onCancelled,
 }: {
-  request: ApprovalRequest;
+  request: Pick<ApprovalRequest, 'id'>;
   onClose: () => void;
   onCancelled: (request: ApprovalRequest) => void;
 }) {

@@ -33,8 +33,8 @@ export function CorrectionFactsLine({ facts }: { facts: unknown }) {
   );
 }
 
-/** What the day looks like now (before the correction is applied), so the approver can compare. */
-function RecordedDay({ employeeId, date }: { employeeId: string; date: string }) {
+/** What the day looks like now, so the approver can compare it with what is asked. */
+export function RecordedDay({ employeeId, date }: { employeeId: string; date: string }) {
   const { t } = useTimeTranslation();
   const client = useApiClient();
   const { state } = useApiLoad(() => timeApi.employeeAttendance(client, employeeId, date, date), [client, employeeId, date]);

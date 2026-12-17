@@ -15,9 +15,9 @@ import { lettersApi } from '@/modules/letters/lettersApi';
 import { loansApi } from '@/modules/loans/loansApi';
 import { LOANS_PATHS } from '@/modules/loans/paths';
 import { formatSar } from '@/modules/payroll/payrollModel';
-import { useMonthLabel } from '@/modules/time/timeUi';
+import { useDuration, useMonthLabel } from '@/modules/time/timeUi';
 import type { ApprovalRequest } from './approvalsTypes';
-import { usePick } from './approvalsUi';
+import { Ltr, usePick } from './approvalsUi';
 import { type FactRow, type FactValue, readFacts } from './requestFacts';
 import { useApprovalsTranslation } from './useApprovalsTranslation';
 
@@ -26,6 +26,7 @@ function useFactText() {
   const { t } = useApprovalsTranslation();
   const dates = useDateFormatters();
   const monthLabel = useMonthLabel();
+  const duration = useDuration();
   const pick = usePick();
   return (value: Exclude<FactValue, { kind: 'violation' }>): ReactNode => {
     switch (value.kind) {
@@ -45,6 +46,19 @@ function useFactText() {
         return value.months.map(monthLabel).join(t('fact.separator'));
       case 'date':
         return dates.civil(value.date);
+      case 'hours':
+        return (
+          <span className="whitespace-nowrap">
+            <Ltr>{value.from}</Ltr> – <Ltr>{value.to}</Ltr>
+          </span>
+        );
+      case 'minutes':
+        return duration(value.minutes);
+      case 'monthMinutes': {
+        if (value.limit === null) return duration(value.minutes);
+        const numbers = { total: duration(value.minutes), limit: duration(value.limit) };
+        return t(value.minutes > value.limit ? 'fact.monthOver' : 'fact.monthOfLimit', numbers);
+      }
       case 'name':
         return pick(value.ar, value.en);
       case 'names':

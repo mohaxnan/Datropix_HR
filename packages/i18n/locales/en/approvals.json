@@ -273,7 +273,8 @@
       "employee": "Employee",
       "other": "A company role"
     },
-    "sentFromRecord": "A payroll run's request can't be sent again. Open the run, correct and recalculate it, then send it for approval from its own page."
+    "sentFromRecord": "A payroll run's request can't be sent again. Open the run, correct and recalculate it, then send it for approval from its own page.",
+    "aboutYou": "This request is about you, so you do not decide it. Somebody else does."
   },
   "history": {
     "SUBMIT": "Request submitted",
@@ -1046,6 +1047,12 @@
       "settle_amount": "Early payment amount",
       "settle_effect": "Effect of the payment",
       "intended_on": "Day they plan to pay",
+      "absence_date": "Day of the short absence",
+      "absence_hours": "Time",
+      "absence_minutes": "Duration",
+      "absence_month": "Total of the month",
+      "absence_minutes_number": "Short absence in minutes",
+      "absence_month_number": "The month's short absences in minutes",
       "custody_kind": "Request",
       "custody_category": "Category",
       "custody_type": "Requested type",
@@ -1150,7 +1157,9 @@
     "more_other": "The request has {{count}} more details that can't be shown here. Ask the requester about them before you decide.",
     "separator": ", ",
     "loading": "Loading…",
-    "noName": "The name can't be shown here. Ask the requester."
+    "noName": "The name can't be shown here. Ask the requester.",
+    "monthOfLimit": "{{total}} of a limit of {{limit}}",
+    "monthOver": "{{total}} of a limit of {{limit}}, above the limit"
   },
   "resubmit": {
     "title": "Resubmit request",
@@ -1167,6 +1176,7 @@
       "loan_change": "After that, ask for the change again from the loan's page.",
       "discipline_penalty": "After that, record the violation again; the employee gets a new notice. A violation discovered more than 30 days ago can't be recorded.",
       "eos_settlement": "After that, the settlement is a draft again: correct and recalculate it on its page, then send it for approval as a new request.",
+      "short_absence": "After that, ask for a new short absence with the right time from the short absence page.",
       "custody_request": "After that, send a new custody request from the My custody page."
     },
     "typeFailed": "The request type couldn't be loaded, so the details can't be changed now. If you send the request, it goes with its current details.",

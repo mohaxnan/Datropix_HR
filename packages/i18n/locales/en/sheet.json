@@ -39,15 +39,10 @@
   },
   "payNote": "This does not change any pay now.",
   "unit": {
-    "minutes_one": "{{count}} minute",
-    "minutes_other": "{{count}} minutes",
-    "hours_one": "{{count}} hour",
-    "hours_other": "{{count}} hours",
     "days_one": "{{count}} day",
     "days_other": "{{count}} days",
     "employees_one": "{{count}} employee",
-    "employees_other": "{{count}} employees",
-    "join": "{{a}} {{b}}"
+    "employees_other": "{{count}} employees"
   },
   "group": {
     "decide": "Needs your decision",
@@ -140,7 +135,8 @@
   "effect": {
     "none": "Not deducted",
     "minutes": "Deducted: {{minutes}}",
-    "waived": "This day is waived"
+    "waived": "This day is waived",
+    "excused": "Not counted, covered by an approved short absence"
   },
   "own": {
     "row": "This is your own record. A colleague with access or the account owner decides it.",
@@ -323,7 +319,8 @@
       "waiting": "Overtime waiting",
       "refused": "Overtime refused",
       "waived": "Waived minutes",
-      "missing": "Days with a missing punch"
+      "missing": "Days with a missing punch",
+      "covered": "Minutes covered by a short absence"
     }
   },
   "panel": {
@@ -559,5 +556,21 @@
     "late": "This month's sheet is confirmed. If your request is approved, the difference is reviewed for a later salary.",
     "failed": "The state of your sheet could not be shown. The rest of the page works.",
     "retry": "Try again"
+  },
+  "short": {
+    "settled": "Settled by an approved short absence",
+    "approved": "Approved short absence:",
+    "pending": "Short absence waiting for approval:",
+    "open": "Open the request",
+    "punches": "Punches: {{value}}",
+    "noPunch": "none",
+    "covered": "The short absence covers {{value}}",
+    "mine": "Covered by a short absence",
+    "nothing": {
+      "confirmed": "It has no effect on the confirmed numbers. If it was approved after the confirmation, its effect, if any, is under \"Changes after the confirmation\".",
+      "absent": "The day has no punch at all, so it stays an absence and you decide it.",
+      "missing": "The day lacks a punch, so the short absence does not count until the time is complete.",
+      "none": "It covered nothing: no minutes count against him in these hours."
+    }
   }
 }
