@@ -192,3 +192,5 @@ under the next net, not inside it (D5). Open legal points: spec §15. Questions 
   3. Spec §5.3 names three ways for an objection. "The transfer came back" is slice 5; until then the page says: undo the record, pay, record again.
   4. An objection made before the payment was undone and recorded again is known to the server only: its refusal has a sentence that points to the history.
   5. Not here: `corr.against` (spec §6.2, a correction against him while the month is unpaid). A small follow-up now that T-0203 web (#537) is on main.
+- 2026-12-17 claude-web: `corr.against` (spec §6.2) on the payments page, branch `task/T-0150-corr-against`: shown on rows that are still due, from the list of open
+  corrections. For somebody who left it says that no coming run deducts it. If the corrections cannot be read, the page says so.

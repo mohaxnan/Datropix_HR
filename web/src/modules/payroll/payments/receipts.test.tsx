@@ -11,7 +11,10 @@ import { renderScreen } from '@/test/fakeApi';
 import { PAYROLL_PATHS } from '../paths';
 import { PayrollRoutePage } from '../PayrollRoutePage';
 import { PayrollRunsPage } from '../PayrollRunsPage';
-import { earliestSheet, inTab, receiptProblem, type RunPaymentItem } from './paymentsModel';
+import { payrollApi } from '../payrollApi';
+import { formatSar } from '../payrollModel';
+import type { PayslipCorrection } from '../payrollTypes';
+import { earliestSheet, inTab, owedBack, receiptProblem, type RunPaymentItem } from './paymentsModel';
 
 // The receipt of a salary: the employee's answer and the signed sheet (T-0150 slice 2).
 vi.setConfig({ testTimeout: 30_000 });
@@ -145,6 +148,34 @@ describe('the signed sheet', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'تراجع عن تسجيل الكشف' })).toBeInTheDocument());
     expect(screen.getByText(`كتب: ${NOTE}`)).toBeInTheDocument();
     expect(screen.getByText(/كشفًا وقّعه الموظف بتاريخ/)).toBeInTheDocument();
+  });
+});
+
+describe('a correction against him while the month is unpaid (spec 16 §6.2)', () => {
+  it('stands on his row, also that no run deducts it once he left; the amount does not change', async () => {
+    const api = setup();
+    const slip = api.slips[4]!;
+    const draft = { start_from: 'PAID' as const, keep: [], lines: [{ code: 'WORK_DAYS_DEDUCTED', days: 1 }] };
+    const preview = await payrollApi.previewCorrection(api.client, api.run.id, slip.employee_id, draft);
+    await payrollApi.createCorrection(api.client, api.run.id, slip.employee_id, { draft, check: preview.data!.check, reason: 'يوم غياب لم يُحسم', consent_on: api.db.today });
+    const owed = formatSar(-preview.data!.figures.net_difference);
+    const view = api.open();
+    const row = within(await screen.findByRole('row', { name: new RegExp(api.nameOf(4)) }, { timeout: 10_000 }));
+    expect(await row.findByText(`لهذه القسيمة تصحيح بمبلغ ${owed} ر.س على الموظف، ويُحسم في مسير لاحق. المبلغ هنا لم يتغير.`)).toBeInTheDocument();
+    expect(row.getByText(formatSar(slip.net_amount))).toBeInTheDocument();
+    expect(screen.getAllByText(/تصحيح بمبلغ/)).toHaveLength(1);
+    view.unmount();
+
+    api.db.people.employees.find(({ id }) => id === slip.employee_id)!.status = 'INACTIVE';
+    api.open();
+    expect(await screen.findByText(/وقد انتهت خدمته فلن يحسمه مسير قادم/, {}, { timeout: 10_000 })).toBeInTheDocument();
+  });
+
+  it('corrections of one payslip are added up, others are left out', () => {
+    const one = (id: string, run: string, difference: number) =>
+      ({ run_id: run, employee: { id }, figures: { net_difference: difference }, still_owed: Math.abs(difference), waits_for: 'NEXT_RUN' }) as unknown as PayslipCorrection;
+    const found = owedBack('r', [one('a', 'r', -500), one('a', 'r', 200), one('b', 'r', 300), one('c', 'x', -900)]);
+    expect([...found]).toEqual([['a', { amount: 300, gone: false }]]);
   });
 });
 

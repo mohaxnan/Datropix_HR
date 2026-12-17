@@ -1,5 +1,6 @@
 import type { Schemas } from '@datropix/api-client';
 import { instantToCivilDate } from '@datropix/date-utils';
+import type { PayslipCorrection } from '../payrollTypes';
 
 // Who was paid from a locked run (T-0150 slice 1, specs/ux/16). The system records payments; it sends none.
 
@@ -65,6 +66,17 @@ export function receiptProblem(signedOn: string, items: readonly RunPaymentItem[
   if (signedOn > today) return 'payments.error.SHEET_FUTURE';
   const earliest = earliestSheet(items);
   return earliest && signedOn < earliest ? 'payments.error.SHEET_EARLY' : undefined;
+}
+
+/** What open corrections of this run still take from a person, by employee id (spec 16 §6.2); `gone` = no coming run will. */
+export function owedBack(runId: string, corrections: readonly PayslipCorrection[]): Map<string, { amount: number; gone: boolean }> {
+  const net = new Map<string, { amount: number; gone: boolean }>();
+  for (const one of corrections) {
+    if (one.run_id !== runId) continue;
+    const owed = Math.sign(one.figures.net_difference) * one.still_owed;
+    net.set(one.employee.id, { amount: (net.get(one.employee.id)?.amount ?? 0) + owed, gone: one.waits_for === 'FINAL_SETTLEMENT' });
+  }
+  return new Map([...net].flatMap(([id, { amount, gone }]) => (amount < 0 ? [[id, { amount: -amount, gone }] as const] : [])));
 }
 
 const targets = (items: readonly RunPaymentItem[]) => items.map(({ payslip_id, version }) => ({ payslip_id, expected_version: version }));
