@@ -33,6 +33,11 @@
   LESSONS: a fixture that needs a LOCKED run cannot make it in one INSERT: the isolation suite seeds four locked months whose ids sort last,
   because `some_id` and the probes take the first run; a trigger that looks a parent up must let an unknown one pass, so that the foreign
   key or RLS answers (23503 / 42501); the contract text can be made from the Rust types with a small script.
+- 2026-12-17 IN REVIEW T-0226 server, points 1, 3, 4 (branch task/T-0226-server, worktree `.claude/worktrees/t0226s`; the card is on the web branch, PR #513).
+  `components::code_for` gives an allowance its code: the one the company uses for that name, else `PAY_` + hash of the name (the same after a deletion).
+  `entry_import/workbook.rs` has a Hours column (`Cell::Time` = whole minutes). Not compiled locally. Point 2 (delete a run) follows with migration 0059.
+  LESSONS: check the GRANTs before promising "no migration" (0020 gives no DELETE on `payroll_runs`); Excel turns a typed 2.5 into a date in some
+  languages, so a column for hours is a text column.
 - 2026-12-16 IN REVIEW T-0206 slice 1, all requests of the company, server (branch task/T-0206-all-requests-of-the-company-s1, worktree
   `.claude/worktrees/be-t0206`, no migration): `approvals/src/overview.rs` + `reports/src/all_requests.rs`. Slice 2 = branch `…-s2`, on top of it:
   `approvals/src/remind.rs` (press + daily scan), `reports/src/request_print.rs` (PDF), setting `approvals.remind_before_days`; no migration.

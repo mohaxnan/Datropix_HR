@@ -342,9 +342,9 @@ async fn the_rows_shown_are_saved_and_the_refused_ones_are_corrected_alone() {
     assert_eq!(book.file_name, "payroll-entries-2026-11-refused.xlsx");
     let rows = cells(&book, "البنود");
     assert_eq!(rows.len(), 3);
-    assert_eq!(rows[0][7], "سبب الرفض");
+    assert_eq!(rows[0][8], "سبب الرفض");
     assert_eq!(rows[1][0], "9999");
-    assert!(rows[1][7].contains("لا يوجد"));
+    assert!(rows[1][8].contains("لا يوجد"));
     assert_eq!(rows[2][3], "=1+1");
     assert_eq!(rows[2][4], "-5");
 
@@ -507,6 +507,8 @@ async fn the_template_holds_the_runs_employees_and_the_names() {
     let codes: Vec<&str> = rows.iter().skip(1).map(|row| row[0].as_str()).collect();
     assert_eq!(codes, ["0003", "E001", "E002"]);
     assert!(rows[1][1].contains("تجريبي"));
+    // T-0226: overtime in hours, beside the minutes of older files.
+    assert!(rows[0][5].contains("2:30") && rows[0][6].contains("دقائق"));
     let names: Vec<String> = cells(&book, "الأسماء").into_iter().flatten().collect();
     assert!(names.iter().any(|name| name == NAME));
     assert!(names.iter().any(|name| name == "مخالفة مرورية"));
