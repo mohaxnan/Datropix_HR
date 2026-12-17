@@ -96,7 +96,7 @@ export function ExpiryBadge({ daysLeft, expiry, today }: { daysLeft?: number; ex
     case 'expired':
       return (
         <Badge tone="danger" icon={CircleAlertIcon}>
-          {state.days === 1 ? t('expiry.expiredOne') : t('expiry.expired', { n: state.days })}
+          {state.days === 1 ? t('expiry.expiredOne') : t('expiry.expired', { count: state.days })}
         </Badge>
       );
     case 'soon':
@@ -106,7 +106,7 @@ export function ExpiryBadge({ daysLeft, expiry, today }: { daysLeft?: number; ex
             ? t('expiry.expiredToday')
             : state.days === 1
               ? t('expiry.soonOne')
-              : t('expiry.soon', { n: state.days })}
+              : t('expiry.soon', { count: state.days })}
         </Badge>
       );
     default:

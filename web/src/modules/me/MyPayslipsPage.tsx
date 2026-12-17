@@ -40,7 +40,7 @@ export function MyPayslipsPage() {
       ) : (
         <>
           <TableRegion label={caption}>
-            <table className="w-full text-sm">
+            <table className="stack-table w-full text-sm">
               <caption className="sr-only">{caption}</caption>
               <thead className="bg-muted text-muted-foreground">
                 <tr>
@@ -62,13 +62,13 @@ export function MyPayslipsPage() {
                           {t('payslips.period', { from: dates.civil(slip.period_start), to: dates.civil(slip.period_end) })}
                         </span>
                       </th>
-                      <td className={money}>
+                      <td data-label={t('payslips.colGross')} className={money}>
                         <Sar halalas={slip.gross_amount} />
                       </td>
-                      <td className={money}>
+                      <td data-label={t('payslips.colDeductions')} className={money}>
                         <Sar halalas={slip.deduction_amount} />
                       </td>
-                      <td className={`${money} font-semibold`}>
+                      <td data-label={t('payslips.colNet')} className={`${money} font-semibold`}>
                         <Sar halalas={slip.net_amount} unit />
                       </td>
                       <td className={td}>

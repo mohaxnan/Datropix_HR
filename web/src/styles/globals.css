@@ -40,6 +40,37 @@
   }
 }
 
+/* A table of the employee's own records on a phone (T-0230): each row is a card, and every cell says its column,
+   so that the state and the buttons are never off the screen. Give the table `stack-table` and each cell that
+   needs its column `data-label`. Not in a layer, so it wins over the padding and alignment utilities of the cells. */
+@media (width < 40rem) {
+  .stack-table,
+  .stack-table > :is(tbody, tfoot),
+  .stack-table > :is(tbody, tfoot) > tr,
+  .stack-table > :is(tbody, tfoot) > tr > :is(th, td) {
+    display: block;
+    text-align: start;
+  }
+
+  .stack-table > thead {
+    display: none;
+  }
+
+  .stack-table > :is(tbody, tfoot) > tr {
+    padding: calc(var(--spacing) * 3) calc(var(--spacing) * 4);
+  }
+
+  .stack-table > :is(tbody, tfoot) > tr > :is(th, td) {
+    padding: calc(var(--spacing) * 1) 0;
+  }
+
+  .stack-table [data-label]::before {
+    content: attr(data-label) ": ";
+    color: var(--color-muted-foreground);
+    font-weight: var(--font-weight-normal);
+  }
+}
+
 /* Printing (payslips, T-0121w): one A4 page, the app shell hidden by `print:hidden` on its parts. */
 @media print {
   @page {

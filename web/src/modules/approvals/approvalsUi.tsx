@@ -173,12 +173,12 @@ export function useStepActorLabel(roles?: readonly RoleView[] | null) {
 }
 
 /** The name the server gives to the path every request type starts with. */
-const SEEDED_PATH_NAME = 'Default';
+const SEEDED_PATH_NAMES: readonly string[] = ['Default', 'Fallback'];
 
 /** A path's name as the company reads it: the seeded English name is said in the active language. */
 export function useChainName() {
   const { t } = useApprovalsTranslation();
-  return (name: string): string => (name === SEEDED_PATH_NAME ? t('chains.defaultName') : name);
+  return (name: string): string => (SEEDED_PATH_NAMES.includes(name) ? t('chains.defaultName') : name);
 }
 
 /** "—" for a missing value, read out as "Not set". */
