@@ -854,7 +854,8 @@ paths:
         `payroll.overtime_day_hours` `EIGHT_OR_CONTRACT` (default) | `CONTRACT` (see OvertimeDayRule) ·
         `payroll.missing_punch_deduction` `UNSET` | `NONE` · `payroll.attendance_difference_recovery`
         `ONE_BY_ONE` | `OFF` · `time.sheet_open_exceptions` `WARN` | `STOP` · `time.sheet_close_day` `MONTH_END`
-        | `"20"`–`"28"` (text) · `approvals.remind_before_days` 0–14 (default 1; 0 = off) · `time.late_rounding_minutes` 0 | 5 | 10 | 15 · `security.session_idle_minutes` 5–60 (default 30) ·
+        | `"20"`–`"28"` (text) · `approvals.remind_before_days` 0–14 (default 1; 0 = off) · `time.late_rounding_minutes` 0 | 5 | 10 | 15 ·
+        `time.short_absence_month_minutes` 0–6000 (0 = no limit, default) · `time.short_absence_over_limit` `WARN` (default) | `STOP` · `security.session_idle_minutes` 5–60 (default 30) ·
         `security.session_absolute_minutes` 60–1440 (default 720) · `security.mfa_policy` `ADMINS` |
         `ALL_USERS` (OWNER and HR_ADMIN always need MFA) · `security.password_min_length` 12–128.
         Audited: one event per key whose value changes — `security_alert.setting.update` for
@@ -1934,6 +1935,191 @@ paths:
             application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
               schema:
                 $ref: "#/components/schemas/XlsxWorkbook"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employee-drafts:
+    get:
+      tags:
+        - people
+      operationId: listEmployeeDrafts
+      description: "Needs `people.employee.write` for the whole company. People whose entry was not finished. They are not employees and count nowhere. Everybody with this right sees the drafts of the whole company."
+      responses:
+        "200":
+          description: "The people your company has not finished entering, last saved first."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmployeeDraftList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - people
+      operationId: createEmployeeDraft
+      description: "Needs `people.employee.write` for the whole company. Saves a half-entered person, encrypted. Nothing is required and nothing is checked but the size (400 `data` TOO_LONG above 16 KB). 409 `drafts` LIMIT_REACHED at 100 open drafts. Audited with the names of the fields, without values."
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmployeeDraftData"
+        required: true
+      responses:
+        "201":
+          description: "The saved draft. It is not an employee."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmployeeDraft"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employee-drafts/{draft_id}:
+    get:
+      tags:
+        - people
+      operationId: getEmployeeDraft
+      description: "Needs `people.employee.write` for the whole company. 404 for an unknown draft and for one that has ended."
+      parameters:
+        - name: draft_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "The draft with everything entered so far."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmployeeDraft"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      tags:
+        - people
+      operationId: updateEmployeeDraft
+      description: "Needs `people.employee.write` for the whole company. Full replace. 409 `version` DRAFT_CHANGED when somebody saved meanwhile."
+      parameters:
+        - name: draft_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmployeeDraftUpdate"
+        required: true
+      responses:
+        "200":
+          description: "The saved draft; its 30 days start again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmployeeDraft"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags:
+        - people
+      operationId: deleteEmployeeDraft
+      description: "Needs `people.employee.write` for the whole company. Audited."
+      parameters:
+        - name: draft_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: "Deleted for good."
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employee-drafts/{draft_id}/finish:
+    post:
+      tags:
+        - people
+      operationId: finishEmployeeDraft
+      description: "Needs `people.employee.write` for the whole company. Makes the employee, and his first contract when `contract` is filled in, and deletes the draft: all or nothing. 400 names every missing (REQUIRED) or wrong field; those of the contract begin with `contract.`. The other refusals are those of `createEmployee`. Audited."
+      parameters:
+        - name: draft_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmployeeDraftFinish"
+        required: true
+      responses:
+        "201":
+          description: "The new employee; the draft is gone."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Employee"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/{employee_id}/summary/pdf:
+    post:
+      tags:
+        - people
+      operationId: createEmployeeSummaryPdf
+      description: "Needs `people.employee.read` for the whole company; the parts HOME, EMERGENCY and DEPENDANTS also `people.personal.read`. Without the right to one chosen part the whole paper is refused (403). Pay and IBAN stand only in PAY, identity numbers only in IDENTITY_NUMBERS. Audited with the parts; opening private parts is audited as on the screen."
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PersonSummaryInput"
+        required: true
+      responses:
+        "200":
+          description: "The chosen parts of the employee's file as an A4 PDF (attachment, not cached). Audited."
+          content:
+            application/pdf:
+              schema:
+                $ref: "#/components/schemas/PdfDocument"
         default:
           description: Any error, in the standard error format.
           content:
@@ -5528,6 +5714,194 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/time/short-absences:
+    get:
+      tags: [time]
+      operationId: listShortAbsences
+      summary: Hours away inside a work day (T-0207), newest work date first.
+      parameters:
+        - name: employee_id
+          in: query
+          description: "One employee (scope-checked). Omit: the whole company with a company-wide `time.attendance.read`, otherwise your own."
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [PENDING, APPROVED, REJECTED, CANCELLED, WITHDRAWN]
+        - name: limit
+          in: query
+          description: Page size, 1–200 (default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 200
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: A page of short absences.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShortAbsencePage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags: [time]
+      operationId: submitShortAbsence
+      summary: Ask to be away for some hours of one work day.
+      description: |
+        For yourself: `time.correction.submit`; for another employee: `time.correction.submit_on_behalf` covering him.
+        Built-in request type `short_absence`, default path: the direct manager. Approved, the monthly sheet does not count
+        these hours as late, early leave or short hours; on a confirmed sheet that is a difference (cause SHORT_ABSENCE).
+        Payroll reads the sheet later (T-0149 part 3): until then an approval changes no pay. A day without any punch stays
+        an absence.
+        400 `work_date` TOO_FAR_AHEAD (more than 62 days) / NOT_A_WORK_DAY; `starts_at` OUTSIDE_WORK_DATE /
+        OUTSIDE_WORK_HOURS; `ends_at` BEFORE_START / OUTSIDE_WORK_DATE / WHOLE_DAY (ask for a leave); `reason`
+        INVALID_VALUE; `employee_id` NOT_LINKED. 409 `starts_at` OVERLAPS; `minutes` MONTHLY_LIMIT when the company stops
+        above its limit (settings `time.short_absence_month_minutes`, `time.short_absence_over_limit`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ShortAbsenceInput"
+      responses:
+        "201":
+          description: The short absence, PENDING in its approval chain.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShortAbsence"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/time/short-absences/preview:
+    get:
+      tags: [time]
+      operationId: previewShortAbsence
+      summary: What a short absence would do, before it is sent. Nothing is stored.
+      description: |
+        The rights of `submitShortAbsence`. Without the two times only the day and the limit are answered.
+        400 `starts_at` / `ends_at` REQUIRED when only one of them is given; the format errors of `submitShortAbsence`.
+      parameters:
+        - name: employee_id
+          in: query
+          description: Omit for yourself.
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: work_date
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: starts_at
+          in: query
+          description: Together with `ends_at`.
+          required: false
+          schema:
+            $ref: "#/components/schemas/Timestamp"
+        - name: ends_at
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/Timestamp"
+      responses:
+        "200":
+          description: The work periods of the day, the company's limit, and whether the request would be accepted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShortAbsencePreview"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/time/short-absences/{short_absence_id}:
+    get:
+      tags: [time]
+      operationId: getShortAbsence
+      description: "`time.attendance.read` covering the employee. 404 for an unknown id."
+      parameters:
+        - name: short_absence_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The short absence.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShortAbsence"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/time/short-absences/{short_absence_id}/withdrawal:
+    post:
+      tags: [time]
+      operationId: withdrawShortAbsence
+      summary: Take an approved short absence back.
+      description: |
+        Your own, before it begins: `time.correction.submit`. Anybody else's, at any time: `time.sheet.manage` covering him.
+        Its hours count again; on a confirmed sheet that is a difference. Sent again: the same answer. The approval itself
+        stays approved. He is told (SHORT_ABSENCE_WITHDRAWN) when somebody else did it.
+        403 `short_absence_id` OWN_RECORD for your own once it has begun; 409 `status` NOT_APPROVED (one that waits is
+        cancelled in its approval request); 400 `reason` INVALID_LENGTH.
+      parameters:
+        - name: short_absence_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ShortAbsenceWithdrawInput"
+      responses:
+        "200":
+          description: The short absence, WITHDRAWN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShortAbsence"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/time/employees/{employee_id}/attendance:
     get:
       tags:
@@ -6592,7 +6966,10 @@ paths:
         404 unknown code. A rename shows at once in the entries of open runs; a CALCULATED run that uses the name
         gets `needs_recalculation`. Runs that were sent for approval and their payslips keep the old name. 400
         as for the name of a new entry (RESERVED_NAME, TOO_LONG, …); 409 `name_ar` NAME_TAKEN when the company
-        has this name already (also a stopped one), LISTED_NAME for the name of a listed type.
+        has this name already (also a stopped or joined one), LISTED_NAME for the name of a listed type. 409 `code`
+        NAME_JOINED: the name was joined into another one and cannot be changed. `legal_basis` and its note are a
+        record for HR: they change no amount, no limit and no run. 400 `legal_basis` NOT_ALLOWED (an ADDITION) or
+        REQUIRED (a note without it), `legal_basis_note` TOO_LONG.
       parameters:
         - name: code
           in: path
@@ -6613,6 +6990,82 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CompanyEntryName"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/company-entry-names/{code}/join:
+    get:
+      tags:
+        - payroll
+      operationId: previewCompanyEntryNameJoin
+      description: |-
+        Step 1 of joining two of the company's names that mean the same: what it would do now. Writes nothing.
+        `code` is the name that goes, `into` the name that stays. Entries of open runs take the name `into`
+        (`moves`); runs sent for approval, approved or locked keep the old name with their payslips, columns and
+        reports. No amount changes. Needs `payroll.run.manage`. 404 unknown `code`; 400 `into` NOT_FOUND, SAME_NAME
+        or OTHER_KIND (an addition and a deduction never become one); 409 `code` or `into` NAME_JOINED (joined
+        before) and `into` NAME_STOPPED (use that name again first). The name that goes may be a stopped one.
+      parameters:
+        - name: code
+          in: path
+          description: "`code` of the name."
+          required: true
+          schema:
+            type: string
+        - name: into
+          in: query
+          description: "`code` of the name that stays."
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: What joining the two names would do now. Nothing is written.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EntryNameJoinPreview"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - payroll
+      operationId: joinCompanyEntryNames
+      description: |-
+        Step 2: joins the name `code` into the name `into`. It cannot be undone, so it wants the `check` of the
+        preview that was shown: 409 `check` CHANGED when the effect is another one by now (nothing is done; show the
+        preview again). Otherwise the refusals of the preview. Needs `payroll.run.manage`. The joined name stays in the
+        list with `joined_into` and `stopped_at` and cannot be changed any more. Typing it again, by hand or in an
+        Excel file, finds the name that stayed. CALCULATED runs whose entries moved get `needs_recalculation`. A run
+        that was sent before and is opened again (returned, or refused at the lock) gets it too, and its entries
+        follow with the calculation. The same join again answers 200 with `moved_entries` 0.
+      parameters:
+        - name: code
+          in: path
+          description: "`code` of the name."
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EntryNameJoinInput"
+        required: true
+      responses:
+        "200":
+          description: The names are one.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EntryNamesJoined"
         default:
           description: Any error, in the standard error format.
           content:
@@ -7154,6 +7607,9 @@ paths:
         Step 2 of the entry file: what saving it would do, row by row. Writes nothing and keeps no copy of the
         file. The bytes of an `.xlsx`, at most 2 MiB and 1000 filled rows; the columns are found by their
         header, in any order; formulas are never calculated (the value saved in the file counts).
+        Overtime: the hours column takes 2:30, a time cell of Excel or whole hours; a decimal such as 2.5 or 2,5 is
+        refused (`overtime_hours` DECIMAL_HOURS), and so is a row with hours and minutes (`overtime_hours`
+        BOTH_FILLED). Files with the minutes column only stay valid.
         Needs `payroll.run.manage`. 404 unknown run; 409 `status` RUN_NOT_OPEN once the run was sent for approval.
         The whole file is refused with one `file` code: EMPTY_FILE (nothing filled in), NOT_XLSX (also an .xls
         or a file with a password), MISSING_COLUMNS (and the field of each one with MISSING_COLUMN),
@@ -7228,7 +7684,8 @@ paths:
       description: |-
         Step 1 of the entry file: the Excel template of this run, one row per employee with number and name; kind
         and name have a list to choose from, and any other name may be typed. Rows left empty are skipped, and a
-        row may be copied for a second entry of the same employee.
+        row may be copied for a second entry of the same employee. Overtime is typed in the hours column (2:30, or
+        4 for whole hours) or in the minutes column.
         Needs `payroll.run.manage`. 404 unknown run; 409 `status` RUN_NOT_OPEN once the run was sent for approval.
       parameters:
         - name: run_id
@@ -7531,6 +7988,37 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PayrollRun"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/table/xlsx:
+    post:
+      tags:
+        - payroll
+      operationId: createPayrollRunTable
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RunTableInput"
+        required: true
+      responses:
+        "200":
+          description: "The salary table as an Excel workbook (attachment, not cached): the people and columns named, in their order, and the total of those people. Every amount is read from the stored payslips and written as a number, every name as text. Needs payroll.run.read. All or nothing. 404 unknown run; 409 `status` NOT_CALCULATED; else see RunTableInput. Audited."
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                $ref: "#/components/schemas/XlsxWorkbook"
         default:
           description: Any error, in the standard error format.
           content:
@@ -8763,7 +9251,7 @@ paths:
         required: true
       responses:
         "201":
-          description: The OPEN assignment; the asset is now ASSIGNED.
+          description: The OPEN assignment; the asset is now ASSIGNED. Never to oneself (400 OWN_CUSTODY).
           content:
             application/json:
               schema:
@@ -9000,7 +9488,7 @@ paths:
         required: true
       responses:
         "200":
-          description: "Moves an item to another employee in one step: the first assignment is RETURNED and a new one waits for the new employee's confirmation. Needs `custody.assignment.manage` on both. 400 `condition` RETURN_INSTEAD for DAMAGED / LOST. Never one's own item (400 OWN_CUSTODY). Both audited."
+          description: "Moves an item to another employee in one step: the first assignment is RETURNED and a new one waits for the new employee's confirmation. Needs `custody.assignment.manage` on both. 400 `condition` RETURN_INSTEAD for DAMAGED / LOST. Never one's own item, and never to oneself (400 OWN_CUSTODY). Both audited."
           content:
             application/json:
               schema:
@@ -12585,6 +13073,9 @@ components:
           description: The days this type counts (calendar or working days).
         leave_type_code:
           type: string
+        paper_required:
+          type: boolean
+          description: A request for these days is not taken without a paper.
         working_days:
           type: integer
           format: int64
@@ -12864,6 +13355,10 @@ components:
             - type: "null"
             - $ref: "#/components/schemas/LeaveCancellationRefusal"
           description: Null = it can be taken back.
+    LeavePaper:
+      type: string
+      description: "ATTACHED: there, checked. BEING_CHECKED: there, nobody can open it yet. UNUSABLE: something was sent, but it is harmful or could not be checked."
+      enum: [ ATTACHED, BEING_CHECKED, UNUSABLE ]
     LeaveRequest:
       type: object
       required: [ id, employee_id, leave_type_id, leave_type_code, start_date, end_date, days, pay_breakdown, status, approval_request_id, requested_by_membership_id, note, decided_at, created_at ]
@@ -12903,6 +13398,15 @@ components:
           description: The type version the request was counted with.
         note:
           type: [ string, "null" ]
+        paper:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/LeavePaper"
+          description: |-
+            Is there a paper, and can it be opened by those who may? Left out when there is none. Its name and content:
+            `/v1/files`, owner type `leave_request_paper`, for the employee himself and holders of `leave.paper.open`
+            with him in scope; 403 for others who see the request. More papers can be added there while the request is
+            PENDING or APPROVED (409 `leave_request_id` REQUEST_CLOSED afterwards); only HR removes one.
         pay_breakdown:
           type: array
           items:
@@ -12932,6 +13436,15 @@ components:
         note:
           type: [ string, "null" ]
           description: Up to 500 characters.
+        paper_file_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: |-
+            The paper of the leave, at most 10 files, sent before as `unsent` files (registerFile). 400 `paper_file_ids`
+            REQUIRED when the type asks for it (`paper_after_days`), TOO_MANY; 400 `paper_file_ids[i]` NOT_FOUND,
+            NOT_UPLOADED, HARMFUL or CHECK_FAILED. One still being checked may go along.
         start_date:
           $ref: "#/components/schemas/CivilDate"
       additionalProperties: false
@@ -12995,6 +13508,10 @@ components:
           type: string
         once_per_employment:
           type: boolean
+        paper_after_days:
+          type: [ integer, "null" ]
+          format: int32
+          description: A paper must come with a request of more counted days than this (0 = always). Left out = never.
         pay_bp:
           type: integer
           format: int32
@@ -13051,6 +13568,10 @@ components:
           type: string
         once_per_employment:
           type: boolean
+        paper_after_days:
+          type: [ integer, "null" ]
+          format: int32
+          description: "0–366: a paper must come with a request of more counted days than this (0 = always). Omit = never, also when the version before had a rule."
         pay_bp:
           type: integer
           format: int32
@@ -14251,6 +14772,12 @@ components:
           oneOf:
             - $ref: "#/components/schemas/CivilDate"
             - type: "null"
+        history_event_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "The line this save wrote into the employment history: the paper of the decision belongs to it (`/v1/files`, owner type `employment_event_paper`). Left out when nothing changed, and in lists."
         housing_allowance:
           $ref: "#/components/schemas/Money"
         id:
@@ -15689,6 +16216,230 @@ components:
           $ref: "#/components/schemas/OverviewRequests"
         tasks:
           $ref: "#/components/schemas/OverviewTasks"
+    EmployeeDraftContract:
+      type: object
+      description: "The first contract of a half-entered person. Nothing is required before the person is finished."
+      properties:
+        contract_type:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/ContractType"
+        start_date:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+        end_date:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+        probation_end_date:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+        weekly_hours:
+          type: [integer, "null"]
+          format: int32
+        basic_salary:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Money"
+        housing_allowance:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Money"
+              description: "Left out = 0."
+        other_allowances:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Money"
+              description: "Left out = 0."
+      additionalProperties: false
+    EmployeeDraftData:
+      type: object
+      description: "What is entered so far: the fields of a new employee and his first contract, all optional. They are stored as typed and checked when the person is finished."
+      properties:
+        step:
+          type: [string, "null"]
+          description: "Where the form was left; the server only keeps it."
+        employee_code:
+          type: [string, "null"]
+        first_name_ar:
+          type: [string, "null"]
+        second_name_ar:
+          type: [string, "null"]
+        third_name_ar:
+          type: [string, "null"]
+        family_name_ar:
+          type: [string, "null"]
+        first_name_en:
+          type: [string, "null"]
+        second_name_en:
+          type: [string, "null"]
+        third_name_en:
+          type: [string, "null"]
+        family_name_en:
+          type: [string, "null"]
+        national_id:
+          type: [string, "null"]
+        iqama_number:
+          type: [string, "null"]
+        passport_number:
+          type: [string, "null"]
+        iban:
+          type: [string, "null"]
+        nationality:
+          type: [string, "null"]
+        gender:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Gender"
+        birth_date:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/RecordedDate"
+        mobile:
+          type: [string, "null"]
+        hire_date:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+        legal_entity_id:
+          type: [string, "null"]
+          format: uuid
+        org_unit_id:
+          type: [string, "null"]
+          format: uuid
+        position_id:
+          type: [string, "null"]
+          format: uuid
+        manager_id:
+          type: [string, "null"]
+          format: uuid
+        contract:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmployeeDraftContract"
+              description: "Left out = the person is finished without a contract."
+      additionalProperties: false
+    EmployeeDraftUpdate:
+      type: object
+      description: "Full replace of a draft's content."
+      required:
+        - version
+        - data
+      properties:
+        version:
+          type: integer
+          format: int32
+          description: "The version the change is based on; 409 `version` DRAFT_CHANGED when somebody saved meanwhile."
+        data:
+          $ref: "#/components/schemas/EmployeeDraftData"
+      additionalProperties: false
+    EmployeeDraftFinish:
+      type: object
+      description: "Makes the employee from the draft."
+      required:
+        - version
+      properties:
+        version:
+          type: integer
+          format: int32
+          description: "The version that was read; 409 `version` DRAFT_CHANGED when somebody saved meanwhile."
+      additionalProperties: false
+    EmployeeDraft:
+      type: object
+      description: "A draft with its content."
+      required:
+        - id
+        - version
+        - created_by
+        - created_at
+        - updated_at
+        - expires_at
+        - data
+      properties:
+        id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+          format: int32
+        created_by:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmployeeRef"
+              description: "Who started it; null when that user has no employee record."
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        updated_at:
+          $ref: "#/components/schemas/Timestamp"
+          description: "When it was last saved."
+        expires_at:
+          $ref: "#/components/schemas/Timestamp"
+          description: "When it ends unless somebody saves it again (30 days after the last save)."
+        data:
+          $ref: "#/components/schemas/EmployeeDraftData"
+    EmployeeDraftItem:
+      type: object
+      description: "A draft in the list: enough to recognise the person, no identity number and no pay."
+      required:
+        - id
+        - employee_code
+        - name_ar
+        - name_en
+        - created_by
+        - updated_at
+        - expires_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        employee_code:
+          type: [string, "null"]
+        name_ar:
+          type: [string, "null"]
+          description: "First and family name as far as entered."
+        name_en:
+          type: [string, "null"]
+        created_by:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmployeeRef"
+        updated_at:
+          $ref: "#/components/schemas/Timestamp"
+        expires_at:
+          $ref: "#/components/schemas/Timestamp"
+    EmployeeDraftList:
+      type: object
+      description: "The open drafts of the company, last saved first (at most 100)."
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/EmployeeDraftItem"
+    SummaryPart:
+      type: string
+      description: "A part of the printed summary. HOME, EMERGENCY and DEPENDANTS need `people.personal.read`. `PERSONAL`: Names, nationality, gender, birth date, mobile. `IDENTITY_NUMBERS`: National ID, iqama and passport number. `JOB`: Company, unit, position, manager, work location, dates of service. `CONTACT`: Work e-mail and phone. `CONTRACT`: The contracts without pay. `PAY`: Salary and allowances of the latest contract, and the IBAN. `DOCUMENTS`: Identity documents with their dates, without numbers."
+      enum: [PERSONAL, IDENTITY_NUMBERS, JOB, CONTACT, CONTRACT, PAY, DOCUMENTS, QUALIFICATIONS, HOME, EMERGENCY, DEPENDANTS]
+    PersonSummaryInput:
+      type: object
+      description: "What to print."
+      required:
+        - parts
+      properties:
+        parts:
+          type: array
+          description: "At least one, each once, in the order of the paper. 400 `parts` REQUIRED or DUPLICATE."
+          items:
+            $ref: "#/components/schemas/SummaryPart"
+        language:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/PayslipLanguage"
+              description: "Default AR."
+      additionalProperties: false
     EmploymentFieldChange:
       type: object
       description: |-
@@ -15784,6 +16535,14 @@ components:
           oneOf:
             - type: "null"
             - $ref: "#/components/schemas/EmploymentChangeFailure"
+        file_count:
+          type: integer
+          format: int64
+          description: "Papers of the decision that can be opened or are still being checked (`/v1/files`, owner type `employment_change_paper`): `people.employee.read` opens, `people.employee.write` adds and removes, never on one's own record (409 OWN_RECORD) nor on a CANCELLED or FAILED change (409 `employment_change_id` CHANGE_CLOSED)."
+        unusable_file_count:
+          type: integer
+          format: int64
+          description: "Papers nobody can open: harmful, or the check could not be done."
     EmploymentChangeList:
       type: object
       description: An employee's present placement and his changes, latest date first (at most 200).
@@ -15832,8 +16591,22 @@ components:
         employee_id:
           type: string
           format: uuid
+        employment_change_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: The dated employment change the line comes from. Left out when there is none.
         event_type:
           $ref: "#/components/schemas/EmploymentEventType"
+        file_count:
+          type: integer
+          format: int64
+          description: "Papers of the decision that can be opened or are still being checked: `/v1/files`, owner type `employment_change_paper` with `employment_change_id`, or, for a SALARY_CHANGE or CONTRACT_CHANGE line, `employment_event_paper` with the `id` of the line. Rights as for the papers of an employment change."
+        unusable_file_count:
+          type: integer
+          format: int64
+          description: "Papers nobody can open: harmful, or the check could not be done."
         id:
           type: string
           format: uuid
@@ -18018,6 +18791,10 @@ components:
         exempt:
           type: [boolean, "null"]
           description: "T-0144: exempt from punching on this day (status NOT_SCHEDULED, never judged)."
+        excused_minutes:
+          type: [integer, "null"]
+          format: int64
+          description: "T-0207: how many of the late, early-leave and short minutes above an approved short absence covers; the monthly sheet does not count them. Always sent."
     AttendanceSummary:
       type: "object"
       description: "The monthly summary of the employees in the caller's scope."
@@ -18457,7 +19234,7 @@ components:
       type: object
       description: "One person's judged days. A minute is counted once: an absent day has only the absence, a day with a missing punch has no early leave and no short hours."
       required: [scheduled_days, present_days, absent_days, excused_days, leave_days, late_minutes,
-        early_leave_minutes, short_minutes, waived_minutes, missing_punch_days, overtime_accepted_minutes,
+        early_leave_minutes, short_minutes, waived_minutes, excused_minutes, missing_punch_days, overtime_accepted_minutes,
         overtime_refused_minutes, overtime_waiting_minutes]
       properties:
         scheduled_days:
@@ -18490,6 +19267,10 @@ components:
         waived_minutes:
           type: integer
           format: int64
+        excused_minutes:
+          type: integer
+          format: int64
+          description: Late, early-leave and short minutes an approved short absence covers; not in the minutes above (T-0207). Always sent.
         missing_punch_days:
           type: integer
           format: int64
@@ -18595,6 +19376,15 @@ components:
             - $ref: "#/components/schemas/SheetDecision"
             - type: "null"
           description: The decision in force.
+        excused_minutes:
+          type: integer
+          format: int64
+          description: Late, early-leave and short minutes an approved short absence covers; not in the minutes above (T-0207). Always sent.
+        short_absences:
+          type: array
+          items:
+            $ref: "#/components/schemas/SheetShortAbsence"
+          description: The short absences of the day that wait for approval or were approved (T-0207). Always sent.
         day_changed:
           type: boolean
           description: An earlier decision on this row ended because the day changed after it.
@@ -18951,13 +19741,18 @@ components:
           type: integer
           format: int64
           description: Nobody accepted or refused them yet; only on a difference.
+        excused_minutes:
+          type: integer
+          format: int64
+          description: Late, early-leave and short minutes an approved short absence covers; not in the minutes above (T-0207). Always sent.
     SheetDifferenceCause:
       type: string
       description: >-
         PUNCH, CORRECTION, LEAVE, HOLIDAY = a late fact; AFTER_CLOSE = a day (or a week that ended) after the closing
         day; EXCLUSION = a day of a person who was left out of the sheet; EMPLOYMENT = his hire date or the end of his
-        service changed, so a day is now outside his service (`after.status` NOT_EMPLOYED) or inside it.
-      enum: [PUNCH, CORRECTION, LEAVE, HOLIDAY, AFTER_CLOSE, EXCLUSION, EMPLOYMENT]
+        service changed, so a day is now outside his service (`after.status` NOT_EMPLOYED) or inside it;
+        SHORT_ABSENCE = a short absence was approved or taken back (T-0207).
+      enum: [PUNCH, CORRECTION, LEAVE, HOLIDAY, AFTER_CLOSE, EXCLUSION, EMPLOYMENT, SHORT_ABSENCE]
     SheetDifferenceStatus:
       type: string
       description: VOID = the day went back to what was paid, or its sheet was reopened.
@@ -19135,6 +19930,10 @@ components:
         short_minutes:
           type: integer
           format: int64
+        excused_minutes:
+          type: integer
+          format: int64
+          description: Late, early-leave and short minutes an approved short absence covers; not in the minutes above (T-0207). Always sent.
         overtime_minutes:
           type: integer
           format: int64
@@ -19194,6 +19993,195 @@ components:
           $ref: "#/components/schemas/CivilDate"
           description: "The day to correct (not in the future)."
       additionalProperties: false
+    ShortAbsenceStatus:
+      type: string
+      description: PENDING = in approval; CANCELLED = cancelled before it was decided; WITHDRAWN = approved, then taken back.
+      enum: [PENDING, APPROVED, REJECTED, CANCELLED, WITHDRAWN]
+    ShortAbsenceInput:
+      type: object
+      description: A new short absence.
+      required: [work_date, starts_at, ends_at, reason]
+      properties:
+        employee_id:
+          type: [string, "null"]
+          format: uuid
+          description: "Omit for yourself (your user must be linked to an employee)."
+        work_date:
+          $ref: "#/components/schemas/CivilDate"
+          description: "The work day: past, or at most 62 days ahead."
+        starts_at:
+          $ref: "#/components/schemas/Timestamp"
+          description: Its Saudi date is the work date or the next day (night shift); the same for `ends_at`.
+        ends_at:
+          $ref: "#/components/schemas/Timestamp"
+        reason:
+          type: string
+          description: 1–500 characters.
+      additionalProperties: false
+    ShortAbsence:
+      type: object
+      description: Hours away inside one work day.
+      required: [id, employee_id, work_date, starts_at, ends_at, minutes, month_minutes, limit_minutes, over_limit, reason, status, approval_request_id, requested_by_membership_id, decided_at, withdrawal, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        employee_id:
+          type: string
+          format: uuid
+        work_date:
+          $ref: "#/components/schemas/CivilDate"
+        starts_at:
+          $ref: "#/components/schemas/Timestamp"
+        ends_at:
+          $ref: "#/components/schemas/Timestamp"
+        minutes:
+          type: integer
+          format: int64
+          description: The scheduled minutes it covers, as counted when it was asked for.
+        month_minutes:
+          type: integer
+          format: int64
+          description: The minutes asked for in that month with this one, when it was asked for.
+        limit_minutes:
+          type: [integer, "null"]
+          format: int64
+          description: The company's monthly limit at that time; null = no limit.
+        over_limit:
+          type: boolean
+          description: "`month_minutes` is above the limit."
+        reason:
+          type: string
+        status:
+          $ref: "#/components/schemas/ShortAbsenceStatus"
+        approval_request_id:
+          type: [string, "null"]
+          format: uuid
+          description: The approvals request (decide / cancel / history at `/v1/approvals/requests/{id}`).
+        requested_by_membership_id:
+          type: [string, "null"]
+          format: uuid
+        decided_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        withdrawal:
+          oneOf:
+            - $ref: "#/components/schemas/ShortAbsenceWithdrawal"
+            - type: "null"
+          description: WITHDRAWN only.
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+    ShortAbsenceWithdrawal:
+      type: object
+      description: Who took an approved short absence back, when and why.
+      required: [withdrawn_at, withdrawn_by_membership_id, reason]
+      properties:
+        withdrawn_at:
+          $ref: "#/components/schemas/Timestamp"
+        withdrawn_by_membership_id:
+          type: string
+          format: uuid
+        reason:
+          type: string
+    ShortAbsencePage:
+      type: object
+      description: A page of short absences.
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShortAbsence"
+        page:
+          $ref: "#/components/schemas/PageInfo"
+    ShortAbsenceWithdrawInput:
+      type: object
+      description: Take an approved short absence back.
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          description: 3–300 characters; the employee can read it.
+      additionalProperties: false
+    ShortAbsencePeriod:
+      type: object
+      description: A work period of the day.
+      required: [starts_at, ends_at]
+      properties:
+        starts_at:
+          $ref: "#/components/schemas/Timestamp"
+        ends_at:
+          $ref: "#/components/schemas/Timestamp"
+    ShortAbsenceProblem:
+      type: string
+      description: >-
+        NOT_A_WORK_DAY = rest day, holiday, approved leave, no work pattern, exempt from punching or not employed;
+        WHOLE_DAY = nothing of the day is left, ask for a leave; OVERLAPS = another one waits or is approved for a part
+        of these hours; MONTHLY_LIMIT = above the limit, and the company stops there.
+      enum: [NOT_A_WORK_DAY, OUTSIDE_WORK_HOURS, WHOLE_DAY, OVERLAPS, MONTHLY_LIMIT]
+    ShortAbsenceEffect:
+      type: string
+      description: >-
+        What an approval does on that day. SHEET = the month is open, its sheet does not count the hours; LATER_DIFFERENCE =
+        the sheet is confirmed, HR decides the difference in a later month; PAY_RUN_CLOSED = the pay run was sent and the
+        month was never confirmed, nothing changes by itself.
+      enum: [SHEET, LATER_DIFFERENCE, PAY_RUN_CLOSED]
+    ShortAbsencePreview:
+      type: object
+      description: The day, the company's limit, and whether the request would be accepted.
+      required: [employee_id, work_date, periods, minutes, month_minutes, limit_minutes, over_limit, problem, effect]
+      properties:
+        employee_id:
+          type: string
+          format: uuid
+        work_date:
+          $ref: "#/components/schemas/CivilDate"
+        periods:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShortAbsencePeriod"
+          description: The work periods of the day; one wide window when the pattern has no fixed times. Empty when it is no work day for him.
+        minutes:
+          type: [integer, "null"]
+          format: int64
+          description: The scheduled minutes the hours cover; null without hours, or when they cover none.
+        month_minutes:
+          type: integer
+          format: int64
+          description: Minutes already approved or waiting in the month of the day, without this one.
+        limit_minutes:
+          type: [integer, "null"]
+          format: int64
+          description: Null = no limit.
+        over_limit:
+          type: boolean
+          description: With this one the month is above the limit.
+        problem:
+          oneOf:
+            - $ref: "#/components/schemas/ShortAbsenceProblem"
+            - type: "null"
+          description: Why sending it would be refused; null = it would be accepted.
+        effect:
+          $ref: "#/components/schemas/ShortAbsenceEffect"
+    SheetShortAbsence:
+      type: object
+      description: A short absence on the day of a row.
+      required: [id, approval_request_id, starts_at, ends_at, status]
+      properties:
+        id:
+          type: string
+          format: uuid
+        approval_request_id:
+          type: [string, "null"]
+          format: uuid
+        starts_at:
+          $ref: "#/components/schemas/Timestamp"
+        ends_at:
+          $ref: "#/components/schemas/Timestamp"
+        status:
+          $ref: "#/components/schemas/ShortAbsenceStatus"
+          description: PENDING or APPROVED.
     CorrectionStatus:
       type: "string"
       enum:
@@ -20695,7 +21683,8 @@ components:
         officers: an employee reported a problem with a hand-over), CUSTODY_REQUEST_WAITING (to the custody officers:
         a request waits for the hand-over or the collection, `due_date` = the day wanted), CUSTODY_RETURN_DUE (to the
         employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to HR and the
-        direct manager).
+        direct manager). Attendance (T-0207, to the employee): SHORT_ABSENCE_WITHDRAWN (HR took back an
+        approved short absence of his, `due_date` = its day).
       enum:
         - APPROVAL_WAITING
         - REQUEST_APPROVED
@@ -20740,6 +21729,7 @@ components:
         - CUSTODY_REQUEST_WAITING
         - CUSTODY_RETURN_DUE
         - CUSTODY_RETURN_OVERDUE
+        - SHORT_ABSENCE_WITHDRAWN
     NotificationEntityType:
       type: string
       description: The kind of record `entity_id` points to (the screen the UI opens). SCHEDULE = a roster
@@ -20973,7 +21963,9 @@ components:
           type: array
           items:
             type: string
-          description: The line codes whose amount differs, sorted.
+          description: |-
+            The line codes whose amount differs, sorted. A name that was joined into another one counts as that one, also
+            in a month that still carries it.
         current_gross:
           oneOf:
             - $ref: "#/components/schemas/Money"
@@ -21086,6 +22078,23 @@ components:
             - $ref: "#/components/schemas/Timestamp"
               description: "Since when it is no longer used: not offered, and refused for new entries (`NAME_STOPPED`). Null: in use."
             - type: "null"
+        joined_into:
+          type:
+            - string
+            - "null"
+          description: |-
+            The code of the name that took this one over. Such a name is stopped for good: typing it finds the
+            other one, and only the runs that were sent or locked before still carry it. Null: not joined. Always sent.
+        legal_basis:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/DeductionBasis"
+          description: "DEDUCTION: what allows it, as HR recorded it. Null: not recorded (and for every ADDITION). Always sent."
+        legal_basis_note:
+          type:
+            - string
+            - "null"
+          description: "HR's own words to the legal basis. Null: none. Always sent."
     CompanyEntryNameList:
       type: object
       required:
@@ -21115,7 +22124,37 @@ components:
             - boolean
             - "null"
           description: "true: stop using it; false: use it again."
+        legal_basis:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/DeductionBasis"
+          description: |-
+            What allows a deduction with this name; null removes it, with its note. An ADDITION has none
+            (`legal_basis` NOT_ALLOWED).
+        legal_basis_note:
+          type:
+            - string
+            - "null"
+          description: |-
+            Up to 500 characters, only with a legal basis (else `legal_basis` REQUIRED); an empty text removes
+            it. For HR only: never on a payslip.
       additionalProperties: false
+    DeductionBasis:
+      type: string
+      description: |-
+        What allows a deduction (Labor Law Art. 92), as HR recorded it. The system does not check it and calculates
+        nothing from it. WRITTEN_CONSENT: each employee agreed in writing (keep the paper on the entry).
+        EMPLOYER_LOAN: repayment of a loan from the employer. STATUTORY: social insurance and other contributions the
+        law asks for. SAVINGS_FUND, HOUSING_SCHEME: the employer's schemes. VIOLATION_OR_DAMAGE: a fine for a violation,
+        or the amount of damaged property. COURT_ORDER: a debt by court judgment.
+      enum:
+        - WRITTEN_CONSENT
+        - EMPLOYER_LOAN
+        - STATUTORY
+        - SAVINGS_FUND
+        - HOUSING_SCHEME
+        - VIOLATION_OR_DAMAGE
+        - COURT_ORDER
     EntryFileCheck:
       type: object
       description: What saving this file would do now.
@@ -21145,6 +22184,10 @@ components:
         ready_deductions:
           $ref: "#/components/schemas/Money"
           description: Sum of the READY deductions.
+        ready_overtime_minutes:
+          type: integer
+          format: int64
+          description: Sum of the minutes of the READY overtime rows. Always sent.
         refused:
           type: integer
           format: int64
@@ -21219,11 +22262,12 @@ components:
             - integer
             - "null"
           format: int32
+          description: "From the hours column (`2:30` = 150) or the minutes column, whichever is filled."
         problems:
           type: array
           items:
             $ref: "#/components/schemas/FieldError"
-          description: "Empty unless REFUSED. `field`: employee_code, kind, name, amount, overtime_minutes, note or row."
+          description: "Empty unless REFUSED. `field`: employee_code, kind, name, amount, overtime_hours, overtime_minutes, note or row."
         row:
           type: integer
           format: int64
@@ -21259,6 +22303,153 @@ components:
         - ADDITION
         - DEDUCTION
         - OVERTIME
+    EntryLegalWarning:
+      type: object
+      description: A hint about one entry. It refuses nothing and changes no amount.
+      required:
+        - entry_id
+        - gap
+      properties:
+        amount:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Money"
+          description: |-
+            Above a limit: what is taken, of this entry (LOAN_ABOVE_TENTH) or of all the employee's entries under that
+            limit. Otherwise null. Always sent.
+        entry_id:
+          type: string
+          format: uuid
+        gap:
+          $ref: "#/components/schemas/LegalGap"
+        limit:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Money"
+          description: |-
+            Above a limit: the most the law allows, from the last calculation of the run. Otherwise null. Always sent.
+    LegalGap:
+      type: string
+      description: |-
+        What to check for the lawfulness of a deduction. Show it as a hint to check, never as an error.
+        BASIS_MISSING: no legal basis is recorded for the company's name. CONSENT_FILE_MISSING: the name needs the
+        employee's written consent, and the entry has no file that can be opened. LOAN_ABOVE_TENTH (basis
+        EMPLOYER_LOAN): this deduction is more than 10 % of the wage due; Labor Law Art. 92. COURT_DEBT_ABOVE_QUARTER
+        (basis COURT_ORDER): the employee's court debts of the month are more than a quarter of the wage due, unless the
+        judgment says otherwise; Art. 92. DAMAGE_ABOVE_FIVE_DAYS (basis VIOLATION_OR_DAMAGE, or the listed type
+        DAMAGE_OR_LOSS): together more than the wage of five days in the month; Art. 91. The last three need a payslip
+        of the last calculation to compare with.
+      enum:
+        - BASIS_MISSING
+        - CONSENT_FILE_MISSING
+        - LOAN_ABOVE_TENTH
+        - COURT_DEBT_ABOVE_QUARTER
+        - DAMAGE_ABOVE_FIVE_DAYS
+    EntryNameJoinInput:
+      type: object
+      required:
+        - into
+        - check
+      properties:
+        check:
+          type: string
+          description: "`check` of the preview that was shown."
+        into:
+          type: string
+          description: "`code` of the name that stays."
+      additionalProperties: false
+    EntryNameJoinPreview:
+      type: object
+      description: What joining `from` into `into` would do now.
+      required:
+        - from
+        - into
+        - moving_entries
+        - staying_entries
+        - runs
+        - check
+      properties:
+        check:
+          type: string
+          description: Send it back as `check` to join exactly this.
+        from:
+          $ref: "#/components/schemas/CompanyEntryName"
+          description: "The name that goes: stopped for good, kept for the months that have it."
+        into:
+          $ref: "#/components/schemas/CompanyEntryName"
+          description: "The name that stays, with its own legal basis: the one of `from` is not taken over."
+        moving_entries:
+          type: integer
+          format: int64
+          description: "Entries of open runs: they take the name `into`."
+        runs:
+          type: array
+          items:
+            $ref: "#/components/schemas/EntryNameJoinRun"
+          description: Every run with an entry of `from`, newest month first.
+        staying_entries:
+          type: integer
+          format: int64
+          description: "Entries of runs sent for approval, approved or locked: they keep the name `from`."
+    EntryNameJoinRun:
+      type: object
+      description: A run with entries of the name that goes.
+      required:
+        - run_id
+        - legal_entity_id
+        - month
+        - status
+        - moves
+        - entry_count
+        - employees_with_both
+      properties:
+        employees_with_both:
+          type: integer
+          format: int64
+          description: |-
+            Employees of this run who have both names in it: the same item may have been entered twice. Both
+            entries stay, each with its amount.
+        entry_count:
+          type: integer
+          format: int64
+          description: Entries of `from` in this run.
+        legal_entity_id:
+          type: string
+          format: uuid
+        month:
+          type: string
+          description: "`YYYY-MM`."
+        moves:
+          type: boolean
+          description: "true: an open run, its entries take the other name; CALCULATED: it must be calculated again."
+        run_id:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/RunStatus"
+    EntryNamesJoined:
+      type: object
+      description: What was joined.
+      required:
+        - from
+        - into
+        - moved_entries
+        - runs_to_calculate
+      properties:
+        from:
+          $ref: "#/components/schemas/CompanyEntryName"
+          description: "The name that went, with `joined_into`."
+        into:
+          $ref: "#/components/schemas/CompanyEntryName"
+          description: The name that stays.
+        moved_entries:
+          type: integer
+          format: int64
+          description: Entries that took the name `into` now; 0 when the names had been joined before.
+        runs_to_calculate:
+          type: integer
+          format: int64
+          description: "Calculated runs among them: calculate them again."
     EntryName:
       type: object
       description: A name an addition or a deduction can be saved with.
@@ -21543,9 +22734,7 @@ components:
       type: object
       description: A new recurring component.
       required:
-        - code
         - name_ar
-        - name_en
         - amount
         - effective_from
       properties:
@@ -21553,11 +22742,14 @@ components:
           $ref: "#/components/schemas/Money"
           description: Monthly amount in halalas, > 0.
         code:
-          type: string
+          type:
+            - string
+            - "null"
           description: |-
-            `^[A-Z][A-Z0-9_]{0,30}$`, not a code that the contract or the calculation
-            writes itself (BASIC, ABSENCE, LATE, LOAN_INSTALLMENT, …) and not a `NAME_…` code: `code`
-            RESERVED_CODE.
+            Leave it out: the server gives the code the company already uses for this `name_ar` (also in
+            another spelling), else a new one that no other name has. Sent: `^[A-Z][A-Z0-9_]{0,30}$`, not a
+            code that the contract or the calculation writes itself (BASIC, ABSENCE, LATE,
+            LOAN_INSTALLMENT, …) and not a `NAME_…` code: `code` RESERVED_CODE.
           pattern: ^[A-Z][A-Z0-9_]{0,30}$
         effective_from:
           $ref: "#/components/schemas/CivilDate"
@@ -21570,8 +22762,12 @@ components:
           type: string
           description: 1–100 characters; not the name of a line that the calculation writes (RESERVED_NAME).
         name_en:
-          type: string
-          description: As `name_ar`.
+          type:
+            - string
+            - "null"
+          description: |-
+            As `name_ar`. Optional: without it the allowance gets the English name the company already gave
+            it, else the Arabic name is shown in English too.
       additionalProperties: false
     PayHistory:
       type: object
@@ -22863,6 +24059,84 @@ components:
           items:
             $ref: "#/components/schemas/RunEntry"
           description: Oldest first.
+        legal_warnings:
+          type: array
+          items:
+            $ref: "#/components/schemas/EntryLegalWarning"
+          description: |-
+            What to check for the lawfulness of deductions (T-0170): at most one per entry. They refuse nothing and
+            change no amount. Only in the list of an open run; otherwise empty. Always sent.
+    RunTableColumn:
+      type: object
+      required:
+        - column
+      properties:
+        code:
+          type:
+            - string
+            - "null"
+          description: "Only with ITEM: the line code."
+        column:
+          $ref: "#/components/schemas/RunTableColumnName"
+        kind:
+          oneOf:
+            - $ref: "#/components/schemas/LineKind"
+              description: "Only with ITEM: EARNING or DEDUCTION."
+            - type: "null"
+      additionalProperties: false
+    RunTableColumnName:
+      type: string
+      description: |-
+        A column of the salary table. The employee (number and name) always comes first and is not named.
+        WORK_DAYS = days paid; ALLOWANCES = every earning but the basic wage and overtime; DEDUCTIONS = every
+        deduction but the GOSI share; GOSI = the employee's GOSI share; DIFFERENCE = net of this month less the
+        net of the previous month; ITEM = one item of the run, `code` and `kind` as in `RunColumn`.
+      enum:
+        - DEPARTMENT
+        - JOB_TITLE
+        - NATIONALITY
+        - PAYMENT_METHOD
+        - WORK_DAYS
+        - BASIC
+        - ALLOWANCES
+        - OVERTIME
+        - DEDUCTIONS
+        - GOSI
+        - NET
+        - DIFFERENCE
+        - ITEM
+    RunTableInput:
+      type: object
+      description: |-
+        The table to download (card T-0201). Nothing is written when anything is refused: 409 `calculated_at` STALE
+        (the run was calculated again since the table was read); 400 `employee_ids` OUT_OF_RANGE, `employee_ids[n]`
+        NOT_IN_RUN / DUPLICATE, `columns` OUT_OF_RANGE, `columns[n]` NOT_IN_RUN (no such item in the run) / NOT_ALLOWED
+        (ITEM without `code` and `kind`, of kind EMPLOYER, or either of them with another column) / DUPLICATE.
+      required:
+        - calculated_at
+        - employee_ids
+        - columns
+      properties:
+        calculated_at:
+          $ref: "#/components/schemas/Timestamp"
+          description: "`calculated_at` of the run whose payslips the table shows."
+        columns:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunTableColumn"
+          description: At most 200, in their order; may be empty.
+        employee_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: 1–2,000 employees of the run, in the order of the rows.
+        language:
+          oneOf:
+            - $ref: "#/components/schemas/PayslipLanguage"
+              description: Default AR.
+            - type: "null"
+      additionalProperties: false
     RunStatus:
       type: string
       enum:
@@ -23229,6 +24503,14 @@ components:
         employee_id:
           type: string
           format: uuid
+        file_count:
+          type: integer
+          format: int64
+          description: "Signed papers that can be opened or are still being checked (`/v1/files`, owner type `loan_paper`). Opened by the employee and by whoever may request, pay out or change loans for him; 403 for others who see the loan. Added while the loan is PENDING or ACTIVE (409 `loan_id` LOAN_CLOSED afterwards); removed with `loans.loan.manage` only, never on one's own loan."
+        unusable_file_count:
+          type: integer
+          format: int64
+          description: "Papers nobody can open: harmful, or the check could not be done."
         first_month:
           type: string
           description: "`YYYY-MM` of the first installment."

@@ -28,6 +28,7 @@
       "jobChanges": "Moves and changes",
       "expiring": "Expiring documents",
       "custody": "Custody",
+      "custodyRequests": "Custody requests",
       "discipline": "Violations and penalties",
       "letters": "Employee letters"
     },
@@ -35,6 +36,7 @@
       "group": "Requests",
       "mine": "My requests",
       "inbox": "Approvals",
+      "all": "All requests",
       "types": "Request types",
       "loans": "My loans",
       "custody": "My custody",
@@ -59,6 +61,7 @@
     },
     "payroll": {
       "group": "Payroll",
+      "month": "Payroll month",
       "runs": "Payroll runs",
       "names": "Addition and deduction names",
       "loans": "Loans",

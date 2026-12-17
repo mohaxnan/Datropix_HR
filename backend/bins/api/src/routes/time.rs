@@ -35,10 +35,14 @@ use attendance::shifts::{
     AssignmentFilter, Shift, ShiftAssignment, ShiftAssignmentInput, ShiftAssignmentList,
     ShiftDetails, ShiftInput, ShiftList,
 };
+use attendance::short_absence::{
+    PreviewQuery, ShortAbsence, ShortAbsenceFilter, ShortAbsenceInput, ShortAbsencePage,
+    ShortAbsencePreview, ShortAbsenceStatus, ShortAbsenceWithdrawInput,
+};
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::Response;
-use kernel::{CivilDate, PageRequest, SystemClock};
+use kernel::{AppError, CivilDate, PageRequest, SystemClock, Timestamp};
 use serde::Deserialize;
 use utoipa::IntoParams;
 use uuid::Uuid;
@@ -509,6 +513,186 @@ pub async fn get_attendance_correction(
     let caller = caller(&state, principal);
     Ok(ApiJson(
         attendance::corrections::get(&module(&state), &caller, path.correction_id).await?,
+    ))
+}
+
+// --- T-0207: short absences -----------------------------------------------------------------------
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct ShortAbsencePath {
+    pub short_absence_id: Uuid,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct ShortAbsenceQuery {
+    /// One employee (scope-checked). Omit: the whole company with a company-wide
+    /// `time.attendance.read`, otherwise your own.
+    pub employee_id: Option<Uuid>,
+    #[param(inline)]
+    pub status: Option<ShortAbsenceStatus>,
+    /// Page size, 1–200 (default 50).
+    #[param(minimum = 1, maximum = 200)]
+    pub limit: Option<u32>,
+    /// `page.next_cursor` of the previous page; omit for the first page.
+    pub cursor: Option<String>,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct ShortAbsencePreviewQuery {
+    /// Omit for yourself.
+    pub employee_id: Option<Uuid>,
+    #[param(value_type = String, format = Date)]
+    pub work_date: CivilDate,
+    /// Together with `ends_at`; without them only the day and the limit are answered.
+    #[param(value_type = Option<Timestamp>)]
+    pub starts_at: Option<Timestamp>,
+    #[param(value_type = Option<Timestamp>)]
+    pub ends_at: Option<Timestamp>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/time/short-absences",
+    tag = "time",
+    operation_id = "listShortAbsences",
+    params(ShortAbsenceQuery),
+    responses(
+        (status = 200, description = "A page of short absences, newest work date first.", body = ShortAbsencePage),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_short_absences(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiQuery(query): ApiQuery<ShortAbsenceQuery>,
+) -> Result<ApiJson<ShortAbsencePage>, ApiError> {
+    let page = PageRequest::new(query.limit, query.cursor)?;
+    let filter = ShortAbsenceFilter {
+        employee_id: query.employee_id,
+        status: query.status,
+    };
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        attendance::short_absence::list(&module(&state), &caller, filter, &page).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/time/short-absences",
+    tag = "time",
+    operation_id = "submitShortAbsence",
+    request_body = ShortAbsenceInput,
+    responses(
+        (status = 201, description = "The short absence, PENDING in its approval chain. 400 `work_date` TOO_FAR_AHEAD / NOT_A_WORK_DAY; `starts_at` OUTSIDE_WORK_DATE / OUTSIDE_WORK_HOURS; `ends_at` BEFORE_START / OUTSIDE_WORK_DATE / WHOLE_DAY (ask for a leave). 409 `starts_at` OVERLAPS; `minutes` MONTHLY_LIMIT when the company stops above its limit.", body = ShortAbsence),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn submit_short_absence(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiJson(input): ApiJson<ShortAbsenceInput>,
+) -> Result<(StatusCode, ApiJson<ShortAbsence>), ApiError> {
+    let caller = caller(&state, principal);
+    let created =
+        attendance::short_absence::submit(&module(&state), &caller, &meta, &input).await?;
+    Ok((StatusCode::CREATED, ApiJson(created)))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/time/short-absences/preview",
+    tag = "time",
+    operation_id = "previewShortAbsence",
+    params(ShortAbsencePreviewQuery),
+    responses(
+        (status = 200, description = "The work periods of the day, the company's limit, and whether the request would be accepted. Nothing is stored. 400 `ends_at` REQUIRED when only one of the two times is given.", body = ShortAbsencePreview),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn preview_short_absence(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiQuery(query): ApiQuery<ShortAbsencePreviewQuery>,
+) -> Result<ApiJson<ShortAbsencePreview>, ApiError> {
+    let caller = caller(&state, principal);
+    let hours = match (query.starts_at, query.ends_at) {
+        (Some(from), Some(to)) => Some((from, to)),
+        (None, None) => None,
+        (from, _) => {
+            let field = if from.is_none() {
+                "starts_at"
+            } else {
+                "ends_at"
+            };
+            return Err(AppError::validation(vec![kernel::FieldError {
+                field: field.to_owned(),
+                code: "REQUIRED".to_owned(),
+            }])
+            .into());
+        }
+    };
+    let query = PreviewQuery {
+        employee_id: query.employee_id,
+        work_date: query.work_date,
+        hours,
+    };
+    Ok(ApiJson(
+        attendance::short_absence::preview(&time_module(&state), &caller, &query).await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/time/short-absences/{short_absence_id}",
+    tag = "time",
+    operation_id = "getShortAbsence",
+    params(ShortAbsencePath),
+    responses(
+        (status = 200, description = "The short absence.", body = ShortAbsence),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_short_absence(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<ShortAbsencePath>,
+) -> Result<ApiJson<ShortAbsence>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        attendance::short_absence::get(&module(&state), &caller, path.short_absence_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/time/short-absences/{short_absence_id}/withdrawal",
+    tag = "time",
+    operation_id = "withdrawShortAbsence",
+    params(ShortAbsencePath),
+    request_body = ShortAbsenceWithdrawInput,
+    responses(
+        (status = 200, description = "The short absence, WITHDRAWN: its hours count again; on a confirmed sheet that is a difference. Sent again: the same answer. 403 `short_absence_id` OWN_RECORD for your own once it has begun; 409 `status` NOT_APPROVED (cancel a waiting one in its approval request).", body = ShortAbsence),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn withdraw_short_absence(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<ShortAbsencePath>,
+    ApiJson(input): ApiJson<ShortAbsenceWithdrawInput>,
+) -> Result<ApiJson<ShortAbsence>, ApiError> {
+    let caller = caller(&state, principal);
+    let id = path.short_absence_id;
+    Ok(ApiJson(
+        attendance::short_absence::withdraw(&module(&state), &caller, &meta, id, &input).await?,
     ))
 }
 

@@ -52,6 +52,9 @@ const JisrImportPage = lazy(() =>
 const MyRequestsPage = lazy(() =>
   import('@/modules/approvals/MyRequestsPage').then((module) => ({ default: module.MyRequestsPage })),
 );
+const AllRequestsPage = lazy(() =>
+  import('@/modules/approvals/AllRequestsPage').then((module) => ({ default: module.AllRequestsPage })),
+);
 const InboxPage = lazy(() => import('@/modules/approvals/InboxPage').then((module) => ({ default: module.InboxPage })));
 const RequestTypesPage = lazy(() =>
   import('@/modules/approvals/RequestTypesPage').then((module) => ({ default: module.RequestTypesPage })),
@@ -92,6 +95,9 @@ const MySchedulePage = lazy(() => import('@/modules/me/MySchedulePage').then((mo
 const PayrollRunsPage = lazy(() =>
   import('@/modules/payroll/PayrollRunsPage').then((module) => ({ default: module.PayrollRunsPage })),
 );
+const PayrollMonthPage = lazy(() =>
+  import('@/modules/payroll/MonthPage').then((module) => ({ default: module.MonthPage })),
+);
 const EntryNamesPage = lazy(() =>
   import('@/modules/payroll/EntryNamesPage').then((module) => ({ default: module.EntryNamesPage })),
 );
@@ -113,7 +119,13 @@ const LoansPage = lazy(() => import('@/modules/loans/LoansPages').then((module) 
 const LoanRoutePage = lazy(() => import('@/modules/loans/LoanPage').then((module) => ({ default: module.LoanRoutePage })));
 const AssetsPage = lazy(() => import('@/modules/custody/AssetsPage').then((module) => ({ default: module.AssetsPage })));
 const MyCustodyPage = lazy(() =>
-  import('@/modules/custody/EmployeeCustody').then((module) => ({ default: module.MyCustodyPage })),
+  import('@/modules/custody/MyCustodyPage').then((module) => ({ default: module.MyCustodyPage })),
+);
+const CustodyAssetRoutePage = lazy(() => import('@/modules/custody/AssetPage').then((module) => ({ default: module.AssetRoutePage })));
+const AssignmentsPage = lazy(() => import('@/modules/custody/AssignmentsPage').then((module) => ({ default: module.AssignmentsPage })));
+const CustodyTypesPage = lazy(() => import('@/modules/custody/TypesPage').then((module) => ({ default: module.CustodyTypesPage })));
+const CustodyRequestsPage = lazy(() =>
+  import('@/modules/custody/RequestsPage').then((module) => ({ default: module.CustodyRequestsPage })),
 );
 const ViolationsPage = lazy(() =>
   import('@/modules/discipline/ViolationsPages').then((module) => ({ default: module.ViolationsPage })),
@@ -217,6 +229,7 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/people/import': JisrImportPage,
   '/requests': MyRequestsPage,
   '/approvals': InboxPage,
+  '/all-requests': AllRequestsPage,
   '/admin/request-types': RequestTypesPage,
   '/leave': MyLeavePage,
   '/leave/mine': MyLeavePage,
@@ -235,6 +248,7 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/admin/time/special-cases': SpecialCasesPage,
   '/payroll': PayrollRunsPage,
   '/payroll/runs': PayrollRunsPage,
+  '/payroll/month': PayrollMonthPage,
   '/payroll/names': EntryNamesPage,
   '/eos': EosSettlementsPage,
   '/eos/settlements': EosSettlementsPage,
@@ -245,6 +259,9 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/loans/manage': LoansPage,
   '/custody': AssetsPage,
   '/custody/assets': AssetsPage,
+  '/custody/assignments': AssignmentsPage,
+  '/custody/types': CustodyTypesPage,
+  '/custody/requests': CustodyRequestsPage,
   '/custody/mine': MyCustodyPage,
   '/discipline': ViolationsPage,
   '/discipline/violations': ViolationsPage,
@@ -271,6 +288,7 @@ const PREFIX_ROUTES: ReadonlyArray<{ prefix: string; page: ComponentType }> = [
   { prefix: '/eos/settlements/', page: EosRoutePage },
   { prefix: '/reports/', page: ReportsRoutePage },
   { prefix: '/loans/', page: LoanRoutePage },
+  { prefix: '/custody/assets/', page: CustodyAssetRoutePage },
   { prefix: '/discipline/violations/', page: ViolationRoutePage },
   { prefix: '/admin/settings/', page: SettingsRoutePage },
   { prefix: '/admin/roles/', page: RolesRoutePage },

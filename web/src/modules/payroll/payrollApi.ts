@@ -18,6 +18,7 @@ import type {
   RunEntryList,
   RunEntryUpdate,
   RunStatus,
+  RunTableInput,
   WpsFile,
 } from './payrollTypes';
 
@@ -82,6 +83,9 @@ export const payrollApi = {
   /** The payslips of chosen employees, or of the whole run without `employee_ids`, as one PDF (T-0198). */
   payslipsPdf: (client: ApiClient, runId: string, body: { employee_ids?: string[]; language: 'AR' | 'EN' }) =>
     client.POST('/v1/payroll/runs/{run_id}/payslips/pdf', { params: { path: { run_id: runId } }, body, parseAs: 'blob' }),
+  /** The people and columns of the table on screen as Excel; every amount in it is read by the server (T-0201). */
+  runTable: (client: ApiClient, runId: string, body: RunTableInput) =>
+    client.POST('/v1/payroll/runs/{run_id}/table/xlsx', { params: { path: { run_id: runId } }, body, parseAs: 'blob' }),
   addComponent: (client: ApiClient, employeeId: string, body: PayComponentInput) =>
     draft(client).POST<PayComponent>('/v1/payroll/employees/{employee_id}/pay', {
       params: { path: { employee_id: employeeId } },
@@ -149,6 +153,11 @@ export const payrollApi = {
     draft(client).GET<Payslip>('/v1/payroll/runs/{run_id}/payslips/{employee_id}', {
       params: { path: { run_id: runId, employee_id: employeeId } },
     }),
+  /** Costs the server a whole calculation: only when somebody looks (T-0202). */
+  monthCheck: (client: ApiClient, query: { legal_entity_id: string; month: string }) =>
+    client.GET('/v1/payroll/months/check', { params: { query } }),
+  monthState: (client: ApiClient, query: { legal_entity_id: string; month: string }) =>
+    client.GET('/v1/payroll/months/state', { params: { query } }),
   comparison: (client: ApiClient, runId: string) =>
     draft(client).GET<RunComparison>('/v1/payroll/runs/{run_id}/comparison', { params: run(runId) }),
   /** POST: every export is audited on the server (the file holds IBANs and identity numbers). */

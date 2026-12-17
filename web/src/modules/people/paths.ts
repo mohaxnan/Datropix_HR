@@ -7,7 +7,10 @@ export const PEOPLE_PATHS = {
   employeePay: (id: string) => `/people/employees/${encodeURIComponent(id)}?tab=pay`,
   /** The employee's file opened on his place and its changes (T-0200). */
   employeeJob: (id: string) => `/people/employees/${encodeURIComponent(id)}?tab=job`,
-  editEmployee: (id: string) => `/people/employees/${encodeURIComponent(id)}/edit`,
+  /** The employee's file opened on his contracts (T-0202). */
+  employeeContract: (id: string) => `/people/employees/${encodeURIComponent(id)}?tab=contract`,
+  /** `field` = the field that gets the focus. */
+  editEmployee: (id: string, field?: 'iban' | 'id_number') => `/people/employees/${encodeURIComponent(id)}/edit${field ? `?field=${field}` : ''}`,
   org: '/people/org',
   positions: '/people/positions',
   expiring: '/people/expiring-documents',

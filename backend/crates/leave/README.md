@@ -25,6 +25,10 @@ requests that run through the `approvals` engine. Migration `0017_leave.sql`.
   `used_x100` gets its days back, all else is computed from APPROVED requests. Refused when a day is in a LOCKED pay run:
   the port `cancel::PayRuns`, implemented by payroll; a composition root that forgets it gets an error, never a cancel.
 - Weekend = company setting `work.weekend_days` (tenancy); WORKING types skip weekend days and holidays.
+- The paper of a request (T-0208, `paper`, migration 0050): `leave_types.paper_after_days` = required from more counted days than
+  this on (0 always, NULL never; versioned like the rest of the type). It is sent before the request (`unsent`, crate `files`)
+  and taken over with it, or added later while the request is PENDING or APPROVED. Everyone who sees the request sees
+  ATTACHED / BEING_CHECKED / UNUSABLE; name and content are for the employee and for `leave.paper.open` (HR). Only HR removes one.
 - Permissions: `leave.request.read` (everyone, scoped on the employee), `leave.request.submit` (everyone, self),
   `leave.request.submit_on_behalf` (HR), `leave.type.manage` (hr_admin), `leave.paper.open` (HR; the paper of a request, T-0208). Approvals permissions apply as well.
 - Tests: `cargo test -p leave` (unit + `tests/leave_db.rs` on a real PostgreSQL).

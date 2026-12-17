@@ -81,6 +81,77 @@
     "resubmit": "Edit and resubmit",
     "resubmitRow": "Edit and resubmit request {{number}}"
   },
+  "all": {
+    "title": "All requests",
+    "subtitle": "Where each request is, and whose decision it waits for.",
+    "filters": "Search and filters",
+    "search": "Employee",
+    "searchPlaceholder": "Name or employee number",
+    "state": "Status",
+    "anyState": "Any status",
+    "type": "Request type",
+    "anyType": "All types",
+    "from": "Sent from",
+    "to": "Sent to",
+    "fromAfterTo": "The start date is after the end date.",
+    "more": "More filters",
+    "clear": "Clear filters",
+    "count_one": "1 request",
+    "count_other": "{{count}} requests",
+    "excel": "Download Excel",
+    "excelBusy": "Preparing…",
+    "excelTooMany": "The file holds up to {{max}} requests. Choose a shorter period or one type, then download it.",
+    "emptyTitle": "No requests",
+    "empty": "No request has been sent yet.",
+    "emptyFiltered": "No request matches these filters.",
+    "col": {
+      "person": "Employee",
+      "request": "Request",
+      "waiting": "Waiting for",
+      "status": "Status",
+      "remind": "Reminder"
+    },
+    "sentOn": "Sent {{date}}",
+    "sentBy": "Sent by {{name}}",
+    "noPerson": "Not about one employee",
+    "unnamed": "No employee record",
+    "step": "Step {{current}} of {{total}}",
+    "waiting": {
+      "me": "You",
+      "role": "Anyone with this role",
+      "nobody": "Nobody. Check the approval path",
+      "unnamed": "A user without an employee record",
+      "returned": "To change the request and send it again",
+      "requester": "The requester",
+      "ended": "Ended {{date}}"
+    },
+    "sinceToday": "Since today",
+    "since_one": "For 1 day",
+    "since_other": "For {{count}} days",
+    "due": "Due {{date}}",
+    "wasDue": "Was due {{date}}"
+  },
+  "remind": {
+    "action": "Remind",
+    "row": "Remind {{who}} about request {{number}}",
+    "sending": "Sending…",
+    "sent_one": "Reminder sent.",
+    "sent_other": "Reminder sent to {{count}} people.",
+    "today": "Reminded today {{time}}",
+    "last": "Last reminder {{date}}",
+    "alreadySent": "A reminder about this request was already sent today. You can remind again tomorrow.",
+    "notWaiting": "This request no longer waits for anyone.",
+    "nobody": "There is nobody else to remind.",
+    "gone": "This request is no longer available to you.",
+    "refresh": "Refresh"
+  },
+  "print": {
+    "action": "Print (PDF)",
+    "busy": "Preparing…",
+    "AR": "Arabic copy",
+    "EN": "English copy",
+    "tooLong": "This request is too long to print in one file."
+  },
   "submit": {
     "title": "New request",
     "description": "The request goes to the first approver in its path straight away.",
@@ -104,6 +175,7 @@
   },
   "detail": {
     "back": "Back",
+    "backToAll": "Back to all requests",
     "notFound": "This request doesn't exist or you can't see it.",
     "details": "Request details",
     "chain": "Approval path",
@@ -117,6 +189,7 @@
     "status": "Status",
     "statusLine": "In approval (step {{current}} of {{total}})",
     "noFacts": "No details were entered.",
+    "withheld": "This request has amounts you cannot see: they need another permission.",
     "otherType": "Request",
     "stepWaiting": "Waiting for a decision",
     "stepDone": "Done",
@@ -648,6 +721,9 @@
       "display_radio": "Option buttons",
       "min_picks": "Fewest picks",
       "max_picks": "Most picks",
+      "max_files": "Files at most",
+      "max_files_hint": "From 1 to 10. All file fields of the form together: 10 at most.",
+      "files_seen_by": "Everyone who sees the answers can open the file: the sender, the approvers and HR. Do not ask for a medical paper here; it belongs in the leave request.",
       "default_yes": "Preset value",
       "default_none": "None",
       "employee_scope": "Who can be chosen",
@@ -666,6 +742,7 @@
         "number": "Enter a valid number.",
         "max_below_min": "Must not be lower than the minimum.",
         "max_days": "Enter a number from 1 to 366.",
+        "max_files": "Enter a number from 1 to 10, with no more than 10 files in the whole form.",
         "options_max": "Up to 30 options.",
         "picks_over_options": "More than the number of options.",
         "show_if": "Choose the field and the value."
@@ -711,7 +788,18 @@
       "dateRange": "The date is outside the allowed range.",
       "endBeforeStart": "The end date is before the start date.",
       "tooManyDays": "The period is longer than allowed.",
-      "picks": "The number of picks isn’t allowed."
+      "picks": "The number of picks isn’t allowed.",
+      "files_required": "Attach a file.",
+      "files_uploading": "Wait until the file is uploaded, then continue.",
+      "files_not_uploaded": "A file was not fully uploaded. Upload it again or remove it, then continue.",
+      "files_unusable": "A file in the list is harmful or could not be checked. Remove it or check it again, then continue.",
+      "files_gone": "One of the files is no longer there. Attach it again.",
+      "files_over_limit": "There are more files than allowed. Remove one.",
+      "files_sent": "{{name}}: files sent before",
+      "files_new": "{{name}}: new files",
+      "files_checking": "being checked",
+      "files_count": "Files: {{n}}",
+      "files_sample": "Here the sender chooses a file or takes a photo."
     },
     "audience": {
       "label": "Who can submit",
@@ -861,7 +949,8 @@
       "loan_change": "A change request starts on the page of the loan itself: open your loan from My loans, then choose Ask for a change.",
       "module": "This request starts from the part of the system it belongs to, not from a general form. If you can't find it, ask HR.",
       "not_allowed_for": "You don't have permission to submit this request on behalf of an employee. Employees can submit it themselves from their own account.",
-      "loan_change_for": "Only the employee can send a change request for their own loan, from the loan's page. HR staff who manage loans can postpone, reschedule and record an early payment on the same page."
+      "loan_change_for": "Only the employee can send a change request for their own loan, from the loan's page. HR staff who manage loans can postpone, reschedule and record an early payment on the same page.",
+      "custody_request_for": "Only the employee can send a custody request, from the My custody page. A custody officer can hand him an item directly from the Custody tab of his record."
     }
   },
   "fact": {
@@ -899,13 +988,19 @@
       "monthly_amount": "New monthly installment",
       "settle_amount": "Early payment amount",
       "settle_effect": "Effect of the payment",
-      "intended_on": "Day they plan to pay"
+      "intended_on": "Day they plan to pay",
+      "custody_kind": "Request",
+      "custody_category": "Category",
+      "custody_type": "Requested type",
+      "wanted_on": "Needed from",
+      "expected_return_on": "Expected return"
     },
     "record": {
       "note": "Note with the request",
       "purpose": "Purpose of the letter",
       "addressee": "Addressed to",
-      "failed": "The rest of the request's details couldn't be loaded. They may matter for the decision."
+      "failed": "The rest of the request's details couldn't be loaded. They may matter for the decision.",
+      "reason": "Reason for the request"
     },
     "value": {
       "letterType": {
@@ -970,13 +1065,29 @@
         "FULL": "Pays all that is left outside calculated payroll runs",
         "FEWER_INSTALLMENTS": "Fewer installments of the same amount",
         "SMALLER_INSTALLMENTS": "The same number at a lower amount"
+      },
+      "custodyKind": {
+        "ISSUE": "Request an item",
+        "RETURN": "Return an item"
+      },
+      "custodyCategory": {
+        "LAPTOP": "Laptop",
+        "PHONE": "Phone",
+        "VEHICLE": "Vehicle",
+        "ACCESS_CARD": "Access card",
+        "SIM_CARD": "SIM card",
+        "KEY": "Key",
+        "TOOL": "Tool",
+        "UNIFORM": "Uniform",
+        "OTHER": "Other"
       }
     },
     "sar": "SAR",
     "open": {
       "LOAN": "Open the loan",
       "EOS": "Open the end-of-service settlement",
-      "VIOLATION": "Open the violation case"
+      "VIOLATION": "Open the violation case",
+      "CUSTODY": "Open the custody requests"
     },
     "more_one": "The request has 1 more detail that can't be shown here. Ask the requester about it before you decide.",
     "more_other": "The request has {{count}} more details that can't be shown here. Ask the requester about them before you decide.",
@@ -998,7 +1109,8 @@
       "loan": "After that, submit a new loan request with the right amount and installments.",
       "loan_change": "After that, ask for the change again from the loan's page.",
       "discipline_penalty": "After that, record the violation again; the employee gets a new notice. A violation discovered more than 30 days ago can't be recorded.",
-      "eos_settlement": "After that, the settlement is a draft again: correct and recalculate it on its page, then send it for approval as a new request."
+      "eos_settlement": "After that, the settlement is a draft again: correct and recalculate it on its page, then send it for approval as a new request.",
+      "custody_request": "After that, send a new custody request from the My custody page."
     },
     "typeFailed": "The request type couldn't be loaded, so the details can't be changed now. If you send the request, it goes with its current details.",
     "retry": "Try again"

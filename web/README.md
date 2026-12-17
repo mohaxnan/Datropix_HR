@@ -54,9 +54,14 @@ import { Attachments } from '@/components/attachments';
   the upload; the file then shows as "upload not finished" next time.
 - Never block the save on files: with the storage off (503) the record is saved without them.
 - `attached` counts only once `loaded` is true (the server's list was read). It includes `checkFailed`, the files that never open.
+- Files before their record exists (T-0208): `ownerType={UNSENT_OWNER_TYPE}`, `ownerId={files.owner}` of `noUnsentFiles()`, `onFilesChange`
+  into the form's state; `unsentProblem` says why the form cannot go yet, `unsentIds` are the ids it sends. The server moves them to the
+  record; what nobody sends is gone after 24 hours. `required`, `help`, `error` and `max` make the control a field of the form.
+- `removal="none"` for somebody who may only add; `removal={(id) => …}` when the form decides; `only` shows some files of a record.
 - It holds no form field and submits nothing, so it may sit inside a `<form>` or a dialog.
 - A file whose check could not be done offers "Check again" to whoever may attach (`readOnly` hides it); a harmful file only its removal.
 - A file that is being checked cannot be opened. "Open" asks for the 60-second link at the click and downloads the file.
+- Mock: `takeFiles` moves files to a record, `db.modules[ownerType]` is the module's answer (403, 404, 409).
 - Tests and `--mode mock`: `createFilesHandlers(createFilesDb({ storageOff, closed, hidden, checks }))` and `seedFile` in
   `src/mocks/filesHandlers.ts`. A name with `harmful` is refused by the mock check, one with `unclear` cannot be checked
   (`scannerDown: false`: checked again, it passes).

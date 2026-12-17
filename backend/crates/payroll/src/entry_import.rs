@@ -30,9 +30,9 @@ use serde_json::json;
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
-use crate::entry_names::{self, EntryItem, match_key};
+use crate::entry_names::{self, EntryItem, KnownName, Remembered, match_key};
 use crate::runs::{self, EntryKind, PayrollRun, RunEntry, RunEntryInput};
-use crate::{Payroll, RUN_MANAGE, conflict, field_error, invalid};
+use crate::{Payroll, RUN_MANAGE, conflict, field_error, invalid, name_join};
 use workbook::{Cell, Cells, Column, RowOut, SheetRow};
 
 pub use workbook::{MAX_FILE, MAX_ROWS, too_large};
@@ -55,10 +55,10 @@ const KINDS: [(EntryKind, &str, &[&str]); 3] = [
     ),
     (
         EntryKind::Overtime,
-        "وقت إضافي",
+        "عمل إضافي",
         &[
+            "وقت إضافي",
             "الوقت الإضافي",
-            "عمل إضافي",
             "العمل الإضافي",
             "ساعات إضافية",
             "overtime",
@@ -112,6 +112,7 @@ pub struct EntryFileRow {
     /// Null for overtime and when the cell is not an amount.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub amount: Option<Money>,
+    /// From the hours column (`2:30` = 150) or the minutes column, whichever is filled.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub overtime_minutes: Option<i32>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
@@ -119,7 +120,8 @@ pub struct EntryFileRow {
     /// The run already holds an entry of this employee with this name, with another amount or note: show
     /// it as a warning. The row is saved as one more entry; nothing is replaced.
     pub same_name_in_run: bool,
-    /// Empty unless REFUSED. `field`: employee_code, kind, name, amount, overtime_minutes, note or row.
+    /// Empty unless REFUSED. `field`: employee_code, kind, name, amount,
+    /// overtime_hours, overtime_minutes, note or row.
     pub problems: Vec<FieldError>,
 }
 
@@ -136,6 +138,9 @@ pub struct EntryFileCheck {
     pub ready_additions: Money,
     /// Sum of the READY deductions.
     pub ready_deductions: Money,
+    /// Sum of the minutes of the READY overtime rows. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub ready_overtime_minutes: i64,
     /// Send it back as `check` to save exactly the READY rows. Null when there is none.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub check: Option<String>,
@@ -226,6 +231,11 @@ pub async fn check(
         already_saved: count(&judged, EntryRowStatus::AlreadySaved),
         ready_additions: Money::from_halalas(sum(EntryKind::Addition)),
         ready_deductions: Money::from_halalas(sum(EntryKind::Deduction)),
+        ready_overtime_minutes: judged
+            .iter()
+            .filter_map(|row| row.ready.as_ref()?.input.overtime_minutes)
+            .map(i64::from)
+            .sum(),
         check: fingerprint(run_id, &judged)?,
         rows: judged.into_iter().map(|row| row.shown).collect(),
     })
@@ -420,7 +430,7 @@ impl Staff {
 /// The names an entry can have: the listed types and what the company remembers.
 struct Names {
     /// (kind, key of the Arabic or English name) → the name, and whether the company stopped using it.
-    remembered: HashMap<(&'static str, String), (entry_names::Remembered, bool)>,
+    remembered: HashMap<(&'static str, String), (Remembered, bool)>,
     /// For the list in the file.
     offered: BTreeSet<String>,
 }
@@ -434,29 +444,50 @@ impl Names {
             .filter_map(|code| entry_names::label(code))
             .map(|(name_ar, _)| name_ar.to_owned())
             .collect();
-        let mut remembered = HashMap::new();
-        for known in &all {
-            let (_, name_ar, name_en) = &known.name;
-            if !known.stopped {
-                offered.insert(name_ar.clone());
-            }
-            if let Some(name_en) = name_en {
-                remembered.insert(
-                    (known.kind.db_value(), match_key(name_en)),
-                    (known.name.clone(), known.stopped),
-                );
-            }
-        }
-        // Second, so that an Arabic name wins over an equal English one.
-        for known in all {
-            let key = (known.kind.db_value(), match_key(&known.name.1));
-            remembered.insert(key, (known.name, known.stopped));
-        }
+        offered.extend(
+            all.iter()
+                .filter(|known| !known.stopped)
+                .map(|known| known.name.1.clone()),
+        );
         Ok(Names {
-            remembered,
+            remembered: by_typed_name(&all),
             offered,
         })
     }
+}
+
+/// What a typed name is, by kind and key: the remembered name, or the one it was joined into, and whether the
+/// company stopped using that.
+fn by_typed_name(all: &[KnownName]) -> HashMap<(&'static str, String), (Remembered, bool)> {
+    let of_code: HashMap<&str, &KnownName> = all
+        .iter()
+        .map(|known| (known.name.0.as_str(), known))
+        .collect();
+    let found = |known: &KnownName| {
+        let lives_on = known
+            .joined_into
+            .as_deref()
+            .and_then(|code| of_code.get(code).copied())
+            .unwrap_or(known);
+        (lives_on.name.clone(), lives_on.stopped)
+    };
+    let mut names = HashMap::new();
+    // Later ones win: the English name of a living name over that of a joined one, then every Arabic name, as
+    // for a name typed by hand.
+    for joined in [true, false] {
+        for known in all.iter().filter(|k| k.joined_into.is_some() == joined) {
+            if let Some(name_en) = &known.name.2 {
+                names.insert((known.kind.db_value(), match_key(name_en)), found(known));
+            }
+        }
+    }
+    for known in all {
+        names.insert(
+            (known.kind.db_value(), match_key(&known.name.1)),
+            found(known),
+        );
+    }
+    names
 }
 
 /// What an entry says: employee, kind, name or code, amount or minutes, note. Two entries that say the
@@ -586,7 +617,15 @@ async fn judge(
 ) -> Result<Vec<Judged>, AppError> {
     let staff = Staff::of(tx, run).await?;
     let names = Names::load(tx).await?;
-    let stored = Stored::new(&runs::entries_of(tx, run.id).await?);
+    let mut entries = runs::entries_of(tx, run.id).await?;
+    // An entry that still carries a joined name is the same entry as a row with the name that stayed.
+    let joined = name_join::joined_codes(tx).await?;
+    for entry in &mut entries {
+        if let Some(code) = joined.get(&entry.code) {
+            entry.code.clone_from(code);
+        }
+    }
+    let stored = Stored::new(&entries);
     Ok(judge_rows(&staff, &names, &stored, rows))
 }
 
@@ -668,7 +707,18 @@ fn judge_row(staff: &Staff, names: &Names, row: &SheetRow) -> (EntryFileRow, Opt
         refuse("kind", "INVALID_VALUE");
     }
 
-    let (amount_cell, minutes_cell) = (row.cell(Column::Amount), row.cell(Column::Minutes));
+    let (amount_cell, hours_cell, minutes_cell) = (
+        row.cell(Column::Amount),
+        row.cell(Column::Hours),
+        row.cell(Column::Minutes),
+    );
+    // Both columns filled is refused below, so neither of them is shown as the time.
+    let both = !hours_cell.is_empty() && !minutes_cell.is_empty();
+    let (time, time_field) = if hours_cell.is_empty() {
+        (minutes_cell.whole(), "overtime_minutes")
+    } else {
+        (hours_cell.hours(), "overtime_hours")
+    };
     let mut shown = EntryFileRow {
         row: i64::from(row.line),
         status: EntryRowStatus::Ready,
@@ -681,9 +731,9 @@ fn judge_row(staff: &Staff, names: &Names, row: &SheetRow) -> (EntryFileRow, Opt
         name_en: None,
         new_name: false,
         amount: amount_cell.halalas().ok().map(Money::from_halalas),
-        overtime_minutes: minutes_cell
-            .whole()
+        overtime_minutes: time
             .ok()
+            .filter(|_| !both)
             .and_then(|minutes| i32::try_from(minutes).ok()),
         note: (!note.is_empty()).then(|| note.clone()),
         same_name_in_run: false,
@@ -693,18 +743,24 @@ fn judge_row(staff: &Staff, names: &Names, row: &SheetRow) -> (EntryFileRow, Opt
     let mut entry = None;
     if let Some(kind) = kind {
         let overtime = kind == EntryKind::Overtime;
-        let (value_cell, value_field, other_cell, other_field) = if overtime {
-            (minutes_cell, "overtime_minutes", amount_cell, "amount")
+        let (value, value_field) = if overtime {
+            if !amount_cell.is_empty() {
+                refuse("amount", "NOT_ALLOWED");
+            }
+            if both {
+                refuse("overtime_hours", "BOTH_FILLED");
+            }
+            (time, time_field)
         } else {
-            (amount_cell, "amount", minutes_cell, "overtime_minutes")
-        };
-        if !other_cell.is_empty() {
-            refuse(other_field, "NOT_ALLOWED");
-        }
-        let value = if overtime {
-            value_cell.whole()
-        } else {
-            value_cell.halalas()
+            for (cell, field) in [
+                (hours_cell, "overtime_hours"),
+                (minutes_cell, "overtime_minutes"),
+            ] {
+                if !cell.is_empty() {
+                    refuse(field, "NOT_ALLOWED");
+                }
+            }
+            (amount_cell.halalas(), "amount")
         };
         // A value that cannot be read is reported here; 1 stands in so that the rest is checked too.
         let value = value.unwrap_or_else(|code| {
@@ -730,6 +786,7 @@ fn judge_row(staff: &Staff, names: &Names, row: &SheetRow) -> (EntryFileRow, Opt
                 for problem in found {
                     let field = match problem.field.as_str() {
                         "name_ar" | "name_en" | "code" => "name",
+                        "overtime_minutes" => value_field,
                         field => field,
                     };
                     refuse(field, &problem.code);
@@ -835,7 +892,12 @@ mod tests {
     fn row(line: u32, [code, kind, name, amount, minutes, note]: [&str; 6]) -> SheetRow {
         SheetRow {
             line,
-            cells: [code, "", kind, name, amount, minutes, note].map(Cell::text),
+            // Here the time is typed in the hours column when it holds a ':' or a '.'.
+            cells: if minutes.contains([':', '.']) {
+                [code, "", kind, name, amount, minutes, "", note].map(Cell::text)
+            } else {
+                [code, "", kind, name, amount, "", minutes, note].map(Cell::text)
+            },
         }
     }
 
@@ -899,8 +961,28 @@ mod tests {
                 "overtime_minutes:OUT_OF_RANGE",
             ),
             (
-                ["1001", "وقت إضافي", "", "", "1.5", ""],
+                ["1001", "وقت إضافي", "", "", "ساعة", ""],
                 "overtime_minutes:INVALID_VALUE",
+            ),
+            (
+                ["1001", "عمل إضافي", "", "", "2.5", ""],
+                "overtime_hours:DECIMAL_HOURS",
+            ),
+            (
+                ["1001", "عمل إضافي", "", "", "2:75", ""],
+                "overtime_hours:INVALID_VALUE",
+            ),
+            (
+                ["1001", "عمل إضافي", "", "", "0:00", ""],
+                "overtime_hours:OUT_OF_RANGE",
+            ),
+            (
+                ["1001", "عمل إضافي", "", "", "333:21", ""],
+                "overtime_hours:OUT_OF_RANGE",
+            ),
+            (
+                ["1001", "حسم", "x", "5", "2:30", ""],
+                "overtime_hours:NOT_ALLOWED",
             ),
         ] {
             let rows = judged(&[cells]);
@@ -949,6 +1031,28 @@ mod tests {
                 .map(|r| (r.input.amount, r.input.overtime_minutes)),
             Some((None, Some(90)))
         );
+    }
+
+    /// T-0226: 2:30 and 150 are the same entry; both columns in one row are refused.
+    #[test]
+    fn overtime_is_typed_in_hours_or_in_minutes() {
+        let rows = judged(&[
+            ["1001", "عمل إضافي", "", "", "2:30", ""],
+            ["1002", "وقت إضافي", "", "", "150", ""],
+            ["1001", "عمل إضافي", "", "", "150", ""],
+        ]);
+        for row in &rows[..2] {
+            assert_eq!(problems(row), "");
+            assert_eq!(row.shown.overtime_minutes, Some(150));
+        }
+        assert_eq!(problems(&rows[2]), "row:REPEATED_IN_FILE");
+        let both = SheetRow {
+            line: 2,
+            cells: ["1001", "", "عمل إضافي", "", "", "2:30", "150", ""].map(Cell::text),
+        };
+        let rows = judge_rows(&staff(), &names(), &Stored::new(&[]), vec![both]);
+        assert_eq!(problems(&rows[0]), "overtime_hours:BOTH_FILLED");
+        assert_eq!(rows[0].shown.overtime_minutes, None);
     }
 
     #[test]

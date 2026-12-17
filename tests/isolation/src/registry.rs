@@ -233,6 +233,13 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT tenant_id, id, 'SON', '{MEDICAL_INSURANCE}' FROM e"
         ),
     },
+    // T-0210: a half-entered person (nothing of him is in clear).
+    TenantTable {
+        name: "public.employee_drafts",
+        insert: with_params!(
+            "INSERT INTO employee_drafts (tenant_id, created_by_membership_id) SELECT tenant_id, membership_id FROM p"
+        ),
+    },
     TenantTable {
         name: "public.employee_emergency_contacts",
         insert: with_params!(
@@ -472,6 +479,17 @@ pub const TENANT_TABLES: &[TenantTable] = &[
             employee_cte!(),
             " INSERT INTO time_punches (tenant_id, employee_id, punched_at, direction, source) \
              SELECT tenant_id, id, TIMESTAMPTZ '2026-02-01 05:00Z', 'IN', 'MANUAL' FROM e"
+        ),
+    },
+    // T-0207 (0051): hours away inside a work day.
+    TenantTable {
+        name: "public.time_short_absences",
+        insert: with_params!(
+            employee_cte!(),
+            " INSERT INTO time_short_absences (tenant_id, employee_id, work_date, starts_at, ends_at, minutes, \
+             month_minutes, reason) \
+             SELECT e.tenant_id, e.id, DATE '2026-02-01', TIMESTAMPTZ '2026-02-01 05:00Z', \
+             TIMESTAMPTZ '2026-02-01 06:00Z', 60, 60, p.marker FROM e, p"
         ),
     },
     // T-0149 attendance month: the sheet, its version and the employee are created in the same statement. A
@@ -1346,6 +1364,41 @@ pub const FK_PROBES: &[FkProbe] = &[
                     SELECT $2, e.id, DATE '2026-02-01', TIMESTAMPTZ '2026-02-01 05:00Z', 'probe', $1::uuid \
                     FROM employees e WHERE e.tenant_id = $2 LIMIT 1",
     },
+    // T-0207 (0051): hours away inside a work day. Only an APPROVED one is taken back (the fixture has one).
+    FkProbe {
+        constraint: "public.time_short_absences.time_short_absences_approval_fk",
+        target: FkTarget::ApprovalRequest,
+        statement: "INSERT INTO time_short_absences (tenant_id, employee_id, work_date, starts_at, ends_at, \
+                    minutes, month_minutes, reason, approval_request_id) \
+                    SELECT $2, e.id, DATE '2026-02-01', TIMESTAMPTZ '2026-02-01 05:00Z', \
+                    TIMESTAMPTZ '2026-02-01 06:00Z', 60, 60, 'probe', $1::uuid \
+                    FROM employees e WHERE e.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.time_short_absences.time_short_absences_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO time_short_absences (tenant_id, employee_id, work_date, starts_at, ends_at, \
+                    minutes, month_minutes, reason) \
+                    VALUES ($2, $1::uuid, DATE '2026-02-01', TIMESTAMPTZ '2026-02-01 05:00Z', \
+                    TIMESTAMPTZ '2026-02-01 06:00Z', 60, 60, 'probe')",
+    },
+    FkProbe {
+        constraint: "public.time_short_absences.time_short_absences_requested_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO time_short_absences (tenant_id, employee_id, work_date, starts_at, ends_at, \
+                    minutes, month_minutes, reason, requested_by_membership_id) \
+                    SELECT $2, e.id, DATE '2026-02-01', TIMESTAMPTZ '2026-02-01 05:00Z', \
+                    TIMESTAMPTZ '2026-02-01 06:00Z', 60, 60, 'probe', $1::uuid \
+                    FROM employees e WHERE e.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.time_short_absences.time_short_absences_withdrawn_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE time_short_absences SET status = 'WITHDRAWN', withdrawn_at = now(), \
+                    withdrawn_by_membership_id = $1::uuid, withdraw_reason = 'Synthetic reason' WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM time_short_absences WHERE tenant_id = $2 AND status = 'APPROVED' \
+                    ORDER BY id LIMIT 1)",
+    },
     FkProbe {
         constraint: "public.time_punches.time_punches_employee_fk",
         target: FkTarget::Employee,
@@ -1686,6 +1739,11 @@ pub const FK_PROBES: &[FkProbe] = &[
         constraint: "public.employee_emergency_contacts.employee_emergency_contacts_employee_fk",
         target: FkTarget::Employee,
         statement: "INSERT INTO employee_emergency_contacts (tenant_id, employee_id, call_order, relationship) VALUES ($2, $1::uuid, 1, 'SIBLING')",
+    },
+    FkProbe {
+        constraint: "public.employee_drafts.employee_drafts_created_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO employee_drafts (tenant_id, created_by_membership_id) VALUES ($2, $1::uuid)",
     },
     FkProbe {
         constraint: "public.employee_dependants.employee_dependants_employee_fk",

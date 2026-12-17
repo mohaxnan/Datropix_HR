@@ -103,7 +103,11 @@ describe('My home', () => {
     const { user } = renderScreen(<MyHomePage />, { client });
     const card = await screen.findByRole('region', { name: 'عهدي' });
     expect(within(card).getByText('بانتظار تأكيدك: 1')).toBeInTheDocument();
-    await user.click(await within(card).findByRole('button', { name: 'استلمتها حاسب محمول 14 بوصة' }));
+    await user.click(await within(card).findByRole('button', { name: 'راجع وأكّد حاسب محمول 14 بوصة' }));
+    // He reads the undertaking before he confirms (T-0154).
+    const dialog = await screen.findByRole('dialog', { name: 'تأكيد استلام عهدة' });
+    await user.click(await within(dialog).findByRole('checkbox', { name: /^قرأت التعهد/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'أؤكّد الاستلام' }));
     await waitFor(() => expect(within(card).getByText('تم تأكيد الاستلام')).toBeInTheDocument());
     const laptop = custody.assignments.find((item) => item.asset_name === 'حاسب محمول 14 بوصة')!;
     expect(laptop).toMatchObject({ acknowledged: true, acknowledged_via: 'EMPLOYEE' });

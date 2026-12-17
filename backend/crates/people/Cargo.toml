@@ -18,6 +18,8 @@ approvals = { workspace = true }
 audit = { workspace = true }
 chrono = { workspace = true }
 db = { workspace = true }
+# The paper of a decision (T-0208).
+files = { workspace = true }
 jobs = { workspace = true }
 kernel = { workspace = true }
 secrets = { workspace = true }

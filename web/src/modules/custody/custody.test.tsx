@@ -8,7 +8,7 @@ import { createPeopleDb } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
 import { renderScreen } from '@/test/fakeApi';
 import { AssetsPage } from './AssetsPage';
-import { CustodyClearanceNotice, EmployeeCustodyTab, MyCustodyPage } from './EmployeeCustody';
+import { CustodyClearanceNotice, EmployeeCustodyTab } from './EmployeeCustody';
 
 vi.setConfig({ testTimeout: 20_000 });
 
@@ -18,12 +18,13 @@ const HR = grantedPermissions([PERMISSION.employeeRead,
   PERMISSION.custodyAssignmentRead,
   PERMISSION.custodyAssignmentManage,
 ]);
-const EMPLOYEE = grantedPermissions([PERMISSION.employeeRead, PERMISSION.custodyAssignmentRead]);
 
-function mockApi(extra: RequestHandler[] = [], { linked = true }: { linked?: boolean } = {}) {
+/** The signed-in officer is employee 8, who holds nothing. */
+function mockApi(extra: RequestHandler[] = []) {
   const people = createPeopleDb({ count: 8 });
   const db: CustodyDb = createCustodyDb({ people });
-  const me = http.get('*/v1/leave/me', () => HttpResponse.json({ employee_id: linked ? db.meEmployeeId : null }));
+  db.meEmployeeId = people.employees[7]!.id;
+  const me = http.get('*/v1/leave/me', () => HttpResponse.json({ employee_id: db.meEmployeeId }));
   const client = createMockApiClient([...extra, me, ...createPeopleHandlers(people), ...createCustodyHandlers(db)]);
   return { client, db, people };
 }
@@ -59,7 +60,7 @@ describe('Custody catalog', () => {
     expect(within(dialog).getAllByText('This field is required.')).toHaveLength(3);
 
     await user.type(within(dialog).getByLabelText(/^Asset number/), 'IT-0100');
-    await user.selectOptions(within(dialog).getByLabelText(/^Category/), 'LAPTOP');
+    await user.selectOptions(within(dialog).getByLabelText(/^Type/), await within(dialog).findByRole('option', { name: 'Laptop' }));
     await user.type(within(dialog).getByLabelText(/^Description/), 'Test laptop');
     await user.type(within(dialog).getByLabelText(/^Book value/), '3,500.50');
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
@@ -74,7 +75,7 @@ describe('Custody catalog', () => {
     await user.click(await screen.findByRole('button', { name: 'Add an asset' }));
     const dialog = await screen.findByRole('dialog', { name: 'Add an asset' });
     await user.type(within(dialog).getByLabelText(/^Asset number/), 'IT-0001');
-    await user.selectOptions(within(dialog).getByLabelText(/^Category/), 'PHONE');
+    await user.selectOptions(within(dialog).getByLabelText(/^Type/), await within(dialog).findByRole('option', { name: 'Phone' }));
     await user.type(within(dialog).getByLabelText(/^Description/), 'Another');
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
     expect(await within(dialog).findByText('Another asset already has this asset number.')).toBeInTheDocument();
@@ -96,7 +97,7 @@ describe('Custody catalog', () => {
     expect(db.assets.find((asset) => asset.asset_code === 'AC-0007')!.status).toBe('ASSIGNED');
   });
 
-  it('records a lost item on return and the asset becomes available', async () => {
+  it('records a lost item on return, and it stays lost until it is found', async () => {
     const { client, db } = mockApi();
     const { user } = renderScreen(<AssetsPage />, { client, permissions: HR });
     const table = await screen.findByRole('table', { name: 'أصول العهد' });
@@ -107,9 +108,16 @@ describe('Custody catalog', () => {
     expect(within(dialog).getByRole('note')).toHaveTextContent('لا يُخصم شيء من الموظف تلقائيًا');
     expect(within(dialog).getByText('60,000.00')).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'سجّل الإرجاع' }));
-    expect(await screen.findByText('سُجّل سيارة خدمة مفقودًا. استبعده من قائمة العهد.')).toBeInTheDocument();
+    expect(await screen.findByText('سُجّل سيارة خدمة مفقودًا، ولن يُسلَّم لأحد.')).toBeInTheDocument();
     expect(db.assignments[2]).toMatchObject({ status: 'RETURNED', condition_in: 'LOST' });
-    expect(db.assets.find((asset) => asset.asset_code === 'CAR-01')!.status).toBe('AVAILABLE');
+    const asset = db.assets.find((candidate) => candidate.asset_code === 'CAR-01')!;
+    expect(asset.state).toBe('LOST');
+    const row = (await screen.findByText('مفقود', { selector: 'td span' })).closest('tr')!;
+    expect(within(row).queryByRole('button', { name: 'تسليم' })).toBeNull();
+    await user.click(within(row).getByRole('button', { name: 'وُجد، أعده للمتاح' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'نعم، أعده للمتاح' }));
+    expect(await screen.findByText('عاد سيارة خدمة متاحًا للتسليم.')).toBeInTheDocument();
+    expect(asset.state).toBe('AVAILABLE');
   });
 
   it('retires an available asset', async () => {
@@ -148,30 +156,9 @@ describe('Custody catalog', () => {
   });
 });
 
-describe('My custody', () => {
-  it('lists my items and acknowledges the receipt', async () => {
-    const { client, db } = mockApi();
-    const { user } = renderScreen(<MyCustodyPage />, { client, permissions: EMPLOYEE });
-    const table = await screen.findByRole('table', { name: 'عهدتي' });
-    expect(within(table).getAllByRole('row')).toHaveLength(1 + 2);
-    expect(screen.getByText(/لديك عهد تنتظر إقرارك بالاستلام \(العدد: 1\)/)).toBeInTheDocument();
-    await user.click(within(table).getByRole('button', { name: 'أقرّ بالاستلام' }));
-    expect(await screen.findByText('شكرًا، سُجّل إقرارك باستلام حاسب محمول 14 بوصة.')).toBeInTheDocument();
-    expect(db.assignments[0]).toMatchObject({ acknowledged: true, acknowledged_via: 'EMPLOYEE' });
-    expect(within(screen.getByRole('table', { name: 'عهدتي' })).queryByRole('button', { name: 'أقرّ بالاستلام' })).toBeNull();
-  });
-
-  it('explains an account without an employee record', async () => {
-    const { client } = mockApi([], { linked: false });
-    renderScreen(<MyCustodyPage />, { client, permissions: EMPLOYEE });
-    expect(await screen.findByText(/حسابك غير مربوط بملف موظف/)).toBeInTheDocument();
-  });
-});
-
 describe('Employee custody tab', () => {
   it('shows the clearance, records the signed form and hands over an asset', async () => {
     const { client, db, people } = mockApi();
-    db.meEmployeeId = ''; // HR is not the employee: acknowledging = the signed paper form
     const employee = people.employees[0]!;
     const { user } = renderScreen(<EmployeeCustodyTab employeeId={employee.id} />, { client, permissions: HR, locale: 'en' });
     expect(await screen.findByText('Items in custody: 2')).toBeInTheDocument();
@@ -182,7 +169,7 @@ describe('Employee custody tab', () => {
     expect(db.assignments[0]).toMatchObject({ acknowledged_via: 'SIGNED_FORM' });
 
     await user.click(screen.getByRole('button', { name: 'Hand over custody' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Hand over custody' });
+    const dialog = await screen.findByRole('dialog', { name: `Hand over custody to ${employee.full_name_en}` });
     expect(within(dialog).queryByLabelText(/^Employee/)).toBeNull();
     await waitFor(() => expect(within(dialog).getByRole('option', { name: /AC-0007/ })).toBeInTheDocument());
     await user.selectOptions(within(dialog).getByLabelText(/^Asset/), within(dialog).getByRole('option', { name: /AC-0007/ }));

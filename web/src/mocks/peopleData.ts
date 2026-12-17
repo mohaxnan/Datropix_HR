@@ -2,6 +2,7 @@ import { addDays, civilDateToHijri, formatHijriParts, todayCivilDate } from '@da
 import type { Contract, DocumentType, Employee, EmploymentEvent, IdentityDocument, OrgUnit, Position } from '@/modules/people/peopleTypes';
 import { MOCK_ME } from './approvalsHandlers';
 import { type EmployeeFileDb, createEmployeeFileDb } from './employeeFileHandlers';
+import type { FilesDb } from './filesHandlers';
 import { type JobDb, createJobDb } from './jobChangeHandlers';
 import { syntheticIban } from './synthetic';
 
@@ -72,6 +73,8 @@ export interface PeopleDb {
   positions: Position[];
   /** The fuller file (T-0200): contact, home, emergency, family, qualifications. */
   file: EmployeeFileDb;
+  /** The file store, for the papers of decisions (T-0208): `linkDecisionPapers` in `peopleHandlers.ts`. */
+  files?: FilesDb;
   /** Dated job changes and work locations (T-0200). */
   job: JobDb;
   /** Head per org unit id (T-0171); `headOf` in `departmentHeads.ts` builds the API shape. */

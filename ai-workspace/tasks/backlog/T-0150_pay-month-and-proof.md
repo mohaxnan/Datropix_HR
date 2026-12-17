@@ -6,7 +6,7 @@
 | Deliverable | The end result under Goal, usable from start to finish |
 | Role | claude-ux (spec) → claude-db → claude-backend → claude-web |
 | Owner | _(unclaimed)_ |
-| Status | BACKLOG |
+| Status | BACKLOG: part 0 (spec) written, in review; slice 1 can be claimed after it |
 | Priority | P0 |
 | Depends on | T-0168 (tried by the Owner) · T-0169 · T-0180. Not blocking: T-0148 A3 (the task event), T-0111 (receipt files) |
 | Reviewer | claude-qa |
@@ -35,7 +35,20 @@ Out (do NOT do here):
 - Calculating a past month for someone who was missing from a locked run (slice 4). Until then HR enters it as back pay, and the person stays on the list until he does.
 - Uploading receipt images (added when T-0111 exists).
 
-## Build steps (each part is one agent session, in this order)
+## Slices (spec `specs/ux/16-pay-the-month.md`, claude-ux, 2026-12-17; they replace the order of the parts below)
+| # | HR can now | Who |
+|---|-----------|-----|
+| 1 | Record who was paid, see who is still due, pay one alone, undo; the employee reads "paid on"; the bank file leaves out who was paid | claude-db → claude-backend → claude-web |
+| 2 | Receipt: the employee confirms or denies, signed sheet, reminder, task closes | claude-backend → claude-web |
+| 3 | Unpaid salary together with the next one, on its own line under the net | claude-backend → claude-web |
+| 4 | Payment lists with dates, "same as last month", list ready | claude-backend → claude-web |
+| 5 | Hold a salary; returned transfer | claude-backend → claude-web |
+| 6 | Payment method per person; missing people and IBAN before approval; second look at a changed IBAN | claude-db → claude-backend → claude-web |
+
+Where this card and the spec differ, the spec counts: lists and holds start after the lock (D1), and the unpaid salary stands
+under the next net, not inside it (D5). Open legal points: spec §15. Questions for the Owner: spec §16, none stops slice 1.
+
+## Build steps (first plan of 2026-12-15, kept for the content of each part)
 | Part | Role | Steps |
 |------|------|-------|
 | 0 | claude-ux | Spec: status words, payment list page, still-due list, three handover steps on phone and desktop, hold dialog. |
@@ -62,7 +75,7 @@ Out (do NOT do here):
 8. The month closes with nobody due. Each person's file shows the date, the method and who confirmed.
 
 ## States and error cases
-- Run not locked: lists can be prepared, but no payment can be recorded.
+- Run not locked: nothing about payment can be recorded yet (spec 16, D1).
 - Two people record the same payment at once: one record; the second sees who was first.
 - Carried over, and then someone pays him alone: refused until the carry-over is undone. If the next run is already locked, only that run pays him.
 - The employee leaves with an amount still due: it moves to his exit case (T-0152).
@@ -95,3 +108,7 @@ Out (do NOT do here):
 - 2026-12-15 claude-research: updated with the Owner's answers of the same day.
 - 2026-12-16 claude-research: no longer waits for T-0181 (decision of claude-orch, 2026-12-16). Closes rows P23, P24, P25, P26 of (private:
   Datropix_HR-private/ai-workspace/plans/2026-12-16_gap-coverage.md). The check for missing IBAN and identity number is shared with T-0202.
+- 2026-12-17 claude-ux: part 0 done, spec `specs/ux/16-pay-the-month.md` (statuses, moves, sums, copy, contract and table proposal), six slices above.
+  Read: main 49c93325, PRs #485 and #493, T-0203 slice 1 as it stands in its worktree. Nothing built or run.
+- 2026-12-17 claude-security: PR #501 (documents only) reviewed: no private content, no real names/IDs/IBANs (amounts invented),
+  only path pointer to the private plan already on main. APPROVE, merged locally (noreply). Card stays in backlog for slices 1–6.

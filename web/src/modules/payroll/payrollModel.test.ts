@@ -12,6 +12,7 @@ import {
   carriedOf,
   carriedTotal,
   carryReasons,
+  componentCode,
   distinctLabels,
   entryServerErrors,
   formatHours,
@@ -217,16 +218,8 @@ describe('line names (one shared list, T-0167)', () => {
     expect(ENTRY_TYPES.DEDUCTION.at(-1)).toBe(OTHER_ENTRY_CODE.DEDUCTION);
   });
 
-  it('never offers a code the calculation writes (reserved for components)', () => {
-    for (const code of [...ENTRY_TYPES.ADDITION, ...ENTRY_TYPES.DEDUCTION]) {
-      expect(validateComponent({ code, name_ar: 'س', name_en: 'x', amount: '1', effective_from: '2026-12-01', effective_to: '' }).errors.code).not.toBe('pay.error.reserved');
-    }
-  });
-
-  it('names the sick-pay line and reserves its code (T-0169)', () => {
+  it('names the sick-pay line (T-0169)', () => {
     expect(isKnownLineCode('SICK_LEAVE_REDUCED')).toBe(true);
-    const values = { code: 'SICK_LEAVE_REDUCED', name_ar: 'س', name_en: 'x', amount: '1', effective_from: '2026-12-01', effective_to: '' };
-    expect(validateComponent(values).errors.code).toBe('pay.error.reserved');
   });
 
   it('makes an unknown older code readable', () => {
@@ -335,15 +328,21 @@ describe('names of payslip lines (q398-3)', () => {
 });
 
 describe('recurring component form', () => {
-  const ok = { code: 'transport', name_ar: 'بدل النقل', name_en: 'Transport', amount: '500', effective_from: '2026-12-01', effective_to: '' };
+  const ok = { name_ar: 'بدل النقل', name_en: 'Transport', amount: '500', effective_from: '2026-12-01', effective_to: '' };
   it('builds the body', () => {
     expect(validateComponent(ok).body).toEqual({ code: 'TRANSPORT', name_ar: 'بدل النقل', name_en: 'Transport', amount: 50000, effective_from: '2026-12-01', effective_to: null });
   });
-  it('refuses system codes and an end before the start', () => {
-    expect(validateComponent({ ...ok, code: 'BASIC', effective_to: '2026-11-30' }).errors).toEqual({
-      code: 'pay.error.reserved',
-      effective_to: 'pay.error.toBeforeFrom',
-    });
+  it('refuses an end before the start', () => {
+    expect(validateComponent({ ...ok, effective_to: '2026-11-30' }).errors).toEqual({ effective_to: 'pay.error.toBeforeFrom' });
+  });
+  it('makes the code from the name: the same for the same name, accepted by the server, another for another name', () => {
+    const code = componentCode('بدل الاتصال');
+    expect(code).toMatch(/^PAY_[A-Z0-9]{1,13}$/);
+    // Stored with the allowances: it must never change.
+    expect(code).toBe('PAY_2D0AA7BN4SMWN');
+    expect(componentCode('  بَدل  الإتصال ')).toBe(code);
+    expect(componentCode('بدل الاتصالات')).not.toBe(code);
+    expect(componentCode('بدل نقل')).toBe('TRANSPORT');
   });
   it('maps server field errors', () => {
     expect(serverErrors([{ field: 'code', code: 'DUPLICATE' }, { field: 'body.amount', code: 'OUT_OF_RANGE' }])).toEqual({
@@ -359,9 +358,13 @@ describe('paths', () => {
     expect(readPayrollPath(`/payroll/runs/${RUN}/payslips/${EMP}/`)).toEqual({ runId: RUN, employeeId: EMP });
     expect(readPayrollPath('/payroll/runs/not-an-id')).toBeNull();
   });
-  it('keeps only a valid entity id from the query', () => {
-    expect(readRunsQuery(`?entity=${RUN}`)).toEqual({ entity: RUN });
-    expect(readRunsQuery('?entity=x')).toEqual({ entity: null });
+  it('keeps only a valid entity id and a valid month from the query', () => {
+    expect(readRunsQuery(`?entity=${RUN}`)).toEqual({ entity: RUN, newMonth: null });
+    expect(readRunsQuery('?entity=x')).toEqual({ entity: null, newMonth: null });
+    expect(readRunsQuery('?new=2026-12')).toEqual({ entity: null, newMonth: '2026-12' });
+    for (const month of ['2026-13', '2026-00', '2026-1', '12-2026', '2026-12-01', 'x', '']) {
+      expect(readRunsQuery(`?entity=${RUN}&new=${month}`)).toEqual({ entity: RUN, newMonth: null });
+    }
   });
 });
 
