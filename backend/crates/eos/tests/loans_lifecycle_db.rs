@@ -3313,6 +3313,34 @@ async fn a_question_is_sent_once_a_day_and_only_when_it_can_be_answered() {
         }
     }
 
+    // After a hundred answers (each to other figures) the next one is refused, not an error of the server.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO loan_consents (tenant_id, loan_id, seq, answer, principal, installment, month, together, \
+         monthly_wage, share_bp, limit_bp, loans, answered_by_membership_id) \
+         SELECT $1, $2, n, 'AGREED', 300000, 1, DATE '2027-08-01', 1, 1300000, 1, 1000, '[]', $3 \
+         FROM generate_series(1, 100) n",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(loan.id)
+    .bind(w.staff.membership_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let seen = consent_answer::question(&w.loans, &staff, loan.id)
+        .await
+        .unwrap();
+    assert!(seen.can_answer);
+    let yes = reply(&seen, LoanConsentAnswerKind::Agreed);
+    let error = consent_answer::answer(&w.loans, &staff, &m, loan.id, &yes)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        (error.code, code(&error)),
+        (ErrorCode::Conflict, "TOO_MANY")
+    );
+
     // Nobody asks about his own loan.
     let own = loans::loans::request(&w.loans, &hr, &m, &input(None, 200_000, 1, "2027-06"))
         .await

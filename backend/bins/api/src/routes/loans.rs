@@ -494,7 +494,7 @@ pub async fn get_loan_consent(
     params(LoanPath),
     request_body = LoanConsentInput,
     responses(
-        (status = 200, description = "The employee answers on his OWN loan (`loans.loan.request`), once, with the figures he saw. 403 for anyone else, whatever his role. 409 `together` STALE when the figures changed meanwhile, `answer` ALREADY_ANSWERED when his other answer stands, `answer` NOT_ASKED when no consent is missing; the same answer again changes nothing. Figures that get worse ask him again. Audited; whoever requested the loan for him gets LOAN_CONSENT_ANSWERED.", body = LoanConsentQuestion),
+        (status = 200, description = "The employee answers on his OWN loan (`loans.loan.request`), once, with the figures he saw. 403 for anyone else, whatever his role. 409 `together` STALE when the figures changed meanwhile, `answer` ALREADY_ANSWERED when his other answer stands, `answer` NOT_ASKED when no consent is missing, `answer` TOO_MANY after 100 answers; the same answer again changes nothing. Figures that get worse ask him again. Audited; whoever requested the loan for him gets LOAN_CONSENT_ANSWERED.", body = LoanConsentQuestion),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

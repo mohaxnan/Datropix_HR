@@ -26,6 +26,8 @@ use crate::{
 
 pub const LOAN_CONSENT_ANSWERED: Action = Action::new("loans.loan.consent_answer");
 pub const LOAN_CONSENT_ASKED: Action = Action::new("loans.loan.consent_ask");
+/// Answers one loan may ever have (migration 0061 CHECK on `seq`).
+const MAX_ANSWERS: usize = 100;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -209,7 +211,8 @@ async fn answers_of(tx: &mut TenantTx, loan: Uuid) -> Result<Vec<LoanConsentAnsw
 }
 
 /// The employee answers on his OWN loan (`loans.loan.request`). 404 unknown / out of read scope; 403 someone
-/// else's loan; 409 `answer` NOT_ASKED (no consent is missing) / ALREADY_ANSWERED (the other answer stands),
+/// else's loan; 409 `answer` NOT_ASKED (no consent is missing) / ALREADY_ANSWERED (the other answer stands) /
+/// TOO_MANY (100 answers),
 /// `together` STALE (the figures changed meanwhile). The same answer again changes nothing. Audited; whoever
 /// requested the loan for him is told (LOAN_CONSENT_ANSWERED).
 pub async fn answer(
@@ -263,6 +266,13 @@ pub async fn answer(
             "The figures of your loans changed meanwhile; look at them again.",
             "together",
             "STALE",
+        ));
+    }
+    if asked.answers.len() >= MAX_ANSWERS {
+        return Err(conflict(
+            "This loan was answered too often: a signed paper is needed.",
+            "answer",
+            "TOO_MANY",
         ));
     }
     let seq = i32::try_from(asked.answers.len() + 1).map_err(|_| AppError::internal())?;

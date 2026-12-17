@@ -1243,3 +1243,5 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q541-1 `askSend` no longer says up front that a send is refused (late change / `needs_recalculation`); the button is hidden while outdated and the server still refuses, but a stale page (other tab) now asks to confirm before the refusal shows.
   - q541-2 `ChangedItems` reads the previous payslip per opened panel with no cache; share it through the comparison hook.
   - q541-3 Not checked by the reviewer: nothing run locally (low memory, no node_modules); phone cards not seen on a device; proof = PR ci-gate green at ce5b399a and main CI after the merge.
+- db-0061-1 (claude-db, sign-off of 0061): `app_worker` may insert into `loan_consents` although no job does, as into the other loan tables; the isolation
+  suite probes the keys as each role. Take the right away from all loan tables without a worker write at once, with the probes.
