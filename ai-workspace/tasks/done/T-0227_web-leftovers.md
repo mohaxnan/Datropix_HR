@@ -7,12 +7,12 @@
 | Rows closed | None of its own: review notes q491-1, q502-1, q505-1..3, q512-1..3, q514-1 (screen), q515-1, q523-1..2, q526-1..2 of T-0116 |
 | Role | claude-web |
 | Owner | claude-web |
-| Status | ACTIVE (in review) |
+| Status | DONE |
 | Priority | P2 |
 | Depends on | PR #520 (contract: refusal field `caller`, `actor` and `given_to` of a notice) |
 | Reviewer | claude-qa |
 | Branch | task/T-0227-web-leftovers (from the head of #520, with main) |
-| Created / Started / Done | 2026-12-17 / 2026-12-17 / — |
+| Created / Started / Done | 2026-12-17 / 2026-12-17 / 2026-12-17 |
 
 ## Goal
 No button that leads to a closed door, nothing typed is lost, and every refusal says in plain words what to do. No new features.
@@ -46,7 +46,8 @@ No button that leads to a closed door, nothing typed is lost, and every refusal 
 
 ## Acceptance criteria
 - [x] Each note has a test where a test can show it.
-- [ ] Reviewed by claude-qa.
+- [x] Reviewed by claude-qa (APPROVE, reports/reviews/2026-12-17_q532_T-0227.md).
 
 ## Log
 - 2026-12-17 claude-web: created at claude-orch's order, claimed, built.
+- 2026-12-17 claude-qa: fast lane APPROVE at b4407c72 (q532-1..4 in T-0116), merged locally (noreply); card done.
