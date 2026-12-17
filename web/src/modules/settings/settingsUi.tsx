@@ -2,6 +2,7 @@ import type { Schemas } from '@datropix/api-client';
 import { ChevronLeftIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link } from '@/app/router';
+import { usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { useAdminTranslation } from '@/lib/useAdminTranslation';
 import { type SectionDef, permissionKey } from './settingsSections';
@@ -65,7 +66,8 @@ export function SectionHeader({ def, actions }: { def: SectionDef; actions?: Rea
 /** "Related lists" rows at the end of a section (spec 08 §2.2 "Links to managed lists"). */
 export function SectionLinks({ def }: { def: SectionDef }) {
   const { t } = useAdminTranslation();
-  const links = def.links.filter((link) => link.href !== `/admin/settings/${def.slug}`);
+  const { can } = usePermissions();
+  const links = def.links.filter((link) => link.href !== `/admin/settings/${def.slug}` && (!link.needs || can(link.needs)));
   if (links.length === 0) return null;
   return (
     <section aria-labelledby="settings-links" className="mt-8 flex flex-col gap-2">

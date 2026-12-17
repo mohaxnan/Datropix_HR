@@ -11,6 +11,7 @@ import { createPeopleDb } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
 import { monthOf } from '@/modules/leave/leaveModel';
 import { renderScreen } from '@/test/fakeApi';
+import { EntryNamesLink } from './EntryNamesLink';
 import { EntryNamesPage } from './EntryNamesPage';
 import { PAYROLL_PATHS } from './paths';
 import { PayTab } from './PayTab';
@@ -203,6 +204,15 @@ describe("the page of the company's names", () => {
 });
 
 describe('the entry form and the names', () => {
+  it('offers the page of the names only to whoever may open it', () => {
+    const api = setup();
+    const without = renderScreen(<EntryNamesLink />, { client: api.client, permissions: grantedPermissions([PERMISSION.payrollRunRead]) });
+    expect(screen.queryByRole('link')).toBeNull();
+    without.unmount();
+    renderScreen(<EntryNamesLink />, { client: api.client, permissions: grantedPermissions([PERMISSION.payrollRunManage]) });
+    expect(screen.getByRole('link')).toHaveAttribute('href', PAYROLL_PATHS.names);
+  });
+
   async function openForm(api: Setup) {
     const view = renderScreen(<PayTab employee={api.employee} />, { client: api.client, permissions: ALL });
     await view.user.click(await screen.findByRole('button', { name: 'إضافة حسم' }));

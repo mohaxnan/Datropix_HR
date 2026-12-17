@@ -934,3 +934,11 @@
 - `/people/employee-drafts/*` has ONE key in `App.tsx`: the first save changes the address and the form must stay. `DraftRoutePage` gives its own key.
 - `useLeaveGuard(unsaved)` holds links of the app; usable on any page with a long form.
 - `python -` with a heredoc waits forever here: write a script file.
+
+## 60. 2026-12-17 — T-0227 web leftovers of the reviews (IN REVIEW, branch `task/T-0227-web-leftovers`, on #520)
+- `useLeaveGuard(unsaved, home)` also holds the browser's Back through a second history entry of the same page. Leave such a page with `guard.goTo`.
+- The search of `/all-requests` is state, not address (`searchOfOpened` brings it back from a request). A new filter that is a name: the same way.
+- `comparedItems(comparison)` decides whether there is a last month to compare with; do not test `previous_run_id` yourself.
+- A settings link with `needs` is offered only to the holder of that permission.
+- `refusalOf`: `member` = who decides (or would get the step), `caller` = who gives it away.
+- `isMe` of `useAssignmentSteps` is null while unknown: compare with `=== false`.

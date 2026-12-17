@@ -17,6 +17,8 @@ export interface SectionLink {
   /** i18n id under `hub.link.*` (label) and `hub.syn.*` (search words). */
   readonly id: string;
   readonly href: string;
+  /** Offered only to the holder of this permission: without it the page answers "no". */
+  readonly needs?: string;
 }
 
 export interface SectionDef {
@@ -143,7 +145,7 @@ export const SECTIONS: readonly SectionDef[] = [
     links: [
       { id: 'gosi_rates', href: `${S}/pay-components` },
       { id: 'eos_rules', href: `${S}/eos` },
-      { id: 'entry_names', href: '/payroll/names' },
+      { id: 'entry_names', href: '/payroll/names', needs: 'payroll.run.manage' },
     ],
   },
   {
