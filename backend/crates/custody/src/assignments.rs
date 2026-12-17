@@ -498,6 +498,8 @@ pub struct AssignmentFilter {
     pub legal_entity_id: Option<Uuid>,
     /// OPEN and expected back on or before this day.
     pub expected_before: Option<CivilDate>,
+    /// RETURNED damaged, lost or without all its accessories, and nobody opened a damage case yet.
+    pub without_case: bool,
 }
 
 fn check_date(date: NaiveDate, today: NaiveDate, field: &str, problems: &mut Vec<FieldError>) {
@@ -1490,7 +1492,9 @@ pub async fn list(
            AND ($5::text IS NULL OR s.status = $5) \
            AND ($6::timestamptz IS NULL OR (s.created_at, s.id) < ($6, $7)) \
            AND ($9::uuid IS NULL OR t.id = $9) AND ($10::uuid[] IS NULL OR s.employee_id = ANY($10)) \
-           AND ($11::date IS NULL OR (s.status = 'OPEN' AND s.expected_return_on <= $11))) AS q \
+           AND ($11::date IS NULL OR (s.status = 'OPEN' AND s.expected_return_on <= $11)) \
+           AND (NOT $13::boolean OR (s.status = 'RETURNED' AND dc.id IS NULL \
+                AND (s.condition_in IN ('DAMAGED', 'LOST') OR cardinality(s.accessories_missing) > 0)))) AS q \
          WHERE ($12::text IS NULL OR q.stage = $12) \
          ORDER BY q.created_at DESC, q.id DESC LIMIT $8"
     ))
@@ -1506,6 +1510,7 @@ pub async fn list(
     .bind(in_entity)
     .bind(filter.expected_before.map(|d| d.as_naive()))
     .bind(filter.stage.map(CustodyStage::db_value))
+    .bind(filter.without_case)
     .fetch_all(&mut *tx)
     .await
     .map_err(query_failed("list assignments"))?;
@@ -1563,6 +1568,12 @@ pub struct CustodySummary {
     /// Objections to a charge that wait for an answer.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub objections_open: i64,
+    /// Charges the employee was not told of yet: his time to object has not started.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub charges_not_told: i64,
+    /// Items returned damaged, lost or incomplete without a damage case.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub returns_without_case: i64,
 }
 
 /// Needs `custody.assignment.read` company-wide.
@@ -1593,14 +1604,24 @@ pub async fn summary(module: &Custody, caller: &Caller<'_>) -> Result<CustodySum
     .fetch_one(&mut *tx)
     .await
     .map_err(query_failed("summarise custody requests"))?;
-    let (damage_undecided, objections_open): (i64, i64) = sqlx::query_as(
-        "SELECT count(*) FILTER (WHERE status = 'OPEN'), count(*) FILTER (WHERE objection_status = 'SUBMITTED') \
+    let (damage_undecided, objections_open, charges_not_told): (i64, i64, i64) = sqlx::query_as(
+        "SELECT count(*) FILTER (WHERE status = 'OPEN'), count(*) FILTER (WHERE objection_status = 'SUBMITTED'), \
+                count(*) FILTER (WHERE status = 'CHARGED' AND told_on IS NULL) \
          FROM custody_damage_cases WHERE tenant_id = $1 AND status IN ('OPEN', 'CHARGED')",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .fetch_one(&mut *tx)
     .await
     .map_err(query_failed("summarise damage cases"))?;
+    let returns_without_case: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM custody_assignments s WHERE s.tenant_id = $1 AND s.status = 'RETURNED' \
+         AND (s.condition_in IN ('DAMAGED', 'LOST') OR cardinality(s.accessories_missing) > 0) \
+         AND NOT EXISTS (SELECT 1 FROM custody_damage_cases c WHERE c.tenant_id = s.tenant_id AND c.assignment_id = s.id)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(query_failed("count returns without a case"))?;
     tx.commit().await?;
     Ok(CustodySummary {
         open,
@@ -1611,6 +1632,8 @@ pub async fn summary(module: &Custody, caller: &Caller<'_>) -> Result<CustodySum
         requests_to_collect,
         damage_undecided,
         objections_open,
+        charges_not_told,
+        returns_without_case,
     })
 }
 

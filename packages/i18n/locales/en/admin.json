@@ -280,6 +280,10 @@
         "label": "Days for the employee's statement",
         "desc": "Days an employee has to give a written statement on a recorded violation (1–30)."
       },
+      "custody_objection_days": {
+        "label": "Days to object to a custody charge",
+        "desc": "Days an employee has to object inside the company to a charge for a damaged or lost item, from the day he was told (15–90, official holidays not counted). It never ends before 15 working days."
+      },
       "setup_checklist_hidden": {
         "label": "Hide the setup checklist",
         "desc": "Hides the company setup bar on the settings page."
@@ -738,6 +742,7 @@
       "alerts_disabled_kinds": "turn off alerts, إيقاف التنبيهات",
       "today_show_birthdays": "birthday, birthdays, أعياد الميلاد، الميلاد",
       "discipline_statement_window_days": "statement, defence, الإفادة، مهلة الرد، الدفاع",
+      "custody_objection_days": "custody, damage, objection, عهدة، تلف، اعتراض، مهلة",
       "general_timezone": "time zone, timezone, المنطقة الزمنية، التوقيت",
       "general_currency": "currency, riyal, العملة، الريال",
       "general_default_language": "language, arabic, english, اللغة، العربية، الإنجليزية",
@@ -779,6 +784,7 @@
       "alerts": "Today board alerts and notifications",
       "today": "the Today board",
       "statement_window": "the statement window of new violations only",
+      "custody_objection": "the time to object of employees who are told after saving only",
       "timezone": "every time and alert in the company",
       "display": "how dates and numbers show for everyone",
       "roster_notify": "employee notifications when a roster is published",

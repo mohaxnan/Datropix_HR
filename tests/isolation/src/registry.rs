@@ -2349,6 +2349,15 @@ pub const FK_PROBES: &[FkProbe] = &[
                     AND id = (SELECT id FROM custody_damage_cases WHERE tenant_id = $2 AND status = 'OPEN' ORDER BY id LIMIT 1)",
     },
     FkProbe {
+        constraint: "public.custody_damage_cases.custody_damage_cases_told_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE custody_damage_cases SET status = 'CHARGED', decided_at = now(), decided_by_membership_id = $3, \
+                    decision_reason = 'probe', charge_amount = 1000, due_amount = 1000, recovery = 'DIRECT', \
+                    told_on = DATE '2026-12-01', told_via = 'SIGNED_PAPER', told_recorded_by_membership_id = $1::uuid, \
+                    court_deadline = DATE '2026-12-22', objection_deadline = DATE '2026-12-31' WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM custody_damage_cases WHERE tenant_id = $2 AND status = 'OPEN' ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
         constraint: "public.custody_damage_cases.custody_damage_cases_run_fk",
         target: FkTarget::PayrollRun,
         statement: "UPDATE custody_damage_cases SET status = 'CHARGED', decided_at = now(), decided_by_membership_id = $3, \

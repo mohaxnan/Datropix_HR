@@ -97,9 +97,11 @@ pub struct CarriedLine {
     /// ART_91_MONTHLY_DAMAGE_CAP (charges for custody items ≤ 5 days' wage a month, T-0154) or
     /// ART_93_HALF_WAGE_CAP (deductions, the GOSI employee share included, ≤ half the wage due);
     /// OBJECTION_PENDING: a penalty held back while the employee's objection is open (T-0142);
-    /// OBJECTION_WINDOW: a charge for a custody item he may still object to until `until` (T-0154).
+    /// OBJECTION_WINDOW: a charge for a custody item he may still object to until `until`, or was not told of
+    /// yet (no `until`, T-0154).
     pub reason: CarryReason,
-    /// OBJECTION_WINDOW: the last day to object. A calculation after it takes the charge.
+    /// OBJECTION_WINDOW: the last day to object inside the company; nothing is deducted before it has passed.
+    /// Absent = the employee was not told of the charge yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub until: Option<CivilDate>,
 }
@@ -173,8 +175,8 @@ pub struct Payslip {
     /// ADDED_DAYS_MAY_REPEAT (days added by hand beside an attendance difference that pays a day back),
     /// ATTENDANCE_DIFFERENCE_NOT_PAID (a difference was added to this salary, but its month was not paid from
     /// the sheet, so nothing was paid or taken for it: settle it by hand),
-    /// CUSTODY_CHARGE_WAITS (a charge for a custody item is not taken: the employee may still object until the
-    /// day in `facts.carried_forward`; a calculation after that day takes it, T-0154).
+    /// CUSTODY_CHARGE_WAITS (a charge for a custody item is not taken: the employee was not told of it, or may
+    /// still object until the day in `facts.carried_forward`; nothing is deducted before, T-0154).
     pub warnings: Vec<String>,
     /// The company's names of the line codes that are this employee's own pay components or free names
     /// (the names the PDF prints). Filled when ONE payslip is read; always empty in the list of a run.

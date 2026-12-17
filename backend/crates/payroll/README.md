@@ -31,8 +31,8 @@ The manual lock makes the same check (T-0219; it replaced its own checks of loan
 **Charges for custody items (src/custody_damage.rs, T-0154 B3).** Line `CUSTODY_DAMAGE`, held after loans and penalties: at most five
 days' wage a month (`ART_91_MONTHLY_DAMAGE_CAP`) inside the rest of the half-wage budget. The rules are in the custody crate. A changed
 case is `CUSTODY_DAMAGE_CHANGED` at sending and at the lock; the lock first locks the held cases, so a waiver waits. A charge he may
-still object to is never taken, also in a run that is calculated early: it stands on the payslip as `OBJECTION_WINDOW` with the day (`until`),
-the run warns `CUSTODY_CHARGE_WAITS`, and the first calculation after that day takes it. That day or an objection passing between the
+still object to is never taken, also in a run that is calculated early: it stands on the payslip as `OBJECTION_WINDOW` with the day (`until`;
+none when he was not told of it yet), and the run warns `CUSTODY_CHARGE_WAITS`. Nothing is deducted before. Being told, that day or an objection passing between the
 calculation and the lock does not refuse the run (`custody_damage::compared_on`, `only_waits`). The room for corrections is what loans,
 penalties and these charges left.
 

@@ -280,6 +280,10 @@
         "label": "مهلة إفادة الموظف (بالأيام)",
         "desc": "الأيام المتاحة للموظف لتقديم إفادته المكتوبة عن مخالفة مسجلة (1–30)."
       },
+      "custody_objection_days": {
+        "label": "مهلة الاعتراض على مبلغ عهدة (بالأيام)",
+        "desc": "الأيام المتاحة للموظف ليعترض داخل الشركة على مبلغ عن عهدة تلفت أو فُقدت، من يوم إبلاغه (15–90، دون الإجازات الرسمية). لا تنتهي قبل 15 يوم عمل."
+      },
       "setup_checklist_hidden": {
         "label": "إخفاء قائمة الإعداد",
         "desc": "يخفي شريط إعداد الشركة في صفحة الإعدادات."
@@ -758,6 +762,7 @@
       "alerts_disabled_kinds": "إيقاف التنبيهات، turn off alerts",
       "today_show_birthdays": "أعياد الميلاد، الميلاد، birthday, birthdays",
       "discipline_statement_window_days": "الإفادة، مهلة الرد، الدفاع، statement, defence",
+      "custody_objection_days": "عهدة، تلف، اعتراض، مهلة، custody, damage, objection",
       "general_timezone": "المنطقة الزمنية، التوقيت، time zone, timezone",
       "general_currency": "العملة، الريال، currency, riyal",
       "general_default_language": "اللغة، العربية، الإنجليزية، language, arabic, english",
@@ -799,6 +804,7 @@
       "alerts": "تنبيهات لوحة اليوم والإشعارات",
       "today": "لوحة اليوم",
       "statement_window": "مهلة إفادة الموظف في المخالفات الجديدة فقط",
+      "custody_objection": "مهلة الاعتراض للموظفين الذين يُبلَّغون بعد الحفظ فقط",
       "timezone": "كل الأوقات والتنبيهات في الشركة",
       "display": "طريقة عرض التواريخ والأرقام للجميع",
       "roster_notify": "إشعارات الموظفين عند نشر جدول الدوام",

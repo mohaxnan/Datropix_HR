@@ -1174,7 +1174,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - s530-6 `record_payment` is allowed while the objection window is open; the case closes RECOVERED and the employee loses his objection (`may_object` false). Refuse before the deadline unless he withdrew/no objection is possible, or keep `may_object`.
   - s530-7 Cap = five days of BASIC (`monthly_penalty_cap(basic)`); claude-research to confirm Art. 91 "wage" (basic vs actual wage); basic is the protective reading.
   - s530-8 `deduct_month <= run.from` with a cycle not starting on the 1st delays the first deduction by one run (conservative, not wrong).
-  - s530-9 `to_case`: an unknown `recovery` value decodes silently as PAYROLL; decode error like status/cause.
+  - s530-9 (done, migration 0062 PR) `to_case`: an unknown `recovery` value decodes silently as PAYROLL; decode error like status/cause.
   - s530-10 (done, #530) Join with #528: deleting a run must release `custody_damage_cases.payroll_run_id/held_amount` first (FK `custody_damage_cases_run_fk` otherwise refuses the delete); a correction/reversal of a locked run must not refund CUSTODY_DAMAGE (trigger forbids `deducted_total` going down) or needs its own path; payments of a run: no custody effect.
   - s530-11 Join with #525: `runs.rs::calculate_up_to` (custody hold after penalties, budget from `calculate(month)` incl. attendance) and `inputs.rs::reasons` (CUSTODY_DAMAGE_CHANGED next to the attendance reasons) will conflict textually; keep the order loans → penalties → custody.
   - s530-12 (done, #530) Migration lands as 0059: rename file, header, `backend/migrations/AREA.md`, and "migrations 0022, 0049 and 0057" in `custody/src/lib.rs`.

@@ -551,6 +551,8 @@ fn custody_damage_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppSt
             custody::update_custody_damage_case
         ))
         .routes(routes!(custody::decide_custody_damage_case))
+        .routes(routes!(custody::open_custody_charge))
+        .routes(routes!(custody::record_custody_charge_told))
         .routes(routes!(custody::object_to_custody_charge))
         .routes(routes!(custody::withdraw_custody_objection))
         .routes(routes!(custody::answer_custody_objection))
