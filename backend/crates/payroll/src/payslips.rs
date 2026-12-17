@@ -598,7 +598,7 @@ fn to_my_item(row: &sqlx::postgres::PgRow) -> Result<MyPayslipItem, sqlx::Error>
 
 /// The caller's own payslip of a LOCKED run with its run, or 404 (unknown run, not locked, or no
 /// payslip of the caller in it — the same answer, so nothing leaks about other runs).
-async fn own_payslip(
+pub(crate) async fn own_payslip(
     tx: &mut TenantTx,
     caller: &Caller<'_>,
     run_id: Uuid,

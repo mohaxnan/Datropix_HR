@@ -38,7 +38,9 @@ const PUBLIC: [(&str, &str); 8] = [
 /// payslip of a locked run (the matrix members are linked to no employee, so these answer 404
 /// here). Their every-role × endpoint table, with the callers refused everywhere, is
 /// `tests/me_api.rs`.
-const SELF_LINKED: [(&str, &str); 14] = [
+const SELF_LINKED: [(&str, &str); 15] = [
+    // T-0150: the answer whether one's OWN salary arrived; tested with linked employees in me_api.rs.
+    ("POST", "/v1/me/payslips/{run_id}/receipt"),
     // T-0154 B2: one's OWN request for an item or its return, and one's OWN objection to a hand-over
     // (403 for anyone else's); tested with a linked employee in crates/custody
     // tests/custody_lifecycle_db.rs.
@@ -1588,12 +1590,33 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             })),
             ADMINS,
         ),
+        // In this order on one payment: the signed sheet, the sheet taken back, the payment taken back.
+        case(
+            "POST",
+            "/v1/payroll/runs/{run_id}/payments/received",
+            format!("/v1/payroll/runs/{paid}/payments/received"),
+            Some(json!({
+                "payslips": [{"payslip_id": paid_payslip, "expected_version": 1}],
+                "received_on": "2026-03-31", "idempotency_key": Uuid::now_v7()
+            })),
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/payroll/runs/{run_id}/payments/received/undo",
+            format!("/v1/payroll/runs/{paid}/payments/received/undo"),
+            Some(json!({
+                "payslips": [{"payslip_id": paid_payslip, "expected_version": 2}],
+                "reason": "Synthetic reason", "idempotency_key": Uuid::now_v7()
+            })),
+            ADMINS,
+        ),
         case(
             "POST",
             "/v1/payroll/runs/{run_id}/payments/undo",
             format!("/v1/payroll/runs/{paid}/payments/undo"),
             Some(json!({
-                "payslips": [{"payslip_id": paid_payslip, "expected_version": 1}],
+                "payslips": [{"payslip_id": paid_payslip, "expected_version": 3}],
                 "reason": "Synthetic reason", "idempotency_key": Uuid::now_v7()
             })),
             ADMINS,

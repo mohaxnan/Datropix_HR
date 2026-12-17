@@ -1,7 +1,8 @@
 //! T-0150 slice 1 against a real PostgreSQL: who was paid from a locked run. The sums are those of the rows
 //! after every step, one amount is never recorded twice (two people at once, the same save twice), a wrong
 //! record is undone and stays in the history, nobody records his own salary, the bank file leaves out who is
-//! paid, and neither the run nor its payslips change. Synthetic data only.
+//! paid, and neither the run nor its payslips change. Slice 2: the employee says whether the money arrived, HR
+//! records the signed sheet, and the task engine is told when the month is complete. Synthetic data only.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::sync::Arc;
@@ -15,11 +16,12 @@ use kernel::{AppError, CivilDate, ErrorCode, FakeClock, Money, PageRequest, Tena
 use loans::loans::PayoutMethod;
 use payroll::Payroll;
 use payroll::payments::{
-    self, RunPaymentItem, RunPaymentState, RunPayments, SalaryPaymentAction,
+    self, PayslipPayment, RunPaymentItem, RunPaymentState, RunPayments, SalaryPaymentAction,
     SalaryPaymentEventKind, SalaryPaymentInput, SalaryPaymentStatus, SalaryPaymentTarget,
     SalaryPaymentUndoInput,
 };
 use payroll::payslips::Payslip;
+use payroll::receipts::{self, SalaryAnswer, SalaryAnswerInput, SalaryReceiptInput};
 use payroll::runs::{EntryKind, PayrollRunInput, RunEntryInput, RunStatus};
 use payroll::wps::{SkipReason, WpsFileInput};
 use uuid::Uuid;
@@ -767,5 +769,360 @@ async fn the_database_keeps_one_whole_amount_per_payslip() {
     undo(&w, &w.hr, run, targets(&saved, &[E1])).await.unwrap();
     let state = database_refuses(&w, REOPEN, run, e1).await;
     assert_eq!(state.as_deref(), Some("23514"), "a closed place is final");
+    w.db.drop_database().await;
+}
+
+// --- slice 2: did it arrive ---------------------------------------------------------------------
+
+async fn answer(
+    w: &World,
+    run: Uuid,
+    answer: SalaryAnswer,
+    expected_version: i32,
+) -> Result<PayslipPayment, AppError> {
+    let input = SalaryAnswerInput {
+        answer,
+        note: (answer == SalaryAnswer::NotReceived).then(|| "Synthetic note".to_owned()),
+        expected_version,
+    };
+    receipts::answer_own(&w.module, &caller(&w.employee), &meta(), run, &input).await
+}
+
+async fn sheet(
+    w: &World,
+    run: Uuid,
+    payslips: Vec<SalaryPaymentTarget>,
+    received_on: CivilDate,
+) -> Result<RunPayments, AppError> {
+    let input = SalaryReceiptInput {
+        payslips,
+        received_on,
+        idempotency_key: Uuid::now_v7(),
+    };
+    receipts::record_sheet(&w.module, &caller(&w.hr), &meta(), run, &input).await
+}
+
+async fn undo_sheet(
+    w: &World,
+    run: Uuid,
+    payslips: Vec<SalaryPaymentTarget>,
+) -> Result<RunPayments, AppError> {
+    let input = SalaryPaymentUndoInput {
+        payslips,
+        reason: REASON.into(),
+        idempotency_key: Uuid::now_v7(),
+    };
+    receipts::undo_sheet(&w.module, &caller(&w.hr), &meta(), run, &input).await
+}
+
+/// Moves every denial to 20 December: the clock of the database is not the clock of the test.
+async fn denied_on_20_december(w: &World) {
+    let mut tx = w.db.migrator().begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+        .bind(w.tenant.tenant_id.as_uuid().to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE payroll_payment_events SET at = TIMESTAMPTZ '2026-12-20 09:00Z' WHERE kind = 'NOT_RECEIVED'",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// Who was told `kind`, oldest first.
+async fn told(w: &World, kind: &str) -> Vec<Uuid> {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let rows = sqlx::query_scalar(
+        "SELECT recipient_membership_id FROM notifications WHERE kind = $1 ORDER BY created_at",
+    )
+    .bind(kind)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    rows
+}
+
+/// What the task engine was told about the run: the state, and the one employee it names.
+async fn announced(w: &World) -> Vec<(String, Option<String>)> {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let rows = sqlx::query_as(
+        "SELECT payload->>'state', payload->>'employee_id' FROM outbox_events \
+         WHERE event_type = 'record.state_changed' ORDER BY occurred_at",
+    )
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    rows
+}
+
+#[tokio::test]
+async fn the_employee_answers_and_hr_records_the_signed_sheet() {
+    use SalaryAnswer::{NotReceived, Received};
+    let w = world().await;
+    let run = locked(&w, "2026-10").await;
+    let start = page(&w, &w.hr, run).await;
+    // Nothing is recorded: there is nothing to answer.
+    let early = answer(&w, run, Received, 0).await;
+    assert_eq!(refused(early), conflict("expected_version STALE"));
+
+    record(&w, &w.hr, run, &transfer(targets(&start, &[E1, E2])))
+        .await
+        .unwrap();
+    let all = record(&w, &w.second_hr, run, &transfer(targets(&start, &[HR1])))
+        .await
+        .unwrap();
+    // Silence keeps no month open, and it is never "received".
+    assert_eq!(all.summary.state, RunPaymentState::Done);
+    assert_eq!(all.summary.awaiting_receipt, 3);
+    assert_eq!(
+        told(&w, "SALARY_PAID").await,
+        [w.employee.membership_id, w.hr.membership_id]
+    );
+    let now = page(&w, &w.hr, run).await;
+    assert!(now.items[E1].has_login && !now.items[E2].has_login);
+
+    // He did not get it: everybody who can record payments learns it at once.
+    let denied = answer(&w, run, NotReceived, 1).await.unwrap();
+    assert_eq!(denied.status, SalaryPaymentStatus::NotReceived);
+    assert!(denied.can_answer && denied.receipt_via.is_none());
+    assert_eq!(
+        answer(&w, run, NotReceived, 1).await.unwrap(),
+        denied,
+        "the same answer again"
+    );
+    assert_eq!(told(&w, "SALARY_NOT_RECEIVED").await.len(), 3);
+    let now = page(&w, &w.hr, run).await;
+    assert_eq!(now.summary.state, RunPaymentState::Partly);
+    assert_eq!(now.summary.not_received.people, 1);
+    let receipt = now.items[E1].receipt.as_ref().unwrap();
+    assert_eq!(receipt.note.as_deref(), Some("Synthetic note"));
+    assert_eq!(receipt.by.as_ref().unwrap().employee_code, "E1");
+    denied_on_20_december(&w).await;
+
+    // An older sheet does not overrule him; a later one does.
+    let his = targets(&now, &[E1]);
+    for (signed, code) in [
+        (day(2026, 10, 31), "SHEET_BEFORE_PAYMENT"),
+        (day(2026, 12, 19), "SHEET_BEFORE_DENIAL"),
+    ] {
+        let result = sheet(&w, run, his.clone(), signed).await;
+        assert_eq!(refused(result), invalid(&format!("payslips[0] {code}")));
+    }
+    let result = sheet(&w, run, his.clone(), day(2027, 1, 12)).await;
+    assert_eq!(refused(result), invalid("received_on FUTURE_DATE"));
+    let result = sheet(&w, run, targets(&now, &[HR1]), day(2026, 12, 20)).await;
+    assert_eq!(refused(result), invalid("payslips[0] OWN_SALARY"));
+    let both = sheet(&w, run, targets(&now, &[E1, E2]), day(2026, 12, 20))
+        .await
+        .unwrap();
+    assert_eq!(both.summary.state, RunPaymentState::Done);
+    assert_eq!(both.summary.awaiting_receipt, 1);
+    assert_eq!(
+        both.items[0].allowed_actions,
+        [SalaryPaymentAction::UndoReceipt]
+    );
+
+    // The sheet goes first, then the payment. Both are again what they were before the sheet.
+    let result = undo(&w, &w.hr, run, targets(&both, &[0])).await;
+    assert_eq!(refused(result), conflict("payslips[0] RECEIPT_RECORDED"));
+    let back = undo_sheet(&w, run, targets(&both, &[0, 1])).await.unwrap();
+    let statuses: Vec<_> = back.items.iter().map(|i| i.status).collect();
+    assert_eq!(
+        statuses,
+        [
+            SalaryPaymentStatus::NotReceived,
+            SalaryPaymentStatus::HandedOver
+        ]
+    );
+
+    // It arrived after all. His word is final, for HR and for himself.
+    let version = back.items[0].version;
+    let arrived = answer(&w, run, Received, version).await.unwrap();
+    assert!(!arrived.can_answer);
+    let now = page(&w, &w.hr, run).await;
+    assert!(now.items[E1].allowed_actions.is_empty());
+    let by_him = conflict("payslips[0] RECEIVED_BY_EMPLOYEE");
+    let his = targets(&now, &[E1]);
+    assert_eq!(refused(undo(&w, &w.hr, run, his.clone()).await), by_him);
+    assert_eq!(refused(undo_sheet(&w, run, his).await), by_him);
+    let taken_back = answer(&w, run, NotReceived, version + 1).await;
+    assert_eq!(refused(taken_back), conflict("expected_version STALE"));
+
+    use SalaryPaymentEventKind as Kind;
+    let history = payments::history(&w.module, &caller(&w.hr), start.items[E1].payslip_id)
+        .await
+        .unwrap();
+    let kinds: Vec<Kind> = history.events.iter().map(|e| e.kind).collect();
+    assert_eq!(
+        kinds,
+        [
+            Kind::Received,
+            Kind::ReceiptUndone,
+            Kind::Received,
+            Kind::NotReceived,
+            Kind::Recorded
+        ]
+    );
+    assert_eq!(history.events[0].received_on, None);
+    assert_eq!(history.events[2].received_on, Some(day(2026, 12, 20)));
+
+    // Complete, open again because of him alone, complete, open, complete.
+    let him = Some(w.people[E1].to_string());
+    let states = announced(&w).await;
+    let names: Vec<&str> = states.iter().map(|(state, _)| state.as_str()).collect();
+    assert_eq!(
+        names,
+        ["LOCKED", "PAID", "LOCKED", "PAID", "LOCKED", "PAID"]
+    );
+    let people: Vec<&Option<String>> = [0, 2, 4].map(|at: usize| &states[at].1).to_vec();
+    assert_eq!(people, [&None, &him, &him]);
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn a_withdrawn_record_is_told_and_his_old_page_answers_nothing() {
+    let w = world().await;
+    let run = locked(&w, "2026-10").await;
+    let start = page(&w, &w.hr, run).await;
+    let paid = record(&w, &w.hr, run, &transfer(targets(&start, &[E1, E2])))
+        .await
+        .unwrap();
+    undo(&w, &w.hr, run, targets(&paid, &[0, 1])).await.unwrap();
+    assert_eq!(
+        told(&w, "SALARY_RECORD_UNDONE").await,
+        [w.employee.membership_id]
+    );
+    let late = answer(&w, run, SalaryAnswer::Received, 1).await;
+    assert_eq!(refused(late), conflict("expected_version STALE"));
+    // Paid again: he is asked again.
+    let now = page(&w, &w.hr, run).await;
+    record(&w, &w.hr, run, &transfer(targets(&now, &[E1])))
+        .await
+        .unwrap();
+    assert_eq!(told(&w, "SALARY_PAID").await.len(), 2);
+    // Somebody without a payslip in the run has nothing to answer.
+    let input = SalaryAnswerInput {
+        answer: SalaryAnswer::Received,
+        note: None,
+        expected_version: 1,
+    };
+    let stranger = caller(&w.second_hr);
+    let error = receipts::answer_own(&w.module, &stranger, &meta(), run, &input)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::NotFound);
+
+    // The second layer: the database knows the moves too, and one payment is recorded once.
+    answer(&w, run, SalaryAnswer::Received, 3).await.unwrap();
+    const TAKE_BACK: &str = "UPDATE payroll_salary_places SET state = 'HANDED_OVER', receipt_via = NULL \
+         WHERE run_id = $1 AND employee_id = $2 AND closed_at IS NULL";
+    const CLOSE: &str = "UPDATE payroll_salary_places SET closed_at = now(), closed_as = 'UNDONE' \
+         WHERE run_id = $1 AND employee_id = $2 AND closed_at IS NULL";
+    const TWICE: &str = "INSERT INTO payroll_payment_events (tenant_id, place_id, run_id, employee_id, seq, kind, \
+         by_membership_id) SELECT tenant_id, place_id, run_id, employee_id, 99, 'RECORDED', by_membership_id \
+         FROM payroll_payment_events WHERE run_id = $1 AND employee_id = $2 AND kind = 'RECORDED' LIMIT 1";
+    for (what, statement, expected) in [
+        ("his word", TAKE_BACK, "23514"),
+        ("a received salary", CLOSE, "23514"),
+        ("recorded twice", TWICE, "23505"),
+    ] {
+        let state = database_refuses(&w, statement, run, w.people[E1]).await;
+        assert_eq!(state.as_deref(), Some(expected), "{what}");
+    }
+
+    // The one reminder: only payments that nobody answered, on their day.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let (from, to) = (day(2026, 1, 1).as_naive(), day(2100, 1, 1).as_naive());
+    let waiting = receipts::unanswered(&mut tx, from, to).await.unwrap();
+    assert!(waiting.is_empty(), "answered, or undone");
+    tx.rollback().await.unwrap();
+    let now = page(&w, &w.hr, run).await;
+    record(&w, &w.hr, run, &transfer(targets(&now, &[E2])))
+        .await
+        .unwrap();
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let waiting = receipts::unanswered(&mut tx, from, to).await.unwrap();
+    assert_eq!(waiting.len(), 1);
+    assert_eq!(
+        (waiting[0].employee_id, waiting[0].month.as_str()),
+        (w.people[E2], "2026-10")
+    );
+    tx.rollback().await.unwrap();
+    w.db.drop_database().await;
+}
+
+/// A wrong sheet never silences the employee, and HR has no way around what he said: not by taking the sheet back,
+/// not by undoing the payment and recording it again.
+#[tokio::test]
+async fn a_signed_sheet_does_not_silence_the_employee() {
+    use SalaryAnswer::{NotReceived, Received};
+    let w = world().await;
+    let run = locked(&w, "2026-10").await;
+    let start = page(&w, &w.hr, run).await;
+    let e1 = [E1];
+    record(&w, &w.hr, run, &transfer(targets(&start, &e1)))
+        .await
+        .unwrap();
+    let now = page(&w, &w.hr, run).await;
+    let signed = sheet(&w, run, targets(&now, &e1), day(2026, 11, 2))
+        .await
+        .unwrap();
+    assert_eq!(signed.items[0].status, SalaryPaymentStatus::Received);
+    let him = [w.employee.membership_id];
+    assert_eq!(told(&w, "SALARY_SHEET_RECORDED").await, him);
+
+    // To confirm it changes nothing; to deny it does, and the sheet stays in the history.
+    let seen = answer(&w, run, Received, 2).await.unwrap();
+    assert!(seen.can_answer && seen.version == 2);
+    let denied = answer(&w, run, NotReceived, 2).await.unwrap();
+    assert_eq!(denied.status, SalaryPaymentStatus::NotReceived);
+    assert_eq!(told(&w, "SALARY_NOT_RECEIVED").await.len(), 3);
+    let now = page(&w, &w.hr, run).await;
+    assert_eq!(now.summary.not_received.people, 1);
+    assert_eq!(now.summary.paid.people, 0);
+    let payslip = now.items[E1].payslip_id;
+    let history = payments::history(&w.module, &caller(&w.hr), payslip)
+        .await
+        .unwrap();
+    assert_eq!(history.events[1].received_on, Some(day(2026, 11, 2)));
+    denied_on_20_december(&w).await;
+
+    // The same sheet again, also after the payment was undone and recorded with the old date (B1).
+    let too_old = invalid("payslips[0] SHEET_BEFORE_DENIAL");
+    let again = sheet(&w, run, targets(&now, &e1), day(2026, 11, 2)).await;
+    assert_eq!(refused(again), too_old);
+    undo(&w, &w.hr, run, targets(&now, &e1)).await.unwrap();
+    let due = page(&w, &w.hr, run).await;
+    record(&w, &w.hr, run, &transfer(targets(&due, &e1)))
+        .await
+        .unwrap();
+    let now = page(&w, &w.hr, run).await;
+    let again = sheet(&w, run, targets(&now, &e1), day(2026, 12, 19)).await;
+    assert_eq!(refused(again), too_old);
+
+    // Of the new payment he said nothing yet: a newer sheet that is taken back leaves it paid.
+    let newer = sheet(&w, run, targets(&now, &e1), day(2026, 12, 20))
+        .await
+        .unwrap();
+    let back = undo_sheet(&w, run, targets(&newer, &[0])).await.unwrap();
+    assert_eq!(back.items[0].status, SalaryPaymentStatus::HandedOver);
+    // Once he did, the database itself refuses to make it "paid" again.
+    answer(&w, run, NotReceived, back.items[0].version)
+        .await
+        .unwrap();
+    denied_on_20_december(&w).await;
+    let now = page(&w, &w.hr, run).await;
+    sheet(&w, run, targets(&now, &e1), day(2026, 12, 20))
+        .await
+        .unwrap();
+    const PAID_AGAIN: &str = "UPDATE payroll_salary_places SET state = 'HANDED_OVER', receipt_via = NULL \
+         WHERE run_id = $1 AND employee_id = $2 AND closed_at IS NULL";
+    let state = database_refuses(&w, PAID_AGAIN, run, w.people[E1]).await;
+    assert_eq!(state.as_deref(), Some("23514"));
     w.db.drop_database().await;
 }

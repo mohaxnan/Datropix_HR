@@ -2,7 +2,7 @@
 //! "payroll officer" until someone takes it). Read inside the caller's tenant transaction; no
 //! permission check (the caller decides who may see the result). Suspended members never count.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use db::TenantTx;
 use kernel::AppError;
@@ -101,6 +101,22 @@ pub async fn all(tx: &mut TenantTx) -> Result<Vec<RoleName>, AppError> {
             name_en,
         })
         .collect())
+}
+
+/// Those of `membership_ids` that are ACTIVE members of this tenant.
+pub async fn active_members(
+    tx: &mut TenantTx,
+    membership_ids: &[Uuid],
+) -> Result<HashSet<Uuid>, AppError> {
+    let active: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM user_memberships WHERE tenant_id = $1 AND id = ANY($2) AND status = 'active'",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(membership_ids)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("check memberships"))?;
+    Ok(active.into_iter().collect())
 }
 
 /// Whether `membership_id` is an ACTIVE member of this tenant.

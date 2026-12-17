@@ -399,3 +399,52 @@ async fn an_expected_custody_return_is_told_before_and_after() {
     let staff = kinds(&inbox(&w, &w.staff).await);
     assert_eq!(staff.get(&NotificationKind::CustodyReturnDue), Some(&2));
 }
+
+/// T-0150: three days after his salary was recorded as paid, the employee who said nothing is reminded, once.
+#[tokio::test]
+async fn an_unanswered_salary_payment_is_reminded_once() {
+    let w = world().await;
+    let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap();
+    for statement in [
+        "INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end) \
+         SELECT tenant_id, legal_entity_id, DATE '2026-11-01', DATE '2026-11-30' FROM employees \
+         WHERE tenant_id = $1 AND employee_code = 'STAFF'",
+        "INSERT INTO payroll_payslips (tenant_id, run_id, employee_id, employee_code, days_in_period, employed_days, \
+         gross_amount, deduction_amount, net_amount, employer_contribution, lines, facts) \
+         SELECT r.tenant_id, r.id, e.id, e.employee_code, 30, 30, 100, 0, 100, 0, '[]', '{}' \
+         FROM payroll_runs r JOIN employees e ON e.tenant_id = r.tenant_id \
+         WHERE r.tenant_id = $1 AND e.employee_code = 'STAFF'",
+        "UPDATE payroll_runs SET status = 'CALCULATED', calculated_at = now() WHERE tenant_id = $1",
+        "UPDATE payroll_runs SET status = 'REVIEWED', reviewed_at = now() WHERE tenant_id = $1",
+        "UPDATE payroll_runs SET status = 'APPROVED', approved_at = now() WHERE tenant_id = $1",
+        "UPDATE payroll_runs SET status = 'LOCKED', locked_at = now() WHERE tenant_id = $1",
+        "INSERT INTO payroll_salary_places (tenant_id, run_id, employee_id, amount, state, paid_on, method, reference) \
+         SELECT tenant_id, run_id, employee_id, net_amount, 'HANDED_OVER', DATE '2026-12-10', 'BANK_TRANSFER', 'TRX-1' \
+         FROM payroll_payslips WHERE tenant_id = $1",
+        "INSERT INTO payroll_payment_events (tenant_id, place_id, run_id, employee_id, seq, kind, by_membership_id, at) \
+         SELECT s.tenant_id, s.id, s.run_id, s.employee_id, 1, 'RECORDED', e.membership_id, \
+           TIMESTAMPTZ '2026-12-10 09:00Z' \
+         FROM payroll_salary_places s JOIN employees e ON e.tenant_id = s.tenant_id AND e.employee_code = 'MGR' \
+         WHERE s.tenant_id = $1",
+    ] {
+        sqlx::query(statement)
+            .bind(w.tenant.tenant_id.as_uuid())
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let reminders = async || {
+        kinds(&inbox(&w, &w.staff).await)
+            .get(&NotificationKind::SalaryReceiptReminder)
+            .copied()
+    };
+    scan(&w, now()).await;
+    assert_eq!(reminders().await, None, "two days later");
+    scan(&w, now() + TimeDelta::days(1)).await;
+    assert_eq!(reminders().await, Some(1));
+    scan(&w, now() + TimeDelta::days(2)).await;
+    assert_eq!(reminders().await, Some(1), "no third message");
+}

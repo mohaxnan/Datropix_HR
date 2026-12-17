@@ -22,6 +22,11 @@
   calculation, for everybody or one person. A new `PayLine` field needs every test literal (`payroll`, `reports`).
   LESSONS: the OpenAPI schema names of all crates share one space (`CorrectionStatus` was taken by attendance): prefix them; what runs have taken
   is read from their payslips after the row lock, in a second statement, because the first one keeps its old snapshot.
+- 2026-12-17 T-0150 slice 2, did it arrive (branch task/T-0150-s2-receipt on top of slice 1, same worktree, migration 0057): `payroll/src/receipts.rs`,
+  notices SALARY_*, setting `payroll.receipt_reminder_days`, task event PAYROLL_RUN_LOCKED → PAID (`tasks/src/engine.rs::on_record_event`, the first
+  catalog event without a request). Not compiled locally.
+  LESSONS: an undo must give back the state before, or it becomes a way around a rule; `today` now depends on `payroll`, so payroll must never depend on
+  `today`; module clock and database clock differ in tests (FakeClock against `clock_timestamp()`): set the stored time, or the test breaks on a later day.
 - 2026-12-17 T-0150 slice 1, who was paid (branch task/T-0150-s1-payments, worktree `.claude/worktrees/be-t0150`, migration 0056): `payroll/src/payments.rs`.
   One open row in `payroll_salary_places` per paid payslip, none = still due; `payroll_payment_events` = history and version. Next slices: widen
   `moves()`, the CHECKs and the trigger `payroll_salary_places_check`. Not compiled locally.
