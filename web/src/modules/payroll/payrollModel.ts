@@ -243,7 +243,7 @@ export const carryWhy = (line: CarriedLine): CarryWhy => (line.reason === 'OBJEC
 
 /** The distinct reasons behind the carried lines, in a stable order: the legal caps first. */
 export function carryReasons(lines: readonly CarriedLine[]): CarryWhy[] {
-  const order: CarryWhy[] = ['ART_70_MONTHLY_PENALTY_CAP', 'ART_91_MONTHLY_DAMAGE_CAP', 'ART_93_HALF_WAGE_CAP', 'NOT_TOLD', 'OBJECTION_WINDOW', 'OBJECTION_PENDING', 'NO_CONTRACT'];
+  const order: CarryWhy[] = ['ART_70_MONTHLY_PENALTY_CAP', 'ART_91_MONTHLY_DAMAGE_CAP', 'ART_93_HALF_WAGE_CAP', 'NOT_TOLD', 'OBJECTION_WINDOW', 'OBJECTION_PENDING', 'NO_CONTRACT', 'CONSENT_MISSING'];
   return order.filter((reason) => lines.some((line) => carryWhy(line) === reason));
 }
 

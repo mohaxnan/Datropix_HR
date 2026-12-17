@@ -136,6 +136,14 @@ pub const OVERTIME_DAY_HOURS: &str = "payroll.overtime_day_hours";
 pub const RECEIPT_REMINDER_DAYS: &str = "payroll.receipt_reminder_days";
 /// 1 to 30 days.
 pub const RECEIPT_REMINDER_DAYS_RANGE: (i64, i64) = (1, 30);
+/// The minister's exemption from paying wages through a bank (Labor Law Art. 90, T-0229): its number and its date.
+/// Without both, payroll does not offer cash. Empty by default.
+pub const CASH_EXEMPTION_REFERENCE: &str = "payroll.cash_exemption_reference";
+pub const CASH_EXEMPTION_DATE: &str = "payroll.cash_exemption_date";
+pub const CASH_EXEMPTION_REFERENCE_MAX: usize = 120;
+/// The company knows that the law asks for proof of every sick leave and chose to ask for less (T-0229). Until then
+/// the sick leave type asks for an answer while it requires no paper.
+pub const SICK_PAPER_LESS_CHOSEN: &str = "leave.sick_paper_less_chosen";
 /// The last day the monthly attendance sheet judges (T-0149, spec ux/15 §8): `MONTH_END` (default)
 /// or a day of the month; later days become differences of the next sheet. Owner question O1.
 pub const SHEET_CLOSE_DAY: &str = "time.sheet_close_day";
@@ -258,6 +266,27 @@ fn boolean(value: &Value) -> Result<(), &'static str> {
     }
 }
 
+fn check_exemption_reference(value: &Value) -> Result<(), &'static str> {
+    let text = value.as_str().ok_or("INVALID_VALUE")?;
+    if text.chars().count() > CASH_EXEMPTION_REFERENCE_MAX {
+        return Err("OUT_OF_RANGE");
+    }
+    if text.trim() != text || text.chars().any(char::is_control) {
+        return Err("INVALID_VALUE");
+    }
+    Ok(())
+}
+
+/// `YYYY-MM-DD`, or empty.
+fn check_date_or_empty(value: &Value) -> Result<(), &'static str> {
+    let text = value.as_str().ok_or("INVALID_VALUE")?;
+    if text.is_empty() || text.parse::<kernel::CivilDate>().is_ok() {
+        Ok(())
+    } else {
+        Err("INVALID_VALUE")
+    }
+}
+
 /// Every known setting, in display order.
 /// Tasks (T-0148, spec 11 §5): days before the due date of the "due soon" reminder (0 = none).
 pub const TASKS_REMIND_BEFORE_DAYS: &str = "tasks.remind_before_days";
@@ -272,7 +301,7 @@ pub const TASKS_ESCALATE_AFTER_DAYS_RANGE: (i64, i64) = (0, 30);
 pub const TASKS_REPEAT_LEAD_DAYS: &str = "tasks.repeat_lead_days";
 pub const TASKS_REPEAT_LEAD_DAYS_RANGE: (i64, i64) = (0, 30);
 
-pub const SETTINGS: [SettingDef; 54] = [
+pub const SETTINGS: [SettingDef; 57] = [
     SettingDef {
         key: TIMEZONE,
         group: SettingGroup::General,
@@ -427,6 +456,27 @@ pub const SETTINGS: [SettingDef; 54] = [
             let (min, max) = RECEIPT_REMINDER_DAYS_RANGE;
             int_in(v, min, max)
         },
+    },
+    SettingDef {
+        key: CASH_EXEMPTION_REFERENCE,
+        group: SettingGroup::Payroll,
+        value_type: ValueType::String,
+        default: || json!(""),
+        check: check_exemption_reference,
+    },
+    SettingDef {
+        key: CASH_EXEMPTION_DATE,
+        group: SettingGroup::Payroll,
+        value_type: ValueType::String,
+        default: || json!(""),
+        check: check_date_or_empty,
+    },
+    SettingDef {
+        key: SICK_PAPER_LESS_CHOSEN,
+        group: SettingGroup::Leave,
+        value_type: ValueType::Boolean,
+        default: || json!(false),
+        check: boolean,
     },
     SettingDef {
         key: SHEET_CLOSE_DAY,
@@ -908,6 +958,23 @@ pub async fn loan_policy(tx: &mut TenantTx) -> Result<LoanPolicy, AppError> {
         max_postpones_per_year: small(LOANS_MAX_POSTPONES_PER_YEAR),
         advance_enabled: flag(LOANS_ADVANCE_ENABLED),
     })
+}
+
+/// The company recorded the exemption from paying wages through a bank: its number and its date (T-0229).
+pub async fn pays_wages_in_cash(tx: &mut TenantTx) -> Result<bool, AppError> {
+    let stored = load_stored(tx).await?;
+    let recorded = |key: &str| {
+        effective(&stored, key)
+            .as_str()
+            .is_some_and(|text| !text.is_empty())
+    };
+    Ok(recorded(CASH_EXEMPTION_REFERENCE) && recorded(CASH_EXEMPTION_DATE))
+}
+
+/// See [`SICK_PAPER_LESS_CHOSEN`].
+pub async fn sick_paper_less_chosen(tx: &mut TenantTx) -> Result<bool, AppError> {
+    let stored = load_stored(tx).await?;
+    Ok(effective(&stored, SICK_PAPER_LESS_CHOSEN).as_bool() == Some(true))
 }
 
 /// The company's limit for short absences (T-0207).
@@ -1942,7 +2009,22 @@ mod tests {
 
     #[test]
     fn value_checks() {
-        let cases: [(&str, Value, Result<(), &str>); 58] = [
+        let cases: [(&str, Value, Result<(), &str>); 65] = [
+            (CASH_EXEMPTION_REFERENCE, json!(""), Ok(())),
+            (CASH_EXEMPTION_REFERENCE, json!("M-1448/12"), Ok(())),
+            (
+                CASH_EXEMPTION_REFERENCE,
+                json!(" M-1"),
+                Err("INVALID_VALUE"),
+            ),
+            (CASH_EXEMPTION_DATE, json!(""), Ok(())),
+            (CASH_EXEMPTION_DATE, json!("2026-12-01"), Ok(())),
+            (
+                CASH_EXEMPTION_DATE,
+                json!("2026-13-01"),
+                Err("INVALID_VALUE"),
+            ),
+            (SICK_PAPER_LESS_CHOSEN, json!("yes"), Err("INVALID_VALUE")),
             (RECEIPT_REMINDER_DAYS, json!(30), Ok(())),
             (RECEIPT_REMINDER_DAYS, json!(0), Err("OUT_OF_RANGE")),
             (SHORT_ABSENCE_MONTH_MINUTES, json!(0), Ok(())),
