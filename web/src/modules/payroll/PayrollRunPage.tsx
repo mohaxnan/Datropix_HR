@@ -523,7 +523,13 @@ function RunActions({
     return false;
   }
 
-  async function downloadWps() {
+  /** It was sent, or calculated, elsewhere: show the run as it is now. */
+  async function deletionRefused() {
+    setDeleting(false);
+    const fresh = await callApi(() => payrollApi.getRun(client, run.id));
+    if (fresh.ok) onChanged(fresh.data, null);
+  }
+
   const mayManage = permissions.can(PERMISSION.payrollRunManage);
   const buttons = [
     actions.includes('calculate') && mayManage && calculateHere ? (
@@ -612,9 +618,20 @@ function RunActions({
         </div>
       ) : null}
       <CalculateFailure failure={calculateFailure} />
-      {failure ? <SaveFailureMessage failure={failure} /> : null}
       {bank.failure ? <SaveFailureMessage failure={bank.failure} /> : null}
       {bank.file ? <BankFileResult file={bank.file} /> : null}
+      {deleting ? (
+        <DeleteRunDialog
+          run={run}
+          onClose={() => setDeleting(false)}
+          onDeleted={() => {
+            rememberDeleted(run);
+            // Back must not lead to a run that is gone.
+            navigate(PAYROLL_PATHS.runs, { replace: true });
+          }}
+          onRefused={() => void deletionRefused()}
+        />
+      ) : null}
       {confirmSend ? (
         <FormDialog
           title={t('send.title')}
