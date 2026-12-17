@@ -174,7 +174,8 @@
     "net": "Net pay",
     "employer": "Employer GOSI share",
     "vsPrevious": "Net change from {{month}}:",
-    "noPrevious": "No run for {{month}} to compare with."
+    "noPrevious": "No run for {{month}} to compare with.",
+    "emptyPrevious": "The {{month}} run has no payslips yet, so there is nothing to compare with."
   },
   "table": {
     "caption": "Employee pay in this run (SAR)",

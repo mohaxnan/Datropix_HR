@@ -12,6 +12,7 @@ import {
   carriedOf,
   carriedTotal,
   carryReasons,
+  comparedItems,
   distinctLabels,
   entryServerErrors,
   formatHours,
@@ -32,7 +33,7 @@ import {
   validateComponent,
   validateEntry,
 } from './payrollModel';
-import type { PayLine } from './payrollTypes';
+import type { ComparisonItem, PayLine } from './payrollTypes';
 
 const RUN = '90000000-0000-4000-8000-000000000001';
 const EMP = '0c000000-0000-4000-8000-000000000001';
@@ -396,4 +397,13 @@ describe('attendance counted but not priced (T-0169)', () => {
     });
     expect(notPricedInRun([flagged(120, 0, 1), { facts, warnings: [] }, flagged(30, 45, 2)])).toEqual({ employees: 2, early: 150, short: 45, missing: 3 });
   });
+});
+
+it('compares with last month only when that month has payslips', () => {
+  const item = (change: ComparisonItem['change']) => ({ employee_id: change, change }) as ComparisonItem;
+  expect(comparedItems(null)).toBeUndefined();
+  expect(comparedItems({ previous_run_id: null, items: [item('NEW')] })).toBeUndefined();
+  // A run that was never calculated: the server marks everybody as new.
+  expect(comparedItems({ previous_run_id: 'p', items: [item('NEW'), item('NEW')] })).toBeUndefined();
+  expect(comparedItems({ previous_run_id: 'p', items: [item('NEW'), item('SAME')] })).toHaveLength(2);
 });

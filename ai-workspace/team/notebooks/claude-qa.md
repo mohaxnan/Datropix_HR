@@ -1359,3 +1359,6 @@
   strict `>`, `month_minutes` is "without this one" in the preview but "with this one" in the request facts) — same name, two meanings.
 - 2026-12-17: #531 (open law points, documents) @ 0e251a51 + a68e3316 → APPROVE, merged locally (noreply). Lesson: the Bureau of Experts page prints
   the amended text of an article first and the ORIGINAL text under it (Arts. 37, 55, 90): quote the amended one, and compare with the ministry PDF.
+- 2026-12-17: fast lane #532 (T-0227 web leftovers) @ b4407c72 → APPROVE, merged locally (noreply); q532-1..4; card done, BOARD row.
+  Lesson: when the server reuses one check for two people (`may_take_step(.., MEMBER|CALLER)`), list EVERY code that check can give under
+  each field (including module errors that get their field rewritten) and match it against the web's map; here caller NOT_ALLOWED was missed.
