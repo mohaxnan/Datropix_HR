@@ -22,7 +22,7 @@ use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
-use crate::consent::{self, LoanConsentCheck};
+use crate::consent::{self, LoanConsentCheck, LoanConsentState};
 use crate::policy::{self, CheckOutcome, EligibilityCode, LoanPreview};
 use crate::schedule::{month_start, plan};
 use crate::{
@@ -677,6 +677,13 @@ pub async fn request(
     .await?;
     let mut created = load(&mut tx, id).await?.ok_or_else(AppError::internal)?;
     consent::fill(&mut tx, std::slice::from_mut(&mut created), module.today()).await?;
+    let missing = created
+        .consent_check
+        .as_ref()
+        .is_some_and(|check| check.state == LoanConsentState::Missing);
+    if missing && !himself {
+        crate::consent_answer::tell_employee(&mut tx, module, &created).await?;
+    }
     tx.commit().await?;
     Ok(created)
 }

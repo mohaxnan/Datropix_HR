@@ -81,6 +81,10 @@ pub enum NotificationKind {
     /// Your loan change request was decided (`decision` = APPLIED / APPROVED / NOT_APPLIED /
     /// REJECTED, T-0154).
     LoanChangeDecided,
+    /// Your loans would take more of your wage than the limit: say whether you agree (T-0228).
+    LoanConsentAsked,
+    /// The employee answered about a loan you requested for him (`decision` = AGREED / REFUSED, T-0228).
+    LoanConsentAnswered,
     /// The month ended and days of yours still need something (`period` = the attendance month;
     /// daily scan, T-0149).
     AttendanceOpenDays,
@@ -122,7 +126,7 @@ pub enum NotificationKind {
 }
 
 impl NotificationKind {
-    pub const ALL: [NotificationKind; 49] = [
+    pub const ALL: [NotificationKind; 51] = [
         NotificationKind::ApprovalWaiting,
         NotificationKind::RequestApproved,
         NotificationKind::RequestRejected,
@@ -156,6 +160,8 @@ impl NotificationKind {
         NotificationKind::LoanCarried,
         NotificationKind::LoanCompleted,
         NotificationKind::LoanChangeDecided,
+        NotificationKind::LoanConsentAsked,
+        NotificationKind::LoanConsentAnswered,
         NotificationKind::AttendanceOpenDays,
         NotificationKind::AttendanceConfirmed,
         NotificationKind::AttendanceDifferenceAdded,
@@ -209,6 +215,8 @@ impl NotificationKind {
             NotificationKind::LoanCarried => "LOAN_CARRIED",
             NotificationKind::LoanCompleted => "LOAN_COMPLETED",
             NotificationKind::LoanChangeDecided => "LOAN_CHANGE_DECIDED",
+            NotificationKind::LoanConsentAsked => "LOAN_CONSENT_ASKED",
+            NotificationKind::LoanConsentAnswered => "LOAN_CONSENT_ANSWERED",
             NotificationKind::AttendanceOpenDays => "ATTENDANCE_OPEN_DAYS",
             NotificationKind::AttendanceConfirmed => "ATTENDANCE_CONFIRMED",
             NotificationKind::AttendanceDifferenceAdded => "ATTENDANCE_DIFFERENCE_ADDED",

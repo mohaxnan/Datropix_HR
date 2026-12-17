@@ -16,6 +16,7 @@
 //!   postpone, reschedule, early payment (full / partial), cancel before payment;
 //! - [`changes`] — the employee's change requests through the approvals type `loan_change`;
 //! - [`consent`] — the consent above a tenth of the wage: needed, there, refused without it (T-0228);
+//! - [`consent_answer`] — the employee's own yes or no in the app, with the figures he saw (T-0228);
 //! - [`timeline`] / [`statement`] — the loan's history and its PDF statement.
 //!
 //! Rules that hold everywhere (T-0154): no installment is deducted before the loan's payment is
@@ -28,6 +29,7 @@
 
 pub mod changes;
 pub mod consent;
+pub mod consent_answer;
 pub mod decision;
 pub mod demo;
 pub mod lifecycle;
