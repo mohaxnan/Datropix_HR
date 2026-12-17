@@ -126,7 +126,7 @@ absence; worked two hours more, which HR accepted on the sheet AND typed into th
 | Call | For |
 |---|---|
 | `GET /v1/payroll/runs/{run_id}/attendance` | the block of spec §9: `state` LIVE, NONE, OPEN, READY, USED, CHANGED; `sheets` with who confirmed and when; `overtime` (accepted beside entered: the read-only line and the warning before another overtime entry); `left_out`; `differences` |
-| `POST …/review?accept_repeats=` | new 409 `run`: ATTENDANCE_NOT_CONFIRMED (link to the sheet), ATTENDANCE_CHANGED (calculate again), MAY_PAY_TWICE with `employee:<code>` OVERTIME_TWICE / ADDED_DAYS_MAY_REPEAT (ask, then send with `accept_repeats=true`) |
+| `POST …/review?accept_repeats=` | new 409 `run`: ATTENDANCE_NOT_CONFIRMED (link to the sheet), ATTENDANCE_CHANGED (calculate again), MAY_PAY_TWICE with `employee:<code>` OVERTIME_TWICE / ADDED_DAYS_MAY_REPEAT (ask, then send with `accept_repeats` = the value of the detail `repeats_check:<value>`, also `repeats_check` of the GET above); 409 `accept_repeats` CHANGED = another list by then, with the new people and mark: show it and ask again |
 | `POST …/lock` | new 409 `run` ATTENDANCE_CHANGED: the run is back to CALCULATED |
 | payslip | lines EARLY_LEAVE, SHORT_HOURS, ATTENDANCE_DIFFERENCE_yyyy_mm (name on the line); `facts.attendance`; six new warnings |
 | `GET /v1/payroll/months/state` | ATTENDANCE is `required` with the default source |
@@ -285,3 +285,7 @@ notice. Still to do: the block, the question before `accept_repeats`, the warnin
 - 2026-12-17 claude-backend: a fault of part 2b found by the new test: `against_employee` looked at absence, minutes and overtime only, so an unpaid or
   reduced-pay leave approved after the confirmation was shown as not against the employee, and the company setting "never take money back" did not
   stop it. Now a leave counts with what its type pays less (port `AbsenceCalendar::lost_share`, answered by the leave module).
+- 2026-12-17 claude-backend: q529-3. Accepting pay that may be given twice now names the list that was seen: `accept_repeats` is its mark, not `true`.
+  A colleague's new calculation with other people, reasons or amounts is refused with the new list; the same list keeps its mark.
+- 2026-12-17 claude-backend: #527 (T-0203 with part 3) and main with #528 (0055 to 0058) merged into #525, so "one changed day is settled once" lands with
+  part 3. Fixtures of payments and corrections read attendance live (their version from #527). What stands under "For the open payroll PRs" is done.

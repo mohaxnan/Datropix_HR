@@ -576,7 +576,11 @@ async fn a_run_pays_what_the_confirmed_sheet_says() {
     let error = send(&w, run).await.unwrap_err();
     assert_eq!(
         refusal(&error),
-        [("run", "MAY_PAY_TWICE"), ("employee:E2", "OVERTIME_TWICE")]
+        [
+            ("run", "MAY_PAY_TWICE"),
+            (&*mark_of(&error).1, "REPEATS_CHECK"),
+            ("employee:E2", "OVERTIME_TWICE")
+        ]
     );
     payroll::runs::delete_entry(&w.module, &caller(&w.hr), &meta(), run, typed)
         .await
@@ -608,7 +612,15 @@ async fn a_run_pays_what_the_confirmed_sheet_says() {
     w.db.drop_database().await;
 }
 
-/// HR may insist: both payments are right, and the audit log says who said so.
+/// The mark of the list in a refusal, and the detail that carries it.
+fn mark_of(error: &AppError) -> (String, String) {
+    let field = &error.details[1].field;
+    let mark = field.strip_prefix("repeats_check:").unwrap();
+    (mark.to_owned(), field.clone())
+}
+
+/// HR may insist: both payments are right. It counts for the people and amounts HR saw, not for what a colleague
+/// calculated meanwhile (q529-3).
 #[tokio::test]
 async fn overtime_on_top_is_sent_only_on_purpose() {
     let w = world().await;
@@ -621,12 +633,34 @@ async fn overtime_on_top_is_sent_only_on_purpose() {
     )
     .await;
     calculate(&w, run).await;
-    assert!(send(&w, run).await.is_err());
+    let (seen, _) = mark_of(&send(&w, run).await.unwrap_err());
+    assert_eq!(block(&w, run).await.repeats_check, Some(seen.clone()));
     let hr = caller(&w.hr);
-    let sent = payroll::runs::review_with(&w.module, &hr, &meta(), run, true)
-        .await
-        .unwrap();
-    assert_eq!(sent.status, RunStatus::Reviewed);
+    let accept = async |mark: &str| {
+        payroll::runs::review_with(&w.module, &hr, &meta(), run, Some(mark)).await
+    };
+
+    // Meanwhile a colleague enters overtime for somebody else who has none on the sheet: the same list.
+    let other = by_hand(w.late, EntryKind::Overtime, (Some(30), None));
+    add(&w, run, &other).await;
+    calculate(&w, run).await;
+    assert_eq!(block(&w, run).await.repeats_check, Some(seen.clone()));
+    // Then another hour for the same person: not what HR saw.
+    let more = by_hand(w.extra, EntryKind::Overtime, (Some(60), None));
+    add(&w, run, &more).await;
+    calculate(&w, run).await;
+    let error = accept(&seen).await.unwrap_err();
+    let (mark, detail) = mark_of(&error);
+    assert_ne!(mark, seen);
+    assert_eq!(
+        refusal(&error),
+        [
+            ("accept_repeats", "CHANGED"),
+            (detail.as_str(), "REPEATS_CHECK"),
+            ("employee:E2", "OVERTIME_TWICE")
+        ]
+    );
+    assert_eq!(accept(&mark).await.unwrap().status, RunStatus::Reviewed);
     w.db.drop_database().await;
 }
 
@@ -802,7 +836,10 @@ async fn a_run_sent_by_the_release_before_keeps_its_pay() {
     source(&w, "CONFIRMED_SHEET").await;
     let locked = approve_and_lock(&w, run).await.unwrap();
     assert_eq!(locked.status, RunStatus::Locked);
-    assert_eq!(payslip(&w, run, w.errand).await, before);
+    let mut after = payslip(&w, run, w.errand).await;
+    // The lock adds one thing beside the payslip: the salary is now due (T-0150).
+    assert!(after.payment.take().is_some());
+    assert_eq!(after, before);
     assert_eq!(block(&w, run).await.state, RunAttendanceState::Live);
     w.db.drop_database().await;
 }
