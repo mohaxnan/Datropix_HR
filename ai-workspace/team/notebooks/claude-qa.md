@@ -9,6 +9,11 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-17 (newest): worktree v-516 (detached at #516 head 12ddd3a9, then records/claude-qa-516 from main). #516 T-0203 slice 1 server
+  (correction of a locked payslip) fast lane APPROVE, NOT merged (goes with a later integration branch). Reading only (no cargo/Docker);
+  money checked by hand (+541.50, −4 000 → 2 415 + 1 585, own loan/room case). q516-1..8. Review
+  `reports/reviews/2026-12-17_claude-qa_PR-516_T-0203-s1.md`. LESSON: "exactly once" here = owed − Σ lines with the correction id on
+  other runs' payslips; check every path that deletes or rebuilds payslips (recalc, delete, reject) against that sum, not a counter.
 - 2026-12-17 (newest): worktree qa-515 (detached 202e518a) + merge worktree in the session scratchpad (a worktree beside qa-515 is outside
   the allowed dirs: Grep/Read blocked). #510 + #515 T-0208 web slices 1-3 fast lane APPROVE + merged --no-ff (noreply); conflicts: card,
   backend notebook (both kept, duplicate T-0210 line once) and `web/src/mocks/mockApiClient.ts` (papers links + custody `withRequests`).
