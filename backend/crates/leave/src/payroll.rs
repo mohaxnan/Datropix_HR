@@ -54,17 +54,6 @@ pub async fn unpaid_type_codes(tx: &mut TenantTx) -> Result<HashSet<String>, App
     Ok(codes.into_iter().collect())
 }
 
-/// (employee, type code, start, end, counted days, day count, tiers) of one approved request.
-type SickRow = (
-    Uuid,
-    String,
-    NaiveDate,
-    NaiveDate,
-    i32,
-    String,
-    Option<serde_json::Value>,
-);
-
 /// Approved sick days paid below the full wage (Art. 117, card T-0169), per employee, inside each
 /// employee's own `(employee, first, last)` span: one [`PayTier`] per rate with the days of the
 /// span at that rate. Employees without any are missing.
