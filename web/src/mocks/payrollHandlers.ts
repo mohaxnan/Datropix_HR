@@ -31,6 +31,7 @@ import { type MonthMock, createPayrollMonthHandlers } from './payrollMonthHandle
 import { type AttendanceMock, attendanceOf, attendanceRefusal, createAttendanceMock, markOutdated, paidTwice, runAttendanceHandlers, sheetMoved } from './runAttendanceMock';
 import { type MockEntryName, companyNameHandlers, legalWarnings } from './companyNameHandlers';
 import { type StoredCorrection, correctionLines, correctionsIn, createCorrectionHandlers } from './correctionHandlers';
+import { type LawMock, createLawMock, lawHandlers, lockOverHalf, sendingStops } from './sendingStopsMock';
 import { type MockPlace, paymentHandlers, paymentOfSlip, trackRun } from './paymentsMock';
 import { listedName, matchKey, nameRefusal, printedName } from './entryNames';
 import { asApiObject } from '@/modules/approvals/approvalsTypes';
@@ -77,6 +78,10 @@ export interface PayrollDb {
   places: Map<string, MockPlace>;
   /** What was sent with each `idempotency_key` of a payment. */
   paymentKeys: Map<string, string>;
+  /** The exemption from paying through a bank is recorded in the settings (T-0229). */
+  cashExempt: boolean;
+  /** What stops a run, court decisions and consents (T-0229, `sendingStopsMock`). */
+  law: LawMock;
   /** Amounts the legal caps carry to next month, per employee (T-0125; set by tests / the demo). */
   carried: Map<string, CarriedLine[]>;
   /** Employee id → days not paid in full, as the next calculation writes them (T-0198d). */
@@ -145,7 +150,7 @@ export function createPayrollDb({
   withRuns = true,
   files = null,
 }: { people?: PeopleDb; today?: string; withRuns?: boolean; files?: FilesDb | null } = {}): PayrollDb {
-  const db: PayrollDb = { files, people, components: [], runs: [], entries: [], entryKeys: new Map(), bulkKeys: new Map(), entryNames: [], attendanceRecorded: true, fixes: [], attendance: createAttendanceMock(), payslips: new Map(), tracked: new Set(), places: new Map(), paymentKeys: new Map(), carried: new Map(), unpaid: new Map(), today, seq: 0 };
+  const db: PayrollDb = { files, people, components: [], runs: [], entries: [], entryKeys: new Map(), bulkKeys: new Map(), entryNames: [], attendanceRecorded: true, fixes: [], attendance: createAttendanceMock(), payslips: new Map(), tracked: new Set(), places: new Map(), paymentKeys: new Map(), cashExempt: false, law: createLawMock(), carried: new Map(), unpaid: new Map(), today, seq: 0 };
   people.employees.forEach((employee, i) => {
     if (i % 2 === 0) {
       db.components.push({
@@ -621,6 +626,7 @@ function addEntry(db: PayrollDb, run: PayrollRun, input: RunEntryInput, keptCode
     amount: input.kind === 'OVERTIME' ? null : (input.amount ?? null),
     overtime_minutes: input.kind === 'OVERTIME' ? (input.overtime_minutes ?? null) : null,
     note: input.note ?? null,
+    ...(input.consent_on ? { consent_on: input.consent_on } : {}),
     file_count: 0,
     version: 1,
     created_at: nowAfter(run.calculated_at),
@@ -687,15 +693,17 @@ function changeEntry(db: PayrollDb, run: PayrollRun, entry: RunEntry, { expected
   const content = ({ code, name_ar, name_en, amount, overtime_minutes, days: count }: RunEntry) =>
     JSON.stringify([code, name_ar, name_en, amount, overtime_minutes, count]);
   const samePay = content(entry) === content(result.entry);
+  // The consent belongs to the amount (T-0229).
+  const consent_on = change.consent_on ?? (samePay ? entry.consent_on : undefined) ?? undefined;
   if (samePay) run.needs_recalculation = before;
-  if (samePay && entry.note === result.entry.note) return HttpResponse.json(shown(db, entry));
+  if (samePay && entry.note === result.entry.note && consent_on === entry.consent_on) return HttpResponse.json(shown(db, entry));
   if (entry.version !== expected_version) {
     run.needs_recalculation = before;
     return error(409, 'CONFLICT', [{ field: 'expected_version', code: 'STALE_VERSION' }]);
   }
   const { id, created_at } = entry;
-  for (const field of ['name_ar', 'name_en', 'days'] as const) delete entry[field];
-  Object.assign(entry, result.entry, { id, created_at, version: expected_version + 1 });
+  for (const field of ['name_ar', 'name_en', 'days', 'consent_on'] as const) delete entry[field];
+  Object.assign(entry, result.entry, { ...(consent_on ? { consent_on } : {}), id, created_at, version: expected_version + 1 });
   return HttpResponse.json(shown(db, entry));
 }
 
@@ -740,6 +748,7 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
     ...createEntryFileHandlers(db, { paidIn, addEntry }),
     ...createPayrollMonthHandlers(db),
     ...runAttendanceHandlers(db),
+    ...lawHandlers(db),
     http.get('*/v1/payroll/employees/:employeeId/pay', ({ params }) => {
       const id = String(params.employeeId);
       if (!db.people.employees.some((employee) => employee.id === id)) return error(404, 'NOT_FOUND');
@@ -890,6 +899,10 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       const sheet = attendanceRefusal(db, run);
       if (sheet) return error(409, 'CONFLICT', sheet);
       if (run.needs_recalculation) return error(409, 'CONFLICT', [{ field: 'run', code: 'ENTRIES_CHANGED' }]);
+      const stopped = sendingStops(db, run);
+      if (stopped.length > 0) {
+        return error(409, 'CONFLICT', [{ field: 'run', code: 'SENDING_STOPPED' }, ...stopped.map((stop) => ({ field: `employee:${stop.employee.employee_code}`, code: stop.code }))]);
+      }
       const twice = paidTwice(db, run, new URL(request.url).searchParams.get('accept_repeats'));
       if (twice) return error(409, 'CONFLICT', twice);
       const changed = inputsChanged(db, run);
@@ -907,6 +920,10 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       if (sheetMoved(db, run)) {
         Object.assign(run, { status: 'CALCULATED', approved_at: null, needs_recalculation: true });
         return error(409, 'CONFLICT', [{ field: 'run', code: 'ATTENDANCE_CHANGED' }]);
+      }
+      if (lockOverHalf(db, run)) {
+        Object.assign(run, { status: 'CALCULATED', approved_at: null });
+        return error(409, 'CONFLICT', [{ field: 'run', code: 'DEDUCTIONS_OVER_HALF' }]);
       }
       const changed = inputsChanged(db, run);
       if (changed.length > 0) {

@@ -1,4 +1,4 @@
-import { CircleCheckIcon, InfoIcon, OctagonXIcon, RefreshCwIcon, TriangleAlertIcon, UsersIcon } from 'lucide-react';
+import { BanIcon, CircleCheckIcon, InfoIcon, OctagonXIcon, RefreshCwIcon, TriangleAlertIcon, UsersIcon } from 'lucide-react';
 import { type RefObject, useState } from 'react';
 import { Link } from '@/app/router';
 import { ApiFailureState, EmptyState, LoadingState, SaveFailureMessage } from '@/components/states';
@@ -85,7 +85,7 @@ function Found({ check, wanted, onWanted }: { check: MonthCheck; wanted: string;
   const choices = reasonChoices(check.items);
   // The last one with this reason was repaired: the whole list again.
   const active = choices.some(({ value }) => value === wanted) ? wanted : '';
-  const { stopped, changed } = groupsOf(check.items, active);
+  const { blocking, stopped, changed } = groupsOf(check.items, active);
   return (
     <>
       {check.month_notes.filter(isMonthNote).map((note) => (
@@ -122,6 +122,7 @@ function Found({ check, wanted, onWanted }: { check: MonthCheck; wanted: string;
               )}
             </Field>
           ) : null}
+          <People key={`blocking-${active}`} kind="blocking" people={blocking} check={check} />
           <People key={`stopped-${active}`} kind="stopped" people={stopped} check={check} />
           <People key={`changed-${active}`} kind="changed" people={changed} check={check} />
         </>
@@ -130,18 +131,19 @@ function Found({ check, wanted, onWanted }: { check: MonthCheck; wanted: string;
   );
 }
 
-function People({ kind, people, check }: { kind: 'stopped' | 'changed'; people: CheckPerson[]; check: MonthCheck }) {
+function People({ kind, people, check }: { kind: 'blocking' | 'stopped' | 'changed'; people: CheckPerson[]; check: MonthCheck }) {
   const { t } = usePayrollTranslation();
   const pick = usePick();
   const [limit, setLimit] = useState(STEP);
   if (people.length === 0) return null;
-  const Icon = kind === 'stopped' ? OctagonXIcon : TriangleAlertIcon;
+  const Icon = kind === 'blocking' ? BanIcon : kind === 'stopped' ? OctagonXIcon : TriangleAlertIcon;
   return (
     <section aria-labelledby={`month-${kind}`} className="mb-6">
       <h3 id={`month-${kind}`} className="mb-2 flex items-center gap-2 font-semibold">
-        <Icon className={kind === 'stopped' ? 'size-5 shrink-0 text-danger-fg' : 'size-5 shrink-0 text-warning-fg'} aria-hidden="true" />
+        <Icon className={kind === 'changed' ? 'size-5 shrink-0 text-warning-fg' : 'size-5 shrink-0 text-danger-fg'} aria-hidden="true" />
         {t(`payMonth.${kind}`, { count: people.length })}
       </h3>
+      {kind === 'blocking' ? <p className="mb-2 text-sm text-muted-foreground">{t('payMonth.blockingHint')}</p> : null}
       <ul className="divide-y divide-border rounded-card border border-border bg-card">
         {people.slice(0, limit).map((person) => (
           <li key={person.employee.id} className="grid gap-2 p-4 md:grid-cols-4">
@@ -153,7 +155,7 @@ function People({ kind, people, check }: { kind: 'stopped' | 'changed'; people: 
             </p>
             <ul className="flex flex-col gap-3 md:col-span-3">
               {person.reasons.map((reason, index) => (
-                <Reason key={`${reason.code}-${reason.record_id ?? index}`} person={person} reason={reason} check={check} mixed={kind === 'stopped'} />
+                <Reason key={`${reason.code}-${reason.record_id ?? index}`} person={person} reason={reason} check={check} mixed={kind !== 'changed'} />
               ))}
             </ul>
           </li>
@@ -189,7 +191,9 @@ function Reason({
   return (
     <li className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 text-sm">
       <p className="min-w-0 flex-1 basis-60">
+        {reason.blocks_sending ? <strong className="block font-semibold">{t('payMonth.blocksSending')}</strong> : null}
         {t(`payMonth.reason.${reasonKey(reason.code)}`, { date: until ? dates.civil(until) : '' })}
+        {reason.article_37 ? <span className="block text-muted-foreground">{t('stops.article37')}</span> : null}
         {days ? <span className="block text-muted-foreground">{days}</span> : null}
         {mixed && reason.effect === 'CHANGES' ? <span className="block text-muted-foreground">{t('payMonth.onlyChanges')}</span> : null}
       </p>
