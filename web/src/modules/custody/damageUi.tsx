@@ -55,12 +55,12 @@ export function CaseLink({ id, of }: { id: string; of: string }) {
  * Opening a case, wherever a return is recorded or shown. A return alone asks the employee for nothing, so after one
  * that came back damaged, lost or incomplete the next step is offered in words; it can also be taken later.
  */
-export function useOpenCase(isMe: (employeeId: string) => boolean) {
+export function useOpenCase(/** Null while it is not known yet. */ isMe: (employeeId: string) => boolean | null) {
   const { t } = useCustodyTranslation();
   const { can } = usePermissions();
   const [offered, setOffered] = useState<Assignment | null>(null);
   const [opening, setOpening] = useState<Assignment | null>(null);
-  const may = (item: Assignment) => can(PERMISSION.custodyDamageManage) && !isMe(item.employee_id) && needsDamageCase(item);
+  const may = (item: Assignment) => can(PERMISSION.custodyDamageManage) && isMe(item.employee_id) === false && needsDamageCase(item);
   return {
     may,
     open: setOpening,

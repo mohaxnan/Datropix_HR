@@ -54,7 +54,7 @@ export function CustodyRequestsPage() {
   const narrow = useNarrow();
   const mayManage = can(PERMISSION.custodyAssignmentManage);
   const myId = me.state.status === 'ready' ? me.state.data.employee_id : null;
-  const damage = useOpenCase((employeeId) => employeeId === myId);
+  const damage = useOpenCase((employeeId) => (me.state.status === 'loading' ? null : employeeId === myId));
 
   const reload = () => {
     list.reload();
@@ -84,7 +84,7 @@ export function CustodyRequestsPage() {
   const what = (request: CustodyRequest) => t(`request.${request.kind}`, { what: request.asset_name ?? typeName(request.custody_type) });
   const actions = (request: CustodyRequest) => (
     <>
-      {mayManage && request.status === 'APPROVED' ? (
+      {mayManage && request.status === 'APPROVED' && me.state.status !== 'loading' ? (
         <>
           {request.employee_id === myId ? (
             <p className="max-w-60 text-xs text-muted-foreground">{t('own.note')}</p>

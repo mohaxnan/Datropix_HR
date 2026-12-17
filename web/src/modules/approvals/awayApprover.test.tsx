@@ -110,13 +110,18 @@ describe('the approver is away (T-0206, slice 3)', () => {
   });
 
   it.each([
-    ['OWN_REQUEST', 409, 'أرسل الطلب، أو الطلب يخصه'],
-    ['DECIDES_TWICE', 409, 'اعتمد هذا الشخص خطوة أخرى'],
-    ['LATER_STEP', 409, 'تنتظر هذا الشخص وحده'],
-    ['PREPARED_THE_RUN', 409, 'شارك هذا الشخص في إعداد المسير'],
-    ['OWN_REQUEST', 403, 'أنت من أرسل هذا الطلب'],
-  ])('handing over, %s (%i): plain words about the right person', async (code, status, words) => {
-    const { view } = open({ locale: 'ar', extra: [refuse('hand-over', status, status === 403 ? 'FORBIDDEN' : 'CONFLICT', [{ field: 'member', code }])] });
+    ['member', 'OWN_REQUEST', 409, 'أرسل الطلب، أو الطلب يخصه'],
+    ['member', 'DECIDES_TWICE', 409, 'اعتمد هذا الشخص خطوة أخرى'],
+    ['member', 'LATER_STEP', 409, 'تنتظر هذا الشخص وحده'],
+    ['member', 'PREPARED_THE_RUN', 409, 'شارك هذا الشخص في إعداد المسير'],
+    ['member', 'OWN_REQUEST', 403, 'أنت من أرسل هذا الطلب'],
+    ['member', 'NOT_ALLOWED', 409, 'لا يمكن التصرف في هذه الخطوة بدلًا عن المعتمِد'],
+    // Giving a step away counts like deciding it (PR #520): about the one who gives it.
+    ['caller', 'DECIDES_TWICE', 409, 'إعطاء الخطوة كالبتّ فيها'],
+    ['caller', 'LATER_STEP', 409, 'فلا تختار أنت من يقرر في خطوة قبلها'],
+    ['caller', 'PREPARED_THE_RUN', 409, 'فلا تختار أنت من يعتمده'],
+  ])('handing over, %s %s (%i): plain words about the right person', async (field, code, status, words) => {
+    const { view } = open({ locale: 'ar', extra: [refuse('hand-over', status, status === 403 ? 'FORBIDDEN' : 'CONFLICT', [{ field, code }])] });
     const { user } = view();
     await user.click(await button('إعطاء الخطوة لشخص آخر'));
     const dialog = within(await screen.findByRole('dialog'));
@@ -147,6 +152,27 @@ describe('the approver is away (T-0206, slice 3)', () => {
     await user.click(dialog.getByRole('button', { name: 'تأكيد القرار' }));
     expect(await dialog.findByRole('alert')).toHaveTextContent(words);
     expect(document.body.textContent).not.toMatch(/[A-Z]{3,}_[A-Z]+|away\./);
+  });
+
+  it('does not offer whom the request is about', async () => {
+    const { db, request, view } = open();
+    const hr = db.members.find((one) => one.membership_id === MOCK_HR)!;
+    request.subject = hr.employee!;
+    const { user } = view();
+    await user.click(await button('Give the step to someone else'));
+    const choice = within(await screen.findByRole('dialog')).getByLabelText(/^Who decides instead/);
+    await waitFor(() => expect(choice).toBeEnabled());
+    expect(within(choice).queryByRole('option', { name: new RegExp(hr.employee!.employee_code) })).toBeNull();
+  });
+
+  it('a step nobody may take over is no "changed meanwhile"', async () => {
+    const { request, view } = open({ extra: [refuse('decision', 409, 'CONFLICT', [{ field: 'member', code: 'NOT_ALLOWED' }])] });
+    request.assignee_membership_id = MOCK_ME;
+    const { user } = view();
+    await user.click(await button('Approve'));
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.click(dialog.getByRole('button', { name: 'Approve' }));
+    expect(await dialog.findByText(/Nobody can act on this step in the approver's place/)).toBeInTheDocument();
   });
 
   it('the approver decided meanwhile: nothing is saved, and one press shows the present state', async () => {

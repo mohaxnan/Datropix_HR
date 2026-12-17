@@ -14,7 +14,10 @@ export const STATES = ['IN_APPROVAL', 'OVERDUE', 'RETURNED', 'APPROVED', 'REJECT
 >;
 export type StateFilter = (typeof STATES)[number];
 
-/** What the reader looks for, as the address of the page carries it. Empty = not asked. */
+/**
+ * What the reader looks for. The address carries it, except the search: that is a name or an employee number, and an
+ * address stays in the history of the browser. Empty = not asked.
+ */
 export interface AllFilters {
   q: string;
   state: StateFilter | '';
@@ -32,7 +35,7 @@ export function readAllFilters(search: string): AllFilters {
     return isCivilDate(value) ? value : '';
   };
   return {
-    q: (params.get('q') ?? '').slice(0, SEARCH_MAX),
+    q: '',
     state: STATES.find((state) => state === params.get('state')) ?? '',
     type: params.get('type') ?? '',
     from: day('from'),
@@ -41,7 +44,7 @@ export function readAllFilters(search: string): AllFilters {
 }
 
 export function allRequestsHref(filters: AllFilters): string {
-  const set = Object.entries(filters).filter(([, value]) => value !== '') as Array<[string, string]>;
+  const set = Object.entries(filters).filter(([name, value]) => name !== 'q' && value !== '') as Array<[string, string]>;
   return set.length === 0 ? APPROVALS_PATHS.all : `${APPROVALS_PATHS.all}?${new URLSearchParams(set).toString()}`;
 }
 
@@ -79,15 +82,20 @@ export function waitsFor(item: RequestOverviewItem, me: string | null): WaitsFor
 }
 
 /** The request opened from the list, so that its way back leads to the same list, at the same row. In memory only. */
-let opened: { id: string; href: string } | null = null;
+let opened: { id: string; href: string; q: string } | null = null;
 
-export function rememberOpened(id: string, href: string): void {
-  opened = { id, href };
+export function rememberOpened(id: string, href: string, q: string): void {
+  opened = { id, href, q };
 }
 
 /** The list this request was opened from, with its filters; null when it was opened from elsewhere. */
 export function listOfOpened(id: string): string | null {
   return opened?.id === id ? opened.href : null;
+}
+
+/** What was searched for in the list that this address comes back to. */
+export function searchOfOpened(href: string): string {
+  return opened?.href === href ? opened.q : '';
 }
 
 /** On the list: the request to go back to, once. */

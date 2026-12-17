@@ -155,6 +155,33 @@ describe('the catalogue', () => {
   });
 });
 
+describe('what is not asked or not offered', () => {
+  it('without the right to assignments neither the history nor the undertaking is asked for', async () => {
+    const seen: string[] = [];
+    const api = setup([http.get('*/v1/custody/*', ({ request }) => void seen.push(new URL(request.url).pathname))]);
+    const few = grantedPermissions([PERMISSION.employeeRead, PERMISSION.custodyAssetRead]);
+    const item = api.show(<AssetPage id={api.car.id} />, 'en', few);
+    expect(await screen.findByRole('heading', { level: 1, name: CAR })).toBeVisible();
+    item.unmount();
+    api.show(<CustodyTypesPage />, 'en', few);
+    expect(await screen.findByRole('heading', { name: 'حاسب محمول' })).toBeVisible();
+    expect(seen.some((path) => path.endsWith('/types'))).toBe(true);
+    expect(seen.filter((path) => /undertaking|assignments/.test(path))).toEqual([]);
+  });
+
+  it('until it is known who is signed in, nothing can be taken back', async () => {
+    let tell = () => {};
+    const known = new Promise<void>((resolve) => (tell = resolve));
+    const api = setup([http.get('*/v1/leave/me', async () => void (await known))]);
+    api.show(<AssetPage id={api.car.id} />);
+    const history = await screen.findByRole('table', { name: 'Who had it' });
+    expect(within(history).getByRole('rowheader')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Return' })).toBeNull();
+    tell();
+    expect(await screen.findByRole('button', { name: 'Return' })).toBeVisible();
+  });
+});
+
 describe('one item', () => {
   it('shows what it is, who has it, and everybody who had it', async () => {
     const api = setup();

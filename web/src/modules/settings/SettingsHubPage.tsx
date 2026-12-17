@@ -253,6 +253,7 @@ function SettingsSearch({
   settingKeys: ReadonlyArray<{ key: string; group: SettingGroup }>;
 }) {
   const { t } = useAdminTranslation();
+  const { can } = usePermissions();
   const inputRef = useRef<HTMLInputElement>(null);
   const baseId = useId();
   const listId = `${baseId}-list`;
@@ -273,7 +274,7 @@ function SettingsSearch({
         words: `${t(`hub.syn.${def.section}`, { defaultValue: '' })} ${t(`hub.desc.${def.section}`)}`,
       });
       for (const link of def.links) {
-        if (link.href === def.href) continue;
+        if (link.href === def.href || (link.needs && !can(link.needs))) continue;
         entries.push({
           id: `link:${def.section}:${link.id}`,
           kind: 'section',
@@ -298,7 +299,7 @@ function SettingsSearch({
       });
     }
     return buildIndex(entries);
-  }, [visible, settingKeys, t]);
+  }, [visible, settingKeys, t, can]);
 
   const results = useMemo(() => search(index, query), [index, query]);
   const sections = results.filter((r) => r.kind === 'section');
