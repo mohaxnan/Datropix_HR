@@ -265,7 +265,7 @@ describe('the files of a saved entry', () => {
     const api = await setup({ withEntry: true });
     const file = fileOn(api);
     const { user } = await openEntries(api);
-    await user.click(await screen.findByRole('button', { name: /^Delete/ }));
+    await user.click(await screen.findByRole('button', { name: /^Delete (?!the run)/ }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText(/Its files are removed with it/)).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
