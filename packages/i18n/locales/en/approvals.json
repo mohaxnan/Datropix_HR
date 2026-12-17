@@ -1021,6 +1021,8 @@
     "label": {
       "month": "Month",
       "employee_count": "Employees",
+      "above_half_count": "Deducted above half of the wage by a court decision",
+      "above_half_total": "Total above the half",
       "net_total": "Net",
       "letter_type": "Letter type",
       "language": "Letter language",

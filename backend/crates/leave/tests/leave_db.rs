@@ -1054,6 +1054,20 @@ async fn an_approved_leave_is_taken_back_exactly_and_once() {
     assert_eq!(gone.decided_at, approved.decided_at);
     let cancellation = gone.cancellation.clone().unwrap();
     assert_eq!(cancellation.reason, "Entered for the wrong person");
+    // T-0230: the request says so too, and stays approved; an engine that nobody told says nothing.
+    let approval = request.approval_request_id.unwrap();
+    let plain = leave.approvals.clone();
+    let told = plain
+        .clone()
+        .with_taken_back(Arc::new(leave::cancel::TakenBackLeaves));
+    for (engine, at) in [(told, Some(cancellation.cancelled_at)), (plain, None)] {
+        let seen = approvals::requests::get(&engine, &caller(&w.hr), approval)
+            .await
+            .unwrap()
+            .request;
+        assert_eq!(seen.status, approvals::requests::RequestStatus::Approved);
+        assert_eq!(seen.taken_back_at, at);
+    }
     assert_eq!(cancellation.cancelled_by_membership_id, w.hr.membership_id);
 
     // Pressed again, also with other words: the first one counts.
@@ -1461,6 +1475,21 @@ async fn a_medical_paper_is_required_and_its_manager_sees_only_that_it_is_there(
             right,
             "{action:?}"
         );
+    }
+    // q497-2: HR takes no paper off his own leave; a colleague of HR does.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    people::directory::seed_user_link(&mut tx, w.newbie_employee, w.hr.membership_id)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let own = imported(&w, w.newbie_employee, "sick", date(2026, 12, 6), 1).await;
+    for (who, action, right) in [
+        (&w.hr, FileAction::Open, Ok(())),
+        (&w.hr, FileAction::Attach, Ok(())),
+        (&w.hr, FileAction::Remove, Err(ErrorCode::Forbidden)),
+        (&w.owner, FileAction::Remove, Ok(())),
+    ] {
+        assert_eq!(paper_right(&w, who, own, action).await, right, "{action:?}");
     }
     // A colleague who may not see the leave does not learn that it exists.
     let colleague = member(

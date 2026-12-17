@@ -94,16 +94,21 @@ impl PayslipFacts {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct CarriedLine {
     /// The payslip line code it would have been: LOAN_INSTALLMENT, SALARY_ADVANCE,
-    /// DISCIPLINARY_DEDUCTION, SUSPENSION_UNPAID.
+    /// DISCIPLINARY_DEDUCTION, SUSPENSION_UNPAID, CUSTODY_DAMAGE.
     pub code: String,
     /// Halalas, > 0.
     pub amount: i64,
-    /// Which cap: ART_70_MONTHLY_PENALTY_CAP (penalties ≤ 5 days' wage a month) or
+    /// Which cap: ART_70_MONTHLY_PENALTY_CAP (penalties ≤ 5 days' wage a month),
+    /// ART_91_MONTHLY_DAMAGE_CAP (charges for custody items ≤ 5 days' wage a month, T-0154) or
     /// ART_93_HALF_WAGE_CAP (deductions, the GOSI employee share included, ≤ half the wage due);
     /// OBJECTION_PENDING: a penalty held back while the employee's objection is open (T-0142);
+    /// OBJECTION_WINDOW: a charge for a custody item he may still object to until `until` (T-0154);
     /// NO_CONTRACT: nothing is paid or taken without a contract in this run, so it stays owed (T-0140);
     /// CONSENT_MISSING: an attendance difference against him without the date of his written consent (T-0229).
     pub reason: CarryReason,
+    /// OBJECTION_WINDOW: the last day to object. A calculation after it takes the charge.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<CivilDate>,
 }
 
 /// The legal cap that carried an amount forward.
@@ -120,8 +125,13 @@ pub enum CarryReason {
     Art70MonthlyPenaltyCap,
     #[serde(rename = "ART_93_HALF_WAGE_CAP", alias = "ART_92_HALF_WAGE_CAP")]
     Art93HalfWageCap,
+    /// Charges for damaged or lost custody items (T-0154).
+    #[serde(rename = "ART_91_MONTHLY_DAMAGE_CAP")]
+    Art91MonthlyDamageCap,
     /// Not a cap: the employee's objection to the penalty is still open (T-0142).
     ObjectionPending,
+    /// Not a cap: he may still object to the charge for a custody item (T-0154).
+    ObjectionWindow,
     /// Not a cap: a refund owed to an employee without a contract in this run; it stays owed and
     /// the next run that covers him pays it (T-0140).
     NoContract,
@@ -175,7 +185,9 @@ pub struct Payslip {
     /// OVERTIME_TWICE (overtime entered by hand beside overtime accepted on the sheet: both are paid),
     /// ADDED_DAYS_MAY_REPEAT (days added by hand beside an attendance difference that pays a day back),
     /// ATTENDANCE_DIFFERENCE_NOT_PAID (a difference was added to this salary, but its month was not paid from
-    /// the sheet, so nothing was paid or taken for it: settle it by hand).
+    /// the sheet, so nothing was paid or taken for it: settle it by hand),
+    /// CUSTODY_CHARGE_WAITS (a charge for a custody item is not taken: the employee may still object until the
+    /// day in `facts.carried_forward`; a calculation after that day takes it, T-0154).
     pub warnings: Vec<String>,
     /// The company's names of the line codes that are this employee's own pay components or free names
     /// (the names the PDF prints). Filled when ONE payslip is read; always empty in the list of a run.

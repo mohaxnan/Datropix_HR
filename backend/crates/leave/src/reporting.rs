@@ -35,6 +35,22 @@ pub async fn type_names(tx: &mut TenantTx, on: NaiveDate) -> Result<Vec<BalanceT
         .collect())
 }
 
+/// First and last day of the leave behind an approval request (a printed request, the brief of a task;
+/// T-0230). `None` when there is none.
+pub async fn period_of(
+    tx: &mut TenantTx,
+    approval_request_id: Uuid,
+) -> Result<Option<(NaiveDate, NaiveDate)>, AppError> {
+    sqlx::query_as(
+        "SELECT start_date, end_date FROM leave_requests WHERE tenant_id = $1 AND approval_request_id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(approval_request_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("read the period of a leave"))
+}
+
 /// The balances of every type with a balance rule (ACCRUAL, SICK_TIERS) on `as_of`, per employee,
 /// with the types in code order. The balance rules are those of `GET /v1/leave/balances`.
 pub async fn balances(

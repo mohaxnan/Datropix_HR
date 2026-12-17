@@ -1,5 +1,6 @@
 import { cva } from 'class-variance-authority';
 import {
+  FilePenLineIcon,
   ArrowLeftRightIcon,
   BriefcaseIcon,
   CalendarCheckIcon,
@@ -186,6 +187,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { href: '/payroll/month', labelKey: 'nav.payroll.month', icon: ListChecksIcon },
       { href: '/payroll/runs', labelKey: 'nav.payroll.runs', icon: BanknoteIcon },
+      { href: '/payroll/corrections', labelKey: 'nav.payroll.corrections', icon: FilePenLineIcon },
       { href: '/payroll/names', labelKey: 'nav.payroll.names', icon: TagsIcon },
       { href: '/loans/manage', labelKey: 'nav.payroll.loans', icon: HandCoinsIcon },
       { href: '/eos/settlements', labelKey: 'nav.payroll.eos', icon: CalculatorIcon },

@@ -380,7 +380,7 @@ describe('the same guard on the run page', () => {
     await api.calculate();
     const { user } = renderScreen(<PayrollRunPage runId={api.run.id} />, { client: api.client, permissions: ALL, locale: 'en' });
     await user.click(await screen.findByRole('button', { name: 'Additions, deductions and overtime' }));
-    await user.click(await screen.findByRole('button', { name: /^Delete/ }));
+    await user.click(await screen.findByRole('button', { name: /^Delete (?!the run)/ }));
     const confirm = await screen.findByRole('dialog', { name: `Delete “Phone bill” from the ${en(THIS)} salary?` });
     await user.click(within(confirm).getByRole('button', { name: 'Delete' }));
     expect(await screen.findByText('Not calculated yet: 1 deleted item')).toBeInTheDocument();

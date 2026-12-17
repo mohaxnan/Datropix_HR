@@ -135,6 +135,23 @@ pub(crate) async fn allowances(
         .collect())
 }
 
+/// The dates of the court decisions in force of `employees`.
+pub(crate) async fn decision_dates(
+    tx: &mut TenantTx,
+    employees: &[Uuid],
+) -> Result<HashMap<Uuid, NaiveDate>, AppError> {
+    let rows: Vec<(Uuid, NaiveDate)> = sqlx::query_as(
+        "SELECT employee_id, decided_on FROM payroll_court_decisions \
+         WHERE tenant_id = $1 AND employee_id = ANY($2) AND ended_at IS NULL",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employees)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the dates of court decisions"))?;
+    Ok(rows.into_iter().collect())
+}
+
 /// Runs among `calculated` from the release before T-0229: their payslips do not say what is taken of the
 /// wage due, so they are calculated again before they are sent.
 pub(crate) async fn outdated(
@@ -200,6 +217,52 @@ impl Consents {
     }
 }
 
+/// Who recorded a court decision or a consent that `run_id` uses: without it the run would take less, so they
+/// prepared that run and do not approve it in somebody's place.
+pub(crate) async fn makers_of_run(tx: &mut TenantTx, run_id: Uuid) -> Result<Vec<Uuid>, AppError> {
+    let payslips = payslips_of(tx, run_id, None).await?;
+    let over_half: Vec<Uuid> = payslips
+        .iter()
+        .filter(|payslip| {
+            let limit = payslip.facts.deduction_limit;
+            limit.is_some_and(|limit| limit.is_over(None))
+        })
+        .map(|payslip| payslip.employee_id)
+        .collect();
+    let mut makers: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT DISTINCT d.created_by_membership_id FROM payroll_court_decisions d \
+         JOIN payroll_runs r ON r.tenant_id = d.tenant_id AND r.id = $2 \
+         WHERE d.tenant_id = $1 AND d.employee_id = ANY($3) AND (d.ended_at IS NULL OR d.ended_at >= r.reviewed_at)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run_id)
+    .bind(&over_half)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read who recorded the court decisions of a run"))?;
+    for payslip in &payslips {
+        let attendance = payslip.facts.attendance.iter();
+        let taken = attendance.flat_map(|kept| &kept.differences);
+        for difference in taken.filter(|difference| difference.consent_on.is_some()) {
+            let (employee, _, amount, ids) = key_of(payslip.employee_id, difference);
+            let by: Vec<Uuid> = sqlx::query_scalar(
+                "SELECT DISTINCT created_by_membership_id FROM payroll_difference_consents \
+                 WHERE tenant_id = $1 AND employee_id = $2 AND amount = $3 AND difference_ids = $4 \
+                   AND consent_on IS NOT NULL",
+            )
+            .bind(tx.tenant().tenant_id.as_uuid())
+            .bind(employee)
+            .bind(amount)
+            .bind(&ids)
+            .fetch_all(&mut **tx)
+            .await
+            .map_err(query_failed("read who recorded the consents of a run"))?;
+            makers.extend(by);
+        }
+    }
+    Ok(makers)
+}
+
 /// Takes out of `month` every difference against `employee` that has no consent or does not fit into what may be
 /// deducted beside social insurance and the typed entries, the oldest month first. It is shown as carried and
 /// stays owed. A difference is never split: it is settled once. `base` = `month` as it was calculated.
@@ -248,6 +311,7 @@ pub(crate) fn hold_differences(
             code,
             amount: due,
             reason,
+            until: None,
         });
         attendance
             .waiting

@@ -1,5 +1,5 @@
 import { http, HttpResponse, type RequestHandler } from 'msw';
-import type { CourtDecision, CourtDecisionInput, PayrollRun, Payslip, RunEntry, SendingStop, StopEntry } from '@/modules/payroll/payrollTypes';
+import type { AllowedByCourt, CourtDecision, CourtDecisionInput, PayrollRun, Payslip, RunEntry, SendingStop, StopEntry } from '@/modules/payroll/payrollTypes';
 import type { PayrollDb } from './payrollHandlers';
 
 /**
@@ -60,6 +60,17 @@ export function sendingStops(db: PayrollDb, run: PayrollRun): SendingStop[] {
   });
 }
 
+/** Above half although nobody is stopped: a court allowed it, or did until its decision was ended. */
+export function allowedByCourt(db: PayrollDb, run: PayrollRun): AllowedByCourt[] {
+  return (db.payslips.get(run.id) ?? []).flatMap((slip) => {
+    const half = Math.floor(slip.gross_amount / 2);
+    const decision = db.law.decisions.findLast((one) => one.employee_id === slip.employee_id);
+    if (!decision || slip.deduction_amount <= half || (decision.ended_at && run.status === 'CALCULATED')) return [];
+    const { id, employee_code, full_name_ar, full_name_en } = db.people.employees.find((one) => one.id === slip.employee_id)!;
+    return [{ employee: { id, employee_code, full_name_ar, full_name_en }, amount: slip.deduction_amount, half, over_by: slip.deduction_amount - half, decided_on: decision.ended_at ? null : decision.decided_on }];
+  });
+}
+
 /** The lock: somebody is above half now, because his court decision was ended. */
 export const lockOverHalf = (db: PayrollDb, run: PayrollRun): boolean =>
   db.law.decisions.some((one) => one.ended_at !== null) && (db.payslips.get(run.id) ?? []).some((slip) => slip.deduction_amount > limitOf(db, slip));
@@ -71,7 +82,7 @@ export function lawHandlers(db: PayrollDb): RequestHandler[] {
   return [
     http.get('*/v1/payroll/runs/:runId/sending-stops', ({ params }) => {
       const run = findRun(params.runId);
-      return run ? HttpResponse.json({ items: sendingStops(db, run) }) : error(404, 'NOT_FOUND');
+      return run ? HttpResponse.json({ items: sendingStops(db, run), allowed_by_court: allowedByCourt(db, run) }) : error(404, 'NOT_FOUND');
     }),
     http.post('*/v1/payroll/runs/:runId/attendance-differences/consent', async ({ params, request }) => {
       const run = findRun(params.runId);

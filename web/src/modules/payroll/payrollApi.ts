@@ -13,6 +13,9 @@ import type {
   PayrollRunInput,
   PayrollRunPage,
   Payslip,
+  PayslipCorrectionCancelReason,
+  PayslipCorrectionDraft,
+  PayslipCorrectionInput,
   PayslipPage,
   RunComparison,
   RunEntry,
@@ -60,6 +63,7 @@ export const PAYROLL_PAGE_SIZE = 50;
 export const PAYROLL_MAX_PAGE = 200;
 
 const run = (runId: string) => ({ path: { run_id: runId } });
+const ofPayslip = (runId: string, employeeId: string) => ({ path: { run_id: runId, employee_id: employeeId } });
 /** The contract types binary content as `string`; the browser sends the bytes themselves. */
 const excelBody = (content: ArrayBuffer) => ({
   headers: { 'Content-Type': 'application/octet-stream' },
@@ -107,6 +111,11 @@ export const payrollApi = {
     }),
   createRun: (client: ApiClient, body: PayrollRunInput) => draft(client).POST<PayrollRun>('/v1/payroll/runs', { body }),
   getRun: (client: ApiClient, runId: string) => draft(client).GET<PayrollRun>('/v1/payroll/runs/{run_id}', { params: run(runId) }),
+  /** What {@link payrollApi.deleteRun} would do now; nothing is changed. */
+  previewRunDeletion: (client: ApiClient, runId: string) =>
+    client.GET('/v1/payroll/runs/{run_id}/deletion', { params: run(runId) }),
+  /** Only a run that was never sent for approval. */
+  deleteRun: (client: ApiClient, runId: string) => client.DELETE('/v1/payroll/runs/{run_id}', { params: run(runId) }),
   calculate: (client: ApiClient, runId: string) =>
     draft(client).POST<PayrollRun>('/v1/payroll/runs/{run_id}/calculate', { params: run(runId) }),
   /**
@@ -179,6 +188,20 @@ export const payrollApi = {
     draft(client).GET<Payslip>('/v1/payroll/runs/{run_id}/payslips/{employee_id}', {
       params: { path: { run_id: runId, employee_id: employeeId } },
     }),
+  /** The corrections of one locked payslip, the first one first (T-0203). */
+  corrections: (client: ApiClient, runId: string, employeeId: string) =>
+    client.GET('/v1/payroll/runs/{run_id}/payslips/{employee_id}/corrections', { params: ofPayslip(runId, employeeId) }),
+  previewCorrection: (client: ApiClient, runId: string, employeeId: string, body: PayslipCorrectionDraft) =>
+    client.POST('/v1/payroll/runs/{run_id}/payslips/{employee_id}/corrections/preview', { params: ofPayslip(runId, employeeId), body }),
+  /** `check` = the one of the preview on screen: exactly that is saved, or nothing. */
+  createCorrection: (client: ApiClient, runId: string, employeeId: string, body: PayslipCorrectionInput) =>
+    client.POST('/v1/payroll/runs/{run_id}/payslips/{employee_id}/corrections', { params: ofPayslip(runId, employeeId), body }),
+  /** Every correction of the company that locked runs have not settled in full. */
+  openCorrections: (client: ApiClient) => client.GET('/v1/payroll/payslip-corrections'),
+  closeCorrection: (client: ApiClient, id: string, reason: PayslipCorrectionCancelReason) =>
+    client.POST('/v1/payroll/payslip-corrections/{correction_id}/cancel', { params: { path: { correction_id: id } }, body: { reason } }),
+  correctionPdf: (client: ApiClient, id: string, language: 'AR' | 'EN') =>
+    client.GET('/v1/payroll/payslip-corrections/{correction_id}/pdf', { params: { path: { correction_id: id }, query: { language } }, parseAs: 'blob' }),
   /** Costs the server a whole calculation: only when somebody looks (T-0202). */
   monthCheck: (client: ApiClient, query: { legal_entity_id: string; month: string }) =>
     client.GET('/v1/payroll/months/check', { params: { query } }),

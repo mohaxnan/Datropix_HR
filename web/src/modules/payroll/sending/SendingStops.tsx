@@ -12,9 +12,10 @@ import { EOS_PATHS } from '@/modules/eos/paths';
 import { PEOPLE_PATHS } from '@/modules/people/paths';
 import { DeleteEntryDialog } from '../EntryDialog';
 import { payrollApi } from '../payrollApi';
-import type { PayrollRun, RunEntry, SendingStop, StopEntry } from '../payrollTypes';
+import type { AllowedByCourt as Allowed, PayrollRun, RunEntry, SendingStop, StopEntry } from '../payrollTypes';
 import { Sar, useLineLabel } from '../payrollUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
+import { AllowedByCourt } from './AllowedByCourt';
 import { EntryConsentDialog } from './ConsentDialogs';
 import { CourtDecisionDialog } from './CourtDecisions';
 import { MoveEntryDialog } from './MoveEntryDialog';
@@ -22,6 +23,8 @@ import { MoveEntryDialog } from './MoveEntryDialog';
 export interface LoadedStops {
   /** Null while not known: not read yet, or it could not be read. */
   items: readonly SendingStop[] | null;
+  /** Above half with a court decision; nobody is stopped by these. */
+  allowed: readonly Allowed[];
   failed: boolean;
   /** Where and how often the run was refused because of them; each refusal takes the focus. */
   refused: { at: 'send' | 'lock'; count: number } | null;
@@ -29,14 +32,15 @@ export interface LoadedStops {
   refuse: (at: 'send' | 'lock') => void;
 }
 
-/** Who stops this run from being sent. Asked only for a calculated run, and again when it moves. */
+/** Who stops this run from being sent. Asked once it was calculated, and again when it moves. */
 export function useSendingStops({ id, status, calculated_at, needs_recalculation }: PayrollRun): LoadedStops {
   const client = useApiClient();
   const [items, setItems] = useState<readonly SendingStop[] | null>(null);
+  const [allowed, setAllowed] = useState<readonly Allowed[]>([]);
   const [failed, setFailed] = useState(false);
   const [refused, setRefused] = useState<LoadedStops['refused']>(null);
   const turn = useRef(0);
-  const calculated = status === 'CALCULATED';
+  const calculated = calculated_at !== null;
   const refresh = useCallback(async () => {
     turn.current += 1;
     const mine = turn.current;
@@ -44,6 +48,7 @@ export function useSendingStops({ id, status, calculated_at, needs_recalculation
     if (mine === turn.current) {
       setFailed(!outcome.ok);
       setItems(outcome.ok ? outcome.data.items : null);
+      setAllowed(outcome.ok ? (outcome.data.allowed_by_court ?? []) : []);
     }
     return outcome.ok ? outcome.data.items : null;
   }, [client, id]);
@@ -51,16 +56,17 @@ export function useSendingStops({ id, status, calculated_at, needs_recalculation
     if (calculated) void refresh();
     else {
       setItems([]);
+      setAllowed([]);
       setFailed(false);
     }
     return () => {
       turn.current += 1;
     };
-  }, [refresh, calculated, calculated_at, needs_recalculation]);
+  }, [refresh, calculated, status, calculated_at, needs_recalculation]);
   // Calculated again: the refusal was about the old numbers.
   useEffect(() => setRefused(null), [calculated_at]);
   const refuse = useCallback((at: 'send' | 'lock') => setRefused((prev) => ({ at, count: (prev?.count ?? 0) + 1 })), []);
-  return { items, failed, refused, refresh, refuse };
+  return { items, allowed, failed, refused, refresh, refuse };
 }
 
 interface StopsProps {
@@ -94,7 +100,15 @@ export function SendingStops({ stops, ...props }: StopsProps & { stops: LoadedSt
   useEffect(() => setSaid(null), [props.run.calculated_at]);
   const list = items ?? [];
   const unknown = failed && props.run.status === 'CALCULATED';
-  if (list.length === 0 && !unknown) return <Notice text={said} />;
+  const byCourt = <AllowedByCourt items={stops.allowed} />;
+  if (list.length === 0 && !unknown) {
+    return (
+      <>
+        <Notice text={said} />
+        {byCourt}
+      </>
+    );
+  }
   return (
     <section
       ref={box}
@@ -136,6 +150,7 @@ export function SendingStops({ stops, ...props }: StopsProps & { stops: LoadedSt
           />
         </div>
       ) : null}
+      {byCourt}
     </section>
   );
 }

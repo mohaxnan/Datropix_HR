@@ -9,7 +9,7 @@
 | Status | ACTIVE: server (#538) and screens in review |
 | Priority | P0 |
 | Depends on | T-0149 part 3 (#525), whose head this branch starts from |
-| Reviewer | claude-qa; claude-db for migration 0061 |
+| Reviewer | claude-security, claude-qa; claude-db for migration 0060 (signed 2026-12-17) |
 | Branch | task/T-0229-law-payroll |
 | Created / Started / Done | 2026-12-17 / 2026-12-17 / — |
 
@@ -36,8 +36,11 @@ No salary leaves the system cut in a way the law does not allow, and HR reads wh
 4. The typed entry loses its consent date when its amount or type changes. Several entries at once (`…/entries/bulk`) and the Excel file take no date:
    each person signs his own paper, so HR records it entry by entry.
 5. Nobody records a court decision, or the consent to an attendance difference, about himself.
-6. A never-contracted employee (`NO_CONTRACT`) does not stop the run; only an ended contract does. The other case is with T-0150 slice 6.
-7. The sick leave paper is recognised by the pay rule of the type (sick tiers), not by its name.
+6. Whoever recorded a court decision or a consent that the run uses prepared that run, like the decider of a custody charge: he does not approve it in
+   somebody's place (claude-orch). Order of the deductions: social insurance, typed entries, differences with a consent, loans, penalties, custody
+   charges, corrections; each automatic one gets what those before it left of the half.
+7. A never-contracted employee (`NO_CONTRACT`) does not stop the run; only an ended contract does. The other case is with T-0150 slice 6.
+8. The sick leave paper is recognised by the pay rule of the type (sick tiers), not by its name.
 
 ## The day of the release
 | Run on that day | What happens |
@@ -46,6 +49,8 @@ No salary leaves the system cut in a way the law does not allow, and HR reads wh
 | Calculated, not sent | Shows "calculate again" once. After that the rules above count: it may be stopped, and differences against employees wait for a consent |
 | Sent for approval, or approved | Unchanged: it is approved and locked with the pay the approver saw, also above half and without consents. If it is returned or refused it is open again and follows the new rules |
 | Locked | Never changes |
+**Consents and #534 (sick year).** #534 changes what a sick day cost. Where that changes the amount of a difference, a consent recorded before no longer
+covers it: the difference waits again and HR records a consent to the new amount. Nothing is taken meanwhile.
 Payments: cash and cheque recorded before stay as they are. From the release on cash is refused until the exemption is recorded. Sick leave: existing
 companies keep their rule and are asked.
 
@@ -59,7 +64,7 @@ companies keep their rule and are asked.
 - No published exemption from the bank was found (Q29). The system records what HR enters and does not judge it.
 
 ## Files / areas locked
-- Hot spots: backend/migrations/0061, contracts/openapi.yaml, packages/api-client/src/**
+- Hot spots: backend/migrations/0060, contracts/openapi.yaml, packages/api-client/src/**
 - backend/crates/payroll/**, backend/crates/leave/src/{lib,types}.rs, backend/crates/tenancy/src/settings.rs, their tests, backend/bins/api (routes, matrix),
   both isolation suites, restore drill seed, packages/i18n payroll.json (three texts), T-0150 card and spec 16
 
@@ -75,6 +80,9 @@ companies keep their rule and are asked.
 - `GET /v1/payroll/runs/{run_id}/sending-stops` → `items[]`: `employee`, `code` (DEDUCTIONS_OVER_HALF, CONSENT_MISSING, CONTRACT_ENDED), `amount`, `limit`,
   `over_by`, `entries[]` (`can_split`, `can_move`), `contract_ended_on`, `article_37`. Load it on the page of a calculated run and after a 409 `run`
   SENDING_STOPPED.
+- `allowed_by_court[]` of the same answer (`employee`, `amount`, `half`, `over_by`, `decided_on`), in every status of the run: show it to whoever approves.
+  The approval request carries `above_half_count` and `above_half_total` only when there is somebody (words: `reports/src/request_words.rs`); whoever may not
+  see pay gets the count alone.
 - Lock: 409 `run` DEDUCTIONS_OVER_HALF, the run is open again.
 - `GET …/runs/{id}/attendance`: `waiting_differences[]` (`employee`, `month`, `amount`, `reason` CONSENT_MISSING or ART_93_HALF_WAGE_CAP) are those the run
   does not take; `differences[]` carry `consent_on`. Record the date with

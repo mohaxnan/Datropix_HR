@@ -7,15 +7,27 @@ use std::future::Future;
 use std::pin::Pin;
 
 use access::Caller;
+use kernel::TenantContext;
+use uuid::Uuid;
 
-use crate::model::{TaskRecordLink, TaskRecordSummary};
+use crate::model::{TaskRecordBrief, TaskRecordLink, TaskRecordSummary};
 
 /// The future a [`RecordReader`] returns.
 pub type RecordFuture<'a> = Pin<Box<dyn Future<Output = TaskRecordSummary> + Send + 'a>>;
 
+/// The future of [`RecordReader::request_brief`].
+pub type BriefFuture<'a> = Pin<Box<dyn Future<Output = Option<TaskRecordBrief>> + Send + 'a>>;
+
 /// Reads a linked record as `caller` may see it. Never fails: any error is "no access".
 pub trait RecordReader: Send + Sync {
     fn summary<'a>(&'a self, caller: Caller<'a>, link: TaskRecordLink) -> RecordFuture<'a>;
+
+    /// The little that whoever does a task may read of the request a rule made it for, although the
+    /// request is out of his reach (T-0230). The caller of this function has checked that he does the
+    /// task; WHAT is readable is decided by `approvals::task_brief`. Default: nothing.
+    fn request_brief<'a>(&'a self, _tenant: TenantContext, _request_id: Uuid) -> BriefFuture<'a> {
+        Box::pin(async { None })
+    }
 }
 
 /// A reader that shows no record facts (the worker, tests).

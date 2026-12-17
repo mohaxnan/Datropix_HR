@@ -13,7 +13,6 @@ import {
   carriedTotal,
   carryReasons,
   comparedItems,
-  componentCode,
   distinctLabels,
   entryServerErrors,
   formatHours,
@@ -322,6 +321,8 @@ describe('names of payslip lines (q398-3)', () => {
     expect(system.length).toBeGreaterThanOrEqual(19);
     // The recovery of an advance is a line of the loans module too, so the server has it among its own.
     expect([...entries.map(({ code }) => code), 'ADVANCE_RECOVERY'].sort()).toEqual([...ENTRY_TYPES.ADDITION, ...ENTRY_TYPES.DEDUCTION].sort());
+    // A code that is not in the list shows raw, whatever the text files say (T-0203: CORRECTION_ADDED).
+    expect(system.filter(({ code }) => !isKnownLineCode(code))).toEqual([]);
     const screen = { ar: payrollResources.ar.line as Record<string, string>, en: payrollResources.en.line as Record<string, string> };
     const all = [...entries, ...system];
     expect(all.map(({ code }) => ({ code, ar: screen.ar[code], en: screen.en[code] }))).toEqual(all);
@@ -331,19 +332,14 @@ describe('names of payslip lines (q398-3)', () => {
 describe('recurring component form', () => {
   const ok = { name_ar: 'بدل النقل', name_en: 'Transport', amount: '500', effective_from: '2026-12-01', effective_to: '' };
   it('builds the body', () => {
-    expect(validateComponent(ok).body).toEqual({ code: 'TRANSPORT', name_ar: 'بدل النقل', name_en: 'Transport', amount: 50000, effective_from: '2026-12-01', effective_to: null });
+    expect(validateComponent(ok).body).toEqual({ name_ar: 'بدل النقل', name_en: 'Transport', amount: 50000, effective_from: '2026-12-01', effective_to: null });
   });
   it('refuses an end before the start', () => {
     expect(validateComponent({ ...ok, effective_to: '2026-11-30' }).errors).toEqual({ effective_to: 'pay.error.toBeforeFrom' });
   });
-  it('makes the code from the name: the same for the same name, accepted by the server, another for another name', () => {
-    const code = componentCode('بدل الاتصال');
-    expect(code).toMatch(/^PAY_[A-Z0-9]{1,13}$/);
-    // Stored with the allowances: it must never change.
-    expect(code).toBe('PAY_2D0AA7BN4SMWN');
-    expect(componentCode('  بَدل  الإتصال ')).toBe(code);
-    expect(componentCode('بدل الاتصالات')).not.toBe(code);
-    expect(componentCode('بدل نقل')).toBe('TRANSPORT');
+  it('sends no code, and needs no English name: the server has both rules (T-0226)', () => {
+    expect(validateComponent({ ...ok, name_en: ' ' }).body).toMatchObject({ name_ar: 'بدل النقل', name_en: null });
+    expect(validateComponent({ ...ok, name_ar: ' ' }).errors).toEqual({ name_ar: 'form.required' });
   });
   it('maps server field errors', () => {
     expect(serverErrors([{ field: 'code', code: 'DUPLICATE' }, { field: 'body.amount', code: 'OUT_OF_RANGE' }])).toEqual({

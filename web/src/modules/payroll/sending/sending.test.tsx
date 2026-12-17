@@ -122,6 +122,9 @@ describe('more than half of the wage', () => {
     expect(await screen.findByText('The decision is recorded.')).toBeVisible();
     await waitFor(() => expect(screen.queryByRole('region', { name: 'The run cannot be sent for approval yet' })).toBeNull());
     expect(api.db.law.decisions[0]).toMatchObject({ share_bp: 7500, month_amount: null });
+    // Nobody is stopped, and whoever sends or approves it still reads from whom more than half is taken.
+    expect(await screen.findByText(/by a recorded court decision$/)).toBeVisible();
+    expect(screen.getByText(/Date of the decision: /)).toBeVisible();
   });
 
   it('who may not change the run reads it without buttons', async () => {
@@ -143,6 +146,7 @@ describe('the lock', () => {
     approveRun(api.db, api.run.id);
     await payrollApi.endCourtDecision(api.client, api.db.law.decisions[0]!.id);
     const { user } = api.show();
+    expect(await screen.findByText(/The decision was ended after the run was sent/)).toBeVisible();
     await user.click(await screen.findByRole('button', { name: 'Lock run' }));
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Yes, lock the run' }));
     const region = await screen.findByRole('region', { name: /^The run was not locked/ });

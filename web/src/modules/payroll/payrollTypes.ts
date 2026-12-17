@@ -81,6 +81,8 @@ export interface RunEntry {
 }
 
 /** What to check for the lawfulness of a deduction; a hint that refuses nothing (T-0170). */
+/** What deleting a run takes away and sets free (T-0226). */
+export type PayrollRunDeletion = Schemas['PayrollRunDeletion'];
 export type EntryLegalWarning = Schemas['EntryLegalWarning'];
 
 export interface RunEntryList {
@@ -155,7 +157,18 @@ export interface PayLine {
   rate_bp: number | null;
   /** OVERTIME only: how the hour was priced. Missing from a payslip calculated before T-0218. */
   overtime?: Schemas['OvertimeBasis'] | null;
+  /** CORRECTION_ADDED and CORRECTION_DEDUCTED only: whose difference this is (T-0203). */
+  correction?: Schemas['CorrectedPayslip'] | null;
 }
+
+/** The correction of a locked payslip (T-0203). */
+export type PayslipCorrection = Schemas['PayslipCorrection'];
+export type PayslipCorrectionLine = Schemas['PayslipCorrectionLine'];
+export type PayslipCorrectionDraft = Schemas['PayslipCorrectionDraft'];
+export type PayslipCorrectionInput = Schemas['PayslipCorrectionInput'];
+export type PayslipCorrectionPreview = Schemas['PayslipCorrectionPreview'];
+export type PayslipCorrectionStart = Schemas['PayslipCorrectionStart'];
+export type PayslipCorrectionCancelReason = Schemas['PayslipCorrectionCancelReason'];
 
 export type GosiRegime = 'SAUDI_LEGACY' | 'SAUDI_NEW' | 'NON_SAUDI';
 
@@ -284,14 +297,7 @@ export interface EmployeePay {
   monthly_total: number;
 }
 
-export interface PayComponentInput {
-  code: string;
-  name_ar: string;
-  name_en: string;
-  amount: number;
-  effective_from: string;
-  effective_to?: string | null;
-}
+export type PayComponentInput = Schemas['PayComponentInput'];
 
 export type WpsSkipReason = 'NET_NOT_POSITIVE' | 'NO_IBAN' | 'NO_ID_NUMBER' | 'ALREADY_PAID';
 
@@ -321,6 +327,8 @@ export type SendingStop = Schemas['PayrollSendingStop'];
 export type StopEntry = Schemas['PayrollStopEntry'];
 /** An attendance difference against an employee that the run does not take yet. */
 export type WaitingDifference = Schemas['RunWaitingDifference'];
+/** Above half with a court decision, in every status of the run. */
+export type AllowedByCourt = Schemas['PayrollAllowedByCourt'];
 export type CourtDecision = Schemas['CourtDecision'];
 export type CourtDecisionInput = Schemas['CourtDecisionInput'];
 

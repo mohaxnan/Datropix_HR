@@ -49,7 +49,7 @@ macro_rules! sheet_version_cte {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 100] = [
+pub const TENANT_TABLES: [TenantTable; 101] = [
     // T-0113 approvals: parents (type, request) are created in the same statement; codes derive
     // from the user id so the fixture can run once per runtime role in the same tenant.
     TenantTable {
@@ -535,6 +535,16 @@ pub const TENANT_TABLES: [TenantTable; 100] = [
                  VALUES ($1, 'KEY', 'fxr ' || left(md5($2::text), 12), 'Fixture') RETURNING tenant_id, id) \
                  INSERT INTO custody_requests (tenant_id, employee_id, kind, type_id, wanted_on, requested_by_membership_id) \
                  SELECT t.tenant_id, e.id, 'ISSUE', t.id, DATE '2027-01-01', $3 FROM t, employees e LIMIT 1",
+    },
+    TenantTable {
+        name: "custody_damage_cases",
+        insert: "WITH a AS (INSERT INTO custody_assets (tenant_id, asset_code, category, name) \
+                 VALUES ($1, 'fxd_' || left(md5($2::text), 12), 'KEY', 'Fixture') RETURNING tenant_id, id), \
+                 s AS (INSERT INTO custody_assignments (tenant_id, asset_id, employee_id, assigned_on, condition_out) \
+                 SELECT a.tenant_id, a.id, e.id, DATE '2026-02-01', 'GOOD' FROM a, employees e LIMIT 1 \
+                 RETURNING tenant_id, id, employee_id) \
+                 INSERT INTO custody_damage_cases (tenant_id, assignment_id, employee_id, cause, description, estimated_cost, \
+                 opened_by_membership_id) SELECT tenant_id, id, employee_id, 'DAMAGED', 'Fixture damage', 1000, $3 FROM s",
     },
     TenantTable {
         name: "custody_types",
@@ -1074,6 +1084,9 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
         "INSERT INTO custody_requests (tenant_id, employee_id, kind, type_id, wanted_on, requested_by_membership_id) \
          SELECT $1, e.id, 'ISSUE', t.id, DATE '2027-01-01', $3 FROM custody_types t JOIN employees e ON e.tenant_id = t.tenant_id \
          WHERE t.tenant_id = $1",
+        "INSERT INTO custody_damage_cases (tenant_id, assignment_id, employee_id, cause, description, estimated_cost, \
+         opened_by_membership_id) SELECT $1, id, employee_id, 'DAMAGED', 'Synthetic damage', 1000, $3 \
+         FROM custody_assignments WHERE tenant_id = $1 LIMIT 1",
         "INSERT INTO discipline_violation_types (tenant_id, code, category, name_ar, name_en, penalties) \
          VALUES ($1, 'seed_late', 'WORK_HOURS', 'تأخر', 'Late', \
          '[{\"kind\": \"WRITTEN_WARNING\"}, {\"kind\": \"DEDUCTION\", \"deduction_bp\": 500}, \
