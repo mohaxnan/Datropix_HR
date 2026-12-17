@@ -15,8 +15,10 @@ use approvals::requests::{Decision, DecisionInput, RequestStatus};
 use audit::RequestMeta;
 use chrono::{NaiveDate, TimeZone, Utc};
 use custody::Custody;
-use custody::assets::{AssetCategory, AssetInput};
-use custody::assignments::{AssignmentInput, Condition, ReturnInput};
+use custody::assets::{AssetCategory, AssetInput, AssetState};
+use custody::assignments::{
+    AssignmentInput, AssignmentStatus, Condition, CustodySettledAs, ReturnInput,
+};
 use db::testing::TestDb;
 use eos::Eos;
 use eos::rules::TerminationType;
@@ -468,4 +470,25 @@ async fn un_returned_custody_must_be_charged_or_waived_before_confirmation() {
     assert_eq!(confirmed.status, SettlementStatus::Confirmed);
     assert_eq!(confirmed.custody_deduction, Money::from_halalas(300_000));
     assert_eq!(confirmed.net_amount.halalas(), base_net - 300_000);
+
+    // T-0154 B3: the charged laptop is closed with the settlement, and the clearance is printed.
+    let closed = custody::assignments::get(&w.custody, &hr, laptop)
+        .await
+        .unwrap();
+    assert_eq!(closed.status, AssignmentStatus::Settled);
+    assert_eq!(closed.settled_as, Some(CustodySettledAs::Charged));
+    let asset = custody::assets::get(&w.custody, &hr, closed.asset_id)
+        .await
+        .unwrap();
+    assert_eq!(asset.state, AssetState::Lost);
+    let pdf = custody::receipts::clearance(
+        &w.custody,
+        &hr,
+        &meta(),
+        w.senior,
+        custody::receipts::CustodyPrintLanguage::Ar,
+    )
+    .await
+    .unwrap();
+    assert!(pdf.bytes.starts_with(b"%PDF"));
 }

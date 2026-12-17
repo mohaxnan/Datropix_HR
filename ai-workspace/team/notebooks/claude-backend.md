@@ -12,6 +12,11 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-17 IN REVIEW T-0154 B3 custody damage (branch task/T-0154-b3-custody-damage, worktree `.claude/worktrees/be-b3`, migration 0057), on top of
+  #504 (nobody hands custody to himself; out of reach = 404 before any lock, `require_on_record`). `custody/src/{damage,objections,payroll,exit}.rs`,
+  `payroll/src/custody_damage.rs`. Open: a remaining charge is not taken by the end-of-service settlement.
+  LESSONS: fix the first month of a deduction when it is decided, never compare with today inside the calculation; the input check rolls back to a
+  savepoint and gives its row locks back, so lock what the run holds BEFORE it.
 - 2026-12-17 IN REVIEW T-0203 with T-0149 part 3 (branch task/T-0203-basis, worktree `.claude/worktrees/be-t0203b`, on #525 and integration/0055-0058 (#528), no migration):
   a correction reads attendance with `Basis::of`; `Basis.sent_at` took the place of the second argument of `calculate_up_to`; `attendance_month::read`
   takes `crew` (everybody of the run) beside the people it reads. From a sheet the difference wins, from live attendance the correction.

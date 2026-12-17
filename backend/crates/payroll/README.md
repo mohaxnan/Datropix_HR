@@ -28,6 +28,14 @@ new input of the calculation is covered without any code here. Attendance is com
 The manual lock makes the same check (T-0219; it replaced its own checks of loans and objections): the refused run goes back to
 `CALCULATED` with the payslips the approver saw, and is calculated and sent again by HR.
 
+**Charges for custody items (src/custody_damage.rs, T-0154 B3).** Line `CUSTODY_DAMAGE`, held after loans and penalties: at most five
+days' wage a month (`ART_91_MONTHLY_DAMAGE_CAP`) inside the rest of the half-wage budget. The rules are in the custody crate. A changed
+case is `CUSTODY_DAMAGE_CHANGED` at sending and at the lock; the lock first locks the held cases, so a waiver waits. A charge he may
+still object to is never taken, also in a run that is calculated early: it stands on the payslip as `OBJECTION_WINDOW` with the day (`until`),
+the run warns `CUSTODY_CHARGE_WAITS`, and the first calculation after that day takes it. That day or an objection passing between the
+calculation and the lock does not refuse the run (`custody_damage::compared_on`, `only_waits`). The room for corrections is what loans,
+penalties and these charges left.
+
 **A change saved during that check (T-0223).** Only loans and taken-back leaves meet the run's row lock. For everything else, sending
 and locking mark the audit trail before the check and read, as the last statement before the commit, what others committed since. When
 one of these changes may move the pay of this run, the attempt is rolled back and starts again, three times at most, then 409
