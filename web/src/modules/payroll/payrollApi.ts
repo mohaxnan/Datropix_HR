@@ -1,5 +1,6 @@
 import type { ApiClient } from '@datropix/api-client';
 import { type CallOutcome, type ClientResult, NETWORK_FAILURE, failureFromResponse } from '@/lib/apiResult';
+import type { SalaryPaymentInput, SalaryPaymentUndoInput } from './payments/paymentsModel';
 import type {
   CompanyEntryNamePatch,
   EmployeePay,
@@ -174,6 +175,17 @@ export const payrollApi = {
   comparison: (client: ApiClient, runId: string) =>
     draft(client).GET<RunComparison>('/v1/payroll/runs/{run_id}/comparison', { params: run(runId) }),
   /** POST: every export is audited on the server (the file holds IBANs and identity numbers). */
-  wpsFile: (client: ApiClient, runId: string) =>
-    draft(client).POST<WpsFile>('/v1/payroll/runs/{run_id}/wps-file', { params: run(runId) }),
+  wpsFile: (client: ApiClient, runId: string, employeeIds?: string[]) =>
+    draft(client).POST<WpsFile>('/v1/payroll/runs/{run_id}/wps-file', {
+      params: run(runId),
+      ...(employeeIds ? { body: { employee_ids: employeeIds } } : {}),
+    }),
+  /** Who was paid from a LOCKED run: everybody in one answer (T-0150). Recording sends no money. */
+  payments: (client: ApiClient, runId: string) => client.GET('/v1/payroll/runs/{run_id}/payments', { params: run(runId) }),
+  recordPayments: (client: ApiClient, runId: string, body: SalaryPaymentInput) =>
+    client.POST('/v1/payroll/runs/{run_id}/payments/record', { params: run(runId), body }),
+  undoPayments: (client: ApiClient, runId: string, body: SalaryPaymentUndoInput) =>
+    client.POST('/v1/payroll/runs/{run_id}/payments/undo', { params: run(runId), body }),
+  paymentHistory: (client: ApiClient, payslipId: string) =>
+    client.GET('/v1/payroll/payslips/{payslip_id}/payment-history', { params: { path: { payslip_id: payslipId } } }),
 };

@@ -12,6 +12,7 @@ import { EntryFilesField, hasFiles } from './EntryFiles';
 import { EntryNameField } from './EntryNameField';
 import { EntryNamesLink } from './EntryNamesLink';
 import { type EntryRefusal, entryRefusalOf, findSameEntry, newEntryKey } from './entryMonth';
+import { UnpaidSalaryHint } from './payments/UnpaidSalaryHint';
 import { callDelete, payrollApi } from './payrollApi';
 import {
   EMPTY_ENTRY,
@@ -572,6 +573,7 @@ export function EntryDialog({
               </div>
             </>
           ) : null}
+          {code === 'PRIOR_UNDERPAYMENT' && !people && values.employee_id ? <UnpaidSalaryHint employeeId={values.employee_id} /> : null}
           {overtime ? (
             <Field label={t('entries.hoursLabel')} hint={t('entries.hoursHint')} required error={errors.hours ? t(errors.hours) : undefined}>
               {(control) => <Input {...control} inputMode="numeric" dir="ltr" value={values.hours} onChange={(event) => set('hours', event.target.value)} />}
