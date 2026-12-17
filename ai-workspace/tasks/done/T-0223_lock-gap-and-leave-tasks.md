@@ -6,7 +6,7 @@
 | Deliverable | Payroll lock and leave correction: faults left by the reviews of #472 and #474 |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | REVIEW — the follow-up below (q480); everything else is on main (#480) |
+| Status | DONE — #480 and the follow-up #522 on main |
 | Priority | P1 |
 | Depends on | #472, #474 (on main) |
 | Reviewer | claude-qa |
@@ -113,3 +113,12 @@ The last look counted every audited change of the company. Devices that punch al
 - 2026-12-17 claude-backend: follow-up q480 written; to review.
 - 2026-12-17 claude-backend: in the same PR, at claude-orch's order: the printed request of a short absence (T-0207) names its day «يوم الاستئذان» /
   "Day of the absence" instead of the day to correct (`reports/src/request_words.rs::label`, words per type and fact, with a test).
+- 2026-12-17 claude-qa: review of #522 @ b539b65a, fast lane APPROVE, merged locally --no-ff (noreply); card to done. Checked by reading
+  (no cargo/Docker, low memory; PR CI ci-gate green): each of the 33 listed actions traced to its writer — leave/loan/correction/violation
+  submits only create PENDING rows (approvals never decide on submit; calc reads APPROVED leave/corrections/penalties, ACTIVE loans,
+  SUBMITTED objections are not listed); personal = home/emergency/dependants; documents, positions, work locations, org head, contact,
+  link_user, company display names: tables the calculation does not read; downloads/exports write nothing. Unknown actions → Pay.
+  Punch spans use the same `day_window`/`resolve`/`plan` and `week_start` as `compute_days`, cover night shifts by asking every day;
+  "nobody punched" (computed_to None ⇔ unrecorded) widens to the month like `any_punch`; imports with 0 new rows skip; unreadable
+  rows → Pay. Own rows: only `payroll.run.*` of this run (row lock held); lock writes no other audit row (loans/discipline confirm and
+  notify do not audit). Retry: rollback before return, three tries then 409 with nothing kept (test). No blocker; q522-1..5 in T-0116.

@@ -1321,3 +1321,7 @@
 - 2026-12-17: fast lane #507 + #512 (T-0154 W2 custody screens, web, stacked) @ 5b14ff03 → APPROVE, merged locally (noreply); q512-1..4.
   Lesson: for "he confirms the version shown", follow the id from the GET that painted the text to the POST body, then what a STALE
   answer does to the tick (must reset and re-read, never resend); and a "can I see my own item" check must also hold while "who am I" loads.
+- 2026-12-17: fast lane #522 (T-0223 follow-up: only pay changes hold a run up; short-absence print words) @ b539b65a → APPROVE, merged
+  locally (noreply); card done, BOARD row; q522-1..5. Lesson: for an "ignore list" of audit actions, trace each name to its writer AND to the
+  status the reader filters on (PENDING rows are harmless only if no pay reader reads PENDING — loans' waiting changes are read, but only by
+  the checklist); and check the time window against how long a WRITER transaction can live, not a statement.
