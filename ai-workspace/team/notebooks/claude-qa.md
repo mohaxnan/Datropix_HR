@@ -1375,3 +1375,6 @@
 - 2026-12-17: fast lane #518 (T-0150 slice 1 web, payments page) @ 0f2d4d7e → APPROVE, merged locally (noreply) onto 9ef30cb8; q518-1..4.
   Lesson: for "nobody is lost between the sums", open the server's summary struct and check every field is shown somewhere — here
   `not_received` was split out of `paid` on the server while the web's "paid" tab still holds those rows.
+- 2026-12-17: fast lane #533 (T-0226 last web part, delete a never-sent run) @ 0ca771ba → APPROVE, merged locally (noreply); card done,
+  BOARD ✅; q533-1..4. Lesson: a web "read the preview again before deleting" only narrows the race; unless the DELETE itself carries what
+  was shown (version/figures), something added in the gap still goes unseen — check where the guard really lives.

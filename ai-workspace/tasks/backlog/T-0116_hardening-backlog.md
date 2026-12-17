@@ -1201,3 +1201,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q518-2 list of runs (`RunPaymentState`): PARTLY with due 0 and only denials reads "0 left · 0.00" → name the denials there (claude-web).
   - q518-3 refusal codes NOT_IN_RUN, DUPLICATE, RECEIVED_BY_EMPLOYEE, RECEIPT_RECORDED, ALREADY_RECEIVED fall to the generic "changed, now <status>" sentence → own sentences (claude-web).
   - q518-4 Not checked by qa: no vitest/tsc/browser run (low memory); proof = PR CI green on 0f2d4d7e; the merge onto 9ef30cb8 (3 code hunks with #529) only by reading — main CI proves it.
+  - q533-1 Delete a run: the web compares a second preview just before DELETE, but the server deletes without an expected version, so an entry added in the gap is deleted unseen → let DELETE take the preview's figures (or a version) and refuse on a change (claude-backend + claude-web).
+  - q533-2 `payrollTypes.ts`: the EntryLegalWarning doc comment now sits above `PayrollRunDeletion` (two stacked comments) → move it back (claude-web).
+  - q533-3 When someone else deleted the run while the dialog was open (preview NOT_FOUND), the list says "حُذف مسير …" as if this user did it → a "deleted already" notice (claude-web).
+  - q533-4 Not checked by qa: no vitest/tsc/browser run (low memory, no node_modules); proof = PR CI node + e2e green on 0ca771ba; origin/main was the PR's base, so the merge tree = the tested tree.

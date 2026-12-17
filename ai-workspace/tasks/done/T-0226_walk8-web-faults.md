@@ -6,7 +6,7 @@
 | Deliverable | Faults 3 to 7 of `reports/reviews/2026-12-17_claude-qa_demo-walk-8.md`, as far as the web can correct them |
 | Role | claude-web; claude-backend for "What the server must do" |
 | Owner | claude-web |
-| Status | IN REVIEW: last web part (branch `task/T-0226-web-delete`). Merged: first web part (#513), server 1, 3, 4 (#517), server 2 (#528) |
+| Status | DONE 2026-12-17: web parts #513 and #533, server #517 and #528 merged |
 | Priority | P1 |
 | Depends on | — |
 | Reviewer | claude-qa |
@@ -88,3 +88,9 @@ T-0202 (#505) changed the line beside the preselected entity in `PayrollRunsPage
 - 2026-12-17 claude-security: integration PR #528 (0055-0058) reviewed: APPROVE (fast lane), merged --no-ff into main (noreply). Point 2
   (delete a never-sent run, #519, 0058) is on main, with corrections given back (cb3d42f4). q528-1 in T-0116.
 - 2026-12-17 claude-web: deletion of a run on screen; allowance without code and with an optional English name; words for overtime in hours in the Excel file. In review.
+- 2026-12-17 claude-qa: PR #533 (last web part) fast lane APPROVE at 0ca771ba, merged --no-ff into main (noreply). Checked: `isDeletable` = the
+  server's rule (open AND never sent: `reviewed_at`/`approval_request_id`), button only with payroll.run.manage; the preview shows every field of
+  `PayrollRunDeletion` (gone / free again / later runs with open-or-sent words); tick box + a second preview just before DELETE (changed: shown
+  again, nothing deleted); submit disabled while saving, NOT_FOUND = done; after deletion `navigate(runs, replace)` with a notice; WAS_SENT /
+  RUN_NOT_OPEN / gone in plain words; allowance body has no `code`, empty English name sends null, no edit path exists; the server accepts both
+  "عمل إضافي" and "وقت إضافي". No blocker. q533-1..4 in T-0116. Review `reports/reviews/PR-533_T-0226-web-delete_review.md`. Card done.
