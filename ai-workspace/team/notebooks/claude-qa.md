@@ -9,6 +9,9 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-17 (newest): worktree qa-511 (detached f7eff1a3) + merge-511. #511 T-0170 web part 3 (join names, legal basis, hints) fast lane
+  APPROVE + merged --no-ff (noreply); only claude-web notebook conflicted (both kept, T-0170 entry renumbered 60). q511-1..4. Review
+  `reports/reviews/2026-12-17_claude-qa_PR-511_T-0170-web-part3.md`. Reading + PR CI only. Card stays active.
 - 2026-12-17 (newest): worktree qa-515 (detached 202e518a) + merge worktree in the session scratchpad (a worktree beside qa-515 is outside
   the allowed dirs: Grep/Read blocked). #510 + #515 T-0208 web slices 1-3 fast lane APPROVE + merged --no-ff (noreply); conflicts: card,
   backend notebook (both kept, duplicate T-0210 line once) and `web/src/mocks/mockApiClient.ts` (papers links + custody `withRequests`).

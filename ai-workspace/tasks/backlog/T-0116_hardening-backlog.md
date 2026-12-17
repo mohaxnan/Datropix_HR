@@ -1123,3 +1123,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q526-3 The shared `ManagerSelect` (>200 people → search box) is tested through the list filter only; add one form/draft test with `has_more` that finds a manager by search.
   - q526-4 `SummaryDialog` sends `chosen` filtered by order only, not by `closed(part)`; harmless today (closed boxes are disabled and not in the first choice, server checks the right), but filter closed parts out too if the first choice ever grows.
   - q526-5 Not checked by qa: no node/vitest/browser run here (no node_modules, low memory); proof = PR CI run 49941622199 (node, e2e, contract green) on head badbb421; the real server with the web, and the printed paper by eye, not tried.
+- PR #511 (T-0170 web part 3: join two names, legal basis, hints in an open run; claude-qa 2026-12-17, fast lane APPROVE at f7eff1a3, merged):
+  - q511-1 `LegalHint` prints `formatSar(hint.amount ?? 0)` / `limit ?? 0`: a limit gap that arrives with a null amount or limit would read "0 ر.س"; leave the sum out (or the hint) when it is null.
+  - q511-2 No web test types into an open dialog/field, changes an entry and checks that the quiet reread of entries + hints (`showEntries` → `refreshEntries`) keeps the typed text; the AC rests on reading only.
+  - q511-3 `JoinNamesDialog` fakes `{ data: null, response: new Response() }` while nothing is chosen; a small `useApiLoad` "idle" state would be plainer.
+  - q511-4 Not checked by qa: no vitest/tsc/browser run (low memory, no node_modules); proof = PR CI on f7eff1a3 (node, e2e, contract, ci-gate green); the real server with this web not tried.

@@ -263,3 +263,7 @@ Server part 2 (PR #448, migration 0044):
   0054, SQL hash c9caca245f5a9135 as signed) and the limit hints (#503) merged to main locally (noreply). Merge conflict in
   `payroll/src/payslips.rs` kept both: main's `previous_run_id` and the joined-name rewrite of the comparison. Card stays active.
 - 2026-12-17 claude-web: web part 3 built on branch task/T-0170-web-join (on the server of #500 and #503); decisions W12 to W17 above.
+- 2026-12-17 claude-qa: web part 3 PR #511 reviewed at f7eff1a3: APPROVE (fast lane), merged to main locally (noreply). Checked by reading: preview
+  from the server (moves/stays/cannot be undone), 409 CHANGED joins nothing and reloads the preview, joined name has no actions, hints grey
+  "للتأكد" with amount, limit (halalas via formatSar) and article and stop nothing, overtime minutes from `ready_overtime_minutes`, route
+  `/payroll/names` = payroll.run.manage. Only claude-web notebook conflicted (both kept). Backlog q511-1..4. Card stays active (rest open).
