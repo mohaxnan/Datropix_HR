@@ -328,6 +328,8 @@ calls `/seen`. CUSTODY_CHARGED has no `due_date` any more: its text must not nam
 ### Open
 - B3-8 Open: an amount HR types by hand under «damage or loss of company property» is not counted in the five days of these charges. The hint of T-0170
   looks at the typed amounts alone, and takes the day from the full wage where the charges take it from the basic wage (the lower one).
+- W0062-1 Open: an objection can only be filed from the employee's own account. One he hands in on paper (no account, or after the account was
+  closed) cannot be recorded by HR, so it has no effect on the case or on payroll. Needs a server step "HR records a paper objection" with its day.
 
 ## Part W3, custody damage on screen (claude-web, 2026-12-17, branch `task/T-0154-b3-web`, on the server of B3)
 ### What works
@@ -373,7 +375,7 @@ calls `/seen`. CUSTODY_CHARGED has no `due_date` any more: its text must not nam
 - The decision dialog names no number; it says that the days are a company setting and links to it (group "violations" in the settings).
 - The two last days are shown side by side with one sentence: two separate ways, each with its own last day. Nothing is said about the outcome.
 
-### Gap of the server
+### Gap of the server (open point W0062-1 above)
 - An objection can only come from the employee's own account. HR cannot record one he hands in on paper; the dialog tells HR to give him an account in time.
 
 ## Evidence (filled by owner before moving to review/)
