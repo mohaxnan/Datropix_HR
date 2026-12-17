@@ -187,7 +187,7 @@ export const ENTRY_TYPES = {
 export const OTHER_ENTRY_CODE = { ADDITION: 'OTHER_ADDITION', DEDUCTION: 'OTHER_DEDUCTION' } as const;
 
 /**
- * Lines the loans and discipline modules and the corrections of earlier payslips add, plus TRANSPORT (named on the PDF too).
+ * Lines the loans, discipline and custody modules and the corrections of earlier payslips add, plus TRANSPORT (named on the PDF too).
  * Not reserved for company components (unchanged rule; see T-0116 t167-2).
  */
 const MODULE_LINE_CODES = [
@@ -197,6 +197,7 @@ const MODULE_LINE_CODES = [
   'DISCIPLINARY_DEDUCTION',
   'SUSPENSION_UNPAID',
   'DISCIPLINARY_REFUND',
+  'CUSTODY_DAMAGE',
   'CORRECTION_ADDED',
   'CORRECTION_DEDUCTED',
   'TRANSPORT',
@@ -236,9 +237,9 @@ export function carriedTotal(lines: readonly CarriedLine[]): number {
   return lines.reduce((total, line) => total + line.amount, 0);
 }
 
-/** The distinct caps behind the carried lines, in a stable order (Art. 70 first). */
+/** The distinct reasons behind the carried lines, in a stable order: the legal caps first. */
 export function carryReasons(lines: readonly CarriedLine[]): CarryReason[] {
-  const order: CarryReason[] = ['ART_70_MONTHLY_PENALTY_CAP', 'ART_93_HALF_WAGE_CAP', 'CONSENT_MISSING'];
+  const order: CarryReason[] = ['ART_70_MONTHLY_PENALTY_CAP', 'ART_91_MONTHLY_DAMAGE_CAP', 'ART_93_HALF_WAGE_CAP', 'CONSENT_MISSING', 'OBJECTION_WINDOW', 'OBJECTION_PENDING', 'NO_CONTRACT'];
   return order.filter((reason) => lines.some((line) => line.reason === reason));
 }
 

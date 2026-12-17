@@ -105,7 +105,8 @@ companies keep their rule and are asked.
 3. **Court decisions** in the pay tab of the employee: record, list, end.
 4. **Payments**: only what `methods` offers; without the exemption the bank alone, with the way to the setting. Old cash and cheque records stay readable.
 5. **Sick paper**: one question with three answers and what each means, on the leave types and on the settings hub, until it is answered.
-6. **Month check**: who stops the whole run comes first, in a group of his own.
+6. **The approver** reads on the request how many are above half by a court decision, and by name on the request and the run (s538-1).
+7. **Month check**: who stops the whole run comes first, in a group of his own.
 
 ### Decisions (claude-web)
 - L-1 Splitting is two steps of the existing API: the rest is entered in the later month first, then the entry here is lowered or deleted. If the second step fails the

@@ -141,6 +141,7 @@
       "LEAVE_CHANGED": "unpaid or sick leave changed",
       "LOAN_CHANGED": "loan installment changed",
       "PENALTY_CHANGED": "a penalty, or an objection to it, changed",
+      "CUSTODY_DAMAGE_CHANGED": "an amount for a damaged or lost custody item, or an objection to it, changed",
       "GOSI_CHANGED": "GOSI contribution changed",
       "PAY_CHANGED": "something else that affects pay changed, such as a company setting",
       "none": "net changed with the recalculation"
@@ -425,7 +426,7 @@
     "DEDUCTIONS_OVER_HALF_WAGE": "Deductions exceed half the wage: installments or penalties are carried to next month (Art. 93).",
     "MANUAL_DEDUCTIONS_OVER_HALF_WAGE": "The deductions entered by hand in this run alone are more than half the wage, and the system does not lower them by itself. The run cannot be sent for approval before they are split or moved to a later month, unless a court decision is recorded.",
     "DEDUCTED_DAYS_MAY_REPEAT": "Days were deducted by hand for this employee, who also has absence or unpaid leave this month. Check that the same day is not deducted twice.",
-    "CUSTODY_CHARGE_WAITS": "A charge for a damaged or lost custody item is not deducted in this run: the employee may still object until the day shown with the carried amounts. The first calculation after that day deducts it.",
+    "CUSTODY_CHARGE_WAITS": "A charge for a damaged or lost custody item is not deducted in this run: the employee may still object until the day shown with the carried amounts. The first calculation after that day can take it.",
     "UNPAID_DAYS_OVER_EMPLOYMENT": "The days deducted by hand, absence and unpaid leave add up to more than the days this person was employed this month. Review the days deducted by hand.",
     "ATTENDANCE_NOT_PRICED": "Some attendance changed no pay. {{items}}. Review it before approval.",
     "NO_ATTENDANCE_RECORDED": "Nobody in this run has a punch this month, so attendance was not used and nothing was deducted for it. If you have an attendance file, import it and calculate again.",
@@ -720,20 +721,29 @@
     "title": "Amounts carried to next month",
     "hint": "These were due this month but are not in it. The reason stands beside each amount.",
     "why": "Why carried",
+    "until": "Last day to object: {{date}}",
     "total": "Total carried",
     "note": "Carried to next month",
     "and": ", ",
-    "runSummary_one": "{{count}} employee has amounts not deducted this month because of the legal caps; they carry to next month, in total",
-    "runSummary_other": "{{count}} employees have amounts not deducted this month because of the legal caps; they carry to next month, in total",
+    "runSummary_one": "{{count}} employee has amounts not deducted this month because of the legal caps, the right to object or a missing consent; they carry to next month, in total",
+    "runSummary_other": "{{count}} employees have amounts not deducted this month because of the legal caps, the right to object or a missing consent; they carry to next month, in total",
     "reason": {
       "ART_70_MONTHLY_PENALTY_CAP": "Monthly penalty cap (Art. 70)",
       "ART_93_HALF_WAGE_CAP": "Half-wage cap (Art. 93)",
-      "CONSENT_MISSING": "Waiting for written consent"
+      "CONSENT_MISSING": "Waiting for written consent",
+      "ART_91_MONTHLY_DAMAGE_CAP": "Monthly damage cap (Art. 91)",
+      "OBJECTION_PENDING": "Objection not answered yet",
+      "OBJECTION_WINDOW": "The employee may still object",
+      "NO_CONTRACT": "No contract in this run"
     },
     "explain": {
       "ART_70_MONTHLY_PENALTY_CAP": "Art. 70: penalties deducted in a month may not exceed five days’ wage; the rest is deducted in the following months.",
       "ART_93_HALF_WAGE_CAP": "Art. 93: deductions (the employee’s GOSI share included) may not exceed half the wage due in the month; the rest is deducted in the following months.",
-      "CONSENT_MISSING": "The employee has not agreed in writing yet, so this amount is not taken. It waits for a later month."
+      "CONSENT_MISSING": "The employee has not agreed in writing yet, so this amount is not taken. It waits for a later month.",
+      "ART_91_MONTHLY_DAMAGE_CAP": "Art. 91: at most five days’ wage is deducted in a month for damaged or lost custody items; the rest is carried to the following months.",
+      "OBJECTION_WINDOW": "The amount is not deducted while the employee may still object. A run calculated after the last day to object can take it.",
+      "OBJECTION_PENDING": "The employee objected to the amount, so nothing of it is deducted until he is answered.",
+      "NO_CONTRACT": "The employee has no contract in this run, so the amount waits for a later one."
     }
   },
   "open": {
@@ -1308,6 +1318,7 @@
       "leave": "From leave",
       "loan": "From loans",
       "penalty": "From violations and penalties",
+      "custody": "From damage and loss of custody items",
       "gosi": "Social insurance",
       "entered": "Entered this month",
       "sheet": "From the attendance sheet",
@@ -1635,6 +1646,7 @@
     "people_one": "1 employee",
     "people_other": "{{count}} employees"
   },
+  "custodyDamage": "An amount decided for a custody item that was damaged, lost or incomplete. At most five days’ wage of it is deducted in a month.",
   "runAttendance": {
     "title": "Attendance in this run",
     "loading": "Reading where this run takes attendance from…",
