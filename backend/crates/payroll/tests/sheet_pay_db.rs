@@ -1459,6 +1459,7 @@ async fn add_all_differences(w: &World, employee: Uuid) {
             accepted_minutes: None,
             reason: None,
             facts_key: one.facts_key.clone(),
+            salary_month: None,
         };
         sheet::decide_difference(&w.time, &owner, &meta(), one.id, &input)
             .await
