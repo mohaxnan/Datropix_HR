@@ -2,7 +2,7 @@
 //! entity or month, or tried out. Nobody outside HR has seen it, so nothing of it must stay in the way.
 //!
 //! [`delete`], in one transaction under the run's row lock: its entries with their files and its payslips
-//! go, and everything it held for itself (loan installments, penalties, refunds of objections) is free
+//! go, and everything it held for itself (loan installments, penalties, refunds of objections, custody charges) is free
 //! again. What becomes free belongs into the next run of that person, so every later run that was
 //! calculated with him asks for a new calculation. A later run that was already sent is left alone: its
 //! lock calculates again and refuses it ([`crate::inputs`]). One audit row keeps what the run was.
@@ -57,6 +57,9 @@ pub struct PayrollRunDeletion {
     pub penalties: i64,
     /// Refunds after an objection that are owed again.
     pub refunds: i64,
+    /// Charges for damaged or lost custody items that are free for the next run.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub custody_charges: i64,
     /// Corrections of earlier payslips that the run pays or takes back, in full or in part: that amount is
     /// owed again.
     pub corrections: i64,
@@ -121,7 +124,8 @@ pub async fn delete(
                 "entries": done.entries, "files": done.files,
                 "loan_installments_released": done.loan_installments,
                 "disciplinary_penalties_released": done.penalties,
-                "refunds_released": done.refunds, "corrections_released": done.corrections,
+                "refunds_released": done.refunds, "custody_charges_released": done.custody_charges,
+                "corrections_released": done.corrections,
                 "later_run_ids": later,
             })),
             after: None,
@@ -178,11 +182,13 @@ async fn take_apart(
     let tenant = *tx.tenant().tenant_id.as_uuid();
     let installments = loans::payroll::release_run(tx, run.id).await?;
     let held = discipline::payroll::release_run(tx, run.id).await?;
+    let charges = custody::payroll::release_run(tx, run.id).await?;
     let corrected = crate::corrections::held_by_run(tx, run.id).await?;
     let freed: BTreeSet<Uuid> = installments
         .iter()
         .chain(&held.penalties)
         .chain(&held.refunds)
+        .chain(&charges)
         .chain(&corrected)
         .copied()
         .collect();
@@ -232,6 +238,7 @@ async fn take_apart(
         loan_installments: count(installments.len()),
         penalties: count(held.penalties.len()),
         refunds: count(held.refunds.len()),
+        custody_charges: count(charges.len()),
         corrections: count(corrected.len()),
         later_runs,
     })

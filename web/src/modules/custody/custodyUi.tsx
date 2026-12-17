@@ -78,6 +78,7 @@ const STAGE_LOOK: Record<CustodyStage, { tone: Tone; icon: LucideIcon }> = {
   RETURN_DUE: { tone: 'warning', icon: CalendarClockIcon },
   RETURNED: { tone: 'muted', icon: UndoIcon },
   CANCELLED: { tone: 'muted', icon: CircleMinusIcon },
+  SETTLED: { tone: 'muted', icon: CircleMinusIcon },
 };
 
 /** Where an assignment stands; a late or lost one says so. */
@@ -302,7 +303,7 @@ export function AssignmentsTable({
                     ) : null}
                   </>
                 ) : (
-                  <span className="text-muted-foreground">{assignment.status === 'CANCELLED' ? '—' : t('assignment.stillWithEmployee')}</span>
+                  <span className="text-muted-foreground">{assignment.status === 'CANCELLED' || assignment.status === 'SETTLED' ? '—' : t('assignment.stillWithEmployee')}</span>
                 )}
               </td>
               {hideAsset ? null : <td className={moneyClasses}>{assignment.value === null ? '—' : <Money halalas={assignment.value} />}</td>}
