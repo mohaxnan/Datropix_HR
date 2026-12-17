@@ -67,7 +67,10 @@ export function AllRequestsTable({
   );
   const state = (item: RequestOverviewItem) => (
     <div className="flex flex-col items-start gap-1">
-      <StatusBadge status={item.status} />
+      <StatusBadge status={item.status} takenBack={item.taken_back_at} />
+      {item.status === 'APPROVED' && item.taken_back_at ? (
+        <span className="text-xs text-muted-foreground">{dates.civil(instantToCivilDate(item.taken_back_at))}</span>
+      ) : null}
       {item.status === 'IN_APPROVAL' && item.current_step && item.step_count > 1 ? (
         <span className="text-xs text-muted-foreground">{t('all.step', { current: item.current_step, total: item.step_count })}</span>
       ) : null}

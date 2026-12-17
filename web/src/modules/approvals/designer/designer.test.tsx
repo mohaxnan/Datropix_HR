@@ -10,6 +10,7 @@ import { NewRequestPage } from '../NewRequestPage';
 import { RequestDetailPage } from '../RequestDetailPage';
 import { RequestFormPage } from '../RequestFormPage';
 import { RequestTypesPage } from '../RequestTypesPage';
+import { FieldEditor } from './FieldEditor';
 import { RequestTypeDesigner } from './RequestTypeDesigner';
 
 configure({ asyncUtilTimeout: 8_000 });
@@ -92,6 +93,34 @@ describe('Request type designer (spec 10 §3)', () => {
     expect(draft.map((field) => field.key)).toEqual(['f1', 'f3', 'f2']);
     expect(draft[1]).toMatchObject({ field_type: 'YES_NO', label_en: 'Paper copy?' });
     expect(await screen.findByText('This type has unpublished changes. Employees see the published version.')).toBeInTheDocument();
+  });
+
+  it('a free text is read in a task only when HR allows it on that question (T-0230)', async () => {
+    const { client, db } = mockApi();
+    const type = typeByName(db, 'General HR request');
+    window.history.replaceState(null, '', `/admin/request-types/${type.id}?tab=form`);
+    const { user } = renderScreen(<RequestTypeDesigner id={type.id} />, { client, locale: 'en' });
+    await user.click(await screen.findByRole('button', { name: 'Add field' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Short text' }));
+    const drawer = await screen.findByRole('dialog', { name: 'New field' });
+    const allow = within(drawer).getByRole('checkbox', { name: 'Whoever does a task for this request may read the answer' });
+    expect(allow).not.toBeChecked();
+    expect(within(drawer).getByText(/a free text can hold private things/)).toBeInTheDocument();
+    await user.type(within(drawer).getByLabelText(/^Label in Arabic/), 'ما المطلوب؟');
+    await user.type(within(drawer).getByLabelText(/^Label in English/), 'What is needed?');
+    await user.click(allow);
+    await user.click(within(drawer).getByRole('button', { name: 'Add field' }));
+    await user.click(await screen.findByRole('button', { name: 'Save draft' }));
+    await screen.findByText('Form draft saved. Publish it for employees to see it.');
+    const draft = db.forms[type.id]!.draft!;
+    expect(draft.filter((field) => field.show_in_tasks).map((field) => field.label_en)).toEqual(['What is needed?']);
+  });
+
+  it('a built-in request type does not offer it: no task reads its answers', () => {
+    const { client } = mockApi();
+    renderScreen(<FieldEditor field={null} fieldType="LONG_TEXT" earlier={[]} usedIn={[]} builtIn onClose={() => undefined} onSave={() => undefined} />, { client, locale: 'en' });
+    expect(screen.getByRole('checkbox', { name: 'Required' })).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: /may read the answer/ })).toBeNull();
   });
 
   it('blocks deleting a field a path condition uses, naming the path', async () => {

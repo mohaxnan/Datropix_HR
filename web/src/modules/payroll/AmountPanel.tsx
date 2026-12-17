@@ -1,11 +1,14 @@
-import { type ReactNode, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogDescription, DialogTitle, DrawerContent } from '@/components/ui/dialog';
 import { InlineMessage } from '@/components/ui/field';
+import { useApiClient } from '@/lib/api';
+import { callApi } from '@/lib/apiResult';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { itemSums, linesOf } from './amountParts';
 import { CarriedForwardSection } from './CarriedForward';
 import { Lines, Section } from './EmployeePayPanel';
+import { payrollApi } from './payrollApi';
 import { carriedOf, itemKey, linesOfKind } from './payrollModel';
 import type { ComparisonItem, PayLine, PayrollRun, Payslip, RunComparison, RunEntry } from './payrollTypes';
 import { Sar } from './payrollUi';
@@ -148,7 +151,11 @@ export function AmountPanel({
               </dl>
               {changed.length > 0 ? (
                 <Section title={t('amount.changed')}>
-                  <ul className="list-disc ps-5 text-sm">{changed.map((label, index) => <li key={`${label}-${index}`}>{label}</li>)}</ul>
+                  <ChangedItems
+                    items={changed.map((label, index) => ({ code: diff!.changed_codes[index]!, label }))}
+                    payslip={payslip}
+                    previousRun={comparison?.previous_run_id && diff?.previous_net !== null ? comparison.previous_run_id : null}
+                  />
                 </Section>
               ) : null}
             </>
@@ -165,6 +172,48 @@ export function AmountPanel({
         </>
       )}
     </Frame>
+  );
+}
+
+/** What one item was and is, from the two payslips; a deduction below zero. Null = it is not in that payslip. */
+function itemIn(payslip: Pick<Payslip, 'lines'>, code: string): number | null {
+  const lines = payslip.lines.filter((line) => line.code === code);
+  return lines.length === 0 ? null : lines.reduce((sum, line) => sum + (line.kind === 'DEDUCTION' ? -line.amount : line.amount), 0);
+}
+
+/** Each item that moved the net since the month before, with both amounts (T-0230). */
+function ChangedItems({ items, payslip, previousRun }: { items: readonly { code: string; label: string }[]; payslip: Payslip; previousRun: string | null }) {
+  const { t } = usePayrollTranslation();
+  const client = useApiClient();
+  const [before, setBefore] = useState<Payslip | 'loading' | 'failed' | null>(previousRun ? 'loading' : null);
+  useEffect(() => {
+    if (!previousRun) return;
+    let active = true;
+    void callApi(() => payrollApi.getPayslip(client, previousRun, payslip.employee_id)).then((outcome) => active && setBefore(outcome.ok ? outcome.data : 'failed'));
+    return () => {
+      active = false;
+    };
+  }, [client, previousRun, payslip.employee_id]);
+  const known = before !== null && typeof before === 'object' ? before : null;
+  const amount = (halalas: number | null) => (halalas === null ? t('amount.noLine') : <Sar halalas={halalas} />);
+  return (
+    <>
+      <ul className="list-disc ps-5 text-sm">
+        {items.map(({ code, label }, index) => (
+          <li key={`${code}-${index}`}>
+            {label}
+            {known ? (
+              <span className="block text-muted-foreground">
+                {t('amount.was')} {amount(itemIn(known, code))}
+                {t('common.comma')}
+                {t('amount.is')} {amount(itemIn(payslip, code))}
+              </span>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+      {before === 'failed' ? <p role="status" className="text-sm text-muted-foreground">{t('amount.partsFailed')}</p> : null}
+    </>
   );
 }
 

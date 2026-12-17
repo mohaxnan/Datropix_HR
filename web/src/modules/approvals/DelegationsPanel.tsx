@@ -92,7 +92,7 @@ export function DelegationsPanel({ types }: { types: readonly RequestType[] }) {
         <EmptyState icon={UserRoundCheckIcon} title={t('delegations.emptyTitle')} description={t('delegations.empty')} headingLevel={3} />
       ) : (
         <TableRegion label={t('delegations.caption')}>
-          <table className="w-full text-sm">
+          <table className="stack-table w-full text-sm">
             <caption className="sr-only">{t('delegations.caption')}</caption>
             <thead className="bg-muted text-muted-foreground">
               <tr>
@@ -112,12 +112,12 @@ export function DelegationsPanel({ types }: { types: readonly RequestType[] }) {
                 return (
                   <tr key={delegation.id} className="border-t border-border">
                     <th scope="row" className={thClasses}>{member(delegation.from_membership_id, delegation.from_employee)}</th>
-                    <td className={tdClasses}>{to}</td>
-                    <td className={tdClasses}>{typeName(delegation.request_type_id)}</td>
-                    <td className={tdClasses}>
+                    <td data-label={t('delegations.col.to')} className={tdClasses}>{to}</td>
+                    <td data-label={t('delegations.col.type')} className={tdClasses}>{typeName(delegation.request_type_id)}</td>
+                    <td data-label={t('delegations.col.period')} className={tdClasses}>
                       {dates.civil(delegation.starts_on)} – {dates.civil(delegation.ends_on)}
                     </td>
-                    <td className={tdClasses}>
+                    <td data-label={t('delegations.col.state')} className={tdClasses}>
                       <Badge tone={look.tone} icon={look.icon}>
                         {t(`delegations.${state}`)}
                       </Badge>
