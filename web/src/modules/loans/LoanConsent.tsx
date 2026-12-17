@@ -42,7 +42,7 @@ export function LoanConsentNote({
   return (
     <InlineMessage tone={missing ? 'warning' : 'info'} className={className}>
       <div className="flex flex-col gap-1.5">
-        <p className="font-semibold">{t(`consent.state.${check.state}`)}</p>
+        <p className="font-semibold">{t(own && (missing || check.state === 'GIVEN') ? `consent.ownState.${check.state}` : `consent.state.${check.state}`)}</p>
         {check.share_bp === null ? null : (
           <p>
             {t(`consent.takes.${who}`, {

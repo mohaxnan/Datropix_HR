@@ -80,7 +80,7 @@ function UnderpaidCard({ item }: { item: UnderpaidSickLeave }) {
   const month = monthLabel(item.month);
   const amounts = [
     ['taken', item.paid_deduction],
-    ['right', item.right_deduction],
+    ['countedNow', item.right_deduction],
     ['difference', item.difference],
   ] as const;
   return (

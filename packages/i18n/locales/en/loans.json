@@ -433,6 +433,10 @@
       "SIGNED_PAPER": "There is a signed paper on the loan",
       "WAGE_UNKNOWN": "The deduction cannot be compared with the wage"
     },
+    "ownState": {
+      "MISSING": "Your consent is missing",
+      "GIVEN": "You agreed to this deduction in the system"
+    },
     "takes": {
       "staff": "Together with the approved loans, up to SAR {{amount}} is deducted in {{month}}, which is {{share}}% of the monthly wage today. The consent is asked for above {{limit}}%.",
       "own": "Together with your approved loans, up to SAR {{amount}} is deducted from you in {{month}}, which is {{share}}% of your monthly wage today. Your consent is asked for above {{limit}}%."

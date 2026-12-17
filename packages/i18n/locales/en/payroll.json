@@ -1230,7 +1230,7 @@
     "todo": "No payslip changes and nothing is paid by itself. Check each payslip and correct it; the difference is paid after the correction. The final amount can differ if something else changed in that month.",
     "total": "Differences together:",
     "taken": "Deducted",
-    "right": "Deduction as counted now",
+    "countedNow": "Deduction as counted now",
     "difference": "Difference for the employee",
     "waits": {
       "NEXT_RUN": "After the correction a coming payroll run pays the difference.",
