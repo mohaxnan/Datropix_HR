@@ -13,6 +13,7 @@ import { CorrectionApprovalDetails, isCorrectionApproval } from '@/modules/time/
 import { RequestTasks } from '@/modules/tasks/RequestTasks';
 import { PayrollApprovalDetails, isPayrollApproval } from '@/modules/payroll/PayrollApprovalDetails';
 import { listOfOpened } from './allRequests';
+import { AwayApprover } from './AwayApprover';
 import { shortRef } from './approvalsForms';
 import { approvalsApi } from './approvalsApi';
 import type { ApprovalRequest, Decision, HistoryEntry, RequestDetail, StepSpec } from './approvalsTypes';
@@ -40,6 +41,10 @@ import { isBuiltInType, isSentFromRecord } from './requestFacts';
 import { factsSource, hasSomethingToEdit } from './resubmitFacts';
 import { RequestFactsList } from './requestFactsUi';
 import { useApprovalsTranslation } from './useApprovalsTranslation';
+
+/** The approver was away (`HistoryEntry.reason`, T-0206): his step was given to somebody else, or decided in his place. */
+const HANDED_OVER = 'handed_over';
+const IN_PLACE = 'in_place';
 
 /** Why a step has no approver of its own (`HistoryEntry.reason`): one sentence each for «passed over» and «handed on». */
 const NO_APPROVER_REASONS = ['no_actor', 'no_department_head', 'self_actor'] as const;
@@ -87,6 +92,8 @@ export function RequestDetailPage({ id }: { id: string }) {
   const typeName = type ? pick(type.name_ar, type.name_en) : t('detail.otherType');
   const mine = !!me && request.requester_membership_id === me;
   const total = state.data.steps.length;
+
+  const away = state.data.can_act_for ? <AwayApprover detail={state.data} onDone={done} onStale={reload} /> : null;
 
   function done(text: string) {
     setDialog(null);
@@ -142,8 +149,11 @@ export function RequestDetailPage({ id }: { id: string }) {
       {(request.status === 'APPROVED' || request.status === 'CANCELLED') && types.state.status !== 'loading' ? (
         <RequestTasks request={request} module={type?.module ?? null} />
       ) : null}
+      {/* Beside the step it is about; but after the buttons of a decision that is the reader's own. */}
+      {away && !state.data.can_decide ? away : null}
       <HistorySection detail={state.data} className="mt-6" />
       <Actions request={request} mine={mine} canDecide={state.data.can_decide === true} canCancel={type?.requester_can_cancel !== false} canEdit={hasSomethingToEdit(request, type)} onDialog={setDialog} />
+      {state.data.can_decide ? away : null}
       {dialog?.kind === 'decide' ? (
         <DecisionDialog
           request={request}
@@ -303,10 +313,13 @@ function HistorySection({ detail, className }: { detail: RequestDetail; classNam
   const unnamed = (entry: HistoryEntry): string => {
     if (entry.actor_membership_id === request.requester_membership_id) return t('history.unnamed.requester');
     if (entry.event !== 'APPROVE' && entry.event !== 'REJECT' && entry.event !== 'RETURN') return t('history.unnamed.user');
+    if (entry.reason === IN_PLACE) return t('history.unnamed.user');
     const role = roleOfStep(detail, entry);
     return role ? t('history.unnamed.approverRole', { role: roleName(role) }) : t('history.unnamed.approver');
   };
   const eventLabel = (entry: HistoryEntry) => {
+    if (entry.reason === HANDED_OVER && entry.event === 'DELEGATE') return t('history.handedOver');
+    if (entry.reason === IN_PLACE && (entry.event === 'APPROVE' || entry.event === 'REJECT' || entry.event === 'RETURN')) return t(`history.inPlace.${entry.event}`);
     const reason = NO_APPROVER_REASONS.find((known) => known === entry.reason);
     return reason && (entry.event === 'SKIP' || entry.event === 'ESCALATE') ? t(`history.noApprover.${entry.event}.${reason}`) : t(`history.${entry.event}`);
   };
@@ -327,7 +340,7 @@ function HistorySection({ detail, className }: { detail: RequestDetail; classNam
                   <> — {t('history.by', { actor: member(entry.actor_membership_id, entry.actor, unnamed(entry)) })}</>
                 ) : null}
                 {entry.on_behalf_of_membership_id ? (
-                  <> ({t('history.onBehalf', { actor: member(entry.on_behalf_of_membership_id, entry.on_behalf_of, t('history.unnamed.approver')) })})</>
+                  <> ({t(entry.reason === HANDED_OVER || entry.reason === IN_PLACE ? 'history.insteadOf' : 'history.onBehalf', { actor: member(entry.on_behalf_of_membership_id, entry.on_behalf_of, t('history.unnamed.approver')) })})</>
                 ) : null}
                 {entry.to_membership_id || entry.to_role_code ? (
                   <> · {t('history.to', { actor: entry.to_membership_id ? member(entry.to_membership_id, entry.to, t('history.unnamed.approver')) : roleName(entry.to_role_code) })}</>

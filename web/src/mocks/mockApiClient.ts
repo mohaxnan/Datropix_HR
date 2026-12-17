@@ -1,9 +1,18 @@
 import { type ApiClient, createApiClient } from '@datropix/api-client';
 import { getResponse, http, HttpResponse, type RequestHandler } from 'msw';
-import { createApprovalsDb, createApprovalsHandlers, linkRequestFiles, seedFileField, seedOnBehalf } from './approvalsHandlers';
+import {
+  MOCK_COLLEAGUE,
+  createApprovalsDb,
+  createApprovalsHandlers,
+  linkRequestFiles,
+  seedFileField,
+  seedOnBehalf,
+  submitMockRequest,
+} from './approvalsHandlers';
 import { seedCompanyNames } from './companyNameHandlers';
 import { createCustodyDb, createCustodyHandlers } from './custodyHandlers';
 import { departmentHeadFor } from './departmentHeads';
+import { seedDrafts } from './draftHandlers';
 import { createDisciplineDb, createDisciplineHandlers } from './disciplineHandlers';
 import { createEosDb, createEosHandlers } from './eosHandlers';
 import { createFilesDb, createFilesHandlers } from './filesHandlers';
@@ -50,7 +59,11 @@ export function createMockApiClient(
 /** `vite --mode mock`: a synthetic signed-in user + the people mock, so the screens run without the API. */
 export function createDemoApiClient(baseUrl: string): ApiClient {
   const people = createPeopleDb();
+  seedDrafts(people);
   const approvals = createApprovalsDb();
+  approvals.actsFor = true;
+  // It waits for somebody else: to remind him, or to act while he is away.
+  submitMockRequest(approvals, MOCK_COLLEAGUE, { request_type_code: 'leave.annual' }, '2026-12-07T08:00:00Z');
   const files = createFilesDb();
   linkRequestFiles(approvals, files);
   seedFileField(approvals, 'c_seed0001');
