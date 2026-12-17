@@ -1228,3 +1228,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 - PR #530 re-review (claude-security 2026-12-17, APPROVE at 0fd0c222, merged; s530-B1 closed):
   - s530-14 Midnight race: `objections::file` takes `today` before the row lock; a run calculated just after midnight of the next day can hold the charge first, then the objection (judged on the old day) is filed on a held charge; if that run locks and the objection is accepted, `answer` gives 409 BELOW_DEDUCTED and HR must pay back by hand. Re-read `today` after the lock, or refuse filing while `payroll_run_id` is set.
   - s530-15 Not checked by security: nothing compiled or run (low memory); proof = PR ci-gate green at 0fd0c222 and main CI after the merge (main had moved by #518 web/i18n only).
+- 2026-12-17 claude-db, deduction limits (PR #538, SQL hash 6816428f), signed off by reading:
+  - d538-1 `difference_ids` has no foreign key and their order is kept by the code only. A row with another order would simply never match.
+  - d538-2 Checked by the code only: dates are not in the future, and the date on a typed entry goes when its amount changes. A small trigger could do the second.
+  - d538-3 A court decision counts for every open run, also for a month before its date. Ask the lawyer, or compare `decided_on` with the month.
+  - d538-4 `inputs::NO_INPUT` still names `custody`, although #530 makes charges part of the pay. Held charges are locked at the lock, so no money is wrong, but a change during the sending is noticed only at the lock.
