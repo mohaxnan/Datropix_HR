@@ -130,8 +130,8 @@ RUN_NOT_OPEN or WAS_SENT. Entries, their files and payslips go with it; loan ins
 again (`release_run` of loans and discipline). Later CALCULATED runs with somebody for whom something became free get
 `needs_recalculation`; a later run that was sent is refused at its lock by `inputs.rs`. `GET …/deletion` shows all of it before (the same
 work, rolled back). The trigger of 0058 refuses a run that was ever sent as well, so no other code can delete one.
-Whoever merges second of #516 (payslip corrections) and #519 adds in `take_apart`: free the corrections the run holds, add the employees
-with correction lines to `freed`, and count them in the preview.
+Corrections of earlier payslips that the run pays or takes are owed again as soon as its payslips are gone; `corrections::held_by_run` reads
+whose they are first, so these people count as freed too.
 
 ## Entries from one Excel file (src/entry_import.rs + entry_import/workbook.rs, T-0170)
 Only for an open run, all with `payroll.run.manage`. No table and no file kept: the same file is sent for each step.
@@ -189,7 +189,9 @@ difference, the reason. Spec and reasons: card T-0203, slice 1.
 - A run that was sent takes no correction made after the sending (`calculate_up_to`, `sent_at`), so it can still be locked.
 - Closed by hand: `MISTAKE` (the last one of a payslip, while no sent, approved or locked run has a part of it) or `FINAL_SETTLEMENT` (he left and
   HR settled the rest there; it counts as settled, and the next correction starts from it). Until T-0152 nothing closes it by itself.
-- "Paid now" (T-0150), when it comes, must count in `settlements_of`, or the next run pays the same money again.
+- The payment record (T-0150) knows only the net pay of locked payslips: the difference is paid once, inside the net of the later run, and the
+  corrected payslip, also when it is still unpaid, is paid with the net it was locked with.
+- "Paid now" (a correction paid at once, later slice of T-0150), when it comes, must count in `settlements_of`, or the next run pays the same money again.
 - Lock order: corrected run, open later runs by id, correction. A new way to write a correction must keep it.
 
 ## One column per item (src/columns.rs, T-0180)

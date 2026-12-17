@@ -11,11 +11,15 @@ use audit::RequestMeta;
 use chrono::{TimeZone, Utc};
 use db::testing::TestDb;
 use kernel::{AppError, CivilDate, ErrorCode, FakeClock, Money, TenantContext};
+use loans::loans::PayoutMethod;
 use payroll::Payroll;
 use payroll::corrections::{
     self, PayslipCorrectedLine, PayslipCorrection, PayslipCorrectionCancelReason,
     PayslipCorrectionDraft, PayslipCorrectionInput, PayslipCorrectionPreview,
     PayslipCorrectionStart, PayslipCorrectionStatus, PayslipCorrectionWaitsFor,
+};
+use payroll::payments::{
+    RunPaymentItem, RunPayments, SalaryPaymentInput, SalaryPaymentStatus, SalaryPaymentTarget,
 };
 use payroll::payslip_pdf::PayslipLanguage;
 use payroll::payslips::Payslip;
@@ -752,5 +756,219 @@ async fn two_saves_at_the_same_moment_are_one_correction() {
     let november = calculated(&w, "2026-11").await;
     let paid = amount(&slip(&w, november).await, "CORRECTION_ADDED");
     assert_eq!(paid, Some(10_000));
+    w.db.drop_database().await;
+}
+
+// --- with the deletion of a run (T-0226) ----------------------------------------------------------
+
+async fn asks_for_a_calculation(w: &World, run: Uuid) -> bool {
+    payroll::runs::get(&w.module, &caller(&w.hr), run)
+        .await
+        .unwrap()
+        .needs_recalculation
+}
+
+/// The run that pays a correction is deleted: the preview says so and changes nothing; then the amount is owed
+/// again, the later run with him asks for a calculation, and takes it.
+#[tokio::test]
+async fn a_deleted_run_leaves_the_difference_to_the_later_one() {
+    let w = world().await;
+    let october = locked(&w, "2026-10").await;
+    let draft = typed(PayslipCorrectionStart::Paid, halalas("BONUS", 10_000));
+    let made = correct(&w, october, draft, None).await.unwrap();
+    let november = calculated(&w, "2026-11").await;
+    let december = calculated(&w, "2026-12").await;
+    let added = async |run| amount(&slip(&w, run).await, "CORRECTION_ADDED");
+    assert_eq!(
+        (added(november).await, added(december).await),
+        (Some(10_000), None)
+    );
+
+    let seen = payroll::run_delete::preview(&w.module, &caller(&w.hr), november)
+        .await
+        .unwrap();
+    assert_eq!(
+        (
+            seen.corrections,
+            seen.loan_installments,
+            seen.penalties,
+            seen.refunds
+        ),
+        (1, 0, 0, 0)
+    );
+    let later: Vec<_> = seen
+        .later_runs
+        .iter()
+        .map(|run| (run.run_id, run.status, run.people))
+        .collect();
+    assert_eq!(later, [(december, RunStatus::Calculated, 1)]);
+    assert_eq!(added(november).await, Some(10_000));
+    assert!(!asks_for_a_calculation(&w, december).await);
+
+    payroll::run_delete::delete(&w.module, &caller(&w.hr), &meta(), november)
+        .await
+        .unwrap();
+    let owed = now(&w, october, made.id).await;
+    assert_eq!(
+        (
+            owed.status,
+            owed.still_owed.halalas(),
+            owed.settlements.len()
+        ),
+        (PayslipCorrectionStatus::Waiting, 10_000, 0)
+    );
+    assert!(asks_for_a_calculation(&w, december).await);
+    calculate(&w, december).await;
+    assert_eq!(added(december).await, Some(10_000));
+
+    // Nothing is later than December, and without a correction nobody is freed.
+    let seen = payroll::run_delete::preview(&w.module, &caller(&w.hr), december)
+        .await
+        .unwrap();
+    assert_eq!((seen.corrections, seen.later_runs.len()), (1, 0));
+    take_back(&w, made.id).await.unwrap();
+    calculate(&w, december).await;
+    let seen = payroll::run_delete::preview(&w.module, &caller(&w.hr), december)
+        .await
+        .unwrap();
+    assert_eq!(seen.corrections, 0);
+    w.db.drop_database().await;
+}
+
+/// What is taken back in two runs: the first one is deleted, and the second takes up to the same limit again.
+/// Nothing of what he owes is lost and nothing is taken twice.
+#[tokio::test]
+async fn a_deleted_run_gives_back_only_its_part_of_what_he_owes() {
+    let w = world().await;
+    let october = locked(&w, "2026-10").await;
+    // Twenty days of absence: 4 000. Half of 6 000 less his social insurance of 585 is 2 415 a month.
+    let draft = typed(PayslipCorrectionStart::Data, days("ABSENCE", 20));
+    let made = correct(&w, october, draft, some_day()).await.unwrap();
+    let november = calculated(&w, "2026-11").await;
+    let december = calculated(&w, "2026-12").await;
+    let taken = async |run| amount(&slip(&w, run).await, "CORRECTION_DEDUCTED");
+    assert_eq!(
+        (taken(november).await, taken(december).await),
+        (Some(241_500), Some(158_500))
+    );
+    payroll::run_delete::delete(&w.module, &caller(&w.hr), &meta(), november)
+        .await
+        .unwrap();
+    assert!(asks_for_a_calculation(&w, december).await);
+    calculate(&w, december).await;
+    let alone = slip(&w, december).await;
+    assert_eq!(amount(&alone, "CORRECTION_DEDUCTED"), Some(241_500));
+    assert_eq!(alone.facts.carried_forward[0].amount, 158_500);
+    // The month starts again and takes the rest.
+    let again = calculated(&w, "2026-11").await;
+    assert_eq!(taken(again).await, Some(158_500));
+    let parts = now(&w, october, made.id).await.settlements;
+    let sum: i64 = parts.iter().map(|part| part.amount.halalas()).sum();
+    assert_eq!((parts.len(), sum), (2, 400_000));
+    w.db.drop_database().await;
+}
+
+// --- with the record of payments (T-0150) ---------------------------------------------------------
+
+async fn payments(w: &World, run: Uuid) -> (RunPayments, RunPaymentItem) {
+    let all = payroll::payments::list(&w.module, &caller(&w.hr), run)
+        .await
+        .unwrap();
+    let his = all
+        .items
+        .iter()
+        .find(|item| item.employee.employee_id == w.person)
+        .cloned()
+        .unwrap();
+    (all, his)
+}
+
+/// Records that his salary of `run` was paid, and returns the amount.
+async fn pay(w: &World, run: Uuid) -> Money {
+    let (_, due) = payments(w, run).await;
+    assert_eq!(due.status, SalaryPaymentStatus::Due);
+    let input = SalaryPaymentInput {
+        payslips: vec![SalaryPaymentTarget {
+            payslip_id: due.payslip_id,
+            expected_version: due.version,
+        }],
+        paid_on: CivilDate::from_ymd(2027, 1, 10).unwrap(),
+        method: PayoutMethod::BankTransfer,
+        reference: Some("TRX-1".into()),
+        method_reason: None,
+        note: None,
+        idempotency_key: Uuid::now_v7(),
+    };
+    let saved = payroll::payments::record(&w.module, &caller(&w.hr), &meta(), run, &input)
+        .await
+        .unwrap();
+    assert_eq!(saved.items[0].status, SalaryPaymentStatus::HandedOver);
+    // Only he is paid: the sum of the run is his amount.
+    assert_eq!(
+        (saved.summary.paid.people, saved.summary.paid.amount),
+        (1, saved.items[0].amount)
+    );
+    saved.items[0].amount
+}
+
+/// The corrected payslip was not paid yet: it is paid with the net it was locked with, and the difference comes
+/// once, inside the net of the later run.
+#[tokio::test]
+async fn the_difference_is_paid_once_inside_the_later_salary() {
+    let w = world().await;
+    let october = locked(&w, "2026-10").await;
+    let old = slip(&w, october).await.net_amount;
+    let total = payments(&w, october).await.0.summary.to_pay;
+    let draft = typed(PayslipCorrectionStart::Paid, halalas("BONUS", 10_000));
+    let made = correct(&w, october, draft, None).await.unwrap();
+    let (all, his) = payments(&w, october).await;
+    assert_eq!((his.status, his.amount), (SalaryPaymentStatus::Due, old));
+    assert_eq!(
+        all.summary.to_pay, total,
+        "a correction adds nothing to pay"
+    );
+
+    let november = locked(&w, "2026-11").await;
+    let later = slip(&w, november).await;
+    assert_eq!(amount(&later, "CORRECTION_ADDED"), Some(10_000));
+    // The two months are the same but for the difference.
+    assert_eq!(later.net_amount.halalas(), old.halalas() + 10_000);
+    assert_eq!(pay(&w, november).await, later.net_amount);
+    assert_eq!(pay(&w, october).await, old);
+    assert_eq!(
+        now(&w, october, made.id).await.status,
+        PayslipCorrectionStatus::Settled
+    );
+
+    // Never again: not in the next run, and not in what is still due of the two months.
+    let december = locked(&w, "2026-12").await;
+    assert_eq!(slip(&w, december).await.net_amount, old);
+    for run in [october, november] {
+        let (all, _) = payments(&w, run).await;
+        assert_eq!(
+            all.summary.paid.people + all.summary.due.people,
+            all.summary.to_pay.people
+        );
+        assert!(all.summary.due.amount < all.summary.to_pay.amount);
+    }
+    w.db.drop_database().await;
+}
+
+/// What he owes is no smaller payment of the old month: the unpaid payslip is paid whole, and the later net is
+/// smaller.
+#[tokio::test]
+async fn what_he_owes_never_shortens_the_unpaid_old_salary() {
+    let w = world().await;
+    let october = locked(&w, "2026-10").await;
+    let old = slip(&w, october).await.net_amount;
+    let draft = typed(PayslipCorrectionStart::Data, days("ABSENCE", 5));
+    correct(&w, october, draft, some_day()).await.unwrap();
+    assert_eq!(pay(&w, october).await, old);
+    let november = locked(&w, "2026-11").await;
+    let later = slip(&w, november).await;
+    // 6 000 / 30 × 5.
+    assert_eq!(amount(&later, "CORRECTION_DEDUCTED"), Some(100_000));
+    assert_eq!(later.net_amount.halalas(), old.halalas() - 100_000);
+    assert_eq!(pay(&w, november).await, later.net_amount);
     w.db.drop_database().await;
 }

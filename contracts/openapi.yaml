@@ -23755,8 +23755,15 @@ components:
         - loan_installments
         - penalties
         - refunds
+        - corrections
         - later_runs
       properties:
+        corrections:
+          type: integer
+          format: int64
+          description: |-
+            Corrections of earlier payslips that the run pays or takes back, in full or in part: that amount is
+            owed again.
         entries:
           type: integer
           format: int64

@@ -497,6 +497,22 @@ pub(crate) async fn owed_for_run(
     Ok(owed)
 }
 
+/// The employee of each correction that `run_id` pays or takes a part of; a person with two corrections is
+/// there twice. Deleting the run (T-0226) makes these parts owed again: nothing but its payslips has them.
+pub(crate) async fn held_by_run(tx: &mut TenantTx, run_id: Uuid) -> Result<Vec<Uuid>, AppError> {
+    sqlx::query_scalar(
+        "SELECT p.employee_id FROM payroll_payslips p \
+         CROSS JOIN LATERAL jsonb_array_elements(p.lines) AS l(line) \
+         WHERE p.tenant_id = $1 AND p.run_id = $2 AND l.line->'correction'->>'id' IS NOT NULL \
+         GROUP BY p.employee_id, l.line->'correction'->>'id'",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the corrections of a run"))
+}
+
 /// What a run does with the corrections of one person.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) struct Allocated {

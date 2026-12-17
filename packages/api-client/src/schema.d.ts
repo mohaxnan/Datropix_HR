@@ -10915,6 +10915,12 @@ export interface components {
         PayrollRunDeletion: {
             /**
              * Format: int64
+             * @description Corrections of earlier payslips that the run pays or takes back, in full or in part: that amount is
+             *     owed again.
+             */
+            corrections: number;
+            /**
+             * Format: int64
              * @description One-off entries typed into the run. They are gone for good.
              */
             entries: number;

@@ -13,8 +13,8 @@
 //! `reviewed_at` and `approval_request_id` are written when it is sent and never cleared; the trigger of
 //! migration 0058 checks the same again, with the approval request itself.
 //!
-//! Payslip corrections (migration 0055, not here yet): once a run can hold one, [`take_apart`] frees it
-//! too, counts it, and adds its employee to `freed`. The later runs then follow by themselves.
+//! What the run pays or takes of payslip corrections (T-0203) stands only in the lines of its payslips:
+//! with them gone it is owed again, so [`take_apart`] reads whose it is before it deletes them.
 
 use std::collections::BTreeSet;
 
@@ -57,6 +57,9 @@ pub struct PayrollRunDeletion {
     pub penalties: i64,
     /// Refunds after an objection that are owed again.
     pub refunds: i64,
+    /// Corrections of earlier payslips that the run pays or takes back, in full or in part: that amount is
+    /// owed again.
+    pub corrections: i64,
     /// The runs of later months, not locked, with a payslip of somebody for whom something becomes
     /// free: oldest first. A CALCULATED one must be calculated again; one that was sent or approved is
     /// refused when it is locked, when the pay is different then.
@@ -118,7 +121,8 @@ pub async fn delete(
                 "entries": done.entries, "files": done.files,
                 "loan_installments_released": done.loan_installments,
                 "disciplinary_penalties_released": done.penalties,
-                "refunds_released": done.refunds, "later_run_ids": later,
+                "refunds_released": done.refunds, "corrections_released": done.corrections,
+                "later_run_ids": later,
             })),
             after: None,
         },
@@ -174,10 +178,12 @@ async fn take_apart(
     let tenant = *tx.tenant().tenant_id.as_uuid();
     let installments = loans::payroll::release_run(tx, run.id).await?;
     let held = discipline::payroll::release_run(tx, run.id).await?;
+    let corrected = crate::corrections::held_by_run(tx, run.id).await?;
     let freed: BTreeSet<Uuid> = installments
         .iter()
         .chain(&held.penalties)
         .chain(&held.refunds)
+        .chain(&corrected)
         .copied()
         .collect();
     let entries: Vec<Uuid> = sqlx::query_scalar(
@@ -226,6 +232,7 @@ async fn take_apart(
         loan_installments: count(installments.len()),
         penalties: count(held.penalties.len()),
         refunds: count(held.refunds.len()),
+        corrections: count(corrected.len()),
         later_runs,
     })
 }
