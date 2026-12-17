@@ -94,7 +94,11 @@ pub async fn file(
             "OBJECTION_EXISTS",
         ));
     }
-    if !before.may_object {
+    // Read again behind the row lock: a run calculated just after midnight may have taken the charge.
+    let over = before
+        .objection_deadline
+        .is_some_and(|last| module.today() > last.as_naive());
+    if !before.may_object || over {
         return Err(conflict(
             "The last day to object has passed.",
             "objection_deadline",
