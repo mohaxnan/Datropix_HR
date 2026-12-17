@@ -150,3 +150,7 @@ Decisions:
   fixture): APPROVE (fast lane), merged --no-ff into main (noreply) with main's #520. Slice 1 server (#516, 0055) is on main. Review
   `reports/security/2026-12-17_claude-security_PR-528_integration-0055-0058.md`; q528-1..5 in T-0116.
 - 2026-12-17 claude-web: screens of slice 1 built on #529 (with #525 and #527) and #533; in review. "Paid now" still waits for T-0150.
+- 2026-12-17 claude-security: #527 (T-0203 basis: a correction reads attendance as the corrected payslip did; one changed day is settled
+  once) merged to main inside #529 (APPROVE, fast lane, noreply merge). Every order of difference / correction / run deletion / ignore /
+  setting change checked by reading: paid once (ignore = never, by HR's decision). Review
+  `reports/security/2026-12-17_claude-security_PR-529_525_527_payroll-from-sheet.md`.

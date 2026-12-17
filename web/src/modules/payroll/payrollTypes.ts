@@ -37,6 +37,8 @@ export interface PayrollRun {
   created_at: string;
   /** Entries changed after the last calculation: recalculate before sending for approval (T-0168). */
   needs_recalculation: boolean;
+  /** Who was paid and who is still due; only of a LOCKED run (T-0150). */
+  payment?: Schemas['RunPaymentSummary'] | null;
 }
 
 export interface PayrollRunPage {
@@ -218,6 +220,8 @@ export interface Payslip {
   /** Missing from a server before T-0198d (PR #447). */
   work_days?: WorkDays;
   warnings: string[];
+  /** Only when one payslip of a followed LOCKED run is read (T-0150). */
+  payment?: Schemas['PayslipPayment'] | null;
   /** The company's names of this employee's own pay components; empty in the list of a run (T-0168). */
   component_names: Schemas['PayComponentName'][];
 }
@@ -291,7 +295,7 @@ export interface EmployeePay {
 
 export type PayComponentInput = Schemas['PayComponentInput'];
 
-export type WpsSkipReason = 'NET_NOT_POSITIVE' | 'NO_IBAN' | 'NO_ID_NUMBER';
+export type WpsSkipReason = 'NET_NOT_POSITIVE' | 'NO_IBAN' | 'NO_ID_NUMBER' | 'ALREADY_PAID';
 
 export interface WpsSkipped {
   employee_id: string;

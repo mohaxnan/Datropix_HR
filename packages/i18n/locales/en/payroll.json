@@ -436,10 +436,131 @@
     "ATTENDANCE_DIFFERENCE_NOT_PAID": "An attendance difference was added to this salary, but its month was not paid from the attendance sheet, so nothing was paid or taken for it. Settle it by hand.",
     "NET_NEGATIVE": "Deductions are larger than the salary, so the net is below zero. Review the deductions before approval."
   },
+  "payments": {
+    "open": "Pay salaries",
+    "one": "Payment",
+    "title": "Pay salaries · {{month}}",
+    "lead": "Record here who you paid. The system does not transfer any money.",
+    "runInfo": "The run is locked. What remains is to pay, and to record who was paid. The system only records; it transfers no money.",
+    "notTracked": "The payment of this month was not followed in the system, because it was locked before payment records existed. This doesn't mean that anybody was left unpaid.",
+    "status": {
+      "DUE": "Not paid yet",
+      "RECEIVED": "Paid, receipt confirmed",
+      "NOT_RECEIVED": "Says not received",
+      "HANDED_OVER": "Paid",
+      "NOTHING_TO_PAY": "Nothing to pay"
+    },
+    "state": {
+      "NOT_TRACKED": "Payment not followed",
+      "NOT_STARTED": "not started",
+      "PARTLY": "partly paid",
+      "DONE": "Payment complete"
+    },
+    "left": "{{n}} left",
+    "statusLabel": "Payment",
+    "tabs": "Payment status",
+    "tab": {
+      "due": "Not paid yet",
+      "paid": "Paid",
+      "none": "Nothing to pay",
+      "all": "All"
+    },
+    "toPay": "To pay",
+    "belowSum": "Employees with a net below zero ({{n}}) are paid nothing. That is why this total differs from the net of the run:",
+    "dueEmpty": "Nobody is left unpaid this month.",
+    "sinceToday": "since today",
+    "since_one": "for 1 day",
+    "since_other": "for {{count}} days",
+    "own": "Your own salary: somebody else records it.",
+    "below": "Net below zero. The system does not deduct this later by itself.",
+    "paidOn": "Paid on {{date}}",
+    "recordedBy": "Recorded by {{name}} on {{at}}",
+    "someone": "A user without an employee file",
+    "recordOnly": "This is only a record; the system transfers nothing. Pay first, then record it here.",
+    "names": "Show the names",
+    "date": "Payment date",
+    "beforeLock": "This date is before the run was locked. Please check it.",
+    "methodLabel": "Payment method",
+    "method": {
+      "BANK_TRANSFER": "Bank transfer",
+      "CASH": "Cash",
+      "CHEQUE": "Cheque"
+    },
+    "reference": {
+      "BANK_TRANSFER": "Transfer number",
+      "CASH": "Voucher number (optional)",
+      "CHEQUE": "Cheque number"
+    },
+    "referenceHint": "One number for everyone selected is enough, such as the bank's batch number.",
+    "why": "Why was it not paid through a bank?",
+    "whyHint": "By law wages are paid through a bank as a rule. Only HR sees the reason.",
+    "note": "Note (optional)",
+    "noteHint": "For HR only; the employee doesn't see it.",
+    "employeeSees": "The employee will see that the salary of {{month}} was paid on {{date}}.",
+    "record": {
+      "open": "Record payment",
+      "title": "Record the payment of {{month}}",
+      "titleOne": "Record the payment of {{month}}: {{name}}",
+      "save": "Record {{amount}} as paid",
+      "rest": "Record the others ({{n}}): {{amount}}",
+      "done": "Payment recorded for {{n}}. Still unpaid: {{still}}.",
+      "doneOne": "Payment recorded."
+    },
+    "undo": {
+      "open": "Undo the payment record",
+      "short": "Undo",
+      "title": "Undo the payment record of {{month}}?",
+      "titleOne": "Undo the payment record of {{month}}: {{name}}?",
+      "text": "The amount goes back to “Not paid yet”. The history keeps what happened and why. This does not bring back money that was really paid.",
+      "reason": "Reason",
+      "hint": "For HR only.",
+      "save": "Undo the record",
+      "done": "The payment record is undone; the amount is not paid yet.",
+      "doneMany": "Payment records undone: {{n}}. Still unpaid: {{still}}."
+    },
+    "refused": {
+      "title": "Nothing was saved.",
+      "ALREADY_PAID": "The payment to {{name}} is already recorded for {{paid_on}}, by {{by}} on {{at}}.",
+      "STALE": "The status of {{name}} changed after you opened the page. It is now: {{status}}.",
+      "OWN_SALARY": "{{name}}: nobody records their own salary. Another person with the payroll right does it.",
+      "NOTHING_TO_PAY": "The net pay of {{name}} is zero or below, so there is nothing to pay.",
+      "RUN_NOT_LOCKED": "Payments can be recorded only after the run is locked, because amounts may still change.",
+      "NOT_TRACKED": "This month was locked before payment records existed, so nothing can be recorded in it.",
+      "KEY_REUSED": "Your earlier try was saved although the answer never came. Close this window and check the list.",
+      "TOO_MANY": "You can record {{max}} employees at a time. Choose fewer, then record the others.",
+      "someone": "Nothing was saved: somebody else recorded one of these payments at the same moment. The list is up to date now; press save again for the others."
+    },
+    "unsure": "The connection was lost before the answer came, and we don't know whether this was saved. Press the button again: nothing is recorded twice.",
+    "error": {
+      "FUTURE_DATE": "Record a payment after it was made, not before.",
+      "DATE_BEFORE_MONTH": "The date is before the month of the salary.",
+      "REFERENCE_REQUIRED": "Enter the transfer or cheque number.",
+      "METHOD_REASON_REQUIRED": "Say why it was not paid through a bank.",
+      "reasonShort": "Write a reason of at least 10 characters."
+    },
+    "history": "History",
+    "event": {
+      "RECORDED": "{{name}} recorded the payment directly",
+      "RECEIVED": "Receipt confirmed, recorded by {{name}}",
+      "NOT_RECEIVED": "{{name}} said that nothing was received",
+      "RECEIPT_UNDONE": "{{name}} took the record of the receipt back",
+      "UNDONE": "{{name}} undid the payment record",
+      "LOCKED": "The run was locked, the amount is"
+    },
+    "undoneWhy": "Reason: {{text}}",
+    "notBank": "Not paid through a bank: {{text}}",
+    "pickAll": "Choose everybody shown",
+    "chosenSum": "Sum of those chosen:",
+    "bankFile": "Bank file for those chosen",
+    "noAccount": "Chosen people without a recorded bank account ({{n}}) won't be in the bank file.",
+    "entryHasDue": "This employee has an earlier salary that is still unpaid. If you mean that one, don't add it here or it is paid twice. Use “Pay salaries”."
+  },
   "wps": {
+    "nobody": "None of those chosen goes into the bank file, so nothing was downloaded.",
     "done": "WPS file downloaded: {{n}} employee(s), total",
     "skipped": "{{n}} employee(s) left out of the file:",
     "reason": {
+      "ALREADY_PAID": "Already recorded as paid",
       "NET_NOT_POSITIVE": "net pay is zero or less",
       "NO_IBAN": "no IBAN",
       "NO_ID_NUMBER": "no national ID or iqama number"
@@ -1040,7 +1161,7 @@
   },
   "hist": {
     "title": "Previous salaries",
-    "note": "The list shows months with a locked run. Locked means the amount is final; it doesn't mean it was paid.",
+    "note": "The list shows locked months. “Paid” means that HR recorded the payment. A month that says nothing about payment was not followed in the system.",
     "empty": "This employee has no locked month yet.",
     "emptyYear": "This employee has no locked month in {{year}}.",
     "total": "{{year}} total",
