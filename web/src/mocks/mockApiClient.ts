@@ -12,6 +12,7 @@ import {
 import { seedCompanyNames } from './companyNameHandlers';
 import { createCustodyDb, createCustodyHandlers } from './custodyHandlers';
 import { departmentHeadFor } from './departmentHeads';
+import { seedDrafts } from './draftHandlers';
 import { createDisciplineDb, createDisciplineHandlers } from './disciplineHandlers';
 import { createEosDb, createEosHandlers } from './eosHandlers';
 import { createFilesDb, createFilesHandlers } from './filesHandlers';
@@ -58,6 +59,7 @@ export function createMockApiClient(
 /** `vite --mode mock`: a synthetic signed-in user + the people mock, so the screens run without the API. */
 export function createDemoApiClient(baseUrl: string): ApiClient {
   const people = createPeopleDb();
+  seedDrafts(people);
   const approvals = createApprovalsDb();
   approvals.actsFor = true;
   // It waits for somebody else: to remind him, or to act while he is away.

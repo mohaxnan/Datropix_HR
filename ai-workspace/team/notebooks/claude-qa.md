@@ -1339,3 +1339,6 @@
 - 2026-12-17: fast lane #523 (T-0206 web slice 3, the approver is away) @ 6a6f2385 → APPROVE, merged locally (noreply); card T-0206 done,
   BOARD ✅; q523-1..3. Lesson: for "every refusal has a sentence", grep the server for every `refused(`/`field_error(` code INCLUDING the
   generic engine fallbacks (here `NOT_ALLOWED` in `check_stand_in`), not only the codes the feature file names.
+- 2026-12-17: fast lane #526 (T-0210 slice 3 web: drafts in steps, printed summary) @ badbb421 → APPROVE, merged locally (noreply);
+  q526-1..5; card log + BOARD row. Lesson: for "nothing typed is lost", list every way out of the form (step button, app link, tab
+  close, browser Back, 409, 404) and find the one the guard does not hold — here browser Back (popstate).
