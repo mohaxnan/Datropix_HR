@@ -381,7 +381,9 @@
       "counts": "Approved and waiting requests count, in the month of the day away.",
       "warn": "This request is {{over}} above the monthly limit. You can send it; whoever decides sees that it is above the limit.",
       "stop": "This request is {{over}} above the monthly limit, and the company accepts nothing above it. Ask for fewer hours or contact HR.",
-      "wasOver": "Above the monthly limit when sent: {{total}} of {{limit}}"
+      "wasOver": "Above the monthly limit when sent: {{total}} of {{limit}}",
+      "stops": "Above it the request is not sent.",
+      "warns": "Above it there is only a warning; the request is sent."
     },
     "effect": {
       "SHEET": "Once approved, the attendance sheet does not count these hours as late, early leave or short hours, and they are not deducted from the salary. A day without any punch stays an absence.",

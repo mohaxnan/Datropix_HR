@@ -31,6 +31,7 @@ export function FieldEditor({
   earlier,
   filesElsewhere = 0,
   usedIn,
+  builtIn = false,
   onClose,
   onSave,
 }: {
@@ -41,6 +42,8 @@ export function FieldEditor({
   filesElsewhere?: number;
   /** Paths whose condition uses this field: its type can't change and its options keep their codes. */
   usedIn: readonly string[];
+  /** A built-in request type: no task reads its answers. */
+  builtIn?: boolean;
   onClose: () => void;
   onSave: (field: FormField) => void;
 }) {
@@ -110,6 +113,12 @@ export function FieldEditor({
             <Field label={t('rd.field.max_length')} hint={t(type === 'SHORT_TEXT' ? 'rd.field.max_length_short' : 'rd.field.max_length_long')} error={err('max_length')}>
               {(control) => <Input {...control} name="max_length" inputMode="numeric" dir="ltr" value={draft.max_length} onChange={(e) => set('max_length', e.target.value)} />}
             </Field>
+          ) : null}
+          {(type === 'SHORT_TEXT' || type === 'LONG_TEXT') && !builtIn ? (
+            <div>
+              <CheckboxField name="show_in_tasks" label={t('rd.field.show_in_tasks')} checked={draft.show_in_tasks} onChange={(checked) => set('show_in_tasks', checked)} />
+              <p className="ps-6 text-xs text-muted-foreground">{t('rd.field.show_in_tasks_hint')}</p>
+            </div>
           ) : null}
 
           {type === 'NUMBER' || type === 'AMOUNT' ? (
