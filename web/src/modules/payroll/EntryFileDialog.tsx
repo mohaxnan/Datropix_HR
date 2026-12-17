@@ -235,7 +235,7 @@ function CheckResult({ state, check }: { state: EntryFile; check: EntryFileCheck
   const { t } = usePayrollTranslation();
   const of = (status: EntryFileRow['status']) => check.rows.filter((row) => row.status === status);
   const ready = of('READY');
-  const minutes = ready.reduce((sum, row) => sum + (row.kind === 'OVERTIME' ? (row.overtime_minutes ?? 0) : 0), 0);
+  const minutes = check.ready_overtime_minutes ?? 0;
   const sums = [
     check.ready_additions > 0 ? t('excel.sumAdditions', { amount: formatSar(check.ready_additions) }) : null,
     check.ready_deductions > 0 ? t('excel.sumDeductions', { amount: formatSar(check.ready_deductions) }) : null,

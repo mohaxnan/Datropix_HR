@@ -17,6 +17,11 @@
   `payroll/src/custody_damage.rs`. Open: a remaining charge is not taken by the end-of-service settlement.
   LESSONS: fix the first month of a deduction when it is decided, never compare with today inside the calculation; the input check rolls back to a
   savepoint and gives its row locks back, so lock what the run holds BEFORE it.
+- 2026-12-17 IN REVIEW T-0210 server of slice 3 (branch …-s3 on top of s2, worktree `.claude/worktrees/t0210-s3`, migration 0053): `people::drafts` (one sealed
+  JSON per row, `version`, ends after 30 days, job `people.employee_drafts.clean`) and `reports::person_summary` (PDF of chosen parts).
+  `employees::create_in` and `contracts::create_in` = create inside the caller's transaction.
+  LESSONS: a new tenant table needs an entry in `db/tests/common` (length + seed), `tests/isolation` registry (table + each foreign key) and the
+  restore drill seed; a very long shell command is refused on Windows: write the script with the Write tool; `python -` and `cat >>` wait forever.
 - 2026-12-17 IN REVIEW T-0223 follow-up (branch task/T-0223-busy-company, worktree `.claude/worktrees/T-0223b`, no migration): the look before a
   payroll run is sent or locked counts only what may move its pay (`payroll/src/inputs.rs`: `NO_INPUT_ACTIONS`, `pay_moved_since`).
   RULE: whoever makes the calculation read something new takes its audit action out of that list (T-0149 part 3: `time.sheet.*` is not in it).

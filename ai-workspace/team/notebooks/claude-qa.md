@@ -9,6 +9,9 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-17 (newest): worktree qa-511 (detached f7eff1a3) + merge-511. #511 T-0170 web part 3 (join names, legal basis, hints) fast lane
+  APPROVE + merged --no-ff (noreply); only claude-web notebook conflicted (both kept, T-0170 entry renumbered 60). q511-1..4. Review
+  `reports/reviews/2026-12-17_claude-qa_PR-511_T-0170-web-part3.md`. Reading + PR CI only. Card stays active.
 - 2026-12-17 (newest): worktree qa-515 (detached 202e518a) + merge worktree in the session scratchpad (a worktree beside qa-515 is outside
   the allowed dirs: Grep/Read blocked). #510 + #515 T-0208 web slices 1-3 fast lane APPROVE + merged --no-ff (noreply); conflicts: card,
   backend notebook (both kept, duplicate T-0210 line once) and `web/src/mocks/mockApiClient.ts` (papers links + custody `withRequests`).
@@ -1336,3 +1339,9 @@
   permission_matrix.rs (both `added[0]` and `(id, calculated_at)`), payroll lib doc, openapi (legal_warnings under RunEntryList).
   Lesson: prove a hand-merged openapi with `git diff -U0 base main -- f | git patch-id` = `git diff -U0 intHead -- f | git patch-id`;
   a merge worktree outside the allowed folder blocks most git calls: merge in the own worktree after `git checkout --detach origin/main`.
+- 2026-12-17: fast lane #523 (T-0206 web slice 3, the approver is away) @ 6a6f2385 → APPROVE, merged locally (noreply); card T-0206 done,
+  BOARD ✅; q523-1..3. Lesson: for "every refusal has a sentence", grep the server for every `refused(`/`field_error(` code INCLUDING the
+  generic engine fallbacks (here `NOT_ALLOWED` in `check_stand_in`), not only the codes the feature file names.
+- 2026-12-17: fast lane #526 (T-0210 slice 3 web: drafts in steps, printed summary) @ badbb421 → APPROVE, merged locally (noreply);
+  q526-1..5; card log + BOARD row. Lesson: for "nothing typed is lost", list every way out of the form (step button, app link, tab
+  close, browser Back, 409, 404) and find the one the guard does not hold — here browser Back (popstate).

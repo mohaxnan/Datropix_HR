@@ -107,6 +107,22 @@ when it is filled in, through the checks of entering him at once, all or nothing
   Kept per membership (one person in one company), as column codes only.
 - W7 The name is always the first column, in both languages, so the file begins with both names and then the shown columns in their order.
 
+## Web of slice 3 (claude-web, 2026-12-17): decisions
+- W8 Two ways in. "Add employee" stays the form in one go; its new button "save and finish later" turns what is typed into an unfinished person
+  (with nothing typed it only opens the steps). `/people/employee-drafts` is the list, `…/new` and `…/<id>` the steps. The employee list says how
+  many are unfinished, only when there are any and only to whoever may enter people.
+- W9 Steps: person, job, identity and bank, contract and pay (optional), check. Nothing is required to save; `*` = needed before finishing. Any step
+  can be opened at any time and says how many fields are left. The identity number is needed as in the form in one go (the server would let it pass).
+- W10 Saved by "save" and when a step is left with a change. A step is left only once it is saved; if saving fails the person stays there with all he
+  typed. Only a date, an amount or hours that are none stop the saving, because the server cannot keep them; a wrong identity number can wait.
+- W11 409 DRAFT_CHANGED: the saved draft is read, changes in different fields are joined, and for a field changed in both places the typed value stays
+  until "take the saved value" is pressed. Identity type and number count as one, a contract begun or taken away too. Nothing is saved until HR saves.
+- W12 A draft that is gone (finished, deleted, 30 days over): says so, keeps what was typed, offers the employee list in a new page and saving it as new.
+- W13 A link of the app pressed with unsaved entries asks first; closing the tab asks through the browser. The browser's Back button is not held.
+- W14 The data of a draft lives only in the open page: no browser storage, only its id in the address, read fresh at every opening.
+- W15 Print: pay, identity numbers and the three private parts are not chosen at first. Parts without a right stand as closed. The order is fixed, the
+  file is named after the employee number. The dialog says that every print is recorded.
+
 ## Files / areas locked
 - Hot spots, one card at a time: backend/migrations/<next, reserved by orch>, contracts/openapi.yaml, packages/api-client/src/**
 - backend/crates/people/**, backend/crates/today/** (read), web/src/modules/people/**, mocks and i18n files
@@ -138,6 +154,7 @@ when it is filled in, through the checks of entering him at once, all or nothing
   looked at in Edge with the mock at 1280 and 375 px in Arabic. Not tested: the real server.
 - Slice 3, server: `people/tests/drafts_db.rs`, `reports_db.rs::a_printed_summary_needs_the_right_to_every_part_and_is_audited`, unit tests in
   `drafts.rs` and `person_summary.rs`. Nobody looked at the paper by eye yet.
+- Web of slice 3: `people/drafts/draftModel.test.ts`, `people/drafts/drafts.test.tsx` and the neighbours (see the daily report). Not tested: the real server.
 - Test command + result:
 - Screenshots / logs:
 
@@ -155,5 +172,9 @@ when it is filled in, through the checks of entering him at once, all or nothing
   speed with 1,000 / 10,000 people still to measure).
 - 2026-12-17 claude-backend: spec and server of slice 3 (branch …-s3, on top of s2), migration 0053. Also locked: the table lists of `crates/db/tests`,
   `tests/isolation` and the restore drill (one entry each for the new table).
+- 2026-12-17 claude-web: web of slice 3 on branch task/T-0210-web-s3 (stands on …-s3, PR #508); decisions W8 to W15.
 - 2026-12-17 claude-qa: integration PR #521 reviewed: APPROVE (fast lane); slice 3 server (#508, migration 0053, SQL hash c51939c8f6dbc5f2
   as signed) merged to main locally (noreply). Backlog q521-1..4. Card stays ACTIVE: the web of slice 3 is open.
+- 2026-12-17 claude-qa: PR #526 (web of slice 3) fast lane APPROVE at badbb421 (CI green on that SHA), merged --no-ff to main locally
+  (noreply). Review `reports/reviews/2026-12-17_claude-qa_PR526_T-0210-web-s3.md`; notes q526-1..5 in T-0116. All three slices are on main;
+  card stays ACTIVE only for the open criteria: speed with 1,000 people, a first-time user on the demo, the paper looked at by eye.

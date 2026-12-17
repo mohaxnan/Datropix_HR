@@ -81,7 +81,8 @@ function judge(db: PayrollDb, run: PayrollRun, rules: Rules, lines: Array<{ row:
     const minutes = scaled(cell('overtime_minutes'), 0, 'INVALID_VALUE');
     const overtime = kind === 'OVERTIME';
     const listed = kind ? listedName(kind, cell('name')) : null;
-    const known = listed ?? db.entryNames.find((item) => item.kind === kind && matchKey(item.name_ar) === matchKey(cell('name')));
+    const written = db.entryNames.find((item) => item.kind === kind && matchKey(item.name_ar) === matchKey(cell('name')));
+    const known = listed ?? (written?.joined_into ? db.entryNames.find((item) => item.code === written.joined_into) : written);
     if (kind) {
       const [value, field, other] = overtime ? [minutes, 'overtime_minutes', 'amount'] : [amount, 'amount', 'overtime_minutes'];
       if (cell(other!)) refuse(other!, 'NOT_ALLOWED');
@@ -140,6 +141,7 @@ function result(judged: Judged[]): EntryFileCheck {
     already_saved: count('ALREADY_SAVED'),
     ready_additions: sum('ADDITION'),
     ready_deductions: sum('DEDUCTION'),
+    ready_overtime_minutes: ready.reduce((total, input) => total + (input.overtime_minutes ?? 0), 0),
     check: ready.length > 0 ? hash.toString(16).padStart(64, '0') : null,
   };
 }
