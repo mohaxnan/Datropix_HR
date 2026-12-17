@@ -26,7 +26,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::calc::{LineKind, LineUnit};
-use crate::payments::paid_in;
+use crate::payments::not_to_send;
 use crate::payslips::{Payslip, payslips_of};
 use crate::runs::{RunStatus, load};
 use crate::{Payroll, RUN_EXPORT, conflict, field_error, invalid};
@@ -44,6 +44,8 @@ pub enum SkipReason {
     NoIdNumber,
     /// His payment is already recorded (T-0150).
     AlreadyPaid,
+    /// His salary goes with a later one that is not locked yet. Once it is, this month's file has him again (T-0150).
+    WithLaterSalary,
 }
 
 /// Whom the bank file is for.
@@ -254,7 +256,7 @@ pub async fn export(
         .ok_or_else(AppError::internal)?;
     let payslips = payslips_of(&mut tx, run_id, None).await?;
     let payslips = choose(payslips, input.employee_ids.as_deref())?;
-    let paid = paid_in(&mut tx, run_id).await?;
+    let left_out = not_to_send(&mut tx, run_id).await?;
     let ids: Vec<Uuid> = payslips.iter().map(|p| p.employee_id).collect();
     let bank = people::payroll::bank_details(&mut tx, module.keyring.as_deref(), &ids).await?;
     let mut records = Vec::new();
@@ -263,13 +265,11 @@ pub async fn export(
         let details = bank.get(&payslip.employee_id);
         let iban = details.and_then(|d| d.iban.clone());
         let id_number = details.and_then(|d| d.id_number.clone());
-        let reason = if paid.contains(&payslip.employee_id) {
-            Some(SkipReason::AlreadyPaid)
-        } else {
+        let reason = left_out.get(&payslip.employee_id).copied().or_else(|| {
             skip_reasons(payslip.net_amount, iban.is_some(), id_number.is_some())
                 .first()
                 .copied()
-        };
+        });
         match (reason, iban, id_number) {
             (None, Some(iban), Some(id_number)) => {
                 let (fixed, variable) = split(payslip);

@@ -32,6 +32,7 @@
 //! - `overtime` — open runs whose overtime was priced with another company rule (T-0218);
 //! - [`payments`] — who was paid from a locked run and who is still due: a record, no transfer (T-0150);
 //! - [`receipts`] — did the salary arrive: the employee's answer, the signed sheet, one reminder (T-0150);
+//! - [`carry`] — an unpaid salary is paid together with the next one, beside its net pay (T-0150);
 //! - [`payslip_pdf`] — the payslip as an Arabic / English PDF (Typst via `documents`);
 //! - [`wps`] — the bank transfer file (WPS SIF layout), export only: it is returned to the caller,
 //!   never sent anywhere;
@@ -45,6 +46,7 @@
 pub mod attendance_difference;
 pub mod attendance_month;
 pub mod calc;
+pub mod carry;
 pub mod columns;
 pub mod company_names;
 pub mod components;

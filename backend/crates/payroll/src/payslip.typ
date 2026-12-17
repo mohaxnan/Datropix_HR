@@ -3,7 +3,8 @@
 // ("ar" | "en"), title, draft (string, empty when the run is locked; repeated on every page), slips =
 // array of {title, company, draft, facts (array of [label, value]), sections (array of {title, rows:
 // array of [label, detail, amount], total_label, total}), net_label, net, currency, notes (array of
-// strings), footer}. An overtime row may have a fourth item, {title, steps, notes}: how it was
+// strings), footer, and only with unpaid salaries of earlier months: earlier = {rows: array of [label,
+// amount], total_label, total}, under the net and not part of it (T-0150)}. An overtime row may have a fourth item, {title, steps, notes}: how it was
 // calculated (T-0218). Each payslip starts a new page.
 #let rtl-text = sys.inputs.lang == "ar"
 
@@ -77,6 +78,16 @@
       text(size: 13pt, d.net_label),
       text(size: 13pt)[#d.net #d.currency],
     )
+    #if "earlier" in d {
+      line(length: 100%, stroke: 0.3pt)
+      grid(
+        columns: (1fr, auto),
+        row-gutter: 0.8em,
+        ..d.earlier.rows.map(r => (r.at(0), [#r.at(1) #d.currency])).flatten(),
+        text(size: 13pt, d.earlier.total_label),
+        text(size: 13pt)[#d.earlier.total #d.currency],
+      )
+    }
   ]
 
   #if d.notes.len() > 0 {

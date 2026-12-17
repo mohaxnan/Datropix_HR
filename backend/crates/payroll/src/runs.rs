@@ -2167,6 +2167,20 @@ async fn review_once(
         .into_iter()
         .find(|(id, _, _)| *id == run.legal_entity_id)
         .ok_or_else(AppError::internal)?;
+    let mut facts = json!({
+        "month": run.month,
+        "legal_entity_name_ar": entity_name_ar,
+        "legal_entity_name_en": entity_name_en,
+        "employee_count": run.employee_count,
+        "gross_total": run.gross_total.halalas(),
+        "deduction_total": run.deduction_total.halalas(),
+        "net_total": run.net_total.halalas(),
+    });
+    // T-0150: unpaid salaries of earlier months go with this run from here on, beside its totals.
+    if let Some(earlier) = crate::carry::attach(&mut tx, caller, meta, &run).await? {
+        facts["earlier_salary_people"] = json!(earlier.people);
+        facts["earlier_salary_total"] = json!(earlier.amount);
+    }
     let approval = approvals::requests::submit_in(
         &module.attendance.approvals,
         &mut tx,
@@ -2176,15 +2190,7 @@ async fn review_once(
             request_type_code: APPROVAL_TYPE_CODE.to_owned(),
             subject_ref: None,
             entity_ref: Some(run_id),
-            facts: Some(json!({
-                "month": run.month,
-                "legal_entity_name_ar": entity_name_ar,
-                "legal_entity_name_en": entity_name_en,
-                "employee_count": run.employee_count,
-                "gross_total": run.gross_total.halalas(),
-                "deduction_total": run.deduction_total.halalas(),
-                "net_total": run.net_total.halalas(),
-            })),
+            facts: Some(facts),
         },
     )
     .await?;
