@@ -741,10 +741,10 @@ async fn two_at_once_put_it_in_one_place() {
 
     // One pays it alone while the other puts it with November.
     let start = page(&w, october).await;
-    let row = &start.items[E1];
+    let row = [&start.items[E1]];
     let (paid, put_there) = tokio::join!(
-        pay(&w, &w.hr, october, &[row]),
-        put(&w, &w.second_hr, october, &[row])
+        pay(&w, &w.hr, october, &row),
+        put(&w, &w.second_hr, october, &row)
     );
     match (paid, put_there) {
         (Ok(_), refusal) => {
@@ -756,10 +756,11 @@ async fn two_at_once_put_it_in_one_place() {
     assert_eq!(open_places(&w, october, w.people[E1]).await, 1);
 
     // One puts E2 with November while the other sends November.
-    let row = &start.items[E2];
+    let row = [&start.items[E2]];
+    let (sender, request) = (caller(&w.second_hr), meta());
     let (put_there, sent) = tokio::join!(
-        put(&w, &w.hr, october, &[row]),
-        payroll::runs::review(&w.module, &caller(&w.second_hr), &meta(), november)
+        put(&w, &w.hr, october, &row),
+        payroll::runs::review(&w.module, &sender, &request, november)
     );
     sent.unwrap();
     let now = page(&w, october).await.items.remove(E2);
@@ -780,9 +781,10 @@ async fn two_at_once_put_it_in_one_place() {
     approve_and_lock(&w, november).await;
     let there = page(&w, november).await;
     if let Some(row) = there.earlier.first() {
+        let row = [row];
         let (a, b) = tokio::join!(
-            pay(&w, &w.hr, november, &[row]),
-            pay(&w, &w.second_hr, november, &[row])
+            pay(&w, &w.hr, november, &row),
+            pay(&w, &w.second_hr, november, &row)
         );
         let refusal = if a.is_ok() { b } else { a };
         assert_eq!(refused(refusal), conflict("payslips[0] ALREADY_PAID"));
