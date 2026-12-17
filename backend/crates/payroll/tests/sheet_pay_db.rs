@@ -1,0 +1,1365 @@
+//! T-0149 part 3 against a real PostgreSQL (TestDb): a pay run takes its attendance from the confirmed
+//! sheet. What it pays equals the sheet, it is not sent before the sheet is confirmed or after it changed,
+//! overtime is not paid twice unnoticed, a day that changed later is settled once in the next salary, and a
+//! run that was sent by the release before keeps its pay. Synthetic data only.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::sync::Arc;
+
+use access::testing::{member_with_role, tenant_with_roles};
+use access::{Caller, DefaultRole, Principal, Registry, RoleAccess};
+use attendance::Attendance;
+use attendance::compute::{OpenMode, OvertimeMode, PatternKind, PunchDirection, local_instant};
+use attendance::patterns::WorkPatternInput;
+use attendance::punches::PunchInput;
+use attendance::sheet::{
+    self, DifferenceFilter, FactDays, ItemFilter, SheetConfirmInput, SheetDecisionCode,
+    SheetDecisionInput, SheetDecisionsInput, SheetDifference, SheetDifferenceAction,
+    SheetDifferenceCause, SheetDifferenceInput, SheetDifferenceStatus, SheetItemState,
+    SheetItemType, SheetReopenInput,
+};
+use attendance::shifts::ShiftInput;
+use audit::RequestMeta;
+use chrono::{Datelike, NaiveDate, NaiveTime, TimeZone, Utc, Weekday};
+use db::testing::TestDb;
+use kernel::{AppError, ErrorCode, FakeClock, Money, PageRequest, TenantContext, Timestamp};
+use payroll::Payroll;
+use payroll::calc::LineKind;
+use payroll::corrections::{
+    self, PayslipCorrectedLine, PayslipCorrectionDraft, PayslipCorrectionInput,
+    PayslipCorrectionPreview,
+};
+use payroll::payslips::Payslip;
+use payroll::run_attendance::{RunAttendance, RunAttendanceState};
+use payroll::runs::{EntryKind, PayrollRun, PayrollRunInput, RunEntryInput, RunStatus};
+use payroll::time_locks::LockedMonths;
+use uuid::Uuid;
+
+static ACCESS: RoleAccess = RoleAccess;
+const REGISTRY: Registry = Registry::new(&[
+    alerts::PERMISSIONS,
+    access::PERMISSIONS,
+    tenancy::PERMISSIONS,
+    approvals::PERMISSIONS,
+    people::PERMISSIONS,
+    leave::PERMISSIONS,
+    attendance::PERMISSIONS,
+    payroll::PERMISSIONS,
+]);
+const MONTH: &str = "2026-11";
+const REASON: &str = "Synthetic reason text";
+const DIFFERENCE: &str = "ATTENDANCE_DIFFERENCE_2026_11";
+
+/// Everybody earns 5 000 + 1 000 housing for 40 hours in 5 days, so a day is worth 200.00 and an hour
+/// 25.00, and worked 08:00-17:00 on every work day of November 2026 except as said.
+struct World {
+    db: TestDb,
+    tenant: TenantContext,
+    module: Payroll,
+    /// The attendance module as the api wires it: it knows the pay runs.
+    time: Attendance,
+    clock: Arc<FakeClock>,
+    owner: Principal,
+    hr: Principal,
+    entity: Uuid,
+    /// Absent on Sun 8, no check-out on Mon 9.
+    absent: Uuid,
+    /// Two hours after the shift on Thu 12, which HR accepts.
+    extra: Uuid,
+    /// The same two hours, which HR refuses.
+    refused: Uuid,
+    /// An hour late on Mon 2.
+    errand: Uuid,
+    /// On Tue 3: 40 minutes late, an hour early out.
+    late: Uuid,
+}
+
+fn caller(principal: &Principal) -> Caller<'_> {
+    Caller {
+        principal: *principal,
+        access: &ACCESS,
+    }
+}
+
+fn meta() -> RequestMeta {
+    RequestMeta::default()
+}
+
+fn nov(day: u32) -> NaiveDate {
+    NaiveDate::from_ymd_opt(2026, 11, day).unwrap()
+}
+
+fn instant(day: u32, hour: u32, minute: u32) -> chrono::DateTime<Utc> {
+    local_instant(nov(day), NaiveTime::from_hms_opt(hour, minute, 0).unwrap())
+}
+
+async fn set(tx: &mut db::TenantTx, key: &str, value: &str) {
+    let tenant = *tx.tenant().tenant_id.as_uuid();
+    sqlx::query(
+        "INSERT INTO tenant_settings (tenant_id, key, value_type, value) VALUES ($1, $2, 'string', to_jsonb($3::text)) \
+         ON CONFLICT (tenant_id, key) DO UPDATE SET value = EXCLUDED.value",
+    )
+    .bind(tenant)
+    .bind(key)
+    .bind(value)
+    .execute(&mut **tx)
+    .await
+    .unwrap();
+}
+
+async fn source(w: &World, value: &str) {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    set(&mut tx, "payroll.attendance_source", value).await;
+    tx.commit().await.unwrap();
+}
+
+/// (day, in, out) of a day that differs from 08:00-17:00.
+type Odd = (u32, Option<(u32, u32)>, Option<(u32, u32)>);
+
+/// Somebody with his punches of November.
+async fn employee(tx: &mut db::TenantTx, entity: Uuid, code: &str, odd: &[Odd]) -> Uuid {
+    let tenant = *tx.tenant().tenant_id.as_uuid();
+    let id: Uuid = sqlx::query_scalar(
+        "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+         family_name_en, nationality, gender, hire_date, legal_entity_id) \
+         VALUES ($1, $2, 'موظف', 'تجريبي', 'Synthetic', 'Employee', 'SAU', 'MALE', DATE '2020-01-01', $3) RETURNING id",
+    )
+    .bind(tenant)
+    .bind(code)
+    .bind(entity)
+    .fetch_one(&mut **tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, weekly_hours, basic_salary, \
+         housing_allowance) VALUES ($1, $2, 'INDEFINITE', DATE '2020-01-01', 40, 500000, 100000)",
+    )
+    .bind(tenant)
+    .bind(id)
+    .execute(&mut **tx)
+    .await
+    .unwrap();
+    for day in (1..=30).filter(|d| !matches!(nov(*d).weekday(), Weekday::Fri | Weekday::Sat)) {
+        let times = odd.iter().find(|(d, _, _)| *d == day);
+        let (start, end) = times.map_or((Some((8, 0)), Some((17, 0))), |(_, i, o)| (*i, *o));
+        for (time, direction) in [(start, "IN"), (end, "OUT")] {
+            let Some((hour, minute)) = time else { continue };
+            sqlx::query(
+                "INSERT INTO time_punches (tenant_id, employee_id, punched_at, direction, source) \
+                 VALUES ($1, $2, $3, $4, 'MANUAL')",
+            )
+            .bind(tenant)
+            .bind(id)
+            .bind(instant(day, hour, minute))
+            .bind(direction)
+            .execute(&mut **tx)
+            .await
+            .unwrap();
+        }
+    }
+    id
+}
+
+/// Today is Fri 11 December 2026. The company deducts late minutes and early leave.
+async fn world() -> World {
+    let db = TestDb::create().await;
+    let tenant = tenant_with_roles(db.migrator(), db.app_user(), &REGISTRY).await;
+    let owner = member_with_role(db.migrator(), db.app_user(), tenant, DefaultRole::Owner).await;
+    let hr = member_with_role(db.migrator(), db.app_user(), tenant, DefaultRole::HrAdmin).await;
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    let entity: Uuid = sqlx::query_scalar(
+        "INSERT INTO legal_entities (tenant_id, name_ar, name_en) VALUES ($1, 'منشأة', 'Synthetic') RETURNING id",
+    )
+    .bind(tenant.tenant_id.as_uuid())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let (eight, five) = (Some((8, 0)), Some((17, 0)));
+    let seven = Some((19, 0));
+    let absent = employee(&mut tx, entity, "E1", &[(8, None, None), (9, eight, None)]).await;
+    let extra = employee(&mut tx, entity, "E2", &[(12, eight, seven)]).await;
+    let refused = employee(&mut tx, entity, "E3", &[(12, eight, seven)]).await;
+    let errand = employee(&mut tx, entity, "E4", &[(2, Some((9, 0)), five)]).await;
+    let late = employee(&mut tx, entity, "E5", &[(3, Some((8, 40)), Some((16, 0)))]).await;
+    people::directory::seed_user_link(&mut tx, absent, hr.membership_id)
+        .await
+        .unwrap();
+    set(&mut tx, "payroll.late_deduction", "MINUTE_RATE").await;
+    set(&mut tx, "payroll.early_leave_deduction", "MINUTE_RATE").await;
+    leave::ensure_setup(&mut tx).await.unwrap();
+    tx.commit().await.unwrap();
+
+    let clock = Arc::new(FakeClock::new(
+        Utc.with_ymd_and_hms(2026, 12, 11, 9, 0, 0).unwrap(),
+    ));
+    let calendar = Arc::new(leave::calendar::LeaveCalendar);
+    let module = Payroll::new(db.app_user().clone(), clock.clone(), calendar, None);
+    let time = module
+        .attendance
+        .clone()
+        .with_payroll_locks(Arc::new(LockedMonths));
+    attendance::shifts::create(
+        &time,
+        &caller(&owner),
+        &meta(),
+        &ShiftInput {
+            code: "DAY".into(),
+            name_ar: "وردية".into(),
+            name_en: "Day shift".into(),
+            start_time: "08:00".into(),
+            end_time: "17:00".into(),
+            grace_minutes: 15,
+            work_days: vec![7, 1, 2, 3, 4],
+            is_default: true,
+            active: true,
+        },
+    )
+    .await
+    .unwrap();
+    World {
+        db,
+        tenant,
+        module,
+        time,
+        clock,
+        owner,
+        hr,
+        entity,
+        absent,
+        extra,
+        refused,
+        errand,
+        late,
+    }
+}
+
+/// An hour away on the morning of Mon 2, approved.
+async fn errand_is_approved(w: &World) {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let id: Uuid = sqlx::query_scalar(
+        "INSERT INTO time_short_absences (tenant_id, employee_id, work_date, starts_at, ends_at, minutes, \
+         month_minutes, reason) VALUES ($1, $2, $3, $4, $5, 60, 60, 'Synthetic errand') RETURNING id",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(w.errand)
+    .bind(nov(2))
+    .bind(instant(2, 8, 0))
+    .bind(instant(2, 9, 0))
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE time_short_absences SET status = 'APPROVED', decided_at = now() WHERE id = $1",
+    )
+    .bind(id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// HR confirms the absence, accepts the overtime of E2 and refuses that of E3; then the sheet is confirmed.
+async fn confirm_sheet(w: &World, entity: Uuid) {
+    let owner = caller(&w.owner);
+    let open = ItemFilter {
+        state: Some(SheetItemState::Open),
+        ..ItemFilter::default()
+    };
+    let page = PageRequest::new(Some(200), None).unwrap();
+    let items = sheet::items(&w.time, &owner, entity, MONTH, &open, &page)
+        .await
+        .unwrap()
+        .items;
+    let decisions: Vec<SheetDecisionInput> = items
+        .iter()
+        .filter(|item| item.must_decide)
+        .map(|item| {
+            let overtime = item.item_type == SheetItemType::Overtime;
+            let refused = overtime && item.employee.id == w.refused;
+            let decision = match (overtime, refused) {
+                (_, true) => SheetDecisionCode::Refused,
+                (true, false) => SheetDecisionCode::Accepted,
+                (false, false) => SheetDecisionCode::Confirmed,
+            };
+            SheetDecisionInput {
+                employee_id: item.employee.id,
+                work_date: item.work_date,
+                decision,
+                accepted_minutes: (overtime && !refused).then_some(120),
+                reason: refused.then(|| REASON.to_owned()),
+                facts_key: item.facts_key.clone(),
+            }
+        })
+        .collect();
+    if !decisions.is_empty() {
+        let input = SheetDecisionsInput { decisions };
+        let saved = sheet::decide(&w.time, &owner, &meta(), entity, MONTH, &input)
+            .await
+            .unwrap();
+        assert_eq!(saved.refused, 0, "{saved:?}");
+    }
+    let read = sheet::sheet(&w.time, &owner, entity, MONTH).await.unwrap();
+    let input = SheetConfirmInput {
+        facts_key: read.facts_key.unwrap(),
+        without_effect: false,
+        reason: None,
+    };
+    sheet::confirm(&w.time, &owner, &meta(), entity, MONTH, &input)
+        .await
+        .unwrap();
+}
+
+async fn confirm(w: &World) {
+    confirm_sheet(w, w.entity).await;
+}
+
+async fn run_of(w: &World, month: &str) -> Uuid {
+    run_for(w, w.entity, month).await
+}
+
+async fn run_for(w: &World, legal_entity_id: Uuid, month: &str) -> Uuid {
+    let input = PayrollRunInput {
+        legal_entity_id,
+        month: month.into(),
+    };
+    let run = payroll::runs::create(&w.module, &caller(&w.hr), &meta(), &input)
+        .await
+        .unwrap();
+    calculate(w, run.id).await;
+    run.id
+}
+
+async fn calculate(w: &World, run: Uuid) {
+    payroll::runs::calculate_run(&w.module, &caller(&w.hr), &meta(), run)
+        .await
+        .unwrap();
+}
+
+async fn send(w: &World, run: Uuid) -> Result<PayrollRun, AppError> {
+    payroll::runs::review(&w.module, &caller(&w.hr), &meta(), run).await
+}
+
+async fn approve_and_lock(w: &World, run: Uuid) -> Result<PayrollRun, AppError> {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("UPDATE payroll_runs SET status = 'APPROVED', approved_at = now() WHERE id = $1")
+        .bind(run)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    payroll::runs::lock(&w.module, &caller(&w.hr), &meta(), run).await
+}
+
+async fn payslip(w: &World, run: Uuid, employee: Uuid) -> Payslip {
+    payroll::payslips::get(&w.module, &caller(&w.hr), run, employee)
+        .await
+        .unwrap()
+}
+
+/// (minutes or days, halalas) of a line.
+fn line(payslip: &Payslip, code: &str) -> Option<(Option<i64>, i64)> {
+    let found = payslip.lines.iter().find(|line| line.code == code)?;
+    Some((found.quantity, found.amount))
+}
+
+fn warns(payslip: &Payslip, code: &str) -> bool {
+    payslip.warnings.iter().any(|warning| warning == code)
+}
+
+async fn block(w: &World, run: Uuid) -> RunAttendance {
+    payroll::run_attendance::of_run(&w.module, &caller(&w.hr), run)
+        .await
+        .unwrap()
+}
+
+fn refusal(error: &AppError) -> Vec<(&str, &str)> {
+    assert_eq!(error.code, ErrorCode::Conflict, "{error:?}");
+    let details = error.details.iter();
+    details
+        .map(|detail| (detail.field.as_str(), detail.code.as_str()))
+        .collect()
+}
+
+fn by_hand(
+    employee_id: Uuid,
+    kind: EntryKind,
+    amount: (Option<i32>, Option<i32>),
+) -> RunEntryInput {
+    RunEntryInput {
+        employee_id,
+        kind,
+        code: None,
+        name_ar: None,
+        name_en: None,
+        amount: None,
+        overtime_minutes: amount.0,
+        days: amount.1,
+        note: Some("Synthetic note".to_owned()),
+        idempotency_key: None,
+    }
+}
+
+async fn add(w: &World, run: Uuid, input: &RunEntryInput) -> Uuid {
+    payroll::runs::add_entry(&w.module, &caller(&w.hr), &meta(), run, input)
+        .await
+        .unwrap()
+        .id
+}
+
+/// An approved leave of a seeded type, as the decision job writes it: a confirmed day becomes a difference in
+/// the same transaction.
+async fn approved_leave(w: &World, employee: Uuid, code: &str, start: NaiveDate, end: NaiveDate) {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let stored = sqlx::query(
+        "INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_code, start_date, end_date, \
+         days, pay_breakdown, status, decided_at) \
+         SELECT $1, $2, id, code, $4, $5, $5 - $4 + 1, '[]', 'APPROVED', now() \
+         FROM leave_types WHERE tenant_id = $1 AND code = $3 ORDER BY effective_from DESC LIMIT 1",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(employee)
+    .bind(code)
+    .bind(start)
+    .bind(end)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(stored.rows_affected(), 1);
+    let days = FactDays {
+        employee_id: employee,
+        from: start,
+        to: end,
+    };
+    let calendar = leave::calendar::LeaveCalendar;
+    sheet::fact_changed(&calendar, &mut tx, &[days], SheetDifferenceCause::Leave)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// HR takes an approved leave back, as `leave::cancel` writes it.
+async fn taken_back(w: &World, employee: Uuid, start: NaiveDate, end: NaiveDate) {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let stored = sqlx::query(
+        "UPDATE leave_requests SET status = 'CANCELLED', cancelled_at = clock_timestamp(), \
+         cancelled_by_membership_id = $4, cancel_reason = 'Synthetic reason' \
+         WHERE tenant_id = $1 AND employee_id = $2 AND start_date = $3 AND status = 'APPROVED'",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(employee)
+    .bind(start)
+    .bind(w.hr.membership_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(stored.rows_affected(), 1);
+    let days = FactDays {
+        employee_id: employee,
+        from: start,
+        to: end,
+    };
+    let calendar = leave::calendar::LeaveCalendar;
+    sheet::fact_changed(&calendar, &mut tx, &[days], SheetDifferenceCause::Leave)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// The waiting difference of `employee`, added to the next salary.
+async fn add_difference(w: &World, employee: Uuid) -> SheetDifference {
+    settle(w, employee, SheetDifferenceAction::Add).await
+}
+
+/// HR's answer on the waiting difference of `employee`.
+async fn settle(w: &World, employee: Uuid, action: SheetDifferenceAction) -> SheetDifference {
+    let owner = caller(&w.owner);
+    let filter = DifferenceFilter {
+        legal_entity_id: w.entity,
+        status: SheetDifferenceStatus::Pending,
+        month: None,
+        added_to_month: None,
+    };
+    let page = PageRequest::new(None, None).unwrap();
+    let waiting = sheet::differences(&w.time, &owner, &filter, &page)
+        .await
+        .unwrap()
+        .items;
+    let of_him: Vec<_> = waiting
+        .iter()
+        .filter(|difference| difference.employee.id == employee)
+        .collect();
+    assert_eq!(of_him.len(), 1, "{waiting:?}");
+    let input = SheetDifferenceInput {
+        action,
+        accepted_minutes: None,
+        reason: (action != SheetDifferenceAction::Add).then(|| REASON.to_owned()),
+        facts_key: of_him[0].facts_key.clone(),
+    };
+    sheet::decide_difference(&w.time, &owner, &meta(), of_him[0].id, &input)
+        .await
+        .unwrap()
+}
+
+async fn paid_november(w: &World) -> Uuid {
+    let run = run_of(w, MONTH).await;
+    send(w, run).await.unwrap();
+    approve_and_lock(w, run).await.unwrap();
+    run
+}
+
+/// Spec ux/15 §19: the numbers of the sheet are the numbers of the payslips, and the run waits for it.
+#[tokio::test]
+async fn a_run_pays_what_the_confirmed_sheet_says() {
+    let w = world().await;
+    errand_is_approved(&w).await;
+    // A trial with the open sheet: nobody decided the overtime yet.
+    let run = run_of(&w, MONTH).await;
+    let trial = payslip(&w, run, w.extra).await;
+    assert!(warns(&trial, "ATTENDANCE_NOT_CONFIRMED"));
+    assert!(warns(&trial, "ATTENDANCE_NOT_PRICED"));
+    assert_eq!(line(&trial, "OVERTIME"), None);
+    assert_eq!(block(&w, run).await.state, RunAttendanceState::Open);
+    let error = send(&w, run).await.unwrap_err();
+    assert_eq!(refusal(&error), [("run", "ATTENDANCE_NOT_CONFIRMED")]);
+
+    confirm(&w).await;
+    assert_eq!(block(&w, run).await.state, RunAttendanceState::Changed);
+    let error = send(&w, run).await.unwrap_err();
+    assert_eq!(refusal(&error), [("run", "ATTENDANCE_CHANGED")]);
+
+    calculate(&w, run).await;
+    let shown = block(&w, run).await;
+    assert_eq!(shown.state, RunAttendanceState::Used);
+    assert_eq!(shown.sheets[0].version_no, Some(1));
+    let overtime = &shown.overtime;
+    assert_eq!(overtime.len(), 1);
+    assert_eq!(overtime[0].employee.id, w.extra);
+    assert_eq!(
+        (overtime[0].accepted_minutes, overtime[0].entered_minutes),
+        (120, 0)
+    );
+
+    // One day of 200.00; the missing check-out costs nothing and stays a warning.
+    let absent = payslip(&w, run, w.absent).await;
+    assert_eq!(line(&absent, "ABSENCE"), Some((Some(1), 20_000)));
+    assert_eq!(absent.warnings, ["ATTENDANCE_NOT_PRICED"]);
+    // Two hours at 25.00 + half of 20.83, without an entry by hand.
+    let extra = payslip(&w, run, w.extra).await;
+    assert_eq!(line(&extra, "OVERTIME"), Some((Some(120), 7_083)));
+    assert!(extra.warnings.is_empty());
+    assert_eq!(
+        line(&payslip(&w, run, w.refused).await, "OVERTIME"),
+        None,
+        "refused"
+    );
+    // T-0207: the approved hour is not deducted although the company deducts late minutes.
+    let errand = payslip(&w, run, w.errand).await;
+    assert_eq!(line(&errand, "LATE"), None);
+    assert_eq!(errand.facts.late_minutes, 0);
+    assert_eq!(errand.facts.attendance.unwrap().excused_minutes, 60);
+    // 40 minutes and one hour at 25.00.
+    let late = payslip(&w, run, w.late).await;
+    assert_eq!(line(&late, "LATE"), Some((Some(40), 1_667)));
+    assert_eq!(line(&late, "EARLY_LEAVE"), Some((Some(60), 2_500)));
+
+    // The same hours typed as well: both are paid, and nobody sends that unnoticed.
+    let typed = add(
+        &w,
+        run,
+        &by_hand(w.extra, EntryKind::Overtime, (Some(120), None)),
+    )
+    .await;
+    calculate(&w, run).await;
+    let twice = payslip(&w, run, w.extra).await;
+    assert_eq!(line(&twice, "OVERTIME"), Some((Some(240), 14_167)));
+    assert!(warns(&twice, "OVERTIME_TWICE"));
+    let error = send(&w, run).await.unwrap_err();
+    assert_eq!(
+        refusal(&error),
+        [
+            ("run", "MAY_PAY_TWICE"),
+            (&*mark_of(&error).1, "REPEATS_CHECK"),
+            ("employee:E2", "OVERTIME_TWICE")
+        ]
+    );
+    payroll::runs::delete_entry(&w.module, &caller(&w.hr), &meta(), run, typed)
+        .await
+        .unwrap();
+    calculate(&w, run).await;
+
+    // Reopened after the calculation: not sent, and not with the old numbers after it is confirmed again.
+    let reopen = SheetReopenInput {
+        reason: REASON.into(),
+    };
+    let owner = caller(&w.owner);
+    sheet::reopen(&w.time, &owner, &meta(), w.entity, MONTH, &reopen)
+        .await
+        .unwrap();
+    let error = send(&w, run).await.unwrap_err();
+    assert_eq!(refusal(&error), [("run", "ATTENDANCE_NOT_CONFIRMED")]);
+    confirm(&w).await;
+    let error = send(&w, run).await.unwrap_err();
+    assert_eq!(refusal(&error), [("run", "ATTENDANCE_CHANGED")]);
+    calculate(&w, run).await;
+    assert_eq!(send(&w, run).await.unwrap().status, RunStatus::Reviewed);
+    // Another choice of the company does not reach a run that was sent.
+    source(&w, "LIVE").await;
+    let locked = approve_and_lock(&w, run).await.unwrap();
+    assert_eq!(locked.status, RunStatus::Locked);
+    let shown = block(&w, run).await;
+    assert_eq!(shown.state, RunAttendanceState::Used);
+    assert_eq!(payslip(&w, run, w.extra).await.lines, extra.lines);
+    w.db.drop_database().await;
+}
+
+/// The mark of the list in a refusal, and the detail that carries it.
+fn mark_of(error: &AppError) -> (String, String) {
+    let field = &error.details[1].field;
+    let mark = field.strip_prefix("repeats_check:").unwrap();
+    (mark.to_owned(), field.clone())
+}
+
+/// HR may insist: both payments are right. It counts for the people and amounts HR saw, not for what a colleague
+/// calculated meanwhile (q529-3).
+#[tokio::test]
+async fn overtime_on_top_is_sent_only_on_purpose() {
+    let w = world().await;
+    confirm(&w).await;
+    let run = run_of(&w, MONTH).await;
+    add(
+        &w,
+        run,
+        &by_hand(w.extra, EntryKind::Overtime, (Some(60), None)),
+    )
+    .await;
+    calculate(&w, run).await;
+    let (seen, _) = mark_of(&send(&w, run).await.unwrap_err());
+    assert_eq!(block(&w, run).await.repeats_check, Some(seen.clone()));
+    let hr = caller(&w.hr);
+    let accept = async |mark: &str| {
+        payroll::runs::review_with(&w.module, &hr, &meta(), run, Some(mark)).await
+    };
+
+    // Meanwhile a colleague enters overtime for somebody else who has none on the sheet: the same list.
+    let other = by_hand(w.late, EntryKind::Overtime, (Some(30), None));
+    add(&w, run, &other).await;
+    calculate(&w, run).await;
+    assert_eq!(block(&w, run).await.repeats_check, Some(seen.clone()));
+    // Then another hour for the same person: not what HR saw.
+    let more = by_hand(w.extra, EntryKind::Overtime, (Some(60), None));
+    add(&w, run, &more).await;
+    calculate(&w, run).await;
+    let error = accept(&seen).await.unwrap_err();
+    let (mark, detail) = mark_of(&error);
+    assert_ne!(mark, seen);
+    assert_eq!(
+        refusal(&error),
+        [
+            ("accept_repeats", "CHANGED"),
+            (detail.as_str(), "REPEATS_CHECK"),
+            ("employee:E2", "OVERTIME_TWICE")
+        ]
+    );
+    assert_eq!(accept(&mark).await.unwrap().status, RunStatus::Reviewed);
+    w.db.drop_database().await;
+}
+
+/// A leave that is approved after the confirmation does not take the day a second time.
+#[tokio::test]
+async fn a_leave_after_the_confirmation_takes_no_day_twice() {
+    let w = world().await;
+    confirm(&w).await;
+    for employee in [w.absent, w.extra] {
+        approved_leave(&w, employee, "unpaid", nov(8), nov(8)).await;
+    }
+    let run = run_of(&w, MONTH).await;
+    let absent = payslip(&w, run, w.absent).await;
+    assert_eq!(line(&absent, "ABSENCE"), Some((Some(1), 20_000)));
+    assert_eq!(line(&absent, "UNPAID_LEAVE"), None);
+    // The sheet has him at work that day: the change is a difference, not a deduction now.
+    let present = payslip(&w, run, w.extra).await;
+    assert_eq!(line(&present, "UNPAID_LEAVE"), None);
+    w.db.drop_database().await;
+}
+
+/// Steps 9 and 10 of spec ux/15 §19: the paid month stays, the next salary has one line that names it.
+#[tokio::test]
+async fn a_later_correction_is_one_line_of_the_next_salary() {
+    let w = world().await;
+    confirm(&w).await;
+    let november = run_of(&w, MONTH).await;
+    send(&w, november).await.unwrap();
+    approve_and_lock(&w, november).await.unwrap();
+    let paid = payslip(&w, november, w.absent).await;
+
+    // He was there: the punches of Sun 8 arrive in December.
+    let owner = caller(&w.owner);
+    for (hour, direction) in [(8, PunchDirection::In), (17, PunchDirection::Out)] {
+        let input = PunchInput {
+            employee_id: w.absent,
+            punched_at: Timestamp::from_datetime(instant(8, hour, 0)),
+            direction,
+            note: None,
+        };
+        attendance::punches::create(&w.time, &owner, &meta(), &input)
+            .await
+            .unwrap();
+    }
+    let filter = DifferenceFilter {
+        legal_entity_id: w.entity,
+        status: SheetDifferenceStatus::Pending,
+        month: None,
+        added_to_month: None,
+    };
+    let page = PageRequest::new(None, None).unwrap();
+    let waiting = sheet::differences(&w.time, &owner, &filter, &page)
+        .await
+        .unwrap()
+        .items;
+    assert_eq!(waiting.len(), 1);
+    let december = run_of(&w, "2026-12").await;
+    assert_eq!(
+        line(&payslip(&w, december, w.absent).await, DIFFERENCE),
+        None
+    );
+
+    let add_it = SheetDifferenceInput {
+        action: SheetDifferenceAction::Add,
+        accepted_minutes: None,
+        reason: None,
+        facts_key: waiting[0].facts_key.clone(),
+    };
+    let settled = sheet::decide_difference(&w.time, &owner, &meta(), waiting[0].id, &add_it)
+        .await
+        .unwrap();
+    assert_eq!(settled.added_to_month.as_deref(), Some("2026-12"));
+
+    // Calculated as often as anybody likes, it is there once.
+    calculate(&w, december).await;
+    calculate(&w, december).await;
+    let slip = payslip(&w, december, w.absent).await;
+    let of_november: Vec<_> = slip
+        .lines
+        .iter()
+        .filter(|line| line.code == DIFFERENCE)
+        .collect();
+    assert_eq!(of_november.len(), 1);
+    assert_eq!(of_november[0].kind, LineKind::Earning);
+    assert_eq!(of_november[0].amount, 20_000);
+    assert_eq!(
+        of_november[0].name_en.as_deref(),
+        Some("Attendance difference, November 2026")
+    );
+    let gosi = |slip: &Payslip| line(slip, "GOSI_EMPLOYEE").map(|(_, amount)| amount);
+    assert_eq!(gosi(&slip), gosi(&paid), "no social insurance on it");
+    let shown = block(&w, december).await.differences;
+    assert_eq!(shown.len(), 1);
+    assert_eq!((shown[0].month.as_str(), shown[0].amount), (MONTH, 20_000));
+
+    // A day added by hand for the same thing is noticed.
+    let typed = add(
+        &w,
+        december,
+        &by_hand(w.absent, EntryKind::Addition, (None, Some(1))),
+    )
+    .await;
+    calculate(&w, december).await;
+    assert!(warns(
+        &payslip(&w, december, w.absent).await,
+        "ADDED_DAYS_MAY_REPEAT"
+    ));
+    payroll::runs::delete_entry(&w.module, &caller(&w.hr), &meta(), december, typed)
+        .await
+        .unwrap();
+
+    // December is paid from live attendance here, so it is sent without a sheet.
+    source(&w, "LIVE").await;
+    calculate(&w, december).await;
+    assert!(warns(
+        &payslip(&w, december, w.absent).await,
+        "ATTENDANCE_SOURCE_CHANGED"
+    ));
+    send(&w, december).await.unwrap();
+    approve_and_lock(&w, december).await.unwrap();
+    let mut tx = w.db.migrator().begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+        .bind(w.tenant.tenant_id.as_uuid().to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let told: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM notifications WHERE tenant_id = $1 AND kind = 'ATTENDANCE_DIFFERENCE_ADDED'",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(told, 1);
+    tx.rollback().await.unwrap();
+
+    // Not again in January, and the locked November never moved.
+    w.clock
+        .set(Utc.with_ymd_and_hms(2027, 2, 2, 9, 0, 0).unwrap());
+    let january = run_of(&w, "2027-01").await;
+    let slip = payslip(&w, january, w.absent).await;
+    assert_eq!(line(&slip, DIFFERENCE), None);
+    assert_eq!(payslip(&w, november, w.absent).await, paid);
+    w.db.drop_database().await;
+}
+
+/// The upgrade: a run that the release before sent is locked with the pay the approver saw, although the
+/// company now waits for confirmed sheets and an approved short absence is no longer deducted.
+#[tokio::test]
+async fn a_run_sent_by_the_release_before_keeps_its_pay() {
+    let w = world().await;
+    source(&w, "LIVE").await;
+    let run = run_of(&w, MONTH).await;
+    // As that release stored it: no record of where attendance came from.
+    let mut tx = w.db.migrator().begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+        .bind(w.tenant.tenant_id.as_uuid().to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE payroll_payslips SET facts = facts - 'attendance' WHERE run_id = $1")
+        .bind(run)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let before = payslip(&w, run, w.errand).await;
+    assert_eq!(line(&before, "LATE"), Some((Some(60), 2_500)));
+    assert_eq!(before.facts.attendance, None);
+    send(&w, run).await.unwrap();
+
+    errand_is_approved(&w).await;
+    source(&w, "CONFIRMED_SHEET").await;
+    let locked = approve_and_lock(&w, run).await.unwrap();
+    assert_eq!(locked.status, RunStatus::Locked);
+    let mut after = payslip(&w, run, w.errand).await;
+    // The lock adds one thing beside the payslip: the salary is now due (T-0150).
+    assert!(after.payment.take().is_some());
+    assert_eq!(after, before);
+    assert_eq!(block(&w, run).await.state, RunAttendanceState::Live);
+    w.db.drop_database().await;
+}
+
+/// LIVE pays as before, but the hours of an approved short absence are not deducted there either.
+#[tokio::test]
+async fn live_attendance_deducts_no_approved_short_absence() {
+    let w = world().await;
+    source(&w, "LIVE").await;
+    let run = run_of(&w, MONTH).await;
+    let before = payslip(&w, run, w.errand).await;
+    assert_eq!(line(&before, "LATE"), Some((Some(60), 2_500)));
+    // Never deducted from live attendance, whatever is chosen for the sheet.
+    let late = payslip(&w, run, w.late).await;
+    assert_eq!(line(&late, "LATE"), Some((Some(40), 1_667)));
+    assert_eq!(line(&late, "EARLY_LEAVE"), None);
+    assert!(warns(&late, "ATTENDANCE_NOT_PRICED"));
+
+    errand_is_approved(&w).await;
+    let error = send(&w, run).await.unwrap_err();
+    assert_eq!(
+        refusal(&error),
+        [
+            ("run", "INPUTS_CHANGED"),
+            ("employee:E4", "ATTENDANCE_CHANGED")
+        ]
+    );
+    calculate(&w, run).await;
+    assert_eq!(line(&payslip(&w, run, w.errand).await, "LATE"), None);
+    send(&w, run).await.unwrap();
+
+    // NONE: attendance changes nothing at all.
+    source(&w, "NONE").await;
+    let december = run_of(&w, "2026-12").await;
+    assert_eq!(block(&w, december).await.state, RunAttendanceState::None);
+    w.db.drop_database().await;
+}
+
+/// A change against the employee: he was paid a day that turned out to be an unpaid leave. HR adds it, and the
+/// next salary takes exactly one day.
+#[tokio::test]
+async fn a_difference_against_the_employee_takes_one_day_once() {
+    let w = world().await;
+    confirm(&w).await;
+    let november = paid_november(&w).await;
+    let paid = payslip(&w, november, w.refused).await;
+    approved_leave(&w, w.refused, "unpaid", nov(8), nov(8)).await;
+    assert!(add_difference(&w, w.refused).await.against_employee);
+
+    let december = run_of(&w, "2026-12").await;
+    let slip = payslip(&w, december, w.refused).await;
+    let found = slip.lines.iter().find(|line| line.code == DIFFERENCE);
+    let found = found.unwrap();
+    assert_eq!((found.kind, found.amount), (LineKind::Deduction, 20_000));
+    // The colleague with the same wage and no difference gets exactly that day more.
+    let colleague = payslip(&w, december, w.extra).await;
+    assert_eq!(line(&colleague, DIFFERENCE), None);
+    assert_eq!(
+        colleague.net_amount.halalas() - slip.net_amount.halalas(),
+        20_000
+    );
+    assert_eq!(colleague.gross_amount, slip.gross_amount);
+    assert!(!warns(&slip, "DEDUCTED_DAYS_MAY_REPEAT"));
+    // HR takes the same day off by hand as well: it is noticed.
+    let by_hand = by_hand(w.refused, EntryKind::Deduction, (None, Some(1)));
+    add(&w, december, &by_hand).await;
+    calculate(&w, december).await;
+    assert!(warns(
+        &payslip(&w, december, w.refused).await,
+        "DEDUCTED_DAYS_MAY_REPEAT"
+    ));
+    assert_eq!(payslip(&w, november, w.refused).await, paid);
+    w.db.drop_database().await;
+}
+
+/// The confirmed absence turns out to be a sick day at 75 %: this run keeps the absence and takes nothing for
+/// the leave, the next one gives the three quarters back.
+#[tokio::test]
+async fn sick_leave_after_the_confirmation_gives_back_what_the_day_is_worth() {
+    let w = world().await;
+    // Thirty sick days at full pay came before.
+    let may = |day| NaiveDate::from_ymd_opt(2026, 5, day).unwrap();
+    approved_leave(&w, w.absent, "sick", may(1), may(30)).await;
+    confirm(&w).await;
+    approved_leave(&w, w.absent, "sick", nov(8), nov(8)).await;
+    let november = paid_november(&w).await;
+    let slip = payslip(&w, november, w.absent).await;
+    assert_eq!(line(&slip, "ABSENCE"), Some((Some(1), 20_000)));
+    assert_eq!(line(&slip, "SICK_LEAVE_REDUCED"), None);
+
+    assert!(!add_difference(&w, w.absent).await.against_employee);
+    let december = run_of(&w, "2026-12").await;
+    let slip = payslip(&w, december, w.absent).await;
+    assert_eq!(line(&slip, DIFFERENCE), Some((None, 15_000)));
+    w.db.drop_database().await;
+}
+
+/// q525-1: a sick day at 75 % on the confirmed sheet is taken back. This run still takes the quarter, as the
+/// sheet has it, and only a difference HR settles changes the pay: left alone, nobody is paid too much.
+#[tokio::test]
+async fn sick_leave_taken_back_changes_pay_only_with_its_difference() {
+    let w = world().await;
+    let may = |day| NaiveDate::from_ymd_opt(2026, 5, day).unwrap();
+    for employee in [w.extra, w.refused, w.absent] {
+        approved_leave(&w, employee, "sick", may(1), may(30)).await;
+        approved_leave(&w, employee, "sick", nov(8), nov(8)).await;
+    }
+    confirm(&w).await;
+    // The leave of May goes first for one of them: the rate stays the one of the confirmation.
+    taken_back(&w, w.refused, may(1), may(30)).await;
+    for employee in [w.extra, w.refused, w.absent] {
+        taken_back(&w, employee, nov(8), nov(8)).await;
+    }
+    let november = paid_november(&w).await;
+    for employee in [w.extra, w.refused, w.absent] {
+        let slip = payslip(&w, november, employee).await;
+        let quarter = line(&slip, "SICK_LEAVE_REDUCED");
+        assert_eq!(quarter, Some((Some(1), 5_000)), "{}", slip.employee_code);
+    }
+
+    // He was at work that day. Left alone: he keeps what the sheet said and gets nothing more.
+    let left = settle(&w, w.extra, SheetDifferenceAction::Ignore).await;
+    assert!(!left.against_employee);
+    // At work too, and settled: the quarter comes back.
+    add_difference(&w, w.refused).await;
+    // He never came: the three quarters he was paid are taken, only because HR says so.
+    assert!(add_difference(&w, w.absent).await.against_employee);
+    let december = run_of(&w, "2026-12").await;
+    let difference = async |employee: Uuid| {
+        let slip = payslip(&w, december, employee).await;
+        let found = slip.lines.iter().find(|line| line.code == DIFFERENCE);
+        found.map(|line| (line.kind, line.amount))
+    };
+    assert_eq!(difference(w.extra).await, None);
+    assert_eq!(
+        difference(w.refused).await,
+        Some((LineKind::Earning, 5_000))
+    );
+    assert_eq!(
+        difference(w.absent).await,
+        Some((LineKind::Deduction, 15_000))
+    );
+    w.db.drop_database().await;
+}
+
+/// He moved to another legal entity on Mon 16: the run of the new one pays his month from both sheets, and
+/// waits for both.
+#[tokio::test]
+async fn who_moved_in_the_month_is_paid_from_both_sheets() {
+    let w = world().await;
+    let t = *w.tenant.tenant_id.as_uuid();
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let new_entity: Uuid = sqlx::query_scalar(
+        "INSERT INTO legal_entities (tenant_id, name_ar, name_en) VALUES ($1, 'منشأة أخرى', 'Other') RETURNING id",
+    )
+    .bind(t)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    // Absent once in each of them; 40 minutes late in the second.
+    let eight_forty = Some((8, 40));
+    let odd = [
+        (9, None, None),
+        (24, None, None),
+        (25, eight_forty, Some((17, 0))),
+    ];
+    let mover = employee(&mut tx, w.entity, "E6", &odd).await;
+    // As `people::employees::update` writes a move.
+    sqlx::query(
+        "INSERT INTO employment_events (tenant_id, employee_id, event_type, effective_date, changes) \
+         VALUES ($1, $2, 'TRANSFER', $5, jsonb_build_array(jsonb_build_object('field', 'legal_entity_id', \
+         'before', $3::uuid, 'after', $4::uuid)))",
+    )
+    .bind(t)
+    .bind(mover)
+    .bind(w.entity)
+    .bind(new_entity)
+    .bind(nov(16))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE employees SET legal_entity_id = $3 WHERE tenant_id = $1 AND id = $2")
+        .bind(t)
+        .bind(mover)
+        .bind(new_entity)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    confirm_sheet(&w, new_entity).await;
+    let run = run_for(&w, new_entity, MONTH).await;
+    assert_eq!(block(&w, run).await.state, RunAttendanceState::Open);
+    let error = send(&w, run).await.unwrap_err();
+    assert_eq!(refusal(&error), [("run", "ATTENDANCE_NOT_CONFIRMED")]);
+
+    confirm(&w).await;
+    calculate(&w, run).await;
+    let shown = block(&w, run).await;
+    assert_eq!(shown.state, RunAttendanceState::Used);
+    assert_eq!(shown.sheets.len(), 2);
+    let slip = payslip(&w, run, mover).await;
+    assert_eq!(line(&slip, "ABSENCE"), Some((Some(2), 40_000)));
+    assert_eq!(line(&slip, "LATE"), Some((Some(40), 1_667)));
+    assert_eq!(slip.facts.attendance.unwrap().sheets.len(), 2);
+    // The old legal entity does not pay him.
+    let old = run_of(&w, MONTH).await;
+    let page = PageRequest::new(None, None).unwrap();
+    let slips = payroll::payslips::list(&w.module, &caller(&w.hr), old, &page)
+        .await
+        .unwrap();
+    assert!(slips.items.iter().all(|slip| slip.employee_id != mover));
+
+    // The old sheet is opened again while the run of the new one waits for its approval: it is not locked.
+    send(&w, run).await.unwrap();
+    let reopen = SheetReopenInput {
+        reason: REASON.into(),
+    };
+    sheet::reopen(
+        &w.time,
+        &caller(&w.owner),
+        &meta(),
+        w.entity,
+        MONTH,
+        &reopen,
+    )
+    .await
+    .unwrap();
+    let error = approve_and_lock(&w, run).await.unwrap_err();
+    assert_eq!(refusal(&error), [("run", "ATTENDANCE_CHANGED")]);
+    let back = payroll::runs::get(&w.module, &caller(&w.hr), run)
+        .await
+        .unwrap();
+    assert_eq!(back.status, RunStatus::Calculated);
+    assert!(back.needs_recalculation);
+    w.db.drop_database().await;
+}
+
+/// Short hours of an hours-per-week pattern cost money only in a week that was his to work in full: not with a
+/// leave in it, and not in the week he joined.
+#[tokio::test]
+async fn a_week_with_leave_or_before_he_joined_is_never_short() {
+    let w = world().await;
+    let weekly = attendance::patterns::create(
+        &w.time,
+        &caller(&w.owner),
+        &meta(),
+        &WorkPatternInput {
+            name_ar: "ساعات أسبوعية".into(),
+            name_en: "Weekly hours".into(),
+            kind: PatternKind::Open,
+            color: None,
+            note: None,
+            work_days: Some(vec![7, 1, 2, 3, 4]),
+            periods: None,
+            ramadan_periods: None,
+            late_grace_minutes: None,
+            early_leave_grace_minutes: None,
+            late_counts_from: None,
+            check_in_opens_before: None,
+            check_in_closes_after: None,
+            check_out_closes_after: None,
+            missing_out_rule: None,
+            open_mode: Some(OpenMode::Weekly),
+            open_required_minutes: Some(2_400),
+            open_earliest: None,
+            open_latest: None,
+            ot_mode: Some(OvertimeMode::None),
+            ot_min_minutes: None,
+            ot_needs_assignment: None,
+            daily_cap_minutes: None,
+            is_default: None,
+            apply_from: None,
+        },
+    )
+    .await
+    .unwrap()
+    .id;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    set(&mut tx, "payroll.short_hours_deduction", "MINUTE_RATE").await;
+    // 9 hours a day: without one day a week has 36 of its 40 hours.
+    let odd = [(5, None, None), (12, None, None)];
+    let on_leave = employee(&mut tx, w.entity, "E6", &odd).await;
+    let joined = employee(&mut tx, w.entity, "E7", &[]).await;
+    for id in [on_leave, joined] {
+        sqlx::query(
+            "INSERT INTO time_shift_assignments (tenant_id, shift_id, employee_id, effective_from) \
+             VALUES ($1, $2, $3, DATE '2026-01-01')",
+        )
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(weekly)
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    // A Wednesday: two days of that week were his.
+    sqlx::query("UPDATE employees SET hire_date = DATE '2026-11-18' WHERE id = $1")
+        .bind(joined)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    approved_leave(&w, on_leave, "annual", nov(5), nov(5)).await;
+
+    confirm(&w).await;
+    let run = run_of(&w, MONTH).await;
+    // Only the second week: 4 hours at 25.00.
+    let slip = payslip(&w, run, on_leave).await;
+    assert_eq!(line(&slip, "SHORT_HOURS"), Some((Some(240), 10_000)));
+    assert_eq!(line(&slip, "ABSENCE"), None);
+    let slip = payslip(&w, run, joined).await;
+    assert_eq!(line(&slip, "SHORT_HOURS"), None);
+    w.db.drop_database().await;
+}
+
+// --- T-0203: the correction of a locked payslip beside a difference of its sheet ---------------------
+
+/// The punches of Sun 8 November arrive: he was there. The change waits on the sheet; returns its id and key.
+async fn he_was_there(w: &World) -> (Uuid, String) {
+    let owner = caller(&w.owner);
+    for (hour, direction) in [(8, PunchDirection::In), (17, PunchDirection::Out)] {
+        let input = PunchInput {
+            employee_id: w.absent,
+            punched_at: Timestamp::from_datetime(instant(8, hour, 0)),
+            direction,
+            note: None,
+        };
+        attendance::punches::create(&w.time, &owner, &meta(), &input)
+            .await
+            .unwrap();
+    }
+    let filter = DifferenceFilter {
+        legal_entity_id: w.entity,
+        status: SheetDifferenceStatus::Pending,
+        month: None,
+        added_to_month: None,
+    };
+    let page = PageRequest::new(None, None).unwrap();
+    let waiting = sheet::differences(&w.time, &owner, &filter, &page)
+        .await
+        .unwrap()
+        .items;
+    assert_eq!(waiting.len(), 1);
+    (waiting[0].id, waiting[0].facts_key.clone())
+}
+
+async fn add_to_december(w: &World, (id, facts_key): (Uuid, String)) {
+    let add_it = SheetDifferenceInput {
+        action: SheetDifferenceAction::Add,
+        accepted_minutes: None,
+        reason: None,
+        facts_key,
+    };
+    let settled = sheet::decide_difference(&w.time, &caller(&w.owner), &meta(), id, &add_it)
+        .await
+        .unwrap();
+    assert_eq!(settled.added_to_month.as_deref(), Some("2026-12"));
+}
+
+/// By the owner: the absent employee is HR himself, and nobody corrects his own payslip.
+async fn shown(w: &World, run: Uuid, draft: &PayslipCorrectionDraft) -> PayslipCorrectionPreview {
+    corrections::preview(&w.module, &caller(&w.owner), run, w.absent, draft)
+        .await
+        .unwrap()
+}
+
+async fn correct(w: &World, run: Uuid, draft: PayslipCorrectionDraft) -> i64 {
+    let input = PayslipCorrectionInput {
+        check: shown(w, run, &draft).await.check,
+        draft,
+        reason: REASON.into(),
+        consent_on: None,
+    };
+    let owner = caller(&w.owner);
+    let made = corrections::create(&w.module, &owner, &meta(), run, w.absent, &input)
+        .await
+        .unwrap();
+    made.figures.net_difference.halalas()
+}
+
+fn typed(code: &str, days: Option<i32>, amount: Option<i64>) -> PayslipCorrectionDraft {
+    PayslipCorrectionDraft {
+        lines: Some(vec![PayslipCorrectedLine {
+            code: code.into(),
+            days,
+            minutes: None,
+            amount: amount.map(Money::from_halalas),
+        }]),
+        ..PayslipCorrectionDraft::default()
+    }
+}
+
+/// The payslip used the confirmed sheet: the changed day is the sheet's difference, and it wins. The
+/// correction of the same payslip takes everything else, and both together pay the day once.
+#[tokio::test]
+async fn a_changed_day_is_paid_by_its_difference_and_not_by_a_correction_too() {
+    let w = world().await;
+    confirm(&w).await;
+    let november = run_of(&w, MONTH).await;
+    send(&w, november).await.unwrap();
+    approve_and_lock(&w, november).await.unwrap();
+    let difference = he_was_there(&w).await;
+
+    let preview = shown(&w, november, &PayslipCorrectionDraft::default()).await;
+    assert!(!preview.changed, "{:?}", preview.figures.lines);
+    let seen = preview.attendance;
+    assert!(seen.from_sheet);
+    assert_eq!((seen.differences_waiting, seen.differences_added), (1, 0));
+    let by_hand = typed("ABSENCE", Some(0), None);
+    let error = corrections::preview(&w.module, &caller(&w.owner), november, w.absent, &by_hand)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::ValidationFailed);
+    assert_eq!(error.details[0].code, "USE_SHEET");
+
+    // Both are used: a forgotten bonus as a correction, the day as a difference.
+    let corrected = correct(&w, november, typed("BONUS", None, Some(5_000))).await;
+    assert_eq!(corrected, 5_000, "the day is not in it");
+    let december = run_of(&w, "2026-12").await;
+    add_to_december(&w, difference).await;
+    calculate(&w, december).await;
+    let slip = payslip(&w, december, w.absent).await;
+    assert_eq!(line(&slip, DIFFERENCE), Some((None, 20_000)));
+    assert_eq!(line(&slip, "CORRECTION_ADDED"), Some((None, 5_000)));
+    let after = shown(&w, november, &PayslipCorrectionDraft::default()).await;
+    assert!(!after.changed, "nothing is left to correct");
+    assert_eq!(after.attendance.differences_added, 1);
+    w.db.drop_database().await;
+}
+
+/// The payslip was paid from live attendance: a difference of the sheet cannot be priced against it and pays
+/// nothing, so here the correction takes the day, once.
+#[tokio::test]
+async fn a_changed_day_of_a_live_payslip_is_paid_by_the_correction_only() {
+    let w = world().await;
+    confirm(&w).await;
+    source(&w, "LIVE").await;
+    let november = run_of(&w, MONTH).await;
+    send(&w, november).await.unwrap();
+    approve_and_lock(&w, november).await.unwrap();
+    // The company's choice of today does not change how the old payslip is read.
+    source(&w, "CONFIRMED_SHEET").await;
+    let difference = he_was_there(&w).await;
+
+    let preview = shown(&w, november, &PayslipCorrectionDraft::default()).await;
+    assert!(!preview.attendance.from_sheet);
+    let corrected = correct(&w, november, PayslipCorrectionDraft::default()).await;
+    assert_eq!(corrected, 20_000);
+    let december = run_of(&w, "2026-12").await;
+    add_to_december(&w, difference).await;
+    calculate(&w, december).await;
+    let slip = payslip(&w, december, w.absent).await;
+    assert_eq!(line(&slip, "CORRECTION_ADDED"), Some((None, 20_000)));
+    assert_eq!(line(&slip, DIFFERENCE), None);
+    assert!(warns(&slip, "ATTENDANCE_DIFFERENCE_NOT_PAID"));
+    w.db.drop_database().await;
+}
+
+/// Every waiting difference of `employee` (one for each changed day), added to the next salary.
+async fn add_all_differences(w: &World, employee: Uuid) {
+    let owner = caller(&w.owner);
+    let filter = DifferenceFilter {
+        legal_entity_id: w.entity,
+        status: SheetDifferenceStatus::Pending,
+        month: None,
+        added_to_month: None,
+    };
+    let page = PageRequest::new(None, None).unwrap();
+    let waiting = sheet::differences(&w.time, &owner, &filter, &page)
+        .await
+        .unwrap()
+        .items;
+    for one in waiting.iter().filter(|one| one.employee.id == employee) {
+        let input = SheetDifferenceInput {
+            action: SheetDifferenceAction::Add,
+            accepted_minutes: None,
+            reason: None,
+            facts_key: one.facts_key.clone(),
+        };
+        sheet::decide_difference(&w.time, &owner, &meta(), one.id, &input)
+            .await
+            .unwrap();
+    }
+}
+
+/// T-0228: the difference of a sick leave taken back gives back what each day lost in ITS sick year, and the
+/// year follows from all leaves, also those of more than two years ago.
+#[tokio::test]
+async fn a_sick_leave_over_the_turn_of_the_sick_year_gives_back_the_right_share() {
+    let w = world().await;
+    let day = |y, m, d| NaiveDate::from_ymd_opt(y, m, d).unwrap();
+    // His year runs from 10 November 2025 to 9 November 2026, with 30 days in it: the 8th and 9th are at
+    // 75 %, the 10th and 11th open the next year and are paid in full.
+    approved_leave(&w, w.refused, "sick", day(2025, 11, 10), day(2025, 12, 9)).await;
+    approved_leave(&w, w.refused, "sick", nov(8), nov(11)).await;
+    // The day of June 2024 opens a year to the end of May 2025, so December 2025 opens the one that still runs.
+    // Without that old day, January 2025 would have opened one that ended in January 2026.
+    approved_leave(&w, w.extra, "sick", day(2024, 6, 1), day(2024, 6, 1)).await;
+    approved_leave(&w, w.extra, "sick", day(2025, 1, 10), day(2025, 2, 8)).await;
+    approved_leave(&w, w.extra, "sick", day(2025, 12, 1), day(2025, 12, 30)).await;
+    approved_leave(&w, w.extra, "sick", nov(8), nov(8)).await;
+    confirm(&w).await;
+    taken_back(&w, w.refused, nov(8), nov(11)).await;
+    taken_back(&w, w.extra, nov(8), nov(8)).await;
+    let november = paid_november(&w).await;
+    for (employee, taken) in [(w.refused, (Some(2), 10_000)), (w.extra, (Some(1), 5_000))] {
+        let slip = payslip(&w, november, employee).await;
+        assert_eq!(line(&slip, "SICK_LEAVE_REDUCED"), Some(taken));
+        add_all_differences(&w, employee).await;
+    }
+    // Their differences give it back, so HR's list of underpaid sick leave has nothing about them.
+    let listed = payroll::sick_review::list(&w.module, &caller(&w.owner))
+        .await
+        .unwrap();
+    assert!(listed.items.is_empty());
+    let december = run_of(&w, "2026-12").await;
+    for (employee, amount) in [(w.refused, 10_000), (w.extra, 5_000)] {
+        let slip = payslip(&w, december, employee).await;
+        assert_eq!(line(&slip, DIFFERENCE), Some((None, amount)));
+    }
+    w.db.drop_database().await;
+}

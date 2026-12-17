@@ -384,10 +384,9 @@
       "wasOver": "Above the monthly limit when sent: {{total}} of {{limit}}"
     },
     "effect": {
-      "SHEET": "Once approved, the attendance sheet does not count these hours as late, early leave or short hours. A day without any punch stays an absence.",
-      "LATER_DIFFERENCE": "This month's attendance sheet is confirmed. An approval may show as a difference, which HR decides in a later month.",
-      "PAY_RUN_CLOSED": "This month's payroll was sent before its attendance sheet was confirmed. The request is recorded, but an approval changes nothing by itself. Contact HR.",
-      "pay": "An approval does not change the salary now: payroll does not read short absences yet, so where the company deducts late minutes, they may still be deducted."
+      "SHEET": "Once approved, the attendance sheet does not count these hours as late, early leave or short hours, and they are not deducted from the salary. A day without any punch stays an absence.",
+      "LATER_DIFFERENCE": "This month's attendance sheet is confirmed, so an approval does not change its numbers. If it shows as a difference, HR decides whether to add it to a later salary.",
+      "PAY_RUN_CLOSED": "This month's payroll was sent before its attendance sheet was confirmed. The request is recorded, but an approval changes nothing by itself. Contact HR."
     },
     "refused": {
       "TOO_FAR_AHEAD": "Choose a day within 62 days from today.",
@@ -434,7 +433,7 @@
       "over": "{{over}} above the monthly limit. The company warns and does not stop; the decision is yours.",
       "unavailable": "The reason and the attendance record couldn't be shown. The other details come from the request itself.",
       "applying": "The request is approved. It reaches the attendance record in a moment.",
-      "effect": "Once approved, the attendance sheet does not count these hours. If the month's sheet is confirmed, a difference may show, which HR decides.",
+      "effect": "Once approved, the attendance sheet does not count these hours, and they are not deducted from the salary. If the month's sheet is confirmed, its numbers do not change: a difference may show, and HR decides whether to add it to a later salary.",
       "noOthers": "He has no other short absence in this month.",
       "others_one": "{{count}} other request of his in this month",
       "others_other": "{{count}} other requests of his in this month",

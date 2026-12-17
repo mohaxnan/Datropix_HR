@@ -21,6 +21,9 @@
   (goes with a later integration branch). Reading only (no cargo/Docker); CI pending at read. q519-1..5 in T-0116. Review
   `reports/reviews/2026-12-17_claude-qa_PR519-delete-run.md`, records branch records/claude-qa-519. Lesson: for a delete, check the
   file sweep is a DB row (rolls back with a preview) before fearing byte loss.
+- 2026-12-17 (newest): worktree qa-511 (detached f7eff1a3) + merge-511. #511 T-0170 web part 3 (join names, legal basis, hints) fast lane
+  APPROVE + merged --no-ff (noreply); only claude-web notebook conflicted (both kept, T-0170 entry renumbered 60). q511-1..4. Review
+  `reports/reviews/2026-12-17_claude-qa_PR-511_T-0170-web-part3.md`. Reading + PR CI only. Card stays active.
 - 2026-12-17 (newest): worktree qa-515 (detached 202e518a) + merge worktree in the session scratchpad (a worktree beside qa-515 is outside
   the allowed dirs: Grep/Read blocked). #510 + #515 T-0208 web slices 1-3 fast lane APPROVE + merged --no-ff (noreply); conflicts: card,
   backend notebook (both kept, duplicate T-0210 line once) and `web/src/mocks/mockApiClient.ts` (papers links + custody `withRequests`).
@@ -1362,3 +1365,10 @@
 - 2026-12-17: fast lane #532 (T-0227 web leftovers) @ b4407c72 → APPROVE, merged locally (noreply); q532-1..4; card done, BOARD row.
   Lesson: when the server reuses one check for two people (`may_take_step(.., MEMBER|CALLER)`), list EVERY code that check can give under
   each field (including module errors that get their field rewritten) and match it against the web's map; here caller NOT_ALLOWED was missed.
+- 2026-12-17: #525 (T-0149 part 3, payroll from the sheet) @ d4b0a22c → APPROVE fast lane, not merged; q525-1..8.
+  Lesson: a difference priced as (month after − month before) in decided order telescopes; check every leave type is given back both ways.
+- 2026-12-17: fast lane #529 (T-0149 part 4b web, payroll from the confirmed sheet) @ 73112631 → APPROVE, NOT merged (goes with
+  #525/#527); q529-1..6; review reviews/PR-529_T-0149-part4b-web_review.md; records/claude-qa-529. Lesson: for "every pay text is
+  true per source", read the server's `match reading` AND what runs after it for every source (here `differences::due` runs for
+  NONE/LIVE too) — "attendance changes no pay" was almost true. Harness: a new worktree outside the session dir is unreadable →
+  switch the finished review worktree to the records branch instead.

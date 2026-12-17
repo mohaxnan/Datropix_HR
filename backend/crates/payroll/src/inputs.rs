@@ -9,7 +9,11 @@
 //! takes an [`audit::trail::mark`] before it, asks [`pay_moved_since`] as the last thing of the
 //! transaction, and starts again when that says yes (T-0223).
 //!
-//! Time passing is no change: attendance counts up to the day the stored payslips counted (a run of
+//! A run that was sent or approved is read the way it was calculated, whatever source of attendance the
+//! company chose since (T-0149, [`Basis::of`]). That its attendance sheet is still the confirmed one is
+//! checked before ([`crate::attendance_month`]).
+//!
+//! Time passing is no change: live attendance counts up to the day the stored payslips counted (a run of
 //! an unfinished month already says ATTENDANCE_PARTIAL). Names and counts that move no pay are left
 //! out of the comparison.
 
@@ -23,7 +27,9 @@ use kernel::{AppError, FieldError, Timestamp};
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::calc::{LineKind, LineUnit, WORK_DAYS_ADDED};
+use crate::attendance_difference;
+use crate::attendance_month::Basis;
+use crate::calc::{EARLY_LEAVE, LineKind, LineUnit, SHORT_HOURS, WORK_DAYS_ADDED};
 use crate::payslips::{CarryReason, Payslip, payslips_of};
 use crate::runs::{PayrollRun, calculate_up_to};
 use crate::{Payroll, field_error, query_failed};
@@ -45,7 +51,7 @@ const NO_INPUT: [&str; 7] = [
 /// thought of counts and costs a second look, never a wrong payslip. Whoever makes the calculation
 /// read more takes its name out. The attendance sheet is missing on purpose: payroll will read it
 /// (T-0149 part 3).
-const NO_INPUT_ACTIONS: [&str; 33] = [
+const NO_INPUT_ACTIONS: [&str; 34] = [
     "discipline.violation.acknowledge",
     "discipline.violation.record",
     "discipline.violation.statement",
@@ -56,6 +62,7 @@ const NO_INPUT_ACTIONS: [&str; 33] = [
     "payroll.entry_file.template",
     "payroll.payslip.download",
     "payroll.payslip.download_many",
+    "payroll.payslip_correction.download",
     "payroll.run.export_wps",
     "people.employee.link_user",
     "people.employee_contact.update",
@@ -215,6 +222,7 @@ pub(crate) async fn changed_since_calculation(
 ) -> Result<Vec<FieldError>, AppError> {
     let stored = payslips_of(tx, run.id, None).await?;
     let counted_to = attendance_counted_to(&stored, run.period_end.as_naive());
+    let basis = Basis::of(run, &stored, counted_to);
     sqlx::query("SAVEPOINT payroll_inputs")
         .execute(&mut **tx)
         .await
@@ -233,9 +241,7 @@ pub(crate) async fn changed_since_calculation(
     }
     // An error leaves the transaction to its caller, who drops it: that rolls everything back.
     // Boxed: the calculation is a large future inside the one that sends the run.
-    // A run that was sent does not wait for a correction made after it (T-0203).
-    let sent_at = run.reviewed_at.filter(|_| !run.status.is_open());
-    Box::pin(calculate_up_to(module, tx, run.id, counted_to, sent_at)).await?;
+    Box::pin(calculate_up_to(module, tx, run.id, basis)).await?;
     let now = payslips_of(tx, run.id, None).await?;
     sqlx::query("ROLLBACK TO SAVEPOINT payroll_inputs")
         .execute(&mut **tx)
@@ -294,12 +300,15 @@ fn reasons(old: &Payslip, new: &Payslip) -> Vec<&'static str> {
         .is_some_and(|(old, new)| old != new)
         || (!dates && fixed_pay(old) != fixed_pay(new));
     let days = |codes: &[&str]| quantities(old, codes) != quantities(new, codes);
+    let attendance = days(&["ABSENCE", "LATE", EARLY_LEAVE, SHORT_HOURS])
+        || due(old, attendance_difference::is_line_code)
+            != due(new, attendance_difference::is_line_code);
     let gosi = gosi_rates(old) != gosi_rates(new)
         || (!dates && !wage && due(old, is_gosi) != due(new, is_gosi));
     let mut found: Vec<&'static str> = [
         (dates, "EMPLOYMENT_DATES_CHANGED"),
         (wage, "WAGE_CHANGED"),
-        (days(&["ABSENCE", "LATE"]), "ATTENDANCE_CHANGED"),
+        (attendance, "ATTENDANCE_CHANGED"),
         (
             days(&["UNPAID_LEAVE", crate::calc::SICK_LEAVE_REDUCED]),
             "LEAVE_CHANGED",
@@ -436,6 +445,7 @@ mod tests {
             }),
             late_rule: LateRule::default(),
             overtime_day: Default::default(),
+            minutes: Default::default(),
         }
     }
 
@@ -472,6 +482,7 @@ mod tests {
                 attendance_computed_to: None,
                 carried_forward: vec![],
                 employment: Some(employment),
+                attendance: None,
             },
             warnings: vec![],
             component_names: vec![],

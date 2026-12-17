@@ -1,7 +1,12 @@
 //! Locked payslips that took too much for sick leave (T-0228). Until T-0228 the tiers of Art. 117 were
 //! counted over the 365 days before each leave; the law counts them in a year that starts with the first
-//! sick leave ([`leave::law::tier_days`]). That year always lies inside those days, so a locked payslip can
-//! only have paid too little.
+//! sick leave ([`leave::law::tier_days`]). Almost always that takes less. Only a leave over the end of a
+//! sick year can push a later one into a lower tier than before: such a payslip paid more, is not listed, and
+//! nothing is taken back.
+//!
+//! What is compared are the leaves the payslip counted: as at the confirmation of its attendance sheet, else
+//! as at the lock or at its last correction. A leave that changed since is settled by its own difference or
+//! correction, so no money is shown twice.
 //!
 //! This is a list for HR, nothing more: no payslip changes and nothing is paid by it. HR opens the
 //! payslip and makes a correction ([`crate::corrections`]); its figures are the ones that count, and
@@ -49,7 +54,8 @@ pub struct UnderpaidSickLeaveList {
     pub total_difference: Money,
 }
 
-/// (run, employee, month start and end, locked at, lines that stand, full wage of a correction, facts)
+/// (run, employee, month start and end, locked or corrected at, lines that stand, full wage of a correction,
+/// facts)
 type Row = (
     Uuid,
     Uuid,
@@ -123,10 +129,10 @@ pub async fn list(
         .await?;
     caller.require(&mut tx, RUN_READ).await?;
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT p.run_id, p.employee_id, r.period_start, r.period_end, r.locked_at, \
+        "SELECT p.run_id, p.employee_id, r.period_start, r.period_end, COALESCE(c.created_at, r.locked_at), \
          COALESCE(c.right_lines, p.lines), c.monthly_wage, p.facts \
          FROM payroll_payslips p JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
-         LEFT JOIN LATERAL (SELECT k.right_lines, k.monthly_wage FROM payroll_payslip_corrections k \
+         LEFT JOIN LATERAL (SELECT k.right_lines, k.monthly_wage, k.created_at FROM payroll_payslip_corrections k \
              WHERE k.tenant_id = p.tenant_id AND k.run_id = p.run_id AND k.employee_id = p.employee_id \
                AND k.cancel_reason IS DISTINCT FROM 'MISTAKE' ORDER BY k.seq DESC LIMIT 1) c ON true \
          WHERE p.tenant_id = $1 AND r.status = 'LOCKED' AND p.lines @> $2 \
@@ -138,19 +144,37 @@ pub async fn list(
     .await
     .map_err(query_failed("read locked payslips with sick days"))?;
 
-    let mut paid = Vec::with_capacity(rows.len());
-    let mut spans = Vec::with_capacity(rows.len());
-    for (run_id, employee_id, from, to, locked_at, lines, wage, facts) in rows {
+    let mut read = Vec::with_capacity(rows.len());
+    for row in rows {
+        let facts: PayslipFacts =
+            serde_json::from_value(row.7.clone()).map_err(|_| AppError::internal())?;
+        read.push((row, facts));
+    }
+    let versions_of = |facts: &PayslipFacts| -> Vec<Uuid> {
+        let sheets = facts.attendance.iter().flat_map(|used| &used.sheets);
+        sheets.filter_map(|sheet| sheet.version_id).collect()
+    };
+    let versions: Vec<Uuid> = read
+        .iter()
+        .flat_map(|(_, facts)| versions_of(facts))
+        .collect();
+    let confirmed = attendance::sheet::versions_confirmed_at(&mut tx, &versions).await?;
+
+    let mut paid = Vec::with_capacity(read.len());
+    let mut spans = Vec::with_capacity(read.len());
+    for ((run_id, employee_id, from, to, closed_at, lines, wage, _), facts) in read {
+        let confirmed_at = versions_of(&facts)
+            .iter()
+            .filter_map(|version| confirmed.get(version).copied())
+            .max();
         let lines: Vec<PayLine> =
             serde_json::from_value(lines).map_err(|_| AppError::internal())?;
-        let facts: PayslipFacts =
-            serde_json::from_value(facts).map_err(|_| AppError::internal())?;
         let employment = facts.employment;
         spans.push(SickSpan {
             employee_id,
             first: employment.as_ref().map_or(from, |e| e.first_day.as_naive()),
             last: employment.as_ref().map_or(to, |e| e.last_day.as_naive()),
-            closed_at: Some(locked_at),
+            closed_at: Some(confirmed_at.unwrap_or(closed_at)),
         });
         let wage = wage.or(employment.map(|e| e.monthly_wage));
         paid.push((run_id, employee_id, from, taken(&lines), wage));

@@ -7,6 +7,7 @@ use access::{Caller, DataScope, Grants};
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use db::TenantTx;
 use kernel::{AppError, CivilDate, EmployeeRef, PageInfo, PageRequest, Timestamp};
+use tenancy::settings::SheetPolicy;
 use uuid::Uuid;
 
 use super::days::{Decidable, SheetDay};
@@ -319,6 +320,8 @@ pub(super) async fn header(
         .flatten()
         .any(SheetDay::has_punch);
     let versions = scope.stored.map_or(0, |s| s.version_count);
+    // A confirmed sheet keeps its policy, but a pay run asks the setting at each calculation (T-0149 part 4b).
+    let chosen = tenancy::settings::sheet_policy(tx).await?.attendance_source;
     Ok(TimeSheet {
         legal_entity_id: scope.entity,
         month: month_text(scope.from),
@@ -337,7 +340,10 @@ pub(super) async fn header(
         confirmed_at: confirmed.map(|version| Timestamp::from_datetime(version.at)),
         confirmed_by,
         counts: counts_of(people, records),
-        policy: scope.policy,
+        policy: SheetPolicy {
+            attendance_source: chosen,
+            ..scope.policy
+        },
         no_punches: any_day && !people.is_empty() && !punched,
         suspicious_days: suspicious_days(people, records),
         team_reviews,

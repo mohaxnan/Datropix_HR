@@ -397,6 +397,7 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         ))
         .routes(routes!(payroll_month::get_payroll_month_check))
         .routes(routes!(payroll_month::get_payroll_month_state))
+        .routes(routes!(payroll_month::get_payroll_run_attendance))
         .routes(routes!(
             payroll::get_payroll_run,
             payroll::delete_payroll_run

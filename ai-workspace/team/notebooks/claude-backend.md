@@ -18,6 +18,13 @@
   engine carries the guard (`loans::decide_guard`); `DecideAttempt` has `last_step`. #525 must drop `days` and `since` in `lost_share_on` (card).
   LESSONS: a rule that depends on the whole history breaks silently behind a date limit in the query; take a field away so that the other branch does
   not compile instead of merging wrong; a shell command above about 30 KB is refused on Windows: write files with the Write tool.
+- 2026-12-17 IN REVIEW T-0203 with T-0149 part 3 (branch task/T-0203-basis, worktree `.claude/worktrees/be-t0203b`, on #525 and integration/0055-0058 (#528), no migration):
+  a correction reads attendance with `Basis::of`; `Basis.sent_at` took the place of the second argument of `calculate_up_to`; `attendance_month::read`
+  takes `crew` (everybody of the run) beside the people it reads. From a sheet the difference wins, from live attendance the correction.
+- 2026-12-17 IN REVIEW T-0149 part 3, server (branch task/T-0149-s3-payroll, worktree `.claude/worktrees/be-t0149c`, on top of #521, no migration): the run
+  reads the confirmed sheet, LIVE or NONE. `payroll/src/attendance_month.rs` (source, gate, what a payslip keeps), `attendance_difference.rs` (one line per
+  earlier month), `run_attendance.rs` (block of the run page), `attendance/src/sheet/pay.rs`. A payslip without `facts.attendance` is from the release
+  before: `Reading::Before`. Default CONFIRMED_SHEET: a test company that sends a run needs `payroll.attendance_source` = LIVE. Web 4b must ship with it.
 - 2026-12-17 IN REVIEW T-0210 server of slice 3 (branch …-s3 on top of s2, worktree `.claude/worktrees/t0210-s3`, migration 0053): `people::drafts` (one sealed
   JSON per row, `version`, ends after 30 days, job `people.employee_drafts.clean`) and `reports::person_summary` (PDF of chosen parts).
   `employees::create_in` and `contracts::create_in` = create inside the caller's transaction.

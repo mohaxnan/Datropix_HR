@@ -5,14 +5,14 @@
 //! [`unpaid_days`] counts the calendar days of APPROVED requests whose type pays nothing (`pay_bp //! no sick tiers) that fall inside the period. [`sick_reduced_days`] gives the sick days paid below the
 //! full wage (Art. 117 tiers, card T-0169). A type is read by exactly one of the two.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
 use kernel::AppError;
 use uuid::Uuid;
 
-use crate::law::{FULL_PAY_BP, PayTier, TieredLeave};
+use crate::law::{DayCount, FULL_PAY_BP, PayTier, TieredLeave, tier_days_in};
 use crate::query_failed;
 use crate::requests::LeaveStatus;
 use crate::tiers::{self, DaysOff, StoredLeave};
@@ -40,6 +40,30 @@ pub async fn unpaid_days(
     .map_err(query_failed("read unpaid leave days"))?;
     Ok(rows.into_iter().collect())
 }
+
+/// The codes of the leave types that pay nothing, as [`unpaid_days`] counts them (T-0149).
+pub async fn unpaid_type_codes(tx: &mut TenantTx) -> Result<HashSet<String>, AppError> {
+    let codes: Vec<String> = sqlx::query_scalar(
+        "SELECT code FROM (SELECT DISTINCT ON (code) code, pay_bp, pay_tiers FROM leave_types \
+         WHERE tenant_id = $1 ORDER BY code, effective_from DESC) t WHERE pay_bp = 0 AND pay_tiers IS NULL",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read unpaid leave types"))?;
+    Ok(codes.into_iter().collect())
+}
+
+/// (employee, type code, start, end, counted days, day count, tiers) of one approved request.
+type SickRow = (
+    Uuid,
+    String,
+    NaiveDate,
+    NaiveDate,
+    i32,
+    String,
+    Option<serde_json::Value>,
+);
 
 /// Approved sick days paid below the full wage (Art. 117, card T-0169), per employee, inside each
 /// employee's own `(employee, first, last)` span: one [`PayTier`] per rate with the days of the
@@ -132,6 +156,89 @@ fn counted_in(one: &StoredLeave, span: &SickSpan) -> bool {
         }
         None => one.status == LeaveStatus::Approved,
     }
+}
+
+/// (start, end, day count, tiers, decided at, taken back at, pays nothing) of a request that
+/// was approved.
+type OnceApproved = (
+    NaiveDate,
+    NaiveDate,
+    String,
+    Option<serde_json::Value>,
+    DateTime<Utc>,
+    Option<DateTime<Utc>>,
+    bool,
+);
+
+/// The share of the daily wage (basis points) that `date` loses as a day of a leave of type `code`, with the
+/// leaves as they were in force at `at`; None = now (q525-1). A leave that was taken back since still counts
+/// there: a confirmed attendance sheet keeps its day until the difference is settled. The day itself is no
+/// holiday, whatever was entered later. 10000 for an unpaid type ([`unpaid_days`]), 0 for one paid in full.
+pub async fn lost_share_on(
+    tx: &mut TenantTx,
+    employee: Uuid,
+    date: NaiveDate,
+    code: &str,
+    at: Option<DateTime<Utc>>,
+) -> Result<i32, AppError> {
+    // All of them since the first one: a date limit would start the sick year on a wrong day (T-0228).
+    let rows: Vec<OnceApproved> = sqlx::query_as(
+        "SELECT r.start_date, r.end_date, t.day_count, t.pay_tiers, r.decided_at, r.cancelled_at, \
+         t.pay_bp = 0 AND t.pay_tiers IS NULL \
+         FROM leave_requests r JOIN leave_types t ON t.tenant_id = r.tenant_id AND t.id = r.leave_type_id \
+         WHERE r.tenant_id = $1 AND r.employee_id = $2 AND r.leave_type_code = $3 \
+           AND (r.status = 'APPROVED' OR r.cancelled_at IS NOT NULL) AND r.start_date <= $4 \
+         ORDER BY r.decided_at, r.id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee)
+    .bind(code)
+    .bind(date)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the leaves behind a day"))?;
+    let in_force = |row: &OnceApproved| match at {
+        Some(at) => row.4 <= at && row.5.is_none_or(|back| back > at),
+        None => row.5.is_none(),
+    };
+    let covers = |row: &OnceApproved| row.0 <= date && date <= row.1;
+    // The one in force; else the last one that was (decided while the sheet was being confirmed).
+    let found = rows
+        .iter()
+        .position(|row| covers(row) && in_force(row))
+        .or_else(|| rows.iter().rposition(covers));
+    let Some(found) = found else {
+        // Requests are never deleted, so the day has one. Better no salary than a wrong one.
+        tracing::error!("a leave day of a confirmed sheet has no leave request");
+        return Err(AppError::internal());
+    };
+    if rows[found].6 {
+        return Ok(FULL_PAY_BP);
+    }
+    let mut leaves = Vec::new();
+    for (index, row) in rows.iter().enumerate() {
+        if index != found && (!in_force(row) || covers(row)) {
+            continue;
+        }
+        let (start, end, day_count, tiers, ..) = row;
+        leaves.push(TieredLeave {
+            start: *start,
+            end: *end,
+            day_count: DayCount::from_db(day_count).ok_or_else(AppError::internal)?,
+            tiers: match tiers {
+                Some(value) => {
+                    serde_json::from_value(value.clone()).map_err(|_| AppError::internal())?
+                }
+                None => Vec::new(),
+            },
+        });
+    }
+    let weekend = tenancy::current_settings(tx).await?.weekend_days;
+    let first = rows.iter().map(|row| row.0).min().unwrap_or(date);
+    let mut holidays = crate::holidays::dates_between(tx, first, date).await?;
+    holidays.remove(&date);
+    let tiers = tier_days_in(&leaves, date, date, &weekend, &holidays);
+    Ok(tiers.first().map_or(0, |tier| FULL_PAY_BP - tier.pay_bp))
 }
 
 /// The ANNUAL leave balance still available to an employee on `as_of` (hundredths of a day; may

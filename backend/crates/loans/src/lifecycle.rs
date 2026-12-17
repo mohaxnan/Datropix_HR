@@ -741,7 +741,8 @@ pub(crate) struct ChangeBy<'a> {
 
 /// Moves free SCHEDULED installments to the months after the last one (balance unchanged). Needs
 /// `loans.loan.manage`; never one's own loan. 409 IN_PAYROLL / POSTPONE_LIMIT / AFTER_EXIT /
-/// STALE. Audited.
+/// STALE, and `consent` CONSENT_REQUIRED when the new months take more than before and the employee's
+/// consent is missing (T-0228). Audited.
 pub async fn postpone(
     module: &Loans,
     caller: &Caller<'_>,
@@ -856,6 +857,7 @@ pub(crate) async fn apply_postpone(
         .max()
         .ok_or_else(AppError::internal)?;
     let mut next = add_months(last, 1);
+    let together = consent::before_change(tx, loan, by.today).await?;
     let mut moved = Vec::new();
     for (seq, from) in chosen {
         let to = first_open_month(tx, months, employee.legal_entity_id, next).await?;
@@ -902,6 +904,8 @@ pub(crate) async fn apply_postpone(
         moved.push((seq, from, to));
         next = add_months(to, 1);
     }
+    // With his other loans in the months they fall into (T-0228).
+    consent::refuse_heavier(tx, loan, together, by.today).await?;
     bump_version(tx, loan.id).await?;
     Ok(moved)
 }
@@ -1129,6 +1133,7 @@ pub(crate) async fn apply_reschedule(
     input: &ReschedulePlanInput,
     by: ChangeBy<'_>,
 ) -> Result<usize, AppError> {
+    crate::loans::lock_employee(tx, loan.employee_id).await?;
     let plan = plan_reschedule(tx, months, loan, employee, input, by.today).await?;
     plan.refuse_failures()?;
     // His own request for this plan is his consent.
