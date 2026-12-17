@@ -102,6 +102,8 @@ export function useNotificationText() {
     return t(key, {
       run: isPayrollRun(n) ? t(payrollRunKey(n), { period, entity, name }) : '',
       name,
+      actor: n.actor ? pick(n.actor.full_name_ar, n.actor.full_name_en) : '',
+      to: n.given_to ? pick(n.given_to.full_name_ar, n.given_to.full_name_en) : '',
       type,
       doc,
       letter,

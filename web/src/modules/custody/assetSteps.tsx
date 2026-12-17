@@ -68,7 +68,7 @@ export function useAssetSteps(reload: () => void): {
     return (
       <>
         {mayAssign && state === 'AVAILABLE' ? <RowButton icon={UserPlusIcon} label={t('assets.assign')} onClick={act('assign')} /> : null}
-        {mayAssign && movements && state === 'ASSIGNED' ? (
+        {mayAssign && movements && state === 'ASSIGNED' && me.state.status !== 'loading' ? (
           asset.current_employee_id === myId ? (
             <p className="max-w-60 text-xs text-muted-foreground">{t('own.note')}</p>
           ) : (
