@@ -575,9 +575,10 @@ pub(crate) async fn attach(
         return Ok(None);
     }
     let places: Vec<Uuid> = going.iter().map(|one| one.place_id).collect();
+    // A place closed since it was read (taken back, paid) is left as it is (d0063-3).
     sqlx::query(
         "UPDATE payroll_salary_places SET home_run_id = $3 \
-         WHERE tenant_id = $1 AND id = ANY($2) AND home_run_id IS NULL",
+         WHERE tenant_id = $1 AND id = ANY($2) AND home_run_id IS NULL AND closed_at IS NULL",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(&places)
