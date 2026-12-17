@@ -27,6 +27,7 @@ import { createPeopleHandlers, linkDecisionPapers } from './peopleHandlers';
 import { createReportsDb, createReportsHandlers } from './reportsHandlers';
 import { createScheduleDb, createScheduleHandlers } from './scheduleHandlers';
 import { createSettingsHandlers } from './settingsHandlers';
+import { createSickReviewHandlers } from './sickReviewMock';
 import { createSheetDb, createSheetHandlers } from './sheetHandlers';
 import { createTaskRulesDb, createTaskRulesHandlers } from './taskRulesMock';
 import { linkTaskRules } from './taskRunsMock';
@@ -117,6 +118,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     ...createTimeHandlers(time),
     ...createSheetHandlers(sheet),
     ...createTodayHandlers(),
+    ...createSickReviewHandlers(payroll),
     ...createPayrollHandlers(payroll),
     ...createLoansHandlers(loans),
     ...createEosHandlers(createEosDb({ loans, custody })),

@@ -16,6 +16,7 @@ import { loansApi } from './loansApi';
 import { regularInstallment, toPayOut } from './loansModel';
 import { LoanStageBadge, Money, RepaidBar, moneyClasses, tdClasses, thClasses, useMonthLabel } from './loansUi';
 import type { Loan, LoanStage, LoanSummary } from './loanTypes';
+import { MissingConsentLine } from './MissingConsent';
 import { LOANS_PATHS } from './paths';
 import { RequestLoanDialog } from './RequestLoanDialog';
 import { useLoansTranslation } from './useLoansTranslation';
@@ -250,6 +251,7 @@ export function LoansPage() {
           />
         )}
       </ForChosenEmployee>
+      {permissions.can(PERMISSION.loansRead) ? <MissingConsentLine /> : null}
       <FilterTabs
         label={t('manage.filter')}
         tabs={FILTERS.map((key) => ({ key, label: filterLabel(key) }))}

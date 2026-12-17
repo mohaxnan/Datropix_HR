@@ -291,6 +291,7 @@ const FIELD_ERRORS: Readonly<Record<string, string>> = {
 /** Refusals of the loan's state, not of a field → a sentence saying what happened and what to do. */
 const REFUSALS: readonly string[] = [
   'OWN_LOAN',
+  'CONSENT_REQUIRED',
   'STALE',
   'ALREADY_DISBURSED',
   'NO_PAYOUT_NEEDED',
@@ -340,3 +341,9 @@ export function fieldErrors<F extends string>(failure: Pick<ApiFailure, 'details
   }
   return errors;
 }
+
+/** Basis points → the number of a percentage, as text: 1234 → "12.34". */
+export const percentOf = (bp: number | null): string => String((bp ?? 0) / 100);
+
+/** The refusal while the employee's consent to the deduction is missing (T-0228). */
+export const CONSENT_REFUSED = 'refused.CONSENT_REQUIRED';

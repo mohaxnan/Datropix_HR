@@ -18,8 +18,9 @@ import { ChangeRequestDialog } from './ChangeRequestDialog';
 import { ChangeRequests } from './ChangeRequests';
 import { CorrectPayoutDialog } from './CorrectPayoutDialog';
 import { EndRequestDialog } from './EndRequestDialog';
+import { LoanConsentNote, goToPapers } from './LoanConsent';
 import { loansApi } from './loansApi';
-import { LoanPapers } from './LoanPapers';
+import { LoanPapers, mayOpenPapers } from './LoanPapers';
 import { LoanFacts, PayoutFacts, Schedule, StageNote } from './LoanSections';
 import { LoanTimeline } from './LoanTimeline';
 import { freeInstallments, loanActions, recordActions } from './loansModel';
@@ -81,6 +82,7 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
   // Until it is known whose loan this is, nothing is offered: nobody acts on their own loan.
   const known = me.state.status === 'ready';
   const own = me.state.status === 'ready' && me.state.data.employee_id === loan.employee_id;
+  const opensPapers = mayOpenPapers(permissions.can);
   const actions = loanActions(loan, { own, can: permissions.can });
   // One open request at a time; until the requests are read, asking for another is not offered.
   const mayAsk = changes.state.status === 'ready' && !requests.some((request) => request.status === 'PENDING');
@@ -174,6 +176,7 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
         </InlineMessage>
       ) : null}
       {known || loan.stage === 'AWAITING_APPROVAL' ? <StageNote loan={loan} own={own} /> : null}
+      {known && loan.consent_check ? <LoanConsentNote check={loan.consent_check} stage={loan.stage} own={own} onPapers={own || opensPapers ? goToPapers : undefined} className="mb-4" /> : null}
       <LoanFacts loan={loan} />
       <PayoutFacts loan={loan} onCorrect={known && correctPayout ? () => setCorrecting(true) : null} />
       {known ? <LoanPapers loan={loan} name={name} own={own} onClosed={() => void readAgain()} /> : null}

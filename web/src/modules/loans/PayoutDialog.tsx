@@ -6,6 +6,7 @@ import { FormDialog } from '@/modules/approvals/approvalsUi';
 import { Refused } from './ChangeFields';
 import type { Loan } from './loanTypes';
 import { EMPTY_PAYMENT, type PaymentValues, validatePayment } from './loansModel';
+import { goToPapers } from './LoanConsent';
 import { loansApi } from './loansApi';
 import { Money } from './loansUi';
 import { PaymentFields } from './PaymentFields';
@@ -60,7 +61,13 @@ export function PayoutDialog({
     >
       <PaymentFields values={values} errors={errors} today={today} onChange={(key, value) => setValues((current) => ({ ...current, [key]: value }))} />
       <InlineMessage tone="info">{t('payout.recordOnly')}</InlineMessage>
-      <Refused text={refused} />
+      <Refused
+        text={refused}
+        onPapers={() => {
+          onClose();
+          goToPapers();
+        }}
+      />
     </FormDialog>
   );
 }

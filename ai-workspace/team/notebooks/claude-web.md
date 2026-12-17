@@ -961,3 +961,11 @@
 - A settings link with `needs` is offered only to the holder of that permission.
 - `refusalOf`: `member` = who decides (or would get the step), `caller` = who gives it away.
 - `isMe` of `useAssignmentSteps` is null while unknown: compare with `=== false`.
+
+## 63. 2026-12-17 — T-0228 web: consent to a loan deduction, sick year, two lists (IN REVIEW, branch `task/T-0228-web`, on #534)
+- `loans/LoanConsent.tsx`: `LoanConsentNote` (the state in words, loan page and approval) and `ConsentQuestion` (request form). The consent is kept as the key of
+  the typed values: any change takes it back.
+- `/loans/<id>#papers` opens the loan at its papers (`LOANS_PATHS.loanPapers`); inside the page `goToPapers()`, also after closing a dialog.
+- Approvals loads the words of the loans lazily (`lazy` in `requestFactsUi`).
+- Mock: `consentCheck`, `previewLoan` (loansRules), `db.consents`; wage 10,000, limit 10 %, so the first loan of the mock misses a consent.
+  `createSickReviewHandlers(payroll, count)` in `sickReviewMock.ts`.

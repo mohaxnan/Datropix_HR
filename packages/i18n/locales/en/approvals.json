@@ -343,7 +343,9 @@
     "confirmReturn": "Return",
     "decided_APPROVE": "Your decision was recorded: approved.",
     "decided_REJECT": "Your decision was recorded: rejected.",
-    "decided_RETURN": "Your decision was recorded: returned for changes."
+    "decided_RETURN": "Your decision was recorded: returned for changes.",
+    "consentRequired": "This loan cannot get its final approval: the deduction is above the limit from which the employee's consent is asked for, and there is none. A paper the employee signed must be attached to the loan. Your decision was not saved.",
+    "toLoanPaper": "Open the loan at the signed paper"
   },
   "inbox": {
     "title": "Approvals",

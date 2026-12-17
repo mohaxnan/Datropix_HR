@@ -19,7 +19,7 @@ import { type ApprovalRequest, type Decision, type FormField, asApiObject } from
 import { FormDialog } from './approvalsUi';
 import { type AnswerErrors, type FormValues, serverAnswerErrors, toAnswers, valuesFromAnswers } from './designer/formModel';
 import { SentForLine } from './forWhom';
-import { RequestFactsLine } from './requestFactsUi';
+import { LoanPaperLink, RequestFactsLine } from './requestFactsUi';
 import { type Refusal, refusalOf } from './standIn';
 import { type FactsSource, RecordFacts, UnknownFacts } from './resubmitFacts';
 import { RequestFormFields } from './designer/RequestFormFields';
@@ -178,7 +178,7 @@ export function DecisionDialog({
     >
       {refusal ? (
         <InlineMessage tone="warning" role="alert">
-          {t(refusal.key)}
+          {t(refusal.key)} {refusal.consent ? <LoanPaperLink request={request} /> : null}
         </InlineMessage>
       ) : null}
       <SentForLine request={request} className="text-sm font-medium" />

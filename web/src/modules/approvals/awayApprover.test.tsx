@@ -175,6 +175,19 @@ describe('the approver is away (T-0206, slice 3)', () => {
     expect(await dialog.findByText(/Nobody can act on this step in the approver's place/)).toBeInTheDocument();
   });
 
+  it('a loan without the consent of the employee: says what is missing and leads to the paper (T-0228)', async () => {
+    const { request, view } = open({ extra: [refuse('decision', 409, 'CONFLICT', [{ field: 'consent', code: 'CONSENT_REQUIRED' }])] });
+    const loan = 'a0000000-0000-4000-8000-000000000001';
+    Object.assign(request, { assignee_membership_id: MOCK_ME, request_type_code: 'loan', entity_ref: loan });
+    const { user } = view();
+    await user.click(await button('Approve'));
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.click(dialog.getByRole('button', { name: 'Approve' }));
+    expect(await dialog.findByText(/A paper the employee signed must be attached to the loan/)).toBeInTheDocument();
+    expect(dialog.queryByText(/changed before your decision was saved/)).toBeNull();
+    expect(dialog.getByRole('link', { name: 'Open the loan at the signed paper' })).toHaveAttribute('href', `/loans/${loan}#papers`);
+  });
+
   it('the approver decided meanwhile: nothing is saved, and one press shows the present state', async () => {
     const { request, view } = open();
     const { user } = view();

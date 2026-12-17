@@ -2,6 +2,9 @@ import type { Schemas } from '@datropix/api-client';
 
 /** `/v1/loans/*` shapes of the contract (T-0154 B1). Money is integer halalas; months are `YYYY-MM`. */
 export type Loan = Schemas['Loan'];
+export type LoanConsentCheck = Schemas['LoanConsentCheck'];
+export type LoanMissingConsent = Schemas['LoanMissingConsent'];
+export type LoanPreview = Schemas['LoanPreview'];
 export type LoanInput = Schemas['LoanInput'];
 export type LoanInstallment = Schemas['LoanInstallment'];
 export type LoanKind = Schemas['LoanKind'];

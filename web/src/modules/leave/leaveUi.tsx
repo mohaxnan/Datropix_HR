@@ -71,6 +71,7 @@ export function Days({ x100, value }: { x100?: number; value?: number }) {
 /** One card per balance: available big, then entitled / adjustments / used / pending. */
 export function BalanceCards({ items, typeName }: { items: readonly LeaveBalance[]; typeName: (code: string) => string }) {
   const { t } = useLeaveTranslation();
+  const dates = useDateFormatters();
   return (
     <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
       {items.map((balance) => {
@@ -99,6 +100,13 @@ export function BalanceCards({ items, typeName }: { items: readonly LeaveBalance
                 </div>
               ))}
             </dl>
+            {balance.balance_rule === 'SICK_TIERS' ? (
+              <p className="mt-2 text-xs text-muted-foreground">
+                {balance.sick_year
+                  ? t('balance.sickYear', { from: dates.civil(balance.sick_year.first_day), to: dates.civil(balance.sick_year.last_day) })
+                  : t('balance.noSickYear')}
+              </p>
+            ) : null}
             {balance.not_counted ? (
               <p className="mt-2 text-xs text-muted-foreground">
                 {t('balance.notCountedWhy', { max: balance.not_counted.carry_over_max_days })}

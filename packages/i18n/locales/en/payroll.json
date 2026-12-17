@@ -1220,5 +1220,24 @@
     "whole": "Open the whole pay",
     "people_one": "1 employee",
     "people_other": "{{count}} employees"
+  },
+  "sickReview": {
+    "title": "Check sick leave deductions",
+    "line_one": "1 locked payslip took more for sick leave than is counted now",
+    "line_other": "{{count}} locked payslips took more for sick leave than is counted now",
+    "lineUnknown": "Locked payslips that may have taken more for sick leave than is counted now",
+    "why": "Why: sick days are now counted in a year that starts with the employee's first sick day. Before, the system counted them over the last 365 days, so some days fell into a tier with less pay.",
+    "todo": "No payslip changes and nothing is paid by itself. Check each payslip and correct it; the difference is paid after the correction. The final amount can differ if something else changed in that month.",
+    "total": "Differences together:",
+    "taken": "Deducted",
+    "right": "Deduction as counted now",
+    "difference": "Difference for the employee",
+    "waits": {
+      "NEXT_RUN": "After the correction a coming payroll run pays the difference.",
+      "FINAL_SETTLEMENT": "The employee has left: after the correction the difference goes into the final settlement."
+    },
+    "open": "Open payslip",
+    "emptyTitle": "No payslips to check",
+    "empty": "No locked payslip took more for sick leave than is counted now, or all of them are corrected."
   }
 }

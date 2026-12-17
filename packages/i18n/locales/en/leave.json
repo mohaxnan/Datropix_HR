@@ -21,9 +21,11 @@
     "used": "Used",
     "pending": "Waiting for approval",
     "availableHint": "Available balance",
-    "sickAvailableHint": "Sick leave days left within a year",
+    "sickAvailableHint": "Sick leave days left in its year",
     "notCounted": "Not counted",
-    "notCountedWhy": "Days above the carry-over limit ({{max}} days) at the end of past service years were lost and are not part of the available balance."
+    "notCountedWhy": "Days above the carry-over limit ({{max}} days) at the end of past service years were lost and are not part of the available balance.",
+    "sickYear": "Sick leave year: {{from}} to {{to}}. It began with the first sick day.",
+    "noSickYear": "No sick leave year is running today. A new one starts with the next sick day."
   },
   "my": {
     "title": "My leave",

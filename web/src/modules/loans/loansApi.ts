@@ -24,6 +24,10 @@ export const loansApi = {
   summary: (client: ApiClient, query: LoanFilter = {}) => client.GET('/v1/loans/summary', { params: { query: compact({ ...query }) } }),
   /** PENDING at once; the approvals request is opened in the same step. */
   request: (client: ApiClient, body: LoanInput) => client.POST('/v1/loans', { body }),
+  /** What the request would take from the wage, and whether the employee's consent is needed. Writes nothing. */
+  preview: (client: ApiClient, body: LoanInput) => client.POST('/v1/loans/preview', { body }),
+  /** Approved loans above the limit without the employee's consent (T-0228). */
+  missingConsent: (client: ApiClient) => client.GET('/v1/loans/missing-consent'),
   get: (client: ApiClient, id: string) => client.GET('/v1/loans/{loan_id}', { params: one(id) }),
   /** Records a payment made outside the system. Once only. */
   disburse: (client: ApiClient, id: string, body: DisburseInput) => client.POST('/v1/loans/{loan_id}/disburse', { params: one(id), body }),

@@ -18,6 +18,7 @@ import { PAYROLL_PATHS, isMonth, readRunsQuery } from './paths';
 import { payrollApi } from './payrollApi';
 import type { PayrollRun } from './payrollTypes';
 import { PhoneNet, RunStatusBadge, Sar, moneyClasses, tdClasses, thClasses, useLegalEntities } from './payrollUi';
+import { UnderpaidSickLine } from './UnderpaidSickLeave';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
 /** `/payroll/runs` — the monthly runs per legal entity, newest first; "New run" for one entity + month. */
@@ -52,6 +53,7 @@ export function PayrollRunsPage() {
           ) : null
         }
       />
+      {permissions.can(PERMISSION.payrollRunRead) ? <UnderpaidSickLine /> : null}
       {permissions.can(PERMISSION.payrollRunRead) ? (
         <MonthCard
           month={monthOf(today)}

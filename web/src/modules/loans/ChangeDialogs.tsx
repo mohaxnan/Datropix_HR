@@ -1,7 +1,10 @@
 import { useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { FormDialog } from '@/modules/approvals/approvalsUi';
 import { InstallmentPicker, ReasonField, Refused } from './ChangeFields';
+import { goToPapers } from './LoanConsent';
 import { loansApi } from './loansApi';
 import { type ChangeField, checkReason, freeInstallments } from './loansModel';
 import type { Loan } from './loanTypes';
@@ -109,7 +112,12 @@ export function RescheduleDialog({ loan, onClose, onSaved, onRefused }: DialogPr
     fields: ['installment_count', 'monthly_amount', 'from_month', 'reason'],
     onRefused,
   });
-  const ready = plan.preview?.ok === true;
+  const needsConsent = plan.preview?.consent_missing === true;
+  const ready = plan.preview?.ok === true && !needsConsent;
+  const toPapers = () => {
+    onClose();
+    goToPapers();
+  };
 
   function submit() {
     const { errors: wrong, body } = plan.check();
@@ -139,8 +147,16 @@ export function RescheduleDialog({ loan, onClose, onSaved, onRefused }: DialogPr
     >
       <PlanFields plan={plan} errors={errors} />
       {plan.preview ? <PlanPreview preview={plan.preview} /> : null}
+      {needsConsent && !refused ? (
+        <InlineMessage tone="warning" role="alert" className="flex flex-wrap items-center gap-3">
+          <span className="flex-1 basis-48">{t('consent.plan.staff')}</span>
+          <Button type="button" size="sm" variant="outline" onClick={toPapers}>
+            {t('consent.toPapers')}
+          </Button>
+        </InlineMessage>
+      ) : null}
       {ready ? <ReasonField value={reason} error={errors.reason} required onChange={setReason} /> : null}
-      <Refused text={refused} />
+      <Refused text={refused} onPapers={toPapers} />
     </FormDialog>
   );
 }

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
@@ -22,7 +22,8 @@ import {
   validateLoan,
 } from './loansModel';
 import { Money, useMonthLabel } from './loansUi';
-import type { Loan, LoanKind } from './loanTypes';
+import { ConsentQuestion } from './LoanConsent';
+import type { Loan, LoanKind, LoanPreview } from './loanTypes';
 import { useLoansTranslation } from './useLoansTranslation';
 
 const SERVER_FIELD: Record<string, keyof LoanFormValues> = {
@@ -45,10 +46,14 @@ const SERVER_CODE: Record<string, string> = {
   LOCKED_MONTH: 'conflict.LOCKED_MONTH',
 };
 
+/** The employee stops typing for this long before the server is asked what the request would take. */
+const PREVIEW_DELAY_MS = 500;
+
 /**
  * Request a loan or a salary advance: amount (SAR), number of monthly installments, first month,
  * note — with the installment plan shown as it is typed. `onBehalf` = HR files for an employee.
- * The request goes to approval at once (PENDING).
+ * The request goes to approval at once (PENDING). When it takes more of the wage than the limit, the employee reads how
+ * much and may give his consent: it belongs to exactly these values, and only his own request carries it (T-0228).
  */
 export function RequestLoanDialog({
   onBehalf,
@@ -83,6 +88,32 @@ export function RequestLoanDialog({
   const plan =
     amount && count && count <= MAX_INSTALLMENTS && /^\d{4}-\d{2}$/.test(values.first_month) ? installmentPlan(amount, count, values.first_month) : [];
 
+  const typed = validateLoan(values, { onBehalf, currentMonth }).body;
+  const key = typed ? JSON.stringify(typed) : null;
+  const [preview, setPreview] = useState<{ key: string; data: LoanPreview } | null>(null);
+  const [agreedTo, setAgreedTo] = useState<string | null>(null);
+  const shown = preview && preview.key === key && preview.data.consent_required ? preview.data : null;
+  const asked = useRef({ client, typed });
+  useEffect(() => {
+    asked.current = { client, typed };
+  });
+  useEffect(() => {
+    if (!key) return;
+    let active = true;
+    const timer = window.setTimeout(() => {
+      const { client: api, typed: body } = asked.current;
+      if (!body) return;
+      // A refusal here is said when the request is sent.
+      void callApi(() => loansApi.preview(api, body)).then((outcome) => {
+        if (active && outcome.ok) setPreview({ key, data: outcome.data });
+      });
+    }, PREVIEW_DELAY_MS);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [key]);
+
   async function submit() {
     const { errors: next, body } = validateLoan(values, { onBehalf, currentMonth });
     setErrors(next);
@@ -90,24 +121,45 @@ export function RequestLoanDialog({
     setSaving(true);
     setFailure(null);
     setConflict(null);
-    const outcome = await callApi(() => loansApi.request(client, body));
+    let needed = preview?.key === key ? preview.data : null;
+    if (!needed) {
+      // Never sent before he could read that his consent is asked for.
+      const before = await callApi(() => loansApi.preview(client, body));
+      if (!before.ok) {
+        setSaving(false);
+        return refused(before.failure);
+      }
+      needed = before.data;
+      setPreview({ key: JSON.stringify(body), data: needed });
+      if (needed.consent_required) {
+        setSaving(false);
+        requestAnimationFrame(() => document.getElementById('loan-consent')?.focus());
+        return false;
+      }
+    }
+    const consent = !onBehalf && needed.consent_required && agreedTo === key ? { consent: true } : {};
+    const outcome = await callApi(() => loansApi.request(client, { ...body, ...consent }));
     setSaving(false);
     if (outcome.ok) {
       onCreated(outcome.data);
       return false;
     }
+    return refused(outcome.failure);
+  }
+
+  function refused(problem: ApiFailure): boolean {
     const fields: LoanFormErrors = {};
-    for (const detail of outcome.failure.details) {
-      const key = SERVER_FIELD[detail.field] ?? (detail.code === 'NOT_LINKED' ? 'amount' : undefined);
-      if (key) fields[key] = SERVER_CODE[detail.code] ?? 'form.invalid';
+    for (const detail of problem.details) {
+      const field = SERVER_FIELD[detail.field] ?? (detail.code === 'NOT_LINKED' ? 'amount' : undefined);
+      if (field) fields[field] = SERVER_CODE[detail.code] ?? 'form.invalid';
     }
     if (Object.keys(fields).length > 0) {
       setErrors(fields);
       return true;
     }
-    const conflictKey = payrollConflictKey(outcome.failure);
+    const conflictKey = payrollConflictKey(problem);
     if (conflictKey) setConflict(conflictKey);
-    else setFailure(outcome.failure);
+    else setFailure(problem);
     return false;
   }
 
@@ -190,6 +242,11 @@ export function RequestLoanDialog({
         ) : (
           <p className="text-muted-foreground">{t('request.planEmpty')}</p>
         )}
+      </div>
+      <div aria-live="polite" className="empty:hidden">
+        {shown ? (
+          <ConsentQuestion preview={shown} own={!onBehalf} agreed={agreedTo === key} onAgree={(agreed) => setAgreedTo(agreed ? key : null)} />
+        ) : null}
       </div>
       {conflict ? (
         <InlineMessage tone="warning" role="alert">

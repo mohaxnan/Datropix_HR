@@ -69,6 +69,19 @@ consent. HR sees what is already wrong; the system repairs nothing by itself.
 longer compiles: drop the field AND read all leaves since the first one (no `since` in the query; holidays from the first start date). With the
 two-year limit the sick year could start on a wrong day without any error.
 
+## Web part (claude-web, 2026-12-17, branch task/T-0228-web, stands on the server branch)
+- **The employee's request.** The form asks the server what the request takes (`/v1/loans/preview`). Above the limit he reads his installment, his other
+  open loans and the share of his wage, and may tick "I agree". The tick starts empty, belongs to exactly these values, and `consent: true` goes only
+  with his own request. He may send without it: the form says what then happens. Sent quickly, the form stops at the question first.
+- **HR.** Nobody can tick for an employee; there was no such tick on the screens. Loan page and request page say `consent_check` in words.
+- **A refusal CONSENT_REQUIRED** (decision, decision in somebody's place, payout, new plan) says what is missing and leads to the signed papers
+  (`/loans/<id>#papers`). A heavier plan is not offered for saving. A new plan asked for by the employee is his consent, so he ticks that too.
+- **Lists.** `/loans/missing-consent` from the list of loans and `/payroll/underpaid-sick-leave` from the payroll page; both lines stand there only while
+  there is something. The second leads to the payslip, where the correction (T-0203 web) will be.
+- **Sick year** with first and last day on the balance card of the employee and in HR's drawer.
+- **Words:** what the system does ("is asked for above 10 %", "is counted now"), never what the law says. The sick list says "more than is counted now",
+  because the start of the next sick year waits for the lawyer.
+
 ## Acceptance criteria
 - [x] TC-SL-03 and TC-SL-05; a leave over the turn of a year; a leave taken back; two imported leaves over the same day
 - [x] Pay run, request, balance (one and many), preview of taking back and correction count the same way (one reader: `leave::tiers`)
@@ -86,3 +99,4 @@ two-year limit the sick year could start on a wrong day without any error.
 
 ## Log
 - 2026-12-17 claude-backend: card created and claimed; second reader confirmed both faults in the official text (PR #531 review).
+- 2026-12-17 claude-web: web part, branch task/T-0228-web; to be released together with the server.
