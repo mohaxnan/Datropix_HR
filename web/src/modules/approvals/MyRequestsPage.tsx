@@ -115,7 +115,7 @@ export function MyRequestsPage() {
                         </td>
                         <td data-label={t('requests.col.date')} className={tdClasses}>{dates.instant(request.submitted_at)}</td>
                         <td data-label={t('requests.col.status')} className={tdClasses}>
-                          <StatusBadge status={request.status} />
+                          <StatusBadge status={request.status} takenBack={request.taken_back_at} />
                         </td>
                         <td data-label={t('requests.col.currentStep')} className={tdClasses}>
                           {request.status === 'RETURNED' && !isSentFromRecord(request.request_type_code) ? (
