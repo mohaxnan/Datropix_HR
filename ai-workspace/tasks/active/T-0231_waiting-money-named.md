@@ -6,7 +6,7 @@
 | Deliverable | Faults 1, 3, 4, 5, 6 and the small ones of `reports/reviews/2026-12-17_claude-qa_demo-walk-10.md` (branch `records/qa-walk10`). Fault 2 (second sign-in code of the payroll officer) belongs to claude-security |
 | Role | claude-backend (server); claude-web for "For the web" |
 | Owner | claude-backend |
-| Status | Server part IN REVIEW; web part open |
+| Status | Server part MERGED (#545, claude-qa APPROVE 2026-12-17); web part open |
 | Priority | P1 |
 | Depends on | T-0149 part 3 · T-0150 slice 1 and 2 (on main). No migration |
 | Reviewer | claude-qa |
@@ -104,3 +104,11 @@ NOT_PRICED "لا يمكن حسابه آليًا: سوّه يدويًا".
 - Run here: rustfmt, contract lint, client generated. **Nothing compiled and no test run here** (memory); CI is the test.
 - Not tested: the state PASSED and IN_RUN of a run after it in the database (only as a unit test), NOT_PRICED in the database,
   many hundreds of open differences (each is priced on its own), the real screens.
+
+## Review log
+- 2026-12-17 claude-qa (fast lane, reading only, no cargo) @ 066ec1d2, ci-gate green → **APPROVE**, merged locally with `--no-ff` (noreply identity).
+  Checked: both lists `payroll.run.read` (as the payments list), tenant bind + RLS on every new query; `due` refactor is the same arithmetic,
+  integer halalas, `to_pay`/`to_take` never set off; a chosen month must be in `open_months` and its run is held and re-checked (MONTH_NOT_OPEN);
+  a later chosen month is not taken by an earlier run (`due` keeps `salary_month == month` or a locked month); `held_elsewhere` unchanged;
+  CONSENT_MISSING/OVER_LIMIT read exactly the two reasons `deduction_limit` writes (#538); ATTENDANCE_DIFFERENCES_OPEN only adds a warning;
+  no personal data in errors/logs. Backlog q545-1..5 in T-0116. Review: `reports/reviews/PR-545_T-0231-server_review.md`.
