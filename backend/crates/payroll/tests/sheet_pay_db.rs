@@ -901,9 +901,11 @@ async fn a_difference_against_the_employee_takes_one_day_once() {
         waits(&before),
         [(DIFFERENCE, 20_000, CarryReason::ConsentMissing)]
     );
-    let shown = block(&w, december).await.differences;
-    assert_eq!(shown[0].amount, -20_000);
-    assert_eq!(shown[0].waiting, Some(CarryReason::ConsentMissing));
+    let shown = block(&w, december).await;
+    assert!(shown.differences.is_empty());
+    let waiting = &shown.waiting_differences[0];
+    assert_eq!(waiting.amount, -20_000);
+    assert_eq!(waiting.reason, CarryReason::ConsentMissing);
     // The consent is for the amount he read, and it is not from tomorrow.
     let error = consent(&w, december, w.refused, -19_999).await.unwrap_err();
     assert_eq!(refusal(&error), [("amount", "CHANGED")]);

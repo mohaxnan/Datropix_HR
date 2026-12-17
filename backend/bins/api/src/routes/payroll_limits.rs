@@ -62,7 +62,7 @@ pub async fn list_payroll_sending_stops(
     params(PayrollRunPath),
     request_body = PayrollDifferenceConsentInput,
     responses(
-        (status = 200, description = "The run. The date of the employee's written consent to take back one attendance difference (`differences` of getPayrollRunAttendance with `waiting` CONSENT_MISSING) is recorded, for exactly this amount; calculate the run again to take it. Until then it waits and stays owed. `consent_on` null takes a wrong record back. The same date again changes nothing. Needs payroll.run.manage. 404 unknown run; 403 `employee_id` OWN_PAYSLIP; 409 `status` RUN_NOT_OPEN, `amount` CHANGED (the difference is another one by now: read it again); 400 `month` INVALID_FORMAT, `consent_on` IN_THE_FUTURE. Audited.", body = PayrollRun),
+        (status = 200, description = "The run. The date of the employee's written consent to take back one attendance difference (`waiting_differences` of getPayrollRunAttendance with CONSENT_MISSING) is recorded, for exactly this amount; calculate the run again to take it. Until then it waits and stays owed. `consent_on` null takes a wrong record back. The same date again changes nothing. Needs payroll.run.manage. 404 unknown run; 403 `employee_id` OWN_PAYSLIP; 409 `status` RUN_NOT_OPEN, `amount` CHANGED (the difference is another one by now: read it again); 400 `month` INVALID_FORMAT, `consent_on` IN_THE_FUTURE. Audited.", body = PayrollRun),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

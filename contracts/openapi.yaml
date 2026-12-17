@@ -7663,7 +7663,7 @@ paths:
         required: true
       responses:
         "200":
-          description: "The run. The date of the employee's written consent to take back one attendance difference (`differences` of getPayrollRunAttendance with `waiting` CONSENT_MISSING) is recorded, for exactly this amount; calculate the run again to take it. Until then it waits and stays owed. `consent_on` null takes a wrong record back. The same date again changes nothing. Needs payroll.run.manage. 404 unknown run; 403 `employee_id` OWN_PAYSLIP; 409 `status` RUN_NOT_OPEN, `amount` CHANGED (the difference is another one by now: read it again); 400 `month` INVALID_FORMAT, `consent_on` IN_THE_FUTURE. Audited."
+          description: "The run. The date of the employee's written consent to take back one attendance difference (`waiting_differences` of getPayrollRunAttendance with CONSENT_MISSING) is recorded, for exactly this amount; calculate the run again to take it. Until then it waits and stays owed. `consent_on` null takes a wrong record back. The same date again changes nothing. Needs payroll.run.manage. 404 unknown run; 403 `employee_id` OWN_PAYSLIP; 409 `status` RUN_NOT_OPEN, `amount` CHANGED (the difference is another one by now: read it again); 400 `month` INVALID_FORMAT, `consent_on` IN_THE_FUTURE. Audited."
           content:
             application/json:
               schema:
@@ -24962,7 +24962,7 @@ components:
           format: uuid
         month:
           type: string
-          description: "`YYYY-MM`: the month of the changed days, as in `differences[].month` of the run's attendance."
+          description: "`YYYY-MM`: the month of the changed days, as in `waiting_differences` of the run's attendance."
           pattern: ^\d{4}-\d{2}$
       additionalProperties: false
     CourtDecision:
@@ -25156,6 +25156,30 @@ components:
           description: |-
             By employee code. From the last calculation with the entries and contracts of now; empty when nobody stops
             it, before the first calculation and when the run was sent.
+    RunWaitingDifference:
+      type: object
+      description: A difference against an employee that the last calculation did not take. It stays owed (T-0229).
+      required:
+        - employee
+        - month
+        - amount
+        - reason
+      properties:
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        month:
+          type: string
+          description: "`YYYY-MM`: the month of the changed days."
+        amount:
+          type: integer
+          format: int64
+          description: "Halalas, below zero: what would be taken."
+        reason:
+          $ref: "#/components/schemas/CarryReason"
+          description: |-
+            CONSENT_MISSING (record the date of his written consent with
+            `/v1/payroll/runs/{run_id}/attendance-differences/consent`) or ART_93_HALF_WAGE_CAP (it does not fit into half of
+            the wage due this month).
     PaidDifference:
       type: object
       description: The differences of one attendance month that a payslip settles.
@@ -25199,6 +25223,11 @@ components:
         - differences
         - repeats_check
       properties:
+        waiting_differences:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunWaitingDifference"
+          description: Differences against employees that this run does not take yet, by employee code (T-0229).
         source:
           $ref: "#/components/schemas/SheetAttendanceSource"
           description: "What the company chose; for a run that was sent, approved or locked: what it was calculated from."
@@ -25299,14 +25328,6 @@ components:
         - month
         - amount
       properties:
-        waiting:
-          oneOf:
-            - $ref: "#/components/schemas/CarryReason"
-              description: |-
-                Not taken by this run, and why: CONSENT_MISSING (record the date with
-                `/v1/payroll/runs/{run_id}/attendance-differences/consent`) or ART_93_HALF_WAGE_CAP (no room this month). It stays
-                owed. Not sent when the run takes or pays it.
-            - type: "null"
         consent_on:
           oneOf:
             - $ref: "#/components/schemas/CivilDate"

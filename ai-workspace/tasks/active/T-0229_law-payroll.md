@@ -76,7 +76,8 @@ companies keep their rule and are asked.
   `over_by`, `entries[]` (`can_split`, `can_move`), `contract_ended_on`, `article_37`. Load it on the page of a calculated run and after a 409 `run`
   SENDING_STOPPED.
 - Lock: 409 `run` DEDUCTIONS_OVER_HALF, the run is open again.
-- `GET …/runs/{id}/attendance`: `differences[]` now have `waiting` (CONSENT_MISSING, ART_93_HALF_WAGE_CAP) and `consent_on`. Record the date with
+- `GET …/runs/{id}/attendance`: `waiting_differences[]` (`employee`, `month`, `amount`, `reason` CONSENT_MISSING or ART_93_HALF_WAGE_CAP) are those the run
+  does not take; `differences[]` carry `consent_on`. Record the date with
   `POST …/runs/{id}/attendance-differences/consent` `{employee_id, month, amount, consent_on}`; then calculate again.
 - `RunEntryInput` / `RunEntryUpdate` / `RunEntry`: `consent_on`, only with PRIOR_OVERPAYMENT.
 - `GET|POST /v1/payroll/employees/{id}/court-decisions`, `POST /v1/payroll/court-decisions/{id}/end`.

@@ -78,11 +78,21 @@ pub struct RunAttendanceDifference {
     /// Below zero: the date of the employee's written consent to this amount. Not sent without one (T-0229).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub consent_on: Option<CivilDate>,
-    /// Not taken by this run, and why: CONSENT_MISSING (record the date with
-    /// `/v1/payroll/runs/{run_id}/attendance-differences/consent`) or ART_93_HALF_WAGE_CAP (no room this month). It stays
-    /// owed. Not sent when the run takes or pays it.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub waiting: Option<CarryReason>,
+}
+
+/// A difference against an employee that the last calculation did not take. It stays owed (T-0229).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct RunWaitingDifference {
+    pub employee: EmployeeRef,
+    /// `YYYY-MM`: the month of the changed days.
+    pub month: String,
+    /// Halalas, below zero: what would be taken.
+    pub amount: i64,
+    /// CONSENT_MISSING (record the date of his written consent with
+    /// `/v1/payroll/runs/{run_id}/attendance-differences/consent`) or ART_93_HALF_WAGE_CAP (it does not fit into half of
+    /// the wage due this month).
+    pub reason: CarryReason,
 }
 
 /// The attendance of a payroll run (T-0149).
@@ -102,6 +112,9 @@ pub struct RunAttendance {
     pub left_out: Vec<EmployeeRef>,
     /// Differences of earlier months, by employee code.
     pub differences: Vec<RunAttendanceDifference>,
+    /// Differences against employees that this run does not take yet, by employee code (T-0229).
+    #[serde(default)]
+    pub waiting_differences: Vec<RunWaitingDifference>,
     /// The mark of who may be paid twice in the last calculation, for what and how much: sent back as
     /// `accept_repeats` when HR finds this list right. Null when nobody is.
     #[cfg_attr(feature = "openapi", schema(required = true))]
@@ -187,6 +200,7 @@ pub async fn of_run(
         overtime: Vec::new(),
         left_out: Vec::new(),
         differences: Vec::new(),
+        waiting_differences: Vec::new(),
         repeats_check: repeats_check(&payslips)?,
     };
     for (payslip, kept) in kept {
@@ -203,15 +217,20 @@ pub async fn of_run(
         if kept.left_out {
             out.left_out.push(employee.clone());
         }
-        let taken = kept.differences.iter().map(|d| (d, None));
-        let waiting = kept.waiting.iter().map(|w| (&w.difference, Some(w.reason)));
-        for (difference, waiting) in taken.chain(waiting) {
+        for waiting in &kept.waiting {
+            out.waiting_differences.push(RunWaitingDifference {
+                employee: employee.clone(),
+                month: waiting.difference.month.clone(),
+                amount: waiting.difference.amount,
+                reason: waiting.reason,
+            });
+        }
+        for difference in &kept.differences {
             out.differences.push(RunAttendanceDifference {
                 employee: employee.clone(),
                 month: difference.month.clone(),
                 amount: difference.amount,
                 consent_on: difference.consent_on,
-                waiting,
             });
         }
     }

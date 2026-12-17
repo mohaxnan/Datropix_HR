@@ -10965,7 +10965,7 @@ export interface components {
             consent_on?: components["schemas"]["CivilDate"] | null;
             /** Format: uuid */
             employee_id: string;
-            /** @description `YYYY-MM`: the month of the changed days, as in `differences[].month` of the run's attendance. */
+            /** @description `YYYY-MM`: the month of the changed days, as in `waiting_differences` of the run's attendance. */
             month: string;
         };
         /** @description What stops or spoils a salary of one legal entity and month, as of now. */
@@ -12600,6 +12600,8 @@ export interface components {
             /** @description What the company chose; for a run that was sent, approved or locked: what it was calculated from. */
             source: components["schemas"]["SheetAttendanceSource"];
             state: components["schemas"]["RunAttendanceState"];
+            /** @description Differences against employees that this run does not take yet, by employee code (T-0229). */
+            waiting_differences?: components["schemas"]["RunWaitingDifference"][];
         };
         /** @description A difference of an earlier month in the last calculation. */
         RunAttendanceDifference: {
@@ -12612,7 +12614,6 @@ export interface components {
             employee: components["schemas"]["EmployeeRef"];
             /** @description `YYYY-MM`: the month of the changed days. */
             month: string;
-            waiting?: components["schemas"]["CarryReason"] | null;
         };
         /** @description Overtime of one person in the last calculation. */
         RunAttendanceOvertime: {
@@ -12990,6 +12991,23 @@ export interface components {
             /** @description 1–2,000 employees of the run, in the order of the rows. */
             employee_ids: string[];
             language?: components["schemas"]["PayslipLanguage"] | null;
+        };
+        /** @description A difference against an employee that the last calculation did not take. It stays owed (T-0229). */
+        RunWaitingDifference: {
+            /**
+             * Format: int64
+             * @description Halalas, below zero: what would be taken.
+             */
+            amount: number;
+            employee: components["schemas"]["EmployeeRef"];
+            /** @description `YYYY-MM`: the month of the changed days. */
+            month: string;
+            /**
+             * @description CONSENT_MISSING (record the date of his written consent with
+             *     `/v1/payroll/runs/{run_id}/attendance-differences/consent`) or ART_93_HALF_WAGE_CAP (it does not fit into half of
+             *     the wage due this month).
+             */
+            reason: components["schemas"]["CarryReason"];
         };
         /**
          * @description What the employee says about his salary. RECEIVED: It arrived. He cannot take this back. NOT_RECEIVED: Nothing arrived, also when HR recorded a signed sheet. HR is told at once; he can still confirm later.
@@ -22359,7 +22377,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The run. The date of the employee's written consent to take back one attendance difference (`differences` of getPayrollRunAttendance with `waiting` CONSENT_MISSING) is recorded, for exactly this amount; calculate the run again to take it. Until then it waits and stays owed. `consent_on` null takes a wrong record back. The same date again changes nothing. Needs payroll.run.manage. 404 unknown run; 403 `employee_id` OWN_PAYSLIP; 409 `status` RUN_NOT_OPEN, `amount` CHANGED (the difference is another one by now: read it again); 400 `month` INVALID_FORMAT, `consent_on` IN_THE_FUTURE. Audited. */
+            /** @description The run. The date of the employee's written consent to take back one attendance difference (`waiting_differences` of getPayrollRunAttendance with CONSENT_MISSING) is recorded, for exactly this amount; calculate the run again to take it. Until then it waits and stays owed. `consent_on` null takes a wrong record back. The same date again changes nothing. Needs payroll.run.manage. 404 unknown run; 403 `employee_id` OWN_PAYSLIP; 409 `status` RUN_NOT_OPEN, `amount` CHANGED (the difference is another one by now: read it again); 400 `month` INVALID_FORMAT, `consent_on` IN_THE_FUTURE. Audited. */
             200: {
                 headers: {
                     [name: string]: unknown;

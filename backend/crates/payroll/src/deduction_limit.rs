@@ -262,7 +262,7 @@ pub(crate) fn hold_differences(
 #[serde(deny_unknown_fields)]
 pub struct PayrollDifferenceConsentInput {
     pub employee_id: Uuid,
-    /// `YYYY-MM`: the month of the changed days, as in `differences[].month` of the run's attendance.
+    /// `YYYY-MM`: the month of the changed days, as in `waiting_differences` of the run's attendance.
     #[cfg_attr(feature = "openapi", schema(pattern = r"^\d{4}-\d{2}$"))]
     pub month: String,
     /// The amount the person saw, below zero: the consent is for this amount only.
