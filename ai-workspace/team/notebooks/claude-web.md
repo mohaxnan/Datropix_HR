@@ -961,6 +961,12 @@
 - `refusalOf`: `member` = who decides (or would get the step), `caller` = who gives it away.
 - `isMe` of `useAssignmentSteps` is null while unknown: compare with `=== false`.
 
+## 62. 2026-12-17 — T-0226 web: delete a run, allowance without a code (IN REVIEW, branch `task/T-0226-web-delete`)
+- `DeleteRun.tsx`: `isDeletable` (open and never sent), `wasSent`, `DeleteRunDialog`. `rememberDeleted` / `useDeletedRun` = the list says it once, kept in memory only.
+- `componentCode` is gone: the server makes the code. Mock: `db.held` = what a run holds of other modules, for the preview.
+- The Excel mock has the hours column last, so that older test rows stay valid.
+- `node_modules` came from `web-t0206` (merged).
+
 ## 60. 2026-12-17 — T-0149 part 4b: payroll uses the confirmed sheet (IN REVIEW, branch `task/T-0149-4b-web`, joins #525)
 - `payroll/runAttendance.ts` = the read of `…/attendance`, the refusals of sending and locking, what is paid beside each other. `RunAttendanceBlock` = the block;
   `PaidTwiceDialog` = the second step before `accept_repeats`; `AttendanceFacts` = where one payslip took attendance from.
@@ -969,6 +975,23 @@
 - `LateChanges.refused.sheet` = refused because the sheet changed; nobody is named then, the comparison after the recalculation names them.
 - Words of the sheet page follow `sheet.policy.attendance_source` (`pay.truth`, `pay.do`, `pay.note`). Never write there that something changes pay without asking the source.
 - Mock: `db.attendance` (`runAttendanceMock.ts`). LIVE in tests unless they set it; the demo is CONFIRMED_SHEET and follows the sheet mock.
+
+## 63. 2026-12-17 — T-0203 web slice 1: correct a locked payslip (IN REVIEW, branch `task/T-0203-web`, on #529 and #533)
+- `correctionModel.ts` = the rules without React: `unitOf(code, {start, fromSheet})` (what HR types for a line, null = repaired elsewhere), `waysToClose`, `refusalOf`.
+  A new line code that HR may type goes there and nowhere else.
+- `CorrectPayslipPage` keeps the last preview on screen while the next one is calculated; `check` goes back with the save.
+- `PayslipCorrections.tsx`: section, card, paper button, closing dialog. `CorrectionsPage` = the open ones of the company.
+- Mock `mocks/correctionHandlers.ts`: `db.fixes`, `db.sheetDifferences`, `db.myEmployeeId`; `calculate` adds the correction lines by itself.
+- Lint refuses `left` and `right` as property names, also in mocks: name them otherwise.
+- In a test, `/^Delete/` finds every delete button of the run page: name the thing.
+
+## 62. 2026-12-17 — T-0227 web leftovers of the reviews (IN REVIEW, branch `task/T-0227-web-leftovers`, on #520)
+- `useLeaveGuard(unsaved, home)` also holds the browser's Back through a second history entry of the same page. Leave such a page with `guard.goTo`.
+- The search of `/all-requests` is state, not address (`searchOfOpened` brings it back from a request). A new filter that is a name: the same way.
+- `comparedItems(comparison)` decides whether there is a last month to compare with; do not test `previous_run_id` yourself.
+- A settings link with `needs` is offered only to the holder of that permission.
+- `refusalOf`: `member` = who decides (or would get the step), `caller` = who gives it away.
+- `isMe` of `useAssignmentSteps` is null while unknown: compare with `=== false`.
 ## 62. 2026-12-17 — T-0150 web of slice 1: paying the month (IN REVIEW, branch `task/T-0150-s1-web`, on #509)
 - `payroll/payments/`: `PaymentsPage` (list), `PaymentDialogs` (record, undo; `usePaymentSave` has the refusals, the key and the lost answer),
   `PaymentBlock` (one person: payslip page and panel), `paymentsUi` (badge, facts, bank file), `paymentsModel` (rules of the form).

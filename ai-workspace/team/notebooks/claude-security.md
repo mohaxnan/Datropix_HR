@@ -797,3 +797,18 @@
   - Backlog s529-1..4 (same-code tier change not "against"; LIVE/NONE text on differences; sick tier edge).
 - Lesson: for "paid once across two mechanisms", find the gate that freezes the shared input (here: reopen refused after send) and the
   price lookup that silently returns nothing when the other mechanism was used (rates_of → not_paid); then walk every order.
+
+## 7z21. 2026-12-17 — PR #536 T-0230 server, walk 9 faults (fast lane, reviewer + merger)
+- APPROVE @ 9e3b5b00 (ci-gate green). Merged locally (noreply, --no-ff) onto origin/main, clean. Static only.
+  - Task brief (`approvals/src/task_brief.rs`): allow-list per built-in type (leave = days + dates, never type), company forms keep
+    number/date/choice/yes-no + text only with `show_in_tasks`; amount/employee/attachment never; fields of the request's own form version;
+    given only when access=false, rule-made task, caller assignee or pool member (computed per read → gone on reassignment).
+  - Backlog s536-1..5 (code hash after full delete, «ال» strip edge, pool members see brief while assigned to one, give-away notice).
+- Lesson: a "brief without rights" bypass is safe when WHAT is an allow-list that defaults to nothing for new types, and WHO is
+  recomputed on every read; check both, and that the source id comes from the rule engine, not user input.
+
+## 7z20. 2026-12-17 — PR #530 re-review (T-0154 B3 custody damage; reviewer + merger)
+- APPROVE @ 0fd0c222 (ci-gate green); B1 fixed: hold query marks charges with `answered_at IS NULL AND deadline >= today` as waiting (Saudi day,
+  same clock as `may_object`), freshness compares on min(today, earliest waiting day). Merged with records/db-0059 onto d3269a97 (#518 web);
+  T-0116 conflict only (kept both). Backlog s530-14 (midnight race: objection `today` read before row lock), s530-15.
+- Lesson: when a fix moves a date into the freshness check, prove both directions: what waited still waits, and what was taken is still taken.

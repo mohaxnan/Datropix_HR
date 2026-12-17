@@ -12,6 +12,11 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-17 IN REVIEW T-0230 (branch task/T-0230-server, worktree `.claude/worktrees/t0230`), no migration. `approvals::TakenBack` = port by which a module
+  says that an approved record was taken back (leave, short absence); `approvals/src/task_brief.rs` = what a task may tell of a request;
+  `notices::settle` ends "waits for your decision" where the step ends. Not compiled locally.
+  LESSONS: a notice that asks for something must be ended where the question ends; a new built-in request type shows nothing in a task until it is
+  listed in `task_brief::SHOWN`.
 - 2026-12-17 IN REVIEW T-0154 B3 custody damage (branch task/T-0154-b3-custody-damage, worktree `.claude/worktrees/be-b3`, migration 0057), on top of
   #504 (nobody hands custody to himself; out of reach = 404 before any lock, `require_on_record`). `custody/src/{damage,objections,payroll,exit}.rs`,
   `payroll/src/custody_damage.rs`. Open: a remaining charge is not taken by the end-of-service settlement.

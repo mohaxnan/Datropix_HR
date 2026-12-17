@@ -10,19 +10,19 @@ use std::sync::Arc;
 use access::Caller;
 use axum::extract::State;
 use axum::http::StatusCode;
-use kernel::{CivilDate, PageRequest, SystemClock};
+use kernel::{CivilDate, PageRequest, SystemClock, TenantContext};
 use serde::{Deserialize, Serialize};
 use tasks::Tasks;
 use tasks::model::{
     NewTaskInput, Task, TaskActionInput, TaskAssigneeOptions, TaskBulkInput, TaskBulkResult,
     TaskChecklistInput, TaskChecklistTickInput, TaskComment, TaskCommentInput, TaskCommentPage,
     TaskCommentUpdateInput, TaskDoneInput, TaskDueFilter, TaskEventPage, TaskPage, TaskPriority,
-    TaskProgress, TaskProofMode, TaskReassignInput, TaskRecordFact, TaskRecordLink,
-    TaskRecordSummary, TaskRecordType, TaskReport, TaskRule, TaskRuleInput, TaskRuleList,
-    TaskRuleRunPage, TaskSeries, TaskSource, TaskState, TaskSummary, TaskTemplate,
-    TaskTemplateInput, TaskTemplateList, TaskUpdateInput, TaskView,
+    TaskProgress, TaskProofMode, TaskReassignInput, TaskRecordBrief, TaskRecordFact,
+    TaskRecordLine, TaskRecordLink, TaskRecordSummary, TaskRecordType, TaskReport, TaskRule,
+    TaskRuleInput, TaskRuleList, TaskRuleRunPage, TaskSeries, TaskSource, TaskState, TaskSummary,
+    TaskTemplate, TaskTemplateInput, TaskTemplateList, TaskUpdateInput, TaskView,
 };
-use tasks::records::{RecordFuture, RecordReader};
+use tasks::records::{BriefFuture, RecordFuture, RecordReader};
 use tasks::runs::RunFilter;
 use tasks::tasks::TaskFilter;
 use utoipa::IntoParams;
@@ -79,6 +79,7 @@ fn found(
         state,
         number,
         facts,
+        brief: None,
     }
 }
 
@@ -221,6 +222,30 @@ impl RecordReader for ApiRecords {
             self.read(caller, link)
                 .await
                 .unwrap_or_else(|| TaskRecordSummary::no_access(link))
+        })
+    }
+
+    fn request_brief<'a>(&'a self, tenant: TenantContext, request_id: Uuid) -> BriefFuture<'a> {
+        Box::pin(async move {
+            let engine = crate::routes::approvals::engine(&self.state);
+            // A failure is "nothing to show", as for the record itself; it is logged where it happens.
+            let brief = reports::request_print::brief(&engine, &tenant, request_id)
+                .await
+                .ok()??;
+            let lines = brief.lines.into_iter().map(|line| {
+                let ([label_ar, value_ar], [label_en, value_en]) = (line.ar, line.en);
+                TaskRecordLine {
+                    label_ar,
+                    label_en,
+                    value_ar,
+                    value_en,
+                }
+            });
+            Some(TaskRecordBrief {
+                title_ar: brief.title_ar,
+                title_en: brief.title_en,
+                lines: lines.collect(),
+            })
         })
     }
 }

@@ -162,6 +162,7 @@ fn base(field_type: FieldType, label_ar: &str, label_en: &str, required: bool) -
         default_yes: None,
         employee_scope: None,
         show_if: None,
+        show_in_tasks: false,
     }
 }
 

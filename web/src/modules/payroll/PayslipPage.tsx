@@ -1,6 +1,6 @@
 import { DownloadIcon, PrinterIcon } from 'lucide-react';
-import { Fragment, useState } from 'react';
-import { Link } from '@/app/router';
+import { Fragment, useEffect, useState } from 'react';
+import { Link, navigate, useLocationSearch } from '@/app/router';
 import { ApiFailureState, LoadingState, SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
@@ -22,6 +22,7 @@ import { carriedOf, formatHours, linesOfKind, warningText } from './payrollModel
 import type { PayLine } from './payrollTypes';
 import { Sar, useLegalEntities, useLineLabel } from './payrollUi';
 import { usePayrollTranslation } from './usePayrollTranslation';
+import { CorrectionPaperButton, PayslipCorrectionsSection } from './PayslipCorrections';
 import { useLeftPayslip } from './returnToRow';
 import { WorkDaysSection } from './WorkDays';
 
@@ -44,6 +45,13 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
   const language = usePdfLanguage();
   const [busy, setBusy] = useState(false);
   const [pdfFailure, setPdfFailure] = useState<ApiFailure | null>(null);
+
+  const search = useLocationSearch();
+  const [justCorrected] = useState(() => new URLSearchParams(search).has('corrected'));
+  // Said once: a reload must not say it again.
+  useEffect(() => {
+    if (justCorrected) navigate(PAYROLL_PATHS.payslip(runId, employeeId), { replace: true });
+  }, [justCorrected, runId, employeeId]);
 
   async function downloadPdf(month: string) {
     setBusy(true);
@@ -99,6 +107,11 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
                 <tr className={line.overtime ? undefined : 'border-b border-border'}>
                   <th scope="row" className="py-1.5 text-start font-normal">
                     {lineLabel(line)}
+                    {line.correction ? (
+                      <span className="mt-1 flex flex-wrap gap-2 print:hidden">
+                        <CorrectionPaperButton id={line.correction.id} month={line.correction.month} />
+                      </span>
+                    ) : null}
                     {line.rate_bp !== null ? (
                       <span className="text-muted-foreground"> ({t('payslip.rate', { rate: (line.rate_bp / 100).toFixed(2) })})</span>
                     ) : null}
@@ -162,6 +175,7 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
           {t('payslip.draft')}
         </InlineMessage>
       ) : null}
+      {current.status === 'LOCKED' ? <PayslipCorrectionsSection run={current} employeeId={employeeId} justSaved={justCorrected} /> : null}
       <article
         aria-labelledby="payslip-title"
         className="mx-auto flex max-w-3xl flex-col gap-6 rounded-card border border-border bg-card p-6 print:max-w-none print:border-0 print:p-0"

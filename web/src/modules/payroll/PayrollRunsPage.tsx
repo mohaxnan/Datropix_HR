@@ -9,10 +9,11 @@ import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
 import { useTodayCivilDate } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
-import { FormDialog, LoadMore, TableRegion } from '@/modules/approvals/approvalsUi';
+import { FormDialog, LoadMore, Notice, TableRegion } from '@/modules/approvals/approvalsUi';
 import { usePaged } from '@/modules/approvals/usePaged';
 import { monthOf } from '@/modules/leave/leaveModel';
 import { useMonthLabel } from '@/modules/time/timeUi';
+import { useDeletedRun } from './DeleteRun';
 import { MonthCard } from './MonthCard';
 import { PAYROLL_PATHS, isMonth, readRunsQuery } from './paths';
 import { RunPaymentState } from './payments/paymentsUi';
@@ -32,6 +33,7 @@ export function PayrollRunsPage() {
   const mayManage = permissions.can(PERMISSION.payrollRunManage);
   const entities = useLegalEntities();
   const monthLabel = useMonthLabel();
+  const deleted = useDeletedRun();
   const [month, setMonth] = useState('');
   const [creating, setCreating] = useState(mayManage && newMonth !== null);
   const list = usePaged((cursor) => payrollApi.listRuns(client, { legal_entity_id: entity ?? undefined, cursor }), [client, entity]);
@@ -53,6 +55,7 @@ export function PayrollRunsPage() {
           ) : null
         }
       />
+      <Notice text={deleted ? t('drop.done', { month: monthLabel(deleted.month), entity: entities.name(deleted.legal_entity_id) }) : null} />
       {permissions.can(PERMISSION.payrollRunRead) ? (
         <MonthCard
           month={monthOf(today)}
@@ -158,7 +161,7 @@ export function PayrollRunsPage() {
       {creating ? (
         <NewRunDialog
           entities={entities.list.map((item) => ({ id: item.id, name: entities.name(item.id) }))}
-          // With several entities HR chooses: a run of the wrong one cannot be deleted (walk 8).
+          // With several entities HR chooses: a run of the wrong one is easy to miss (walk 8).
           defaultEntity={entity ?? (entities.list.length === 1 ? entities.list[0]!.id : '')}
           defaultMonth={newMonth}
           onClose={() => {
