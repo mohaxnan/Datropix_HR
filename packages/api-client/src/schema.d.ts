@@ -11216,6 +11216,17 @@ export interface components {
         PaymentMethod: "BANK_TRANSFER" | "NO_BANK_ACCOUNT";
         /** @enum {string} */
         PayoutMethod: "BANK_TRANSFER" | "CASH" | "CHEQUE";
+        /** @description Somebody from whom a run takes more than half of the wage due, because a recorded court decision allows it. */
+        PayrollAllowedByCourt: {
+            /** @description Everything deducted of the wage due. */
+            amount: components["schemas"]["Money"];
+            decided_on: components["schemas"]["CivilDate"] | null;
+            employee: components["schemas"]["EmployeeRef"];
+            /** @description Half of the wage due. */
+            half: components["schemas"]["Money"];
+            /** @description `amount` less `half`. */
+            over_by: components["schemas"]["Money"];
+        };
         PayrollAmounts: {
             deductions: components["schemas"]["Money"];
             /** Format: int64 */
@@ -11531,8 +11542,10 @@ export interface components {
         };
         /** @enum {string} */
         PayrollSendingStopCode: "DEDUCTIONS_OVER_HALF" | "CONSENT_MISSING" | "CONTRACT_ENDED";
-        /** @description Who stops a run from being sent. */
+        /** @description Who stops a run from being sent, and from whom it takes more than half with a court decision. */
         PayrollSendingStops: {
+            /** @description By employee code, in every status of the run, so whoever approves it sees them too. The number of the judgment is not here. Empty for a run sent before T-0229. */
+            allowed_by_court: components["schemas"]["PayrollAllowedByCourt"][];
             /**
              * @description By employee code. From the last calculation with the entries and contracts of now; empty when nobody stops
              *     it, before the first calculation and when the run was sent.
@@ -24084,7 +24097,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Who stops this run from being sent for approval, why, how much, and which typed entries can be split or moved. The law does not let the company send it as it is (reviewPayrollRun answers 409 `run` SENDING_STOPPED). Empty when nobody does, before the first calculation and when the run was sent. Needs payroll.run.read. 404 unknown run. */
+            /** @description Who stops this run from being sent for approval, why, how much, and which typed entries can be split or moved. The law does not let the company send it as it is (reviewPayrollRun answers 409 `run` SENDING_STOPPED). `items` is empty when nobody does, before the first calculation and when the run was sent. `allowed_by_court` names, in every status, from whom more than half of the wage due is deducted with a court decision: show it to whoever approves the run. Needs payroll.run.read. 404 unknown run. */
             200: {
                 headers: {
                     [name: string]: unknown;

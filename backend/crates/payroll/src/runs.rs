@@ -2234,6 +2234,21 @@ async fn review_once(
         .into_iter()
         .find(|(id, _, _)| *id == run.legal_entity_id)
         .ok_or_else(AppError::internal)?;
+    let mut facts = json!({
+        "month": run.month,
+        "legal_entity_name_ar": entity_name_ar,
+        "legal_entity_name_en": entity_name_en,
+        "employee_count": run.employee_count,
+        "gross_total": run.gross_total.halalas(),
+        "deduction_total": run.deduction_total.halalas(),
+        "net_total": run.net_total.halalas(),
+    });
+    // Somebody is deducted more than half of his wage, with a court decision: the approver is told (s538-1).
+    let (above, above_total) = crate::sending::above_half_of_run(&mut tx, run_id).await?;
+    if above > 0 {
+        facts["above_half_count"] = json!(above);
+        facts["above_half_total"] = json!(above_total);
+    }
     let approval = approvals::requests::submit_in(
         &module.attendance.approvals,
         &mut tx,
@@ -2243,15 +2258,7 @@ async fn review_once(
             request_type_code: APPROVAL_TYPE_CODE.to_owned(),
             subject_ref: None,
             entity_ref: Some(run_id),
-            facts: Some(json!({
-                "month": run.month,
-                "legal_entity_name_ar": entity_name_ar,
-                "legal_entity_name_en": entity_name_en,
-                "employee_count": run.employee_count,
-                "gross_total": run.gross_total.halalas(),
-                "deduction_total": run.deduction_total.halalas(),
-                "net_total": run.net_total.halalas(),
-            })),
+            facts: Some(facts),
         },
     )
     .await?;

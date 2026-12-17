@@ -19,7 +19,7 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use crate::calc::{LineKind, WORK_DAYS_DEDUCTED};
-use crate::deduction_limit::allowances;
+use crate::deduction_limit::{PayslipDeductionLimit, allowances, decision_dates};
 use crate::payslips::{Payslip, payslips_of};
 use crate::runs::{
     EntryKind, PRIOR_OVERPAYMENT, PayrollRun, RunEntry, RunStatus, entries_of, load,
@@ -103,13 +103,32 @@ pub struct PayrollSendingStop {
     pub article_37: bool,
 }
 
-/// Who stops a run from being sent.
+/// Somebody from whom a run takes more than half of the wage due, because a recorded court decision allows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayrollAllowedByCourt {
+    pub employee: EmployeeRef,
+    /// Everything deducted of the wage due.
+    pub amount: Money,
+    /// Half of the wage due.
+    pub half: Money,
+    /// `amount` less `half`.
+    pub over_by: Money,
+    /// The date of the decision. Null when it was ended since: the lock then refuses the run.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub decided_on: Option<CivilDate>,
+}
+
+/// Who stops a run from being sent, and from whom it takes more than half with a court decision.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct PayrollSendingStops {
     /// By employee code. From the last calculation with the entries and contracts of now; empty when nobody stops
     /// it, before the first calculation and when the run was sent.
     pub items: Vec<PayrollSendingStop>,
+    /// By employee code, in every status of the run, so whoever approves it sees them too. The number of the
+    /// judgment is not here. Empty for a run sent before T-0229.
+    pub allowed_by_court: Vec<PayrollAllowedByCourt>,
 }
 
 /// [`PayrollSendingStop`] before the names.
@@ -154,13 +173,26 @@ pub async fn of_run(
     let run = load(&mut tx, run_id)
         .await?
         .ok_or_else(AppError::not_found)?;
+    let payslips = payslips_of(&mut tx, run_id, None).await?;
     let stops = if run.status == RunStatus::Calculated {
-        let payslips = payslips_of(&mut tx, run_id, None).await?;
         stops_of(&mut tx, run.period_start.as_naive(), &payslips).await?
     } else {
         Vec::new()
     };
-    let people: Vec<Uuid> = stops.iter().map(|stop| stop.employee).collect();
+    let stopped: HashSet<Uuid> = stops
+        .iter()
+        .filter(|stop| stop.code == PayrollSendingStopCode::DeductionsOverHalf)
+        .map(|stop| stop.employee)
+        .collect();
+    let mut allowed = above_half(&payslips);
+    allowed.retain(|(payslip, _)| !stopped.contains(&payslip.employee_id));
+    let allowed_ids: Vec<Uuid> = allowed.iter().map(|(p, _)| p.employee_id).collect();
+    let dates = decision_dates(&mut tx, &allowed_ids).await?;
+    let people: Vec<Uuid> = stops
+        .iter()
+        .map(|stop| stop.employee)
+        .chain(allowed_ids)
+        .collect();
     let org = module.attendance.approvals.org.clone();
     let names = org.names(&mut tx, &people).await?;
     tx.commit().await?;
@@ -183,7 +215,47 @@ pub async fn of_run(
             })
         })
         .collect::<Result<Vec<_>, AppError>>()?;
-    Ok(PayrollSendingStops { items })
+    let allowed_by_court = allowed
+        .into_iter()
+        .map(|(payslip, limit)| {
+            let id = payslip.employee_id;
+            Ok(PayrollAllowedByCourt {
+                employee: names.get(&id).cloned().ok_or_else(AppError::internal)?,
+                amount: Money::from_halalas(limit.taken),
+                half: Money::from_halalas(limit.half),
+                over_by: Money::from_halalas(limit.taken - limit.half),
+                decided_on: dates.get(&id).copied().map(CivilDate::from_naive),
+            })
+        })
+        .collect::<Result<Vec<_>, AppError>>()?;
+    Ok(PayrollSendingStops {
+        items,
+        allowed_by_court,
+    })
+}
+
+/// The payslips that take more than half of the wage due.
+fn above_half(payslips: &[Payslip]) -> Vec<(&Payslip, PayslipDeductionLimit)> {
+    payslips
+        .iter()
+        .filter_map(|payslip| Some((payslip, payslip.facts.deduction_limit?)))
+        .filter(|(_, limit)| limit.is_over(None))
+        .collect()
+}
+
+/// (people, halalas above the half) of a run that is sent: what its approver is told in the request. Nobody
+/// stops it, so each of them has a court decision.
+pub(crate) async fn above_half_of_run(
+    tx: &mut TenantTx,
+    run_id: Uuid,
+) -> Result<(usize, i64), AppError> {
+    let payslips = payslips_of(tx, run_id, None).await?;
+    let found = above_half(&payslips);
+    let total = found
+        .iter()
+        .map(|(_, limit)| limit.taken - limit.half)
+        .sum();
+    Ok((found.len(), total))
 }
 
 /// Who among `payslips` (of one run whose month starts on `from`) stops it, in their order.

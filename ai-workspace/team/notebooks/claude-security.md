@@ -812,3 +812,11 @@
   same clock as `may_object`), freshness compares on min(today, earliest waiting day). Merged with records/db-0059 onto d3269a97 (#518 web);
   T-0116 conflict only (kept both). Backlog s530-14 (midnight race: objection `today` read before row lock), s530-15.
 - Lesson: when a fix moves a date into the freshness check, prove both directions: what waited still waits, and what was taken is still taken.
+
+## 7z21. 2026-12-17 — PR #538 T-0229 law payroll server (fast lane, reviewer only, no merge)
+- APPROVE @ 04151956. Static only; rust pending when read. Review file reports/security/2026-12-17_PR538-T-0229-law-payroll-review.md, backlog s538-1..6.
+  - Half: `taken` counts every non-"not earned" line; loans/penalties/corrections/custody capped, typed stops, differences wait whole
+    (not in `differences` → next run takes them again). Old CALCULATED runs flagged outdated in `load` → send refused; ended decision → lock reopens.
+  - Join notes for #530 (pass-2 room, CarryReason, PayslipFacts literals, lock_once) and #534 (loan consent must not reuse 0061).
+- Lesson: for "waits, not lost", check that the waiting item leaves the list the once-only query reads (`held_elsewhere`) and that the
+  next run's filter (`passed` months) lets it in again.

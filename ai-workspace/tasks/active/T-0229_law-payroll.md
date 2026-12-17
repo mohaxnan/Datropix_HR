@@ -80,6 +80,9 @@ companies keep their rule and are asked.
 - `GET /v1/payroll/runs/{run_id}/sending-stops` → `items[]`: `employee`, `code` (DEDUCTIONS_OVER_HALF, CONSENT_MISSING, CONTRACT_ENDED), `amount`, `limit`,
   `over_by`, `entries[]` (`can_split`, `can_move`), `contract_ended_on`, `article_37`. Load it on the page of a calculated run and after a 409 `run`
   SENDING_STOPPED.
+- `allowed_by_court[]` of the same answer (`employee`, `amount`, `half`, `over_by`, `decided_on`), in every status of the run: show it to whoever approves.
+  The approval request carries `above_half_count` and `above_half_total` only when there is somebody (words: `reports/src/request_words.rs`); whoever may not
+  see pay gets the count alone.
 - Lock: 409 `run` DEDUCTIONS_OVER_HALF, the run is open again.
 - `GET …/runs/{id}/attendance`: `waiting_differences[]` (`employee`, `month`, `amount`, `reason` CONSENT_MISSING or ART_93_HALF_WAGE_CAP) are those the run
   does not take; `differences[]` carry `consent_on`. Record the date with

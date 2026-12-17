@@ -135,6 +135,23 @@ pub(crate) async fn allowances(
         .collect())
 }
 
+/// The dates of the court decisions in force of `employees`.
+pub(crate) async fn decision_dates(
+    tx: &mut TenantTx,
+    employees: &[Uuid],
+) -> Result<HashMap<Uuid, NaiveDate>, AppError> {
+    let rows: Vec<(Uuid, NaiveDate)> = sqlx::query_as(
+        "SELECT employee_id, decided_on FROM payroll_court_decisions \
+         WHERE tenant_id = $1 AND employee_id = ANY($2) AND ended_at IS NULL",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employees)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the dates of court decisions"))?;
+    Ok(rows.into_iter().collect())
+}
+
 /// Runs among `calculated` from the release before T-0229: their payslips do not say what is taken of the
 /// wage due, so they are calculated again before they are sent.
 pub(crate) async fn outdated(

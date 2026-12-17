@@ -39,7 +39,7 @@ pub struct CourtDecisionPath {
     operation_id = "listPayrollSendingStops",
     params(PayrollRunPath),
     responses(
-        (status = 200, description = "Who stops this run from being sent for approval, why, how much, and which typed entries can be split or moved. The law does not let the company send it as it is (reviewPayrollRun answers 409 `run` SENDING_STOPPED). Empty when nobody does, before the first calculation and when the run was sent. Needs payroll.run.read. 404 unknown run.", body = PayrollSendingStops),
+        (status = 200, description = "Who stops this run from being sent for approval, why, how much, and which typed entries can be split or moved. The law does not let the company send it as it is (reviewPayrollRun answers 409 `run` SENDING_STOPPED). `items` is empty when nobody does, before the first calculation and when the run was sent. `allowed_by_court` names, in every status, from whom more than half of the wage due is deducted with a court decision: show it to whoever approves the run. Needs payroll.run.read. 404 unknown run.", body = PayrollSendingStops),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

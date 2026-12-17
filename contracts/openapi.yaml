@@ -7632,7 +7632,7 @@ paths:
             format: uuid
       responses:
         "200":
-          description: Who stops this run from being sent for approval, why, how much, and which typed entries can be split or moved. The law does not let the company send it as it is (reviewPayrollRun answers 409 `run` SENDING_STOPPED). Empty when nobody does, before the first calculation and when the run was sent. Needs payroll.run.read. 404 unknown run.
+          description: "Who stops this run from being sent for approval, why, how much, and which typed entries can be split or moved. The law does not let the company send it as it is (reviewPayrollRun answers 409 `run` SENDING_STOPPED). `items` is empty when nobody does, before the first calculation and when the run was sent. `allowed_by_court` names, in every status, from whom more than half of the wage due is deducted with a court decision: show it to whoever approves the run. Needs payroll.run.read. 404 unknown run."
           content:
             application/json:
               schema:
@@ -25558,12 +25558,44 @@ components:
             - $ref: "#/components/schemas/Money"
               description: "DEDUCTIONS_OVER_HALF: `amount` less `limit`, what has to wait for another month. Otherwise null."
             - type: "null"
+    PayrollAllowedByCourt:
+      type: object
+      description: Somebody from whom a run takes more than half of the wage due, because a recorded court decision allows it.
+      required:
+        - employee
+        - amount
+        - half
+        - over_by
+        - decided_on
+      properties:
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: Everything deducted of the wage due.
+        half:
+          $ref: "#/components/schemas/Money"
+          description: Half of the wage due.
+        over_by:
+          $ref: "#/components/schemas/Money"
+          description: "`amount` less `half`."
+        decided_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+              description: "The date of the decision. Null when it was ended since: the lock then refuses the run."
+            - type: "null"
     PayrollSendingStops:
       type: object
-      description: Who stops a run from being sent.
+      description: Who stops a run from being sent, and from whom it takes more than half with a court decision.
       required:
         - items
+        - allowed_by_court
       properties:
+        allowed_by_court:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayrollAllowedByCourt"
+          description: By employee code, in every status of the run, so whoever approves it sees them too. The number of the judgment is not here. Empty for a run sent before T-0229.
         items:
           type: array
           items:

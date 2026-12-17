@@ -372,6 +372,20 @@ async fn whoever_recorded_the_decision_never_approves_the_run_in_a_place() {
     let seen = approvals::requests::get(&engine, &caller(&other), id)
         .await
         .unwrap();
+    // The approver is told how many and how much (s538-1), and reads who beside the sent run.
+    let facts = serde_json::to_value(&seen.request.facts).unwrap();
+    assert_eq!(facts["above_half_count"], 1);
+    assert_eq!(facts["above_half_total"], 1);
+    let shown = payroll::sending::of_run(&w.module, &caller(&w.officer), run)
+        .await
+        .unwrap();
+    assert!(shown.items.is_empty());
+    let court = &shown.allowed_by_court[0];
+    assert_eq!(court.employee.employee_code, "S1");
+    assert_eq!(court.amount, Money::from_halalas(300_001));
+    assert_eq!(court.over_by, Money::from_halalas(1));
+    assert_eq!(court.decided_on, Some(day(12, 1)));
+    assert!(!format!("{shown:?}{facts}").contains(REFERENCE));
     let decision = DecideForInput {
         decision: Decision::Approve,
         activation: seen.request.activation,
