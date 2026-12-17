@@ -115,7 +115,6 @@ describe('more than half of the wage', () => {
 
   it('the first step saved but its answer lost: after closing, the page finds it and finishes it once (q546-1)', async () => {
     let lose = false;
-    let api!: Awaited<ReturnType<typeof setup>>;
     const lost = http.post('*/v1/payroll/runs/:run/entries', async ({ request, params }) => {
       if (!lose || params.run === api.run.id) return undefined;
       lose = false;
@@ -123,7 +122,8 @@ describe('more than half of the wage', () => {
       await payrollApi.addEntry(api.client, String(params.run), (await request.json()) as RunEntryInput);
       return HttpResponse.error();
     });
-    api = await setup({ extra: [lost] });
+    // The handler runs only after the page is shown, when `api` is set.
+    const api = await setup({ extra: [lost] });
     const amount = await api.tooMuch();
     await payrollApi.createRun(api.client, { legal_entity_id: api.run.legal_entity_id, month: shiftMonth(MONTH, 1) });
     const { user } = api.show();
