@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PayrollRun, RunEntry } from '../payrollTypes';
-import { couldStay, courtServerErrors, laterMonths, parseShare, partOf, restOf, validateCourt } from './sendingModel';
+import { NOTE_MAX, couldStay, courtServerErrors, finishPlan, halfMoves, laterMonths, markedNote, moveMark, parseShare, partOf, restOf, validateCourt } from './sendingModel';
 
 // What HR can do about a run that cannot be sent (T-0229).
 
@@ -35,6 +35,42 @@ describe('a part now, the rest later', () => {
     const now = run('2026-11', 'CALCULATED');
     expect(laterMonths(now, [now, run('2027-01'), run('2026-12', 'LOCKED'), run('2027-02', 'DRAFT', 'b'), run('2026-10')])).toEqual({ open: [run('2027-01')], next: '2027-02' });
     expect(laterMonths(now, [now]).next).toBe('2026-12');
+  });
+});
+
+describe('a split or move left half-way (q546-1)', () => {
+  const here = entry({ id: 'aaaaaaaa-1111-4111-8111-111111111111', amount: 100_000 });
+  const laterRun = { id: 'next', month: '2026-12', status: 'DRAFT', legal_entity_id: 'a' } as PayrollRun;
+  const rest = entry({ id: 'bbbbbbbb-2222-4222-8222-222222222222', run_id: 'next', amount: 30_000, note: markedNote('n', `from 2026-11 ${moveMark(here.id)}`) });
+
+  it('the note keeps what was there and adds one line, within what the server keeps', () => {
+    expect(moveMark(here.id)).toBe('#aaaaaaaa');
+    expect(markedNote('n', 'x #aaaaaaaa')).toBe('n\nx #aaaaaaaa');
+    expect(markedNote(null, 'x')).toBe('x');
+    const long = markedNote('y'.repeat(NOTE_MAX), 'x #aaaaaaaa');
+    expect(long).toHaveLength(NOTE_MAX);
+    expect(long.endsWith('…\nx #aaaaaaaa')).toBe(true);
+    expect(restOf(here, 70_000, 'tagged')).toMatchObject({ amount: 30_000, note: 'tagged' });
+  });
+
+  it('is found while the entry here does not name the later one', () => {
+    expect(halfMoves([here], [{ run: laterRun, entries: [rest] }])).toEqual([{ entry: here, later: rest, laterRun }]);
+    // Finished: the entry here names where its rest went.
+    const lowered = { ...here, amount: 70_000, note: markedNote(here.note, `to 2026-12 ${moveMark(rest.id)}`) };
+    expect(halfMoves([lowered], [{ run: laterRun, entries: [rest] }])).toEqual([]);
+    // Moved whole and deleted here; another person's entry; an entry without a mark.
+    expect(halfMoves([], [{ run: laterRun, entries: [rest] }])).toEqual([]);
+    expect(halfMoves([{ ...here, employee_id: 'q' }], [{ run: laterRun, entries: [rest] }])).toEqual([]);
+    expect(halfMoves([here], [{ run: laterRun, entries: [{ ...rest, note: 'n #cccccccc' }] }])).toEqual([]);
+  });
+
+  it('finishing is reckoned from the entries as they are now', () => {
+    expect(finishPlan(here, rest)).toEqual({ stays: 70_000 });
+    expect(finishPlan(here, { amount: 100_000 })).toEqual({ stays: null });
+    // Somebody lowered the entry here below the rest, or one is in days: it cannot be finished, only taken back.
+    expect(finishPlan({ amount: 20_000 }, rest)).toBeNull();
+    expect(finishPlan({ amount: null, days: 5 }, rest)).toBeNull();
+    expect(finishPlan({ amount: null, days: 5 }, { amount: null, days: 2 })).toEqual({ stays: 3 });
   });
 });
 

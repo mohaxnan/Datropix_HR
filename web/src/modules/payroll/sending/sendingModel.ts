@@ -34,9 +34,73 @@ export function partOf(entry: Pick<RunEntry, 'amount' | 'days'>, typed: string):
 }
 
 /** The same item with what does not stay, for the later month. Its consent date stays behind: that was for the whole amount. */
-export function restOf(entry: RunEntry, stays: number): RunEntryInput {
-  const { employee_id, kind, code, days, amount, note } = entry;
+export function restOf(entry: RunEntry, stays: number, note: string | null = entry.note): RunEntryInput {
+  const { employee_id, kind, code, days, amount } = entry;
   return days ? { employee_id, kind, days: days - stays, note } : { employee_id, kind, code, amount: (amount ?? 0) - stays, note };
+}
+
+// --- a split or move that stopped half-way (q546-1, q546-2) ------------------------------------------
+//
+// The two steps are two calls. The note (for HR only, never on a payslip) ties the halves together: the entry in the
+// later month says which entry it came from, and the entry here, once lowered, says where its rest went. An entry here
+// that a later entry points to, and that does not point back, still holds the whole amount: it would be taken twice.
+
+/** The server keeps up to 500 characters of a note. */
+export const NOTE_MAX = 500;
+
+/** "#" and the first 8 characters of the other entry's id: enough to tell it from the person's other entries. */
+export const moveMark = (id: string) => `#${id.slice(0, 8).toLowerCase()}`;
+
+/** The note with one more line; the old text is shortened when both would not fit. */
+export function markedNote(note: string | null | undefined, line: string): string {
+  const base = (note ?? '').trim();
+  const room = NOTE_MAX - line.length - 1;
+  const kept = base.length > room ? `${base.slice(0, Math.max(0, room - 1))}…` : base;
+  return kept ? `${kept}\n${line}` : line;
+}
+
+function marksOf(note: string | null | undefined): Set<string> {
+  return new Set(Array.from((note ?? '').matchAll(/#([0-9a-f]{8})(?![0-9a-f])/gi), (match) => `#${match[1]!.toLowerCase()}`));
+}
+
+/** The note of `entry` names `other`: for the later entry, where it came from; for the entry here, where its rest went. */
+export const pointsTo = (entry: Pick<RunEntry, 'note'>, other: Pick<RunEntry, 'id'>) => marksOf(entry.note).has(moveMark(other.id));
+
+/** How much an entry is: days for an entry in days, else halalas. */
+export const wholeOf = (entry: Pick<RunEntry, 'amount' | 'days'>) => entry.days ?? entry.amount ?? 0;
+
+export interface HalfMove {
+  /** Here, still whole. */
+  entry: RunEntry;
+  /** In the later month, entered as its rest. */
+  later: RunEntry;
+  laterRun: PayrollRun;
+}
+
+/** Each entry here whose rest is in a later month while the entry was not lowered or deleted. */
+export function halfMoves(here: readonly RunEntry[], later: readonly { run: PayrollRun; entries: readonly RunEntry[] }[]): HalfMove[] {
+  const found: HalfMove[] = [];
+  for (const { run, entries } of later) {
+    for (const rest of entries) {
+      const marks = marksOf(rest.note);
+      if (marks.size === 0) continue;
+      const entry = here.find((one) => one.employee_id === rest.employee_id && one.kind === rest.kind && marks.has(moveMark(one.id)));
+      if (entry && !pointsTo(entry, rest)) found.push({ entry, later: rest, laterRun: run });
+    }
+  }
+  return found;
+}
+
+/**
+ * What finishing would leave here, from the entries as they are now: the rest is taken off the entry here; `stays`
+ * null = nothing is left, the entry is deleted. Null when it cannot be finished: the entry here is now smaller than the
+ * rest, or one is in days and the other in riyals. Then only taking the later entry back is offered.
+ */
+export function finishPlan(entry: Pick<RunEntry, 'amount' | 'days'>, later: Pick<RunEntry, 'amount' | 'days'>): { stays: number | null } | null {
+  if (!entry.days !== !later.days) return null;
+  const left = wholeOf(entry) - wholeOf(later);
+  if (left < 0) return null;
+  return { stays: left === 0 ? null : left };
 }
 
 /** The open runs after this one, the nearest first, and the next month that has no run yet. */

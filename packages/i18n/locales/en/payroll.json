@@ -1865,7 +1865,7 @@
     "effect": {
       "stays": "{{amount}} stays in {{month}}.",
       "nothing": "The entry is deleted from {{month}}.",
-      "rest": "{{amount}} is entered in {{month}} with the same type and note.",
+      "rest": "{{amount}} is entered in {{month}} with the same type and note, and a line that ties it to this entry.",
       "filesPart": "The attached files stay with the part here; they are not copied to the later month.",
       "filesAll": "The attached files are not moved; they are deleted with the entry. Download them first if you need them.",
       "consent": "He agreed to the whole amount. The date of his consent must be recorded for each part."
@@ -1877,9 +1877,29 @@
     "halfPart": "The rest is entered in {{month}}, but the entry here is still whole. Press “Finish” to make it {{amount}}.",
     "halfAll": "The entry is in {{month}}, but it is still here too. Press “Finish” to delete it here.",
     "finish": "Finish",
-    "leftHalf": "The rest of “{{name}}” is entered in the later month, and the entry in this month did not change. Correct or delete it among the entries of the month, or the amount is deducted twice.",
+    "leftHalf": "The rest of “{{name}}” is entered in the later month, and the entry in this month did not change. This shows at the top of the page until you finish it or take it back; otherwise the amount is deducted twice.",
     "donePart": "“{{name}}” was split, and the rest is in {{month}}. Recalculate the run.",
-    "doneAll": "“{{name}}” was moved to {{month}}. Recalculate the run."
+    "doneAll": "“{{name}}” was moved to {{month}}. Recalculate the run.",
+    "noteFrom": "Rest of an entry from {{month}}",
+    "noteTo": "Its rest is in {{month}}",
+    "choose": "What do you want to do?",
+    "choiceFinishPart": "Finish: {{amount}} stays here",
+    "choiceFinishAll": "Finish: the entry is deleted here",
+    "choiceUndo": "Take back what was entered in {{month}} ({{rest}}); the entry here stays whole",
+    "undo": "Take the rest back",
+    "undone": "The rest was deleted from {{month}}; “{{name}}” stays whole here.",
+    "seen": "Use the new amount",
+    "changed": "Somebody changed this entry meanwhile; it is now {{amount}}. Nothing was saved. Check what follows, then press “Use the new amount” and choose again.",
+    "changedReading": "Somebody changed this entry meanwhile, so nothing was saved. Reading the new amount…",
+    "cannotFinish": "The entry here is now {{amount}}, less than what was entered in {{month}} ({{rest}}) or in another unit, so the split cannot be finished. Take back what was entered there, or correct both entries yourself.",
+    "alreadyDone": "The change is finished: the entry here is now {{amount}}, and the rest is in {{month}}.",
+    "halfHere": "Its rest is already in a later month and the change is not finished: finish it above.",
+    "block": {
+      "title": "A split or move was not finished",
+      "item": "“{{name}}” of {{person}}: {{rest}} was entered in {{month}}, and the entry here is still {{amount}}. Left like this, the amount is deducted twice.",
+      "open": "Finish or take back",
+      "failed": "Could not check that every split or move was finished: the runs of later months could not be read."
+    }
   },
   "consent": {
     "open": "Record the consent date",
