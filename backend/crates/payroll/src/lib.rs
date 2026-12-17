@@ -33,6 +33,8 @@
 //! - [`sending`] — who stops a run from being sent, why and what to do (T-0229);
 //! - `overtime` — open runs whose overtime was priced with another company rule (T-0218);
 //! - [`payments`] — who was paid from a locked run and who is still due: a record, no transfer (T-0150);
+//! - [`open_differences`] — attendance differences that no locked salary has paid or taken (T-0231);
+//! - [`open_payments`] — who is still due over all months, in one list (T-0231);
 //! - [`receipts`] — did the salary arrive: the employee's answer, the signed sheet, one reminder (T-0150);
 //! - [`payslip_pdf`] — the payslip as an Arabic / English PDF (Typst via `documents`);
 //! - [`wps`] — the bank transfer file (WPS SIF layout), export only: it is returned to the caller,
@@ -65,6 +67,8 @@ mod inputs;
 mod legal_limits;
 pub mod month;
 pub mod name_join;
+pub mod open_differences;
+pub mod open_payments;
 mod overtime;
 pub mod payments;
 pub mod payslip_pdf;

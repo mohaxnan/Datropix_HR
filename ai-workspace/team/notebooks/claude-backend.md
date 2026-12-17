@@ -12,6 +12,12 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-17 IN REVIEW T-0231 server (branch task/T-0231-server, worktree `.claude/worktrees/be-t0231`), no migration. `payroll/src/open_differences.rs` (every attendance
+  difference until a LOCKED payslip holds it; also in the month check), `open_payments.rs` (who is still due over all months), `open_months` / `salary_month` when a
+  difference is added. Not compiled locally. Where I stand: #538 joined, states for consent, limit and somebody who left;
+  `eos` depends on `payroll` for one warning; next is CI of #545. Slice 2 (move an added difference, migration 0065) has its spec in the card and is not built.
+  LESSONS: a decision that names a month can outlive that month, so whoever stores one also lists what still waits for it; `contracts/tools` runs only from its own folder
+  (`npm run generate`), from the root it ends silently.
 - 2026-12-17 IN REVIEW T-0229 payroll law, server (branch task/T-0229-law-payroll from the head of #525, worktree `.claude/worktrees/be-t0229`, migration
   0060): `payroll/src/deduction_limit.rs` (half of the wage, court decisions, consents) and `sending.rs` (`stops_of` = the one list of what stops a run).
   Payslips without `facts.deduction_limit` are from the release before: open runs ask for a new calculation, sent ones are locked as approved.

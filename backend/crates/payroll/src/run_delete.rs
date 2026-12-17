@@ -63,6 +63,10 @@ pub struct PayrollRunDeletion {
     /// Corrections of earlier payslips that the run pays or takes back, in full or in part: that amount is
     /// owed again.
     pub corrections: i64,
+    /// Changed attendance days of earlier months that the run pays or takes. They wait again, and no other run takes
+    /// one whose salary month is this one: make the run again, or it stays in the list of open differences (T-0231).
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub attendance_differences: i64,
     /// The runs of later months, not locked, with a payslip of somebody for whom something becomes
     /// free: oldest first. A CALCULATED one must be calculated again; one that was sent or approved is
     /// refused when it is locked, when the pay is different then.
@@ -126,6 +130,7 @@ pub async fn delete(
                 "disciplinary_penalties_released": done.penalties,
                 "refunds_released": done.refunds, "custody_charges_released": done.custody_charges,
                 "corrections_released": done.corrections,
+                "attendance_differences_released": done.attendance_differences,
                 "later_run_ids": later,
             })),
             after: None,
@@ -184,6 +189,7 @@ async fn take_apart(
     let held = discipline::payroll::release_run(tx, run.id).await?;
     let charges = custody::payroll::release_run(tx, run.id).await?;
     let corrected = crate::corrections::held_by_run(tx, run.id).await?;
+    let differences = crate::attendance_difference::held_by_run(tx, run.id).await?;
     let freed: BTreeSet<Uuid> = installments
         .iter()
         .chain(&held.penalties)
@@ -240,6 +246,7 @@ async fn take_apart(
         refunds: count(held.refunds.len()),
         custody_charges: count(charges.len()),
         corrections: count(corrected.len()),
+        attendance_differences: differences,
         later_runs,
     })
 }

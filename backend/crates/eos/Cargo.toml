@@ -25,6 +25,8 @@ kernel = { workspace = true }
 leave = { workspace = true }
 # Outstanding loans are deducted (eos depends on loans).
 loans = { workspace = true }
+# Attendance differences that no run has (eos depends on payroll, T-0231).
+payroll = { workspace = true }
 people = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -42,7 +44,6 @@ db = { workspace = true, features = ["test-util"] }
 # Who opens the papers of a loan (T-0208).
 files = { workspace = true }
 kernel = { workspace = true, features = ["test-util"] }
-payroll = { workspace = true }
 tokio = { workspace = true }
 
 [lints]

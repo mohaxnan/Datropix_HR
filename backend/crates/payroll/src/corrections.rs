@@ -1060,7 +1060,7 @@ async fn build(
 }
 
 /// A person whose service ended by the last day of the latest closed run with his payslip is in no later run.
-async fn waits_for(
+pub(crate) async fn waits_for(
     tx: &mut TenantTx,
     employees: &[Uuid],
 ) -> Result<HashMap<Uuid, PayslipCorrectionWaitsFor>, AppError> {

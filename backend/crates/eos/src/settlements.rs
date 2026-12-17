@@ -197,7 +197,9 @@ pub struct Settlement {
     /// The rules version used.
     pub rules_effective_from: CivilDate,
     /// NO_CONTRACT, NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
-    /// CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED.
+    /// CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED,
+    /// ATTENDANCE_DIFFERENCES_OPEN (changed attendance days that no run has: `GET /v1/payroll/open-differences`;
+    /// they are not in `net_amount`).
     pub warnings: Vec<String>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub approval_request_id: Option<Uuid>,
@@ -458,6 +460,10 @@ async fn compute(
     let owed = loans::settlement::outstanding_of(tx, employee_id).await?;
     if owed.in_payroll > 0 {
         warnings.push("LOANS_IN_PAYROLL");
+    }
+    // He may never be in a run again, so whoever settles with him hears of it here (T-0231).
+    if payroll::open_differences::waits_for_somebody(tx, employee_id).await? {
+        warnings.push("ATTENDANCE_DIFFERENCES_OPEN");
     }
     let service_days = (last_day - facts.hire_date).num_days() + 1;
     let result = calculate_award(
