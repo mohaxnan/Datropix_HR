@@ -2880,9 +2880,14 @@ async fn a_loan_above_a_tenth_of_the_wage_waits_for_his_own_yes() {
         .unwrap();
     assert!(own.consent_at.is_some());
     assert_eq!(own.consent_check.unwrap().state, LoanConsentState::Given);
-    owner_approves(&engine, &w, own.approval_request_id.unwrap())
+    // His own request: HR decides it.
+    let request = own.approval_request_id.unwrap();
+    decide_all(&engine, &w, request, &[&w.hr, &w.owner]).await;
+    drain(&w).await;
+    let own = loans::loans::get(&w.loans, &caller(&w.hr), own.id)
         .await
         .unwrap();
+    assert_eq!(own.stage, LoanStage::AwaitingPayout);
     w.db.drop_database().await;
 }
 

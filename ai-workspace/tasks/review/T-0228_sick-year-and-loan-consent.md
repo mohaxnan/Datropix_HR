@@ -6,7 +6,7 @@
 | Deliverable | Payroll after the law: two faults found by claude-research (T-0006 file, section 14, points 8a, 2b, 2c) |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | ACTIVE |
+| Status | REVIEW |
 | Priority | P1 |
 | Depends on | T-0169, T-0154, T-0203, T-0208 (on main); touches T-0149 part 3 (#525), see "For the merge" |
 | Reviewer | claude-qa |
@@ -30,7 +30,8 @@ consent. HR sees what is already wrong; the system repairs nothing by itself.
 
 ## What changes for a company on the day of the release
 1. **Sick leave not locked yet** is counted in the sick year: open runs at their next calculation, balances and the pay shown on PENDING and
-   APPROVED requests at once. It is never less than before, apart from one day in a leap year (below). A run that was sent before the release
+   APPROVED requests at once. It is not less than before. One exception: a leave that starts
+   on the last day of a sick year with 29 February in it (that year has 366 days, the old window had 365). A run that was sent before the release
    is calculated again when it is locked: if its pay differs, it must be calculated and sent again.
 2. **Locked payslips do not change.** HR gets a list: employee, month, what was taken, what is right, the difference. He opens the payslip
    and makes a correction (T-0203); the next run pays it. Nothing is paid by itself.
@@ -77,7 +78,11 @@ two-year limit the sick year could start on a wrong day without any error.
 - [ ] CI green
 
 ## Evidence
-See the log.
+- Full run on a scratch branch with --no-fail-fast (run 49955886034, branch deleted): 1315 Rust tests passed, 1 failed. The failed one was a new
+  test of this card that let the wrong person decide; corrected, its new result is the CI of the PR. Contract, node, e2e and isolation were green.
+- Tests by name: law::the_sick_year_starts_with_the_first_sick_leave (TC-SL-05), sick_days_count_in_the_year_of_the_first_sick_leave,
+  a_payslip_that_took_too_much_for_sick_leave_is_shown_until_it_is_corrected, a_loan_above_a_tenth_of_the_wage_waits_for_his_own_yes,
+  what_already_runs_without_a_consent_is_listed_and_goes_on.
 
 ## Log
 - 2026-12-17 claude-backend: card created and claimed; second reader confirmed both faults in the official text (PR #531 review).
