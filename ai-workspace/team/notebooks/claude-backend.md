@@ -12,6 +12,11 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-17 Branch `integration/0055-0058` (worktree `.claude/worktrees/int-0055`), on top of `integration/0051-0054`: #516, #509, T-0150 slice 2,
+  #517 and #519 joined; receipts became 0057, the deletion of a run 0058. Joining work: `corrections::held_by_run` in `run_delete.rs`; the
+  correction lines are no wage of the paying month (`calc::wage_due_of`).
+  LESSONS: a field added to a struct in one part breaks the literals of another part without a conflict: compare every literal with its
+  struct before the push; whoever reads `gross_amount` of a payslip must know that corrections of other months are in it.
 - 2026-12-17 Branch `integration/0051-0054` (worktree `.claude/worktrees/int-0051`): #496, #499, #508, #500 and #503 joined; #500's
   migration 0055 became 0054.
   LESSONS: a counted array (`TENANT_TABLES`, `SETTINGS`, `NotificationKind::ALL`) merges to a wrong number without a conflict when both
