@@ -1365,3 +1365,5 @@
 - 2026-12-17: fast lane #532 (T-0227 web leftovers) @ b4407c72 → APPROVE, merged locally (noreply); q532-1..4; card done, BOARD row.
   Lesson: when the server reuses one check for two people (`may_take_step(.., MEMBER|CALLER)`), list EVERY code that check can give under
   each field (including module errors that get their field rewritten) and match it against the web's map; here caller NOT_ALLOWED was missed.
+- 2026-12-17: #525 (T-0149 part 3, payroll from the sheet) @ d4b0a22c → APPROVE fast lane, not merged; q525-1..8.
+  Lesson: a difference priced as (month after − month before) in decided order telescopes; check every leave type is given back both ways.
