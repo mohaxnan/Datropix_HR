@@ -1,0 +1,61 @@
+import type { ApiFailure, CallOutcome } from '@/lib/apiResult';
+import type { Member } from './approvalsTypes';
+
+/** The approver is away (T-0206, slice 3): the rules the two dialogs share, as the server checks them. */
+export const REASON_MIN = 10;
+export const REASON_MAX = 500;
+
+/** Counted like the server: trimmed, in characters (not UTF-16 units). */
+export function reasonError(reason: string): string | null {
+  const length = [...reason.trim()].length;
+  if (length === 0) return 'approvals:form.required';
+  return length < REASON_MIN || length > REASON_MAX ? 'approvals:away.refused.LENGTH' : null;
+}
+
+/** `you`: about the one who acts; `them`: about the person the step would go to. */
+const ABOUT_A_PERSON = ['OWN_REQUEST', 'DECIDES_TWICE', 'LATER_STEP', 'PREPARED_THE_RUN'] as const;
+const ABOUT_THE_CHOICE = ['YOURSELF', 'SAME_PERSON', 'NOT_FOUND', 'CANNOT_DECIDE'] as const;
+const ABOUT_THE_STEP = ['SEVERAL_APPROVERS', 'WAITS_FOR_YOU'] as const;
+
+export interface Refusal {
+  /** The sentence that says why, and what to do instead. */
+  key: string;
+  /** Where it stands: under the reason, under the chosen person, or above the form. */
+  at: 'reason' | 'person' | 'form';
+  /** The request on the screen is no longer the present one: reading it again helps. */
+  stale?: boolean;
+}
+
+/** Why the server refused; null = any other failure. `who`: whom a refusal about a person means. */
+export function refusalOf(failure: ApiFailure, who: 'you' | 'them'): Refusal | null {
+  for (const { field, code } of failure.details) {
+    if (field === 'reason') return { key: 'approvals:away.refused.LENGTH', at: 'reason' };
+    if (field === 'to_membership_id' && ABOUT_THE_CHOICE.some((known) => known === code)) return { key: `approvals:away.refused.${code}`, at: 'person' };
+    if (field === 'member' && ABOUT_A_PERSON.some((known) => known === code)) {
+      // 403 is always about the one who acts, whomever he chose.
+      const about = failure.kind === 'denied' ? 'you' : who;
+      return { key: `approvals:away.refused.${about}.${code}`, at: about === 'them' ? 'person' : 'form' };
+    }
+    if (field === 'assignee' && ABOUT_THE_STEP.some((known) => known === code)) return { key: `approvals:away.refused.${code}`, at: 'form' };
+  }
+  if (failure.details.length === 0 && failure.code === 'CONFLICT') return { key: 'approvals:away.refused.CHANGED', at: 'form', stale: true };
+  return failure.code === 'NOT_FOUND' ? { key: 'approvals:remind.gone', at: 'form' } : null;
+}
+
+interface MemberPage {
+  items: Member[];
+  page: { has_more: boolean; next_cursor?: string | null };
+}
+
+/** Every user of the company: in a large one the right person may stand on a later page. */
+export async function allMembers(read: (cursor?: string) => Promise<CallOutcome<MemberPage>>): Promise<CallOutcome<Member[]>> {
+  const members: Member[] = [];
+  let cursor: string | undefined;
+  do {
+    const outcome = await read(cursor);
+    if (!outcome.ok) return outcome;
+    members.push(...outcome.data.items);
+    cursor = outcome.data.page.has_more ? (outcome.data.page.next_cursor ?? undefined) : undefined;
+  } while (cursor);
+  return { ok: true, data: members };
+}

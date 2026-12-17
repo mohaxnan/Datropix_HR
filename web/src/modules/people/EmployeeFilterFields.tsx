@@ -4,10 +4,9 @@ import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
 import { jobApi } from './job/jobApi';
 import { type EmployeeFilters, rangeProblem } from './listModel';
+import { ManagerSelect } from './ManagerSelect';
 import { NationalitySelect } from './NationalitySelect';
-import { peopleApi } from './peopleApi';
 import { useBilingual } from './peopleUi';
-import { usePeopleSearch } from './usePeopleSearch';
 import type { usePeopleLookups } from './usePeopleLookups';
 import { usePeopleTranslation } from './usePeopleTranslation';
 
@@ -40,7 +39,12 @@ export function MoreEmployeeFilters({
           </Select>
         )}
       </Field>
-      <ManagerFilter value={filters.manager_id} onChange={(manager_id) => onChange({ manager_id })} />
+      <ManagerSelect
+        label={t('list.reportsTo')}
+        emptyLabel={t('list.all')}
+        value={filters.manager_id}
+        onChange={(manager_id) => onChange({ manager_id })}
+      />
       {/* A company that uses no work locations has nothing to choose here. */}
       {locations.length > 0 || filters.work_location_id ? (
         <Field label={t('list.col.WORK_LOCATION')}>
@@ -64,44 +68,6 @@ export function MoreEmployeeFilters({
       <ContractEndFilter from={filters.contract_end_from} to={filters.contract_end_to} onChange={onChange} />
     </div>
   );
-}
-
-function ManagerFilter({ value, onChange }: { value: string; onChange: (id: string) => void }) {
-  const { t } = usePeopleTranslation();
-  const client = useApiClient();
-  const { pick } = useBilingual();
-  const search = usePeopleSearch();
-  const listed = search.options.some((option) => option.value === value);
-  return (
-    <div className="flex flex-col gap-2">
-      {search.many ? (
-        <Field label={t('job.change.findManager')} hint={search.truncated ? t('job.change.tooMany') : undefined}>
-          {(control) => (
-            <Input {...control} type="search" autoComplete="off" value={search.typed} onChange={(event) => search.setTyped(event.target.value)} />
-          )}
-        </Field>
-      ) : null}
-      <Field label={t('list.reportsTo')}>
-        {(control) => (
-          <Select {...control} value={value} onChange={({ target }) => onChange(target.value)}>
-            <option value="">{t('list.all')}</option>
-            {/* From a link, chosen before another search, or somebody who has left: his name by itself. */}
-            {value && !listed ? <ChosenManager key={value} id={value} load={() => peopleApi.getEmployee(client, value)} nameOf={(person) => `${pick(person.full_name_ar, person.full_name_en)} (${person.employee_code})`} /> : null}
-            {search.options.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </Select>
-        )}
-      </Field>
-    </div>
-  );
-}
-
-function ChosenManager({ id, load, nameOf }: { id: string; load: () => ReturnType<typeof peopleApi.getEmployee>; nameOf: (person: { full_name_ar: string; full_name_en: string; employee_code: string }) => string }) {
-  const { state } = useApiLoad(load, [id]);
-  return <option value={id}>{state.status === 'ready' ? nameOf(state.data) : '…'}</option>;
 }
 
 /** Two days that are only asked for when they make sense together. */

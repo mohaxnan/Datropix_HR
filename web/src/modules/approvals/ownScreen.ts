@@ -38,12 +38,22 @@ const MODULE_SCREENS: Readonly<Record<string, ModuleScreens>> = {
   loans: { mine: LOANS_PATHS.mine, forEmployee: LOANS_PATHS.manageFor, onBehalf: PERMISSION.loansRequestOnBehalf },
 };
 
+/** Types with a screen of their own, beside the one their module has for its other types. */
+const TYPE_SCREENS: Readonly<Record<string, ModuleScreens>> = {
+  short_absence: {
+    mine: TIME_PATHS.shortAbsences({ ask: true }),
+    forEmployee: (id) => TIME_PATHS.shortAbsences({ employee: id, ask: true }),
+    // The server has no right of its own for it (T-0207).
+    onBehalf: PERMISSION.timeCorrectionSubmitOnBehalf,
+  },
+};
+
 /** Built-in types that start on a record (a change starts on the loan itself), not on their module's request page. */
 const ON_A_RECORD: readonly string[] = ['loan_change'];
 
 function screensOf(type: TypeRef): ModuleScreens | null {
   if (!type.module || ON_A_RECORD.includes(type.code)) return null;
-  return MODULE_SCREENS[type.module] ?? null;
+  return (Object.hasOwn(TYPE_SCREENS, type.code) ? TYPE_SCREENS[type.code] : MODULE_SCREENS[type.module]) ?? null;
 }
 
 /**

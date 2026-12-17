@@ -50,6 +50,7 @@ uuid = { workspace = true }
 
 [dev-dependencies]
 access = { workspace = true, features = ["test-util"] }
+alerts = { workspace = true }
 db = { workspace = true, features = ["test-util"] }
 kernel = { workspace = true, features = ["test-util"] }
 secrets = { workspace = true, features = ["test-util"] }
