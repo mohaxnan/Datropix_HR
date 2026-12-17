@@ -1,5 +1,6 @@
 import { intlLocaleTag } from '@datropix/i18n';
 import {
+  ArrowLeftRightIcon,
   BadgeCheckIcon,
   BanknoteIcon,
   BellIcon,
@@ -29,6 +30,7 @@ import { useNotificationsTranslation } from './useNotificationsTranslation';
 const KIND_ICONS: Record<string, LucideIcon> = {
   APPROVAL_WAITING: InboxIcon,
   APPROVAL_REMINDER: BellRingIcon,
+  APPROVAL_STEP_TAKEN: ArrowLeftRightIcon,
   REQUEST_APPROVED: BadgeCheckIcon,
   REQUEST_REJECTED: XCircleIcon,
   LETTER_READY: FileBadgeIcon,

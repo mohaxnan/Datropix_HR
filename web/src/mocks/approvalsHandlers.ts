@@ -125,6 +125,10 @@ export interface ApprovalsDb {
   departmentHead?: (subjectRef: string, requester: string) => MockHead | null;
   /** Whether `approvals.request.read` of the reader covers this request (T-0206). Unset = all of them. */
   reach?: (request: MockRequest) => boolean;
+  /** The reader holds `approvals.request.act_for` (T-0206, slice 3). */
+  actsFor?: boolean;
+  /** Who prepared the payroll run of a request (membership ids): they never approve it in a place. */
+  prepared?: readonly string[];
   /** When a request was last reminded about, by its id. */
   reminded?: Record<string, string>;
   /** The file store, for requests with file fields (T-0208). */
@@ -534,10 +538,10 @@ function submit(db: ApprovalsDb, requester: string, input: SubmitInput, at: stri
   return request;
 }
 
-function decide(db: ApprovalsDb, request: ApprovalsDb['requests'][number], actor: string, input: DecisionInput, at: string) {
+function decide(db: ApprovalsDb, request: ApprovalsDb['requests'][number], actor: string, input: DecisionInput, at: string, place: Partial<HistoryEntry> = {}) {
   if (request.requester_membership_id === actor) throw new MockError(403, 'FORBIDDEN');
   if (request.status !== 'IN_APPROVAL' || input.activation !== request.activation) throw new MockError(409, 'CONFLICT');
-  addHistory(db, request, input.decision, actor, at, { comment: input.comment ?? null });
+  addHistory(db, request, input.decision, actor, at, { comment: input.comment ?? null, ...place });
   if (input.decision === 'APPROVE' && request.current_step! < request.steps.length) {
     activate(db, request, request.current_step! + 1, at);
     return request;
@@ -588,6 +592,38 @@ function reminderOf(db: ApprovalsDb, request: MockRequest) {
     request.assignee_membership_id !== db.me &&
     (!last || saudiDay(last) !== today);
   return { last_reminded_at: last, can_remind };
+}
+
+/** Did he send the request, or is it about him? */
+const isParty = (request: MockRequest, membershipId: string) =>
+  request.requester_membership_id === membershipId ||
+  request.subject_ref === membershipId ||
+  (!!request.subject && request.subject.id === mockPersonOf(membershipId)?.id);
+
+/** The waiting request and its approver, for somebody who acts in his place; the server's refusals in its order. */
+function standIn(db: ApprovalsDb, request: MockRequest, input: { activation: number; reason: string }) {
+  const length = [...input.reason.trim()].length;
+  if (length < 10 || length > 500) throw new MockError(400, 'VALIDATION_FAILED', [{ field: 'reason', code: 'LENGTH' }]);
+  if (!db.actsFor) throw new MockError(403, 'FORBIDDEN');
+  if (isParty(request, db.me)) throw new MockError(403, 'FORBIDDEN', [{ field: 'member', code: 'OWN_REQUEST' }]);
+  if (request.status !== 'IN_APPROVAL' || request.activation !== input.activation) throw new MockError(409, 'CONFLICT');
+  const role = request.assignee_role_code;
+  const holders = role ? db.members.filter((one) => one.roles.some((held) => held.role_code === role) && !isParty(request, one.membership_id)) : [];
+  if (holders.length > 1) throw new MockError(409, 'CONFLICT', [{ field: 'assignee', code: 'SEVERAL_APPROVERS' }]);
+  const approver = request.assignee_membership_id ?? holders[0]?.membership_id ?? null;
+  if (approver === db.me) throw new MockError(409, 'CONFLICT', [{ field: 'assignee', code: 'WAITS_FOR_YOU' }]);
+  return approver;
+}
+
+/** Nobody decides his own request, two steps of a round, or a payroll run he prepared. */
+function mayTakeStep(db: ApprovalsDb, request: MockRequest, membershipId: string) {
+  const refuse = (code: string) => new MockError(409, 'CONFLICT', [{ field: 'member', code }]);
+  if (isParty(request, membershipId)) throw refuse('OWN_REQUEST');
+  const round = db.history.filter((entry) => entry.request_id === request.id && entry.round === request.round);
+  if (round.some((entry) => entry.event === 'APPROVE' && entry.actor_membership_id === membershipId)) throw refuse('DECIDES_TWICE');
+  const later = request.steps.slice(request.current_step ?? 0).map((step) => resolveStep(db, step, request.subject_ref, request.requester_membership_id));
+  if (later.some((step) => step.membershipId === membershipId)) throw refuse('LATER_STEP');
+  if (request.request_type_code === 'payroll_run' && db.prepared?.includes(membershipId)) throw refuse('PREPARED_THE_RUN');
 }
 
 /** Is the waiting step the reader's: assigned to him, delegated to him today, or to a role he holds? Never the requester's or the subject's. */
@@ -1178,6 +1214,43 @@ export function createApprovalsHandlers(db: ApprovalsDb = createApprovalsDb()): 
         return HttpResponse.json({ request_id: target.id, sent_at: at(), recipient_count: told });
       }),
     ),
+    http.post('*/v1/approvals/requests/:id/hand-over', async ({ request, params }) =>
+      guard(async () => {
+        const input = (await request.json()) as { to_membership_id: string; activation: number; reason: string };
+        const target = find(params.id);
+        const approver = standIn(db, target, input);
+        const to = input.to_membership_id;
+        const invalid = (code: string) => new MockError(400, 'VALIDATION_FAILED', [{ field: 'to_membership_id', code }]);
+        if (to === db.me) throw invalid('YOURSELF');
+        if (to === approver) throw invalid('SAME_PERSON');
+        const chosen = db.members.find((one) => one.membership_id === to && one.status === 'ACTIVE');
+        if (!chosen) throw invalid('NOT_FOUND');
+        if (chosen.roles.length === 0) throw invalid('CANNOT_DECIDE');
+        mayTakeStep(db, target, to);
+        addHistory(db, target, 'DELEGATE', db.me, at(), {
+          reason: 'handed_over',
+          on_behalf_of_membership_id: approver,
+          to_membership_id: to,
+          comment: input.reason.trim(),
+        });
+        target.activation += 1;
+        assignMock(target, to);
+        target.assignee_role_code = null;
+        const days = target.steps[(target.current_step ?? 1) - 1]?.sla_days ?? 0;
+        target.step_due_at = days > 0 ? new Date(db.now().getTime() + days * 86_400_000).toISOString() : null;
+        return HttpResponse.json(summary(target));
+      }),
+    ),
+    http.post('*/v1/approvals/requests/:id/decide-for', async ({ request, params }) =>
+      guard(async () => {
+        const input = (await request.json()) as { decision: DecisionInput['decision']; activation: number; reason: string };
+        const target = find(params.id);
+        const approver = standIn(db, target, input);
+        mayTakeStep(db, target, db.me);
+        decide(db, target, db.me, { ...input, comment: input.reason.trim() }, at(), { reason: 'in_place', on_behalf_of_membership_id: approver });
+        return HttpResponse.json(summary(target));
+      }),
+    ),
     http.get('*/v1/approvals/requests/:id/pdf', ({ params }) =>
       guard(() => {
         find(params.id);
@@ -1196,6 +1269,7 @@ export function createApprovalsHandlers(db: ApprovalsDb = createApprovalsDb()): 
           form_fields: request.form_fields ?? [],
           facts_withheld: false,
           can_decide: canDecide(db, request),
+          can_act_for: !!db.actsFor && request.status === 'IN_APPROVAL' && request.assignee_membership_id !== db.me && !isParty(request, db.me),
           ...reminderOf(db, request),
         });
       }),

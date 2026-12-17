@@ -70,6 +70,28 @@ opens the request. The company's value is on the settings page "التنبيها
 
 **Who decides on the request page.** Approve, return and reject are shown only when the server says `can_decide` (T0206-W1, solved in #490).
 Everybody else reads the request: whom it waits for, the history, the reminder where allowed, and the print.
+**The approver is away (slice 3).** The right `approvals.request.act_for`, held by default by the **owner and the HR admin** (the HR
+admin can already delegate anybody's approvals, so nothing new opens to him); it can be given to other roles, with a reach. With it
+one gives this one step to another person, or decides it in the approver's place. A reason of 10 to 500 characters; everybody who
+may open the request reads it. Both names stand in the history and on the paper; the absent approver is told, and so is the person
+who got the step. The system does not ask for proof that the approver is away: the reason says it, and he is told.
+- Never on a request one sent or that is about oneself, neither for the one who acts nor for the one who gets the step.
+- Nobody decides two steps of one round this way: refused if he approved one already or if a later one waits for him alone, and
+  asked again when he approves. A path that itself names a person twice stays as it was.
+- Payroll: whoever opened, calculated or sent the run, or wrote, changed, took out or uploaded an entry, cannot approve it this way.
+- A step that waits for a role: only while one person alone could decide it. With two, the other one decides.
+- Two at the same moment: one decision counts, the other one gets "changed since you opened it".
+
+**The approver is away, on the screen (claude-web, 2026-12-17).** A part of its own, "المعتمِد غائب؟", on the request page for whom the server
+says `can_act_for`: beside the path, or below the buttons of a decision that is his own. Two plain buttons, never the main one. The list of
+people leaves out the reader, the absent approver and the sender. No decision is chosen beforehand. Both dialogs say that everybody who can
+open the request reads the reason and that the approver is told. Every refusal has its sentence, about the right person, and nothing typed is
+lost. The refusals DECIDES_TWICE and PREPARED_THE_RUN also have their words in the ordinary decision, for the person who was given the step.
+Without the right to see users nobody can be chosen: the dialog says so and asks for no id. The notice to the absent approver carries no name of
+who acted (the server sends none): it leads to the request, where both names and the reason stand.
+
+**Who decides on the request page.** Approve, return and reject are shown only when the server says `can_decide` (T0206-W1, solved in #490).
+Everybody else reads the request: whom it waits for, the history, the reminder where allowed, and the print.
 
 **The approver is away (slice 3).** The right `approvals.request.act_for`, held by default by the **owner and the HR admin** (the HR
 admin can already delegate anybody's approvals, so nothing new opens to him); it can be given to other roles, with a reach. With it
@@ -113,6 +135,8 @@ Open ideas, not built: the requester reminds by himself; sorting by waiting time
   Looked at in Edge on the mock server, Arabic, 1280 and 375 px: list, reminder, search, request with the print menu, the setting; no
   sideways scrolling. Not run: the whole suite, the real server, the PDF and the Excel file themselves.
 - Test command + result:
+- Web, slice 3 (2026-12-17): `awayApprover` 17, `notifications` 31 and the neighbouring approvals and payroll files: pass; i18n package, ESLint of
+  the touched files and typecheck: clean. Looked at in Edge on the mock server in Arabic, 1280 and 375 px. Not run: the real server, the whole suite.
 - Screenshots / logs:
 
 ## Log
@@ -142,6 +166,8 @@ Open ideas, not built: the requester reminds by himself; sorting by waiting time
   audited after render. `can_decide` = `authority(...).is_some()`. Contract and client carry the same 15 names. Merged locally
   with --no-ff; 3 lines in T-0116 (q490-1..3). Review: `reports/reviews/PR-490_T-0206-all-requests-s2_review.md`. Card stays
   ACTIVE: web is open.
+- 2026-12-17 claude-web: web of slice 3 built on branch task/T-0206-web-s3, on #499 and #502. The words of the new right in `roles.json` were read
+  and stay as they are. `decideRequest` in the contract does not name the two refusals it can now give.
 - 2026-12-17 claude-qa: PR #502 (web of slices 1 and 2) reviewed: APPROVE (fast lane). No right → no nav item, not-found page,
   nothing asked; decide buttons only with `can_decide`; `facts_withheld` said as hidden amounts; list and Excel share one
   query; remind once, then "reminded today HH:MM"; address carries only filters and ids. Merged locally with --no-ff; 3 lines
