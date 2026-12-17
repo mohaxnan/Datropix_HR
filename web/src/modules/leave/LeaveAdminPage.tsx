@@ -21,6 +21,7 @@ import {
   typeToVersionValues,
   validateHoliday,
   validateTypeVersion,
+  dayWords,
 } from './leaveModel';
 import { leaveApi } from './leaveApi';
 import { BALANCE_RULES, DAY_COUNTS, type Holiday, type LeaveType } from './leaveTypes';
@@ -84,7 +85,7 @@ function TypesPanel() {
         : t('types.accrual', { days: type.annual_days ?? 0 });
     }
     if (type.balance_rule === 'SICK_TIERS') {
-      return (type.pay_tiers ?? []).map((tier) => t('types.tier', { days: tier.days, pay: payPercent(tier.pay_bp) })).join(' · ');
+      return (type.pay_tiers ?? []).map((tier) => t('types.tier', { days: t('common.days', { ...dayWords(tier.days) }), pay: payPercent(tier.pay_bp) })).join(' · ');
     }
     return t('types.noBalance');
   };

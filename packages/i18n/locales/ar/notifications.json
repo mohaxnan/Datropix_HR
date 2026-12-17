@@ -127,7 +127,7 @@
     "TASK_ESCALATED": "مهمة متأخرة تحتاج متابعتك: {{task}}",
     "TASK_REMINDER": "تذكير بمهمة: {{task}}",
     "TASK_MENTION": "أُشير إليك في تعليق على مهمة {{task}}",
-    "TASK_DONE": "أُنجزت مهمة أسندتها: {{task}}",
+    "TASK_DONE": "أُنجزت المهمة: {{task}}",
     "TASK_REASSIGNED": "أُعيد إسناد مهمة كانت لديك: {{task}}",
     "TASK_CANCELLED": "أُلغيت مهمة: {{task}}",
     "ATTENDANCE_OPEN_DAYS": "في حضورك لشهر {{period}} أيام تحتاج مراجعتك.",
