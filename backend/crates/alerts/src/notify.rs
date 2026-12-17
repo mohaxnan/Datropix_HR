@@ -171,6 +171,48 @@ pub async fn last_sent(
     Ok(rows.into_iter().collect())
 }
 
+/// The notifications of `kinds` about these records have nothing left to ask: they count as read for
+/// everyone who has them. Returns how many changed.
+pub async fn settle(
+    tx: &mut TenantTx,
+    kinds: &[NotificationKind],
+    entity_ids: &[Uuid],
+) -> Result<u64, AppError> {
+    if entity_ids.is_empty() {
+        return Ok(0);
+    }
+    let kinds: Vec<&str> = kinds.iter().map(|kind| kind.db_value()).collect();
+    let settled = sqlx::query(
+        "UPDATE notifications SET read_at = now() \
+         WHERE tenant_id = $1 AND kind = ANY($2) AND entity_id = ANY($3) AND read_at IS NULL",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(&kinds)
+    .bind(entity_ids)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("settle notifications"))?
+    .rows_affected();
+    Ok(settled)
+}
+
+/// The records with an unread notification of one of `kinds`, whoever has it.
+pub async fn unread_about(
+    tx: &mut TenantTx,
+    kinds: &[NotificationKind],
+) -> Result<Vec<Uuid>, AppError> {
+    let kinds: Vec<&str> = kinds.iter().map(|kind| kind.db_value()).collect();
+    sqlx::query_scalar(
+        "SELECT DISTINCT entity_id FROM notifications \
+         WHERE tenant_id = $1 AND kind = ANY($2) AND read_at IS NULL",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(&kinds)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("find unread notifications"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -235,6 +235,7 @@ pub async fn scan(tx: &mut TenantTx, now: DateTime<Utc>) -> Result<Scanned, AppE
         scanned.alerts += 1;
         scanned.created += alerts::notify(tx, &notice, &recipients).await?;
     }
+    approvals::settle_decided_notices(tx).await?;
     // The company's days before the time limit of a step; 0 = off (T-0206).
     let days = tenancy::settings::current_settings(tx)
         .await?

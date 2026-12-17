@@ -17975,6 +17975,13 @@ components:
         - "assignee"
         - "form_version"
       properties:
+        taken_back_at:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Timestamp"
+          description: |-
+            Only on an APPROVED request whose record was taken back afterwards (leave, short absence): since
+            when it counts no more. The approval itself stays APPROVED. Left out otherwise (T-0230).
         form_version:
           type:
             - "integer"
@@ -18479,6 +18486,11 @@ components:
         - "step_due_at"
         - "overdue"
       properties:
+        taken_back_at:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Timestamp"
+          description: "As on the request: it was approved and taken back afterwards. Left out otherwise (T-0230)."
         id:
           type: "string"
           format: "uuid"
@@ -19432,6 +19444,13 @@ components:
           oneOf:
             - type: "null"
             - $ref: "#/components/schemas/ShowIf"
+        show_in_tasks:
+          type: "boolean"
+          description: |-
+            SHORT_TEXT / LONG_TEXT only, default false: whoever does a task that a rule makes for this request
+            may read the answer, although he may not open the request (T-0230). Free text can hold anything, so
+            HR allows it question by question. A request keeps what its form version said when it was sent.
+            No effect on the built-in request types. Left out when false.
       additionalProperties: false
     FormStatus:
       type: "string"
@@ -21094,6 +21113,11 @@ components:
         over_limit:
           type: boolean
           description: With this one the month is above the limit.
+        limit_stops:
+          type: boolean
+          description: >-
+            What happens above the limit, also before it is reached: true = the request is refused, false = the
+            company only warns, or has no limit (T-0230).
         problem:
           oneOf:
             - $ref: "#/components/schemas/ShortAbsenceProblem"
@@ -31457,6 +31481,40 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/TaskRecordFact"
+        brief:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/TaskRecordBrief"
+          description: >-
+            Only with `access` false, for whoever does a task that a rule made for this request: what it is about, in
+            words, without pay, medical or personal details (T-0230). Left out otherwise.
+    TaskRecordBrief:
+      type: object
+      description: "What a request is about, for somebody who may not open it: show it as it is."
+      required: [title_ar, title_en, lines]
+      properties:
+        title_ar:
+          type: string
+          description: The kind of request.
+        title_en:
+          type: string
+        lines:
+          type: array
+          items:
+            $ref: "#/components/schemas/TaskRecordLine"
+    TaskRecordLine:
+      type: object
+      description: One detail of it, label and value in both languages.
+      required: [label_ar, label_en, value_ar, value_en]
+      properties:
+        label_ar:
+          type: string
+        label_en:
+          type: string
+        value_ar:
+          type: string
+        value_en:
+          type: string
     TaskChecklistItem:
       type: object
       required: [id, position, text, done, done_at, done_by]

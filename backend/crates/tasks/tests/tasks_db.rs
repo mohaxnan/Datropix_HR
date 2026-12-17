@@ -60,6 +60,7 @@ impl RecordReader for HrOnly {
                         "principal",
                         kernel::Money::from_halalas(500_000),
                     )],
+                    brief: None,
                 }
             } else {
                 TaskRecordSummary::no_access(link)
