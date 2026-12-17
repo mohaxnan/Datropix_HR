@@ -17,6 +17,10 @@ import { AssetStateBadge, AssignmentsTable, Money, useTypeName } from './custody
 import { CUSTODY_PATHS } from './paths';
 import { useCustodyTranslation } from './useCustodyTranslation';
 
+/** Without the right to it the history is not asked for. */
+const noHistory = (): ReturnType<typeof custodyApi.listAssignments> =>
+  Promise.resolve({ data: { items: [], page: { has_more: false, next_cursor: null } }, response: new Response(null, { status: 200 }) });
+
 /** `/custody/assets/<id>` */
 export function AssetRoutePage() {
   const id = usePathname().replace(/\/+$/, '').split('/').pop() ?? '';
@@ -33,7 +37,7 @@ export function AssetPage({ id }: { id: string }) {
   const directory = useEmployeeDirectory();
   const mayReadHistory = can(PERMISSION.custodyAssignmentRead);
   const load = useApiLoad(() => custodyApi.getAsset(client, id), [client, id]);
-  const history = usePaged((cursor) => custodyApi.listAssignments(client, { asset_id: id, cursor }), [client, id]);
+  const history = usePaged((cursor) => (mayReadHistory ? custodyApi.listAssignments(client, { asset_id: id, cursor }) : noHistory()), [client, id, mayReadHistory]);
   const reload = () => {
     load.reload();
     history.reload();
@@ -100,7 +104,9 @@ export function AssetPage({ id }: { id: string }) {
         <h2 id="custody-history" className="text-lg font-semibold">
           {t('item.history')}
         </h2>
-        {history.state.status === 'loading' ? (
+        {!mayReadHistory ? (
+          <p className="text-sm text-muted-foreground">{t('item.historyDenied')}</p>
+        ) : history.state.status === 'loading' ? (
           <LoadingState lines={3} />
         ) : history.state.status === 'failed' ? (
           history.state.failure.kind === 'denied' ? (

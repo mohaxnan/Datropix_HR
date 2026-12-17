@@ -14,6 +14,7 @@ export function reasonError(reason: string): string | null {
 
 /** `you`: about the one who acts; `them`: about the person the step would go to. */
 const ABOUT_A_PERSON = ['OWN_REQUEST', 'DECIDES_TWICE', 'LATER_STEP', 'PREPARED_THE_RUN'] as const;
+const ABOUT_THE_GIVER = ['DECIDES_TWICE', 'LATER_STEP', 'PREPARED_THE_RUN'] as const;
 const ABOUT_THE_CHOICE = ['YOURSELF', 'SAME_PERSON', 'NOT_FOUND', 'CANNOT_DECIDE'] as const;
 const ABOUT_THE_STEP = ['SEVERAL_APPROVERS', 'WAITS_FOR_YOU'] as const;
 
@@ -36,6 +37,9 @@ export function refusalOf(failure: ApiFailure, who: 'you' | 'them'): Refusal | n
       const about = failure.kind === 'denied' ? 'you' : who;
       return { key: `approvals:away.refused.${about}.${code}`, at: about === 'them' ? 'person' : 'form' };
     }
+    // Giving a step away counts like deciding it: here the one who gives it is meant, not the one who would get it.
+    if (field === 'caller' && ABOUT_THE_GIVER.some((known) => known === code)) return { key: `approvals:away.refused.caller.${code}`, at: 'form' };
+    if (field === 'member' && code === 'NOT_ALLOWED') return { key: 'approvals:away.refused.NOT_ALLOWED', at: 'form' };
     if (field === 'assignee' && ABOUT_THE_STEP.some((known) => known === code)) return { key: `approvals:away.refused.${code}`, at: 'form' };
   }
   if (failure.details.length === 0 && failure.code === 'CONFLICT') return { key: 'approvals:away.refused.CHANGED', at: 'form', stale: true };

@@ -56,7 +56,7 @@ export const KNOWN_KINDS = [
   'SHORT_ABSENCE_WITHDRAWN',
   // T-0206: somebody reminded the approver, or the time limit of his step is near.
   'APPROVAL_REMINDER',
-  // T-0206: his step was given to somebody else or decided in his place; who and why stand on the request.
+  // T-0206: his step was given to somebody else or decided in his place; the reason stands on the request.
   'APPROVAL_STEP_TAKEN',
   // T-0154 custody: objections and requests to the custody officers, the expected return to the holder.
   'CUSTODY_DISPUTED',
@@ -179,7 +179,9 @@ export function sentenceKey(n: Notification): { key: string; counted?: { key: 'w
   }
   if (n.kind === 'APPROVAL_STEP_TAKEN') {
     const what = STEP_TAKEN.find((known) => known === p.decision);
-    return { key: `${isPayrollRun(n) ? 'payrollRun' : 'kind'}.APPROVAL_STEP_TAKEN${what ? `_${what}` : ''}` };
+    // Who did it and who got it, as far as the notice says: a delegate reads no names, a user without a file has none.
+    const who = `${n.actor ? '_BY' : ''}${what === 'HANDED_OVER' && n.given_to ? '_TO' : ''}`;
+    return { key: `${isPayrollRun(n) ? 'payrollRun' : 'kind'}.APPROVAL_STEP_TAKEN${what ? `_${what}` : ''}${who}` };
   }
   if (isPayrollRun(n)) {
     const key = `payrollRun.${n.kind}`;
