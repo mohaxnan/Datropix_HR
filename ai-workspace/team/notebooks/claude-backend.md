@@ -14,7 +14,8 @@
 ## 2. Current state of my area (true today)
 - 2026-12-17 IN REVIEW T-0150 slice 3, an unpaid salary with the next one (branch task/T-0150-s3, worktree `.claude/worktrees/T-0150-s3`, migration 0063):
   `payroll/src/carry.rs`, `Standing` and `lock_runs` in `payments.rs`, one call of `carry::attach` in `runs::review_once`. Not compiled locally.
-  WHERE I STAND: everything is written and pushed; open = CI, sign-off of 0063, web part. #538 touches `payments.rs` (`methods`) and `review_once` too.
+  WHERE I STAND: #543 green on a scratch run but for the gapless test; 0063 signed off (records/db-0063). Local commit d0063-3 (attach only
+  open places) NOT pushed: waits for 0062 (#550) on main, then merge main, push once, review. Web part open. #538 touches `payments.rs` (`methods`) and `review_once` too.
   LESSONS: do not store which open run something goes with, look it up until the run is sent: deleting and recalculating then need no care;
   an enum value in an answer breaks the exhaustive maps of the web, an optional field does not; a format script needs its own temp file: two runs at
   once mixed up the contents of 80 files (git checkout + scripted edits brought them back).
