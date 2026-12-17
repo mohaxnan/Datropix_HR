@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse, type RequestHandler } from 'msw';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { calculate, createPayrollDb, createPayrollHandlers } from '@/mocks/payrollHandlers';
@@ -54,7 +54,17 @@ function setup(extra: RequestHandler[] = []) {
   return { db, people, client, locked, next, slip, person, repair, form, saved };
 }
 
-beforeEach(() => window.history.replaceState(null, '', '/payroll/runs/x'));
+function setWidth(wide: boolean) {
+  vi.spyOn(window, 'matchMedia').mockImplementation(
+    (query) => ({ matches: wide, media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList,
+  );
+}
+
+beforeEach(() => {
+  setWidth(true);
+  window.history.replaceState(null, '', '/payroll/runs/x');
+});
+afterEach(() => vi.restoreAllMocks());
 
 const SAVE = 'احفظ التصحيح';
 const typeReason = (user: ReturnType<typeof renderScreen>['user']) => user.type(screen.getByLabelText(/سبب التصحيح/), REASON);
@@ -90,7 +100,7 @@ describe('correcting a locked payslip (T-0203)', () => {
   it('nothing moved: says so and offers nothing to save', async () => {
     const api = setup();
     api.form();
-    expect(await screen.findByText(/ما صُرف هو الصحيح حسب بيانات اليوم/)).toBeInTheDocument();
+    expect(await screen.findByText(/القسيمة صحيحة حسب بيانات اليوم/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: SAVE })).toBeNull();
   });
 
@@ -98,14 +108,24 @@ describe('correcting a locked payslip (T-0203)', () => {
     const api = setup();
     api.repair();
     const { user } = api.form();
-    await user.click(await screen.findByRole('button', { name: 'أبقِه كما صُرف: بدل الاتصال' }));
-    expect(await screen.findByText(/ما صُرف هو الصحيح/)).toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'أبقِه كما في القسيمة: بدل الاتصال' }));
+    expect(await screen.findByText(/القسيمة صحيحة/)).toBeInTheDocument();
+  });
+
+  it('on a phone every line is a card with its buttons', async () => {
+    setWidth(false);
+    const api = setup();
+    api.repair();
+    api.form();
+    const cards = within(await screen.findByRole('list', { name: 'البنود المتغيّرة' }));
+    expect(cards.getByRole('button', { name: 'أبقِه كما في القسيمة: بدل الاتصال' })).toBeInTheDocument();
+    expect(screen.queryByRole('table')).toBeNull();
   });
 
   it('taking money back needs the date of the written consent', async () => {
     const api = setup();
     const { user } = api.form();
-    await user.click(await screen.findByRole('radio', { name: /ابدأ مما صُرف/ }));
+    await user.click(await screen.findByRole('radio', { name: /ابدأ من القسيمة/ }));
     await user.click(await screen.findByRole('button', { name: 'أضف بندًا ليس في القسيمة' }));
     const dialog = within(await screen.findByRole('dialog'));
     await user.selectOptions(dialog.getByLabelText(/البند/), 'WORK_DAYS_DEDUCTED');
@@ -196,7 +216,7 @@ describe('correcting a locked payslip (T-0203)', () => {
     const none = setup();
     none.people.contracts.set(none.person.id, []);
     const { user } = none.form();
-    await user.click(await screen.findByRole('button', { name: 'ابدأ مما صُرف واكتب الصحيح بنفسك' }));
+    await user.click(await screen.findByRole('button', { name: 'ابدأ من القسيمة واكتب الصحيح بنفسك' }));
     expect(await screen.findByRole('button', { name: 'أضف بندًا ليس في القسيمة' })).toBeInTheDocument();
     expect(screen.queryByText(/لا يوجد اليوم عقد/)).toBeNull();
   });

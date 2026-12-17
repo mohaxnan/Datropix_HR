@@ -984,19 +984,19 @@
     "title": "Correct {{name}}'s payslip",
     "subtitle": "The {{month}} payslip is locked",
     "back": "Back to the payslip",
-    "about": "A locked payslip doesn't change. The correction is kept beside it: what was paid, what is right, the difference and the reason.",
+    "about": "A locked payslip doesn't change. The correction is kept beside it: what it says, what is right, the difference and the reason.",
     "noTransfer": "The system transfers no money. The difference is a line in the run of a later month, and isn't paid before that run is approved and locked.",
     "previous": "This payslip was corrected before (number {{n}}). This correction starts from the right values of that one, not from the first payslip.",
     "startTitle": "How do we find the right values?",
     "start": {
       "DATA": "Calculate the month again",
-      "PAID": "Start from what was paid and enter what is right"
+      "PAID": "Start from the payslip and enter what is right"
     },
     "startHelp": {
       "DATA": "With today's data: contract, leave, attendance and social insurance rates. Repair the mistake where it was made, then check here what moved.",
       "PAID": "Only what you enter changes."
     },
-    "valuesTitle": "Paid and right",
+    "valuesTitle": "On the payslip and right",
     "elsewhere": "Salary, allowances, sick leave and social insurance aren't entered here: correct the contract or the leave, then calculate the month again. Loans and penalties are corrected on their own pages.",
     "employeeFile": "Open the employee file",
     "lateChanged": "The late minutes counted today differ from the payslip. Their amount isn't calculated again here. If the deduction is wrong, enter the right amount for late arrival.",
@@ -1012,7 +1012,7 @@
     },
     "col": {
       "line": "Item",
-      "paid": "Paid",
+      "paid": "On the payslip",
       "right": "Right",
       "difference": "Difference for the employee",
       "actions": "Actions"
@@ -1023,11 +1023,11 @@
       "EMPLOYER": "Paid by the company"
     },
     "typed": "entered by you",
-    "kept": "kept as paid",
+    "kept": "kept as on the payslip",
     "type": "Enter what is right",
     "retype": "Change what you entered",
     "untype": "Undo",
-    "keep": "Keep as paid",
+    "keep": "Keep as on the payslip",
     "unkeep": "Take the calculated value",
     "changedLines": "Items that changed",
     "otherLines": "Items that didn't change ({{n}})",
@@ -1035,10 +1035,10 @@
     "differenceHelp": "+ means in favour of the employee, - is taken back from him. For the company share, + means the company pays more.",
     "add": "Add an item the payslip doesn't have",
     "calculating": "Calculating the difference…",
-    "same": "What was paid is right by today's data, so there is nothing to save. Repair the mistake where it was made, or enter the right value of an item.",
+    "same": "The payslip is right by today's data, so there is nothing to save. Repair the mistake where it was made, or enter the right value of an item.",
     "result": "Result of the correction",
     "net": {
-      "paid": "Net that was paid",
+      "paid": "Net on the payslip",
       "right": "Right net",
       "difference": "Difference"
     },
@@ -1093,11 +1093,11 @@
     "refused": {
       "OWN_PAYSLIP": "This is your own payslip. Somebody else who may manage payroll runs corrects it.",
       "NOT_LOCKED": "The run isn't locked yet. Change its items and calculate it again instead.",
-      "NOT_IN_RUN": "The employee no longer belongs to the legal entity of this run in that month, so the month can't be calculated again. Start from what was paid.",
-      "NO_CONTRACT": "No contract covers that month today. Correct the contract, or start from what was paid.",
+      "NOT_IN_RUN": "The employee no longer belongs to the legal entity of this run in that month, so the month can't be calculated again. Start from the payslip.",
+      "NO_CONTRACT": "No contract covers that month today. Correct the contract, or start from the payslip.",
       "WAGE_UNKNOWN": "This older payslip doesn't say the full wage, so the value of a day is unknown. Calculate the month again.",
       "USE_SHEET": "This line comes from the confirmed attendance sheet: correct the day itself in attendance.",
-      "NO_DIFFERENCE": "What was paid is right, so there is nothing to save.",
+      "NO_DIFFERENCE": "The payslip is right, so there is nothing to save.",
       "TOO_MANY": "This payslip has been corrected too often and takes no further correction.",
       "IN_SENT_RUN": "A run that was sent, approved or locked has this correction, so it can't be cancelled. Make a new correction instead.",
       "LATER_CORRECTION": "A later correction starts from this one. Cancel the later one first.",

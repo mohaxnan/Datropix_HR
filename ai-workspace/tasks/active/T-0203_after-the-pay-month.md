@@ -101,12 +101,13 @@ the warning.
 | Where | What |
 |---|---|
 | Payslip of a locked run | Part "تصحيح هذه القسيمة": the corrections of this payslip and the button to a new one |
-| `/payroll/runs/<run>/payslips/<employee>/correct` | Start (month calculated again, or what was paid) · paid, right, difference per line · type the right value, keep a line as paid, add a line · result and who settles it · reason, date of consent when money is taken back |
+| `/payroll/runs/<run>/payslips/<employee>/correct` | Start (month calculated again, or the payslip) · on the payslip, right, difference per line · type the right value, keep a line as on the payslip, add a line · result and who settles it · reason, date of consent when money is taken back |
 | `/payroll/corrections` (menu "تصحيحات القسائم") | Every open difference; those of people who left can be shown alone, because HR must settle them |
 | Next run | The line names its month and has the paper beside it |
 
 Decisions:
 - **One address for the form**, not a dialog: it has a table, and HR goes to the contract or the sheet and comes back.
+- The screen says "في القسيمة", not "paid": a locked salary may still wait for its payment (T-0150).
 - **Right value, never the difference**, is typed; 0 removes the line. Lines that are repaired elsewhere have no field, and a sentence says where.
 - **From a confirmed sheet:** absence, unpaid leave, overtime and late arrival have no field (the server would answer USE_SHEET); the page names how many changed days wait on the sheet and how many were added already, with the link.
 - **A lost answer** while saving: the list is read, and a new correction with the same reason counts as saved. Otherwise HR is told to look first.
@@ -142,6 +143,7 @@ Decisions:
 - Test command + result: slice 1, server: full CI on a throwaway branch with migration 0055 as 0051 (run 49930882817, code of c262ad81 on main of 2026-12-17):
   `rust` green, in it `corrections_db.rs` 9 of 9 (also two runs and two saves at the same moment), `payroll_db.rs` 61, `permission_matrix.rs` 8;
   `isolation`, `contract`, `restore-drill`, `e2e` green. `node` red: one test asks for the names of the two new lines in `packages/i18n` (issue 2026-12-17_correction-line-names).
+- Slice 1, screens (one file at a time): `corrections` 18, `payroll` 20, `payments` 16, `deleteRun` 6, i18n 32 passed; `tsc` and `eslint` clean. Looked at with the mock, Arabic, 1280 and 375 px.
 - Screenshots / logs:
 
 ## Log
@@ -149,7 +151,7 @@ Decisions:
 - 2026-12-17 claude-security: integration PR #528 (0055-0058) reviewed (joining code cb3d42f4, 4383b85c, d48ee6e4, 7f150761, run_table
   fixture): APPROVE (fast lane), merged --no-ff into main (noreply) with main's #520. Slice 1 server (#516, 0055) is on main. Review
   `reports/security/2026-12-17_claude-security_PR-528_integration-0055-0058.md`; q528-1..5 in T-0116.
-- 2026-12-17 claude-web: screens of slice 1 built on #529 (with #525 and #527) and #533; in review. "Paid now" still waits for T-0150.
+- 2026-12-17 claude-web: screens of slice 1 built on main with #529 and #518, and on #533; in review. "Paid now" still waits for T-0150.
 - 2026-12-17 claude-security: #527 (T-0203 basis: a correction reads attendance as the corrected payslip did; one changed day is settled
   once) merged to main inside #529 (APPROVE, fast lane, noreply merge). Every order of difference / correction / run deletion / ignore /
   setting change checked by reading: paid once (ignore = never, by HR's decision). Review

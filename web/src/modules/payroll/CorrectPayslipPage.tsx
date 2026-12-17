@@ -8,6 +8,7 @@ import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { useTodayCivilDate } from '@/lib/date';
+import { useIsWide } from '@/lib/useIsWide';
 import { cn } from '@/lib/utils';
 import { FormDialog, TableRegion, usePick } from '@/modules/approvals/approvalsUi';
 import { PEOPLE_PATHS } from '@/modules/people/paths';
@@ -371,6 +372,7 @@ function Values({
 }) {
   const { t } = usePayrollTranslation();
   const lineLabel = useLineLabel();
+  const wide = useIsWide();
   const around = { start: draft.start, fromSheet: preview.attendance.from_sheet };
   const typed = new Set(draft.typed.map(({ code }) => code));
   const kept = new Set(draft.keep);
@@ -407,7 +409,50 @@ function Values({
     );
   };
 
-  const table = (rows: readonly PayslipCorrectionLine[], caption: string) => (
+  const mark = (line: PayslipCorrectionLine) => (
+    <span className="block text-xs font-normal text-muted-foreground">
+      {t(`fix.kind.${line.kind}`)}
+      {typed.has(line.code) ? ` · ${t('fix.typed')}` : kept.has(line.code) ? ` · ${t('fix.kept')}` : ''}
+    </span>
+  );
+  const difference = (line: PayslipCorrectionLine) => (line.difference === 0 ? '—' : <Sar halalas={line.difference} signed />);
+
+  /** On a phone one card per line: the buttons of a table would be off the screen. */
+  const cards = (rows: readonly PayslipCorrectionLine[], caption: string) => (
+    <ul aria-label={caption} className="flex flex-col gap-3">
+      {rows.map((line) => (
+        <li key={`${line.kind}-${line.code}`} className="flex flex-col gap-3 rounded-card border border-border bg-card p-3 text-sm">
+          <div className="font-medium">
+            {lineLabel(line)}
+            {mark(line)}
+          </div>
+          <dl className="grid grid-cols-3 gap-2">
+            <div>
+              <dt className="text-xs text-muted-foreground">{t('fix.col.paid')}</dt>
+              <dd>
+                <Sar halalas={line.wrong_amount} />
+                <Quantity value={line.wrong_quantity} unit={line.unit} />
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-foreground">{t('fix.col.right')}</dt>
+              <dd className={cn(isChangedLine(line) && 'font-semibold')}>
+                <Sar halalas={line.right_amount} />
+                <Quantity value={line.right_quantity} unit={line.unit} />
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-foreground">{t('fix.col.difference')}</dt>
+              <dd>{difference(line)}</dd>
+            </div>
+          </dl>
+          {actions(line)}
+        </li>
+      ))}
+    </ul>
+  );
+
+  const table = (rows: readonly PayslipCorrectionLine[], caption: string) => !wide ? cards(rows, caption) : (
     <TableRegion label={caption}>
       <table className="w-full text-sm">
         <caption className="sr-only">{caption}</caption>
@@ -425,10 +470,7 @@ function Values({
             <tr key={`${line.kind}-${line.code}`} className="border-t border-border">
               <th scope="row" className={thClasses}>
                 {lineLabel(line)}
-                <span className="block text-xs font-normal text-muted-foreground">
-                  {t(`fix.kind.${line.kind}`)}
-                  {typed.has(line.code) ? ` · ${t('fix.typed')}` : kept.has(line.code) ? ` · ${t('fix.kept')}` : ''}
-                </span>
+                {mark(line)}
               </th>
               <td className={moneyClasses}>
                 <Sar halalas={line.wrong_amount} />
@@ -438,7 +480,7 @@ function Values({
                 <Sar halalas={line.right_amount} />
                 <Quantity value={line.right_quantity} unit={line.unit} />
               </td>
-              <td className={moneyClasses}>{line.difference === 0 ? '—' : <Sar halalas={line.difference} signed />}</td>
+              <td className={moneyClasses}>{difference(line)}</td>
               <td className={tdClasses}>{actions(line)}</td>
             </tr>
           ))}
