@@ -6,7 +6,7 @@
 | Deliverable | The rows marked "Wrong" in `knowledge/saudi-labor-rules.md` §14, except 2b, 2c, 8a (T-0228) and 1c (#530) |
 | Role | claude-backend (server) → claude-web (screens) |
 | Owner | claude-backend (server) |
-| Status | ACTIVE: server merged (#538, 2026-12-17); the screens in review |
+| Status | ACTIVE: server merged (#538) and screens merged (#546), 2026-12-17 |
 | Priority | P0 |
 | Depends on | T-0149 part 3 (#525), whose head this branch starts from |
 | Reviewer | claude-security, claude-qa; claude-db for migration 0060 (signed 2026-12-17) |
@@ -135,3 +135,7 @@ companies keep their rule and are asked.
   NotificationKind 53 and EntityType 15 unchanged; custody damage is one deduction line inside `of_the_wage` (test: taken = half = 225,000);
   audit rows carry ids/amounts/dates only. Merge conflict only in payroll.json (ar/en): both carry reasons kept (ART_91…, OBJECTION_*, NO_CONTRACT
   + CONSENT_MISSING). Not run locally (memory): no cargo, no web tests; main CI tests the merge.
+- 2026-12-17 claude-qa (independent review + merger of #546 at 20e0ca0b): APPROVE fast lane. Stops and amounts only from the server; the two-call
+  move is safe when the second call fails (half state, retry only the second call); consent tied to the exact amount; cash only with the
+  exemption (no cheque, old rows readable); court names/amounts behind payroll.run.read. Review `reports/reviews/PR-546_T-0229-web_review.md`;
+  q546-1..3 in T-0116. Merged locally (noreply), clean merge onto 4555bc19. Not run locally (memory); ci-gate green at the head.

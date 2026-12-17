@@ -1392,3 +1392,7 @@
   card log + BOARD row (card stays active for 0062). Lesson: when two PRs add the same line to a shared list (CUSTODY_DAMAGE in
   MODULE_LINE_CODES by #541 and #535), grep the merged file for exactly one entry; check a legal-cap text against the server's formula
   (here basic daily wage via discipline::rules::daily_wage), not against the law alone.
+- 2026-12-17: fast lane #546 (T-0229 web, payroll keeps to the labor law) @ 20e0ca0b → APPROVE, merged locally (noreply) onto 4555bc19;
+  q546-1..3; card log + BOARD row. Lesson: for a two-call change (add later, then shrink/delete here), check three failures separately:
+  2nd call fails (here held by a "half" state), 1st call's answer lost (idempotency key only helps if HR presses again), and a stale
+  version between the two (the retry must not reuse numbers computed from the old entry).
