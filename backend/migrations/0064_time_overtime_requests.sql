@@ -6,6 +6,7 @@
 -- (2) time_sheet_days              + overtime_requested_minutes: the minutes that were approved for a confirmed day, so that
 --                                  a later approval or withdrawal can be told from it. NULL = none.
 -- (3) time_sheet_differences       + cause OVERTIME_REQUEST: approved or taken back after the sheet was confirmed.
+-- (4) time_sheet_decisions         the reason rule of 0039 knows the offer of an approved request.
 --
 -- Works with the code of the release before it: one new table, one nullable column, one more allowed cause; no row is
 -- written. Reasons are free text under RLS: never logged, never in a notice or an audit row. No new permission.
@@ -112,3 +113,16 @@ ALTER TABLE time_sheet_differences
     DROP CONSTRAINT time_sheet_differences_cause_check,
     ADD CONSTRAINT time_sheet_differences_cause_check CHECK (cause IN ('PUNCH', 'CORRECTION', 'LEAVE', 'HOLIDAY',
         'AFTER_CLOSE', 'EXCLUSION', 'EMPLOYMENT', 'SHORT_ABSENCE', 'OVERTIME_REQUEST'));
+
+-- (4) -------------------------------------------------------------------------------------------
+
+-- Accepting other overtime than offered needs a reason. Without a request the offer is all of it, as before; with an
+-- approved one (the decision's facts keep its minutes as `requested`) it is the smaller of the two. Every stored row
+-- has no `requested`, so it meets the new rule as it met the old one.
+ALTER TABLE time_sheet_decisions
+    DROP CONSTRAINT time_sheet_decisions_check5,
+    ADD CONSTRAINT time_sheet_decisions_other_minutes_explained CHECK (
+        reason IS NOT NULL OR accepted_minutes IS NULL
+        OR accepted_minutes = CASE WHEN facts ? 'requested'
+                                   THEN LEAST(computed_minutes, (facts ->> 'requested')::integer)
+                                   ELSE computed_minutes END);
