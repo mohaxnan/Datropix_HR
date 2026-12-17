@@ -44,7 +44,7 @@ describe('the question to the employee', () => {
   it('shows this loan, every loan of the heaviest month and their share, and pushes neither answer', async () => {
     question();
     expect(await screen.findByRole('heading', { level: 1, name: 'هل توافق على هذا الخصم؟' })).toBeInTheDocument();
-    const loan = within(await screen.findByRole('region', { name: 'هذه سلفة' }));
+    const loan = within(await screen.findByRole('region', { name: 'هذه السلفة' }));
     expect(loan.getByText('3,000.00')).toBeInTheDocument();
     expect(loan.getByText('1,500.00')).toBeInTheDocument();
     const month = within(screen.getByRole('region', { name: /^أعلى شهر خصمًا/ }));
@@ -217,6 +217,10 @@ describe('HR', () => {
     waiting.unmount();
 
     approveLoan(db, loan.id);
+    const paying = renderScreen(<LoanPage id={loan.id} />, { client, permissions: ALL });
+    expect(await screen.findByText(/تُلغى السلفة، ثم يُقدَّم طلب جديد/)).toBeInTheDocument();
+    expect(screen.queryByText(/ادفع المبلغ للموظف/)).toBeNull();
+    paying.unmount();
     const { user } = renderScreen(<LoanPage id={loan.id} />, { client, permissions: ALL, locale: 'en' });
     await user.click(await screen.findByRole('button', { name: 'Record payout' }));
     const dialog = within(await screen.findByRole('dialog'));

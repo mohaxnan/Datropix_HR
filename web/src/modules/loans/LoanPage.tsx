@@ -146,7 +146,10 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
     saved(next, [t('postpone.done'), ...moves].join(' '));
   }
 
-  const main = ACTIONS.find(({ action }) => actions[action])?.action;
+  // Without his consent the server refuses the payout: nobody is told to pay him now, and it is not the main button.
+  const consent = loan.consent_check?.state;
+  const payoutStopped = loan.stage === 'AWAITING_PAYOUT' && (consent === 'MISSING' || consent === 'REFUSED');
+  const main = payoutStopped ? undefined : ACTIONS.find(({ action }) => actions[action])?.action;
   const waits: Partial<Record<Action, boolean>> = { requestChange: !mayAsk, settle: changes.state.status !== 'ready' };
   const offered = known ? ACTIONS.filter(({ action }) => actions[action] && !waits[action]) : [];
   const dialogProps = { loan, onClose: close, onRefused: () => void readAgain() };
@@ -180,7 +183,7 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
           </button>
         </InlineMessage>
       ) : null}
-      {known || loan.stage === 'AWAITING_APPROVAL' ? <StageNote loan={loan} own={own} /> : null}
+      {(known && (own || !payoutStopped)) || loan.stage === 'AWAITING_APPROVAL' ? <StageNote loan={loan} own={own} /> : null}
       {known && loan.consent_check ? (
         <LoanConsentNote
           check={loan.consent_check}

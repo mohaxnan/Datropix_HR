@@ -83,6 +83,7 @@ Decisions:
 - A loan that already runs goes on above the limit whatever he answers. So there the page does not say that nothing is taken above the limit without his yes; it
   says that the present installments go on and are not raised without it.
 - The page tells him that a paper he signs counts too.
+- While the consent is missing or refused, an approved loan no longer tells HR to pay the employee, and the payout is not its main button.
 - Whether he was asked is not in the contract: see reports/issues/2026-12-17_loan-consent-asked-when.md.
 
 ## Waiting for the lawyer (our reading, not the text)
@@ -137,6 +138,8 @@ Decisions:
 - Second part: full run 49969173281 on a scratch branch (deleted): 1370 Rust tests passed, 2 failed. Both only say that migration 0060 is missing before
   0061. Node had one red test, the CUSTODY_DAMAGE entry missing on main. New tests: the_employee_answers_for_himself_about_a_loan_hr_requested,
   consent::his_answer_holds_for_the_figures_he_saw.
+- Second part on screen: tests run one file at a time: loans/{consentAnswer,loanConsent,loans,loanChanges,changeRequests}, me, approvals/{awayApprover,sentFor},
+  notifications. Pages looked at with the mock in Arabic at 375 and 1280 px, no sideways scrolling. CI has not run for this branch.
 - Tests by name: law::the_sick_year_starts_with_the_first_sick_leave (TC-SL-05), sick_days_count_in_the_year_of_the_first_sick_leave,
   a_payslip_that_took_too_much_for_sick_leave_is_shown_until_it_is_corrected, a_loan_above_a_tenth_of_the_wage_waits_for_his_own_yes,
   what_already_runs_without_a_consent_is_listed_and_goes_on.
