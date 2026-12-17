@@ -24,6 +24,7 @@ import type {
   TransferInput,
   UndertakingInput,
 } from '@/modules/custody/custodyTypes';
+import { type DamageStore, createDamageHandlers } from './custodyDamageMock';
 import { type PeopleDb, createPeopleDb } from './peopleData';
 
 /**
@@ -46,6 +47,8 @@ export interface CustodyDb {
   assets: Asset[];
   assignments: Assignment[];
   requests: CustodyRequest[];
+  /** Damaged, lost and incomplete items (T-0154 B3). */
+  damage: DamageStore;
   /** The employee the signed-in user is (`/v1/leave/me`): acknowledging his own item = EMPLOYEE. */
   meEmployeeId: string;
   today: string;
@@ -165,8 +168,10 @@ function stage(db: CustodyDb, item: Assignment): CustodyStage {
 
 function shown(db: CustodyDb, item: Assignment): Assignment {
   const type = typeFor(db, item.category, item.custody_type?.id);
+  const damage = db.damage.cases.find((candidate) => candidate.assignment_id === item.id);
   return {
     ...item,
+    damage_case: damage ? { id: damage.id, status: damage.status } : null,
     stage: stage(db, item),
     overdue: item.status === 'OPEN' && !!item.expected_return_on && item.expected_return_on < db.today,
     undertaking_required: type?.undertaking_required ?? false,
@@ -221,6 +226,7 @@ export function createCustodyDb({
     assets: [],
     assignments: [],
     requests: [],
+    damage: { cases: [], decidedByMe: new Set() },
     meEmployeeId: people.employees[0]?.id ?? '',
     today,
     seq: 0,
@@ -279,6 +285,7 @@ export function createCustodyHandlers(db: CustodyDb): RequestHandler[] {
   };
 
   return [
+    ...createDamageHandlers(db),
     http.get('*/v1/custody/types', () => HttpResponse.json({ items: [...db.types].sort((a, b) => Number(b.active) - Number(a.active)) })),
     http.post('*/v1/custody/types', async ({ request }) => {
       const input = (await request.json()) as CustodyTypeInput;
@@ -311,6 +318,11 @@ export function createCustodyHandlers(db: CustodyDb): RequestHandler[] {
       return HttpResponse.json(undertaking());
     }),
     http.get('*/v1/custody/undertaking', () => HttpResponse.json(undertaking())),
+    http.get('*/v1/custody/undertakings', () => HttpResponse.json({ items: [...db.undertakings].reverse() })),
+    http.get('*/v1/custody/undertakings/:undertakingId', ({ params }) => {
+      const found = db.undertakings.find((version) => version.id === params.undertakingId);
+      return found ? HttpResponse.json(found) : error(404, 'NOT_FOUND');
+    }),
     http.get('*/v1/custody/summary', () => {
       const open = db.assignments.filter((item) => item.status === 'OPEN').map((item) => shown(db, item));
       const waiting = (kind: CustodyRequest['kind']) => db.requests.filter((request) => request.kind === kind && request.status === 'APPROVED').length;
@@ -321,6 +333,8 @@ export function createCustodyHandlers(db: CustodyDb): RequestHandler[] {
         overdue: open.filter((item) => item.overdue).length,
         requests_to_hand_over: waiting('ISSUE'),
         requests_to_collect: waiting('RETURN'),
+        damage_undecided: db.damage.cases.filter((item) => item.status === 'OPEN').length,
+        objections_open: db.damage.cases.filter((item) => item.status === 'CHARGED' && item.objection?.status === 'SUBMITTED').length,
       };
       return HttpResponse.json(body);
     }),
@@ -502,9 +516,12 @@ export function createCustodyHandlers(db: CustodyDb): RequestHandler[] {
       }
       return at === 'DISPUTED' || at === 'CANCELLED' ? conflict('status', at) : pdf();
     }),
-    http.get('*/v1/custody/employees/:employeeId/clearance/pdf', ({ params }) =>
-      db.assignments.some((item) => item.employee_id === params.employeeId && item.status === 'OPEN') ? conflict('outstanding', 'CUSTODY_OUTSTANDING') : pdf(),
-    ),
+    http.get('*/v1/custody/employees/:employeeId/clearance/pdf', ({ params }) => {
+      const his = (item: { employee_id: string }) => item.employee_id === params.employeeId;
+      if (db.assignments.some((item) => his(item) && item.status === 'OPEN')) return conflict('outstanding', 'CUSTODY_OUTSTANDING');
+      const open = db.damage.cases.some((item) => his(item) && (item.status === 'OPEN' || item.status === 'CHARGED'));
+      return open ? conflict('outstanding', 'DAMAGE_CASE_OPEN') : pdf();
+    }),
     http.get('*/v1/custody/employees/:employeeId/clearance', ({ params }) => {
       const employeeId = String(params.employeeId);
       const outstanding = db.assignments
@@ -543,11 +560,13 @@ export function createCustodyHandlers(db: CustodyDb): RequestHandler[] {
       const found = db.requests.find((request) => request.id === params.requestId);
       return found ? HttpResponse.json(found) : error(404, 'NOT_FOUND');
     }),
-    http.post('*/v1/custody/requests/:requestId/cancel', ({ params }) => {
+    http.post('*/v1/custody/requests/:requestId/cancel', async ({ params, request }) => {
       const found = db.requests.find((request) => request.id === params.requestId);
       if (!found) return error(404, 'NOT_FOUND');
       if (found.status !== 'APPROVED') return conflict('status', 'NOT_WAITING');
-      found.status = 'CANCELLED';
+      const reason = ((await request.json().catch(() => null)) as { reason?: string | null } | null)?.reason ?? null;
+      if (reason && found.employee_id === db.meEmployeeId) return invalid('reason', 'NOT_ALLOWED');
+      Object.assign(found, { status: 'CANCELLED', close_reason: reason });
       return HttpResponse.json(found);
     }),
   ];

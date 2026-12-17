@@ -136,6 +136,10 @@ const MyCustodyPage = lazy(() =>
 const CustodyAssetRoutePage = lazy(() => import('@/modules/custody/AssetPage').then((module) => ({ default: module.AssetRoutePage })));
 const AssignmentsPage = lazy(() => import('@/modules/custody/AssignmentsPage').then((module) => ({ default: module.AssignmentsPage })));
 const CustodyTypesPage = lazy(() => import('@/modules/custody/TypesPage').then((module) => ({ default: module.CustodyTypesPage })));
+const DamageCasesPage = lazy(() => import('@/modules/custody/DamageCasesPage').then((module) => ({ default: module.DamageCasesPage })));
+const DamageCaseRoutePage = lazy(() =>
+  import('@/modules/custody/DamageCasePage').then((module) => ({ default: module.DamageCaseRoutePage })),
+);
 const CustodyRequestsPage = lazy(() =>
   import('@/modules/custody/RequestsPage').then((module) => ({ default: module.CustodyRequestsPage })),
 );
@@ -277,6 +281,7 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/custody/assignments': AssignmentsPage,
   '/custody/types': CustodyTypesPage,
   '/custody/requests': CustodyRequestsPage,
+  '/custody/damage-cases': DamageCasesPage,
   '/custody/mine': MyCustodyPage,
   '/discipline': ViolationsPage,
   '/discipline/violations': ViolationsPage,
@@ -308,6 +313,7 @@ const PREFIX_ROUTES: ReadonlyArray<{ prefix: string; page: ComponentType }> = [
   { prefix: '/reports/', page: ReportsRoutePage },
   { prefix: '/loans/', page: LoanRoutePage },
   { prefix: '/custody/assets/', page: CustodyAssetRoutePage },
+  { prefix: '/custody/damage-cases/', page: DamageCaseRoutePage },
   { prefix: '/discipline/violations/', page: ViolationRoutePage },
   { prefix: '/admin/settings/', page: SettingsRoutePage },
   { prefix: '/admin/roles/', page: RolesRoutePage },

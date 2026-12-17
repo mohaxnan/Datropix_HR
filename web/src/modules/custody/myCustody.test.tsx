@@ -163,6 +163,22 @@ describe('the page', () => {
     expect(within(held).getByRole('button', { name: `إيصال التسليم ${PHONE}` })).toBeVisible();
   });
 
+  it('shows the wording I accepted, also after the company changed it, and why a request was closed', async () => {
+    const api = setup();
+    api.phone.undertaking_id = api.db.undertakings[0]!.id;
+    api.db.undertakings.push({ ...api.db.undertakings[0]!, id: 'new', version: 2, text_en: 'A newer text' });
+    api.db.requests.push({
+      id: 'r1', employee_id: api.db.meEmployeeId, kind: 'ISSUE', custody_type: null, assignment_id: null, asset_code: null, asset_name: null,
+      wanted_on: today, expected_return_on: null, reason: null, status: 'CANCELLED', approval_request_id: null, decided_at: null, created_at: '2026-12-01T07:00:00Z', close_reason: 'None left',
+    });
+    const { user } = api.open();
+    expect(await screen.findByText('None left')).toBeVisible();
+    await user.click(await screen.findByRole('button', { name: `Undertaking accepted ${PHONE}` }));
+    const dialog = await screen.findByRole('dialog', { name: `Undertaking accepted with ${PHONE}` });
+    expect(await within(dialog).findByText(/I undertake to look after this item/)).toBeVisible();
+    expect(within(dialog).queryByText('A newer text')).toBeNull();
+  });
+
   it('nothing at all: says when something will appear', async () => {
     const api = setup();
     api.db.assignments.splice(0);
