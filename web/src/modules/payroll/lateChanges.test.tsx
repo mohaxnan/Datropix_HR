@@ -85,10 +85,9 @@ describe('sending a run whose pay changed', () => {
     await waitFor(() => expect(alert).toHaveFocus());
     expect(api.run.status).toBe('CALCULATED');
 
-    // Sending again says the same, without asking first.
-    await user.click(screen.getByRole('button', { name: 'تمت المراجعة، أرسل للاعتماد' }));
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(alert).toHaveFocus();
+    // Old totals say so, and sending is not offered until they are new (T-0230).
+    expect(screen.queryByRole('button', { name: 'تمت المراجعة، أرسل للاعتماد' })).toBeNull();
+    expect(screen.getByText(/^هذه الأرقام من قبل آخر تغيير/)).toBeInTheDocument();
 
     // One button on the page, inside the message.
     expect(screen.getAllByRole('button', { name: 'أعد الحساب' })).toHaveLength(1);

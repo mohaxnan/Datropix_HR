@@ -5,7 +5,7 @@ import { useApiLoad } from '@/lib/apiResult';
 import { shortRef } from './approvalsForms';
 import { approvalsApi } from './approvalsApi';
 import type { Member, RoleView } from './approvalsTypes';
-import { usePersonLabel, usePick } from './approvalsUi';
+import { usePersonLabel, usePick, useRoleName, useRoleNamesFor } from './approvalsUi';
 import { useApprovalsTranslation } from './useApprovalsTranslation';
 
 /**
@@ -53,6 +53,7 @@ export function MemberField({
 }) {
   const { t } = useApprovalsTranslation();
   const person = usePersonLabel();
+  const roleName = useRoleName(useRoleNamesFor((members ?? []).flatMap((member) => member.roles.map((role) => role.role_code))));
   const change = (event: ChangeEvent<HTMLInputElement | HTMLSelectElement>) => onChange(event.target.value);
   if (members === null) {
     return (
@@ -68,7 +69,7 @@ export function MemberField({
         <Select {...control} name={name} value={value} onChange={change} disabled={members === undefined}>
           <option value="">{allowEmpty ? '' : t('picker.member')}</option>
           {options.map((member) => {
-            const roles = member.roles.map((role) => role.role_code).join('، ');
+            const roles = [...new Set(member.roles.map((role) => roleName(role.role_code)))].join(t('fact.separator'));
             // A name and employee number when the user is an employee (T-0141, UAT L5); else a short reference.
             const name = member.employee ? person(member.employee) : null;
             const ref = shortRef(member.membership_id);

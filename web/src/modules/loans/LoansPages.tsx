@@ -77,7 +77,7 @@ function LoansTable({
   const directory = useEmployeeDirectory();
   return (
     <TableRegion label={caption}>
-      <table className="w-full text-sm">
+      <table className="stack-table w-full text-sm">
         <caption className="sr-only">{caption}</caption>
         <thead className="bg-muted text-muted-foreground">
           <tr>
@@ -114,11 +114,11 @@ function LoansTable({
                     )}
                   </span>
                 </th>
-                <td className={moneyClasses}><Money halalas={loan.principal} /></td>
-                <td className={moneyClasses}><InstallmentCell loan={loan} /></td>
-                <td className={tdClasses}><LoanStageBadge stage={loan.stage} /></td>
-                <td className={tdClasses}>{loan.stage === 'REPAYING' || loan.stage === 'REPAID' ? <RepaidBar loan={loan} /> : '—'}</td>
-                <td className={`${moneyClasses} font-semibold`}><OutstandingCell loan={loan} /></td>
+                <td data-label={t('col.amount')} className={moneyClasses}><Money halalas={loan.principal} /></td>
+                <td data-label={t('col.installment')} className={moneyClasses}><InstallmentCell loan={loan} /></td>
+                <td data-label={t('col.status')} className={tdClasses}><LoanStageBadge stage={loan.stage} /></td>
+                <td data-label={t('col.repaid')} className={tdClasses}>{loan.stage === 'REPAYING' || loan.stage === 'REPAID' ? <RepaidBar loan={loan} /> : '—'}</td>
+                <td data-label={t('col.outstanding')} className={`${moneyClasses} font-semibold`}><OutstandingCell loan={loan} /></td>
               </tr>
             );
           })}

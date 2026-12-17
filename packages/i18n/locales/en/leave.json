@@ -230,7 +230,7 @@
     "saved": "A new version of {{name}} was saved, in force from {{date}}.",
     "accrual": "{{days}} days a year",
     "accrualAfter": "{{days}} days a year, then {{after}} after {{years}} years",
-    "tier": "{{days}} days at {{pay}}% pay",
+    "tier": "{{days}} at {{pay}}% pay",
     "noBalance": "No balance",
     "caption": "Leave types",
     "col": {
@@ -331,7 +331,7 @@
     "title": "Leave details",
     "unavailable": "Could not load the leave details.",
     "pay": "Pay",
-    "payTier": "{{days}} days at {{pay}}% pay"
+    "payTier": "{{days}} at {{pay}}% pay"
   },
   "takeBack": {
     "action": "Cancel approved leave",

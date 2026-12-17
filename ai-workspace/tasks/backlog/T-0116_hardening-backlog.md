@@ -1240,3 +1240,6 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q537-3 A 400 `consent_on` IN_THE_FUTURE / NOT_ALLOWED from the server is shown as "write the consent date" (`CorrectPayslipPage` save()); give each code its own text.
   - q537-4 `unitOf` / `SHEET_CODES` / `LISTED` copy the server's typeable-line rules; on a drift the server's `draft.lines[i].code` NOT_ALLOWED / USE_SHEET shows only a generic failure. Give it a line-level text.
   - q537-5 Not checked by the reviewer: nothing run locally (low memory, no node_modules); proof = PR ci-gate green at d0d90d17 (node job: tests, tsc, build) and main CI after the merge.
+  - q541-1 `askSend` no longer says up front that a send is refused (late change / `needs_recalculation`); the button is hidden while outdated and the server still refuses, but a stale page (other tab) now asks to confirm before the refusal shows.
+  - q541-2 `ChangedItems` reads the previous payslip per opened panel with no cache; share it through the comparison hook.
+  - q541-3 Not checked by the reviewer: nothing run locally (low memory, no node_modules); phone cards not seen on a device; proof = PR ci-gate green at ce5b399a and main CI after the merge.

@@ -28,7 +28,8 @@
     "APPROVED": "Approved",
     "REJECTED": "Rejected",
     "RETURNED": "Returned for changes",
-    "CANCELLED": "Cancelled"
+    "CANCELLED": "Cancelled",
+    "takenBack": "Taken back after approval"
   },
   "decision": {
     "APPROVE": "Approved",
@@ -812,7 +813,9 @@
         "options_max": "Up to 30 options.",
         "picks_over_options": "More than the number of options.",
         "show_if": "Choose the field and the value."
-      }
+      },
+      "show_in_tasks": "Whoever does a task for this request may read the answer",
+      "show_in_tasks_hint": "Whoever does a follow-up task does not open the request itself. Turn this on only if the answer is needed for the work: a free text can hold private things. It applies to requests sent after you publish."
     },
     "form": {
       "save": "Save draft",

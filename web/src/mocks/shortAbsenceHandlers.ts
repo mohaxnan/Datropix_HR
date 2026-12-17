@@ -147,6 +147,7 @@ export function createShortAbsenceHandlers(db: TimeDb, shiftFor: (employee: Empl
       minutes: covered > 0 ? covered : null,
       month_minutes: used,
       limit_minutes: limit,
+      limit_stops: limit !== null && db.short.stop,
       over_limit: over,
       problem,
       effect: db.short.effect(date),
