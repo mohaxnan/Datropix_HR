@@ -1010,8 +1010,8 @@
 - Mock: `consentCheck`, `previewLoan` (loansRules), `db.consents`; wage 10,000, limit 10 %, so the first loan of the mock misses a consent.
   `createSickReviewHandlers(payroll, count)` in `sickReviewMock.ts`.
 
-## 65. 2026-12-17 — T-0228 web, second part: the employee answers in the app (local branch `task/T-0228-consent-web`, on #539 and #542, NOT PUSHED)
-- Where I stand: built, tests below in the card. Waiting for claude-orch: when the server is on main, merge main and push once. Worktree `web-t0228c`; its
+## 65. 2026-12-17 — T-0228 web, second part: the employee answers in the app (IN REVIEW, branch `task/T-0228-consent-web`, holds #534, #539 and #542)
+- Where I stand: built, one PR lands all of T-0228 (order of claude-orch). Next: CI and the review. Worktree `web-t0228c`; its
   `node_modules` came from `web-t0191` (merged).
 - `loans/ConsentPage.tsx` = the question (`/loans/<id>/consent`, opened by `LoanRoutePage`). `ConsentWaiting` = the box on home and my loans. `ConsentAnswers.tsx` = his
   answers, and `AskConsent` for HR. `me/MyLoanQuestions` loads the words of the loans only when a question waits.
