@@ -12,6 +12,7 @@ import { FilterTabs, LoadMore, TableRegion } from '@/modules/approvals/approvals
 import { usePaged } from '@/modules/approvals/usePaged';
 import { ForChosenEmployee } from '@/modules/people/ForChosenEmployee';
 import { useEmployeeDirectory, useMyEmployee } from '@/modules/time/timeUi';
+import { ConsentWaiting } from './ConsentWaiting';
 import { loansApi } from './loansApi';
 import { regularInstallment, toPayOut } from './loansModel';
 import { LoanStageBadge, Money, RepaidBar, moneyClasses, tdClasses, thClasses, useMonthLabel } from './loansUi';
@@ -195,6 +196,7 @@ function MyLoans({ employeeId }: { employeeId: string }) {
         <EmptyState icon={HandCoinsIcon} title={t('mine.emptyTitle')} description={t('mine.empty')} action={requestButton('outline') ?? undefined} />
       ) : (
         <>
+          <ConsentWaiting loans={list.items} />
           <LoansTable loans={list.items} summary={totals.state.status === 'ready' ? totals.state.data : null} caption={t('mine.caption')} withEmployee={false} />
           <LoadMore hasMore={list.hasMore} loading={list.loadingMore} failure={list.moreFailure} onClick={() => void list.loadMore()} />
         </>

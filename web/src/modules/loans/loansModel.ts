@@ -292,6 +292,7 @@ const FIELD_ERRORS: Readonly<Record<string, string>> = {
 const REFUSALS: readonly string[] = [
   'OWN_LOAN',
   'CONSENT_REQUIRED',
+  'CONSENT_REFUSED',
   'STALE',
   'ALREADY_DISBURSED',
   'NO_PAYOUT_NEEDED',
@@ -345,5 +346,9 @@ export function fieldErrors<F extends string>(failure: Pick<ApiFailure, 'details
 /** Basis points → the number of a percentage, as text: 1234 → "12.34". */
 export const percentOf = (bp: number | null): string => String((bp ?? 0) / 100);
 
-/** The refusal while the employee's consent to the deduction is missing (T-0228). */
-export const CONSENT_REFUSED = 'refused.CONSENT_REQUIRED';
+/** The refusal while the employee's consent to the deduction is missing (T-0228): a signed paper helps. After his no it does not. */
+export const CONSENT_MISSING = 'refused.CONSENT_REQUIRED';
+
+/** The first of `codes` the server refused with. */
+export const refusedWith = <C extends string>(failure: Pick<ApiFailure, 'details'>, codes: readonly C[]): C | null =>
+  codes.find((code) => failure.details.some((detail) => detail.code === code)) ?? null;

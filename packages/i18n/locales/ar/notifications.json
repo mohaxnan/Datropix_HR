@@ -145,7 +145,11 @@
     "CUSTODY_DISPUTED": "اعترض {{name}} على عهدة سُلّمت له في {{date}}. صحّح التسليم أو ألغه.",
     "CUSTODY_REQUEST_WAITING": "طلب عهدة لـ{{name}} ينتظرك. المطلوب في {{date}}.",
     "CUSTODY_RETURN_DUE": "موعد إعادة عهدة لديك: {{date}}.",
-    "CUSTODY_RETURN_OVERDUE": "لم يُعِد {{name}} عهدة كان موعد إعادتها {{date}}."
+    "CUSTODY_RETURN_OVERDUE": "لم يُعِد {{name}} عهدة كان موعد إعادتها {{date}}.",
+    "LOAN_CONSENT_ASKED": "يأخذ خصم سلفك من أجرك أكثر من الحد الذي نسألك عنده. اقرأ المبالغ، ثم أجب بنعم أو لا.",
+    "LOAN_CONSENT_ANSWERED": "أجاب {{name}} عن سؤال خصم سلفته. افتح السلفة لترى جوابه.",
+    "LOAN_CONSENT_ANSWERED_AGREED": "وافق {{name}} على خصم أقساط سلفته.",
+    "LOAN_CONSENT_ANSWERED_REFUSED": "لم يوافق {{name}} على خصم أقساط سلفته. افتح السلفة لترى ما يلزم."
   },
   "settings": {
     "title": "إعدادات التنبيهات",

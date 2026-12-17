@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react';
+import { Link } from '@/app/router';
 import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { formatSar } from '@/modules/payroll/payrollModel';
@@ -19,30 +21,38 @@ export function goToPapers() {
 
 /**
  * Whether the employee's consent to the deduction is needed and there (T-0228): what his loans take together,
- * and what is missing. Says nothing when none is needed. `onPapers` = the way to the signed paper, where there is one.
+ * and what is missing. Says nothing when none is needed. `onPapers` = HR's way to the signed paper, where there is one;
+ * `answerAt` = where the employee himself answers. Nobody else is ever offered to answer for him.
  */
 export function LoanConsentNote({
   check,
   stage,
   own,
   onPapers,
+  answerAt,
   className,
+  children,
 }: {
   check: LoanConsentCheck;
   stage: LoanStage;
   own: boolean;
   onPapers?: () => void;
+  answerAt?: string;
   className?: string;
+  /** More about it, on the page of the loan: his answers, and HR asking him. */
+  children?: ReactNode;
 }) {
   const { t } = useLoansTranslation();
   const monthLabel = useMonthLabel();
   if (check.state === 'NOT_NEEDED') return null;
   const who = own ? 'own' : 'staff';
   const missing = check.state === 'MISSING';
+  const refused = check.state === 'REFUSED';
+  const step = stage === 'REPAYING' || stage === 'AWAITING_PAYOUT' ? stage : 'AWAITING_APPROVAL';
   return (
-    <InlineMessage tone={missing ? 'warning' : 'info'} className={className}>
+    <InlineMessage tone={missing || (refused && !own) ? 'warning' : 'info'} className={className}>
       <div className="flex flex-col gap-1.5">
-        <p className="font-semibold">{t(own && (missing || check.state === 'GIVEN') ? `consent.ownState.${check.state}` : `consent.state.${check.state}`)}</p>
+        <p className="font-semibold">{t(own && (missing || refused || check.state === 'GIVEN') ? `consent.ownState.${check.state}` : `consent.state.${check.state}`)}</p>
         {check.share_bp === null ? null : (
           <p>
             {t(`consent.takes.${who}`, {
@@ -53,10 +63,16 @@ export function LoanConsentNote({
             })}
           </p>
         )}
-        {missing ? <p>{t(`consent.missing.${stage === 'REPAYING' || stage === 'AWAITING_PAYOUT' ? stage : 'AWAITING_APPROVAL'}.${who}`)}</p> : null}
+        {missing || refused ? <p>{t(`consent.${missing ? 'missing' : 'refused'}.${step}.${who}`)}</p> : null}
         {check.state === 'WAGE_UNKNOWN' || (check.state === 'SIGNED_PAPER' && !own) ? <p>{t(`consent.about.${check.state}`)}</p> : null}
         {missing && check.ticked_for_him && !own ? <p>{t('consent.ticked')}</p> : null}
-        {missing && onPapers ? (
+        {children}
+        {missing && own && answerAt ? (
+          <Button asChild size="sm" className="self-start max-sm:h-11">
+            <Link href={answerAt}>{t('consent.toAnswer')}</Link>
+          </Button>
+        ) : null}
+        {missing && !own && onPapers ? (
           <Button type="button" size="sm" variant="outline" className="self-start max-sm:h-11" onClick={onPapers}>
             {t('consent.toPapers')}
           </Button>

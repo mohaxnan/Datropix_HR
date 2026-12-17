@@ -1,4 +1,4 @@
-import { CircleCheckIcon } from 'lucide-react';
+import { CircleCheckIcon, CircleXIcon, ClockIcon } from 'lucide-react';
 import { Link } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
@@ -6,8 +6,11 @@ import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
-import { usePick } from '@/modules/approvals/approvalsUi';
+import { PERMISSION, usePermissions } from '@/lib/permissions';
+import { Badge, usePick } from '@/modules/approvals/approvalsUi';
 import { formatSar } from '@/modules/payroll/payrollModel';
+import { useMyEmployee } from '@/modules/time/timeUi';
+import { AskConsent } from './ConsentAnswers';
 import { loansApi } from './loansApi';
 import { percentOf } from './loansModel';
 import { LoanStageBadge, useMonthLabel } from './loansUi';
@@ -32,11 +35,14 @@ export function MissingConsentLine() {
   );
 }
 
-/** `/loans/missing-consent` (T-0228): approved loans above the limit without the employee's consent. A list, nothing more. */
+/** `/loans/missing-consent` (T-0228): approved loans above the limit without the employee's consent, and those he refused. HR asks from here; nothing on a loan changes. */
 export function MissingConsentPage() {
   const { t } = useLoansTranslation();
   const client = useApiClient();
   const { state, reload } = useApiLoad(() => loansApi.missingConsent(client), [client]);
+  const me = useMyEmployee();
+  // Until it is known who he is, asking is not offered: nobody asks himself.
+  const myId = me.state.status === 'ready' ? me.state.data.employee_id : undefined;
   return (
     <>
       <PageHeader
@@ -60,7 +66,7 @@ export function MissingConsentPage() {
       ) : (
         <ul className="flex flex-col gap-3">
           {state.data.items.map((item) => (
-            <MissingCard key={item.loan_id} item={item} />
+            <MissingCard key={item.loan_id} item={item} myId={myId} onChanged={reload} />
           ))}
         </ul>
       )}
@@ -68,12 +74,30 @@ export function MissingConsentPage() {
   );
 }
 
-function MissingCard({ item }: { item: LoanMissingConsent }) {
+function MissingCard({
+  item,
+  myId,
+  onChanged,
+}: {
+  item: LoanMissingConsent;
+  /** The reader's own employee; undefined = not known. */
+  myId: string | null | undefined;
+  onChanged: () => void;
+}) {
   const { t } = useLoansTranslation();
   const pick = usePick();
   const monthLabel = useMonthLabel();
   const name = pick(item.employee.full_name_ar, item.employee.full_name_en);
+  const { can } = usePermissions();
   const { check } = item;
+  const refused = check.state === 'REFUSED';
+  const toAnswer = !refused && myId === item.employee.id;
+  const mayAsk = !refused && myId !== undefined && !toAnswer && can(PERMISSION.loansRequestOnBehalf);
+  const way = toAnswer
+    ? { href: LOANS_PATHS.consent(item.loan_id), label: 'consent.toAnswer' }
+    : refused
+      ? { href: LOANS_PATHS.loan(item.loan_id), label: 'missing.openLoan' }
+      : { href: LOANS_PATHS.loanPapers(item.loan_id), label: 'consent.toPapers' };
   return (
     <li className="flex flex-col gap-3 rounded-card border border-border bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
       <div className="flex min-w-0 flex-col gap-1.5 text-sm">
@@ -87,6 +111,9 @@ function MissingCard({ item }: { item: LoanMissingConsent }) {
         </h2>
         <p className="flex flex-wrap items-center gap-2">
           {t(`kind.${item.kind}`)} <LoanStageBadge stage={item.stage} />
+          <Badge tone={refused ? 'danger' : 'warning'} icon={refused ? CircleXIcon : ClockIcon}>
+            {t(refused ? 'missing.saidNo' : 'missing.noAnswer')}
+          </Badge>
         </p>
         {check.share_bp === null ? null : (
           <p>
@@ -99,14 +126,21 @@ function MissingCard({ item }: { item: LoanMissingConsent }) {
           </p>
         )}
         <p className="text-muted-foreground">{t('missing.open', { amount: formatSar(item.open_amount) })}</p>
-        {item.stage === 'AWAITING_PAYOUT' ? <p className="font-medium text-warning-fg">{t('missing.payoutStopped')}</p> : null}
+        {refused ? (
+          <p className="font-medium">{t(`consent.refused.${item.stage === 'AWAITING_PAYOUT' ? 'AWAITING_PAYOUT' : 'REPAYING'}.staff`)}</p>
+        ) : item.stage === 'AWAITING_PAYOUT' ? (
+          <p className="font-medium text-warning-fg">{t('missing.payoutStopped')}</p>
+        ) : null}
         {check.ticked_for_him ? <p className="text-muted-foreground">{t('consent.ticked')}</p> : null}
       </div>
-      <Button asChild variant="outline" className="self-start sm:self-center">
-        <Link href={LOANS_PATHS.loanPapers(item.loan_id)}>
-          {t('consent.toPapers')} <span className="sr-only">({name})</span>
-        </Link>
-      </Button>
+      <div className="flex flex-col gap-2 text-sm sm:max-w-64 sm:shrink-0">
+        {mayAsk ? <AskConsent loanId={item.loan_id} name={name} onChanged={onChanged} /> : null}
+        <Button asChild size="sm" variant="outline" className="self-start max-sm:h-11">
+          <Link href={way.href}>
+            {t(way.label)} <span className="sr-only">({name})</span>
+          </Link>
+        </Button>
+      </div>
     </li>
   );
 }

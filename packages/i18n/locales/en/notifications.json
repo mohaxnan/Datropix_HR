@@ -137,7 +137,11 @@
     "CUSTODY_DISPUTED": "{{name}} objects to an item handed over on {{date}}. Correct or cancel the hand-over.",
     "CUSTODY_REQUEST_WAITING": "A custody request of {{name}} waits for you. Wanted on {{date}}.",
     "CUSTODY_RETURN_DUE": "An item in your custody is expected back on {{date}}.",
-    "CUSTODY_RETURN_OVERDUE": "{{name}} has not returned an item that was expected back on {{date}}."
+    "CUSTODY_RETURN_OVERDUE": "{{name}} has not returned an item that was expected back on {{date}}.",
+    "LOAN_CONSENT_ASKED": "Your loans take more of your wage than the limit above which we ask you. Read the amounts, then answer yes or no.",
+    "LOAN_CONSENT_ANSWERED": "{{name}} answered about the deduction of a loan. Open the loan to see the answer.",
+    "LOAN_CONSENT_ANSWERED_AGREED": "{{name}} agreed to the deduction of the loan installments.",
+    "LOAN_CONSENT_ANSWERED_REFUSED": "{{name}} did not agree to the deduction of the loan installments. Open the loan to see what is needed."
   },
   "settings": {
     "title": "Alert settings",

@@ -1,7 +1,7 @@
 import { useId } from 'react';
 import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input } from '@/components/ui/field';
-import { CONSENT_REFUSED, REASON_MAX, freeInstallments } from './loansModel';
+import { CONSENT_MISSING, REASON_MAX, freeInstallments } from './loansModel';
 import { Money, useMonthLabel } from './loansUi';
 import type { Loan } from './loanTypes';
 import { useLoansTranslation } from './useLoansTranslation';
@@ -106,7 +106,7 @@ export function Refused({ text, onPapers }: { text: string | null; /** The way t
   return text ? (
     <InlineMessage tone="warning" role="alert" className="flex flex-wrap items-center gap-3">
       <span className="flex-1 basis-48">{t(text)}</span>
-      {text === CONSENT_REFUSED && onPapers ? (
+      {text === CONSENT_MISSING && onPapers ? (
         <Button type="button" size="sm" variant="outline" onClick={onPapers}>
           {t('consent.toPapers')}
         </Button>

@@ -5,7 +5,8 @@ import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
 import type { Loan, LoanInput, LoanInstallment } from '@/modules/loans/loanTypes';
 import { MAX_INSTALLMENTS, MAX_PRINCIPAL, MIN_PRINCIPAL, NOTE_MAX, installmentPlan } from '@/modules/loans/loansModel';
 import { type FilesDb, fileCounts } from './filesHandlers';
-import { Refusal, actOnLoan, consentCheck, isFree, previewLoan, record, refresh, sumOf } from './loansRules';
+import { consentCheck, consentProblem, putAnswer, stops } from './loansConsent';
+import { Refusal, actOnLoan, isFree, previewLoan, record, refresh, sumOf } from './loansRules';
 import { type PeopleDb, createPeopleDb } from './peopleData';
 
 /**
@@ -28,8 +29,14 @@ export interface LoansDb {
   events: Map<string, Schemas['LoanTimelineEntry'][]>;
   /** Months whose payroll is approved or locked: nothing can be planned in them. */
   lockedMonths: Set<string>;
-  /** Loans the employee agreed to himself (T-0228). */
-  consents: Set<string>;
+  /** The largest installment the employee agreed to with his own request, by loan (T-0228). */
+  consents: Map<string, number>;
+  /** What he answered to the question about a loan, the last answer first. */
+  answers: Map<string, Schemas['LoanConsentAnswer'][]>;
+  /** Employees without a user: nobody can ask them in the app. */
+  withoutAccount: Set<string>;
+  /** The notices HR sent him: "loan day", one a day. */
+  asked: Set<string>;
   /** The employee a request without `employee_id` is for (the signed-in user; `/v1/leave/me`). */
   meEmployeeId: string;
   today: string;
@@ -108,7 +115,10 @@ export function createLoansDb({
     changes: [],
     events: new Map(),
     lockedMonths: new Set(),
-    consents: new Set(),
+    consents: new Map(),
+    answers: new Map(),
+    withoutAccount: new Set(),
+    asked: new Set(),
     meEmployeeId: people.employees[0]?.id ?? '',
     today,
     seq: 0,
@@ -122,6 +132,34 @@ export function createLoansDb({
   if (fourth) build(db, fourth.id, { kind: 'LOAN', principal: 500_000, installment_count: 5, first_month: shiftMonth(current, 1) }, true, false);
   return db;
 }
+
+/** A loan HR requested for an employee: it waits for the approval, or is approved and waits for its payout. */
+export function seedLoanFor(db: LoansDb, employeeId: string, input: Omit<LoanInput, 'employee_id'>, approved = false): Loan {
+  return build(db, employeeId, input, approved, false);
+}
+
+/**
+ * For the demo (T-0228): HR requested a loan for the signed-in employee, who has not answered yet; a colleague said no,
+ * and another one has no account. The first loan of the seeds runs above the limit and is asked about too.
+ */
+export function seedConsents(db: LoansDb): { mine: Loan; refused: Loan } {
+  const people = db.people.employees;
+  const from = shiftMonth(monthOf(db.today), 1);
+  const mine = seedLoanFor(db, people[0]!.id, { kind: 'LOAN', principal: 360_000, installment_count: 6, first_month: from, note: null });
+  const refused = seedLoanFor(db, people[4]!.id, { kind: 'LOAN', principal: 900_000, installment_count: 6, first_month: from, note: null }, true);
+  putAnswer(db, refused, 'REFUSED', T0);
+  seedLoanFor(db, people[5]!.id, { kind: 'ADVANCE', principal: 400_000, installment_count: 2, first_month: from, note: null }, true);
+  db.withoutAccount.add(people[5]!.id);
+  return { mine, refused };
+}
+
+/** The guard of the last approval (`loans::decide_guard`): no loan above the limit without the employee's consent. */
+export const loanGuard =
+  (db: LoansDb) =>
+  ({ request_type_code, entity_ref }: { request_type_code: string; entity_ref: string | null }) => {
+    const loan = request_type_code === 'loan' ? db.loans.find((candidate) => candidate.id === entity_ref) : undefined;
+    return loan ? consentProblem(db, loan) : null;
+  };
 
 /** Who adds and removes signed papers: nobody removes one of his own loan, a closed loan takes no change. */
 export function linkLoanPapers(db: LoansDb, files: FilesDb): void {
@@ -181,6 +219,9 @@ const ON_ONE_LOAN = [
   ['post', '/change-requests', 201],
   ['post', '/change-requests/:requestId/close', 200],
   ['post', '/change-requests/:requestId/withdraw', 200],
+  ['get', '/consent', 200],
+  ['post', '/consent', 200],
+  ['post', '/consent/ask', 200],
   ['get', '/timeline', 200],
 ] as const;
 
@@ -217,7 +258,7 @@ export function createLoansHandlers(db: LoansDb): RequestHandler[] {
       const items = db.loans.flatMap((loan): Schemas['LoanMissingConsent'][] => {
         const check = loan.status === 'ACTIVE' ? consentCheck(db, loan) : undefined;
         const employee = db.people.employees.find((one) => one.id === loan.employee_id);
-        if (check?.state !== 'MISSING' || !employee) return [];
+        if (!check || !stops(check) || !employee) return [];
         const { id, employee_code, full_name_ar, full_name_en } = employee;
         const open_amount = sumOf(loan.installments.filter((item) => item.status === 'SCHEDULED'));
         return [{ loan_id: loan.id, employee: { id, employee_code, full_name_ar, full_name_en }, kind: loan.kind, stage: loan.stage, open_amount, check }];
@@ -250,7 +291,7 @@ export function createLoansHandlers(db: LoansDb): RequestHandler[] {
       const loan = build(db, employeeId, input, false);
       // Nobody agrees for somebody else.
       if (input.consent === true && employeeId === db.meEmployeeId) {
-        db.consents.add(loan.id);
+        db.consents.set(loan.id, Math.max(...loan.installments.map((item) => item.amount)));
         loan.consent_at = new Date().toISOString();
       }
       return HttpResponse.json({ ...loan, consent_check: consentCheck(db, loan) }, { status: 201 });

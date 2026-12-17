@@ -255,7 +255,7 @@ function ConsentOfRequest({ request, check, stage }: { request: ApprovalRequest;
   const loan = request.entity_ref;
   return (
     <Suspense fallback={null}>
-      <LoanConsentNote check={check} stage={stage} own={own} onPapers={loan ? () => navigate(LOANS_PATHS.loanPapers(loan)) : undefined} />
+      <LoanConsentNote check={check} stage={stage} own={own} answerAt={loan ? LOANS_PATHS.consent(loan) : undefined} onPapers={loan ? () => navigate(LOANS_PATHS.loanPapers(loan)) : undefined} />
     </Suspense>
   );
 }

@@ -18,9 +18,9 @@ import { createEosDb, createEosHandlers } from './eosHandlers';
 import { createFilesDb, createFilesHandlers } from './filesHandlers';
 import { createLeaveDb, createLeaveHandlers } from './leaveHandlers';
 import { createLettersDb, createLettersHandlers } from './lettersHandlers';
-import { createLoansDb, createLoansHandlers, linkLoanPapers } from './loansHandlers';
+import { createLoansDb, createLoansHandlers, linkLoanPapers, loanGuard, seedConsents } from './loansHandlers';
 import { createMeDb, createMeHandlers } from './meHandlers';
-import { createNotificationsDb, createNotificationsHandlers } from './notificationsHandlers';
+import { consentNotifications, createNotificationsDb, createNotificationsHandlers, sampleNotifications } from './notificationsHandlers';
 import { createPeopleDb } from './peopleData';
 import { createPayrollDb, createPayrollHandlers, linkPayrollApprovals } from './payrollHandlers';
 import { paidByColleague, trackRun } from './paymentsMock';
@@ -81,6 +81,8 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   }
   const loans = createLoansDb({ people });
   linkLoanPapers(loans, files);
+  const consents = seedConsents(loans);
+  approvals.lastApproval = loanGuard(loans);
   linkDecisionPapers(people, files);
   const custody = createCustodyDb({ people, withRequests: true });
   const discipline = createDisciplineDb({ people });
@@ -144,7 +146,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     ...createDisciplineHandlers(discipline),
     ...createLettersHandlers(letters),
     ...createMeHandlers(createMeDb({ people, custody, letters, discipline })),
-    ...createNotificationsHandlers(createNotificationsDb()),
+    ...createNotificationsHandlers(createNotificationsDb([...consentNotifications(consents, people.employees[4]!), ...sampleNotifications()])),
     ...createTaskRulesHandlers(taskRules),
     ...createTasksHandlers(tasks),
     ...createReportsHandlers(createReportsDb({ people, payroll })),

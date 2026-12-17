@@ -11,6 +11,7 @@ import {
   FileClockIcon,
   FileSignatureIcon,
   GavelIcon,
+  HandCoinsIcon,
   HourglassIcon,
   InboxIcon,
   type LucideIcon,
@@ -51,6 +52,8 @@ const KIND_ICONS: Record<string, LucideIcon> = {
   ATTENDANCE_CONFIRMED: CalendarCheckIcon,
   ATTENDANCE_DIFFERENCE_ADDED: CalendarClockIcon,
   SHORT_ABSENCE_WITHDRAWN: CalendarClockIcon,
+  LOAN_CONSENT_ASKED: HandCoinsIcon,
+  LOAN_CONSENT_ANSWERED: HandCoinsIcon,
 };
 
 /** The kind's icon (a bell for a kind this build does not know). */

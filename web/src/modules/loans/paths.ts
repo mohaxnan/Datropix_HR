@@ -12,9 +12,17 @@ export const LOANS_PATHS = {
   loan: (id: string) => `/loans/${encodeURIComponent(id)}`,
   /** The loan, opened at its signed papers. */
   loanPapers: (id: string) => `/loans/${encodeURIComponent(id)}#${LOAN_PAPERS_ID}`,
+  /** The question to the employee whether he agrees to the deduction (T-0228). */
+  consent: (id: string) => `/loans/${encodeURIComponent(id)}/consent`,
 } as const;
 
 const ID = '[0-9a-f-]{36}';
+
+/** `/loans/<id>/consent` → the id. */
+export function readConsentPath(pathname: string): string | null {
+  const match = new RegExp(`^/loans/(${ID})/consent/?$`, 'i').exec(pathname);
+  return match ? match[1]! : null;
+}
 
 /** `/loans/<id>` → the id (null when the path is not one). */
 export function readLoanPath(pathname: string): string | null {

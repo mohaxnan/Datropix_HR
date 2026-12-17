@@ -29,6 +29,8 @@ export function LoanPapers({ loan, name, own, onClosed }: { loan: Loan; name: st
   }, []);
   const open = loan.status === 'PENDING' || loan.status === 'ACTIVE';
   const mayOpen = own || mayOpenPapers(can);
+  const consent = loan.consent_check?.state;
+  const about = consent === 'MISSING' ? 'paper.aboutConsent' : consent === 'REFUSED' ? 'paper.afterNo' : 'paper.about';
   const some = (loan.file_count ?? 0) + (loan.unusable_file_count ?? 0) > 0;
   if (!some && !(mayOpen && open)) return null;
   const mayRemove = open && !own && can(PERMISSION.loansManage);
@@ -43,7 +45,7 @@ export function LoanPapers({ loan, name, own, onClosed }: { loan: Loan; name: st
       <h2 id={id} className="text-base font-semibold">
         {t('paper.title')}
       </h2>
-      <p className="text-sm text-muted-foreground">{t(mayOpen ? (open ? (loan.consent_check?.state === 'MISSING' ? 'paper.aboutConsent' : 'paper.about') : 'paper.closed') : 'paper.noAccess')}</p>
+      <p className="text-sm text-muted-foreground">{t(mayOpen ? (open ? about : 'paper.closed') : 'paper.noAccess')}</p>
       <RecordPapers
         ownerType={LOAN_PAPER_OWNER_TYPE}
         ownerId={loan.id}

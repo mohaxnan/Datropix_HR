@@ -5,7 +5,7 @@ import { useTodayCivilDate } from '@/lib/date';
 import { FormDialog } from '@/modules/approvals/approvalsUi';
 import { Refused } from './ChangeFields';
 import type { Loan } from './loanTypes';
-import { EMPTY_PAYMENT, type PaymentValues, validatePayment } from './loansModel';
+import { EMPTY_PAYMENT, type PaymentValues, validatePayment, CONSENT_MISSING } from './loansModel';
 import { goToPapers } from './LoanConsent';
 import { loansApi } from './loansApi';
 import { Money } from './loansUi';
@@ -68,6 +68,7 @@ export function PayoutDialog({
           goToPapers();
         }}
       />
+      {refused === CONSENT_MISSING ? <p className="text-sm">{t('payout.askHim')}</p> : null}
     </FormDialog>
   );
 }

@@ -1,5 +1,5 @@
 import type { ApiClient } from '@datropix/api-client';
-import type { CancelLoanInput, CorrectDisbursementInput, DisburseInput, LoanChangeInput, LoanInput, LoanStage, PlanInput, PostponeInput, RescheduleInput, SettleInput } from './loanTypes';
+import type { CancelLoanInput, CorrectDisbursementInput, DisburseInput, LoanChangeInput, LoanConsentInput, LoanInput, LoanStage, PlanInput, PostponeInput, RescheduleInput, SettleInput } from './loanTypes';
 
 const one = (id: string) => ({ path: { loan_id: id } });
 const oneRequest = (id: string, requestId: string) => ({ path: { loan_id: id, request_id: requestId } });
@@ -28,6 +28,12 @@ export const loansApi = {
   preview: (client: ApiClient, body: LoanInput) => client.POST('/v1/loans/preview', { body }),
   /** Approved loans above the limit without the employee's consent (T-0228). */
   missingConsent: (client: ApiClient) => client.GET('/v1/loans/missing-consent'),
+  /** What the employee is asked to agree to, and his answers so far. */
+  consent: (client: ApiClient, id: string) => client.GET('/v1/loans/{loan_id}/consent', { params: one(id) }),
+  /** His own yes or no, with the figures he saw. Nobody can send it for him. */
+  answerConsent: (client: ApiClient, id: string, body: LoanConsentInput) => client.POST('/v1/loans/{loan_id}/consent', { params: one(id), body }),
+  /** HR asks him: at most one notice a day for a loan. */
+  askConsent: (client: ApiClient, id: string) => client.POST('/v1/loans/{loan_id}/consent/ask', { params: one(id) }),
   get: (client: ApiClient, id: string) => client.GET('/v1/loans/{loan_id}', { params: one(id) }),
   /** Records a payment made outside the system. Once only. */
   disburse: (client: ApiClient, id: string, body: DisburseInput) => client.POST('/v1/loans/{loan_id}/disburse', { params: one(id), body }),
