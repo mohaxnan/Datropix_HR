@@ -5,6 +5,7 @@ import { DISCIPLINE_PATHS } from '@/modules/discipline/paths';
 import { LETTERS_PATHS } from '@/modules/letters/paths';
 import { LOANS_PATHS } from '@/modules/loans/paths';
 import { ME_PATHS } from '@/modules/me/paths';
+import { PAYROLL_PATHS } from '@/modules/payroll/paths';
 import { PEOPLE_PATHS } from '@/modules/people/paths';
 import { TIME_PATHS } from '@/modules/time/paths';
 import type { AlertSettings, Notification } from './notificationsApi';
@@ -54,6 +55,12 @@ export const KNOWN_KINDS = [
   'LEAVE_CANCELLED',
   // T-0207: HR took back an approved short absence of his (its day only; the reason stands on the request).
   'SHORT_ABSENCE_WITHDRAWN',
+  // T-0150: the payment of a salary, the month only; no amount, reference or note.
+  'SALARY_PAID',
+  'SALARY_RECEIPT_REMINDER',
+  'SALARY_NOT_RECEIVED',
+  'SALARY_SHEET_RECORDED',
+  'SALARY_RECORD_UNDONE',
   // T-0206: somebody reminded the approver, or the time limit of his step is near.
   'APPROVAL_REMINDER',
   // T-0206: his step was given to somebody else or decided in his place; the reason stands on the request.
@@ -96,6 +103,8 @@ export function notificationHref(n: Notification, { managesCustody = false }: { 
     case 'HR_LETTER':
       return LETTERS_PATHS.mine;
     case 'PAYSLIP':
+      // To HR: an employee says that nothing arrived. Every other one is about his own payslip.
+      if (n.kind === 'SALARY_NOT_RECEIVED') return n.params.run_id ? PAYROLL_PATHS.payments(n.params.run_id, 'denied') : PAYROLL_PATHS.runs;
       return ME_PATHS.payslips;
     case 'CUSTODY_ASSIGNMENT':
       if (n.kind === 'CUSTODY_DISPUTED') return employeeId ? profile(employeeId, 'custody') : null;
@@ -231,6 +240,11 @@ export function sentenceKey(n: Notification): { key: string; counted?: { key: 'w
     case 'LOAN_COMPLETED':
     case 'LEAVE_CANCELLED':
     case 'SHORT_ABSENCE_WITHDRAWN':
+    case 'SALARY_PAID':
+    case 'SALARY_RECEIPT_REMINDER':
+    case 'SALARY_NOT_RECEIVED':
+    case 'SALARY_SHEET_RECORDED':
+    case 'SALARY_RECORD_UNDONE':
     case 'CUSTODY_DISPUTED':
     case 'CUSTODY_REQUEST_WAITING':
     case 'CUSTODY_RETURN_DUE':

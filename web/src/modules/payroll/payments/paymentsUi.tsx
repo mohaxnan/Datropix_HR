@@ -17,7 +17,6 @@ const LOOK: Record<RunPaymentItem['status'], { tone: 'success' | 'warning' | 'da
   DUE: { tone: 'warning', icon: ClockIcon },
   HANDED_OVER: { tone: 'success', icon: CircleCheckIcon },
   NOTHING_TO_PAY: { tone: 'muted', icon: BanIcon },
-  // The employee's own answer: it is read here, the way to give it comes with slice 2.
   RECEIVED: { tone: 'success', icon: CircleCheckIcon },
   NOT_RECEIVED: { tone: 'danger', icon: CircleAlertIcon },
 };
@@ -92,6 +91,33 @@ export function PaymentFact({ item }: { item: RunPaymentItem }) {
   return item.amount < 0 ? <>{t('payments.below')}</> : null;
 }
 
+/**
+ * What is known about the receipt of one payment: by the employee himself, from the sheet he signed, or that nothing
+ * arrived, with his own words. Silence is said as silence.
+ */
+export function ReceiptFact({ item }: { item: RunPaymentItem }) {
+  const { t } = usePayrollTranslation();
+  const dates = useDateFormatters();
+  const who = useWho();
+  const { status, receipt } = item;
+  if (status === 'HANDED_OVER') return <>{t(item.has_login === false ? 'payments.receipt.noLogin' : 'payments.receipt.waiting')}</>;
+  if (!receipt) return null;
+  if (status === 'RECEIVED') {
+    return receipt.via === 'SIGNED_SHEET' && receipt.received_on ? (
+      <>{t('payments.receipt.byHr', { name: who(receipt.by), date: dates.civil(receipt.received_on) })}</>
+    ) : (
+      <>{t('payments.receipt.byHim', { at: dates.instant(receipt.at) })}</>
+    );
+  }
+  if (status !== 'NOT_RECEIVED') return null;
+  return (
+    <>
+      {t('payments.denied.since', { at: dates.instant(receipt.at) })}
+      {receipt.note ? <span className="mt-1 block border-s-2 border-danger-border ps-2 break-words whitespace-pre-line text-foreground">{receipt.note}</span> : null}
+    </>
+  );
+}
+
 /** Still due in a run, as the list of runs says it; null when the run has nothing to say about payment. */
 export function RunPaymentState({ payment }: { payment: RunPaymentSummary | null | undefined }) {
   const { t } = usePayrollTranslation();
@@ -104,9 +130,19 @@ export function RunPaymentState({ payment }: { payment: RunPaymentSummary | null
       </Badge>
     );
   }
+  const denied = payment.not_received?.people ?? 0;
   return (
-    <span className="text-warning-fg">
-      {t('payments.left', { n: payment.due.people })} · <Sar halalas={payment.due.amount} />
+    <span className="flex flex-col">
+      {payment.due.people > 0 ? (
+        <span className="text-warning-fg">
+          {t('payments.left', { n: payment.due.people })} · <Sar halalas={payment.due.amount} />
+        </span>
+      ) : null}
+      {denied > 0 ? (
+        <span className="text-danger-fg">
+          {t('payments.deniedLeft', { n: denied })} · <Sar halalas={payment.not_received!.amount} />
+        </span>
+      ) : null}
     </span>
   );
 }

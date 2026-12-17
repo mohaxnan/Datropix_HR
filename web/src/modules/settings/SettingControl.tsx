@@ -8,6 +8,7 @@ import { OvertimeDayHelp } from './OvertimeDayHelp';
 import { RamadanRanges, ramadanHijriYear } from './RamadanRanges';
 import {
   CHOICES,
+  DATE_KEYS,
   ATTENDANCE_SOURCE_KEY,
   OVERTIME_DAY_KEY,
   RAMADAN_KEY,
@@ -34,7 +35,7 @@ const AttendanceSourceHelp = lazy(() => import('@/modules/payroll/AttendanceSour
 
 /** A setting value as words, in the active language (for "Default: …" and read-only values). */
 export function formatSettingValue(t: Translate, key: string, value: unknown): string {
-  if (value === null || value === undefined) return t('settings.value.none');
+  if (value === null || value === undefined || value === '') return t('settings.value.none');
   const choice = CHOICES[key];
   if (choice && (typeof value === 'string' || typeof value === 'number')) {
     return t(`settings.value.${choice.i18n}.${value}`, { defaultValue: String(value) });
@@ -365,6 +366,7 @@ export function SettingControl({
       return (
         <Input
           {...common}
+          type={DATE_KEYS.has(setting.key) ? 'date' : 'text'}
           value={typeof value === 'string' ? value : ''}
           onChange={(event) => onChange(event.target.value)}
           className="max-w-sm"

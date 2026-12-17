@@ -81,6 +81,8 @@ pub async fn file(
         .await?;
     let today = module.today();
     let mut before = lock_own(&mut tx, caller, id, today).await?;
+    // Read again behind the row lock: just after midnight the employee must not lose a day (d0062-4).
+    let today = module.today();
     require_charged(&before)?;
     if needs_telling(&before) {
         // Who objects knows of the charge.
@@ -94,10 +96,10 @@ pub async fn file(
             "OBJECTION_EXISTS",
         ));
     }
-    // Read again behind the row lock: a run calculated just after midnight may have taken the charge.
+    // A run calculated just after midnight may have taken the charge (s530-14).
     let over = before
         .objection_deadline
-        .is_some_and(|last| module.today() > last.as_naive());
+        .is_some_and(|last| today > last.as_naive());
     if !before.may_object || over {
         return Err(conflict(
             "The last day to object has passed.",

@@ -59,6 +59,11 @@ describe('notification model', () => {
     // Sent to the employee's own user: his own pages, never the HR screens (payroll / discipline).
     expect(href({ kind: 'PAYSLIP_AVAILABLE', entity_type: 'PAYSLIP', params: { run_id: 'run1' } }, true)).toBe('/me/payslips');
     expect(href({ kind: 'PAYSLIP_AVAILABLE', entity_type: 'PAYSLIP', employee: null })).toBe('/me/payslips');
+    // T-0150: to HR the people who say that nothing arrived; to the employee his own payslip.
+    expect(href({ kind: 'SALARY_NOT_RECEIVED', entity_type: 'PAYSLIP', params: { run_id: 'run1' } })).toBe('/payroll/runs/run1/payments?tab=denied');
+    for (const kind of ['SALARY_PAID', 'SALARY_RECEIPT_REMINDER', 'SALARY_SHEET_RECORDED', 'SALARY_RECORD_UNDONE'] as const) {
+      expect(href({ kind, entity_type: 'PAYSLIP', params: { run_id: 'run1' } })).toBe('/me/payslips');
+    }
     expect(href({ kind: 'VIOLATION_DECIDED', entity_type: 'VIOLATION', entity_id: 'v1' }, true)).toBe('/me/violations');
     expect(href({ kind: 'LETTER_READY', entity_type: 'HR_LETTER' }, true)).toBe('/letters/mine');
     // Sent to HR: the HR screens.

@@ -1056,6 +1056,8 @@
     "label": {
       "month": "الشهر",
       "employee_count": "عدد الموظفين",
+      "above_half_count": "موظفون يُحسم منهم فوق نصف الأجر بحكم قضائي",
+      "above_half_total": "مجموع الزيادة على النصف",
       "net_total": "الصافي",
       "letter_type": "نوع الخطاب",
       "language": "لغة الخطاب",

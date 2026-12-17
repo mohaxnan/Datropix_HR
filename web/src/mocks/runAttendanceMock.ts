@@ -52,7 +52,11 @@ export function attendanceOf(db: PayrollDb, run: PayrollRun, employeeId: string,
   const version = fromSheet ? sheet(run) : null;
   const left = fromSheet && leftOut.has(employeeId);
   const minutes = fromSheet && !left ? (overtime.get(employeeId) ?? 0) : 0;
-  const due = fromSheet ? (differences.get(employeeId) ?? []) : [];
+  const all = fromSheet ? (differences.get(employeeId) ?? []) : [];
+  // Against him it waits for the date of his written consent (T-0229).
+  const consentOf = (one: { month: string; amount: number }) => (one.amount < 0 ? db.law.consents.get(`${employeeId}|${one.month}|${one.amount}`) : undefined);
+  const waits = all.filter((one) => one.amount < 0 && !consentOf(one));
+  const due = all.filter((one) => !waits.includes(one));
   const facts: PayslipAttendance = {
     source,
     sheets: fromSheet ? [{ legal_entity_id: run.legal_entity_id, version_id: version ? versionId(version.version_no) : null, version_no: version?.version_no ?? null }] : [],
@@ -62,7 +66,8 @@ export function attendanceOf(db: PayrollDb, run: PayrollRun, employeeId: string,
     overtime_minutes: minutes,
     overtime_waiting_minutes: 0,
     not_priced: [],
-    differences: due.map(({ month, amount }) => ({ month, amount, sheet_id: SHEET_ID, difference_ids: [SHEET_ID] })),
+    differences: due.map(({ month, amount }) => ({ month, amount, sheet_id: SHEET_ID, difference_ids: [SHEET_ID], consent_on: consentOf({ month, amount }) ?? null })),
+    waiting: waits.map(({ month, amount }) => ({ difference: { month, amount, sheet_id: SHEET_ID, difference_ids: [SHEET_ID] }, reason: 'CONSENT_MISSING' as const })),
   };
   const lines = due
     .filter(({ amount }) => amount !== 0)
@@ -80,6 +85,7 @@ export function attendanceOf(db: PayrollDb, run: PayrollRun, employeeId: string,
     fromSheet && !version ? 'ATTENDANCE_NOT_CONFIRMED' : null,
     sourceBefore && sourceBefore !== source ? 'ATTENDANCE_SOURCE_CHANGED' : null,
     left ? 'ATTENDANCE_LEFT_OUT' : null,
+    waits.length > 0 ? 'ATTENDANCE_DIFFERENCE_NEEDS_CONSENT' : null,
     entered.overtime > 0 && minutes > 0 ? 'OVERTIME_TWICE' : null,
     entered.daysAdded > 0 && due.some(({ amount }) => amount > 0) ? 'ADDED_DAYS_MAY_REPEAT' : null,
   ].filter((code) => code !== null);
@@ -176,7 +182,10 @@ function read(db: PayrollDb, run: PayrollRun): RunAttendance {
     repeats_check: repeatsCheck(db, run),
     left_out: slips.filter(({ facts }) => facts.attendance?.left_out).map(({ employee_id }) => person(employee_id)),
     differences: slips.flatMap(({ employee_id, facts }) =>
-      (facts.attendance?.differences ?? []).map(({ month, amount }) => ({ employee: person(employee_id), month, amount })),
+      (facts.attendance?.differences ?? []).map(({ month, amount, consent_on }) => ({ employee: person(employee_id), month, amount, ...(consent_on ? { consent_on } : {}) })),
+    ),
+    waiting_differences: slips.flatMap(({ employee_id, facts }) =>
+      (facts.attendance?.waiting ?? []).map(({ difference: { month, amount }, reason }) => ({ employee: person(employee_id), month, amount, reason })),
     ),
   };
 }

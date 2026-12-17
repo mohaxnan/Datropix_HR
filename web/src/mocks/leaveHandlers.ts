@@ -48,6 +48,8 @@ export interface LeaveDb {
   payRuns: LeavePayRun[];
   /** Payroll processes a run right now: the cancelling answers 409 PAYROLL_BUSY. */
   payrollBusy: boolean;
+  /** The company has not said yet whether a sick leave needs a paper (T-0229). */
+  asksPaper?: boolean;
   /** Imported requests whose days are not in the used days. */
   uncounted: Set<string>;
   today: string;
@@ -432,7 +434,7 @@ export function createLeaveHandlers(db: LeaveDb = createLeaveDb()): RequestHandl
     http.get('*/v1/leave/me', () => HttpResponse.json({ employee_id: db.me })),
     http.get('*/v1/leave/types', () => {
       const codes = [...new Set(db.types.map((t) => t.code))];
-      return HttpResponse.json({ items: codes.map((code) => findType(db, code)) });
+      return HttpResponse.json({ items: codes.map((code) => ({ ...findType(db, code), paper_choice_open: !!db.asksPaper && code === 'SICK' && typeof findType(db, code).paper_after_days !== 'number' })) });
     }),
     http.post('*/v1/leave/types/:code/versions', ({ request, params }) =>
       guard(async () => {
