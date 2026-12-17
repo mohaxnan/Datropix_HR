@@ -1,5 +1,5 @@
 //! T-0207 slice 2 against a real PostgreSQL (TestDb): an overtime hour is paid once, whatever of request, sheet
-//! and entry by hand speaks of it, also after a recalculation, after the request was taken back, and in the
+//! and entry by hand speaks of it, on a work day, a rest day and a holiday, also after a recalculation, after the request was taken back, and in the
 //! salary after the one that was locked. Synthetic data only.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -7,9 +7,12 @@ use std::sync::Arc;
 
 use access::testing::{member_with_role, tenant_with_roles};
 use access::{Caller, DefaultRole, Principal, Registry, RoleAccess};
+use approvals::requests::{Decision, DecisionInput};
 use attendance::Attendance;
 use attendance::compute::local_instant;
-use attendance::overtime_request::{self, OvertimeRequestWithdrawInput};
+use attendance::overtime_request::{
+    self, OvertimeRequestInput, OvertimeRequestStatus, OvertimeRequestWithdrawInput,
+};
 use attendance::sheet::{
     self, DifferenceFilter, FactDays, ItemFilter, SheetConfirmInput, SheetDecisionCode,
     SheetDecisionInput, SheetDecisionsInput, SheetDifference, SheetDifferenceAction,
@@ -20,7 +23,8 @@ use attendance::shifts::ShiftInput;
 use audit::RequestMeta;
 use chrono::{Datelike, NaiveDate, NaiveTime, TimeZone, Utc, Weekday};
 use db::testing::TestDb;
-use kernel::{AppError, FakeClock, PageRequest, TenantContext};
+use jobs::{Registry as JobRegistry, Retry, Worker, WorkerConfig};
+use kernel::{AppError, CivilDate, FakeClock, PageRequest, TenantContext};
 use payroll::Payroll;
 use payroll::payslips::Payslip;
 use payroll::runs::{PayrollRun, PayrollRunInput, RunEntryInput};
@@ -222,8 +226,9 @@ async fn taken_back(w: &World, id: Uuid) {
         .unwrap();
 }
 
-/// HR's answer on the overtime of the 12th: the offered minutes, or none.
-async fn answer(w: &World, employee: Uuid, yes: bool) -> i64 {
+/// HR's answer on every open overtime row of `employee`: the offered minutes, or none. Returns the offers, oldest
+/// day first.
+async fn answer(w: &World, employee: Uuid, yes: bool) -> Vec<i64> {
     let owner = caller(&w.owner);
     let filter = ItemFilter {
         item_type: Some(SheetItemType::Overtime),
@@ -235,25 +240,32 @@ async fn answer(w: &World, employee: Uuid, yes: bool) -> i64 {
         .await
         .unwrap()
         .items;
-    assert_eq!(items.len(), 1, "{items:?}");
-    let offered = items[0].overtime.unwrap().offered_minutes;
-    let decisions = vec![SheetDecisionInput {
-        employee_id: employee,
-        work_date: items[0].work_date,
-        decision: if yes {
-            SheetDecisionCode::Accepted
-        } else {
-            SheetDecisionCode::Refused
-        },
-        accepted_minutes: yes.then_some(offered),
-        reason: (!yes).then(|| REASON.to_owned()),
-        facts_key: items[0].facts_key.clone(),
-    }];
+    let offers: Vec<i64> = items
+        .iter()
+        .map(|item| item.overtime.unwrap().offered_minutes)
+        .collect();
+    let decisions = items
+        .iter()
+        .zip(&offers)
+        .map(|(item, offered)| SheetDecisionInput {
+            employee_id: employee,
+            work_date: item.work_date,
+            decision: if yes {
+                SheetDecisionCode::Accepted
+            } else {
+                SheetDecisionCode::Refused
+            },
+            accepted_minutes: yes.then_some(*offered),
+            reason: (!yes).then(|| REASON.to_owned()),
+            facts_key: item.facts_key.clone(),
+        })
+        .collect();
     let input = SheetDecisionsInput { decisions };
-    sheet::decide(&w.time, &owner, &meta(), w.entity, MONTH, &input)
+    let saved = sheet::decide(&w.time, &owner, &meta(), w.entity, MONTH, &input)
         .await
         .unwrap();
-    offered
+    assert_eq!(saved.refused, 0, "{saved:?}");
+    offers
 }
 
 async fn confirm(w: &World) {
@@ -358,8 +370,8 @@ async fn an_hour_is_paid_once_from_request_sheet_and_entry() {
     let run = run_of(&w, MONTH).await;
     assert_eq!(paid(&w, run, w.first, "OVERTIME").await, 0);
 
-    assert_eq!(answer(&w, w.first, true).await, 60);
-    assert_eq!(answer(&w, w.second, false).await, 120);
+    assert_eq!(answer(&w, w.first, true).await, [60]);
+    assert_eq!(answer(&w, w.second, false).await, [120]);
     confirm(&w).await;
     for _ in 0..2 {
         calculate(&w, run).await;
@@ -412,7 +424,7 @@ async fn an_hour_is_paid_once_from_request_sheet_and_entry() {
 async fn a_request_approved_after_the_salary_is_paid_once_in_the_next_one() {
     let w = world().await;
     // Without any request HR accepts the two hours of one and refuses those of the other.
-    assert_eq!(answer(&w, w.first, true).await, 120);
+    assert_eq!(answer(&w, w.first, true).await, [120]);
     answer(&w, w.second, false).await;
     confirm(&w).await;
     let november = run_of(&w, MONTH).await;
@@ -459,5 +471,149 @@ async fn a_request_approved_after_the_salary_is_paid_once_in_the_next_one() {
     assert!(waiting(&w).await.is_empty());
     calculate(&w, december).await;
     assert_eq!(paid(&w, december, w.second, DIFFERENCE).await, TWO_HOURS);
+    w.db.drop_database().await;
+}
+
+/// HR is the manager of `employee`, so that the request of the account owner has somebody to answer it. HR's own
+/// record stands in another legal entity: it is in no run here.
+async fn hr_manages(w: &World, employee: Uuid) {
+    let tenant = *w.tenant.tenant_id.as_uuid();
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let elsewhere: Uuid = sqlx::query_scalar(
+        "INSERT INTO legal_entities (tenant_id, name_ar, name_en) VALUES ($1, 'منشأة أخرى', 'Synthetic two') RETURNING id",
+    )
+    .bind(tenant)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let manager = self::employee(&mut tx, elsewhere, "HRE").await;
+    people::directory::seed_user_link(&mut tx, manager, w.hr.membership_id)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE employees SET manager_id = $2 WHERE tenant_id = $1 AND id = $3")
+        .bind(tenant)
+        .bind(manager)
+        .bind(employee)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// A request the whole way: sent for `employee`, approved by his manager, applied by the worker.
+async fn asked_and_approved(w: &World, employee: Uuid, day: u32, minutes: i64) -> Option<i64> {
+    let owner = caller(&w.owner);
+    let input = OvertimeRequestInput {
+        employee_id: Some(employee),
+        work_date: CivilDate::from_naive(nov(day)),
+        minutes,
+        reason: "Synthetic stocktaking".into(),
+    };
+    let asked = overtime_request::submit(&w.time, &owner, &meta(), &input)
+        .await
+        .unwrap();
+    let engine = &w.time.approvals;
+    let approval = asked.approval_request_id.unwrap();
+    let seen = approvals::requests::get(engine, &owner, approval)
+        .await
+        .unwrap();
+    let decision = DecisionInput {
+        decision: Decision::Approve,
+        activation: seen.request.activation,
+        comment: None,
+    };
+    approvals::requests::decide(engine, &caller(&w.hr), &meta(), approval, &decision)
+        .await
+        .unwrap();
+    let mut registry = JobRegistry::new();
+    let job = || attendance::decision::DECISION_JOB;
+    let handler = attendance::decision::DecisionHandler {
+        calendar: w.time.calendar.clone(),
+    };
+    registry
+        .register_job(job(), handler, jobs::JobOptions::default())
+        .unwrap();
+    registry
+        .subscribe(approvals::REQUEST_APPROVED, job(), Retry::UpTo(3))
+        .unwrap();
+    let config = WorkerConfig::new("overtime-pay-test");
+    let worker = Worker::new(w.db.app_worker().clone(), registry, config).unwrap();
+    while worker.run_once().await.unwrap() > 0 {}
+    let applied = overtime_request::get(&w.time, &owner, asked.id)
+        .await
+        .unwrap();
+    assert_eq!(applied.status, OvertimeRequestStatus::Approved);
+    applied.worked_minutes
+}
+
+/// Labour Law Art. 107(3), R-OT-04: on a rest day and on a holiday every worked minute is overtime, not only those
+/// after the shift. The hour itself costs the same as on a work day, on top of the monthly wage.
+#[tokio::test]
+async fn a_rest_day_and_a_holiday_go_from_the_request_to_the_salary() {
+    let w = world().await;
+    hr_manages(&w, w.first).await;
+    // Both came for three hours on Fri 13, and Wed 18, on which they worked 08:00-17:00, is a holiday.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    for employee in [w.first, w.second] {
+        for (hour, direction) in [(9, "IN"), (12, "OUT")] {
+            let at = local_instant(nov(13), NaiveTime::from_hms_opt(hour, 0, 0).unwrap());
+            sqlx::query(
+                "INSERT INTO time_punches (tenant_id, employee_id, punched_at, direction, source) \
+                 VALUES ($1, $2, $3, $4, 'MANUAL')",
+            )
+            .bind(w.tenant.tenant_id.as_uuid())
+            .bind(employee)
+            .bind(at)
+            .bind(direction)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        }
+    }
+    sqlx::query(
+        "INSERT INTO leave_holidays (tenant_id, holiday_date, code, name_ar, name_en) \
+         VALUES ($1, $2, 'SYNTHETIC_DAY', 'عطلة تجريبية', 'Synthetic holiday')",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(nov(18))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    // The approver reads every worked minute, not only what came after 17:00.
+    assert_eq!(
+        asked_and_approved(&w, w.first, 13, 120).await,
+        Some(180),
+        "the rest day"
+    );
+    assert_eq!(
+        asked_and_approved(&w, w.first, 18, 600).await,
+        Some(540),
+        "the holiday"
+    );
+    // The 12th without a request: all of it. Two hours of three on the rest day, the nine worked on the holiday.
+    assert_eq!(answer(&w, w.first, true).await, [120, 120, 540]);
+    assert_eq!(answer(&w, w.second, false).await, [120, 180, 540]);
+    confirm(&w).await;
+
+    let run = run_of(&w, MONTH).await;
+    for _ in 0..2 {
+        calculate(&w, run).await;
+        // 13 hours at 25.00 + half of 20.83, rounded once.
+        assert_eq!(paid(&w, run, w.first, "OVERTIME").await, 46_042);
+        assert_eq!(paid(&w, run, w.second, "OVERTIME").await, 0);
+    }
+    // The wage of the month pays the holiday already, so the overtime is the only difference between the two.
+    let (with, without) = (
+        payslip(&w, run, w.first).await,
+        payslip(&w, run, w.second).await,
+    );
+    assert_eq!(
+        with.gross_amount.halalas() - without.gross_amount.halalas(),
+        46_042
+    );
+    pay(&w, run).await;
+    assert_eq!(paid(&w, run, w.first, "OVERTIME").await, 46_042);
     w.db.drop_database().await;
 }
