@@ -66,6 +66,8 @@ pub(crate) fn engine(state: &AppState) -> Approvals {
         .into_iter()
         .fold(engine, Approvals::with_decide_guard)
         .with_stand_in_guard(Arc::new(payroll::stand_in::PreparersGuard))
+        .with_taken_back(Arc::new(::leave::cancel::TakenBackLeaves))
+        .with_taken_back(Arc::new(::attendance::short_absence::TakenBackAbsences))
 }
 
 /// The modules' decide guards of the generic engine.

@@ -4,6 +4,9 @@
 //!   the request in their inbox) — never to the requester or the subject. One per activation.
 //! - REQUEST_APPROVED / REQUEST_REJECTED when a round ends that way: to the requester and to the
 //!   subject (when he has a user). One per round.
+//! - What says "this waits for your decision" ([`ASKING`]) counts as read as soon as it does not: the
+//!   step was decided, given away or passed on, or the request ended (T-0230). Before that such a
+//!   notice stood on the home page for ever, beside an empty inbox.
 
 use std::collections::HashMap;
 
@@ -16,6 +19,37 @@ use uuid::Uuid;
 use crate::engine::{Assignee, RequestRow};
 use crate::query_failed;
 use crate::requests::RequestStatus;
+
+/// The notices that ask somebody to decide.
+const ASKING: [NotificationKind; 3] = [
+    NotificationKind::ApprovalWaiting,
+    NotificationKind::ApprovalReminder,
+    NotificationKind::ApprovalPendingLong,
+];
+
+/// The step of `request_id` no longer waits for whoever was asked.
+pub(crate) async fn settle(tx: &mut TenantTx, request_id: Uuid) -> Result<(), AppError> {
+    alerts::notify::settle(tx, &ASKING, &[request_id]).await?;
+    Ok(())
+}
+
+/// The daily scan: notices about requests that ended before the engine settled them itself (T-0230).
+/// Returns how many it settled; 0 once the old ones are gone.
+pub async fn settle_decided(tx: &mut TenantTx) -> Result<u64, AppError> {
+    let asked = alerts::notify::unread_about(tx, &ASKING).await?;
+    if asked.is_empty() {
+        return Ok(0);
+    }
+    let ended: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM approval_requests WHERE tenant_id = $1 AND id = ANY($2) AND status <> 'IN_APPROVAL'",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(&asked)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("find ended requests"))?;
+    alerts::notify::settle(tx, &ASKING, &ended).await
+}
 
 /// The employee the request is about: `subject_ref`, unless it is a membership (a request made
 /// before the people module, where the subject's membership IS the subject).
@@ -114,6 +148,8 @@ pub(crate) async fn waiting(
     activation: i32,
     assignee: &Assignee,
 ) -> Result<(), AppError> {
+    // Whoever was asked before him is not asked any more.
+    settle(tx, request.id).await?;
     let recipients = approvers(tx, request, assignee).await?;
     let subject = subject_of(tx, request).await?;
     let notice = Notice::new(
@@ -177,6 +213,7 @@ pub(crate) async fn decided(
     request: &RequestRow,
     status: RequestStatus,
 ) -> Result<(), AppError> {
+    settle(tx, request.id).await?;
     let kind = match status {
         RequestStatus::Approved => NotificationKind::RequestApproved,
         RequestStatus::Rejected => NotificationKind::RequestRejected,

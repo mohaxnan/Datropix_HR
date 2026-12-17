@@ -38,7 +38,7 @@ const TAGGED_ROWS: usize = 300;
 const TITLE_AR: &str = "كشف الحضور الشهري";
 const DRAFT_AR: &str = "مسودة غير مؤكدة";
 const NO_EFFECT_AR: &str = "هذا الكشف مؤكد بلا أثر على الرواتب.";
-const PEOPLE_COLUMNS: [&str; 16] = [
+const PEOPLE_COLUMNS: [&str; 17] = [
     "م",
     "الرقم الوظيفي",
     "الاسم",
@@ -51,6 +51,7 @@ const PEOPLE_COLUMNS: [&str; 16] = [
     "تأخير (د)",
     "خروج مبكر (د)",
     "نقص ساعات (د)",
+    "مغطى باستئذان (د)",
     "مُعفى (د)",
     "إضافي مقبول (د)",
     "إضافي ينتظر (د)",
@@ -259,6 +260,7 @@ fn value_ar(value: Option<&SheetDayValue>) -> String {
         ("تأخير", day.late_minutes),
         ("خروج مبكر", day.early_leave_minutes),
         ("نقص ساعات", day.short_minutes),
+        ("مغطى باستئذان", day.excused_minutes),
         ("إضافي مقبول", day.overtime_accepted_minutes),
         ("إضافي مرفوض", day.overtime_refused_minutes),
         ("إضافي ينتظر", day.overtime_waiting_minutes),
@@ -283,8 +285,8 @@ fn render_pdf(inputs: &Value, tagged: bool) -> Result<Vec<u8>, RenderError> {
     }
 }
 
-/// The twelve numbers of a person, in the order of [`PEOPLE_COLUMNS`].
-fn numbers(person: &SheetEmployee) -> [i64; 12] {
+/// The thirteen numbers of a person, in the order of [`PEOPLE_COLUMNS`].
+fn numbers(person: &SheetEmployee) -> [i64; 13] {
     let t = &person.totals;
     [
         t.scheduled_days,
@@ -296,6 +298,7 @@ fn numbers(person: &SheetEmployee) -> [i64; 12] {
         t.late_minutes,
         t.early_leave_minutes,
         t.short_minutes,
+        t.excused_minutes,
         t.waived_minutes,
         t.overtime_accepted_minutes,
         t.overtime_waiting_minutes,
@@ -800,7 +803,7 @@ mod tests {
         assert_eq!(row[3], "26");
         assert_eq!(row[9], "35");
         assert_eq!(
-            inputs["people"]["rows"][2][15],
+            inputs["people"]["rows"][2][16],
             "خارج الكشف: جهاز الفرع معطل"
         );
         assert_eq!(inputs["decisions"]["rows"][0][6], "=1+1");

@@ -178,6 +178,11 @@ pub struct FormField {
     pub employee_scope: Option<EmployeeScope>,
     #[serde(default)]
     pub show_if: Option<ShowIf>,
+    /// SHORT_TEXT / LONG_TEXT only, default false: whoever does a task that a rule makes for this request
+    /// may read the answer, although he may not open the request (T-0230). Free text can hold anything, so
+    /// HR allows it question by question. A request keeps what its form version said when it was sent.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub show_in_tasks: bool,
 }
 
 impl FormField {
@@ -298,6 +303,7 @@ pub fn normalize_fields(input: &[FormField], book: &KeyBook) -> Result<Vec<FormF
             default_yes: None,
             employee_scope: None,
             show_if: None,
+            show_in_tasks: false,
         };
         for (name, value, max) in [
             ("label_ar", &out.label_ar, MAX_LABEL),
@@ -327,6 +333,7 @@ pub fn normalize_fields(input: &[FormField], book: &KeyBook) -> Result<Vec<FormF
                     problems.push(field_error(at("max_length"), "OUT_OF_RANGE"));
                 }
                 out.max_length = Some(max_length);
+                out.show_in_tasks = field.show_in_tasks;
             }
             FieldType::Number | FieldType::Amount => {
                 if field.field_type == FieldType::Number {
@@ -990,6 +997,38 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(error.details[0].field, "fields[0].show_if");
+    }
+
+    /// T-0230: only a text can be opened to whoever does a task, and a form that says nothing about it
+    /// is stored as before.
+    #[test]
+    fn a_text_is_shown_in_tasks_only_when_the_company_says_so() {
+        let text = |kind: &str, more: Value| {
+            let mut one = json!({"field_type": kind, "label_ar": "س", "label_en": "x"});
+            one.as_object_mut()
+                .unwrap()
+                .extend(more.as_object().unwrap().clone());
+            field(one)
+        };
+        let form = normalize_fields(
+            &[
+                text("SHORT_TEXT", json!({})),
+                text("SHORT_TEXT", json!({"show_in_tasks": true})),
+                text("LONG_TEXT", json!({"show_in_tasks": true})),
+                text("AMOUNT", json!({"show_in_tasks": true})),
+            ],
+            &KeyBook::default(),
+        )
+        .unwrap();
+        let shown: Vec<bool> = form.iter().map(|one| one.show_in_tasks).collect();
+        assert_eq!(shown, [false, true, true, false]);
+        let stored = serde_json::to_value(&form).unwrap();
+        assert!(stored[0].get("show_in_tasks").is_none());
+        assert_eq!(stored[1]["show_in_tasks"], true);
+        assert_eq!(
+            serde_json::from_value::<Vec<FormField>>(stored).unwrap(),
+            form
+        );
     }
 
     #[test]
