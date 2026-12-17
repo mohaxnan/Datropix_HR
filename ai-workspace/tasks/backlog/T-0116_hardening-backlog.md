@@ -1150,3 +1150,12 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q511-2 No web test types into an open dialog/field, changes an entry and checks that the quiet reread of entries + hints (`showEntries` → `refreshEntries`) keeps the typed text; the AC rests on reading only.
   - q511-3 `JoinNamesDialog` fakes `{ data: null, response: new Response() }` while nothing is chosen; a small `useApiLoad` "idle" state would be plainer.
   - q511-4 Not checked by qa: no vitest/tsc/browser run (low memory, no node_modules); proof = PR CI on f7eff1a3 (node, e2e, contract, ci-gate green); the real server with this web not tried.
+- PR #524 (T-0207 web slice 1: short absence; claude-qa 2026-12-17, fast lane APPROVE at b64d4425, merged):
+  - q524-1 `short.detail.over` ends «الشركة تنبّه ولا تمنع، والقرار لك»: shown to every reader (the requester too) and after the decision, and wrong if the company has switched to STOP since; show "والقرار لك" only with `can_decide` while IN_APPROVAL.
+  - q524-2 `ShortAbsenceDialog.submit` awaits a day preview (when the day was not read yet) before `setSaving(true)`: a second press sends a second POST; the server's lock + OVERLAPS refuses it, but the user then sees "overlaps" after a send that worked. Set saving first.
+  - q524-3 WARN over the limit is shown only once the hours preview for the current hours has answered (300 ms settle + request); a quick send goes without seeing it (server accepts under WARN). Hold the send until `answer` is current, or say "checking".
+  - q524-4 Not checked by qa: no vitest/tsc/browser run (low memory, no node_modules); proof = PR CI on b64d4425; the real server with this web not tried.
+- PR #520 (T-0206 server: giving a step away counts like deciding it; claude-security 2026-12-17, fast lane APPROVE at 3c5623fb, merged):
+  - q520-1 Authority used through a delegate is not counted as the principal's own: a delegate approves step 1 on A's behalf (actor = delegate, `on_behalf_of` = A); A (with act_for) may then give away or decide step 2 in place, and step 2 may be given to A. Count `on_behalf_of` rows of the round in `may_take_step` like `check_ordinary_approval` now does.
+  - q520-2 An ordinary approval by a payroll preparer is asked of PreparersGuard only when a step of the round was taken over (`check_ordinary_approval`); #528 extends the guard.
+  - q520-3 Not checked by security: nothing compiled or run (low memory); proof = PR CI ci-gate green at 3c5623fb and main CI after the merge.

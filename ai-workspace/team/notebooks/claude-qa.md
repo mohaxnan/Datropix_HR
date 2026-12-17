@@ -1354,3 +1354,6 @@
 - 2026-12-17: fast lane #526 (T-0210 slice 3 web: drafts in steps, printed summary) @ badbb421 → APPROVE, merged locally (noreply);
   q526-1..5; card log + BOARD row. Lesson: for "nothing typed is lost", list every way out of the form (step button, app link, tab
   close, browser Back, 409, 404) and find the one the guard does not hold — here browser Back (popstate).
+- 2026-12-17: fast lane #524 (T-0207 web slice 1, short absence) @ b64d4425 → APPROVE, merged locally (noreply); q524-1..4; card log +
+  BOARD row. Lesson: for "the figures are the server's", check the web's arithmetic against the server's own comparison (`over` is
+  strict `>`, `month_minutes` is "without this one" in the preview but "with this one" in the request facts) — same name, two meanings.

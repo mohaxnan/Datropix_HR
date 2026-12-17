@@ -12,6 +12,11 @@
 - Never review my own work.
 
 ## 2. Current state of my area (true today)
+- **2026-12-17 PR #520 T-0206 act-for-twice @ 3c5623fb: APPROVED + merged** (local, --no-ff, noreply; follow-up of my
+  s499-1). Giving a step away now counts like deciding it (caller through `may_take_step`, ordinary approval checks
+  own and `on_behalf_of` hand-overs). Delegate's notice has no names. Backlog q520-1..3 (delegate-acted approval not
+  counted as the principal's in `may_take_step`). Nothing run (no cargo). Lesson: for four-eyes rules, list every row
+  that carries a person (actor AND on_behalf_of) and every entry point (decide, decide_for, hand_over) as a matrix.
 - **2026-12-17 PR #508 T-0210 s3 @ 663febaa: APPROVED, not merged** (goes via integration/0051-0054). Drafts: one
   row-bound ciphertext, tenant-wide write only, expiry enforced in every read, finish under FOR UPDATE. Summary:
   personal parts need personal.read, print audited (parts only). Backlog s508-1..7. Nothing run (no cargo).

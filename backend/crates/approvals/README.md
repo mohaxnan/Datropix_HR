@@ -41,7 +41,8 @@ day for a request; the notices already written are the record, there is no table
 
 **The approver is away** (`stand_in`, T-0206): `hand_over` gives the waiting step to another person, `decide_for` decides it in the
 approver's place, both with a reason and the right `approvals.request.act_for` (owner, HR admin). Never on one's own request, never a
-second step of the same round for one person (checked when the step is taken and again when he approves), and the owning module may
+second step of the same round for one person (checked when the step is taken and again when he approves; giving a step away counts like
+deciding it), and the owning module may
 refuse (`StandInGuard`; payroll: whoever prepared the run; without its guard a payroll step cannot be taken over). A role step only
 while one person alone could decide it. History: `reason` = handed_over / in_place, the absent one = `on_behalf_of`.
 

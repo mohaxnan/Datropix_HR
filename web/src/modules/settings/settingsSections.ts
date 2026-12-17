@@ -343,6 +343,8 @@ export const AFFECTS: Readonly<Record<string, string>> = {
   'time.sheet_open_exceptions': 'sheet',
   'time.sheet_close_day': 'sheet',
   'time.late_rounding_minutes': 'late_rounding',
+  'time.short_absence_month_minutes': 'short_absence',
+  'time.short_absence_over_limit': 'short_absence',
   'time.notify_on_publish': 'roster_notify',
   'work.ramadan_ranges': 'ramadan',
   'leave.annual_carry_over_max_days': 'carry_over',

@@ -106,6 +106,19 @@ who acted (the server sends none): it leads to the request, where both names and
 **Who decides on the request page.** Approve, return and reject are shown only when the server says `can_decide` (T0206-W1, solved in #490).
 Everybody else reads the request: whom it waits for, the history, the reminder where allowed, and the print.
 
+**The approver is away (slice 3).** The right `approvals.request.act_for`, held by default by the **owner and the HR admin** (the HR
+admin can already delegate anybody's approvals, so nothing new opens to him); it can be given to other roles, with a reach. With it
+one gives this one step to another person, or decides it in the approver's place. A reason of 10 to 500 characters; everybody who
+may open the request reads it. Both names stand in the history and on the paper; the absent approver is told, and so is the person
+who got the step. The system does not ask for proof that the approver is away: the reason says it, and he is told.
+- Never on a request one sent or that is about oneself, neither for the one who acts nor for the one who gets the step.
+- Nobody decides two steps of one round this way: refused if he approved one already or if a later one waits for him alone, and
+  asked again when he approves. A path that itself names a person twice stays as it was. Giving a step to somebody of one's own choice
+  counts like deciding it, in both directions and for payroll too.
+- Payroll: whoever opened, calculated or sent the run, or wrote, changed, took out or uploaded an entry, cannot approve it this way.
+- A step that waits for a role: only while one person alone could decide it. With two, the other one decides.
+- Two at the same moment: one decision counts, the other one gets "changed since you opened it".
+
 Open ideas, not built: the requester reminds by himself; sorting by waiting time.
 
 ## Files / areas locked
@@ -160,6 +173,9 @@ Open ideas, not built: the requester reminds by himself; sorting by waiting time
   than `get`); a row carries no facts; amounts withheld in `get` only for a reader who is no party; xlsx cells are text, never
   formulas; above 5,000 the file is refused before rows are read. Merged locally with --no-ff; 4 lines in T-0116 (q483-1..4).
   Review: `reports/reviews/PR-483_T-0206-all-requests-s1_review.md`. Card stays ACTIVE: slice 2 and web are open.
+- 2026-12-17 claude-backend: follow-up of the security review of #499 (branch task/T-0206-act-for-twice, on top of -s3): giving a step
+  away counts like deciding it (new refusal field `caller` of `hand-over`); the delegate of the absent approver is told too; the paper
+  says when a step was taken over from a role with nobody in it. No migration.
 - 2026-12-17 claude-qa: PR #490 (server of slice 2) reviewed: APPROVE (fast lane). Remind: request locked FOR UPDATE, read
   right checked before anything is told (404 out of reach = unknown), one a Saudi day from the notices themselves, recipients
   = the rule of `authority` (person + today delegate, or active role holders whose scope covers the subject; never requester/
@@ -181,3 +197,7 @@ Open ideas, not built: the requester reminds by himself; sorting by waiting time
   sentence at its place; submit disabled while sending. Merged locally with --no-ff (noreply); 3 lines in T-0116 (q523-1..3).
   Review: `reports/reviews/PR-523_T-0206-web-s3_review.md`. All three slices merged: card DONE. Not ticked by qa: acceptance item 1
   (first-time user on the demo), left for the next demo walk.
+- 2026-12-17 claude-security: PR #520 (follow-up of s499-1) reviewed: APPROVE (fast lane). Give-then-decide, decide-then-give, through a
+  delegate, give-back on the same step, resent request (new round), payroll preparer as giver: each refused or intended. The approver's
+  notice names actor and given_to; the delegate's carries no names. Merged locally with --no-ff (noreply); q520-1..3 in T-0116.
+  Review: `reports/security/2026-12-17_PR520-T-0206-act-for-twice-review.md`. Card stays DONE.

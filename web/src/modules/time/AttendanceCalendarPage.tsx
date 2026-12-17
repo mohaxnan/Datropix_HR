@@ -4,7 +4,7 @@ import { Link, navigate, useLocationSearch } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
-import { Field, InlineMessage } from '@/components/ui/field';
+import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
@@ -15,6 +15,7 @@ import { monthDays, monthOf, monthRange } from '@/modules/leave/leaveModel';
 import { useLeaveTypes } from '@/modules/leave/leaveUi';
 import { peopleApi } from '@/modules/people/peopleApi';
 import { CorrectionDialog } from './CorrectionDialog';
+import { EmployeePicker } from './EmployeePicker';
 import { MyMonthSheet, useLateCorrectionNote } from './sheet/MyMonthSheet';
 import { sheetApi } from './sheet/sheetApi';
 import { TIME_PATHS, readAttendanceQuery } from './paths';
@@ -25,11 +26,9 @@ import {
   Clock,
   CorrectionStatusBadge,
   DayStatusBadge,
-  EmployeeSelect,
   MonthNav,
   timeTdClasses,
   timeThClasses,
-  useEmployeeDirectory,
   useMonthLabel,
   useMyEmployee,
   useShifts,
@@ -59,7 +58,7 @@ export function AttendanceCalendarPage() {
   return (
     <>
       <PageHeader title={t('calendar.title')} subtitle={t('calendar.subtitle')} />
-      <EmployeePicker value={query.employee ?? ''} myId={myId} onChange={(id) => go({ employee: id || null })} />
+      <EmployeePicker value={query.employee ?? ''} myId={myId} myself={t('calendar.myself')} onChange={(id) => go({ employee: id || null })} />
       {!query.employee && me.state.status === 'loading' ? (
         <LoadingState lines={8} />
       ) : !query.employee && me.state.status === 'failed' ? (
@@ -77,29 +76,6 @@ export function AttendanceCalendarPage() {
         <EmptyState icon={UserRoundXIcon} title={t('calendar.notLinkedTitle')} description={t('calendar.notLinked')} />
       )}
     </>
-  );
-}
-
-/** HR / managers: whose month. Hidden when the people list is not readable (403) — own month only. */
-function EmployeePicker({ value, myId, onChange }: { value: string; myId: string | null; onChange: (id: string) => void }) {
-  const { t } = useTimeTranslation();
-  const directory = useEmployeeDirectory();
-  if (directory.people.state.status !== 'ready' || directory.list.length === 0) return null;
-  return (
-    <div className="mb-4 max-w-md">
-      <Field label={t('calendar.employee')}>
-        {(control) => (
-          <EmployeeSelect
-            control={control}
-            employees={directory.list}
-            value={value}
-            onChange={onChange}
-            placeholder={myId ? t('calendar.myself') : t('common.chooseEmployee')}
-            name="employee"
-          />
-        )}
-      </Field>
-    </div>
   );
 }
 
@@ -151,7 +127,15 @@ function EmployeeMonth({
           <EmployeeName id={employeeId} />
         </p>
       ) : null}
-      <MonthNav month={month} today={today} onChange={onMonth} />
+      <div className="flex flex-wrap items-start justify-between gap-x-4">
+        <MonthNav month={month} today={today} onChange={onMonth} />
+        <Link
+          href={TIME_PATHS.shortAbsences({ employee: isMe ? undefined : employeeId })}
+          className="mb-4 inline-flex min-h-11 items-center text-sm text-primary underline-offset-4 hover:underline"
+        >
+          {t(isMe ? 'short.openMine' : 'short.openOf')}
+        </Link>
+      </div>
       <Notice text={notice} />
       {isMe ? <MyMonth month={month} canCorrect={canCorrect} onCorrect={(date) => setCorrecting({ date, day: byDate(date) })} onConfirmed={setConfirmed} /> : null}
       {attendance.state.status === 'loading' ? (
@@ -173,6 +157,7 @@ function EmployeeMonth({
             days={attendance.state.data.days}
             canCorrect={canCorrect}
             onCorrect={(date, day) => setCorrecting({ date, day })}
+            askPath={(date) => TIME_PATHS.shortAbsences({ employee: isMe ? undefined : employeeId, date, ask: true })}
           />
           <TotalsList totals={attendance.state.data.totals} />
         </>
@@ -232,12 +217,15 @@ function MonthGrid({
   days,
   canCorrect,
   onCorrect,
+  askPath,
 }: {
   month: string;
   label: string;
   days: readonly AttendanceDay[];
   canCorrect: boolean;
   onCorrect: (date: string, day: AttendanceDay | null) => void;
+  /** The short absence form of a day (the same right as a correction). */
+  askPath: (date: string) => string;
 }) {
   const { t } = useTimeTranslation();
   const dates = useDateFormatters();
@@ -289,6 +277,7 @@ function MonthGrid({
                         {day.early_leave_minutes > 0 ? (
                           <span className="text-muted-foreground">{t('calendar.earlyBy', { n: day.early_leave_minutes })}</span>
                         ) : null}
+                        {day.excused_minutes ? <span className="text-success-fg">{t('short.coveredDay', { n: day.excused_minutes })}</span> : null}
                         {day.missing_punch ? <span className="text-muted-foreground">{t('day.missingPunch')}</span> : null}
                         {day.shift_id && day.status === 'PRESENT' ? (
                           <span className="sr-only">{t('calendar.shift', { name: shifts.name(day.shift_id) })}</span>
@@ -304,6 +293,15 @@ function MonthGrid({
                           >
                             {t('calendar.correct')}
                           </Button>
+                        ) : null}
+                        {canCorrect && day.late_minutes + day.early_leave_minutes > (day.excused_minutes ?? 0) ? (
+                          <Link
+                            href={askPath(date)}
+                            className="self-start px-1 py-0.5 text-xs font-medium text-primary underline-offset-4 hover:underline"
+                            aria-label={t('short.askDay', { date: dates.civil(date) })}
+                          >
+                            {t('short.ask')}
+                          </Link>
                         ) : null}
                       </div>
                     ) : (

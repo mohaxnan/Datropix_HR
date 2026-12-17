@@ -8,6 +8,15 @@ export const TIME_PATHS = {
   employeeMonth: (employeeId: string, month?: string) =>
     `/time/attendance?employee=${encodeURIComponent(employeeId)}${month ? `&month=${encodeURIComponent(month)}` : ''}`,
   punches: '/time/punches',
+  /** Short absences (T-0207): one's own, or one employee's (`employee`). `ask` opens the form, `date` is its day. */
+  shortAbsences: ({ employee, date, ask }: { employee?: string; date?: string; ask?: boolean } = {}) => {
+    const query = new URLSearchParams({
+      ...(employee ? { employee } : {}),
+      ...(date ? { date } : {}),
+      ...(ask ? { ask: '1' } : {}),
+    }).toString();
+    return query ? `/time/short-absences?${query}` : '/time/short-absences';
+  },
   /** The monthly attendance sheet of one legal entity (T-0149); `/time/summary?month=` leads here. */
   sheet: (entity?: string | null, month?: string | null) => {
     const query = new URLSearchParams({ ...(entity ? { entity } : {}), ...(month ? { month } : {}) }).toString();
@@ -58,6 +67,13 @@ export function readRosterLink(search: string): { date: string | null; q: string
   const params = new URLSearchParams(search);
   const date = params.get('date') ?? '';
   return { date: /^\d{4}-\d{2}-\d{2}$/.test(date) && isCivilDate(date) ? date : null, q: (params.get('q') ?? '').slice(0, 100) };
+}
+
+/** `?employee=…&date=…&ask=1` of the short absences page (invalid values are ignored). */
+export function readShortAbsencesQuery(search: string): { employee: string | null; date: string | null; ask: boolean } {
+  const params = new URLSearchParams(search);
+  const employee = params.get('employee') ?? '';
+  return { employee: UUID.test(employee) ? employee : null, date: readRosterLink(search).date, ask: params.get('ask') === '1' };
 }
 
 /** `?employee=…&month=…` of the attendance page (invalid values are ignored). */
