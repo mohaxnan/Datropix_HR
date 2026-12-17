@@ -249,7 +249,7 @@ pub struct RunPaymentSummary {
     #[serde(default)]
     pub with_later: RunPaymentSum,
     /// Unpaid salaries of earlier months that are paid with this one: apart from all the other numbers, but this
-    /// month is DONE only when they are paid too.
+    /// month is DONE only when they are paid too. Two unpaid months of one person count as two.
     #[serde(default)]
     pub earlier: RunPaymentEarlier,
 }
@@ -259,10 +259,7 @@ type Part = (Standing, SalaryPaymentStatus, i64, i64);
 
 /// The one place that adds up a run: the payments page passes its rows, the list of runs passes the
 /// same rows grouped (status, people, amount). Amounts below zero come apart from zero.
-fn summarize(
-    tracked: bool,
-    parts: impl IntoIterator<Item = Part>,
-) -> RunPaymentSummary {
+fn summarize(tracked: bool, parts: impl IntoIterator<Item = Part>) -> RunPaymentSummary {
     let mut summary = RunPaymentSummary {
         state: RunPaymentState::NotTracked,
         to_pay: RunPaymentSum::default(),
@@ -1953,8 +1950,16 @@ mod tests {
         let here = Standing::Earlier;
         let elsewhere = [paid, carried, carried, carried, paid, stale];
         for (standing, status, expected) in [
-            (open, Due, [carried, carried, carried, carried, carried, None]),
-            (sent, Due, [carried, carried, carried, carried, carried, fixed]),
+            (
+                open,
+                Due,
+                [carried, carried, carried, carried, carried, None],
+            ),
+            (
+                sent,
+                Due,
+                [carried, carried, carried, carried, carried, fixed],
+            ),
             (sent, HandedOver, elsewhere),
             (sent, Received, elsewhere),
             (here, Due, [None, stale, stale, stale, None, stale]),

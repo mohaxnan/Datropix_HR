@@ -443,6 +443,9 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(payroll_payments::undo_run_payments))
         .routes(routes!(payroll_payments::record_signed_salary_sheet))
         .routes(routes!(payroll_payments::undo_signed_salary_sheet))
+        .routes(routes!(payroll_payments::carry_run_salaries))
+        .routes(routes!(payroll_payments::undo_carried_run_salaries))
+        .routes(routes!(payroll_payments::list_carried_salaries))
         .routes(routes!(payroll_payments::get_payslip_payment_history))
 }
 

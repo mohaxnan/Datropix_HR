@@ -3008,6 +3008,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/runs/{run_id}/carried-salaries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listCarriedSalaries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/runs/{run_id}/columns": {
         parameters: {
             query?: never;
@@ -3232,6 +3248,38 @@ export interface paths {
         get: operations["listRunPayments"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/runs/{run_id}/payments/carry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["carryRunSalaries"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/runs/{run_id}/payments/carry/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["undoCarriedRunSalaries"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6776,6 +6824,29 @@ export interface components {
              */
             reason: components["schemas"]["CarryReason"];
             until?: components["schemas"]["CivilDate"] | null;
+        };
+        /** @description An unpaid salary of an earlier month, as the later run shows it. */
+        CarriedSalary: {
+            amount: components["schemas"]["Money"];
+            /** @description The caller may take it back now (an open run, not his own salary). */
+            can_undo: boolean;
+            employee: components["schemas"]["PayslipEmployee"];
+            /** @description False: he has no payslip in this run, so sending it makes this salary due in its own month again. Null while this run is not calculated. */
+            in_run: boolean | null;
+            /** @description Its own month, `YYYY-MM`. */
+            month: string;
+            /** Format: uuid */
+            payslip_id: string;
+            /**
+             * Format: uuid
+             * @description Its own run: `POST /v1/payroll/runs/{run_id}/payments/carry/undo` is sent there.
+             */
+            run_id: string;
+            /**
+             * Format: int32
+             * @description Sent back as `expected_version`.
+             */
+            version: number;
         };
         /**
          * @description Why an amount was carried forward (a legal cap, an open objection, or no contract in the run).
@@ -10427,10 +10498,10 @@ export interface components {
          */
         NotificationEntityType: "APPROVAL_REQUEST" | "HR_LETTER" | "PAYSLIP" | "CUSTODY_ASSIGNMENT" | "VIOLATION" | "EMPLOYEE" | "IDENTITY_DOCUMENT" | "CONTRACT" | "SCHEDULE" | "TASK" | "LOAN" | "ATTENDANCE_SHEET" | "LEAVE_REQUEST" | "CUSTODY_REQUEST" | "CUSTODY_DAMAGE_CASE";
         /**
-         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED). Attendance sheet (T-0149, to the employee, `period` = the attendance month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan), ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his is in a salary: the pay run that takes it was locked). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an approved leave of his, `due_date` = its first day). Approvals (T-0206): APPROVAL_REMINDER (a request still waits for your decision: somebody reminded you, or the time limit is near; `due_date` = the limit or null, `pending_days` = days since it was sent), APPROVAL_STEP_TAKEN (a step that waited for you was given to somebody else or decided in your place; `decision` = HANDED_OVER / APPROVED / REJECTED / RETURNED, with `actor` and `given_to`). Custody (T-0154): CUSTODY_DISPUTED (to the custody officers: an employee reported a problem with a hand-over), CUSTODY_REQUEST_WAITING (to the custody officers: a request waits for the hand-over or the collection, `due_date` = the day wanted), CUSTODY_RETURN_DUE (to the employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to the custody officers), CUSTODY_REQUEST_CLOSED (to the employee: HR closed his approved request; the reason stands on it), CUSTODY_CHARGED (to the employee, `due_date` = the last day to object), CUSTODY_CHARGE_OBJECTED (to who may answer it), CUSTODY_CHARGE_DECIDED (to the employee, `decision` = ACCEPTED / REDUCED / REJECTED / WAIVED). Attendance (T-0207, to the employee): SHORT_ABSENCE_WITHDRAWN (HR took back an approved short absence of his, `due_date` = its day). Salary payment (T-0150, `period` = the salary month): SALARY_PAID (to the employee: recorded as paid, did it arrive?), SALARY_RECEIPT_REMINDER (daily scan, once, to the employee who has not answered), SALARY_NOT_RECEIVED (to HR: an employee says that nothing arrived), SALARY_SHEET_RECORDED (to the employee: HR recorded that he signed for it; he can say that nothing arrived), SALARY_RECORD_UNDONE (to the employee: the record was withdrawn).
+         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED). Attendance sheet (T-0149, to the employee, `period` = the attendance month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan), ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his is in a salary: the pay run that takes it was locked). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an approved leave of his, `due_date` = its first day). Approvals (T-0206): APPROVAL_REMINDER (a request still waits for your decision: somebody reminded you, or the time limit is near; `due_date` = the limit or null, `pending_days` = days since it was sent), APPROVAL_STEP_TAKEN (a step that waited for you was given to somebody else or decided in your place; `decision` = HANDED_OVER / APPROVED / REJECTED / RETURNED, with `actor` and `given_to`). Custody (T-0154): CUSTODY_DISPUTED (to the custody officers: an employee reported a problem with a hand-over), CUSTODY_REQUEST_WAITING (to the custody officers: a request waits for the hand-over or the collection, `due_date` = the day wanted), CUSTODY_RETURN_DUE (to the employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to the custody officers), CUSTODY_REQUEST_CLOSED (to the employee: HR closed his approved request; the reason stands on it), CUSTODY_CHARGED (to the employee, `due_date` = the last day to object), CUSTODY_CHARGE_OBJECTED (to who may answer it), CUSTODY_CHARGE_DECIDED (to the employee, `decision` = ACCEPTED / REDUCED / REJECTED / WAIVED). Attendance (T-0207, to the employee): SHORT_ABSENCE_WITHDRAWN (HR took back an approved short absence of his, `due_date` = its day). Salary payment (T-0150, `period` = the salary month): SALARY_PAID (to the employee: recorded as paid, did it arrive?), SALARY_RECEIPT_REMINDER (daily scan, once, to the employee who has not answered), SALARY_NOT_RECEIVED (to HR: an employee says that nothing arrived), SALARY_SHEET_RECORDED (to the employee: HR recorded that he signed for it; he can say that nothing arrived), SALARY_RECORD_UNDONE (to the employee: the record was withdrawn), SALARY_CARRY_FAILED (to who can record payments: an unpaid salary could not go with the next one, because the employee is not in that run; it is due in its own month again).
          * @enum {string}
          */
-        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_CHANGE_DECIDED" | "ATTENDANCE_OPEN_DAYS" | "ATTENDANCE_CONFIRMED" | "ATTENDANCE_DIFFERENCE_ADDED" | "LEAVE_CANCELLED" | "APPROVAL_REMINDER" | "APPROVAL_STEP_TAKEN" | "CUSTODY_DISPUTED" | "CUSTODY_REQUEST_WAITING" | "CUSTODY_RETURN_DUE" | "CUSTODY_RETURN_OVERDUE" | "CUSTODY_CHARGED" | "CUSTODY_CHARGE_OBJECTED" | "CUSTODY_CHARGE_DECIDED" | "CUSTODY_REQUEST_CLOSED" | "SHORT_ABSENCE_WITHDRAWN" | "SALARY_PAID" | "SALARY_RECEIPT_REMINDER" | "SALARY_NOT_RECEIVED" | "SALARY_SHEET_RECORDED" | "SALARY_RECORD_UNDONE";
+        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_CHANGE_DECIDED" | "ATTENDANCE_OPEN_DAYS" | "ATTENDANCE_CONFIRMED" | "ATTENDANCE_DIFFERENCE_ADDED" | "LEAVE_CANCELLED" | "APPROVAL_REMINDER" | "APPROVAL_STEP_TAKEN" | "CUSTODY_DISPUTED" | "CUSTODY_REQUEST_WAITING" | "CUSTODY_RETURN_DUE" | "CUSTODY_RETURN_OVERDUE" | "CUSTODY_CHARGED" | "CUSTODY_CHARGE_OBJECTED" | "CUSTODY_CHARGE_DECIDED" | "CUSTODY_REQUEST_CLOSED" | "SHORT_ABSENCE_WITHDRAWN" | "SALARY_PAID" | "SALARY_RECEIPT_REMINDER" | "SALARY_NOT_RECEIVED" | "SALARY_SHEET_RECORDED" | "SALARY_RECORD_UNDONE" | "SALARY_CARRY_FAILED";
         /** @description The legal entity a notification is about, read live (T-0191). */
         NotificationLegalEntity: {
             /** Format: uuid */
@@ -11660,6 +11731,14 @@ export interface components {
          * @enum {string}
          */
         PayslipCorrectionWaitsFor: "NEXT_RUN" | "FINAL_SETTLEMENT";
+        /** @description An unpaid salary of an earlier month that is paid together with this one. */
+        PayslipEarlierSalary: {
+            amount: components["schemas"]["Money"];
+            /** @description `YYYY-MM`. */
+            month: string;
+            /** Format: uuid */
+            run_id: string;
+        };
         /**
          * @description A person of the payroll table as recorded today, not when the run was calculated. Match it to a payslip
          *     by `employee_id`.
@@ -11749,6 +11828,10 @@ export interface components {
         PayslipPayment: {
             /** @description The employee may say now whether the money arrived (`POST /v1/me/payslips/{run_id}/receipt`). With RECEIVED (HR recorded a signed sheet) the one answer left is NOT_RECEIVED. */
             can_answer?: boolean;
+            /** @description It goes with a later salary; null = it is paid in its own month. */
+            carried?: components["schemas"]["SalaryCarry"] | null;
+            /** @description Unpaid salaries of earlier months that are handed over with this one, as they were when this run was locked: under the net pay and not part of it. */
+            earlier?: components["schemas"]["PayslipEarlierSalary"][];
             /** @description Null for DUE and NOTHING_TO_PAY. */
             method: components["schemas"]["PayoutMethod"] | null;
             /** @description Null for DUE and NOTHING_TO_PAY. */
@@ -12775,6 +12858,22 @@ export interface components {
          * @enum {string}
          */
         RunAttendanceState: "LIVE" | "NONE" | "OPEN" | "READY" | "USED" | "CHANGED";
+        /** @description The unpaid salaries of earlier months that are paid with a run. They are in none of its totals. */
+        RunCarriedSalaries: {
+            /** @description The sum of their amounts. */
+            amount: components["schemas"]["Money"];
+            /** @description By employee code, then month. For a LOCKED run only those not paid yet: its payments page has them all. */
+            items: components["schemas"]["CarriedSalary"][];
+            /** @description `YYYY-MM`. */
+            month: string;
+            /**
+             * Format: int64
+             * @description People of `items`, without those who are not in the run (`in_run` false).
+             */
+            people: number;
+            /** Format: uuid */
+            run_id: string;
+        };
         /** @description One item of a run over all its payslips. */
         RunColumn: {
             /** @description The sum over the run. */
@@ -13005,13 +13104,22 @@ export interface components {
              */
             overtime_minutes?: number | null;
         };
+        /** @description The salaries of earlier months that are paid with a run. Always `to_pay` = `due` + `paid` + `not_received`. */
+        RunPaymentEarlier: {
+            due: components["schemas"]["RunPaymentSum"];
+            not_received: components["schemas"]["RunPaymentSum"];
+            paid: components["schemas"]["RunPaymentSum"];
+            to_pay: components["schemas"]["RunPaymentSum"];
+        };
         /** @description One person of a run and where his net pay is. */
         RunPaymentItem: {
             /** @description What the caller may do now; empty for a reader, for his own salary and when there is nothing to do. */
             allowed_actions: components["schemas"]["SalaryPaymentAction"][];
             /** @description The whole net pay of the locked payslip. Never split or changed. */
             amount: components["schemas"]["Money"];
-            /** @description DUE only: since when, that is since the lock or since the last undo. */
+            /** @description It goes with a later salary; null = it is paid in its own month. With DUE it is not paid yet. */
+            carried?: components["schemas"]["SalaryCarry"] | null;
+            /** @description DUE only: since when, that is since the lock of its month or since the last undo. */
             due_since: components["schemas"]["Timestamp"] | null;
             /** @description As in the payslip list of the run. */
             employee: components["schemas"]["PayslipEmployee"];
@@ -13019,12 +13127,19 @@ export interface components {
             has_login?: boolean;
             /** @description The caller's own salary: somebody else records it. */
             is_own: boolean;
+            /** @description The month of this payslip, `YYYY-MM`. */
+            month?: string;
             /** @description HANDED_OVER, RECEIVED, NOT_RECEIVED. */
             payment: components["schemas"]["SalaryPayment"] | null;
             /** Format: uuid */
             payslip_id: string;
             /** @description RECEIVED, NOT_RECEIVED; null for the others. */
             receipt?: components["schemas"]["SalaryReceipt"] | null;
+            /**
+             * Format: uuid
+             * @description The run of this payslip: for a row of `earlier` not the run that was asked for.
+             */
+            run_id?: string;
             status: components["schemas"]["SalaryPaymentStatus"];
             /**
              * Format: int32
@@ -13034,6 +13149,8 @@ export interface components {
         };
         /** @description The payments of a run. */
         RunPayments: {
+            /** @description Unpaid salaries of earlier months that are paid with this one, by employee code. Record them here, in the same save as `items` or apart: each has its own payslip and version. After a change: the changed ones. */
+            earlier?: components["schemas"]["RunPaymentItem"][];
             /** @description By employee code. The full list: everybody in the run, not in pages. After a change: the changed people. Empty when `summary.state` is NOT_TRACKED. */
             items: components["schemas"]["RunPaymentItem"][];
             /** @description `YYYY-MM`. */
@@ -13054,7 +13171,7 @@ export interface components {
             /** Format: int64 */
             people: number;
         };
-        /** @description The payment of a whole run. Always `to_pay` = `due` + `paid` + `not_received`, and the run's `net_total` = `to_pay` + `below_zero`. All zero when `state` is NOT_TRACKED. */
+        /** @description The payment of a whole run. Always `to_pay` = `due` + `paid` + `not_received` + `with_later`, and the run's `net_total` = `to_pay` + `below_zero`. `earlier` is in none of them. All zero when `state` is NOT_TRACKED. */
         RunPaymentSummary: {
             /**
              * Format: int64
@@ -13065,6 +13182,8 @@ export interface components {
             below_zero: components["schemas"]["RunPaymentSum"];
             /** @description Not paid yet. */
             due: components["schemas"]["RunPaymentSum"];
+            /** @description Unpaid salaries of earlier months that are paid with this one: apart from all the other numbers, but this month is DONE only when they are paid too. Two unpaid months of one person count as two. */
+            earlier?: components["schemas"]["RunPaymentEarlier"];
             /** @description Recorded as paid, but these employees say that nothing arrived. */
             not_received?: components["schemas"]["RunPaymentSum"];
             /** @description Paid, whether the employee answered or not. */
@@ -13072,6 +13191,8 @@ export interface components {
             state: components["schemas"]["RunPaymentState"];
             /** @description Everybody with a net pay above zero. */
             to_pay: components["schemas"]["RunPaymentSum"];
+            /** @description Salaries of this month that go with a later one, whether they are paid there yet or not. They do not keep this month open. */
+            with_later?: components["schemas"]["RunPaymentSum"];
         };
         /** @enum {string} */
         RunStatus: "DRAFT" | "CALCULATED" | "REVIEWED" | "APPROVED" | "LOCKED";
@@ -13120,6 +13241,46 @@ export interface components {
             /** @description With NOT_RECEIVED only (NOT_ALLOWED), up to 300 characters (TOO_LONG). HR reads it. */
             note?: string | null;
         };
+        /** @description The salary of a later month that this one is paid with. Not part of that net pay: no insurance, limit or deduction is calculated on it. */
+        SalaryCarry: {
+            /** @description That run was sent for approval or locked: this is no longer taken back, and once it is locked the salary is paid on the payments page of that run. */
+            fixed: boolean;
+            /** @description Its month, `YYYY-MM`; null with `run_id`. */
+            month: string | null;
+            /**
+             * Format: uuid
+             * @description The later run; null while the legal entity has no open one.
+             */
+            run_id: string | null;
+        };
+        /** @description These unpaid salaries are paid together with the next one. Paying later means paying late: offer "pay now" first. Refusals name the person as `payslips[n]`, and then nothing is stored: 400 OWN_SALARY, NOT_IN_RUN, DUPLICATE; 409 ALREADY_PAID, CARRIED (it already goes with a later salary), NOTHING_TO_PAY, LEAVES_BEFORE (his last day is before the next month: pay it alone), STALE. 400 `payslips` REQUIRED or TOO_MANY. */
+        SalaryCarryInput: {
+            /**
+             * Format: uuid
+             * @description As in SalaryPaymentInput.
+             */
+            idempotency_key: string;
+            /** @description 1–500 people who are not paid yet. */
+            payslips: components["schemas"]["SalaryPaymentTarget"][];
+            /** @description 10–300 characters (LENGTH). HR only. */
+            reason: string;
+        };
+        /** @description One step of an unpaid salary to a later one, or back. */
+        SalaryCarryStep: {
+            at: components["schemas"]["Timestamp"];
+            /** @description Null for NOT_IN_RUN, and for a user without an employee record. */
+            by: components["schemas"]["EmployeeRef"] | null;
+            kind: components["schemas"]["SalaryCarryStepKind"];
+            /** @description The month of the later salary, `YYYY-MM`; null when it was never tied to one. */
+            month: string | null;
+            /** @description CARRIED, UNDONE: why. */
+            reason: string | null;
+        };
+        /**
+         * @description CARRIED: HR put it with the next salary. UNDONE: HR took that back: due in its own month again. NOT_IN_RUN: The later run was sent and he had no payslip in it: due in its own month again. Nobody pressed it.
+         * @enum {string}
+         */
+        SalaryCarryStepKind: "CARRIED" | "UNDONE" | "NOT_IN_RUN";
         /** @description A recorded payment. For HR only: the employee sees PayslipPayment. */
         SalaryPayment: {
             method: components["schemas"]["PayoutMethod"];
@@ -13136,10 +13297,10 @@ export interface components {
             reference: string | null;
         };
         /**
-         * @description What the caller may do with one amount now. RECORD_RECEIPT: Record the sheet the employee signed. UNDO_RECEIPT: Take the recorded sheet back.
+         * @description What the caller may do with one amount now. RECORD_RECEIPT: Record the sheet the employee signed. UNDO_RECEIPT: Take the recorded sheet back. CARRY: Pay it together with the next salary (`…/payments/carry`). UNDO_CARRY: Do not pay it with the next salary: it is due in its own month again (`…/payments/carry/undo`).
          * @enum {string}
          */
-        SalaryPaymentAction: "RECORD" | "UNDO" | "RECORD_RECEIPT" | "UNDO_RECEIPT";
+        SalaryPaymentAction: "RECORD" | "UNDO" | "RECORD_RECEIPT" | "UNDO_RECEIPT" | "CARRY" | "UNDO_CARRY";
         /** @description One step in the payment of a payslip. */
         SalaryPaymentEvent: {
             at: components["schemas"]["Timestamp"];
@@ -13164,6 +13325,8 @@ export interface components {
         SalaryPaymentEventKind: "RECORDED" | "UNDONE" | "RECEIVED" | "NOT_RECEIVED" | "RECEIPT_UNDONE";
         /** @description The payment of one payslip with everything that happened to it. */
         SalaryPaymentHistory: {
+            /** @description The steps that put it with a later salary or took it back, newest first. Sort them between `events` by `at`. */
+            carry_steps?: components["schemas"]["SalaryCarryStep"][];
             /** @description Newest first. */
             events: components["schemas"]["SalaryPaymentEvent"][];
             /** @description Now, as in the list of the run. */
@@ -13175,7 +13338,7 @@ export interface components {
             /** Format: uuid */
             run_id: string;
         };
-        /** @description One payment, or the same payment for several people: one date, one method, one reference. The money was given or sent BEFORE this is saved; the system sends nothing. Refusals name the person as `payslips[n]`, and then nothing is stored: 400 OWN_SALARY, NOT_IN_RUN, DUPLICATE; 409 ALREADY_PAID, NOTHING_TO_PAY, STALE (the row changed since it was read). 400 `payslips` REQUIRED (an empty list) or TOO_MANY. */
+        /** @description One payment, or the same payment for several people: one date, one method, one reference. The money was given or sent BEFORE this is saved; the system sends nothing. Refusals name the person as `payslips[n]`, and then nothing is stored: 400 OWN_SALARY, NOT_IN_RUN, DUPLICATE; 409 ALREADY_PAID, NOTHING_TO_PAY, CARRIED (it goes with a later salary), STALE (the row changed since it was read). 400 `payslips` REQUIRED (an empty list) or TOO_MANY. */
         SalaryPaymentInput: {
             /**
              * Format: uuid
@@ -13208,11 +13371,11 @@ export interface components {
             expected_version: number;
             /**
              * Format: uuid
-             * @description A payslip of this run.
+             * @description A payslip of this run, or of a row of `earlier` in its payments.
              */
             payslip_id: string;
         };
-        /** @description Takes recorded payments back: the amounts are due again and the history keeps both steps. It brings no money back. Refusals as in SalaryPaymentInput; 409 STALE also when nothing is recorded any more, 409 RECEIVED_BY_EMPLOYEE when he confirmed it himself, RECEIPT_RECORDED when a signed sheet must be taken back first. */
+        /** @description Takes recorded payments back: the amounts are due again where they were and the history keeps both steps. It brings no money back. Refusals as in SalaryPaymentInput; 409 STALE also when nothing is recorded any more, 409 RECEIVED_BY_EMPLOYEE when he confirmed it himself, RECEIPT_RECORDED when a signed sheet must be taken back first. */
         SalaryPaymentUndoInput: {
             /**
              * Format: uuid
@@ -14359,10 +14522,10 @@ export interface components {
             yes?: boolean | null;
         };
         /**
-         * @description Why an employee is left out of the file. ALREADY_PAID: his payment is already recorded (T-0150).
+         * @description Why an employee is left out of the file. ALREADY_PAID: his payment is already recorded (T-0150). WITH_LATER_SALARY: His salary goes with a later one that is not locked yet. Once it is, this month's file has him again (T-0150).
          * @enum {string}
          */
-        SkipReason: "NET_NOT_POSITIVE" | "NO_IBAN" | "NO_ID_NUMBER" | "ALREADY_PAID";
+        SkipReason: "NET_NOT_POSITIVE" | "NO_IBAN" | "NO_ID_NUMBER" | "ALREADY_PAID" | "WITH_LATER_SALARY";
         /** @description The employee's written statement on a recorded violation. */
         StatementInput: {
             /** @description 1–4000 characters. */
@@ -22806,6 +22969,37 @@ export interface operations {
             };
         };
     };
+    listCarriedSalaries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Unpaid salaries of earlier months that are paid with this run, for the run page and the approver: in none of the totals of the run, and no reason to calculate it again. Any status of the run. Needs payroll.run.read. 404 unknown run. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunCarriedSalaries"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     getPayrollRunColumns: {
         parameters: {
             query?: never;
@@ -23248,6 +23442,76 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Who was paid and who is still due in a LOCKED run, everybody in one answer, with the sums of these rows. Needs payroll.run.read. 404 unknown run; 409 `status` RUN_NOT_LOCKED. A run locked before payments were recorded answers `summary.state` NOT_TRACKED and nobody. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunPayments"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    carryRunSalaries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SalaryCarryInput"];
+            };
+        };
+        responses: {
+            /** @description Puts unpaid salaries with the next one: they are paid together with the next open run of the legal entity, beside its net pay and in none of its totals. The changed rows and the new sums; a salary of an earlier month that moves on from this run is no longer in the answer. All of them or nobody. Needs payroll.run.manage; nobody does it for his own salary. 404 unknown run; 409 `status` RUN_NOT_LOCKED / NOT_TRACKED / NO_OPEN_RUN (the next run was sent or locked: pay it alone); the other refusals are in SalaryCarryInput. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunPayments"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    undoCarriedRunSalaries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SalaryPaymentUndoInput"];
+            };
+        };
+        responses: {
+            /** @description Takes salaries of this run back from the next one, with a reason: due again in this month. The changed rows and the new sums; all of them or none. Needs payroll.run.manage. 409 `payslips[n]` CARRY_FIXED when the later run was sent for approval or locked, STALE when the salary does not go with a later one. The other refusals as for recording. Audited. */
             200: {
                 headers: {
                     [name: string]: unknown;

@@ -544,11 +544,7 @@ pub fn layout_inputs(
 
 /// What is handed over beside the net pay (T-0150): the unpaid salaries of earlier months, and the sum. A net below zero
 /// is never taken from them.
-fn earlier_inputs(
-    earlier: &[PayslipEarlierSalary],
-    net: i64,
-    language: PayslipLanguage,
-) -> Value {
+fn earlier_inputs(earlier: &[PayslipEarlierSalary], net: i64, language: PayslipLanguage) -> Value {
     let money = documents::format_money;
     let rows: Vec<[String; 2]> = earlier
         .iter()

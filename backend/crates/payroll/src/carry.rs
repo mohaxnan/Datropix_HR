@@ -204,7 +204,12 @@ pub async fn undo(
         let amounts = pick(&mut tx, caller, run_id, &input.payslips, action).await?;
         let places = close(&mut tx, &amounts, CARRY_UNDONE).await?;
         let by = caller.principal.membership_id;
-        add_steps(&mut tx, &places, step(CARRY_UNDONE, Some((reason, key, by)))).await?;
+        add_steps(
+            &mut tx,
+            &places,
+            step(CARRY_UNDONE, Some((reason, key, by))),
+        )
+        .await?;
         audit_save(&mut tx, caller, meta, SALARY_CARRY_UNDONE, run_id, &amounts).await?;
     }
     receipts::finish(tx, caller, &run, &chosen).await
@@ -363,11 +368,7 @@ pub(crate) async fn close(
     Ok(places)
 }
 
-async fn close_places(
-    tx: &mut TenantTx,
-    places: &[Uuid],
-    closed_as: &str,
-) -> Result<(), AppError> {
+async fn close_places(tx: &mut TenantTx, places: &[Uuid], closed_as: &str) -> Result<(), AppError> {
     sqlx::query(
         "UPDATE payroll_salary_places SET closed_at = clock_timestamp(), closed_as = $3 \
          WHERE tenant_id = $1 AND id = ANY($2)",

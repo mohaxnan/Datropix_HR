@@ -3,6 +3,7 @@
 //! payments that a person made; nothing here sends money.
 
 use axum::extract::State;
+use payroll::carry::{self, RunCarriedSalaries, SalaryCarryInput};
 use payroll::payments::{
     self, RunPayments, SalaryPaymentHistory, SalaryPaymentInput, SalaryPaymentUndoInput,
 };
@@ -149,6 +150,78 @@ pub async fn undo_signed_salary_sheet(
     let caller = caller(&state, principal);
     Ok(ApiJson(
         receipts::undo_sheet(&module(&state), &caller, &meta, path.run_id, &input).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/payroll/runs/{run_id}/payments/carry",
+    tag = "payroll",
+    operation_id = "carryRunSalaries",
+    params(PayrollRunPath),
+    request_body = SalaryCarryInput,
+    responses(
+        (status = 200, description = "Puts unpaid salaries with the next one: they are paid together with the next open run of the legal entity, beside its net pay and in none of its totals. The changed rows and the new sums; a salary of an earlier month that moves on from this run is no longer in the answer. All of them or nobody. Needs payroll.run.manage; nobody does it for his own salary. 404 unknown run; 409 `status` RUN_NOT_LOCKED / NOT_TRACKED / NO_OPEN_RUN (the next run was sent or locked: pay it alone); the other refusals are in SalaryCarryInput. Audited.", body = RunPayments),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn carry_run_salaries(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<PayrollRunPath>,
+    ApiJson(input): ApiJson<SalaryCarryInput>,
+) -> Result<ApiJson<RunPayments>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        carry::carry(&module(&state), &caller, &meta, path.run_id, &input).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/payroll/runs/{run_id}/payments/carry/undo",
+    tag = "payroll",
+    operation_id = "undoCarriedRunSalaries",
+    params(PayrollRunPath),
+    request_body = SalaryPaymentUndoInput,
+    responses(
+        (status = 200, description = "Takes salaries of this run back from the next one, with a reason: due again in this month. The changed rows and the new sums; all of them or none. Needs payroll.run.manage. 409 `payslips[n]` CARRY_FIXED when the later run was sent for approval or locked, STALE when the salary does not go with a later one. The other refusals as for recording. Audited.", body = RunPayments),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn undo_carried_run_salaries(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<PayrollRunPath>,
+    ApiJson(input): ApiJson<SalaryPaymentUndoInput>,
+) -> Result<ApiJson<RunPayments>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        carry::undo(&module(&state), &caller, &meta, path.run_id, &input).await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/payroll/runs/{run_id}/carried-salaries",
+    tag = "payroll",
+    operation_id = "listCarriedSalaries",
+    params(PayrollRunPath),
+    responses(
+        (status = 200, description = "Unpaid salaries of earlier months that are paid with this run, for the run page and the approver: in none of the totals of the run, and no reason to calculate it again. Any status of the run. Needs payroll.run.read. 404 unknown run.", body = RunCarriedSalaries),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_carried_salaries(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<PayrollRunPath>,
+) -> Result<ApiJson<RunCarriedSalaries>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        carry::of_run(&module(&state), &caller, path.run_id).await?,
     ))
 }
 

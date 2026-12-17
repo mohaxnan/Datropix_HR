@@ -1801,6 +1801,17 @@ pub const FK_PROBES: &[FkProbe] = &[
                     reference) SELECT $2, $1::uuid, e.id, 100, 'HANDED_OVER', DATE '2025-06-01', 'BANK_TRANSFER', \
                     'TRX-1' FROM employees e WHERE e.tenant_id = $2 ORDER BY e.id LIMIT 1",
     },
+    // T-0150 slice 3: an own unpaid salary that would go with a run of another company.
+    FkProbe {
+        constraint: "public.payroll_salary_places.payroll_salary_places_home_fk",
+        target: FkTarget::PayrollRun,
+        statement: "INSERT INTO payroll_salary_places (tenant_id, run_id, employee_id, amount, state, home_run_id) \
+                    SELECT $2, s.run_id, s.employee_id, s.net_amount, 'CARRIED', $1::uuid FROM payroll_payslips s \
+                    JOIN payroll_runs r ON r.tenant_id = s.tenant_id AND r.id = s.run_id \
+                    WHERE s.tenant_id = $2 AND r.payments_tracked AND $3::uuid IS NOT NULL \
+                    AND NOT EXISTS (SELECT 1 FROM payroll_salary_places o WHERE o.tenant_id = s.tenant_id \
+                    AND o.run_id = s.run_id AND o.employee_id = s.employee_id AND o.closed_at IS NULL) LIMIT 1",
+    },
     FkProbe {
         constraint: "public.payroll_payment_events.payroll_payment_events_place_fk",
         target: FkTarget::PayrollRun,
