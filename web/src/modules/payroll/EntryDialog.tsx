@@ -12,6 +12,7 @@ import { EntryFilesField, hasFiles } from './EntryFiles';
 import { EntryNameField } from './EntryNameField';
 import { EntryNamesLink } from './EntryNamesLink';
 import { type EntryRefusal, entryRefusalOf, findSameEntry, newEntryKey } from './entryMonth';
+import { UnpaidSalaryHint } from './payments/UnpaidSalaryHint';
 import { callDelete, payrollApi } from './payrollApi';
 import {
   EMPTY_ENTRY,
@@ -38,6 +39,7 @@ import {
 import { useEntryNames } from './useEntryNames';
 import { MAX_PEOPLE_AN_ENTRY, peopleAt } from './runSelectionModel';
 import { entryText, useLineLabel } from './payrollUi';
+import { useSheetOvertime } from './runAttendance';
 import { useClearedErrors } from './useClearedErrors';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
@@ -198,6 +200,8 @@ export function EntryDialog({
   const code = values.code || known?.code || '';
   const overtime = values.kind === 'OVERTIME';
   const inDays = !overtime && values.unit === 'DAYS';
+  /** What the attendance sheet pays by itself (T-0149): an entry for the same hours would be paid on top. */
+  const fromSheet = useSheetOvertime(overtime ? (run?.id ?? null) : null);
   const isNew = !overtime && !inDays && !code && names.settled && values.name.trim() !== '';
   // The English name is only useful beside a new Arabic one; a hidden field is never sent.
   const asksEnglish = !overtime && !inDays && !code && /\p{Script=Arabic}/u.test(values.name);
@@ -425,6 +429,7 @@ export function EntryDialog({
       lineLabel,
     ) !== null;
   const twice = !preview ? [] : people ? group.filter(sameFor) : sameFor(values.employee_id) ? [values.employee_id] : [];
+  const alsoOnSheet = !fromSheet ? [] : (people ? group : [values.employee_id]).filter((id) => (fromSheet.get(id) ?? 0) > 0);
   const namesOf = (ids: readonly string[]) => ids.map((id) => people?.get(id) ?? '').join(t('common.comma'));
 
   return (
@@ -568,6 +573,7 @@ export function EntryDialog({
               </div>
             </>
           ) : null}
+          {code === 'PRIOR_UNDERPAYMENT' && !people && values.employee_id ? <UnpaidSalaryHint employeeId={values.employee_id} /> : null}
           {overtime ? (
             <Field label={t('entries.hoursLabel')} hint={t('entries.hoursHint')} required error={errors.hours ? t(errors.hours) : undefined}>
               {(control) => <Input {...control} inputMode="numeric" dir="ltr" value={values.hours} onChange={(event) => set('hours', event.target.value)} />}
@@ -640,6 +646,17 @@ export function EntryDialog({
               </p>
             ) : null}
           </InlineMessage>
+        ) : null}
+        {fromSheet && !saved ? (
+          alsoOnSheet.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{t('runAttendance.hint')}</p>
+          ) : (
+            <InlineMessage tone="warning">
+              {people
+                ? t('runAttendance.warnMany', { names: namesOf(alsoOnSheet) })
+                : t('runAttendance.warnOne', { h: t('payslip.hours', { h: formatHours(fromSheet.get(values.employee_id) ?? 0) }) })}
+            </InlineMessage>
+          )
         ) : null}
         {twice.length > 0 && !saved ? (
           <InlineMessage tone="warning">{people ? t('many.dup', { names: namesOf(twice) }) : t('pre.dup')}</InlineMessage>

@@ -114,6 +114,33 @@ pub(super) fn to_value(row: &sqlx::postgres::PgRow) -> Result<SheetDayValue, App
     })
 }
 
+/// The stored days of one person in a version.
+pub(super) async fn confirmed_days(
+    tx: &mut TenantTx,
+    version: Uuid,
+    employee: Uuid,
+) -> Result<HashMap<NaiveDate, SheetDayValue>, AppError> {
+    let rows = sqlx::query(concat!(
+        "SELECT work_date, ",
+        value_columns!(),
+        " FROM time_sheet_days WHERE tenant_id = $1 AND version_id = $2 AND employee_id = $3"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(version)
+    .bind(employee)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the confirmed days of a person"))?;
+    rows.iter()
+        .map(|row| {
+            let date: NaiveDate = row
+                .try_get("work_date")
+                .map_err(query_failed("decode confirmed day"))?;
+            Ok((date, to_value(row)?))
+        })
+        .collect()
+}
+
 /// The people a version holds: those with confirmed days and those left out of it.
 pub(super) async fn people_on(tx: &mut TenantTx, version: Uuid) -> Result<Vec<Uuid>, AppError> {
     sqlx::query_scalar(

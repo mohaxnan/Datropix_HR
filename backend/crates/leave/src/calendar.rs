@@ -7,7 +7,7 @@
 use std::collections::BTreeSet;
 
 use attendance::{AbsenceCalendar, CalendarFuture, LeaveSpan, PendingLeave};
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
 use uuid::Uuid;
 
@@ -100,5 +100,16 @@ impl AbsenceCalendar for LeaveCalendar {
                 )
                 .collect())
         })
+    }
+
+    fn lost_share<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        employee: Uuid,
+        date: NaiveDate,
+        code: &'a str,
+        at: Option<DateTime<Utc>>,
+    ) -> CalendarFuture<'a, i32> {
+        Box::pin(crate::payroll::lost_share_on(tx, employee, date, code, at))
     }
 }

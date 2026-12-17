@@ -19,6 +19,8 @@ const HEADERS: Array<{ field: string; names: string[]; needed: boolean }> = [
   { field: 'amount', names: ['المبلغ (ر.س)', 'المبلغ', 'amount'], needed: true },
   { field: 'overtime_minutes', names: ['دقائق الوقت الإضافي', 'overtime minutes'], needed: false },
   { field: 'note', names: ['ملاحظة', 'note'], needed: false },
+  // The real template has it before the note.
+  { field: 'overtime_hours', names: ['ساعات العمل الإضافي (مثل 2:30)', 'overtime hours'], needed: false },
 ];
 const KINDS: Array<[EntryKind, string[]]> = [
   ['ADDITION', ['إضافة', 'addition']],
@@ -59,6 +61,13 @@ function scaled(text: string, decimals: number, tooFine: string): number | strin
   return Number(parts[2] + fraction.padEnd(decimals, '0'));
 }
 
+/** "4" or "2:30" as minutes (T-0226). */
+function minutesOf(text: string): number | string {
+  if (/^\d+[.,]\d+$/.test(text)) return 'DECIMAL_HOURS';
+  const parts = /^(\d+)(?::([0-5]\d))?$/.exec(text);
+  return parts ? Number(parts[1]) * 60 + Number(parts[2] ?? 0) : 'INVALID_VALUE';
+}
+
 /** What an entry says: the same employee, item, value and note is the same entry. */
 const meaning = (employeeId: string, kind: EntryKind, name: string, value: number, note: string | null | undefined) =>
   JSON.stringify([employeeId, kind, matchKey(name), value, (note ?? '').split(/\s+/).join(' ').trim()]);
@@ -78,16 +87,18 @@ function judge(db: PayrollDb, run: PayrollRun, rules: Rules, lines: Array<{ row:
     const kind = KINDS.find(([, words]) => words.some((word) => matchKey(word) === matchKey(cell('kind'))))?.[0] ?? null;
     if (!kind) refuse('kind', cell('kind') ? 'INVALID_VALUE' : 'REQUIRED');
     const amount = scaled(cell('amount'), 2, 'TOO_MANY_DECIMALS');
-    const minutes = scaled(cell('overtime_minutes'), 0, 'INVALID_VALUE');
+    const timeField = cell('overtime_hours') ? 'overtime_hours' : 'overtime_minutes';
+    const minutes = cell('overtime_hours') ? minutesOf(cell('overtime_hours')) : scaled(cell('overtime_minutes'), 0, 'INVALID_VALUE');
     const overtime = kind === 'OVERTIME';
     const listed = kind ? listedName(kind, cell('name')) : null;
     const written = db.entryNames.find((item) => item.kind === kind && matchKey(item.name_ar) === matchKey(cell('name')));
     const known = listed ?? (written?.joined_into ? db.entryNames.find((item) => item.code === written.joined_into) : written);
     if (kind) {
-      const [value, field, other] = overtime ? [minutes, 'overtime_minutes', 'amount'] : [amount, 'amount', 'overtime_minutes'];
-      if (cell(other!)) refuse(other!, 'NOT_ALLOWED');
-      if (typeof value === 'string') refuse(field as string, value);
-      else if (value === 0 || (overtime && (value as number) > 20_000)) refuse(field as string, 'OUT_OF_RANGE');
+      const [value, field] = overtime ? [minutes, timeField] : [amount, 'amount'];
+      for (const other of overtime ? ['amount'] : ['overtime_hours', 'overtime_minutes']) if (cell(other)) refuse(other, 'NOT_ALLOWED');
+      if (overtime && cell('overtime_hours') && cell('overtime_minutes')) refuse('overtime_hours', 'BOTH_FILLED');
+      if (typeof value === 'string') refuse(field, value);
+      else if (value === 0 || (overtime && value > 20_000)) refuse(field, 'OUT_OF_RANGE');
       if (overtime) {
         if (cell('name')) refuse('name', 'NOT_ALLOWED');
       } else if (!listed) for (const { code } of nameRefusal.name('name_ar', cell('name'))) refuse('name', code);
@@ -169,7 +180,7 @@ export function createEntryFileHandlers(db: PayrollDb, rules: Rules): RequestHan
     if (repeated.length > 0) return unfit('REPEATED_COLUMNS', repeated, 'REPEATED_COLUMN');
     const lines = rest
       .map((typed, index) => ({ row: index + 2, typed, cells: new Map(typed.split(',').map((value, n) => [fields[n] ?? '', value.trim()] as const)) }))
-      .filter(({ cells }) => ['kind', 'name', 'amount', 'overtime_minutes', 'note'].some((field) => cells.get(field)));
+      .filter(({ cells }) => ['kind', 'name', 'amount', 'overtime_hours', 'overtime_minutes', 'note'].some((field) => cells.get(field)));
     if (lines.length === 0) return unfit('EMPTY_FILE');
     if (lines.length > MAX_ROWS) return unfit('TOO_MANY_ROWS');
     return { run, judged: judge(db, run, rules, lines) };

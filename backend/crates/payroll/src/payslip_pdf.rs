@@ -194,6 +194,9 @@ pub(crate) const SYSTEM_LABELS: &[(&str, &str, &str)] = &[
         "Sick leave deduction",
     ),
     ("LATE", "حسم التأخير", "Late arrival"),
+    // Minutes the attendance sheet deducts, when the company chose it (T-0149).
+    ("EARLY_LEAVE", "حسم الخروج المبكر", "Early leave"),
+    ("SHORT_HOURS", "حسم نقص الساعات", "Short hours"),
     (
         "GOSI_EMPLOYEE",
         "التأمينات الاجتماعية (حصة الموظف)",
@@ -226,6 +229,11 @@ pub(crate) const SYSTEM_LABELS: &[(&str, &str, &str)] = &[
         "DISCIPLINARY_REFUND",
         "استرداد جزاء بعد الاعتراض",
         "Penalty refund (objection)",
+    ),
+    (
+        "CUSTODY_DAMAGE",
+        "حسم تلف أو فقد عهدة",
+        "Charge for a damaged or lost custody item",
     ),
     ("TRANSPORT", "بدل النقل", "Transport allowance"),
 ];
@@ -444,22 +452,31 @@ pub fn layout_inputs(
                 (CarryReason::Art70MonthlyPenaltyCap, false) => {
                     "monthly penalty cap (Labour Law Art. 70)"
                 }
+                (CarryReason::Art91MonthlyDamageCap, true) => "حد حسم التلفيات الشهري (المادة 91)",
+                (CarryReason::Art91MonthlyDamageCap, false) => {
+                    "monthly damage cap (Labour Law Art. 91)"
+                }
                 (CarryReason::Art93HalfWageCap, true) => "حد نصف الأجر (المادة 93)",
                 (CarryReason::Art93HalfWageCap, false) => "half-wage cap (Labour Law Art. 93)",
+                (CarryReason::ObjectionWindow, true) => "يمكن الاعتراض عليه حتى",
+                (CarryReason::ObjectionWindow, false) => "objection possible until",
                 (CarryReason::ObjectionPending, true) => "اعتراض قيد النظر",
                 (CarryReason::ObjectionPending, false) => "objection pending",
                 (CarryReason::NoContract, true) => "لا يوجد عقد سارٍ في هذا الشهر",
                 (CarryReason::NoContract, false) => "no contract in force this month",
             };
+            let until = c.until.map_or_else(String::new, |day| {
+                format!(" {}", documents::format_date(day.as_naive()))
+            });
             let label = label_of(&c.code, header, language);
             if ar {
                 format!(
-                    "مُرحّل إلى الشهر التالي: {label} {} ريال — {reason}",
+                    "مُرحّل إلى الشهر التالي: {label} {} ريال — {reason}{until}",
                     money(c.amount)
                 )
             } else {
                 format!(
-                    "Carried to next month: {label} SAR {} — {reason}",
+                    "Carried to next month: {label} SAR {} — {reason}{until}",
                     money(c.amount)
                 )
             }
@@ -878,6 +895,7 @@ mod tests {
             ],
             facts: PayslipFacts {
                 employment: None,
+                attendance: None,
                 absent_days: 0,
                 late_minutes: 0,
                 unpaid_leave_days: 0,
@@ -890,6 +908,7 @@ mod tests {
                     code: "LOAN_INSTALLMENT".to_owned(),
                     amount: 25_000,
                     reason: CarryReason::Art93HalfWageCap,
+                    until: None,
                 }],
             },
             warnings: vec![],

@@ -138,6 +138,7 @@ async fn approved_hours_settle_the_day_until_they_are_taken_back() {
     let seen = preview(&w, &w.staff, None, 2, Some((8, 9))).await;
     assert_eq!((seen.minutes, seen.month_minutes), (Some(60), 0));
     assert_eq!((seen.limit_minutes, seen.over_limit), (None, false));
+    assert!(!seen.limit_stops, "no limit stops nothing");
     assert_eq!(
         (seen.problem, seen.effect),
         (None, ShortAbsenceEffect::Sheet)
@@ -168,7 +169,7 @@ async fn approved_hours_settle_the_day_until_they_are_taken_back() {
     assert_eq!(after.short_absences[0].id, asked.id);
     let totals = person(&w, &w.hr, w.staff_employee).await.totals;
     assert_eq!((totals.late_minutes, totals.excused_minutes), (0, 40));
-    // Payroll reads the sheet later (T-0149 part 3): the days it reads today are as they were.
+    // His own days still show the punches as they were, with what the absence covers beside them.
     let second = CivilDate::from_naive(nov(2));
     let live = attendance::report::employee_days(
         &w.module,
@@ -377,6 +378,8 @@ async fn the_monthly_limit_warns_or_stops() {
     let seen = preview(&w, &w.staff, None, 11, Some((8, 9))).await;
     assert_eq!(seen.problem, Some(ShortAbsenceProblem::MonthlyLimit));
     assert_eq!((seen.month_minutes, seen.over_limit), (240, true));
+    // He is told before he fills in the hours (T-0230).
+    assert!(preview(&w, &w.staff, None, 11, None).await.limit_stops);
     let error = send(&w, &w.staff, &third).await.unwrap_err();
     refused(&error, ErrorCode::Conflict, "MONTHLY_LIMIT");
 

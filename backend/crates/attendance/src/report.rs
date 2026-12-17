@@ -278,10 +278,19 @@ pub struct ComputedDay {
     pub leave_type_code: Option<String>,
     /// The late minutes before the company's rounding; `result` has them rounded.
     pub exact_late_minutes: i64,
-    /// Without any short absence: what payroll reads until it reads the sheet (T-0149 part 3).
+    /// Without any short absence: what payroll read before T-0149 part 3.
     pub result: DayResult,
-    /// The day with its approved short absences taken out, for the monthly sheet (T-0207).
+    /// The day with its approved short absences taken out, for the monthly sheet and for payroll (T-0207).
     pub with_absence: Option<WithAbsence>,
+}
+
+impl ComputedDay {
+    /// The day with its approved short absences taken out.
+    pub fn settled(&self) -> &DayResult {
+        self.with_absence
+            .as_ref()
+            .map_or(&self.result, |judged| &judged.result)
+    }
 }
 
 /// A day judged with the approved short absences of its employee.
@@ -385,6 +394,9 @@ pub(crate) async fn compute_days(
         let own = punches.get(&employee.id).map_or(&[][..], Vec::as_slice);
         let mut days = Vec::new();
         let mut weeks: Vec<OpenWeek> = Vec::new();
+        // b415-2: the hours of a whole week are not expected of a week with a day of leave, a holiday, an
+        // exempt day or a day outside his service, so it is never short.
+        let mut part_weeks: BTreeSet<NaiveDate> = BTreeSet::new();
         // All seven days of the first week were his and on an hours-per-week pattern; otherwise a
         // week that began before the range is not judged (it never was).
         let first_week_ends = read_from + Duration::days(6);
@@ -431,6 +443,14 @@ pub(crate) async fn compute_days(
                 Some(PlanKind::Open(open)) if open.mode == OpenMode::Weekly => Some(open),
                 _ => None,
             };
+            if result.exempt
+                || matches!(
+                    result.status,
+                    DayStatus::NotEmployed | DayStatus::OnLeave | DayStatus::Holiday
+                )
+            {
+                part_weeks.insert(week_start(date));
+            }
             if date <= first_week_ends && (!employed || weekly.is_none()) {
                 first_week_whole = false;
             }
@@ -473,7 +493,10 @@ pub(crate) async fn compute_days(
         let before = usize::try_from((from - read_from).num_days()).unwrap_or(0);
         for week in weeks {
             let ends = week.start + Duration::days(6);
-            let judged = ends <= to && !week.incomplete && (week.start >= from || first_week_whole);
+            let judged = ends <= to
+                && !week.incomplete
+                && !part_weeks.contains(&week.start)
+                && (week.start >= from || first_week_whole);
             // Seen only before the range: the minutes belong to the week's last day.
             let index = if week.last >= before {
                 week.last

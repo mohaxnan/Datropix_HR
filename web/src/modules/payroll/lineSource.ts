@@ -1,8 +1,8 @@
 import { ENTRY_TYPES } from './payrollModel';
-import type { PayLine, RunEntry } from './payrollTypes';
+import type { PayLine, Payslip, RunEntry } from './payrollTypes';
 
 /** Where an amount of a payslip comes from: the place to look when it is wrong. */
-export type LineSource = 'contract' | 'component' | 'attendance' | 'leave' | 'loan' | 'penalty' | 'gosi' | 'entered';
+export type LineSource = 'contract' | 'component' | 'attendance' | 'leave' | 'loan' | 'penalty' | 'gosi' | 'entered' | 'sheet' | 'sheetAndEntered' | 'difference' | 'correction';
 
 const BY_CODE: Readonly<Record<string, LineSource>> = {
   BASIC: 'contract',
@@ -10,6 +10,8 @@ const BY_CODE: Readonly<Record<string, LineSource>> = {
   OTHER: 'contract',
   ABSENCE: 'attendance',
   LATE: 'attendance',
+  EARLY_LEAVE: 'attendance',
+  SHORT_HOURS: 'attendance',
   UNPAID_LEAVE: 'leave',
   SICK_LEAVE_REDUCED: 'leave',
   LOAN_INSTALLMENT: 'loan',
@@ -24,7 +26,7 @@ const BY_CODE: Readonly<Record<string, LineSource>> = {
 
 /** Codes only an entry of the month can have, also after that entry was deleted. */
 const ENTERED: ReadonlySet<string> = new Set([
-  // Overtime is paid from the hours entered in the run; attendance alone pays none.
+  // Hours entered in the run, unless the facts say that the attendance sheet pays some (T-0149).
   'OVERTIME',
   'ADDITION',
   'DEDUCTION',
@@ -41,7 +43,11 @@ export function entriesOfLine(line: Pick<PayLine, 'code' | 'kind'>, entries: rea
   return entries.filter((entry) => entry.code === line.code && (entry.kind === 'DEDUCTION' ? 'DEDUCTION' : 'EARNING') === line.kind);
 }
 
-export function lineSource(line: Line, entries: readonly RunEntry[]): LineSource {
+export function lineSource(line: Line, entries: readonly RunEntry[], facts?: Payslip['facts']): LineSource {
+  if (line.code === 'OVERTIME' && (facts?.attendance?.overtime_minutes ?? 0) > 0) return facts!.overtime_minutes > 0 ? 'sheetAndEntered' : 'sheet';
+  // One line per earlier month, with the month in its code and its name (P7 of the card).
+  if (line.code.startsWith('ATTENDANCE_DIFFERENCE')) return 'difference';
+  if (line.code === 'CORRECTION_ADDED' || line.code === 'CORRECTION_DEDUCTED') return 'correction';
   // First: an advance taken back by hand has the code of the loans module.
   if (entriesOfLine(line, entries).length > 0 || ENTERED.has(line.code) || line.name_ar) return 'entered';
   return BY_CODE[line.code] ?? 'component';

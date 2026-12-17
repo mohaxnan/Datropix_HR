@@ -24,6 +24,7 @@ import {
   handoverTotals,
   searchRows,
 } from './handoverModel';
+import { useHandoverPick } from './handoverPick';
 import { PAYROLL_PATHS } from './paths';
 import { payrollApi } from './payrollApi';
 import type { PayrollRun } from './payrollTypes';
@@ -85,8 +86,9 @@ function Sheet({ run, onRunChanged }: { run: PayrollRun; onRunChanged: () => voi
   const { units } = useUnitOptions();
   const language = usePdfLanguage();
   const unit = readFilters(useLocationSearch()).org_unit_id;
-  const [choice, setChoice] = useState<HandoverChoice>(unit ? 'dept' : 'all');
-  const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
+  const picked = useHandoverPick(run.id);
+  const [choice, setChoice] = useState<HandoverChoice>(picked ? 'some' : unit ? 'dept' : 'all');
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set(picked));
   const [perEmployee, setPerEmployee] = useState(false);
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState<'pdf' | 'xlsx' | null>(null);

@@ -14,6 +14,7 @@ use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
+use crate::attendance_month::PayslipAttendance;
 use crate::calc::{LineKind, PayLine};
 use crate::gosi::GosiRegime;
 use crate::payments::{self, PayslipPayment};
@@ -39,19 +40,20 @@ pub struct PayslipFacts {
     pub late_minutes: i64,
     /// Approved unpaid leave days in the month (leave).
     pub unpaid_leave_days: i64,
-    /// Early-leave minutes of the month (attendance). Counted, NOT deducted (T-0169); 0 for payslips
-    /// calculated before.
+    /// Early-leave minutes of the month (attendance). Deducted only by the line EARLY_LEAVE, when the sheet's
+    /// policy says so (T-0149); 0 for payslips calculated before T-0169.
     #[serde(default)]
     pub early_leave_minutes: i64,
     /// Scheduled minutes not worked: missing hours of an open day, a missed period (attendance).
-    /// Counted, NOT deducted (T-0169); 0 for payslips calculated before.
+    /// Deducted only by the line SHORT_HOURS, when the sheet's policy says so (T-0149); 0 for payslips
+    /// calculated before T-0169.
     #[serde(default)]
     pub short_minutes: i64,
     /// Days with only one of check-in / check-out (attendance). Counted, NOT deducted (T-0169); 0 for
     /// payslips calculated before.
     #[serde(default)]
     pub missing_punch_days: i64,
-    /// Overtime minutes entered on the run.
+    /// Overtime minutes entered on the run. Those of the attendance sheet are in `attendance`.
     pub overtime_minutes: i64,
     /// The last day attendance was counted for (yesterday for a running month); null when none.
     #[cfg_attr(feature = "openapi", schema(required = true))]
@@ -64,12 +66,20 @@ pub struct PayslipFacts {
     /// before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub employment: Option<Employment>,
+    /// Where the attendance came from and what of it counted (T-0149). Not sent for payslips calculated
+    /// before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attendance: Option<PayslipAttendance>,
 }
 
 impl PayslipFacts {
-    /// Attendance counted something the calculation does not price (T-0169): early leave, short hours
-    /// or a missing punch. HR sees it as the warning ATTENDANCE_NOT_PRICED before approval.
+    /// Attendance counted something that changed no pay and that the company chose nothing for (T-0169):
+    /// early leave, short hours, a missing punch, overtime. HR sees it as the warning ATTENDANCE_NOT_PRICED
+    /// before approval.
     pub fn has_unpriced_attendance(&self) -> bool {
+        if let Some(attendance) = &self.attendance {
+            return !attendance.not_priced.is_empty();
+        }
         self.early_leave_minutes > 0 || self.short_minutes > 0 || self.missing_punch_days > 0
     }
 }
@@ -79,14 +89,19 @@ impl PayslipFacts {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct CarriedLine {
     /// The payslip line code it would have been: LOAN_INSTALLMENT, SALARY_ADVANCE,
-    /// DISCIPLINARY_DEDUCTION, SUSPENSION_UNPAID.
+    /// DISCIPLINARY_DEDUCTION, SUSPENSION_UNPAID, CUSTODY_DAMAGE.
     pub code: String,
     /// Halalas, > 0.
     pub amount: i64,
-    /// Which cap: ART_70_MONTHLY_PENALTY_CAP (penalties ≤ 5 days' wage a month) or
+    /// Which cap: ART_70_MONTHLY_PENALTY_CAP (penalties ≤ 5 days' wage a month),
+    /// ART_91_MONTHLY_DAMAGE_CAP (charges for custody items ≤ 5 days' wage a month, T-0154) or
     /// ART_93_HALF_WAGE_CAP (deductions, the GOSI employee share included, ≤ half the wage due);
-    /// OBJECTION_PENDING: a penalty held back while the employee's objection is open (T-0142).
+    /// OBJECTION_PENDING: a penalty held back while the employee's objection is open (T-0142);
+    /// OBJECTION_WINDOW: a charge for a custody item he may still object to until `until` (T-0154).
     pub reason: CarryReason,
+    /// OBJECTION_WINDOW: the last day to object. A calculation after it takes the charge.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<CivilDate>,
 }
 
 /// The legal cap that carried an amount forward.
@@ -103,8 +118,13 @@ pub enum CarryReason {
     Art70MonthlyPenaltyCap,
     #[serde(rename = "ART_93_HALF_WAGE_CAP", alias = "ART_92_HALF_WAGE_CAP")]
     Art93HalfWageCap,
+    /// Charges for damaged or lost custody items (T-0154).
+    #[serde(rename = "ART_91_MONTHLY_DAMAGE_CAP")]
+    Art91MonthlyDamageCap,
     /// Not a cap: the employee's objection to the penalty is still open (T-0142).
     ObjectionPending,
+    /// Not a cap: he may still object to the charge for a custody item (T-0154).
+    ObjectionWindow,
     /// Not a cap: a refund owed to an employee without a contract in this run; it stays owed and
     /// the next run that covers him pays it (T-0140).
     NoContract,
@@ -139,13 +159,22 @@ pub struct Payslip {
     /// DEDUCTIONS_OVER_HALF_WAGE (Art. 93: loans / penalties carried forward),
     /// MANUAL_DEDUCTIONS_OVER_HALF_WAGE (the run's own deduction entries alone exceed what half the
     /// wage leaves after the GOSI employee share; not cut — HR entered them),
-    /// ATTENDANCE_NOT_PRICED (early leave, short hours or missing punches were counted but nothing is
-    /// deducted for them; the counts are in `facts`, T-0169),
+    /// ATTENDANCE_NOT_PRICED (early leave, short hours, missing punches or overtime were counted but changed no
+    /// pay; which ones is in `facts.attendance.not_priced`, T-0169),
     /// NO_ATTENDANCE_RECORDED (nobody in the run has a punch in the month, so attendance changed no
     /// pay, T-0182),
     /// DEDUCTED_DAYS_MAY_REPEAT (days taken off by hand have no date, and the month also has absence, unpaid
     /// leave or unpaid sick days: the same day may be deducted twice; the counts are in `work_days`, T-0216),
-    /// UNPAID_DAYS_OVER_EMPLOYMENT (those days together are more than `employed_days`, T-0216).
+    /// UNPAID_DAYS_OVER_EMPLOYMENT (those days together are more than `employed_days`, T-0216),
+    /// ATTENDANCE_NOT_CONFIRMED (the attendance sheet is open: these numbers are a trial, T-0149),
+    /// ATTENDANCE_SOURCE_CHANGED (the last locked run took attendance from another place, so compare),
+    /// ATTENDANCE_LEFT_OUT (the sheet does not count this employee, so attendance changed nothing),
+    /// OVERTIME_TWICE (overtime entered by hand beside overtime accepted on the sheet: both are paid),
+    /// ADDED_DAYS_MAY_REPEAT (days added by hand beside an attendance difference that pays a day back),
+    /// ATTENDANCE_DIFFERENCE_NOT_PAID (a difference was added to this salary, but its month was not paid from
+    /// the sheet, so nothing was paid or taken for it: settle it by hand),
+    /// CUSTODY_CHARGE_WAITS (a charge for a custody item is not taken: the employee may still object until the
+    /// day in `facts.carried_forward`; a calculation after that day takes it, T-0154).
     pub warnings: Vec<String>,
     /// The company's names of the line codes that are this employee's own pay components or free names
     /// (the names the PDF prints). Filled when ONE payslip is read; always empty in the list of a run.
@@ -1122,6 +1151,7 @@ mod tests {
             lines,
             facts: PayslipFacts {
                 employment: None,
+                attendance: None,
                 absent_days: 0,
                 late_minutes: 0,
                 unpaid_leave_days: 0,

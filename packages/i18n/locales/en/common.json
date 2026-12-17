@@ -64,6 +64,7 @@
       "group": "Payroll",
       "month": "Payroll month",
       "runs": "Payroll runs",
+      "corrections": "Payslip corrections",
       "names": "Addition and deduction names",
       "loans": "Loans",
       "eos": "End of service"

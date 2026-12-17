@@ -81,6 +81,15 @@ async fn world() -> World {
     .fetch_one(&mut *tx)
     .await
     .unwrap();
+    // The months are paid from live attendance: with the confirmed sheet see tests/sheet_pay_db.rs (T-0149).
+    sqlx::query(
+        "INSERT INTO tenant_settings (tenant_id, key, value_type, value) \
+         VALUES ($1, 'payroll.attendance_source', 'string', '\"LIVE\"')",
+    )
+    .bind(t)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
     let mut people = Vec::new();
     for code in ["E1", "HR1"] {
         let id: Uuid = sqlx::query_scalar(

@@ -114,6 +114,15 @@ async fn world() -> World {
     .fetch_one(&mut *tx)
     .await
     .unwrap();
+    // The month is paid from live attendance: the confirmed sheet has its own tests (T-0149).
+    sqlx::query(
+        "INSERT INTO tenant_settings (tenant_id, key, value_type, value) \
+         VALUES ($1, 'payroll.attendance_source', 'string', '\"LIVE\"')",
+    )
+    .bind(t)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
     let mut ids = Vec::new();
     for (code, hire) in [("LN01", "2020-01-01"), ("LN02", "2025-06-01")] {
         let id: Uuid = sqlx::query_scalar(
@@ -2955,6 +2964,146 @@ async fn what_already_runs_without_a_consent_is_listed_and_goes_on() {
             .is_empty()
     );
     pay(&w, second.id).await.unwrap();
+    w.db.drop_database().await;
+}
+
+/// Two requests of the senior, each inside the limit (7.7 %), both over it in the month they share.
+async fn two_loans(w: &World) -> [Loan; 2] {
+    let mut made = Vec::new();
+    for _ in 0..2 {
+        let wanted = input(None, 100_000, 1, "2027-03");
+        let loan = loans::loans::request(&w.loans, &caller(&w.staff), &meta(), &wanted).await;
+        made.push(loan.unwrap());
+    }
+    made.try_into().unwrap()
+}
+
+/// q534-2: two last approvals at the same moment, in two sessions, before the job has run for either: exactly
+/// one passes. The same for two payouts of loans that were approved before the rule.
+#[tokio::test]
+async fn two_decisions_at_once_never_both_pass_the_limit() {
+    let w = world().await;
+    let engine = w
+        .loans
+        .approvals
+        .clone()
+        .with_decide_guard(loans::decide_guard(w.loans.approvals.clock.clone()));
+    let decide = async |loan: &Loan| {
+        let request = loan.approval_request_id.unwrap();
+        loop {
+            let detail = approvals::requests::get(&engine, &caller(&w.owner), request).await?;
+            if detail.request.status != RequestStatus::InApproval {
+                return Ok::<_, kernel::AppError>(());
+            }
+            let input = DecisionInput {
+                decision: Decision::Approve,
+                activation: detail.request.activation,
+                comment: None,
+            };
+            // HR decides his step, then the owner the next one.
+            let mut result = Ok(());
+            for who in [&w.hr, &w.owner] {
+                result =
+                    approvals::requests::decide(&engine, &caller(who), &meta(), request, &input)
+                        .await
+                        .map(|_| ());
+                if !matches!(&result, Err(error) if error.code == ErrorCode::Forbidden) {
+                    break;
+                }
+            }
+            result?;
+        }
+    };
+    let [a, b] = two_loans(&w).await;
+    let (one, two) = tokio::join!(decide(&a), decide(&b));
+    assert!(one.is_ok() != two.is_ok(), "{one:?} {two:?}");
+    needs_consent(&one.err().or(two.err()).unwrap());
+    drain(&w).await;
+
+    // The refused one is decided without the guard, as by the release before: now neither is paid out.
+    for loan in [&a, &b] {
+        let request = loan.approval_request_id.unwrap();
+        decide_all(&w.loans.approvals, &w, request, &[&w.hr, &w.owner]).await;
+    }
+    drain(&w).await;
+    let (one, two) = tokio::join!(pay(&w, a.id), pay(&w, b.id));
+    needs_consent(&one.unwrap_err());
+    needs_consent(&two.unwrap_err());
+    w.db.drop_database().await;
+}
+
+/// q534-1: postponing puts no second loan into a month above the limit, neither by HR nor by a request of the
+/// employee. Inside the limit he postpones freely.
+#[tokio::test]
+async fn postponing_never_stacks_two_loans_above_the_limit() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    // March to May, and June: 1,000.00 each of 13,000.00.
+    let first = march_loan(&w).await;
+    let june = approved(&w, &w.staff, &input(None, 100_000, 1, "2027-06")).await;
+    pay(&w, june.id).await.unwrap();
+    let postpone = |loan: &Loan| PostponeInput {
+        installment_seqs: vec![1],
+        reason: "Synthetic postpone reason".to_owned(),
+        schedule_version: loan.schedule_version,
+    };
+    let m = meta();
+    let wanted = postpone(&first);
+    let refused = loans::lifecycle::postpone(&w.loans, &hr, &m, first.id, &wanted).await;
+    needs_consent(&refused.unwrap_err());
+    let same = loan_of(&w, first.id).await;
+    assert_eq!(same.installments, first.installments);
+    assert_eq!(same.schedule_version, first.schedule_version);
+
+    let ask_for = |seqs| LoanChangeInput {
+        kind: LoanChangeKind::Postpone,
+        installment_seqs: Some(seqs),
+        installment_count: None,
+        monthly_amount: None,
+        from_month: None,
+        amount: None,
+        effect: None,
+        intended_on: None,
+        reason: None,
+    };
+    // His own request for the same is approved and not carried out; the one of June moves to July.
+    for (loan, status, outcome) in [
+        (
+            first.id,
+            LoanChangeStatus::NotApplied,
+            Some("CONSENT_REQUIRED"),
+        ),
+        (june.id, LoanChangeStatus::Applied, None),
+    ] {
+        let asked = loans::changes::create(
+            &w.loans,
+            &caller(&w.staff),
+            &meta(),
+            loan,
+            &ask_for(vec![1]),
+        )
+        .await
+        .unwrap();
+        say_yes(&w, &asked).await;
+        drain(&w).await;
+        let done = change_by_id(&w, loan, asked.id).await;
+        assert_eq!(
+            (done.status, done.outcome_code.as_deref()),
+            (status, outcome)
+        );
+    }
+    // June is free now.
+    let first = loan_of(&w, first.id).await;
+    let wanted = postpone(&first);
+    let moved = loans::lifecycle::postpone(&w.loans, &hr, &m, first.id, &wanted)
+        .await
+        .unwrap();
+    assert!(
+        moved
+            .installments
+            .iter()
+            .any(|one| one.due_month == "2027-06")
+    );
     w.db.drop_database().await;
 }
 

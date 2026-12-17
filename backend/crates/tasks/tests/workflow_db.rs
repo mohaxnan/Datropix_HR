@@ -1474,3 +1474,61 @@ async fn a_leave_taken_back_ends_the_tasks_that_hang_on_the_leave() {
     assert_eq!(states().await, [ended(), ended(), open(), open()]);
     w.db.drop_database().await;
 }
+
+// --- T-0230: what the task is about ---------------------------------------------------------------
+
+/// Nobody may open the record; the brief names the request it was asked for.
+struct OnlyBriefs;
+
+impl tasks::records::RecordReader for OnlyBriefs {
+    fn summary<'a>(
+        &'a self,
+        _: Caller<'a>,
+        link: tasks::model::TaskRecordLink,
+    ) -> tasks::records::RecordFuture<'a> {
+        Box::pin(async move { tasks::model::TaskRecordSummary::no_access(link) })
+    }
+
+    fn request_brief<'a>(
+        &'a self,
+        _: TenantContext,
+        request_id: Uuid,
+    ) -> tasks::records::BriefFuture<'a> {
+        Box::pin(async move {
+            Some(tasks::model::TaskRecordBrief {
+                title_ar: request_id.to_string(),
+                title_en: request_id.to_string(),
+                lines: Vec::new(),
+            })
+        })
+    }
+}
+
+/// Who does the work reads what the request is about, though he may not open it; somebody who only
+/// looks at the task gets no more than his own rights give him.
+#[tokio::test]
+async fn whoever_does_the_task_reads_what_it_is_about() {
+    let w = world().await;
+    let in_stock = json!([{"title": "Is it in stock?", "assignee": {"kind": "SUBJECT_MANAGER"},
+        "due": {"kind": "AFTER_EVENT", "days": 1}}]);
+    rule(&w, &["leave"], in_stock).await.unwrap();
+    let request = leave(&w, 3).await;
+    let task = list(&w, &w.manager, TaskView::Mine).await[0].id;
+    let module = Tasks::new(
+        w.db.app_user().clone(),
+        w.clock.clone(),
+        Arc::new(OnlyBriefs),
+    );
+    let brief_for = async |who: &Principal| {
+        let summary = tasks::tasks::get(&module, &caller(who), task)
+            .await
+            .unwrap()
+            .record_summary
+            .unwrap();
+        assert!(!summary.access && summary.state.is_none());
+        summary.brief.map(|brief| brief.title_en)
+    };
+    assert_eq!(brief_for(&w.manager).await, Some(request.to_string()));
+    assert_eq!(brief_for(&w.admin).await, None);
+    w.db.drop_database().await;
+}

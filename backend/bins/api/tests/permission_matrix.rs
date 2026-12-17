@@ -38,7 +38,18 @@ const PUBLIC: [(&str, &str); 8] = [
 /// payslip of a locked run (the matrix members are linked to no employee, so these answer 404
 /// here). Their every-role × endpoint table, with the callers refused everywhere, is
 /// `tests/me_api.rs`.
-const SELF_LINKED: [(&str, &str); 17] = [
+const SELF_LINKED: [(&str, &str); 20] = [
+    // T-0154 B3: one's OWN objection to a charge (404 for anyone else's), and its answer by another
+    // person than the one who decided; tested in crates/payroll tests/custody_damage_db.rs.
+    ("POST", "/v1/custody/damage-cases/{case_id}/objection"),
+    (
+        "POST",
+        "/v1/custody/damage-cases/{case_id}/objection/withdraw",
+    ),
+    (
+        "POST",
+        "/v1/custody/damage-cases/{case_id}/objection/answer",
+    ),
     // T-0228: one's OWN answer about a loan (403 for anyone else's), and HR's question, which needs an employee
     // with a user; both with every refused caller in crates/eos tests/loans_lifecycle_db.rs.
     ("POST", "/v1/loans/{loan_id}/consent"),
@@ -100,7 +111,8 @@ const SHEET_ONCE: [(&str, &str); 4] = [
 /// T-0154 (s486-1): operations on ONE custody assignment or request that a manager and an employee may
 /// use for the people in their reach. The fixture employee is nobody's own and in no team, so to them
 /// the record does not exist: 404, not the 403 of a missing right.
-const CUSTODY_HIDDEN: [(&str, &str); 5] = [
+const CUSTODY_HIDDEN: [(&str, &str); 6] = [
+    ("GET", "/v1/custody/damage-cases/{case_id}"),
     ("GET", "/v1/custody/assignments/{assignment_id}"),
     (
         "POST",
@@ -478,6 +490,14 @@ struct CustodyIds {
     disputed: Uuid,
     disputed_too: Uuid,
     to_transfer: Uuid,
+    /// T-0154 B3: an item returned DAMAGED without a case, an undecided case, and two charges (waive,
+    /// payment of 1000).
+    broken: Uuid,
+    undecided: Uuid,
+    charged: Uuid,
+    charged_too: Uuid,
+    /// T-0154: the first wording of the undertaking.
+    undertaking: Uuid,
 }
 
 #[derive(Clone, Copy)]
@@ -1563,6 +1583,13 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
         ),
         case(
             "GET",
+            "/v1/payroll/runs/{run_id}/attendance",
+            format!("/v1/payroll/runs/{calculated}/attendance"),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
             "/v1/payroll/runs/{run_id}/columns",
             format!("/v1/payroll/runs/{calculated}/columns"),
             None,
@@ -2443,6 +2470,11 @@ fn custody_discipline_cases(fixture: &Fixture) -> Vec<Case> {
         disputed,
         disputed_too,
         to_transfer,
+        broken,
+        undecided,
+        charged,
+        charged_too,
+        undertaking,
     } = fixture.custody;
     let free_employee = fixture.eos.free_employee;
     let case = |method, template, uri: String, body, allowed| Case {
@@ -2535,6 +2567,20 @@ fn custody_discipline_cases(fixture: &Fixture) -> Vec<Case> {
         ),
         case(
             "GET",
+            "/v1/custody/undertakings",
+            "/v1/custody/undertakings".into(),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/custody/undertakings/{undertaking_id}",
+            format!("/v1/custody/undertakings/{undertaking}"),
+            None,
+            EVERYONE,
+        ),
+        case(
+            "GET",
             "/v1/custody/summary",
             "/v1/custody/summary".into(),
             None,
@@ -2560,6 +2606,60 @@ fn custody_discipline_cases(fixture: &Fixture) -> Vec<Case> {
             format!("/v1/custody/requests/{custody_request}/cancel"),
             None,
             HR,
+        ),
+        // T-0154 B3: damage cases are the HR administrator's (and the owner's).
+        case(
+            "GET",
+            "/v1/custody/damage-cases",
+            "/v1/custody/damage-cases?status=OPEN&objection_open=false".into(),
+            None,
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/custody/damage-cases",
+            "/v1/custody/damage-cases".into(),
+            Some(json!({
+                "assignment_id": broken, "description": "Synthetic matrix damage", "estimated_cost": 5000
+            })),
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/custody/damage-cases/{case_id}",
+            format!("/v1/custody/damage-cases/{undecided}"),
+            None,
+            ADMINS,
+        ),
+        case(
+            "PUT",
+            "/v1/custody/damage-cases/{case_id}",
+            format!("/v1/custody/damage-cases/{undecided}"),
+            Some(json!({"description": "Synthetic matrix damage", "estimated_cost": 6000})),
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/custody/damage-cases/{case_id}/decision",
+            format!("/v1/custody/damage-cases/{undecided}/decision"),
+            Some(json!({
+                "outcome": "CHARGE", "charge_amount": 6000, "recovery": "PAYROLL", "reason": "Synthetic"
+            })),
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/custody/damage-cases/{case_id}/waive",
+            format!("/v1/custody/damage-cases/{charged}/waive"),
+            Some(json!({"reason": "Synthetic"})),
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/custody/damage-cases/{case_id}/payment",
+            format!("/v1/custody/damage-cases/{charged_too}/payment"),
+            Some(json!({"amount": 1000, "paid_on": today.to_string()})),
+            ADMINS,
         ),
         // The free employee holds nothing until the transfer below.
         case(
@@ -2829,6 +2929,65 @@ async fn custody_ids(db: &TestDb, tenant: TenantContext, employee_id: Uuid) -> C
     .fetch_one(&mut *tx)
     .await
     .unwrap();
+    let undertaking: Uuid = sqlx::query_scalar(
+        "INSERT INTO custody_undertakings (tenant_id, version, text_ar, text_en) \
+         VALUES ($1, 1, 'تعهد تجريبي للمصفوفة', 'Synthetic matrix undertaking') RETURNING id",
+    )
+    .bind(t)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let mut broken = Vec::new();
+    for code in ["MX-7", "MX-8", "MX-9", "MX-10"] {
+        let id: Uuid = sqlx::query_scalar(
+            "WITH a AS (INSERT INTO custody_assets (tenant_id, asset_code, category, name) \
+                        VALUES ($1, $2, 'PHONE', 'Matrix phone') RETURNING id) \
+             INSERT INTO custody_assignments (tenant_id, asset_id, employee_id, assigned_on, condition_out) \
+             SELECT $1, a.id, $3, DATE '2026-02-01', 'GOOD' FROM a RETURNING id",
+        )
+        .bind(t)
+        .bind(code)
+        .bind(employee_id)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "UPDATE custody_assignments SET status = 'RETURNED', returned_on = DATE '2026-03-01', \
+             condition_in = 'DAMAGED' WHERE id = $1",
+        )
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        broken.push(id);
+    }
+    let mut cases = Vec::new();
+    for (assignment, charge) in [(broken[1], false), (broken[2], true), (broken[3], true)] {
+        let id: Uuid = sqlx::query_scalar(
+            "INSERT INTO custody_damage_cases (tenant_id, assignment_id, employee_id, cause, description, estimated_cost, \
+             opened_by_membership_id) VALUES ($1, $2, $3, 'DAMAGED', 'Matrix damage', 1000, $4) RETURNING id",
+        )
+        .bind(t)
+        .bind(assignment)
+        .bind(employee_id)
+        .bind(owner.membership_id)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        if charge {
+            sqlx::query(
+                "UPDATE custody_damage_cases SET status = 'CHARGED', decided_at = now() - interval '1 day', \
+                 decided_by_membership_id = $2, decision_reason = 'Synthetic', charge_amount = 1000, due_amount = 1000, \
+                 recovery = 'DIRECT', objection_deadline = DATE '2027-06-01' WHERE id = $1",
+            )
+            .bind(id)
+            .bind(owner.membership_id)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        }
+        cases.push(id);
+    }
     tx.commit().await.unwrap();
     let as_owner = access::Caller {
         principal: owner,
@@ -2863,6 +3022,11 @@ async fn custody_ids(db: &TestDb, tenant: TenantContext, employee_id: Uuid) -> C
         disputed: held[0],
         disputed_too: held[1],
         to_transfer: held[2],
+        broken: broken[0],
+        undecided: cases[0],
+        charged: cases[1],
+        charged_too: cases[2],
+        undertaking,
     }
 }
 
@@ -3724,6 +3888,15 @@ async fn make_fixture(db: &TestDb) -> (TenantContext, Fixture) {
     .fetch_one(&mut *tx)
     .await
     .unwrap();
+    // The month is paid from live attendance: the confirmed sheet has its own tests (T-0149).
+    sqlx::query(
+        "INSERT INTO tenant_settings (tenant_id, key, value_type, value) \
+         VALUES ($1, 'payroll.attendance_source', 'string', '\"LIVE\"')",
+    )
+    .bind(tenant.tenant_id.as_uuid())
+    .execute(&mut *tx)
+    .await
+    .unwrap();
     let tenant_uuid = *tenant.tenant_id.as_uuid();
     let one = |sql: &'static str| sqlx::query_scalar::<_, Uuid>(sql).bind(tenant_uuid);
     let org_unit_id = one("INSERT INTO org_units (tenant_id, name_ar, name_en) VALUES ($1, 'وحدة', 'Unit') RETURNING id")
@@ -4351,6 +4524,11 @@ fn the_matrix_lists_every_documented_operation() {
             disputed: Uuid::nil(),
             disputed_too: Uuid::nil(),
             to_transfer: Uuid::nil(),
+            broken: Uuid::nil(),
+            undecided: Uuid::nil(),
+            charged: Uuid::nil(),
+            charged_too: Uuid::nil(),
+            undertaking: Uuid::nil(),
         },
         file: FileIds::default(),
         target: Principal {

@@ -161,3 +161,19 @@ async fn any_sheet_right(tx: &mut TenantTx, caller: &Caller<'_>) -> Result<Grant
     }
     Ok(Grants::new(scopes))
 }
+
+/// When each of these versions was confirmed; an unknown one is missing (T-0228).
+pub async fn versions_confirmed_at(
+    tx: &mut TenantTx,
+    versions: &[Uuid],
+) -> Result<std::collections::HashMap<Uuid, chrono::DateTime<chrono::Utc>>, AppError> {
+    let rows: Vec<(Uuid, chrono::DateTime<chrono::Utc>)> = sqlx::query_as(
+        "SELECT id, confirmed_at FROM time_sheet_versions WHERE tenant_id = $1 AND id = ANY($2)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(versions)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read when sheets were confirmed"))?;
+    Ok(rows.into_iter().collect())
+}

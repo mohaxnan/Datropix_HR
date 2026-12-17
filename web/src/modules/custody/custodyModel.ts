@@ -70,7 +70,7 @@ export function returnedText(item: Assignment): 'done.lost' | 'done.damaged' | '
   return item.condition_in === 'LOST' ? 'done.lost' : item.condition_in === 'DAMAGED' ? 'done.damaged' : 'done.returned';
 }
 
-export const isOpenStage = (stage: CustodyStage) => stage !== 'RETURNED' && stage !== 'CANCELLED';
+export const isOpenStage = (stage: CustodyStage) => stage !== 'RETURNED' && stage !== 'CANCELLED' && stage !== 'SETTLED';
 
 /** The usual time with the employee, as a proposal for the form: `months` after `from`, never past the end of a month. */
 export function proposedReturn(from: string, months: number | null): string {

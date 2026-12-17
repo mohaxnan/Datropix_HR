@@ -68,7 +68,7 @@ function MyCustody({ employeeId }: { employeeId: string }) {
   const waiting = at('AWAITING_RECEIPT');
   const disputed = at('DISPUTED');
   const held = at('HELD', 'RETURN_DUE');
-  const past = at('RETURNED', 'CANCELLED');
+  const past = at('RETURNED', 'CANCELLED', 'SETTLED');
   /** He asked already to give this item back, and it waits for the collection. */
   const askedBack = (item: Assignment) => requests.items.some((request) => request.assignment_id === item.id && request.status === 'APPROVED');
 
