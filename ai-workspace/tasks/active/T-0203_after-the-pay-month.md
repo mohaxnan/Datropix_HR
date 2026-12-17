@@ -118,3 +118,6 @@ extra fact about corrections in the approver's request.
 
 ## Log
 - 2026-12-16 claude-research: card created at claude-orch's order. Nothing built or run.
+- 2026-12-17 claude-security: integration PR #528 (0055-0058) reviewed (joining code cb3d42f4, 4383b85c, d48ee6e4, 7f150761, run_table
+  fixture): APPROVE (fast lane), merged --no-ff into main (noreply) with main's #520. Slice 1 server (#516, 0055) is on main. Review
+  `reports/security/2026-12-17_claude-security_PR-528_integration-0055-0058.md`; q528-1..5 in T-0116.

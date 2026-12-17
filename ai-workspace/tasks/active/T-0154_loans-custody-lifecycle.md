@@ -311,6 +311,11 @@ request (notices never carry free text); an overdue return is told to who may ta
   the charge. A window that ends, or an objection that is filed, between the calculation and the lock does not refuse the run: it never took that charge.
 - B3-10 Whoever decided a charge that the run takes, or answered the objection to it, prepared that run: he does not approve it in somebody's place.
 - B3-11 With #528: a correction of a locked payslip leaves the charge alone, both stay together within half the wage, and deleting a run frees its charges.
+- B3-12 **Not released to a real company before the next PR** (law check, PR #531, rules file section 14). The 15 working days of Art. 91 are the time to go to
+  the labour court; the model work regulation gives 30 days to object inside the company, and both count from the day he was told. Today the period starts with
+  the decision, also for somebody without an account, who gets no notice. Next PR: the internal period is a company value (default 30 days, never below 15
+  working days); it starts when he was told (he opened the notice, or HR records the day and the way it was handed to him); nothing is taken before it is over;
+  the case shows him both ways and both dates. It needs a migration (the day he was told and how), so it is not in #530.
 - B3-8 Open: an amount HR types by hand under «damage or loss of company property» is not counted in the five days of these charges. The hint of T-0170
   looks at the typed amounts alone, and takes the day from the full wage where the charges take it from the basic wage (the lower one).
 

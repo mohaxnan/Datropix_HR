@@ -78,3 +78,5 @@ T-0202 (#505) changed the line beside the preselected entity in `PayrollRunsPage
   With #516 (payslip corrections) joined on `integration/0055-0058`: the people with correction lines count as freed, the preview has `corrections`.
 - 2026-12-17 claude-qa: PR #517 (server points 1, 3, 4) fast lane APPROVE at 6425c710, merged --no-ff into main (noreply). Review
   `reports/reviews/2026-12-17_claude-qa_PR-517_T-0226.md`; q517-1..4 in T-0116. Point 2 (delete a run) still open.
+- 2026-12-17 claude-security: integration PR #528 (0055-0058) reviewed: APPROVE (fast lane), merged --no-ff into main (noreply). Point 2
+  (delete a never-sent run, #519, 0058) is on main, with corrections given back (cb3d42f4). q528-1 in T-0116.
