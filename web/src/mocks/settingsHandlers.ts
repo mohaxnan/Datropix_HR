@@ -56,6 +56,7 @@ function defaults(): SettingView[] {
     row('approvals.remind_before_days', 'ALERTS', 'INTEGER', 1),
     row('alerts.disabled_kinds', 'ALERTS', 'STRING_LIST', []),
     row('discipline.statement_window_days', 'DISCIPLINE', 'INTEGER', 5),
+    row('custody.objection_days', 'DISCIPLINE', 'INTEGER', 30),
     row('setup.checklist_hidden', 'SETUP', 'BOOLEAN', false),
   ];
 }

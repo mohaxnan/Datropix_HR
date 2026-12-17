@@ -19,6 +19,8 @@ audit = { workspace = true }
 chrono = { workspace = true }
 db = { workspace = true }
 documents = { workspace = true }
+# Papers and photos of a damage case (files knows no module that owns files).
+files = { workspace = true }
 jobs = { workspace = true }
 kernel = { workspace = true }
 # Working days of the objection window (official holidays; leave does not depend on custody).

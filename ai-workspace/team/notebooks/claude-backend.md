@@ -12,6 +12,9 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-17 IN REVIEW T-0154, time to object to a custody charge (branch task/T-0154-told-and-periods, worktree `.claude/worktrees/be-told`, migration
+  0062, contains #530): starts when he was told (`damage::seen` / `tell`), setting `custody.objection_days`, `damage_files`, `may_answer`, `without_case`.
+  LESSON: a legal period counts from the day the person was told, not from the decision; a notice sent is not a person told.
 - 2026-12-17 IN REVIEW T-0230 (branch task/T-0230-server, worktree `.claude/worktrees/t0230`), no migration. `approvals::TakenBack` = port by which a module
   says that an approved record was taken back (leave, short absence); `approvals/src/task_brief.rs` = what a task may tell of a request;
   `notices::settle` ends "waits for your decision" where the step ends. Not compiled locally.

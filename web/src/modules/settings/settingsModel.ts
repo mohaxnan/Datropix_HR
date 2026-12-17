@@ -196,6 +196,7 @@ export const RANGES: Readonly<Record<string, { min: number; max: number }>> = {
   // 0 = no automatic reminder (T-0206).
   'approvals.remind_before_days': { min: 0, max: 14 },
   'discipline.statement_window_days': { min: 1, max: 30 },
+  'custody.objection_days': { min: 15, max: 90 },
 };
 
 /**

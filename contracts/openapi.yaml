@@ -9674,6 +9674,12 @@ paths:
           schema:
             type: string
             format: date
+        - name: without_case
+          in: query
+          description: Only items returned damaged, lost or incomplete for which nobody opened a damage case yet.
+          required: false
+          schema:
+            type: boolean
         - name: limit
           in: query
           description: Page size, 1–200 (default 50).
@@ -10369,6 +10375,12 @@ paths:
           required: false
           schema:
             type: boolean
+        - name: not_told
+          in: query
+          description: "Only charges the employee was not told of yet: his time to object has not started."
+          required: false
+          schema:
+            type: boolean
         - name: limit
           in: query
           description: Page size, 1–200 (default 50).
@@ -10495,7 +10507,63 @@ paths:
         required: true
       responses:
         "200":
-          description: "A person decides the case with a reason: no charge, or a charge up to the estimated cost. The employee is told (CUSTODY_CHARGED) and may object until `objection_deadline` (15 working days); payroll deducts from `deduct_from` on, at most five days' wage a month inside the half-wage limit, and carries the rest. Needs `custody.damage.manage` on the employee, never for oneself (400 OWN_CUSTODY). 409 `status` ALREADY_DECIDED. Audited."
+          description: "A person decides the case with a reason: no charge, or a charge up to the estimated cost. The employee gets a notice (CUSTODY_CHARGED). His time to object starts the day he is told: `/seen` when he opens the case, or `/told` by HR. From then the case has both last days, `objection_deadline` inside the company and `court_deadline` for the labour court. Nothing is deducted before he was told and the company period is over; then payroll deducts from `deduct_from` on, at most five days' wage a month inside the half-wage limit, and carries the rest. Needs `custody.damage.manage` on the employee, never for oneself (400 OWN_CUSTODY). 409 `status` ALREADY_DECIDED. Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustodyDamageCase"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/custody/damage-cases/{case_id}/seen:
+    post:
+      tags:
+        - custody
+      operationId: openCustodyCharge
+      parameters:
+        - name: case_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "The employee opens the case of his own charge (404 for anyone else's): the first time, he is told, and his time to object starts today. Call it when his page of the case opens; again, it changes nothing. Audited once."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustodyDamageCase"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/custody/damage-cases/{case_id}/told:
+    post:
+      tags:
+        - custody
+      operationId: recordCustodyChargeTold
+      parameters:
+        - name: case_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CustodyToldInput"
+        required: true
+      responses:
+        "200":
+          description: HR records the day and the way the employee was told of the charge outside the system; his time to object starts that day. Needs `custody.damage.manage` on him, never for oneself (400 OWN_CUSTODY). 409 `status` NOT_CHARGED, `told_on` ALREADY_TOLD. Audited.
           content:
             application/json:
               schema:
@@ -13856,12 +13924,12 @@ components:
             ART_91_MONTHLY_DAMAGE_CAP (CUSTODY_DAMAGE ≤ 5 days' wage a month) or
             ART_93_HALF_WAGE_CAP (deductions, the GOSI employee share included, ≤ half the wage due);
             OBJECTION_PENDING; OBJECTION_WINDOW (T-0154: a charge for a custody item he may still object to until
-            `until`); NO_CONTRACT (T-0140: a refund owed to an employee without a contract in
+            `until`, or was not told of yet); NO_CONTRACT (T-0140: a refund owed to an employee without a contract in
             this run stays owed and is paid by the next run that covers him).
         until:
           oneOf:
             - $ref: "#/components/schemas/CivilDate"
-              description: "OBJECTION_WINDOW: the last day to object. A calculation after it takes the charge."
+              description: "OBJECTION_WINDOW: the last day to object inside the company; nothing is deducted before it has passed. Absent = the employee was not told of the charge yet."
             - type: "null"
     CarryReason:
       type: string
@@ -22577,7 +22645,7 @@ components:
         a request waits for the hand-over or the collection, `due_date` = the day wanted), CUSTODY_RETURN_DUE (to the
         employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to the
         custody officers), CUSTODY_REQUEST_CLOSED (to the employee: HR closed his approved request; the reason
-        stands on it), CUSTODY_CHARGED (to the employee, `due_date` = the last day to object),
+        stands on it), CUSTODY_CHARGED (to the employee; his time to object starts when he opens the case),
         CUSTODY_CHARGE_OBJECTED (to who may answer it), CUSTODY_CHARGE_DECIDED (to the employee, `decision` =
         ACCEPTED / REDUCED / REJECTED / WAIVED). Attendance (T-0207, to the employee): SHORT_ABSENCE_WITHDRAWN (HR took back an
         approved short absence of his, `due_date` = its day). Salary payment (T-0150, `period` = the salary
@@ -22691,7 +22759,7 @@ components:
           oneOf:
             - type: "null"
             - $ref: "#/components/schemas/CivilDate"
-          description: "Expiry / contract end / probation end date; CUSTODY_*: the date the asset was handed over, CUSTODY_REQUEST_WAITING / _CLOSED: the day wanted, CUSTODY_RETURN_*: the expected return, CUSTODY_CHARGED: the last day to object."
+          description: "Expiry / contract end / probation end date; CUSTODY_*: the date the asset was handed over, CUSTODY_REQUEST_WAITING / _CLOSED: the day wanted, CUSTODY_RETURN_*: the expected return."
         threshold_days:
           type: [ integer, "null" ]
           format: int32
@@ -24422,8 +24490,8 @@ components:
             ADDED_DAYS_MAY_REPEAT (days added by hand beside an attendance difference that pays a day back),
             ATTENDANCE_DIFFERENCE_NOT_PAID (a difference was added to this salary, but its month was not paid from
             the sheet, so nothing was paid or taken for it: settle it by hand),
-            CUSTODY_CHARGE_WAITS (a charge for a custody item is not taken: the employee may still object until the day
-            in `facts.carried_forward`; a calculation after that day takes it, T-0154).
+            CUSTODY_CHARGE_WAITS (a charge for a custody item is not taken: the employee was not told of it, or may still
+            object until the day in `facts.carried_forward`; nothing is deducted before, T-0154).
         work_days:
           $ref: "#/components/schemas/WorkDays"
           description: |-
@@ -28367,6 +28435,28 @@ components:
           $ref: "#/components/schemas/CivilDate"
           description: On or after the assignment date, not after today.
       additionalProperties: false
+    CustodyToldInput:
+      type: object
+      description: Record that the employee was told of the charge outside the system.
+      required:
+        - told_on
+        - told_via
+      properties:
+        told_on:
+          $ref: "#/components/schemas/CivilDate"
+          description: "The day it was handed to him: on or after the day of the decision, not after today. His time to object starts here."
+        told_via:
+          $ref: "#/components/schemas/CustodyToldVia"
+          description: "Not OPENED: that is recorded when he opens the case himself."
+      additionalProperties: false
+    CustodyToldVia:
+      type: string
+      description: How the employee was told of the charge.
+      enum:
+        - OPENED
+        - SIGNED_PAPER
+        - REGISTERED_MAIL
+        - EMAIL
     CustodyDamageCase:
       type: object
       description: A damaged, lost or incomplete item and what it costs the employee.
@@ -28417,6 +28507,11 @@ components:
           oneOf:
             - $ref: "#/components/schemas/Timestamp"
             - type: "null"
+        court_deadline:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+              description: The last day to go to the labour court (15 working days after he was told, Art. 91).
+            - type: "null"
         created_at:
           $ref: "#/components/schemas/Timestamp"
         decided_at:
@@ -28447,12 +28542,19 @@ components:
           format: uuid
         estimated_cost:
           $ref: "#/components/schemas/Money"
+        file_count:
+          type: integer
+          format: int64
+          description: Papers and photos of the case that can be opened or are being checked (`GET /v1/files`, owner `custody_damage_case`).
         id:
           type: string
           format: uuid
         in_payroll:
           $ref: "#/components/schemas/Money"
           description: Held by a payroll run that is not locked yet.
+        may_answer:
+          type: boolean
+          description: "The person who reads this may answer the open objection: he manages damage cases, it is not his own case, and he did not decide the charge."
         may_object:
           type: boolean
           description: The employee may still object today (once per case).
@@ -28463,7 +28565,7 @@ components:
         objection_deadline:
           oneOf:
             - $ref: "#/components/schemas/CivilDate"
-              description: The last day to object.
+              description: The last day to object inside the company; null until he was told.
             - type: "null"
         paid_amount:
           oneOf:
@@ -28486,6 +28588,15 @@ components:
           description: "Still to pay: due, less deducted and paid (0 once the case is closed)."
         status:
           $ref: "#/components/schemas/CustodyDamageStatus"
+        told_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+              description: The day he was told of the charge; null = not yet, so his time to object has not started and nothing is deducted.
+            - type: "null"
+        told_via:
+          oneOf:
+            - $ref: "#/components/schemas/CustodyToldVia"
+            - type: "null"
         waive_reason:
           type:
             - string
@@ -29010,6 +29121,10 @@ components:
           type: integer
           format: int64
           description: Hand-overs the employee has not confirmed.
+        charges_not_told:
+          type: integer
+          format: int64
+          description: "Charges the employee was not told of yet: his time to object has not started."
         damage_undecided:
           type: integer
           format: int64
@@ -29038,6 +29153,10 @@ components:
           type: integer
           format: int64
           description: Approved requests for an item that wait for the hand-over.
+        returns_without_case:
+          type: integer
+          format: int64
+          description: Items returned damaged, lost or incomplete without a damage case.
     CustodyTransfer:
       type: object
       description: Both sides of a transfer.
