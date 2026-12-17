@@ -78,6 +78,7 @@ one entry per person with all reasons, what each does (`STOPS` / `CHANGES`) and 
 - A run that was sent is not calculated: the warnings are those of its stored payslips.
 - `NO_CONTRACT` of a payslip is `CONTRACT_ENDED` here when an earlier contract exists. `CONTRACT_ENDS_IN_MONTH`: the calculation pays the
   whole month although the paying contract ends inside it. Warnings about the whole month stand in `month_notes`.
+- `open_differences`: changed attendance days of earlier months that nobody is paid for yet, whatever month they wait for (T-0231, below).
 - Not here: active employees a run leaves out, and the stop before approval. T-0150 uses this check for both.
 
 `GET /v1/payroll/months/state` (same right): ATTENDANCE, REQUESTS, CALCULATE, SEND, APPROVE, LOCK, exactly one of them `NOW` until the run is
@@ -117,6 +118,12 @@ without it (no contract), the next one takes it. The employee is told when the r
 `GET /v1/payroll/runs/{id}/attendance` (`payroll.run.read`) is the block of the run page: source, state (LIVE, NONE, OPEN, READY, USED, CHANGED), sheets,
 overtime from the sheet beside the entered one, people left out, differences.
 
+**Waiting differences (src/open_differences.rs, T-0231).** `GET /v1/payroll/open-differences` (`payroll.run.read`) and `open_differences` of the
+month check name every difference until a LOCKED payslip holds it: person, day, amount, salary month, and `state` = what it waits for. It only
+reads; the amount is `attendance_difference::worth`, the arithmetic of the line. A month without a run passes nothing on: a person makes that
+run. A month locked without it passes it to the next run, and the check of that run still names it (`IN_RUN` with another `salary_month`).
+Whoever adds another reason to leave a difference out of a payslip gives it a state here.
+
 ## What the law asks for before a salary is cut (src/deduction_limit.rs, src/sending.rs, T-0229, migration 0060)
 - **Half of the wage due (Art. 93).** Every calculation stores `facts.deduction_limit` (wage due, half, taken, social insurance). Typed entries are
   never cut or moved; somebody above the half stops the sending. Social insurance alone above it stops nothing: nobody can split it (lawyer).
@@ -141,6 +148,8 @@ constant `PAYMENT_RECORD`), `GET /v1/payroll/payslips/{payslip_id}/payment-histo
 - Every change locks the run's row first, is all or nothing (1–500 people) and takes an `idempotency_key`. Nobody records his own salary.
 - `summarize()` is the only place that adds up: the page passes its rows, the run and the list of runs pass the same rows grouped.
 - The lock marks the run (`payments_tracked`, set by a database trigger). Runs locked before 0056 are NOT_TRACKED: no row, no sum, no action.
+- `GET /v1/payroll/open-payments` (src/open_payments.rs, T-0231, `payroll.run.read`): who is still due over all months, one list. A row = no open
+  place, or NOT_RECEIVED. A new state of a place is not due there until somebody adds it to that query.
 - `methods` = what is offered: the bank, and cash with the recorded exemption (settings `payroll.cash_exemption_*`, Art. 90). A cheque is only read,
   never recorded anew (T-0229).
 - The bank file (`wps.rs`) needs a LOCKED run and leaves out whoever has an open place (`ALREADY_PAID`); it takes chosen people.

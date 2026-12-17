@@ -209,6 +209,8 @@ what changed, ask again) · already confirmed (`ALREADY_CONFIRMED`: name and tim
 7. Against the employee (money to take back): never selected in bulk, the dialog says `diff.against`, and it obeys the
    half-wage limit like every deduction. It is taken only when the date of his written consent to exactly this amount is recorded in
    the run, and only whole; until then it waits and stays on every payslip (T-0229) **[D7]**.
+   HR may choose another open month than the earliest (T-0231). Until a locked salary has it, every month check and the list of
+   open differences name it: a month that never gets a run hides nothing.
 8. The employee left meanwhile: no next salary. The row offers only «سُوّي خارج الرواتب» with a reason.
 
 ## 8. Settings (section «الحضور» and «الرواتب» of the settings hub, spec 08)

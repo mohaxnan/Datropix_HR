@@ -1736,6 +1736,21 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             None,
             HR,
         ),
+        // T-0231: as the payments of a run.
+        case(
+            "GET",
+            "/v1/payroll/open-differences",
+            "/v1/payroll/open-differences".into(),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/open-payments",
+            "/v1/payroll/open-payments".into(),
+            None,
+            HR,
+        ),
         case(
             "GET",
             "/v1/payroll/underpaid-sick-leave",

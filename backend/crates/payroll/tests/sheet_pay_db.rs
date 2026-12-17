@@ -33,6 +33,10 @@ use payroll::corrections::{
     self, PayslipCorrectedLine, PayslipCorrectionDraft, PayslipCorrectionInput,
     PayslipCorrectionPreview,
 };
+use payroll::open_differences::{
+    self, OpenAttendanceDifference, OpenAttendanceDifferencePage, OpenDifferenceFilter,
+    OpenDifferenceState,
+};
 use payroll::payslips::{CarryReason, Payslip};
 use payroll::run_attendance::{RunAttendance, RunAttendanceState};
 use payroll::runs::{EntryKind, PayrollRun, PayrollRunInput, RunEntryInput, RunStatus};
@@ -499,6 +503,7 @@ async fn settle(w: &World, employee: Uuid, action: SheetDifferenceAction) -> She
         accepted_minutes: None,
         reason: (action != SheetDifferenceAction::Add).then(|| REASON.to_owned()),
         facts_key: of_him[0].facts_key.clone(),
+        salary_month: None,
     };
     sheet::decide_difference(&w.time, &owner, &meta(), of_him[0].id, &input)
         .await
@@ -733,6 +738,7 @@ async fn a_later_correction_is_one_line_of_the_next_salary() {
         accepted_minutes: None,
         reason: None,
         facts_key: waiting[0].facts_key.clone(),
+        salary_month: None,
     };
     let settled = sheet::decide_difference(&w.time, &owner, &meta(), waiting[0].id, &add_it)
         .await
@@ -1326,6 +1332,7 @@ async fn add_to_december(w: &World, (id, facts_key): (Uuid, String)) {
         accepted_minutes: None,
         reason: None,
         facts_key,
+        salary_month: None,
     };
     let settled = sheet::decide_difference(&w.time, &caller(&w.owner), &meta(), id, &add_it)
         .await
@@ -1536,5 +1543,348 @@ async fn a_moved_sick_year_needs_a_new_consent_to_the_new_amount() {
     let slip = payslip(&w, december, w.refused).await;
     assert!(waits(&slip).is_empty());
     assert_eq!(line(&slip, DIFFERENCE), Some((None, 5_000)));
+    w.db.drop_database().await;
+}
+
+// --- T-0231: a difference that waits is named until somebody is paid ---------------------------------
+
+const DECEMBER: &str = "2026-12";
+const JANUARY: &str = "2027-01";
+
+/// What the check of `month` names before its run.
+async fn named_before(w: &World, month: &str) -> Vec<OpenAttendanceDifference> {
+    let check = payroll::month::check(&w.module, &caller(&w.hr), w.entity, month)
+        .await
+        .unwrap();
+    let count = i64::try_from(check.open_differences.len()).unwrap();
+    assert_eq!(check.open_differences_sum.count, count);
+    check.open_differences
+}
+
+async fn listed(
+    w: &World,
+    filter: &OpenDifferenceFilter,
+    page: &PageRequest,
+) -> OpenAttendanceDifferencePage {
+    open_differences::list(&w.module, &caller(&w.hr), filter, page)
+        .await
+        .unwrap()
+}
+
+/// The whole list, without a filter.
+async fn all_open(w: &World) -> OpenAttendanceDifferencePage {
+    let page = PageRequest::new(None, None).unwrap();
+    listed(w, &OpenDifferenceFilter::default(), &page).await
+}
+
+/// (state, halalas, the month it was added to, the month of the run it is about)
+type Told<'a> = (
+    OpenDifferenceState,
+    Option<i64>,
+    Option<&'a str>,
+    Option<&'a str>,
+);
+
+fn told(item: &OpenAttendanceDifference) -> Told<'_> {
+    (
+        item.state,
+        item.amount.map(|amount| amount.halalas()),
+        item.salary_month.as_deref(),
+        item.run_month.as_deref(),
+    )
+}
+
+/// Fault 1 of demo walk 10: the difference was added to a month without a run, or whose run was deleted. Every
+/// later check and the list name it, no other run takes it, and it is paid once.
+#[tokio::test]
+async fn a_difference_for_a_month_without_a_run_is_never_silent() {
+    use OpenDifferenceState::{InRun, NoRun, Undecided};
+    let w = world().await;
+    confirm(&w).await;
+    paid_november(&w).await;
+    assert!(all_open(&w).await.items.is_empty());
+    let (id, facts_key) = he_was_there(&w).await;
+    w.clock
+        .set(Utc.with_ymd_and_hms(2027, 2, 2, 9, 0, 0).unwrap());
+
+    // Nobody decided it: already here with what it is worth.
+    let before = named_before(&w, JANUARY).await;
+    assert_eq!(before.len(), 1);
+    assert_eq!(told(&before[0]), (Undecided, Some(20_000), None, None));
+    assert_eq!(before[0].employee.id, w.absent);
+    assert_eq!(before[0].work_date.as_naive(), nov(8));
+    assert_eq!(before[0].month, MONTH);
+    assert!(named_before(&w, MONTH).await.is_empty(), "its own month");
+
+    // Added without choosing: the earliest month, and December has no run.
+    add_to_december(&w, (id, facts_key)).await;
+    let waits = (NoRun, Some(20_000), Some(DECEMBER), None);
+    let january = run_of(&w, JANUARY).await;
+    let slip = payslip(&w, january, w.absent).await;
+    assert_eq!(line(&slip, DIFFERENCE), None, "nothing moves by itself");
+    for month in [JANUARY, "2027-02"] {
+        let found = named_before(&w, month).await;
+        assert_eq!(found.iter().map(told).collect::<Vec<_>>(), [waits]);
+        assert_eq!((found[0].difference_id, found[0].run_id), (id, None));
+    }
+    let list = all_open(&w).await;
+    assert_eq!(list.items.iter().map(told).collect::<Vec<_>>(), [waits]);
+    assert_eq!(list.sum.to_pay, Money::from_halalas(20_000));
+    assert_eq!(list.sum.to_take, Money::from_halalas(0));
+
+    // The check of December itself calculates it: there it is where HR wanted it. Nothing of the check stays.
+    assert!(named_before(&w, DECEMBER).await.is_empty());
+    assert_eq!(told(&all_open(&w).await.items[0]), waits);
+
+    // December gets its run, and loses it again.
+    let december = run_of(&w, DECEMBER).await;
+    let held = (InRun, Some(20_000), Some(DECEMBER), Some(DECEMBER));
+    let found = named_before(&w, JANUARY).await;
+    assert_eq!(found.iter().map(told).collect::<Vec<_>>(), [held]);
+    assert_eq!(found[0].run_id, Some(december));
+    let would = payroll::run_delete::preview(&w.module, &caller(&w.hr), december)
+        .await
+        .unwrap();
+    assert_eq!(would.attendance_differences, 1);
+    payroll::run_delete::delete(&w.module, &caller(&w.hr), &meta(), december)
+        .await
+        .unwrap();
+    let found = named_before(&w, JANUARY).await;
+    assert_eq!(found.iter().map(told).collect::<Vec<_>>(), [waits]);
+
+    // Paid with December, and gone from every list. January does not pay it too.
+    source(&w, "LIVE").await;
+    let december = run_of(&w, DECEMBER).await;
+    let slip = payslip(&w, december, w.absent).await;
+    assert_eq!(line(&slip, DIFFERENCE), Some((None, 20_000)));
+    send(&w, december).await.unwrap();
+    approve_and_lock(&w, december).await.unwrap();
+    assert!(all_open(&w).await.items.is_empty());
+    assert!(named_before(&w, JANUARY).await.is_empty());
+    calculate(&w, january).await;
+    let slip = payslip(&w, january, w.absent).await;
+    assert_eq!(line(&slip, DIFFERENCE), None);
+    w.db.drop_database().await;
+}
+
+/// HR chooses the month instead of the earliest one, also for a difference against the employee.
+#[tokio::test]
+async fn hr_chooses_the_salary_that_takes_a_difference() {
+    use OpenDifferenceState::{ConsentMissing, InRun, NoRun, OverLimit, Undecided};
+    let w = world().await;
+    confirm(&w).await;
+    paid_november(&w).await;
+    let (for_him, his_key) = he_was_there(&w).await;
+    // He was paid a day that was an unpaid leave.
+    approved_leave(&w, w.refused, "unpaid", nov(8), nov(8)).await;
+    w.clock
+        .set(Utc.with_ymd_and_hms(2027, 2, 2, 9, 0, 0).unwrap());
+    let sum = all_open(&w).await.sum;
+    assert_eq!((sum.count, sum.without_amount), (2, 0));
+    assert_eq!(sum.to_pay, Money::from_halalas(20_000));
+    assert_eq!(sum.to_take, Money::from_halalas(-20_000));
+
+    let owner = caller(&w.owner);
+    let months = [DECEMBER, JANUARY, "2027-02"];
+    let read = sheet::difference(&w.time, &owner, for_him).await.unwrap();
+    assert_eq!(read.open_months, months);
+    assert_eq!(read.target_month.as_deref(), Some(DECEMBER));
+    let choose = async |id: Uuid, key: &str, action: SheetDifferenceAction, month: &str| {
+        let input = SheetDifferenceInput {
+            action,
+            accepted_minutes: None,
+            reason: (action != SheetDifferenceAction::Add).then(|| REASON.to_owned()),
+            facts_key: key.to_owned(),
+            salary_month: Some(month.to_owned()),
+        };
+        sheet::decide_difference(&w.time, &owner, &meta(), id, &input).await
+    };
+    let adding = SheetDifferenceAction::Add;
+    for (action, month, code, detail) in [
+        (adding, MONTH, ErrorCode::Conflict, "MONTH_NOT_OPEN"),
+        (adding, "2027-03", ErrorCode::Conflict, "MONTH_NOT_OPEN"),
+        (
+            adding,
+            "2027",
+            ErrorCode::ValidationFailed,
+            "INVALID_FORMAT",
+        ),
+        (
+            SheetDifferenceAction::Ignore,
+            JANUARY,
+            ErrorCode::ValidationFailed,
+            "NOT_ALLOWED",
+        ),
+    ] {
+        let error = choose(for_him, &his_key, action, month).await.unwrap_err();
+        assert_eq!(error.code, code, "{month}");
+        assert_eq!(error.details[0].field, "salary_month");
+        assert_eq!(error.details[0].code, detail, "{month}");
+    }
+    let settled = choose(for_him, &his_key, adding, JANUARY).await.unwrap();
+    assert_eq!(settled.added_to_month.as_deref(), Some(JANUARY));
+    assert!(settled.open_months.is_empty());
+
+    let against = all_open(&w).await.items;
+    let against = against
+        .iter()
+        .find(|item| item.employee.id == w.refused)
+        .unwrap();
+    assert_eq!(told(against), (Undecided, Some(-20_000), None, None));
+    let id = against.difference_id;
+    let key = sheet::difference(&w.time, &owner, id)
+        .await
+        .unwrap()
+        .facts_key;
+    let settled = choose(id, &key, adding, JANUARY).await.unwrap();
+    assert!(settled.against_employee);
+
+    // One list, in pages and filtered.
+    let first = listed(
+        &w,
+        &OpenDifferenceFilter::default(),
+        &PageRequest::new(Some(1), None).unwrap(),
+    )
+    .await;
+    assert_eq!((first.items.len(), first.sum.count), (1, 2));
+    let cursor = first.page.next_cursor().map(str::to_owned);
+    let second = PageRequest::new(Some(1), cursor).unwrap();
+    let second = listed(&w, &OpenDifferenceFilter::default(), &second).await;
+    assert_eq!((second.items.len(), second.sum.count), (1, 2));
+    assert!(!second.page.has_more());
+    assert_ne!(first.items[0], second.items[0]);
+    let found = async |filter: OpenDifferenceFilter| {
+        let page = PageRequest::new(None, None).unwrap();
+        listed(&w, &filter, &page).await.sum.count
+    };
+    let any = OpenDifferenceFilter::default;
+    let state = |state| OpenDifferenceFilter {
+        state: Some(state),
+        ..any()
+    };
+    assert_eq!(found(state(NoRun)).await, 2);
+    assert_eq!(found(state(Undecided)).await, 0);
+    let month = |month: &str| OpenDifferenceFilter {
+        salary_month: Some(month.to_owned()),
+        ..any()
+    };
+    assert_eq!(found(month(JANUARY)).await, 2);
+    assert_eq!(found(month(DECEMBER)).await, 0);
+    let e3 = OpenDifferenceFilter {
+        q: Some(" e3 ".to_owned()),
+        month: Some(MONTH.to_owned()),
+        legal_entity_id: Some(w.entity),
+        ..any()
+    };
+    assert_eq!(found(e3).await, 1);
+    let elsewhere = OpenDifferenceFilter {
+        legal_entity_id: Some(Uuid::now_v7()),
+        ..any()
+    };
+    assert_eq!(found(elsewhere).await, 0);
+
+    // January takes both, and December never had them.
+    let january = run_of(&w, JANUARY).await;
+    let slip = payslip(&w, january, w.absent).await;
+    assert_eq!(line(&slip, DIFFERENCE), Some((None, 20_000)));
+    // T-0229: the one against him waits for his consent, then for room under half of the wage.
+    let his = async || {
+        let filter = OpenDifferenceFilter {
+            employee_id: Some(w.refused),
+            ..any()
+        };
+        let page = PageRequest::new(None, None).unwrap();
+        listed(&w, &filter, &page).await.items.remove(0)
+    };
+    let waits = |state| (state, Some(-20_000), Some(JANUARY), Some(JANUARY));
+    assert_eq!(told(&his().await), waits(ConsentMissing));
+    assert_eq!(his().await.run_id, Some(january));
+    let checked = named_before(&w, JANUARY).await;
+    let checked: Vec<_> = checked.iter().map(told).collect();
+    assert_eq!(checked, [waits(ConsentMissing)], "also in the check");
+    consent(&w, january, w.refused, -20_000).await.unwrap();
+    let typed = by_hand(w.refused, EntryKind::Deduction, (None, Some(15)));
+    let typed = add(&w, january, &typed).await;
+    calculate(&w, january).await;
+    assert_eq!(told(&his().await), waits(OverLimit));
+    payroll::runs::delete_entry(&w.module, &caller(&w.hr), &meta(), january, typed)
+        .await
+        .unwrap();
+    calculate(&w, january).await;
+    let slip = payslip(&w, january, w.refused).await;
+    let taken = slip.lines.iter().find(|line| line.code == DIFFERENCE);
+    let taken = taken.map(|line| (line.kind, line.amount));
+    assert_eq!(taken, Some((LineKind::Deduction, 20_000)));
+    assert_eq!(found(state(InRun)).await, 2);
+    let december = run_of(&w, DECEMBER).await;
+    for employee in [w.absent, w.refused] {
+        let slip = payslip(&w, december, employee).await;
+        assert_eq!(line(&slip, DIFFERENCE), None);
+    }
+    w.db.drop_database().await;
+}
+
+async fn leaves_on(w: &World, employee: Uuid, last_day: NaiveDate) {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let done = sqlx::query(
+        "UPDATE employees SET status = 'INACTIVE', end_date = $3 WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(employee)
+    .bind(last_day)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(done.rows_affected(), 1);
+    tx.commit().await.unwrap();
+}
+
+/// He leaves after HR added his difference to December. While a run covers him it pays him; after that the list, the
+/// check and his final settlement name it, and it is never dropped with him.
+#[tokio::test]
+async fn a_difference_of_somebody_who_left_reaches_his_last_pay_or_his_settlement() {
+    use OpenDifferenceState::{FinalSettlement, InRun, NoRun};
+    let w = world().await;
+    confirm(&w).await;
+    paid_november(&w).await;
+    let difference = he_was_there(&w).await;
+    add_to_december(&w, difference).await;
+    w.clock
+        .set(Utc.with_ymd_and_hms(2027, 2, 2, 9, 0, 0).unwrap());
+    let for_settlement = async || {
+        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+        let waits = open_differences::waits_for_somebody(&mut tx, w.absent).await;
+        tx.rollback().await.unwrap();
+        waits.unwrap()
+    };
+
+    // His last day is in December: that run still covers him.
+    let last = NaiveDate::from_ymd_opt(2026, 12, 20).unwrap();
+    leaves_on(&w, w.absent, last).await;
+    let found = all_open(&w).await.items;
+    assert_eq!(found[0].state, NoRun);
+    assert_eq!(found[0].left_on.map(|day| day.as_naive()), Some(last));
+    assert!(for_settlement().await);
+    let december = run_of(&w, DECEMBER).await;
+    let slip = payslip(&w, december, w.absent).await;
+    assert_eq!(line(&slip, DIFFERENCE), Some((None, 20_000)));
+    assert_eq!(all_open(&w).await.items[0].state, InRun);
+    assert!(!for_settlement().await, "his last run has it");
+    payroll::run_delete::delete(&w.module, &caller(&w.hr), &meta(), december)
+        .await
+        .unwrap();
+
+    // He left with November, which is paid: no run covers him any more.
+    leaves_on(&w, w.absent, nov(30)).await;
+    run_of(&w, DECEMBER).await;
+    let waits = (FinalSettlement, Some(20_000), Some(DECEMBER), None);
+    let found = all_open(&w).await.items;
+    assert_eq!(found.iter().map(told).collect::<Vec<_>>(), [waits]);
+    for month in [DECEMBER, JANUARY] {
+        let found = named_before(&w, month).await;
+        assert_eq!(found.iter().map(told).collect::<Vec<_>>(), [waits]);
+        assert_eq!(found[0].employee.id, w.absent);
+    }
+    assert!(for_settlement().await);
     w.db.drop_database().await;
 }

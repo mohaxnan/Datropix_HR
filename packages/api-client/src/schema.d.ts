@@ -2933,6 +2933,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/open-differences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listOpenAttendanceDifferences"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/open-payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listOpenSalaries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/pay-components/{component_id}": {
         parameters: {
             query?: never;
@@ -5557,13 +5589,14 @@ export interface paths {
         put?: never;
         /**
          * @description Needs `time.sheet.manage` covering the person; nobody decides his own (403 OWN_RECORD; the account owner may). ADD puts
-         *     the difference into the salary of `target_month`: a line of its own that names this month. The employee is told when
+         *     the difference into the salary of `salary_month`, else of `target_month`: a line of its own that names this month. The employee is told when
          *     that pay run is locked. IGNORE and SETTLE_OUTSIDE need a reason. It is
          *     final: a later change of the same day makes a new difference. 404 for an unknown id and for a person outside the
          *     caller's reach. 409 `difference_id` ALREADY_DECIDED, or SHEET_REOPENED when the sheet of the day is no longer confirmed
          *     by the same version; 409 `facts_key` DAY_CHANGED; with ADD also 409 `action` NO_OPEN_SHEET (no later month has an open sheet whose pay run was not sent),
          *     NOT_ON_SHEET (he is not employed there in that month), RECOVERY_OFF (it goes against the employee and the company does
-         *     not recover differences) or PAYROLL_BUSY; 400 `accepted_minutes` REQUIRED / INVALID_VALUE; 400 `reason` REQUIRED /
+         *     not recover differences) or PAYROLL_BUSY, and 409 `salary_month` MONTH_NOT_OPEN (that month cannot take it any more);
+         *     400 `salary_month` INVALID_FORMAT, or NOT_ALLOWED without ADD; 400 `accepted_minutes` REQUIRED / INVALID_VALUE; 400 `reason` REQUIRED /
          *     INVALID_LENGTH. Audited without the reason.
          */
         post: operations["decideTimeSheetDifference"];
@@ -10854,8 +10887,126 @@ export interface components {
          * @enum {string}
          */
         OnTimeout: "ESCALATE" | "AUTO_SKIP" | "DELEGATE" | "AUTO_APPROVE";
+        /** @description A changed day that no locked salary has paid or taken. */
+        OpenAttendanceDifference: {
+            /** @description What it is worth now; below zero = to be taken from the employee. Null while the month of the day has no payslip from its attendance sheet, and always with NOT_PRICED. */
+            amount: components["schemas"]["Money"] | null;
+            /**
+             * Format: int64
+             * @description Whole days from `since` to today in Saudi Arabia.
+             */
+            days_waiting: number;
+            /**
+             * Format: uuid
+             * @description `/v1/time/sheet-differences/{id}`.
+             */
+            difference_id: string;
+            employee: components["schemas"]["EmployeeRef"];
+            /** @description His last working day, when one is recorded. */
+            left_on: components["schemas"]["CivilDate"] | null;
+            /** Format: uuid */
+            legal_entity_id: string;
+            /** @description The month of the day (`YYYY-MM`). */
+            month: string;
+            /**
+             * Format: int64
+             * @description Overtime of the day that nobody accepted or refused; it is not in `amount`.
+             */
+            overtime_waiting_minutes: number;
+            /**
+             * Format: uuid
+             * @description The run of `run_month`; null when nobody created it yet (only in the month check).
+             */
+            run_id: string | null;
+            /** @description IN_RUN: the month of the run that has it (`YYYY-MM`). CONSENT_MISSING, OVER_LIMIT: of the latest run that did not take it. NOT_IN_RUN, PASSED: as `salary_month`. Else null. */
+            run_month: string | null;
+            /** @description The month whose salary HR added it to (`YYYY-MM`); null with UNDECIDED. */
+            salary_month: string | null;
+            /** @description When the change became known. */
+            since: components["schemas"]["Timestamp"];
+            state: components["schemas"]["OpenDifferenceState"];
+            work_date: components["schemas"]["CivilDate"];
+        };
+        /** @description A page of open differences. */
+        OpenAttendanceDifferencePage: {
+            /** @description The oldest day first. */
+            items: components["schemas"]["OpenAttendanceDifference"][];
+            page: components["schemas"]["PageInfo"];
+            /** @description Of everything that matches the filter, on every page. */
+            sum: components["schemas"]["OpenDifferenceSum"];
+        };
+        /**
+         * @description What a difference waits for, and so what to do. UNDECIDED: HR has not decided it, so decide it on the attendance sheet. NO_RUN: the salary month has no run, so nothing pays or takes it, until somebody creates that run. NOT_IN_RUN: the run of the salary month is open and does not have it yet, so calculate it again. PASSED: the run of the salary month was sent or locked without it; once that run is locked, the next run that is calculated takes it. CONSENT_MISSING: it is against the employee and the run of `run_month` did not take it, because the date of his written consent is not recorded; record it in that run, or in the next one when it is closed. OVER_LIMIT: it is against the employee and did not fit into what may be deducted in `run_month`; it is never split and the next run tries again. FINAL_SETTLEMENT: he left before the salary that would take it and no run covers him, so settle it in his final settlement. IN_RUN: a calculated run has it, and it is settled when that run is locked. NOT_PRICED: the month of the day was not paid from its attendance sheet, so no run can price it: settle it by hand.
+         * @enum {string}
+         */
+        OpenDifferenceState: "UNDECIDED" | "NO_RUN" | "NOT_IN_RUN" | "PASSED" | "CONSENT_MISSING" | "OVER_LIMIT" | "FINAL_SETTLEMENT" | "IN_RUN" | "NOT_PRICED";
+        /** @description How many differences, and their amounts on both sides. */
+        OpenDifferenceSum: {
+            /** Format: int64 */
+            count: number;
+            /** @description In favour of employees, 0 or above. */
+            to_pay: components["schemas"]["Money"];
+            /** @description Against employees, 0 or below. */
+            to_take: components["schemas"]["Money"];
+            /**
+             * Format: int64
+             * @description Differences without an amount: they are in no sum.
+             */
+            without_amount: number;
+        };
         /** @enum {string} */
         OpenMode: "DAILY" | "WEEKLY";
+        /** @description The net pay of one locked payslip that the employee does not have yet. */
+        OpenSalary: {
+            /** @description The whole net pay. */
+            amount: components["schemas"]["Money"];
+            /**
+             * Format: int64
+             * @description Whole days from `since` to today in Saudi Arabia.
+             */
+            days_waiting: number;
+            employee: components["schemas"]["PayslipEmployee"];
+            /** @description The caller's own salary: somebody else records it. */
+            is_own: boolean;
+            /** Format: uuid */
+            legal_entity_id: string;
+            /** @description `YYYY-MM`. */
+            month: string;
+            /** Format: uuid */
+            payslip_id: string;
+            /**
+             * Format: uuid
+             * @description The payment is recorded on the payments page of this run.
+             */
+            run_id: string;
+            /** @description DUE: since the lock, or since the last payment was undone. NOT_RECEIVED: since he said so. */
+            since: components["schemas"]["Timestamp"];
+            status: components["schemas"]["OpenSalaryStatus"];
+        };
+        /** @description A page of the salaries that are still due. The sums are of everything that matches the filter, on every page. */
+        OpenSalaryPage: {
+            due: components["schemas"]["OpenSalarySum"];
+            /** @description The oldest month first, then by employee code. */
+            items: components["schemas"]["OpenSalary"][];
+            not_received: components["schemas"]["OpenSalarySum"];
+            page: components["schemas"]["PageInfo"];
+            /**
+             * Format: int64
+             * @description Different employees.
+             */
+            people: number;
+        };
+        /**
+         * @description Why a salary is in the list. DUE: not paid yet. NOT_RECEIVED: recorded as paid, but the employee says that nothing arrived.
+         * @enum {string}
+         */
+        OpenSalaryStatus: "DUE" | "NOT_RECEIVED";
+        /** @description Salaries and their sum. Somebody who is due for two months counts twice. */
+        OpenSalarySum: {
+            amount: components["schemas"]["Money"];
+            /** Format: int64 */
+            salaries: number;
+        };
         /** @description An org unit. */
         OrgUnit: {
             /**
@@ -11498,6 +11649,10 @@ export interface components {
             month: string;
             /** @description About the whole month, not a person: ATTENDANCE_PARTIAL (days of the month are not over), NO_ATTENDANCE_RECORDED (nobody has a punch, so attendance changes no pay). */
             month_notes: string[];
+            /** @description Attendance differences of earlier months that no locked salary has paid or taken, whatever month they wait for, also of people this run does not cover; the oldest day first. Left out: those that HR added to exactly this month and that its run has (T-0231). */
+            open_differences?: components["schemas"]["OpenAttendanceDifference"][];
+            /** @description The sums of `open_differences`. */
+            open_differences_sum?: components["schemas"]["OpenDifferenceSum"];
             /**
              * Format: uuid
              * @description The run of the month; null when nobody created it yet.
@@ -11629,6 +11784,11 @@ export interface components {
         };
         /** @description What deleting a run takes away and sets free. */
         PayrollRunDeletion: {
+            /**
+             * Format: int64
+             * @description Changed attendance days of earlier months that the run pays or takes. They wait again, and no other run takes one whose salary month is this one: make the run again, or it stays in the list of open differences (T-0231).
+             */
+            attendance_differences?: number;
             /**
              * Format: int64
              * @description Corrections of earlier payslips that the run pays or takes back, in full or in part: that amount is
@@ -13915,7 +14075,9 @@ export interface components {
             wage_base: components["schemas"]["Money"];
             /**
              * @description NO_CONTRACT, NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
-             *     CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED.
+             *     CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED,
+             *     ATTENDANCE_DIFFERENCES_OPEN (changed attendance days that no run has: see `GET /v1/payroll/open-differences?employee_id=`;
+             *     they are not in `net_amount`).
              */
             warnings: string[];
         };
@@ -14171,6 +14333,8 @@ export interface components {
             legal_entity_id: string;
             /** @description The month of the confirmed sheet (`YYYY-MM`). */
             month: string;
+            /** @description PENDING only: every salary month that may take it now (`YYYY-MM`), the earliest first (= `target_month`). Send one as `salary_month` to choose another, for example when the earliest one will never have a pay run. */
+            open_months?: string[];
             /** @description The caller's own day: he cannot decide it (the account owner may). */
             own_record: boolean;
             reason: string | null;
@@ -14216,6 +14380,8 @@ export interface components {
             facts_key: string;
             /** @description 3–300 characters; required with IGNORE and SETTLE_OUTSIDE, and with ADD when not all waiting overtime is accepted. The employee may see it. */
             reason?: string | null;
+            /** @description With ADD only: one of `open_months`; `target_month` when it is left out. */
+            salary_month?: string | null;
         };
         /** @description A page of differences. */
         SheetDifferencePage: {
@@ -23133,6 +23299,92 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PayrollMonthState"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listOpenAttendanceDifferences: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                employee_id?: string;
+                legal_entity_id?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                /** @description The month of the changed day (`YYYY-MM`). */
+                month?: string;
+                /** @description Part of the name or the employee code (at most 100 characters). */
+                q?: string;
+                /** @description The month whose salary HR added it to (`YYYY-MM`). */
+                salary_month?: string;
+                /** @description What it waits for. */
+                state?: "UNDECIDED" | "NO_RUN" | "NOT_IN_RUN" | "PASSED" | "CONSENT_MISSING" | "OVER_LIMIT" | "FINAL_SETTLEMENT" | "IN_RUN" | "NOT_PRICED";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every attendance difference of the company that no locked salary has paid or taken, over all months and with the reason it waits, the oldest day first, also of people who left. Needs payroll.run.read. 400 `month` / `salary_month` INVALID_FORMAT, `q` TOO_LONG. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenAttendanceDifferencePage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listOpenSalaries: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                legal_entity_id?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                /** @description Only those that wait at least this many days. */
+                min_days?: number;
+                /** @description The salary month (`YYYY-MM`). */
+                month?: string;
+                /** @description Part of the name or the employee code (at most 100 characters). */
+                q?: string;
+                status?: "DUE" | "NOT_RECEIVED";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Who is still due over all locked months, by name, the oldest month first: not paid yet, or the employee says that nothing arrived. Needs payroll.run.read. Months locked before payments were recorded are not in it. 400 `month` INVALID_FORMAT, `q` TOO_LONG. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenSalaryPage"];
                 };
             };
             /** @description Any error, in the standard error format. */
