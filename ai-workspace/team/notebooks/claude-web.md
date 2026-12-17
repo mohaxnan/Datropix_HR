@@ -920,3 +920,11 @@
 - A panel that opens another one: call the next from `onCloseAutoFocus` (`Frame` in `AmountPanel`), so that the focus has a way back.
 - Run the `*.test.ts` model files too before a push: #505 failed on one that I had not run.
 - `timeout ... node script.mjs` prints nothing and returns 0 in this shell: start node directly.
+
+## 59. 2026-12-17 — T-0210 web slice 3: finish a person later, print a summary (IN REVIEW, branch `task/T-0210-web-s3`, on #508)
+- `people/EmployeeSections.tsx` = the fields of a new employee, shared by the form in one go and the steps. A new field goes there, into `FORM_FIELDS` and
+  into `STEP_FIELDS` of `drafts/draftModel.ts`. `ManagerSelect` is the one manager chooser (search box in a large company).
+- `draftModel.ts`: one flat record of texts, `contract.*` inside it. `bringTogether(base, typed, theirs)` joins two people's changes; nothing typed is lost.
+- `/people/employee-drafts/*` has ONE key in `App.tsx`: the first save changes the address and the form must stay. `DraftRoutePage` gives its own key.
+- `useLeaveGuard(unsaved)` holds links of the app; usable on any page with a long form.
+- `python -` with a heredoc waits forever here: write a script file.

@@ -2,6 +2,10 @@
 export const PEOPLE_PATHS = {
   employees: '/people/employees',
   newEmployee: '/people/employees/new',
+  /** People whose entry is not finished (T-0210). */
+  drafts: '/people/employee-drafts',
+  newDraft: '/people/employee-drafts/new',
+  draft: (id: string) => `/people/employee-drafts/${encodeURIComponent(id)}`,
   employee: (id: string) => `/people/employees/${encodeURIComponent(id)}`,
   /** The employee's file opened on the pay tab (links from the payslip). */
   employeePay: (id: string) => `/people/employees/${encodeURIComponent(id)}?tab=pay`,
@@ -29,4 +33,10 @@ export function parseEmployeeRoute(pathname: string): EmployeeRoute | null {
   const id = decodeURIComponent(match[1]!);
   if (id === 'new' && !match[2]) return { kind: 'new' };
   return match[2] ? { kind: 'edit', id } : { kind: 'view', id };
+}
+
+/** `/people/employee-drafts/<id>` or `…/new` → the id (or `new`). */
+export function parseDraftRoute(pathname: string): string | null {
+  const match = /^\/people\/employee-drafts\/([^/]+)\/?$/.exec(pathname);
+  return match ? decodeURIComponent(match[1]!) : null;
 }
