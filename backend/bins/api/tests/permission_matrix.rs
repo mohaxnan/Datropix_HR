@@ -38,9 +38,10 @@ const PUBLIC: [(&str, &str); 8] = [
 /// payslip of a locked run (the matrix members are linked to no employee, so these answer 404
 /// here). Their every-role × endpoint table, with the callers refused everywhere, is
 /// `tests/me_api.rs`.
-const SELF_LINKED: [(&str, &str); 20] = [
+const SELF_LINKED: [(&str, &str); 21] = [
     // T-0154 B3: one's OWN objection to a charge (404 for anyone else's), and its answer by another
     // person than the one who decided; tested in crates/payroll tests/custody_damage_db.rs.
+    ("POST", "/v1/custody/damage-cases/{case_id}/seen"),
     ("POST", "/v1/custody/damage-cases/{case_id}/objection"),
     (
         "POST",
@@ -2755,6 +2756,13 @@ fn custody_discipline_cases(fixture: &Fixture) -> Vec<Case> {
         ),
         case(
             "POST",
+            "/v1/custody/damage-cases/{case_id}/told",
+            format!("/v1/custody/damage-cases/{charged}/told"),
+            Some(json!({"told_on": today.to_string(), "told_via": "SIGNED_PAPER"})),
+            ADMINS,
+        ),
+        case(
+            "POST",
             "/v1/custody/damage-cases/{case_id}/waive",
             format!("/v1/custody/damage-cases/{charged}/waive"),
             Some(json!({"reason": "Synthetic"})),
@@ -3084,7 +3092,7 @@ async fn custody_ids(db: &TestDb, tenant: TenantContext, employee_id: Uuid) -> C
             sqlx::query(
                 "UPDATE custody_damage_cases SET status = 'CHARGED', decided_at = now() - interval '1 day', \
                  decided_by_membership_id = $2, decision_reason = 'Synthetic', charge_amount = 1000, due_amount = 1000, \
-                 recovery = 'DIRECT', objection_deadline = DATE '2027-06-01' WHERE id = $1",
+                 recovery = 'DIRECT' WHERE id = $1",
             )
             .bind(id)
             .bind(owner.membership_id)

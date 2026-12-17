@@ -1,5 +1,6 @@
-//! The employee's objection to a charge for a custody item (card T-0154 B3; Labour Law Art. 91): once
-//! per case, on or before the last day of the window, and withdrawn while nobody answered. Another
+//! The employee's objection, inside the company, to a charge for a custody item (card T-0154 B3; rules
+//! R-DD-08; the labour court is another way with its own last day, R-DD-03): once per case, on or before the
+//! last day, which is counted from the day he was told, and withdrawn while nobody answered. Another
 //! person than the one who decided the charge answers it: accepted (no charge), reduced or rejected,
 //! always with a reason. An objection is never decided by time passing. The texts never enter the
 //! audit, a log or a notification.
@@ -12,8 +13,9 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::damage::{
-    CustodyDamageCase, CustodyObjectionStatus, changed, lock_managed, lock_own, month_of,
-    objection_open, publish, require_charged, required_text, tell_decision,
+    CustodyDamageCase, CustodyObjectionStatus, CustodyToldVia, DAMAGE_TOLD, changed, lock_managed,
+    lock_own, month_of, needs_telling, objection_open, publish, require_charged, required_text,
+    tell_decision, write_told,
 };
 use crate::{Custody, conflict, field_error, notices, query_failed};
 
@@ -78,8 +80,15 @@ pub async fn file(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     let today = module.today();
-    let before = lock_own(&mut tx, caller, id, today).await?;
+    let mut before = lock_own(&mut tx, caller, id, today).await?;
+    // Read again behind the row lock: just after midnight the employee must not lose a day (d0062-4).
+    let today = module.today();
     require_charged(&before)?;
+    if needs_telling(&before) {
+        // Who objects knows of the charge.
+        write_told(&mut tx, &before, today, CustodyToldVia::Opened, None).await?;
+        before = changed(&mut tx, caller, meta, DAMAGE_TOLD, &before, today).await?;
+    }
     if before.objection.is_some() {
         return Err(conflict(
             "An objection to this charge was already filed.",
@@ -87,7 +96,11 @@ pub async fn file(
             "OBJECTION_EXISTS",
         ));
     }
-    if !before.may_object {
+    // A run calculated just after midnight may have taken the charge (s530-14).
+    let over = before
+        .objection_deadline
+        .is_some_and(|last| today > last.as_naive());
+    if !before.may_object || over {
         return Err(conflict(
             "The last day to object has passed.",
             "objection_deadline",

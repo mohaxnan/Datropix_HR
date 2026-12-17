@@ -1,3 +1,4 @@
+import { notificationsResources } from '@datropix/i18n/notifications';
 import { act, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import type { ReactNode } from 'react';
@@ -122,6 +123,10 @@ describe('notification model', () => {
     expect(sentenceKey(notification({ kind: 'CUSTODY_CHARGE_DECIDED', params: { decision: 'ODD' } })).key).toBe('kind.CUSTODY_CHARGE_DECIDED');
     for (const kind of KNOWN_KINDS) expect(sentenceKey(notification({ kind, params: {} })).key).not.toBe('kind.UNKNOWN');
     expect(sentenceKey(notification({ kind: 'BRAND_NEW' as Notification['kind'] })).key).toBe('kind.UNKNOWN');
+  });
+
+  it('a charge for a custody item names no day: his time starts when he is told (T-0154)', () => {
+    for (const { kind } of [notificationsResources.ar, notificationsResources.en]) expect(kind.CUSTODY_CHARGED).not.toContain('{{');
   });
 
   it('validates settings like the server and sends lead days largest first', () => {

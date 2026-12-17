@@ -1,7 +1,7 @@
 import { ArrowLeftRightIcon } from 'lucide-react';
 import { useDateFormatters } from '@/lib/date';
-import { carriedTotal, carryReasons } from './payrollModel';
-import type { CarriedLine, CarryReason } from './payrollTypes';
+import { type CarryWhy, carriedTotal, carryReasons, carryWhy } from './payrollModel';
+import type { CarriedLine } from './payrollTypes';
 import { Sar, useLineLabel } from './payrollUi';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
@@ -14,7 +14,7 @@ export function DamageLineNote({ code }: { code: string }) {
 /** The cap in plain words: short name with the article. */
 export function useCarryReason() {
   const { t } = usePayrollTranslation();
-  return (reason: CarryReason) => t(`carried.reason.${reason}`, { defaultValue: reason });
+  return (reason: CarryWhy) => t(`carried.reason.${reason}`, { defaultValue: reason });
 }
 
 /**
@@ -47,7 +47,7 @@ export function CarriedForwardSection({ lines }: { lines: CarriedLine[] }) {
             <tr key={`${line.code}-${line.reason}-${index}`} className="border-b border-border">
               <th scope="row" className="py-1.5 text-start font-normal">{label(line.code)}</th>
               <td className="py-1.5">
-                {reasonOf(line.reason)}
+                {reasonOf(carryWhy(line))}
                 {line.until ? <span className="block text-xs text-muted-foreground">{t('carried.until', { date: dates.civil(line.until) })}</span> : null}
               </td>
               <td className="py-1.5 text-end"><Sar halalas={line.amount} /></td>

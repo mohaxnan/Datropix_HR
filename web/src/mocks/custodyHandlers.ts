@@ -1,6 +1,7 @@
 import { addDays, todayCivilDate } from '@datropix/date-utils';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { ASSET_CATEGORIES } from '@/modules/custody/custodyTypes';
+import { needsDamageCase } from '@/modules/custody/damageModel';
 import type {
   Asset,
   AssetCategory,
@@ -334,6 +335,8 @@ export function createCustodyHandlers(db: CustodyDb): RequestHandler[] {
         requests_to_hand_over: waiting('ISSUE'),
         requests_to_collect: waiting('RETURN'),
         damage_undecided: db.damage.cases.filter((item) => item.status === 'OPEN').length,
+        charges_not_told: db.damage.cases.filter((item) => item.status === 'CHARGED' && !item.told_on).length,
+        returns_without_case: db.assignments.filter((item) => needsDamageCase(shown(db, item))).length,
         objections_open: db.damage.cases.filter((item) => item.status === 'CHARGED' && item.objection?.status === 'SUBMITTED').length,
       };
       return HttpResponse.json(body);
@@ -403,6 +406,7 @@ export function createCustodyHandlers(db: CustodyDb): RequestHandler[] {
             is('status', item.status) &&
             is('stage', item.stage) &&
             is('type_id', item.custody_type?.id) &&
+            (query.get('without_case') !== 'true' || needsDamageCase(item)) &&
             (!before || (item.status === 'OPEN' && !!item.expected_return_on && item.expected_return_on <= before)),
         );
       return page(items);

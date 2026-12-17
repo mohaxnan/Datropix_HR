@@ -1,9 +1,10 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
-import { addCase, decideCase } from '@/mocks/custodyDamageMock';
+import { addCase, decideCase, linkDamageFiles, tellCase } from '@/mocks/custodyDamageMock';
 import { createCustodyDb, createCustodyHandlers } from '@/mocks/custodyHandlers';
+import { createFilesDb, createFilesHandlers, seedFile } from '@/mocks/filesHandlers';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { createPeopleDb } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
@@ -36,15 +37,23 @@ function setup({ own = false, extra = [] }: { own?: boolean; extra?: RequestHand
   Object.assign(car, { status: 'RETURNED', returned_on: db.today, condition_in: 'DAMAGED' });
   db.meEmployeeId = own ? car.employee_id : people.employees[5]!.id;
   const me = http.get('*/v1/leave/me', () => HttpResponse.json({ employee_id: db.meEmployeeId }));
-  const client = createMockApiClient([...extra, me, ...createPeopleHandlers(people), ...createCustodyHandlers(db)]);
+  const files = createFilesDb();
+  linkDamageFiles(db, files);
+  const client = createMockApiClient([...extra, me, ...createFilesHandlers(files), ...createPeopleHandlers(people), ...createCustodyHandlers(db)]);
   const open = () => addCase(db, car, { description: 'The front bumper is broken', estimated_cost: 120_000 });
-  const charged = (recovery: 'PAYROLL' | 'DIRECT' = 'PAYROLL') => {
+  const untold = (recovery: 'PAYROLL' | 'DIRECT' = 'PAYROLL') => {
     const item = open();
-    decideCase(db, item, { outcome: 'CHARGE', charge_amount: 120_000, recovery, reason: 'Driven without care' });
+    decideCase(item, { outcome: 'CHARGE', charge_amount: 120_000, recovery, reason: 'Driven without care' });
+    return item;
+  };
+  /** Decided, and he was told: his time to object runs. */
+  const charged = (recovery: 'PAYROLL' | 'DIRECT' = 'PAYROLL') => {
+    const item = untold(recovery);
+    tellCase(item, db.today, 'OPENED');
     return item;
   };
   const show = (ui: React.ReactNode, permissions = own ? EMPLOYEE : HR) => renderScreen(ui, { client, permissions, locale: 'en' });
-  return { db, car, open, charged, show, holder: people.employees[1]! };
+  return { db, car, files, open, untold, charged, show, holder: people.employees[1]! };
 }
 const button = (name: string | RegExp) => screen.findByRole('button', { name });
 
@@ -91,8 +100,11 @@ describe('HR', () => {
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).queryByText('What will happen?')).toBeNull();
     await user.click(within(dialog).getByRole('radio', { name: 'The employee pays an amount, from the salary' }));
-    expect(within(dialog).getByText(/may object once inside the company, within 15 working days/)).toBeVisible();
-    expect(within(dialog).getByText(/Nothing is deducted before the last day to object/)).toBeVisible();
+    expect(within(dialog).getByText(/time to object starts on the day he is told.*He may object once/)).toBeVisible();
+    // The number of days is the company's: no text names one.
+    expect(within(dialog).getByText(/The number of days is a company setting/)).toBeVisible();
+    expect(within(dialog).queryByText(/15|30/)).toBeNull();
+    expect(within(dialog).getByText(/Nothing is deducted before he was told and his time is over/)).toBeVisible();
     expect(within(dialog).getByText(/At most five days' basic wage.*carried to the following months/)).toBeVisible();
     expect(within(dialog).getByText(/A second person with the right/)).toBeVisible();
     await user.type(within(dialog).getByLabelText(/Amount for the employee/), '1200.01');
@@ -103,10 +115,71 @@ describe('HR', () => {
     await user.clear(within(dialog).getByLabelText(/Amount for the employee/));
     await user.type(within(dialog).getByLabelText(/Amount for the employee/), '1200');
     await user.click(within(dialog).getByRole('button', { name: 'Save the decision' }));
-    expect(await screen.findByText(/otherwise tell him yourself/)).toBeVisible();
+    expect(await screen.findByText(/or on the day you tell him yourself/)).toBeVisible();
     expect(item).toMatchObject({ status: 'CHARGED', charge_amount: 120_000, recovery: 'PAYROLL' });
-    expect(await screen.findByText(/may object until .* Nothing is deducted before that/)).toBeVisible();
+    // Nobody told him yet: no day anywhere.
+    expect(await screen.findByText(/his time to object has not started and nothing is deducted/)).toBeVisible();
+    expect(screen.getByText('Not recorded yet')).toBeVisible();
+    expect(screen.queryByText(/Last day/)).toBeNull();
+    expect(screen.queryByText(/before the salary of/)).toBeNull();
+  });
+
+  it('records that he was told outside the system: the day and the way, then both last days stand there', async () => {
+    const api = setup();
+    const item = api.untold();
+    const { user } = api.show(<DamageCasePage id={item.id} />);
+    await user.click(await button('Record that he was told'));
+    // Reading the case as HR tells nobody.
+    expect(item.told_on).toBeUndefined();
+    const dialog = await screen.findByRole('dialog', { name: 'Record that the employee was told' });
+    expect(within(dialog).getByText(/sent from the employee’s account/)).toBeVisible();
+    const day = within(dialog).getByLabelText(/Day he was told/);
+    expect(day).toHaveValue('');
+    await user.click(within(dialog).getByRole('button', { name: 'Record it' }));
+    expect(within(dialog).getByText('Choose one.')).toBeVisible();
+    await user.click(within(dialog).getByRole('radio', { name: 'Signed paper' }));
+    fireEvent.change(day, { target: { value: '2026-12-01' } });
+    await user.click(within(dialog).getByRole('button', { name: 'Record it' }));
+    expect(await within(dialog).findByText('The day is before the decision.')).toBeVisible();
+    fireEvent.change(day, { target: { value: api.db.today } });
+    await user.click(within(dialog).getByRole('button', { name: 'Record it' }));
+    expect(await screen.findByText(/the time to object started on that day/)).toBeVisible();
+    expect(item).toMatchObject({ told_on: api.db.today, told_via: 'SIGNED_PAPER' });
+    expect(screen.getByText('Last day to object inside the company')).toBeVisible();
+    expect(screen.getByText('Last day to go to the labour court')).toBeVisible();
+    expect(screen.getByText('Signed paper')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Record that he was told' })).toBeNull();
     expect(screen.getByText(/^Nothing is deducted before the salary of/)).toBeVisible();
+  });
+
+  it('he opened it a moment before: nothing is recorded twice', async () => {
+    const api = setup();
+    const item = api.untold();
+    const { user } = api.show(<DamageCasePage id={item.id} />);
+    await user.click(await button('Record that he was told'));
+    const dialog = await screen.findByRole('dialog');
+    tellCase(item, api.db.today, 'OPENED');
+    await user.click(within(dialog).getByRole('radio', { name: 'E-mail' }));
+    fireEvent.change(within(dialog).getByLabelText(/Day he was told/), { target: { value: api.db.today } });
+    await user.click(within(dialog).getByRole('button', { name: 'Record it' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(/recorded before that the employee was told/);
+    expect(item.told_via).toBe('OPENED');
+  });
+
+  it('papers: added while the case is open or charged, closed cases take no more', async () => {
+    const api = setup();
+    const item = api.open();
+    const first = api.show(<DamageCasePage id={item.id} />);
+    expect(await button(/^Add a paper/)).toBeVisible();
+    first.unmount();
+    seedFile(api.files, 'custody_damage_case', item.id, { name: 'photo.jpg' });
+    Object.assign(item, { status: 'NOT_CHARGED' });
+    const { user } = api.show(<DamageCasePage id={item.id} />);
+    await user.click(await screen.findByRole('button', { name: /Papers of the case/ }));
+    const dialog = await screen.findByRole('dialog');
+    expect((await within(dialog).findAllByText('photo.jpg'))[0]).toBeVisible();
+    expect(within(dialog).getByText(/The case is closed, so its papers do not change/)).toBeVisible();
+    expect(within(dialog).queryByRole('button', { name: /Remove/ })).toBeNull();
   });
 
   it('nothing for the employee to pay: no amount is asked for and no second person is needed', async () => {
@@ -124,16 +197,26 @@ describe('HR', () => {
     expect(item.status).toBe('NOT_CHARGED');
   });
 
-  it('who decided cannot answer, and reads that a second person is needed', async () => {
+  it('who decided is not offered the answer, and reads that a second person is needed', async () => {
     const api = setup();
     const item = api.charged();
     item.objection = { status: 'SUBMITTED', text: 'The brakes failed', submitted_at: '2026-12-06T07:00:00Z', answered_at: null, answer_reason: null };
     api.db.damage.decidedByMe.add(item.id);
+    api.show(<DamageCasePage id={item.id} />);
+    expect(await screen.findByText(/A second person with the right/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Answer the objection' })).toBeNull();
+  });
+
+  it('the server still refuses the decider when the screen did not know', async () => {
+    const api = setup();
+    const item = api.charged();
+    item.objection = { status: 'SUBMITTED', text: 'The brakes failed', submitted_at: '2026-12-06T07:00:00Z', answered_at: null, answer_reason: null };
     const { user } = api.show(<DamageCasePage id={item.id} />);
     // A payment cannot be recorded while the objection waits.
     await user.click(await button('Answer the objection'));
     expect(screen.queryByRole('button', { name: 'Record the payment', hidden: true })).toBeNull();
     const dialog = await screen.findByRole('dialog');
+    api.db.damage.decidedByMe.add(item.id);
     expect(within(dialog).getByText('The brakes failed')).toBeVisible();
     await user.click(within(dialog).getByRole('radio', { name: 'The amount stays as it is' }));
     await user.type(within(dialog).getByLabelText(/Reason for the answer/), 'The check found nothing');
@@ -193,11 +276,25 @@ describe('HR', () => {
     expect(await screen.findByText('No objection waits for an answer')).toBeVisible();
   });
 
+  it('the list: who was not told yet, and what came back without a case', async () => {
+    const api = setup();
+    const first = api.show(<DamageCasesPage />);
+    await first.user.click(await button('Came back, no case yet (1)'));
+    expect(await screen.findByRole('button', { name: /^Open a damage or loss case/ })).toBeVisible();
+    first.unmount();
+    api.untold();
+    const { user } = api.show(<DamageCasesPage />);
+    await user.click(await button('Employee not told (1)'));
+    expect(await screen.findByText('Employee not told yet')).toBeVisible();
+    await user.click(await button('Came back, no case yet (0)'));
+    expect(await screen.findByText(/Everything that came back damaged.*has a case/)).toBeVisible();
+  });
+
   it('at the end of service: what is open, and that the settlement does not take it', async () => {
     const api = setup();
     const item = api.charged();
     const first = api.show(<DamageAtExit employeeId={item.employee_id} />);
-    expect(await screen.findByText(/does not take these amounts by itself/)).toBeVisible();
+    expect(await screen.findByText(/does not take these amounts by itself.*may first need a decision or an answer to an objection/)).toBeVisible();
     expect(screen.getByRole('link', { name: `Open the case ${CAR}` })).toHaveAttribute('href', `/custody/damage-cases/${item.id}`);
     first.unmount();
     // The clearance paper waits for it, and says why.
@@ -208,6 +305,50 @@ describe('HR', () => {
 });
 
 describe('the employee', () => {
+  it('is told when he opens the case, not when he sees the list; only then a last day stands there', async () => {
+    const api = setup({ own: true });
+    const item = api.untold();
+    const list = api.show(<MyCustodyPage />);
+    const section = await screen.findByRole('region', { name: 'Damaged or lost items' });
+    expect(within(section).getByText('Your time to object starts when you open the case.')).toBeVisible();
+    expect(within(section).queryByText(/until/)).toBeNull();
+    expect(item.told_on).toBeUndefined();
+    list.unmount();
+
+    api.show(<DamageCasePage id={item.id} />);
+    expect(await screen.findByText(/you may object inside the company until/)).toBeVisible();
+    expect(item).toMatchObject({ told_on: api.db.today, told_via: 'OPENED' });
+    expect(screen.getByText('When you opened the case')).toBeVisible();
+    expect(screen.getByText('Last day to go to the labour court')).toBeVisible();
+    expect(screen.getByText(/two separate ways, each with its own last day/)).toBeVisible();
+  });
+
+  it('his opening could not be recorded: no day is shown, he may try again or object', async () => {
+    let broken = true;
+    const api = setup({ own: true, extra: [http.post('*/v1/custody/damage-cases/:id/seen', () => (broken ? HttpResponse.error() : undefined))] });
+    const item = api.untold();
+    const { user } = api.show(<DamageCasePage id={item.id} />);
+    expect(await screen.findByText(/could not confirm that your opening/)).toBeVisible();
+    expect(screen.getByText(/The time starts on the day you are told of the amount/)).toBeVisible();
+    expect(screen.queryByText(/Last day/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Object to the amount' })).toBeVisible();
+    broken = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Last day to object inside the company')).toBeVisible();
+    expect(screen.queryByText(/could not confirm/)).toBeNull();
+  });
+
+  it('opens the papers of his case and changes none', async () => {
+    const api = setup({ own: true });
+    const item = api.charged();
+    seedFile(api.files, 'custody_damage_case', item.id, { name: 'photo.jpg' });
+    const { user } = api.show(<DamageCasePage id={item.id} />);
+    await user.click(await screen.findByRole('button', { name: /Papers of the case/ }));
+    const dialog = await screen.findByRole('dialog');
+    expect((await within(dialog).findAllByText('photo.jpg'))[0]).toBeVisible();
+    expect(within(dialog).queryByRole('button', { name: /Remove|Choose/ })).toBeNull();
+  });
+
   it('sees the amount on his page, reads why and until when, and objects once in his words', async () => {
     const api = setup({ own: true });
     const item = api.charged();

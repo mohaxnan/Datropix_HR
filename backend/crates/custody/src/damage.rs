@@ -1,8 +1,11 @@
 //! Damaged, lost and incomplete custody items (card T-0154 B3, spec 13 §16). After a return HR opens
 //! ONE case per assignment, and a person decides it with a reason: no charge, or a charge up to the
-//! estimated cost, taken from the salary ([`crate::payroll`]) or paid directly. The employee is told
-//! and may object ([`crate::objections`]); until then, and while his objection is open, nothing is
-//! deducted. HR may waive what is left or record that it was paid.
+//! estimated cost, taken from the salary ([`crate::payroll`]) or paid directly. The employee must be TOLD:
+//! he opens the case ([`seen`]), or HR records the day and the way it was handed to him ([`tell`]). His
+//! time to object starts that day ([`crate::objections`]): inside the company (a company value, default 30
+//! days) and at the labour court (15 working days); both last days stand on the case. Until he was told,
+//! before the company's period is over, and while his objection is open, nothing is deducted. HR may waive
+//! what is left or record that it was paid.
 //!
 //! Nothing here decides by itself, and nobody handles a case of his own (400 OWN_CUSTODY). Read by the
 //! employee concerned and by the holders of `custody.damage.manage` over him; to anyone else a case
@@ -31,6 +34,7 @@ use crate::{
 pub const DAMAGE_OPENED: Action = Action::new("custody.damage.open");
 pub const DAMAGE_UPDATED: Action = Action::new("custody.damage.update");
 pub const DAMAGE_DECIDED: Action = Action::new("custody.damage.decide");
+pub const DAMAGE_TOLD: Action = Action::new("custody.damage.tell");
 pub const DAMAGE_WAIVED: Action = Action::new("custody.damage.waive");
 pub const DAMAGE_PAID: Action = Action::new("custody.damage.payment");
 /// Largest cost: 10 million SAR, as the book value of an asset.
@@ -38,10 +42,10 @@ const MAX_COST: i64 = crate::assets::MAX_VALUE;
 const MAX_TEXT: usize = 1000;
 const MIN_DESCRIPTION: usize = 10;
 const MAX_REFERENCE: usize = 60;
-/// Labour Law Art. 91: the employee may object to the charge within 15 working days.
-pub const OBJECTION_WORKING_DAYS: u32 = 15;
-/// Upper bound of the calendar days that window can span.
-const OBJECTION_SPAN_DAYS: u64 = 120;
+/// Labour Law Art. 91 (R-DD-03): he may go to the labour court within 15 working days after he was told.
+pub const COURT_WORKING_DAYS: u32 = 15;
+/// Upper bound of the calendar days either period can span.
+const OBJECTION_SPAN_DAYS: u64 = 240;
 
 /// Why the case exists (from the recorded return).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -177,6 +181,37 @@ impl CustodyObjectionStatus {
     }
 }
 
+/// How the employee was told of the charge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum CustodyToldVia {
+    /// He opened the case himself.
+    Opened,
+    /// A paper he signed.
+    SignedPaper,
+    RegisteredMail,
+    Email,
+}
+
+impl CustodyToldVia {
+    const ALL: [CustodyToldVia; 4] = [
+        CustodyToldVia::Opened,
+        CustodyToldVia::SignedPaper,
+        CustodyToldVia::RegisteredMail,
+        CustodyToldVia::Email,
+    ];
+
+    const fn db_value(self) -> &'static str {
+        match self {
+            CustodyToldVia::Opened => "OPENED",
+            CustodyToldVia::SignedPaper => "SIGNED_PAPER",
+            CustodyToldVia::RegisteredMail => "REGISTERED_MAIL",
+            CustodyToldVia::Email => "EMAIL",
+        }
+    }
+}
+
 /// The employee's objection to a charge, and the answer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -216,11 +251,28 @@ pub struct CustodyDamageCase {
     pub due_amount: Option<Money>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub recovery: Option<CustodyRecovery>,
-    /// The last day to object.
+    /// The day he was told of the charge; null = not yet, so his time to object has not started and nothing
+    /// is deducted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub told_on: Option<CivilDate>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub told_via: Option<CustodyToldVia>,
+    /// The last day to object inside the company; null until he was told.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub objection_deadline: Option<CivilDate>,
+    /// The last day to go to the labour court (15 working days after he was told, Art. 91).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub court_deadline: Option<CivilDate>,
     /// The employee may still object today (once per case).
     pub may_object: bool,
+    /// The person who reads this may answer the open objection: he manages damage cases, it is not his own
+    /// case, and he did not decide the charge.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub may_answer: bool,
+    /// Papers and photos of the case that can be opened or are being checked (`GET /v1/files`, owner
+    /// `custody_damage_case`).
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub file_count: i64,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub objection: Option<CustodyObjection>,
     /// PAYROLL: the first month (its first day) whose run deducts.
@@ -306,6 +358,18 @@ pub struct CustodyDamageDecisionInput {
     pub reason: String,
 }
 
+/// Record that the employee was told of the charge outside the system.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct CustodyToldInput {
+    /// The day it was handed to him: on or after the day of the decision, not after today. His time to
+    /// object starts here.
+    pub told_on: CivilDate,
+    /// Not OPENED: that is recorded when he opens the case himself.
+    pub told_via: CustodyToldVia,
+}
+
 /// Give up what is left of a charge.
 #[derive(Debug, Clone, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -335,19 +399,21 @@ pub struct CustodyDamageFilter {
     pub status: Option<CustodyDamageStatus>,
     /// Only cases whose objection waits for an answer.
     pub objection_open: bool,
+    /// Only charges the employee was not told of yet.
+    pub not_told: bool,
 }
 
 // --- deadlines ----------------------------------------------------------------------------------
 
-/// The last day to object: `OBJECTION_WORKING_DAYS` days after `decided_on` that are neither the
-/// company's weekend nor an official holiday (pure).
-pub fn objection_deadline(
-    decided_on: NaiveDate,
+/// The last of `count` days after `start` that are neither in `weekend` nor an official holiday (pure).
+fn last_day(
+    start: NaiveDate,
+    count: u32,
     weekend: &[u8],
     holidays: &std::collections::BTreeSet<NaiveDate>,
 ) -> NaiveDate {
-    let mut left = OBJECTION_WORKING_DAYS;
-    let mut day = decided_on;
+    let mut left = count;
+    let mut day = start;
     for _ in 0..OBJECTION_SPAN_DAYS {
         if left == 0 {
             break;
@@ -358,6 +424,20 @@ pub fn objection_deadline(
         }
     }
     day
+}
+
+/// (last day inside the company, last day for the labour court) for an employee told on `told_on`: the
+/// court counts working days, the company `company_days` without official holidays, and never ends before
+/// the court's (pure).
+pub fn deadlines(
+    told_on: NaiveDate,
+    company_days: u16,
+    weekend: &[u8],
+    holidays: &std::collections::BTreeSet<NaiveDate>,
+) -> (NaiveDate, NaiveDate) {
+    let court = last_day(told_on, COURT_WORKING_DAYS, weekend, holidays);
+    let company = last_day(told_on, u32::from(company_days), &[], holidays);
+    (company.max(court), court)
 }
 
 /// The first day of the month of `day`.
@@ -537,8 +617,9 @@ fn check_decision(
     Ok((charge, reason))
 }
 
-/// Decides an OPEN case with a reason: a person, never a rule. A charge tells the employee
-/// (CUSTODY_CHARGED, `due_date` = the last day to object). Needs `custody.damage.manage` on him. 409
+/// Decides an OPEN case with a reason: a person, never a rule. A charge sends the employee a notice
+/// (CUSTODY_CHARGED); his time to object starts when he opens the case, or when HR records that he was told
+/// ([`tell`]). Needs `custody.damage.manage` on him. 409
 /// ALREADY_DECIDED. Audited (amounts, never the reason).
 pub async fn decide(
     module: &Custody,
@@ -555,25 +636,14 @@ pub async fn decide(
     let before = lock_managed(&mut tx, caller, id, today).await?;
     require_undecided(&before)?;
     let (charge, reason) = check_decision(input, before.estimated_cost.halalas())?;
-    let (status, deadline) = match charge {
-        None => (CustodyDamageStatus::NotCharged, None),
-        Some(_) => {
-            let until = today
-                .checked_add_days(Days::new(OBJECTION_SPAN_DAYS))
-                .unwrap_or(today);
-            let holidays = leave::holidays::official_between(&mut tx, today, until).await?;
-            let weekend = tenancy::current_settings(&mut tx).await?.weekend_days;
-            (
-                CustodyDamageStatus::Charged,
-                Some(objection_deadline(today, &weekend, &holidays)),
-            )
-        }
+    let status = match charge {
+        None => CustodyDamageStatus::NotCharged,
+        Some(_) => CustodyDamageStatus::Charged,
     };
-    let from_payroll = matches!(charge, Some((_, CustodyRecovery::Payroll)));
     sqlx::query(
-        "UPDATE custody_damage_cases SET status = $3, decided_at = $10, decided_by_membership_id = $4, \
+        "UPDATE custody_damage_cases SET status = $3, decided_at = $8, decided_by_membership_id = $4, \
          decision_reason = $5, charge_amount = $6::bigint, due_amount = $6::bigint, recovery = $7, \
-         objection_deadline = $8, deduct_month = $9, closed_at = CASE WHEN $6::bigint IS NULL THEN now() END, \
+         closed_at = CASE WHEN $6::bigint IS NULL THEN now() END, \
          closed_by_membership_id = CASE WHEN $6::bigint IS NULL THEN $4 END WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -583,8 +653,6 @@ pub async fn decide(
     .bind(&reason)
     .bind(charge.map(|(amount, _)| amount))
     .bind(charge.map(|(_, recovery)| recovery.db_value()))
-    .bind(deadline)
-    .bind(deadline.filter(|_| from_payroll).map(first_month_after))
     // The same clock as the last day to object.
     .bind(module.clock.now())
     .execute(&mut *tx)
@@ -596,10 +664,7 @@ pub async fn decide(
             &mut tx,
             NotificationKind::CustodyCharged,
             &after,
-            NotificationParams {
-                due_date: after.objection_deadline,
-                ..NotificationParams::default()
-            },
+            NotificationParams::default(),
             None,
         )
         .await?;
@@ -607,6 +672,120 @@ pub async fn decide(
     publish(&mut tx, &after).await?;
     tx.commit().await?;
     Ok(after)
+}
+
+/// The employee opens the case of his own charge: from now on he is told, and his time to object starts
+/// today. Opening it again changes nothing, nor does a case without an open charge. 404 for anyone else's.
+/// Audited.
+pub async fn seen(
+    module: &Custody,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    id: Uuid,
+) -> Result<CustodyDamageCase, AppError> {
+    let mut tx = module
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    let today = module.today();
+    let before = lock_own(&mut tx, caller, id, today).await?;
+    // Read again behind the row lock: just after midnight the employee must not lose a day (d0062-4).
+    let today = module.today();
+    let mut after = vec![if needs_telling(&before) {
+        write_told(&mut tx, &before, today, CustodyToldVia::Opened, None).await?;
+        changed(&mut tx, caller, meta, DAMAGE_TOLD, &before, today).await?
+    } else {
+        before
+    }];
+    for_reader(&mut tx, caller, &mut after).await?;
+    tx.commit().await?;
+    after.pop().ok_or_else(AppError::internal)
+}
+
+/// HR records the day and the way the employee was told of the charge outside the system (he has no account,
+/// or never opens it). Needs `custody.damage.manage` on him. 409 `status` NOT_CHARGED, `told_on`
+/// ALREADY_TOLD; 400 `told_on` IN_THE_FUTURE / BEFORE_DECISION, `told_via` NOT_ALLOWED. Once; audited.
+pub async fn tell(
+    module: &Custody,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    id: Uuid,
+    input: &CustodyToldInput,
+) -> Result<CustodyDamageCase, AppError> {
+    let mut tx = module
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    let today = module.today();
+    let before = lock_managed(&mut tx, caller, id, today).await?;
+    // Read again behind the row lock: just after midnight the employee must not lose a day (d0062-4).
+    let today = module.today();
+    require_charged(&before)?;
+    if !needs_telling(&before) {
+        return Err(conflict(
+            "The employee was already told of this charge.",
+            "told_on",
+            "ALREADY_TOLD",
+        ));
+    }
+    let mut problems = Vec::new();
+    let told_on = input.told_on.as_naive();
+    if told_on > today {
+        problems.push(field_error("told_on", "IN_THE_FUTURE"));
+    } else if before.decided_on.is_some_and(|decided| told_on < decided) {
+        problems.push(field_error("told_on", "BEFORE_DECISION"));
+    }
+    if input.told_via == CustodyToldVia::Opened {
+        problems.push(field_error("told_via", "NOT_ALLOWED"));
+    }
+    checked(problems)?;
+    let by = Some(caller.principal.membership_id);
+    write_told(&mut tx, &before, told_on, input.told_via, by).await?;
+    let after = changed(&mut tx, caller, meta, DAMAGE_TOLD, &before, today).await?;
+    tx.commit().await?;
+    Ok(after)
+}
+
+pub(crate) fn needs_telling(case: &CustodyDamageCase) -> bool {
+    case.status == CustodyDamageStatus::Charged && case.told_on.is_none()
+}
+
+/// Writes the day he was told with both last days, and the first month that may deduct.
+pub(crate) async fn write_told(
+    tx: &mut TenantTx,
+    case: &CustodyDamageCase,
+    told_on: NaiveDate,
+    via: CustodyToldVia,
+    recorded_by: Option<Uuid>,
+) -> Result<(), AppError> {
+    let until = told_on
+        .checked_add_days(Days::new(OBJECTION_SPAN_DAYS))
+        .unwrap_or(told_on);
+    let holidays = leave::holidays::official_between(tx, told_on, until).await?;
+    let settings = tenancy::current_settings(tx).await?;
+    let (company, court) = deadlines(
+        told_on,
+        settings.custody_objection_days,
+        &settings.weekend_days,
+        &holidays,
+    );
+    let from_payroll = case.recovery == Some(CustodyRecovery::Payroll);
+    sqlx::query(
+        "UPDATE custody_damage_cases SET told_on = $3, told_via = $4, told_recorded_by_membership_id = $5, \
+         objection_deadline = $6, court_deadline = $7, deduct_month = $8 WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(case.id)
+    .bind(told_on)
+    .bind(via.db_value())
+    .bind(recorded_by)
+    .bind(company)
+    .bind(court)
+    .bind(from_payroll.then(|| first_month_after(company)))
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("record that the employee was told"))?;
+    Ok(())
 }
 
 /// HR gives up what is left of a charge, with a reason; the employee is told. A payroll run that held
@@ -817,7 +996,32 @@ pub(crate) async fn changed(
         .await?
         .ok_or_else(AppError::internal)?;
     record(tx, caller, meta, action, Some(before), &after).await?;
-    Ok(after)
+    let mut after = vec![after];
+    for_reader(tx, caller, &mut after).await?;
+    after.pop().ok_or_else(AppError::internal)
+}
+
+/// What depends on who reads (`may_answer`), and the number of files. The caller checked that he may read
+/// every one of `cases`: each is his own, or he holds `custody.damage.manage` over its employee.
+async fn for_reader(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    cases: &mut [CustodyDamageCase],
+) -> Result<(), AppError> {
+    if cases.is_empty() {
+        return Ok(());
+    }
+    let own = own_employee(tx, caller).await?;
+    let ids: Vec<Uuid> = cases.iter().map(|case| case.id).collect();
+    let files =
+        files::lifecycle::count_of_records(tx, crate::damage_files::OWNER_TYPE, &ids).await?;
+    for case in cases {
+        case.may_answer = objection_open(case)
+            && own != Some(case.employee_id)
+            && case.decided_by != Some(caller.principal.membership_id);
+        case.file_count = files.get(&case.id).map_or(0, |count| count.usable);
+    }
+    Ok(())
 }
 
 async fn record(
@@ -849,7 +1053,8 @@ fn audit_view(case: &CustodyDamageCase) -> Value {
     json!({
         "assignment_id": case.assignment_id, "employee_id": case.employee_id, "cause": case.cause,
         "estimated_cost": case.estimated_cost, "status": case.status, "charge_amount": case.charge_amount,
-        "due_amount": case.due_amount, "recovery": case.recovery, "objection_deadline": case.objection_deadline,
+        "due_amount": case.due_amount, "recovery": case.recovery, "told_on": case.told_on, "told_via": case.told_via,
+        "objection_deadline": case.objection_deadline, "court_deadline": case.court_deadline,
         "objection": case.objection.as_ref().map(|o| o.status), "deducted_amount": case.deducted_amount,
         "paid_amount": case.paid_amount, "remaining": case.remaining,
     })
@@ -913,7 +1118,7 @@ macro_rules! case_select {
     () => {
         "SELECT c.id, c.assignment_id, c.employee_id, a.asset_code, a.name AS asset_name, c.cause, c.description, \
                 c.estimated_cost, c.status, c.decided_at, c.decided_by_membership_id, c.decision_reason, \
-                c.charge_amount, c.due_amount, c.recovery, c.objection_deadline, c.objection_status, c.objection_text, \
+                c.charge_amount, c.due_amount, c.recovery, c.told_on, c.told_via, c.court_deadline, c.objection_deadline, c.objection_status, c.objection_text, \
                 c.objected_at, c.answered_at, c.answer_reason, c.deduct_month, c.deducted_total, c.held_amount, \
                 c.paid_amount, c.paid_on, c.payment_reference, c.waive_reason, c.closed_at, c.created_at \
          FROM custody_damage_cases c \
@@ -946,8 +1151,10 @@ pub async fn get(
             return Err(AppError::not_found());
         }
     }
+    let mut found = vec![found];
+    for_reader(&mut tx, caller, &mut found).await?;
     tx.commit().await?;
-    Ok(found)
+    found.pop().ok_or_else(AppError::internal)
 }
 
 /// With `employee_id`: one's own cases, or `custody.damage.manage` on that employee; without it:
@@ -982,6 +1189,7 @@ pub async fn list(
         " AND ($2::uuid IS NULL OR c.employee_id = $2) AND ($3::text IS NULL OR c.status = $3) \
           AND (NOT $4::boolean OR (c.status = 'CHARGED' AND c.objection_status = 'SUBMITTED')) \
           AND ($5::timestamptz IS NULL OR (c.created_at, c.id) < ($5, $6)) \
+          AND (NOT $8::boolean OR (c.status = 'CHARGED' AND c.told_on IS NULL)) \
           ORDER BY c.created_at DESC, c.id DESC LIMIT $7"
     ))
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -991,6 +1199,7 @@ pub async fn list(
     .bind(after_at)
     .bind(after_id)
     .bind(i64::from(page.limit) + 1)
+    .bind(filter.not_told)
     .fetch_all(&mut *tx)
     .await
     .map_err(query_failed("list damage cases"))?;
@@ -1000,6 +1209,7 @@ pub async fn list(
         .map(|row| to_case(row, today))
         .collect::<Result<Vec<_>, _>>()
         .map_err(query_failed("decode damage case"))?;
+    for_reader(&mut tx, caller, &mut items).await?;
     tx.commit().await?;
     let limit = usize::try_from(page.limit).unwrap_or(usize::MAX);
     let more = items.len() > limit;
@@ -1078,7 +1288,10 @@ fn to_case(
         _ => None,
     };
     let decided_at: Option<DateTime<Utc>> = row.try_get("decided_at")?;
-    let deadline = day("objection_deadline")?;
+    let told_on = day("told_on")?;
+    let told_via: Option<String> = row.try_get("told_via")?;
+    // A deadline without the day he was told is of before 0062: it never started.
+    let deadline = day("objection_deadline")?.filter(|_| told_on.is_some());
     let charged = status == CustodyDamageStatus::Charged;
     let deducted: i64 = row.try_get("deducted_total")?;
     let held: i64 = row.try_get("held_amount")?;
@@ -1105,17 +1318,29 @@ fn to_case(
         decision_reason: row.try_get("decision_reason")?,
         charge_amount: money("charge_amount")?,
         due_amount: due,
-        recovery: recovery.as_deref().map(|value| {
-            if value == CustodyRecovery::Direct.db_value() {
-                CustodyRecovery::Direct
-            } else {
-                CustodyRecovery::Payroll
-            }
-        }),
+        recovery: match recovery.as_deref() {
+            None => None,
+            Some("PAYROLL") => Some(CustodyRecovery::Payroll),
+            Some("DIRECT") => Some(CustodyRecovery::Direct),
+            Some(_) => return Err(unknown("unknown recovery")),
+        },
+        told_on,
+        told_via: match told_via {
+            None => None,
+            Some(stored) => Some(
+                CustodyToldVia::ALL
+                    .into_iter()
+                    .find(|via| via.db_value() == stored)
+                    .ok_or_else(|| unknown("unknown way of telling"))?,
+            ),
+        },
         objection_deadline: deadline,
+        court_deadline: day("court_deadline")?,
         may_object: charged
             && objection.is_none()
-            && deadline.is_some_and(|last| today <= last.as_naive()),
+            && deadline.is_none_or(|last| today <= last.as_naive()),
+        may_answer: false,
+        file_count: 0,
         objection,
         deduct_from: day("deduct_month")?,
         deducted_amount: Money::from_halalas(deducted),
@@ -1143,17 +1368,24 @@ mod tests {
     }
 
     #[test]
-    fn the_objection_window_counts_working_days() {
+    fn the_two_periods_start_when_he_was_told() {
         // 2026-12-10 is a Thursday; Friday (5) and Saturday (6) are the weekend.
-        let decided = day(2026, 12, 10);
+        let told = day(2026, 12, 10);
+        let none = BTreeSet::new();
         assert_eq!(
-            objection_deadline(decided, &[5, 6], &BTreeSet::new()),
-            day(2026, 12, 31)
+            deadlines(told, 30, &[5, 6], &none),
+            (day(2027, 1, 9), day(2026, 12, 31))
         );
+        // The company's period never ends before the court's.
+        assert_eq!(
+            deadlines(told, 15, &[5, 6], &none),
+            (day(2026, 12, 31), day(2026, 12, 31))
+        );
+        // An official holiday counts in neither.
         let holiday: BTreeSet<_> = [day(2026, 12, 14)].into_iter().collect();
         assert_eq!(
-            objection_deadline(decided, &[5, 6], &holiday),
-            day(2027, 1, 3)
+            deadlines(told, 30, &[5, 6], &holiday),
+            (day(2027, 1, 10), day(2027, 1, 3))
         );
         assert_eq!(first_month_after(day(2026, 12, 31)), day(2027, 1, 1));
         assert_eq!(first_month_after(day(2027, 1, 3)), day(2027, 2, 1));

@@ -9,8 +9,11 @@ import type {
   ObjectionAnswerInput,
   ObjectionInput,
   PaymentInput,
+  ToldInput,
+  ToldVia,
   WaiveInput,
 } from '@/modules/custody/custodyTypes';
+import { type FilesDb, fileCounts, seedFile } from './filesHandlers';
 
 /**
  * Damage cases for `custodyHandlers.ts` (T-0154 B3: `backend/crates/custody/src/{damage,objections}.rs`), with the
@@ -23,7 +26,11 @@ export interface DamageStore {
   cases: DamageCase[];
   /** Cases the signed-in user decided: somebody else answers the objection to them. */
   decidedByMe: Set<string>;
+  /** The file store, for the papers of a case: {@link linkDamageFiles}. */
+  files?: FilesDb;
 }
+
+const FILE_OWNER = 'custody_damage_case';
 
 interface Custody {
   damage: DamageStore;
@@ -32,8 +39,9 @@ interface Custody {
   today: string;
 }
 
-/** 15 working days are three weeks without holidays; the server counts them from the company's weekend. */
-const deadlineFrom = (day: string) => addDays(day, 21);
+/** The labour court: 15 working days, three weeks without holidays. The company: the setting's 30 days. */
+const courtFrom = (day: string) => addDays(day, 21);
+const companyFrom = (day: string) => addDays(day, 30);
 const monthAfter = (day: string) => {
   const [year, month] = day.split('-').map(Number) as [number, number];
   return new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10);
@@ -75,23 +83,48 @@ export function addCase(db: Custody, item: Assignment, input: DamageUpdate): Dam
   return created;
 }
 
-export function decideCase(db: Custody, item: DamageCase, input: DamageDecisionInput): void {
+/** The time to object starts only when he is told: {@link tellCase}. */
+export function decideCase(item: DamageCase, input: DamageDecisionInput): void {
   Object.assign(item, { decided_at: NOW, decision_reason: input.reason });
   if (input.outcome === 'NO_CHARGE') return void Object.assign(item, { status: 'NOT_CHARGED', closed_at: NOW });
-  const deadline = deadlineFrom(db.today);
   Object.assign(item, {
     status: 'CHARGED',
     charge_amount: input.charge_amount,
     due_amount: input.charge_amount,
     recovery: input.recovery,
-    objection_deadline: deadline,
-    deduct_from: input.recovery === 'PAYROLL' ? monthAfter(deadline) : null,
   });
+}
+
+/** He was told (`damage::write_told`): both last days, and the first month that may deduct. */
+export function tellCase(item: DamageCase, on: string, via: ToldVia): void {
+  const company = companyFrom(on);
+  Object.assign(item, {
+    told_on: on,
+    told_via: via,
+    objection_deadline: company,
+    court_deadline: courtFrom(on),
+    deduct_from: item.recovery === 'PAYROLL' ? monthAfter(company) : null,
+  });
+}
+
+const untold = (item: DamageCase) => item.status === 'CHARGED' && !item.told_on;
+
+/** Who may open, add and remove the papers of a case: `custody/src/damage_files.rs`. */
+export function linkDamageFiles(db: Custody, files: FilesDb): void {
+  db.damage.files = files;
+  files.modules[FILE_OWNER] = (id, action) => {
+    const item = db.damage.cases.find((candidate) => candidate.id === id);
+    if (!item) return { status: 404 };
+    if (action === 'open') return null;
+    if (item.employee_id === db.meEmployeeId) return { status: 403 };
+    const allowed = item.status === 'OPEN' || (action !== 'remove' && item.status === 'CHARGED');
+    return allowed ? null : { status: 409, field: 'status', code: 'CASE_CLOSED' };
+  };
 }
 
 /**
  * For the demo: a phone of the signed-in user with an amount he may object to, a colleague's item that waits for the
- * decision, one with an objection to answer, and a lost one without a case.
+ * decision, one with an objection to answer, one he was not told of, and a lost one without a case.
  */
 export function seedDamage(db: Custody, colleagueId: string): void {
   const back = (n: number, employeeId: string, name: string, over: Partial<Assignment>): Assignment => {
@@ -109,11 +142,15 @@ export function seedDamage(db: Custody, colleagueId: string): void {
     return item;
   };
   const mine = addCase(db, back(10, db.meEmployeeId, 'جوال ميداني', { condition_in: 'DAMAGED' }), { description: 'الشاشة مكسورة والجهاز لا يعمل.', estimated_cost: 120_000 });
-  decideCase(db, mine, { outcome: 'CHARGE', charge_amount: 90_000, recovery: 'PAYROLL', reason: 'سقط الجهاز أثناء استخدامه خارج العمل.' });
+  decideCase(mine, { outcome: 'CHARGE', charge_amount: 90_000, recovery: 'PAYROLL', reason: 'سقط الجهاز أثناء استخدامه خارج العمل.' });
+  if (db.damage.files) seedFile(db.damage.files, FILE_OWNER, mine.id, { name: 'photo.jpg' });
   addCase(db, back(11, colleagueId, 'جهاز لوحي', { condition_in: 'GOOD', accessories: ['شاحن', 'قلم'], accessories_missing: ['قلم'] }), { description: 'لم يُعَد القلم مع الجهاز.', estimated_cost: 35_000 });
   const objected = addCase(db, back(12, colleagueId, 'عدة قياس', { condition_in: 'LOST' }), { description: 'لم توجد العدة عند الجرد.', estimated_cost: 60_000 });
-  decideCase(db, objected, { outcome: 'CHARGE', charge_amount: 60_000, recovery: 'DIRECT', reason: 'كانت في عهدته يوم الجرد.' });
+  decideCase(objected, { outcome: 'CHARGE', charge_amount: 60_000, recovery: 'DIRECT', reason: 'كانت في عهدته يوم الجرد.' });
+  tellCase(objected, db.today, 'OPENED');
   objected.objection = { status: 'SUBMITTED', text: 'سلّمتها لزميلي بطلب من المدير.', submitted_at: NOW, answered_at: null, answer_reason: null };
+  const unaware = addCase(db, back(14, colleagueId, 'كاميرا', { condition_in: 'DAMAGED' }), { description: 'العدسة مخدوشة ولا تصلح للتصوير.', estimated_cost: 80_000 });
+  decideCase(unaware, { outcome: 'CHARGE', charge_amount: 40_000, recovery: 'PAYROLL', reason: 'حُفظت دون غطاء.' });
   back(13, colleagueId, 'مفتاح المستودع', { condition_in: 'LOST' });
 }
 
@@ -121,7 +158,10 @@ function shown(db: Custody, item: DamageCase): DamageCase {
   const charged = item.status === 'CHARGED';
   return {
     ...item,
-    may_object: charged && item.objection === null && !!item.objection_deadline && db.today <= item.objection_deadline,
+    // As the server: also before he was told, when no last day exists yet.
+    may_object: charged && item.objection === null && (!item.objection_deadline || db.today <= item.objection_deadline),
+    may_answer: charged && item.objection?.status === 'SUBMITTED' && item.employee_id !== db.meEmployeeId && !db.damage.decidedByMe.has(item.id),
+    file_count: fileCounts(db.damage.files, FILE_OWNER, item.id).file_count,
     remaining: charged ? (item.due_amount ?? 0) - item.deducted_amount : 0,
   };
 }
@@ -158,7 +198,7 @@ export function createDamageHandlers(db: Custody): RequestHandler[] {
       const is = (key: string, value: string) => !query.get(key) || query.get(key) === value;
       const items = [...db.damage.cases]
         .reverse()
-        .filter((item) => is('employee_id', item.employee_id) && is('status', item.status) && (query.get('objection_open') !== 'true' || isOpen(item)));
+        .filter((item) => is('employee_id', item.employee_id) && is('status', item.status) && (query.get('objection_open') !== 'true' || isOpen(item)) && (query.get('not_told') !== 'true' || untold(item)));
       return HttpResponse.json({ items: items.map((item) => shown(db, item)), page: { has_more: false, next_cursor: null } });
     }),
     http.post('*/v1/custody/damage-cases', async ({ request }) => {
@@ -184,12 +224,27 @@ export function createDamageHandlers(db: Custody): RequestHandler[] {
     managed<DamageDecisionInput>('decision', (item, input) => {
       if (item.status !== 'OPEN') return conflict('status', 'ALREADY_DECIDED');
       if ((input.charge_amount ?? 0) > item.estimated_cost) return invalid('charge_amount', 'ABOVE_COST');
-      decideCase(db, item, input);
+      decideCase(item, input);
       db.damage.decidedByMe.add(item.id);
+      return null;
+    }),
+    mine('seen', (item) => {
+      if (untold(item)) tellCase(item, db.today, 'OPENED');
+      return null;
+    }),
+    managed<ToldInput>('told', (item, input) => {
+      if (item.status !== 'CHARGED') return conflict('status', 'NOT_CHARGED');
+      if (!untold(item)) return conflict('told_on', 'ALREADY_TOLD');
+      if (input.told_on > db.today) return invalid('told_on', 'IN_THE_FUTURE');
+      if (input.told_on < item.decided_at!.slice(0, 10)) return invalid('told_on', 'BEFORE_DECISION');
+      if (input.told_via === 'OPENED') return invalid('told_via', 'NOT_ALLOWED');
+      tellCase(item, input.told_on, input.told_via);
       return null;
     }),
     mine('objection', (item, input) => {
       if (item.status !== 'CHARGED') return conflict('status', 'NOT_CHARGED');
+      // Who objects knows of the charge.
+      if (untold(item)) tellCase(item, db.today, 'OPENED');
       if (item.objection) return conflict('status', 'OBJECTION_EXISTS');
       if (!shown(db, item).may_object) return conflict('objection_deadline', 'OBJECTION_DEADLINE_PASSED');
       item.objection = { status: 'SUBMITTED', text: input.text, submitted_at: NOW, answered_at: null, answer_reason: null };

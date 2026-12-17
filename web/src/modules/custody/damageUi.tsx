@@ -1,4 +1,4 @@
-import { BadgeCheckIcon, CircleAlertIcon, CircleMinusIcon, ClockIcon, GaugeIcon, HandCoinsIcon, type LucideIcon, MessageSquareWarningIcon } from 'lucide-react';
+import { BadgeCheckIcon, CircleAlertIcon, CircleMinusIcon, ClockIcon, GaugeIcon, HandCoinsIcon, type LucideIcon, MailIcon, MessageSquareWarningIcon } from 'lucide-react';
 import { useState } from 'react';
 import { Link, navigate } from '@/app/router';
 import { Button } from '@/components/ui/button';
@@ -19,6 +19,7 @@ type Tone = 'muted' | 'info' | 'success' | 'danger' | 'warning';
 
 const STAGE_LOOK: Record<DamageStage, { tone: Tone; icon: LucideIcon }> = {
   UNDECIDED: { tone: 'info', icon: GaugeIcon },
+  NOT_TOLD: { tone: 'warning', icon: MailIcon },
   CAN_OBJECT: { tone: 'warning', icon: ClockIcon },
   OBJECTED: { tone: 'warning', icon: MessageSquareWarningIcon },
   DUE: { tone: 'warning', icon: HandCoinsIcon },
@@ -113,9 +114,8 @@ function OpenCasesAtExit({ employeeId }: { employeeId: string }) {
         {open.map((item) => (
           <li key={item.id} className="flex flex-wrap items-center gap-x-3">
             <span className="wrap-anywhere">{item.asset_name}</span>
-            {item.status === 'OPEN' ? (
-              <span>{t('damage.stage.hr.UNDECIDED')}</span>
-            ) : (
+            <span>{t(`damage.stage.hr.${damageStageOf(item)}`)}</span>
+            {item.status === 'OPEN' ? null : (
               <span>
                 {t('damage.money.remaining')}: <Money halalas={item.remaining} unit />
               </span>

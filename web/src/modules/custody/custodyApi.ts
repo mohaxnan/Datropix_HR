@@ -22,6 +22,7 @@ import type {
   ObjectionInput,
   PaymentInput,
   ReturnInput,
+  ToldInput,
   TransferInput,
   UndertakingInput,
   WaiveInput,
@@ -66,6 +67,8 @@ export const custodyApi = {
       legal_entity_id?: string;
       /** OPEN and expected back on or before this day. */
       expected_before?: string;
+      /** Came back damaged, lost or incomplete, and nobody opened a damage case yet. */
+      without_case?: boolean;
       cursor?: string;
     } = {},
   ) =>
@@ -124,7 +127,7 @@ export const custodyApi = {
   /** With `employee_id` one employee's cases (his own, or with the right over him); without it the whole company's. */
   listDamageCases: (
     client: ApiClient,
-    query: { employee_id?: string; status?: DamageStatus; objection_open?: boolean; cursor?: string; limit?: number } = {},
+    query: { employee_id?: string; status?: DamageStatus; objection_open?: boolean; /** Charges he was not told of yet. */ not_told?: boolean; cursor?: string; limit?: number } = {},
   ) => client.GET('/v1/custody/damage-cases', { params: { query: compact({ limit: CUSTODY_PAGE_SIZE, ...query }) } }),
   getDamageCase: (client: ApiClient, id: string) => client.GET('/v1/custody/damage-cases/{case_id}', { params: damage(id) }),
   openDamageCase: (client: ApiClient, body: DamageInput) => client.POST('/v1/custody/damage-cases', { body }),
@@ -133,6 +136,10 @@ export const custodyApi = {
     client.PUT('/v1/custody/damage-cases/{case_id}', { params: damage(id), body }),
   decideDamageCase: (client: ApiClient, id: string, body: DamageDecisionInput) =>
     client.POST('/v1/custody/damage-cases/{case_id}/decision', { params: damage(id), body }),
+  /** The employee opened the case of his own charge: he is told, and his time to object starts. Again, it changes nothing. */
+  openCharge: (client: ApiClient, id: string) => client.POST('/v1/custody/damage-cases/{case_id}/seen', { params: damage(id) }),
+  /** HR told him outside the system: the day and the way, once. */
+  recordTold: (client: ApiClient, id: string, body: ToldInput) => client.POST('/v1/custody/damage-cases/{case_id}/told', { params: damage(id), body }),
   /** The employee, once, until the last day to object. */
   objectToCharge: (client: ApiClient, id: string, body: ObjectionInput) =>
     client.POST('/v1/custody/damage-cases/{case_id}/objection', { params: damage(id), body }),

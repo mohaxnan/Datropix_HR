@@ -311,13 +311,25 @@ request (notices never carry free text); an overdue return is told to who may ta
   the charge. A window that ends, or an objection that is filed, between the calculation and the lock does not refuse the run: it never took that charge.
 - B3-10 Whoever decided a charge that the run takes, or answered the objection to it, prepared that run: he does not approve it in somebody's place.
 - B3-11 With #528: a correction of a locked payslip leaves the charge alone, both stay together within half the wage, and deleting a run frees its charges.
-- B3-12 **Not released to a real company before the next PR** (law check, PR #531, rules file section 14). The 15 working days of Art. 91 are the time to go to
-  the labour court; the model work regulation gives 30 days to object inside the company, and both count from the day he was told. Today the period starts with
-  the decision, also for somebody without an account, who gets no notice. Next PR: the internal period is a company value (default 30 days, never below 15
-  working days); it starts when he was told (he opened the notice, or HR records the day and the way it was handed to him); nothing is taken before it is over;
-  the case shows him both ways and both dates. It needs a migration (the day he was told and how), so it is not in #530.
+- B3-12 (closed by the PR with migration 0062) Not released to a real company before the objection period starts when he was told (law check, PR #531).
+- B3-13 Being told is an act, not a notice: the screen calls `POST …/{case_id}/seen` when the employee opens the case (reading it with GET changes nothing), or
+  HR records the day and the way with `POST …/{case_id}/told` (signed paper, registered mail, e-mail). Once; the day never changes afterwards. Filing an
+  objection also proves that he knows.
+- B3-14 Inside the company: the setting `custody.objection_days` (15 to 90, default 30) in days without official holidays, and never ending before the 15
+  working days for the labour court. Both last days are fixed the day he is told; a later change of the setting moves nothing.
+- B3-15 Until he is told nothing is deducted, however late the run is: the charge stands on the payslip as `OBJECTION_WINDOW` without `until`.
+- B3-16 A case decided before 0062 counts as not told. #530 has no real data, so nothing was migrated.
+
+### Contract for the screens (migration 0062)
+`objection_deadline` and `deduct_from` are null until he was told; new `told_on`, `told_via`, `court_deadline`, `may_answer`, `file_count`. The employee's page of a case
+calls `/seen`. CUSTODY_CHARGED has no `due_date` any more: its text must not name a day. `OBJECTION_WINDOW` without `until` = not told yet. Filters: `not_told`
+(cases), `without_case` (assignments); summary `charges_not_told`, `returns_without_case`. Files: `owner_type` `custody_damage_case`, `owner_id` = the case.
+
+### Open
 - B3-8 Open: an amount HR types by hand under «damage or loss of company property» is not counted in the five days of these charges. The hint of T-0170
   looks at the typed amounts alone, and takes the day from the full wage where the charges take it from the basic wage (the lower one).
+- W0062-1 Open: an objection can only be filed from the employee's own account. One he hands in on paper (no account, or after the account was
+  closed) cannot be recorded by HR, so it has no effect on the case or on payroll. Needs a server step "HR records a paper objection" with its day.
 
 ## Part W3, custody damage on screen (claude-web, 2026-12-17, branch `task/T-0154-b3-web`, on the server of B3)
 ### What works
@@ -346,6 +358,25 @@ request (notices never carry free text); an overdue return is told to who may ta
 - No photos or papers on a case. No filter for returned items that still have no case: they are found one by one.
 - `decided_by` is not in the contract: the button to answer is also shown to the decider, who is then refused.
 - The end-of-service page shows open cases only to holders of `custody.damage.manage`; others read it in the refusal of the clearance.
+
+## Screens for 0062 (claude-web, 2026-12-17, branch `task/T-0154-told-web`, holds the server branch)
+### What works
+1. The employee opens the page of his own charge: it calls `/seen`, then shows the last day inside the company, the last day for the labour court and that he
+   was told. Before that no date stands anywhere: his list says that the time starts when he opens the case.
+2. HR sees on the case whether he was told, on which day and how, and records it when he was told outside the system (signed paper, registered mail, e-mail).
+3. `/custody/damage-cases` has two more lists with counts: employee not told, and items that came back without a case (a case is opened from there).
+4. Papers and photos on a case. The answer button only for who may answer.
+5. Notice, decision dialog, payslip and run warning name no fixed number of days; a charge that waits because he was not told says so.
+6. The box at the end of service says that a case may first need a decision or an answer to an objection.
+
+### Decisions (claude-web)
+- Seeing the list is not being told; only the page of the case is. If `/seen` fails, he can still read the decision and object, and no day is shown.
+- The day HR records is not filled in: a last day hangs on it and it cannot be changed. The dialog says both.
+- The decision dialog names no number; it says that the days are a company setting and links to it (group "violations" in the settings).
+- The two last days are shown side by side with one sentence: two separate ways, each with its own last day. Nothing is said about the outcome.
+
+### Gap of the server (open point W0062-1 above)
+- An objection can only come from the employee's own account. HR cannot record one he hands in on paper; the dialog tells HR to give him an account in time.
 
 ## Evidence (filled by owner before moving to review/)
 - B1, local (1 GB free memory, no Docker): `cargo clippy --workspace --tests -- -D warnings` clean;

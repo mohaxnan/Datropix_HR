@@ -11,34 +11,33 @@ import { useNarrow } from '@/modules/approvals/designer/designerUi';
 import { usePaged } from '@/modules/approvals/usePaged';
 import { PEOPLE_PATHS } from '@/modules/people/paths';
 import { useEmployeeDirectory } from '@/modules/time/timeUi';
+import { useAssignmentSteps } from './assignmentSteps';
 import { custodyApi } from './custodyApi';
 import type { CustodySummary, DamageCase, DamageStatus } from './custodyTypes';
-import { CustodyTabs, Money, moneyClasses, tdClasses, thClasses } from './custodyUi';
+import { AssignmentsTable, CustodyTabs, Money, moneyClasses, tdClasses, thClasses } from './custodyUi';
+import { notTold } from './damageModel';
 import { CaseLink, DamageBadge } from './damageUi';
 import { CUSTODY_PATHS } from './paths';
 import { useCustodyTranslation } from './useCustodyTranslation';
 
-type View = 'undecided' | 'objections' | 'due' | 'all';
-const VIEWS: ReadonlyArray<{ key: View; status?: DamageStatus; objections?: true; count?: keyof CustodySummary }> = [
+type View = 'undecided' | 'notTold' | 'objections' | 'due' | 'withoutCase' | 'all';
+const VIEWS: ReadonlyArray<{ key: View; status?: DamageStatus; objections?: true; untold?: true; count?: keyof CustodySummary }> = [
   { key: 'undecided', status: 'OPEN', count: 'damage_undecided' },
+  { key: 'notTold', untold: true, count: 'charges_not_told' },
   { key: 'objections', objections: true, count: 'objections_open' },
   { key: 'due', status: 'CHARGED' },
+  { key: 'withoutCase', count: 'returns_without_case' },
   { key: 'all' },
 ];
 
-/** `/custody/damage-cases`: what waits for a decision or an answer, what is still owed, and everything before. */
+/** `/custody/damage-cases`: what waits for a decision, for telling the employee or for an answer, what is still owed,
+ * and everything before; and the items that came back damaged, lost or incomplete and have no case yet. */
 export function DamageCasesPage() {
   const { t } = useCustodyTranslation();
   const client = useApiClient();
-  const directory = useEmployeeDirectory();
-  const narrow = useNarrow();
   const [view, setView] = useState<View>('undecided');
-  const { status, objections } = VIEWS.find((candidate) => candidate.key === view)!;
-  const list = usePaged((cursor) => custodyApi.listDamageCases(client, { status, objection_open: objections, cursor }), [client, status, objections]);
   const summary = useApiLoad(() => custodyApi.summary(client), [client]);
   const counts = summary.state.status === 'ready' ? summary.state.data : null;
-  const name = (item: DamageCase) => directory.name(item.employee_id) || t('common.unknownEmployee');
-  const caption = t('damage.list.caption');
   return (
     <>
       <PageHeader title={t('damage.list.title')} subtitle={t('damage.list.subtitle')} />
@@ -52,6 +51,22 @@ export function DamageCasesPage() {
         value={view}
         onChange={setView}
       />
+      {view === 'withoutCase' ? <WithoutCase /> : <Cases key={view} view={view} />}
+    </>
+  );
+}
+
+function Cases({ view }: { view: View }) {
+  const { t } = useCustodyTranslation();
+  const client = useApiClient();
+  const directory = useEmployeeDirectory();
+  const narrow = useNarrow();
+  const { status, objections, untold } = VIEWS.find((candidate) => candidate.key === view)!;
+  const list = usePaged((cursor) => custodyApi.listDamageCases(client, { status, objection_open: objections, not_told: untold, cursor }), [client, status, objections, untold]);
+  const name = (item: DamageCase) => directory.name(item.employee_id) || t('common.unknownEmployee');
+  const caption = t('damage.list.caption');
+  return (
+    <>
       {list.state.status === 'loading' ? (
         <LoadingState lines={5} />
       ) : list.state.status === 'failed' ? (
@@ -115,6 +130,32 @@ export function DamageCasesPage() {
   );
 }
 
+/** Items that came back damaged, lost or incomplete, and nobody looked into it: a case is opened from here. */
+function WithoutCase() {
+  const { t } = useCustodyTranslation();
+  const client = useApiClient();
+  const directory = useEmployeeDirectory();
+  const list = usePaged((cursor) => custodyApi.listAssignments(client, { without_case: true, cursor }), [client]);
+  const steps = useAssignmentSteps(list.reload);
+  if (list.state.status === 'loading') return <LoadingState lines={5} />;
+  if (list.state.status === 'failed') return <ApiFailureState failure={list.state.failure} onRetry={list.reload} />;
+  if (list.items.length === 0) return <EmptyState icon={PackageSearchIcon} title={t('damage.list.empty.withoutCase')} description={t('damage.list.withoutCaseHint')} />;
+  return (
+    <>
+      <p className="mb-4 text-sm text-muted-foreground">{t('damage.list.withoutCaseHint')}</p>
+      {steps.notice}
+      <AssignmentsTable
+        assignments={list.items}
+        caption={t('damage.list.view.withoutCase')}
+        holder={(assignment) => directory.name(assignment.employee_id) || t('common.unknownEmployee')}
+        actions={steps.actions}
+      />
+      <LoadMore hasMore={list.hasMore} loading={list.loadingMore} failure={list.moreFailure} onClick={() => void list.loadMore()} />
+      {steps.dialogs}
+    </>
+  );
+}
+
 /** One case as a card: on a phone, and on the employee's own page. */
 export function DamageCard({ item, holder, own = false }: { item: DamageCase; holder?: string; own?: boolean }) {
   const { t } = useCustodyTranslation();
@@ -134,6 +175,7 @@ export function DamageCard({ item, holder, own = false }: { item: DamageCase; ho
         </p>
       ) : null}
       {item.may_object && item.objection_deadline ? <p>{t(own ? 'damage.untilOwn' : 'damage.until', { date: dates.civil(item.objection_deadline) })}</p> : null}
+      {own && notTold(item) ? <p>{t('damage.startsOwn')}</p> : null}
       <CaseLink id={item.id} of={item.asset_name} />
     </li>
   );

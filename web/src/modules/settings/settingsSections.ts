@@ -364,6 +364,7 @@ export const AFFECTS: Readonly<Record<string, string>> = {
   'alerts.disabled_kinds': 'alerts',
   'today.show_birthdays': 'today',
   'discipline.statement_window_days': 'statement_window',
+  'custody.objection_days': 'custody_objection',
   'general.timezone': 'timezone',
   'display.calendar': 'display',
   'display.digits': 'display',

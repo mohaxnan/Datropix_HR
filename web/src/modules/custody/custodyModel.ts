@@ -418,6 +418,7 @@ const REFUSALS: Readonly<Record<string, string>> = {
   'status.ALREADY_DECIDED': 'decidedAlready',
   'status.NOT_CHARGED': 'chargeClosed',
   'status.OBJECTION_EXISTS': 'objectedAlready',
+  'told_on.ALREADY_TOLD': 'toldAlready',
   'objection_deadline.OBJECTION_DEADLINE_PASSED': 'objectionLate',
   'status.OBJECTION_NOT_OPEN': 'objectionClosed',
   'status.OBJECTION_OPEN': 'objectionWaits',
@@ -463,6 +464,7 @@ export function serverFieldError(detail: { field: string; code: string }): { fie
   };
   if (!detail.field || refusalOf([detail])) return null;
   if (detail.field === 'name_ar' && detail.code === 'DUPLICATE') return { field: 'name_ar', key: 'error.duplicateType' };
+  if (detail.field === 'told_on' && detail.code === 'BEFORE_DECISION') return { field: 'told_on', key: 'damage.error.toldBeforeDecision' };
   if (detail.code === 'OUT_OF_RANGE' && ['estimated_cost', 'charge_amount', 'amount'].includes(detail.field)) return { field: detail.field, key: 'damage.error.amount' };
   return { field: detail.field, key: KEYS[detail.code] ?? 'form.invalid' };
 }

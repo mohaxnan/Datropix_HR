@@ -10,7 +10,7 @@ import {
   submitMockRequest,
 } from './approvalsHandlers';
 import { seedCompanyNames } from './companyNameHandlers';
-import { seedDamage } from './custodyDamageMock';
+import { linkDamageFiles, seedDamage } from './custodyDamageMock';
 import { createCustodyDb, createCustodyHandlers } from './custodyHandlers';
 import { departmentHeadFor } from './departmentHeads';
 import { seedDrafts } from './draftHandlers';
@@ -90,6 +90,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   approvals.lastApproval = loanGuard(loans);
   linkDecisionPapers(people, files);
   const custody = createCustodyDb({ people, withRequests: true });
+  linkDamageFiles(custody, files);
   seedDamage(custody, people.employees[1]!.id);
   const discipline = createDisciplineDb({ people });
   const letters = createLettersDb({ people });
