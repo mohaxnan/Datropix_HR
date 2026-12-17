@@ -43,6 +43,7 @@ function defaults(): SettingView[] {
     row('payroll.late_deduction', 'ATTENDANCE', 'STRING', 'MINUTE_RATE', 'NONE'),
     row('payroll.late_allowance_minutes', 'ATTENDANCE', 'INTEGER', 0),
     row('payroll.overtime_day_hours', 'PAYROLL', 'STRING', 'EIGHT_OR_CONTRACT'),
+    row('payroll.receipt_reminder_days', 'PAYROLL', 'INTEGER', 3),
     row('payroll.attendance_source', 'ATTENDANCE', 'STRING', 'CONFIRMED_SHEET'),
     row('payroll.early_leave_deduction', 'ATTENDANCE', 'STRING', 'UNSET'),
     row('payroll.short_hours_deduction', 'ATTENDANCE', 'STRING', 'UNSET'),

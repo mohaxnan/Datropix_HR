@@ -12,6 +12,7 @@ export type Letter = Schemas['Letter'];
 export type MyViolation = Schemas['MyViolation'];
 export type MyViolationPage = Schemas['MyViolationPage'];
 export type ViolationStatus = Schemas['ViolationStatus'];
+export type SalaryAnswerInput = Schemas['SalaryAnswerInput'];
 export type MyPayslipItem = Schemas['MyPayslipItem'];
 export type MyPayslipPage = Schemas['MyPayslipPage'];
 export type AttendanceToday = Schemas['AttendanceToday'];

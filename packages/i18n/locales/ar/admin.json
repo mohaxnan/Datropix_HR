@@ -307,6 +307,10 @@
       "leave_sick_paper_less_chosen": {
         "label": "اخترنا ألّا يلزم مستند مع كل إجازة مرضية",
         "desc": "يمنع تكرار السؤال عن المستند. لا يغيّر متى يلزم المستند: يُحدَّد ذلك في أنواع الإجازات."
+      },
+      "payroll_receipt_reminder_days": {
+        "label": "تذكير الموظف بتأكيد استلام راتبه (بالأيام)",
+        "desc": "إذا سُجّل صرف راتب ولم يجب الموظف: استلمت، أو لم أستلم، يصله تذكير واحد بعد هذه الأيام (1–30). السكوت لا يُحسب استلامًا."
       }
     },
     "ramadan": {
@@ -785,7 +789,8 @@
       "work_ramadan_ranges": "رمضان، دوام رمضان، تواريخ رمضان، ramadan, ramadan dates",
       "payroll_cash_exemption_reference": "نقد، كاش، صرف نقدي، إعفاء، حماية الأجور، cash, exemption, wage protection",
       "payroll_cash_exemption_date": "نقد، كاش، إعفاء، cash, exemption",
-      "leave_sick_paper_less_chosen": "تقرير طبي، إجازة مرضية، مستند، sick leave, medical report"
+      "leave_sick_paper_less_chosen": "تقرير طبي، إجازة مرضية، مستند، sick leave, medical report",
+      "payroll_receipt_reminder_days": "استلام الراتب، تأكيد الراتب، لم أستلم، تذكير، salary receipt, reminder, received"
     },
     "perm": {
       "platform_company_update": "تعديل ملف الشركة",
