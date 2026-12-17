@@ -11851,6 +11851,11 @@ export interface components {
              */
             overtime: components["schemas"]["RunAttendanceOvertime"][];
             /**
+             * @description The mark of who may be paid twice in the last calculation, for what and how much: sent back as
+             *     `accept_repeats` when HR finds this list right. Null when nobody is.
+             */
+            repeats_check: string | null;
+            /**
              * @description The sheet of the run's legal entity, and those of people who moved to it in the month. Empty unless the
              *     source is CONFIRMED_SHEET.
              */
@@ -21635,8 +21640,11 @@ export interface operations {
     reviewPayrollRun: {
         parameters: {
             query?: {
-                /** @description True: HR looked at the people of 409 MAY_PAY_TWICE and both payments are right (default false). */
-                accept_repeats?: boolean;
+                /**
+                 * @description HR looked at who may be paid twice and both payments are right: the mark of that list, `repeats_check` of
+                 *     the 409 MAY_PAY_TWICE or of `GET …/attendance`. Without it such a run is refused.
+                 */
+                accept_repeats?: string;
             };
             header?: never;
             path: {
@@ -21646,7 +21654,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The run, REVIEWED and waiting in its approval chain (approval_request_id). 409 `status` NOT_CALCULATED; 409 `run` ATTENDANCE_NOT_CONFIRMED while the attendance sheet of the month is open and ATTENDANCE_CHANGED when it was confirmed, or opened, after the calculation (calculate again); 409 `run` MAY_PAY_TWICE with `employee:<code>` details OVERTIME_TWICE or ADDED_DAYS_MAY_REPEAT: an entry by hand may pay what the attendance sheet pays too; 409 `run` ENTRIES_CHANGED when `needs_recalculation` is true (calculate it again first). 409 `run` INPUTS_CHANGED when the pay would be different now; the run is then marked `needs_recalculation`, and every changed person is one or more details `employee:<code>` with the reason: EMPLOYEE_ADDED, EMPLOYEE_REMOVED, EMPLOYMENT_DATES_CHANGED, WAGE_CHANGED, ATTENDANCE_CHANGED, LEAVE_CHANGED, LOAN_CHANGED, PENALTY_CHANGED, GOSI_CHANGED, PAY_CHANGED (another reason). 409 `run` PAYROLL_BUSY when data it depends on kept changing during the check: nothing was done, try again. */
+            /** @description The run, REVIEWED and waiting in its approval chain (approval_request_id). 409 `status` NOT_CALCULATED; 409 `run` ATTENDANCE_NOT_CONFIRMED while the attendance sheet of the month is open and ATTENDANCE_CHANGED when it was confirmed, or opened, after the calculation (calculate again); 409 `run` MAY_PAY_TWICE with `employee:<code>` details OVERTIME_TWICE or ADDED_DAYS_MAY_REPEAT: an entry by hand may pay what the attendance sheet pays too. The detail `repeats_check:<value>` is the mark of that list: `accept_repeats=<value>` sends the run when both are right; 409 `accept_repeats` CHANGED with the new list and mark when it is another list by then; 409 `run` ENTRIES_CHANGED when `needs_recalculation` is true (calculate it again first). 409 `run` INPUTS_CHANGED when the pay would be different now; the run is then marked `needs_recalculation`, and every changed person is one or more details `employee:<code>` with the reason: EMPLOYEE_ADDED, EMPLOYEE_REMOVED, EMPLOYMENT_DATES_CHANGED, WAGE_CHANGED, ATTENDANCE_CHANGED, LEAVE_CHANGED, LOAN_CHANGED, PENALTY_CHANGED, GOSI_CHANGED, PAY_CHANGED (another reason). 409 `run` PAYROLL_BUSY when data it depends on kept changing during the check: nothing was done, try again. */
             200: {
                 headers: {
                     [name: string]: unknown;

@@ -19,9 +19,10 @@ use attendance::compute::{AttendanceTotals, DayStatus};
 use attendance::sheet::{PayDays, PayMonth, PaySheet, SheetDayValue};
 use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
-use kernel::{AppError, FieldError};
+use kernel::AppError;
 use leave::law::PayTier;
 use people::directory::EmployeeFacts;
+use ring::digest;
 use serde::{Deserialize, Serialize};
 use tenancy::settings::{
     CompanySettings, OvertimeDayRule, SheetAttendanceSource, SheetDeductionRule, SheetPolicy,
@@ -30,7 +31,8 @@ use uuid::Uuid;
 
 use crate::attendance_difference::{self, DueDifferences, PaidDifference};
 use crate::calc::{
-    AttendanceMinutes, DEDUCTED_DAYS_MAY_REPEAT, EmployeeMonth, LateRule, day_minutes,
+    AttendanceMinutes, DEDUCTED_DAYS_MAY_REPEAT, EmployeeMonth, LateRule, WORK_DAYS_ADDED,
+    day_minutes,
 };
 use crate::payslips::{CarriedLine, CarryReason, Payslip, payslips_of};
 use crate::runs::PayrollRun;
@@ -846,37 +848,85 @@ pub(crate) async fn moved_since_sent(
     Ok(used.moved(&in_force).then(changed))
 }
 
-/// 409 `run` MAY_PAY_TWICE while a payslip of `run` may pay the same overtime or days twice, with the
-/// warning of each person as an `employee:<code>` detail.
+/// While a payslip of `run` may pay the same overtime or days twice: 409 `run` MAY_PAY_TWICE, with the warning
+/// of each person as an `employee:<code>` detail and the mark of this list as `repeats_check:<value>`. `accepted`
+/// = the mark of the list HR saw and found right: another list now is 409 `accept_repeats` CHANGED with the new
+/// one (q529-3). Returns whether an acceptance was needed and given.
 pub(crate) async fn refuse_paying_twice(
     tx: &mut TenantTx,
     run: &PayrollRun,
-) -> Result<(), AppError> {
+    accepted: Option<&str>,
+) -> Result<bool, AppError> {
     let payslips = payslips_of(tx, run.id, None).await?;
-    let people = twice_in(&payslips);
-    if people.is_empty() {
-        return Ok(());
+    let Some(check) = repeats_check(&payslips)? else {
+        return Ok(false);
+    };
+    if accepted == Some(check.as_str()) {
+        return Ok(true);
     }
-    let mut error = conflict(
-        "Some employees may be paid twice for the same overtime or days: by an entry and by the attendance sheet. Remove the entry, or send the run with `accept_repeats` when both are right.",
-        "run",
-        "MAY_PAY_TWICE",
-    );
-    error.details.extend(people);
+    let mut error = match accepted {
+        None => conflict(
+            "Some employees may be paid twice for the same overtime or days: by an entry and by the attendance sheet. Remove the entry, or send the run again and accept this list when both are right.",
+            "run",
+            "MAY_PAY_TWICE",
+        ),
+        Some(_) => conflict(
+            "Who may be paid twice changed since you looked. Look at the list again.",
+            "accept_repeats",
+            "CHANGED",
+        ),
+    };
+    let mark = field_error(format!("repeats_check:{check}"), "REPEATS_CHECK");
+    error.details.push(mark);
+    for payslip in &payslips {
+        let field = format!("employee:{}", payslip.employee_code);
+        let codes = repeats_of(payslip).into_iter();
+        error
+            .details
+            .extend(codes.map(|code| field_error(field.clone(), code)));
+    }
     Err(error)
 }
 
-fn twice_in(payslips: &[Payslip]) -> Vec<FieldError> {
-    let mut found = Vec::new();
+fn repeats_of(payslip: &Payslip) -> Vec<&'static str> {
+    let warned = |code: &&str| payslip.warnings.iter().any(|warning| warning == code);
+    MAY_PAY_TWICE.into_iter().filter(warned).collect()
+}
+
+/// A mark of who may be paid twice, for what and how much; None = nobody. The same list after another
+/// calculation has the same mark.
+pub(crate) fn repeats_check(payslips: &[Payslip]) -> Result<Option<String>, AppError> {
+    let mut list = Vec::new();
     for payslip in payslips {
-        for code in MAY_PAY_TWICE {
-            if payslip.warnings.iter().any(|warning| warning == code) {
-                let field = format!("employee:{}", payslip.employee_code);
-                found.push(field_error(field, code));
-            }
+        let codes = repeats_of(payslip);
+        if codes.is_empty() {
+            continue;
         }
+        let found = payslip.facts.attendance.as_ref();
+        let differences = found.into_iter().flat_map(|found| &found.differences);
+        let differences: Vec<_> = differences.map(|d| (&d.month, d.amount)).collect();
+        let lines = payslip.lines.iter();
+        let paid: Vec<_> = lines
+            .filter(|line| ["OVERTIME", WORK_DAYS_ADDED].contains(&line.code.as_str()))
+            .map(|line| (&line.code, line.quantity, line.amount))
+            .collect();
+        list.push(serde_json::json!([
+            payslip.employee_id,
+            codes,
+            payslip.facts.overtime_minutes,
+            found.map(|found| found.overtime_minutes),
+            paid,
+            differences,
+        ]));
     }
-    found
+    if list.is_empty() {
+        return Ok(None);
+    }
+    list.sort_by_cached_key(ToString::to_string);
+    let text = serde_json::to_vec(&list).map_err(|_| AppError::internal())?;
+    let hash = digest::digest(&digest::SHA256, &text);
+    let hash = hash.as_ref().iter();
+    Ok(Some(hash.map(|byte| format!("{byte:02x}")).collect()))
 }
 
 #[cfg(test)]
