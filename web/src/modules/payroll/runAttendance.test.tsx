@@ -66,15 +66,15 @@ beforeEach(() => window.history.replaceState(null, '', '/'));
 describe('where the run takes attendance from', () => {
   it('an open sheet: a trial, with the way to the sheet and the overtime it pays by itself', async () => {
     const api = await setup();
-    api.show();
+    const { user } = api.show();
     const region = await block();
     expect(await within(region).findByText(/attendance sheet is not confirmed\. You can calculate as a trial/)).toBeInTheDocument();
     expect(within(region).getByRole('link', { name: 'Open the attendance sheet' })).toHaveAttribute(
       'href',
       `/time/sheet?entity=${api.run.legal_entity_id}&month=${MONTH}`,
     );
-    expect(within(region).getByText('Overtime from the sheet for 1 employee')).toBeInTheDocument();
-    expect(within(region).getByText(/From the sheet: 2:00 h/)).toBeInTheDocument();
+    await user.click(within(region).getByText('Overtime from the sheet for 1 employee'));
+    expect(await within(region).findByText(/From the sheet: 2:00 h/)).toBeInTheDocument();
     expect(within(region).queryByText(/both are paid/)).toBeNull();
   });
 
@@ -84,12 +84,13 @@ describe('where the run takes attendance from', () => {
     api.db.attendance.leftOut.add(api.second.id);
     api.db.attendance.differences.set(api.first.id, [{ month: shiftMonth(MONTH, -1), amount: 20_000 }]);
     await api.calculate();
-    api.show();
+    const { user } = api.show();
     const region = await block();
     expect(await within(region).findByText(/^Attendance numbers come from the confirmed/)).toBeInTheDocument();
     expect(within(region).getByText(new RegExp(`^Confirmed by ${api.second.full_name_en} on .* · version 3$`))).toBeInTheDocument();
     expect(within(region).getByText('1 employee is left out of the sheet and paid with no effect from attendance')).toBeInTheDocument();
-    expect(within(region).getByText('1 attendance difference from an earlier month').closest('details')).toHaveTextContent('+200.00');
+    await user.click(within(region).getByText('1 attendance difference from an earlier month'));
+    expect(await within(region).findByText('+200.00', { exact: false })).toBeInTheDocument();
   });
 
   it.each([
@@ -129,10 +130,11 @@ describe('where the run takes attendance from', () => {
     const api = await setup();
     api.db.attendance.sourceBefore = 'LIVE';
     await api.calculate();
-    api.show();
+    const { user } = api.show();
     const region = await block();
-    const table = await within(region).findByRole('table', { name: 'What the same employee is paid with each choice', hidden: true });
-    expect(within(table).getAllByRole('row', { hidden: true }).map((row) => row.lastElementChild?.textContent)).toEqual(['Paid', '6,070.83', '5,800.00', '6,000.00']);
+    await user.click(await within(region).findByText('How does attendance affect pay?'));
+    const table = await within(region).findByRole('table', { name: 'What the same employee is paid with each choice' });
+    expect(within(table).getAllByRole('row').map((row) => row.lastElementChild?.textContent)).toEqual(['Paid', '6,070.83', '5,800.00', '6,000.00']);
     expect(within(region).getByText('What changed for a company that already runs payroll here?')).toBeInTheDocument();
     expect(await screen.findByText(/takes attendance from another place than the last locked run did/)).toBeInTheDocument();
   });

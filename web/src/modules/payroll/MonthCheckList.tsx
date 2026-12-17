@@ -11,6 +11,7 @@ import { usePick } from '@/modules/approvals/approvalsUi';
 import { AttendanceSourceHelp } from './AttendanceSourceHelp';
 import { type CheckPerson, type CheckReason, type MonthCheck, WAITING, fixOf, groupsOf, isMonthNote, isSent, reasonChoices, reasonKey } from './monthModel';
 import { leaveForRow } from './returnToRow';
+import { Fold } from './RunAttendanceBlock';
 import { type Checked, isPayrollBusy } from './useMonthCheck';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
@@ -91,12 +92,11 @@ function Found({ check, wanted, onWanted }: { check: MonthCheck; wanted: string;
         <InlineMessage key={note} tone="info" className="mb-3">
           <p>{t(`payMonth.note.${note}`)}</p>
           {note === 'ATTENDANCE_SOURCE_CHANGED' ? (
-            <details className="mt-2">
-              <summary className="cursor-pointer rounded-input py-1 font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring">{t('source.upgrade.title')}</summary>
-              <div className="mt-2 rounded-input bg-card p-3 text-card-foreground">
+            <div className="mt-2 rounded-input bg-card text-card-foreground">
+              <Fold title={t('runAttendance.help')}>
                 <AttendanceSourceHelp upgradeOpen />
-              </div>
-            </details>
+              </Fold>
+            </div>
           ) : null}
         </InlineMessage>
       ))}

@@ -52,6 +52,7 @@
     "payroll_run": "مسير الرواتب",
     "eos_settlement": "تسوية نهاية الخدمة",
     "loan_change": "طلب تغيير السلفة",
+    "short_absence": "طلب الاستئذان",
     "custody_request": "طلب العهدة"
   },
   "payrollRun": {
@@ -116,6 +117,7 @@
     "LOAN_CHANGE_DECIDED_NOT_APPLIED": "لم يُنفَّذ طلب تغيير سلفتك. افتح السلفة لترى السبب.",
     "LOAN_CHANGE_DECIDED": "صدر القرار في طلب تغيير سلفتك.",
     "LEAVE_CANCELLED": "ألغت الموارد البشرية إجازتك المعتمدة التي تبدأ في {{date}}. السبب في صفحة إجازاتك.",
+    "SHORT_ABSENCE_WITHDRAWN": "ألغت الموارد البشرية استئذانك المعتمد ليوم {{date}}. السبب في صفحة الطلب.",
     "CUSTODY_DISPUTED": "اعترض {{name}} على عهدة سُلّمت له في {{date}}. صحّح التسليم أو ألغه.",
     "CUSTODY_REQUEST_WAITING": "طلب عهدة لـ{{name}} ينتظرك. المطلوب في {{date}}.",
     "CUSTODY_RETURN_DUE": "موعد إعادة عهدة لديك: {{date}}.",

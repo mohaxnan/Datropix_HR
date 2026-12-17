@@ -10,6 +10,7 @@ import { useDateFormatters } from '@/lib/date';
 import { cn } from '@/lib/utils';
 import { LeaveApprovalDetails, isLeaveApproval } from '@/modules/leave/LeaveApprovalDetails';
 import { CorrectionApprovalDetails, isCorrectionApproval } from '@/modules/time/CorrectionApprovalDetails';
+import { ShortAbsenceApprovalDetails, isShortAbsenceApproval } from '@/modules/time/ShortAbsenceApprovalDetails';
 import { RequestTasks } from '@/modules/tasks/RequestTasks';
 import { PayrollApprovalDetails, isPayrollApproval } from '@/modules/payroll/PayrollApprovalDetails';
 import { listOfOpened } from './allRequests';
@@ -36,6 +37,7 @@ import { AnswersSection } from './designer/AnswersSection';
 import { PrintRequest } from './PrintRequest';
 import { RemindControl, type ReminderState } from './RemindControl';
 import { CancelDialog, DecisionDialog, ResubmitDialog } from './RequestDialogs';
+import { useIsAboutMe } from './forWhom';
 import { isBuiltInType, isSentFromRecord } from './requestFacts';
 import { factsSource, hasSomethingToEdit } from './resubmitFacts';
 import { RequestFactsList } from './requestFactsUi';
@@ -122,6 +124,9 @@ export function RequestDetailPage({ id }: { id: string }) {
           employeeName={request.subject ? person(request.subject) : t('fact.noName')}
         />
       ) : null}
+      {isShortAbsenceApproval(request) ? (
+        <ShortAbsenceApprovalDetails request={request} employeeName={request.subject ? person(request.subject) : t('fact.noName')} />
+      ) : null}
       {isPayrollApproval(request) ? <PayrollApprovalDetails request={request} /> : null}
       <AnswersSection
         fields={state.data.form_fields}
@@ -134,8 +139,8 @@ export function RequestDetailPage({ id }: { id: string }) {
           request={request}
           typeName={typeName}
           withheld={state.data.facts_withheld === true}
-          // A form's answers are shown above and its facts are copies of them; the payroll run has its own card.
-          showFacts={!isPayrollApproval(request) && (isBuiltInType(request.request_type_code) || state.data.form_fields.length === 0)}
+          // A form's answers are shown above and its facts are copies of them; the payroll run and the short absence have their own cards.
+          showFacts={!isPayrollApproval(request) && !isShortAbsenceApproval(request) && (isBuiltInType(request.request_type_code) || state.data.form_fields.length === 0)}
         />
         <PathSection detail={state.data} onReminder={(next) => setData({ ...state.data, ...next })} onStale={reload} />
       </div>
@@ -365,12 +370,14 @@ function Actions({
   onDialog: (dialog: Dialog) => void;
 }) {
   const { t } = useApprovalsTranslation();
+  const aboutMe = useIsAboutMe(request);
   const open = request.status === 'IN_APPROVAL' || request.status === 'RETURNED';
   if (!open) return null;
   // Everybody else reads the request: the path above says whom it waits for.
   const mayDecide = request.status === 'IN_APPROVAL' && canDecide;
   return (
     <div className="mt-6 flex flex-wrap items-center gap-2 empty:hidden">
+      {aboutMe && request.status === 'IN_APPROVAL' ? <p className="text-sm text-muted-foreground">{t('detail.aboutYou')}</p> : null}
       {mayDecide ? (
         <div role="group" aria-label={t('detail.yourDecision')} className="flex flex-wrap gap-2">
           <Button type="button" onClick={() => onDialog({ kind: 'decide', decision: 'APPROVE' })}>

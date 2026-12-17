@@ -1,5 +1,5 @@
 import { CircleCheckIcon, InfoIcon, TriangleAlertIcon } from 'lucide-react';
-import { type ReactNode, useId } from 'react';
+import { type ReactNode, useId, useState } from 'react';
 import { Link } from '@/app/router';
 import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
@@ -189,11 +189,13 @@ function Person({ employee }: { employee: Employee }) {
   );
 }
 
-function Fold({ title, open, children }: { title: string; open?: boolean; children: ReactNode }) {
+/** Closed, its content is not in the page at all: the run already has long tables. */
+export function Fold({ title, open = false, children }: { title: string; open?: boolean; children: ReactNode }) {
+  const [shown, setShown] = useState(open);
   return (
-    <details open={open} className="rounded-input border border-border px-4 text-sm">
+    <details open={shown} onToggle={(event) => event.target === event.currentTarget && setShown(event.currentTarget.open)} className="rounded-input border border-border px-4 text-sm">
       <summary className="cursor-pointer rounded-input py-2.5 font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring">{title}</summary>
-      <div className="pb-3">{children}</div>
+      {shown ? <div className="pb-3">{children}</div> : null}
     </details>
   );
 }

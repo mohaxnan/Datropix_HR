@@ -23,6 +23,7 @@ import { createSheetDb, createSheetHandlers } from './sheetHandlers';
 import { createTaskRulesDb, createTaskRulesHandlers } from './taskRulesMock';
 import { linkTaskRules } from './taskRunsMock';
 import { createTasksDb, createTasksHandlers, seedAnswerTasks } from './tasksHandlers';
+import { seedShortAbsences } from './shortAbsenceHandlers';
 import { createTimeDb, createTimeHandlers } from './timeHandlers';
 import { createTodayHandlers } from './todayHandlers';
 
@@ -66,6 +67,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   const letters = createLettersDb({ people });
   seedOnBehalf(approvals, { loan: loans.loans[0]!, letter: letters.letters[1]! });
   const time = createTimeDb({ employees: people.employees, approvals, days: 75 });
+  seedShortAbsences(time);
   approvals.departmentHead = (subjectRef, requester) => departmentHeadFor(people, subjectRef, requester);
   const tasks = createTasksDb({ people });
   seedAnswerTasks(tasks);
@@ -73,12 +75,13 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   linkTaskRules(taskRules, tasks, approvals);
   const leave = createLeaveDb({ employees: people.employees, approvals, files, opensPapers: true });
   leave.types.find((type) => type.code === 'SICK')!.paper_after_days = 1;
-  const sheets = createSheetDb(time, { owner: true, seed: true });
+  const sheet = createSheetDb(time, { owner: true, seed: true });
+  time.short.effect = (date) => ([...sheet.records].some(([key, record]) => record.confirmed && key.endsWith(`|${date.slice(0, 7)}`)) ? 'LATER_DIFFERENCE' : 'SHEET');
   // As a company that never touched the setting: the run follows the sheet that is confirmed on its own page.
   payroll.attendance = createAttendanceMock({
     source: 'CONFIRMED_SHEET',
     sheet: ({ legal_entity_id: entity, month }) => {
-      const confirmed = sheets.records.get(`${entity}|${month}`)?.confirmed?.sheet;
+      const confirmed = sheet.records.get(`${entity}|${month}`)?.confirmed?.sheet;
       const by = people.employees.find(({ id }) => id === confirmed?.confirmed_by?.id) ?? null;
       return confirmed ? { version_no: confirmed.version_no ?? 1, confirmed_at: confirmed.confirmed_at!, confirmed_by: by, without_effect: confirmed.without_effect } : null;
     },
@@ -111,7 +114,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     ...createLeaveHandlers(leave),
     ...createScheduleHandlers(createScheduleDb({ people })),
     ...createTimeHandlers(time),
-    ...createSheetHandlers(sheets),
+    ...createSheetHandlers(sheet),
     ...createTodayHandlers(),
     ...createPayrollHandlers(payroll),
     ...createLoansHandlers(loans),

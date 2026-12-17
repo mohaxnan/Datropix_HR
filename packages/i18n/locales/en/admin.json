@@ -248,6 +248,14 @@
         "label": "Round late minutes down",
         "desc": "Each day's late minutes are rounded down only. It changes the late minutes shown, and the late deduction if that is on."
       },
+      "time_short_absence_month_minutes": {
+        "label": "Monthly limit of short absence, in minutes",
+        "desc": "How many minutes of short absence an employee may ask for in one month. 0 means no limit, the default. Example: 240 minutes are 4 hours. Approved and waiting requests count. What is approved is not deducted from the salary."
+      },
+      "time_short_absence_over_limit": {
+        "label": "Above the short absence limit",
+        "desc": "Works only when you set a limit. Warning is the safe default: no necessary request is stopped, and the manager decides."
+      },
       "alerts_lead_days": {
         "label": "Days before an expiry to alert",
         "desc": "HR and the manager are alerted this many days before a document, contract or probation ends."
@@ -371,6 +379,14 @@
         "5": "5 minutes",
         "10": "10 minutes",
         "15": "15 minutes"
+      },
+      "short_absence_over": {
+        "WARN": "Warn: the request is sent, and the employee and whoever decides see that it is above the limit",
+        "STOP": "Stop: a request above the limit cannot be sent"
+      },
+      "short_absence_limit": {
+        "none": "No limit",
+        "minutes": "{{minutes}} minutes ({{hours}} in hours and minutes)"
       },
       "late": {
         "NONE": "Do not deduct",
@@ -708,6 +724,8 @@
       "time_sheet_open_exceptions": "exceptions, sheet, كشف الحضور، استثناءات",
       "time_sheet_close_day": "close day, cut-off, إقفال الشهر، تاريخ الإقفال",
       "time_late_rounding_minutes": "rounding, late minutes, تقريب التأخير",
+      "time_short_absence_month_minutes": "short absence, leave early, limit, استئذان، حد شهري",
+      "time_short_absence_over_limit": "short absence, limit, stop, warn, استئذان، تجاوز الحد",
       "leave_annual_carry_over_max_days": "carry over, balance, الترحيل، رصيد الإجازة",
       "security_session_idle_minutes": "session, timeout, auto sign out, الجلسة، تسجيل الخروج التلقائي، المهلة",
       "security_session_absolute_minutes": "session, timeout, الجلسة، المهلة",
@@ -749,6 +767,7 @@
       "overtime_day": "The overtime hour in the payroll run",
       "sheet_payroll": "Payroll from the monthly attendance sheet",
       "late_rounding": "Late minutes in attendance · the late deduction",
+      "short_absence": "new short absence requests. Requests already sent stay as they are",
       "weekend_days": "leave day counts · the default schedule · the Today board",
       "week_start": "how weeks show in schedules and reports",
       "weekly_hours": "overtime and hourly wage calculations",

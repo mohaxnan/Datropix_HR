@@ -163,7 +163,11 @@ export const CHOICES: Readonly<Record<string, Choice>> = {
     list: true,
   },
   'time.late_rounding_minutes': { i18n: 'late_rounding', values: [0, 5, 10, 15] },
+  'time.short_absence_over_limit': { i18n: 'short_absence_over', values: ['WARN', 'STOP'] },
 };
+
+/** Minutes of short absence a month (T-0207); 0 = no limit. */
+export const SHORT_ABSENCE_LIMIT_KEY = 'time.short_absence_month_minutes';
 
 /** The hours of a day when the overtime hour is priced (T-0218). */
 export const OVERTIME_DAY_KEY = 'payroll.overtime_day_hours';
@@ -186,6 +190,7 @@ export const RANGES: Readonly<Record<string, { min: number; max: number }>> = {
   'security.password_min_length': { min: 12, max: 128 },
   'leave.annual_carry_over_max_days': { min: 0, max: 366 },
   'payroll.late_allowance_minutes': { min: 0, max: 600 },
+  'time.short_absence_month_minutes': { min: 0, max: 6000 },
   'alerts.custody_ack_days': { min: 1, max: 90 },
   'alerts.approval_pending_days': { min: 1, max: 90 },
   // 0 = no automatic reminder (T-0206).

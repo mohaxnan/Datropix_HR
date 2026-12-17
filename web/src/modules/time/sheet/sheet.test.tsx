@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ROUTES } from '@/app/App';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import type { SheetDb } from '@/mocks/sheetHandlers';
+import { storeShortAbsence } from '@/mocks/shortAbsenceHandlers';
 import { shiftMonth } from '@/modules/leave/leaveModel';
 import { renderScreen } from '@/test/fakeApi';
 import { saudiDateOf, toSaudiInstant } from '../timeModel';
@@ -540,5 +541,69 @@ describe('others working on the same sheet', () => {
     await user.click(button);
     expect(await screen.findByRole('alert')).toHaveTextContent('It was decided a moment ago.');
     expect(screen.queryByRole('button', { name: /^Confirm absence: / })).not.toBeInTheDocument();
+  });
+});
+
+describe('short absences on the sheet (T-0207)', () => {
+  /** Everybody works 08:00–17:00; this person leaves at `out` with an approval from 15:00 to 17:00. */
+  function withAbsence(out: string | null, status: 'PENDING' | 'APPROVED' = 'APPROVED') {
+    const setup = setUp();
+    const date = DAYS[2]!;
+    setup.drop(1, date, 'OUT');
+    if (out) setup.punch(1, date, out, 'OUT');
+    else setup.drop(1, date);
+    const row = storeShortAbsence(
+      setup.time,
+      setup.people.employees[1]!,
+      { work_date: date, starts_at: toSaudiInstant(date, '15:00'), ends_at: toSaudiInstant(date, '17:00'), reason: 'x' },
+      { minutes: 120, month_minutes: 0, limit_minutes: null },
+    );
+    Object.assign(row, { status, approval_request_id: '88000000-0000-4000-8000-00000000abcd' });
+    return setup;
+  }
+
+  it('a day it settled stays in the list: the approved hours beside the punches, the request, and nothing to excuse', async () => {
+    const setup = withAbsence('15:00');
+    const { user } = await open(setup);
+    await user.click(screen.getByRole('button', { name: 'Settled by company policy (1)' }));
+    expect(await screen.findByText(/^Settled by an approved short absence/)).toBeInTheDocument();
+    const row = rowOf(setup.name(1))[0]!;
+    expect(row).toHaveTextContent('Approved short absence: 15:00 – 17:00');
+    expect(row).toHaveTextContent('Punches: In 08:00 · Out 15:00');
+    expect(row).toHaveTextContent('The short absence covers 2 hours');
+    expect(row).toHaveTextContent('Not counted, covered by an approved short absence');
+    expect(within(row).getByRole('link', { name: /^Open the request: / })).toHaveAttribute('href', '/requests/88000000-0000-4000-8000-00000000abcd');
+    expect(within(row).queryByRole('button', { name: /^Waive this day/ })).not.toBeInTheDocument();
+  });
+
+  it('left earlier than approved: both stand side by side, and the rest still counts', async () => {
+    const setup = withAbsence('14:00');
+    const { user } = await open(setup);
+    await user.click(screen.getByRole('button', { name: 'Settled by company policy (1)' }));
+    await waitFor(() => expect(rowOf(setup.name(1))).toHaveLength(1));
+    const row = rowOf(setup.name(1))[0]!;
+    expect(row).toHaveTextContent('Left early 1 hour');
+    expect(row).toHaveTextContent('Punches: In 08:00 · Out 14:00');
+    expect(row).toHaveTextContent('The short absence covers 2 hours');
+  });
+
+  it('without any punch the day stays an absence for HR, with the request beside it', async () => {
+    const setup = withAbsence(null);
+    await open(setup);
+    await waitFor(() => expect(rowOf(setup.name(1))).toHaveLength(1));
+    const row = rowOf(setup.name(1))[0]!;
+    expect(row).toHaveTextContent('The day has no punch at all, so it stays an absence and you decide it.');
+    expect(within(row).getByRole('button', { name: /^Confirm absence: / })).toBeInTheDocument();
+  });
+
+  it('one that waits is shown as waiting and covers nothing', async () => {
+    const setup = withAbsence('15:00', 'PENDING');
+    const { user } = await open(setup);
+    await user.click(screen.getByRole('button', { name: 'Settled by company policy (1)' }));
+    await waitFor(() => expect(rowOf(setup.name(1))).toHaveLength(1));
+    const row = rowOf(setup.name(1))[0]!;
+    expect(row).toHaveTextContent('Short absence waiting for approval: 15:00 – 17:00');
+    expect(row).toHaveTextContent('Left early 2 hours');
+    expect(row).not.toHaveTextContent('covers');
   });
 });

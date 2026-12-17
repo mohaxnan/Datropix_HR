@@ -921,7 +921,19 @@
 - Run the `*.test.ts` model files too before a push: #505 failed on one that I had not run.
 - `timeout ... node script.mjs` prints nothing and returns 0 in this shell: start node directly.
 
-## 59. 2026-12-17 — T-0149 part 4b: payroll uses the confirmed sheet (IN REVIEW, branch `task/T-0149-4b-web`, joins #525)
+## 59. 2026-12-17 — T-0207 web: short absence (IN REVIEW, branch `task/T-0207-web`, on #496)
+- `time/shortAbsenceModel.ts` = the rules without React. `hoursOf` turns typed times into instants: the next day only where that day's work crosses midnight.
+- Page `/time/short-absences` (`?employee=&date=&ask=1`), form `ShortAbsenceDialog` (two previews: the day, then the hours), approver card
+  `ShortAbsenceApprovalDetails` (numbers from the request's facts; reason, punches and other requests from the record).
+- A type with a screen of its own inside a module: `TYPE_SCREENS` in `approvals/ownScreen.ts`.
+- `useIsAboutMe(request)` hides the decision of a request somebody sent about me; it holds for every request type.
+- `useDuration` and the words of hours and minutes moved from `sheet.json` to `time.json` (`unit`).
+- Sheet: a POLICY row may have no minutes at all (settled by an approval): ask `hasMinutes` before offering to waive.
+- After T-0149 part 3: remove `short.effect.pay` (time.json) and the last sentence of the limit's description in `admin.json`.
+- Mock: `mocks/shortAbsenceHandlers.ts`, `db.short` = `{ limit, stop, effect, openHours }`. `node_modules` came from `web-t0218` (merged).
+- Never call bare `python -` in this shell: it waits for input and the task hangs.
+
+## 60. 2026-12-17 — T-0149 part 4b: payroll uses the confirmed sheet (IN REVIEW, branch `task/T-0149-4b-web`, joins #525)
 - `payroll/runAttendance.ts` = the read of `…/attendance`, the refusals of sending and locking, what is paid beside each other. `RunAttendanceBlock` = the block;
   `PaidTwiceDialog` = the second step before `accept_repeats`; `AttendanceFacts` = where one payslip took attendance from.
 - `AttendanceSourceHelp` (texts in `payroll`) is shown on the setting (lazy, so the settings do not load the payroll texts), the run and the month check. Its figures are fixed: change them only with the table in the card.

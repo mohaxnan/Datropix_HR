@@ -55,6 +55,8 @@ export function MyMonthSheet({
   const confirmed = month.status === 'CONFIRMED';
   const open = month.days.filter((day) => day.state === 'OPEN');
   const decided = month.days.filter((day) => day.state === 'DECIDED');
+  /** Once a day however many rows it has. */
+  const covered = [...new Map(month.days.filter((day) => (day.excused_minutes ?? 0) > 0).map((day) => [day.work_date, day])).values()];
 
   const facts = (day: MyAttendanceMonthItem) => {
     const what =
@@ -111,6 +113,21 @@ export function MyMonthSheet({
       ) : confirmed || month.computed_to === null ? null : (
         <p className="text-sm">{t('me.nothing')}</p>
       )}
+      {covered.length > 0 ? (
+        <div>
+          <h3 className="mb-2 text-sm font-semibold">{t('short.mine')}</h3>
+          <ul className="flex flex-col divide-y divide-border rounded-input border border-border text-sm">
+            {covered.map((day) => (
+              <li key={day.work_date} className="px-4 py-2">
+                <span className="block font-medium">{text.day(day.work_date)}</span>
+                <span className="block">
+                  {[t('short.covered', { value: text.duration(day.excused_minutes ?? 0) }), ...text.times(day.check_in, day.check_out)].join(' · ')}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       {decided.length > 0 ? (
         <div>
           <h3 className="mb-2 text-sm font-semibold">{t('me.decided')}</h3>
