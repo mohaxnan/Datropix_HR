@@ -36,15 +36,16 @@
 - 2026-12-17 IN REVIEW T-0226 point 2 (branch task/T-0226-delete-run, on top of task/T-0226-server, migration 0058): `payroll/src/run_delete.rs` deletes
   a run that was never sent, with a preview (the same work, rolled back); `release_run` in loans and discipline frees what it held and names the
   people; later CALCULATED runs with them get `needs_recalculation`. `reviewed_at` and `approval_request_id` are never cleared; the trigger also looks
-  for the approval request. TO DO once migration 0055 (payslip corrections) is on main: free them in `take_apart` too. Not compiled locally.
+  for the approval request. Payslip corrections are freed as well (`corrections::held_by_run`). Not compiled locally.
+- 2026-12-17 IN REVIEW T-0223 follow-up (branch task/T-0223-busy-company, worktree `.claude/worktrees/T-0223b`, no migration): the look before a
+  payroll run is sent or locked counts only what may move its pay (`payroll/src/inputs.rs`: `NO_INPUT_ACTIONS`, `pay_moved_since`).
+  RULE: whoever makes the calculation read something new takes its audit action out of that list (T-0149 part 3: `time.sheet.*` is not in it).
 - 2026-12-17 IN REVIEW T-0226 server, points 1, 3, 4 (branch task/T-0226-server, worktree `.claude/worktrees/t0226s`; the card is on the web branch, PR #513).
   `components::code_for` gives an allowance its code: the one the company uses for that name, else `PAY_` + hash of the name (the same after a deletion).
   `entry_import/workbook.rs` has a Hours column (`Cell::Time` = whole minutes). Not compiled locally. Point 2 (delete a run) follows with migration 0058.
   LESSONS: check the GRANTs before promising "no migration" (0020 gives no DELETE on `payroll_runs`); Excel turns a typed 2.5 into a date in some
   languages, so a column for hours is a text column.
-- 2026-12-17 IN REVIEW T-0223 follow-up (branch task/T-0223-busy-company, worktree `.claude/worktrees/T-0223b`, no migration): the look before a
-  payroll run is sent or locked counts only what may move its pay (`payroll/src/inputs.rs`: `NO_INPUT_ACTIONS`, `pay_moved_since`).
-  RULE: whoever makes the calculation read something new takes its audit action out of that list (T-0149 part 3: `time.sheet.*` is not in it).
+>>=======
 - 2026-12-16 IN REVIEW T-0206 slice 1, all requests of the company, server (branch task/T-0206-all-requests-of-the-company-s1, worktree
   `.claude/worktrees/be-t0206`, no migration): `approvals/src/overview.rs` + `reports/src/all_requests.rs`. Slice 2 = branch `…-s2`, on top of it:
   `approvals/src/remind.rs` (press + daily scan), `reports/src/request_print.rs` (PDF), setting `approvals.remind_before_days`; no migration.

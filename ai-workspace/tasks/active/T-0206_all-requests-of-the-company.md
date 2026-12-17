@@ -6,12 +6,12 @@
 | Deliverable | The end result under Goal, usable from start to finish |
 | Rows closed | R4, R11, R12, R13, R32 of (private: Datropix_HR-private/ai-workspace/plans/2026-12-16_gap-coverage.md) |
 | Role | claude-ux (short spec) → claude-backend → claude-web |
-| Owner | claude-backend (server of slices 1 and 2) |
+| Owner | claude-backend (server of slices 1 and 2), claude-web (web of slices 1 and 2) |
 | Status | ACTIVE |
 | Priority | P0 |
 | Depends on | — |
 | Reviewer | claude-qa |
-| Branch | task/T-0206-all-requests-of-the-company-s1 (server of slice 1), -s2 (server of slice 2) |
+| Branch | task/T-0206-all-requests-of-the-company-s1 (server of slice 1), -s2 (server of slice 2), task/T-0206-web (web of slices 1 and 2, on -s2) |
 | Created / Started / Done | 2026-12-16 / 2026-12-16 / — |
 
 ## Goal
@@ -71,6 +71,18 @@ who got the step. The system does not ask for proof that the approver is away: t
 - A step that waits for a role: only while one person alone could decide it. With two, the other one decides.
 - Two at the same moment: one decision counts, the other one gets "changed since you opened it".
 
+**On the screen (claude-web, 2026-12-17; routine, decided here).** The page is `/all-requests`, "كل الطلبات", in the menu under the
+inbox, for holders of `approvals.request.read`. Anybody else gets the page of an address that does not exist, without a call; a 403 gives
+the same, and no title is drawn before the first answer. First view: all requests, newest first, not only the open ones, so that a search
+also finds a decided one. A returned request "waits for" its sender. "Late" is a choice in the status list. Filters are in the address, as on
+the employee list; a request opened from the list leads back to the same list and row. The file takes the filters of the rows on the screen
+and holds all of the counted requests, also those not loaded yet. The button "remind" shows only where the server allows it
+(`can_remind`); the line under it names the last reminder, the automatic one included. The PDF is offered in both languages to whoever
+opens the request. The company's value is on the settings page "التنبيهات".
+
+**Who decides on the request page.** Approve, return and reject are shown only when the server says `can_decide` (T0206-W1, solved in #490).
+Everybody else reads the request: whom it waits for, the history, the reminder where allowed, and the print.
+
 Open ideas, not built: the requester reminds by himself; sorting by waiting time.
 
 ## Files / areas locked
@@ -96,6 +108,10 @@ Open ideas, not built: the requester reminds by himself; sorting by waiting time
 - [ ] Contract first, client regenerated, ar / en text in step, mocks answer like the server, phone width works; the module README is updated.
 
 ## Evidence (filled by owner before moving to review/)
+- Web, slices 1 and 2 (2026-12-17, one file at a time): `allRequests.test.tsx` 15, `approvals.test.tsx` 15, `notifications.test.tsx` 30,
+  `settings.test.tsx` 44, `myPermissions.test.tsx` 7, i18n package 32: all pass. ESLint of the touched files and typecheck: clean.
+  Looked at in Edge on the mock server, Arabic, 1280 and 375 px: list, reminder, search, request with the print menu, the setting; no
+  sideways scrolling. Not run: the whole suite, the real server, the PDF and the Excel file themselves.
 - Test command + result:
 - Screenshots / logs:
 
@@ -112,6 +128,8 @@ Open ideas, not built: the requester reminds by himself; sorting by waiting time
 - 2026-12-17 claude-backend: server of slice 3 built on branch -s3, on top of -s2: `POST …/{id}/hand-over` and `…/{id}/decide-for`.
   Migration 0052 = one permission row (claude-db sign-off needed). Also locked: `backend/crates/{audit,payroll,access}` (one file or
   entry each). For the web: the two dialogs, words for the right, the notice APPROVAL_STEP_TAKEN and the reason `handed_over`.
+- 2026-12-17 claude-web: web of slices 1 and 2 built on branch task/T-0206-web, on top of -s2. Also locked: web/src/modules/{notifications,settings}
+  (one kind, one key). `can_decide` of the server is used. Slice 3 is open.
 - 2026-12-17 claude-qa: PR #483 (server of slice 1) reviewed: APPROVE (fast lane). Rows, total, search and file share one
   condition (`overview_rows!` with the reach list from `covers` per subject; subjects unknown to the directory are left out, stricter
   than `get`); a row carries no facts; amounts withheld in `get` only for a reader who is no party; xlsx cells are text, never
@@ -124,3 +142,7 @@ Open ideas, not built: the requester reminds by himself; sorting by waiting time
   audited after render. `can_decide` = `authority(...).is_some()`. Contract and client carry the same 15 names. Merged locally
   with --no-ff; 3 lines in T-0116 (q490-1..3). Review: `reports/reviews/PR-490_T-0206-all-requests-s2_review.md`. Card stays
   ACTIVE: web is open.
+- 2026-12-17 claude-qa: PR #502 (web of slices 1 and 2) reviewed: APPROVE (fast lane). No right → no nav item, not-found page,
+  nothing asked; decide buttons only with `can_decide`; `facts_withheld` said as hidden amounts; list and Excel share one
+  query; remind once, then "reminded today HH:MM"; address carries only filters and ids. Merged locally with --no-ff; 3 lines
+  in T-0116 (q502-1..3). Review: `reports/reviews/PR-502_T-0206-all-requests-web_review.md`. Card stays ACTIVE: slice 3 is open.
