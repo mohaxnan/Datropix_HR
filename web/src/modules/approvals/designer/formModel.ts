@@ -80,6 +80,8 @@ export interface FieldDraft {
   help_en: string;
   required: boolean;
   max_length: string;
+  /** Short and long text: whoever does a follow-up task for the request may read the answer (T-0230). */
+  show_in_tasks: boolean;
   min: string;
   max: string;
   decimals: string;
@@ -131,6 +133,7 @@ export function newFieldDraft(field_type: FieldType): FieldDraft {
     help_en: '',
     required: false,
     max_length: field_type === 'LONG_TEXT' ? '1000' : field_type === 'SHORT_TEXT' ? '100' : '',
+    show_in_tasks: false,
     min: '',
     max: '',
     decimals: '0',
@@ -169,6 +172,7 @@ export function fieldDraft(field: FormField): FieldDraft {
     help_en: field.help_en ?? '',
     required: !!field.required,
     max_length: text(field.max_length),
+    show_in_tasks: field.show_in_tasks === true,
     min: bound(field.min),
     max: bound(field.max),
     decimals: text(field.decimals ?? 0),
@@ -233,6 +237,7 @@ export function validateFieldDraft(
     const value = draft.max_length.trim() ? intIn(draft.max_length, 1, limit) : type === 'SHORT_TEXT' ? 100 : 1000;
     if (value === null) set('max_length', 'approvals:rd.field.err.max_length');
     else field.max_length = value;
+    if (draft.show_in_tasks) field.show_in_tasks = true;
   }
   if (type === 'NUMBER' || type === 'AMOUNT') {
     const decimals = type === 'AMOUNT' ? 2 : intIn(draft.decimals || '0', 0, 2);
