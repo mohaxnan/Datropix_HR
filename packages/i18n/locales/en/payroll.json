@@ -460,6 +460,7 @@
     "statusLabel": "Payment",
     "tabs": "Payment status",
     "tab": {
+      "denied": "Say not received",
       "due": "Not paid yet",
       "paid": "Paid",
       "none": "Nothing to pay",
@@ -515,8 +516,8 @@
       "reason": "Reason",
       "hint": "For HR only.",
       "save": "Undo the record",
-      "done": "The payment record is undone; the amount is not paid yet.",
-      "doneMany": "Payment records undone: {{n}}. Still unpaid: {{still}}."
+      "doneMany": "Payment records undone: {{n}}. Still unpaid: {{still}}.",
+      "doneOne": "The payment record is undone; the amount is not paid yet."
     },
     "refused": {
       "title": "Nothing was saved.",
@@ -528,7 +529,15 @@
       "NOT_TRACKED": "This month was locked before payment records existed, so nothing can be recorded in it.",
       "KEY_REUSED": "Your earlier try was saved although the answer never came. Close this window and check the list.",
       "TOO_MANY": "You can record {{max}} employees at a time. Choose fewer, then record the others.",
-      "someone": "Nothing was saved: somebody else recorded one of these payments at the same moment. The list is up to date now; press save again for the others."
+      "someone": "Nothing was saved: somebody else recorded one of these payments at the same moment. The list is up to date now; press save again for the others.",
+      "NOT_IN_RUN": "{{name}} is not in this run.",
+      "DUPLICATE": "{{name}} is named twice. Close this window and choose again.",
+      "RECEIVED_BY_EMPLOYEE": "{{name}} confirmed receipt on {{at}}, so this record can't be undone.",
+      "RECEIPT_RECORDED": "A signed sheet is recorded for {{name}}. Undo the sheet first.",
+      "ALREADY_RECEIVED": "The receipt of {{name}} is recorded already.",
+      "SHEET_BEFORE_PAYMENT": "{{name}} was paid on {{date}}, so the sheet can't be signed before that.",
+      "SHEET_BEFORE_DENIAL": "{{name}} said on {{at}} that nothing was received. A sheet signed that day or later is needed.",
+      "SHEET_BEFORE_OLD_DENIAL": "{{name}} said before that the salary of this month did not arrive. A sheet signed that day or later is needed; the date is in the payment history."
     },
     "unsure": "The connection was lost before the answer came, and we don't know whether this was saved. Press the button again: nothing is recorded twice.",
     "error": {
@@ -536,16 +545,19 @@
       "DATE_BEFORE_MONTH": "The date is before the month of the salary.",
       "REFERENCE_REQUIRED": "Enter the transfer or cheque number.",
       "METHOD_REASON_REQUIRED": "Say why it was not paid through a bank.",
-      "reasonShort": "Write a reason of at least 10 characters."
+      "reasonShort": "Write a reason of at least 10 characters.",
+      "SHEET_FUTURE": "The sheet can't be signed after today.",
+      "SHEET_EARLY": "This date is before the payment or before the objection. Enter an allowed date."
     },
     "history": "History",
     "event": {
       "RECORDED": "{{name}} recorded the payment directly",
-      "RECEIVED": "Receipt confirmed, recorded by {{name}}",
+      "RECEIVED": "{{name}} confirmed that the money arrived",
       "NOT_RECEIVED": "{{name}} said that nothing was received",
-      "RECEIPT_UNDONE": "{{name}} took the record of the receipt back",
+      "RECEIPT_UNDONE": "{{name}} undid the signed sheet",
       "UNDONE": "{{name}} undid the payment record",
-      "LOCKED": "The run was locked, the amount is"
+      "LOCKED": "The run was locked, the amount is",
+      "RECEIVED_SHEET": "{{name}} recorded a sheet the employee signed on {{date}}"
     },
     "undoneWhy": "Reason: {{text}}",
     "notBank": "Not paid through a bank: {{text}}",
@@ -553,7 +565,51 @@
     "chosenSum": "Sum of those chosen:",
     "bankFile": "Bank file for those chosen",
     "noAccount": "Chosen people without a recorded bank account ({{n}}) won't be in the bank file.",
-    "entryHasDue": "This employee has an earlier salary that is still unpaid. If you mean that one, don't add it here or it is paid twice. Use “Pay salaries”."
+    "entryHasDue": "This employee has an earlier salary that is still unpaid. If you mean that one, don't add it here or it is paid twice. Use “Pay salaries”.",
+    "runDenied": "Every salary is recorded as paid, but some employees say that the money did not arrive. Open \"Pay salaries\" and look at them.",
+    "deniedLeft": "Say not received ({{n}})",
+    "denied": {
+      "title_one": "1 employee says that the salary did not arrive:",
+      "title_other": "{{count}} employees say that the salary did not arrive:",
+      "since": "Said on {{at}} that nothing arrived",
+      "wrote": "Wrote: {{text}}",
+      "more": "and others ({{n}})",
+      "open": "Look at them now",
+      "next": "Check with the employee and the bank first, then record what really happened.",
+      "way": {
+        "arrived": "The money arrived later: the employee confirms it on his own page, or signs a new sheet and you record it here. A sheet older than his objection is not accepted.",
+        "notSent": "The money was not sent, or the transfer came back: undo the payment record, then pay him and record the payment again."
+      },
+      "empty": "Nobody says that the salary of this month did not arrive."
+    },
+    "receipt": {
+      "open": "Record the signed sheet",
+      "openNew": "Record a newly signed sheet",
+      "title": "Record the signed sheet for {{month}}",
+      "titleOne": "Record the signed sheet for {{month}}: {{name}}",
+      "text": "It means that the money arrived and they signed for it. Every employee is told, and can still say that nothing arrived.",
+      "denied": "These employees said that nothing arrived. The sheet must be signed on the day they said so, or later:",
+      "date": "Date signed",
+      "dateHint": "From {{date}} to today.",
+      "save": "Record the receipt",
+      "done": "The signed sheet is recorded. Number: {{n}}.",
+      "doneOne": "The signed sheet is recorded.",
+      "waiting": "Waiting for the employee to confirm",
+      "noLogin": "No login: record the signed sheet",
+      "byHim": "Confirmed by the employee on {{at}}",
+      "byHr": "Recorded by {{name}} from a sheet signed on {{date}}",
+      "awaiting_one": "Waiting for 1 employee to confirm",
+      "awaiting_other": "Waiting for {{count}} employees to confirm"
+    },
+    "receiptUndo": {
+      "open": "Undo the signed sheet",
+      "title": "Undo the signed sheet for {{month}}?",
+      "titleOne": "Undo the signed sheet for {{month}}: {{name}}?",
+      "text": "The payment stays recorded, and the receipt goes back to what it was before the sheet. Whoever said that nothing arrived shows so again.",
+      "save": "Undo the sheet",
+      "done": "The signed sheet was undone. Number: {{n}}.",
+      "doneOne": "The signed sheet was undone."
+    }
   },
   "wps": {
     "nobody": "None of those chosen goes into the bank file, so nothing was downloaded.",

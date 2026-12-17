@@ -31,7 +31,7 @@ import { useWho } from './paymentsUi';
 
 type NameOf = (item: RunPaymentItem) => string;
 
-interface PaymentDialogProps {
+export interface PaymentDialogProps {
   run: PayrollRun;
   /** The chosen rows as they are now: after a refusal the list behind is read again and these follow it. */
   items: readonly RunPaymentItem[];
@@ -46,7 +46,7 @@ interface PaymentDialogProps {
  * One change for several people, all or nobody. Whoever is refused is named with what the list says now, and
  * the same form can then be sent for the others.
  */
-function usePaymentSave({ items, onSaved, onReread, onClose }: Pick<PaymentDialogProps, 'items' | 'onSaved' | 'onReread' | 'onClose'>) {
+export function usePaymentSave({ items, onSaved, onReread, onClose }: Pick<PaymentDialogProps, 'items' | 'onSaved' | 'onReread' | 'onClose'>) {
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const [whole, setWhole] = useState<string | null>(null);
@@ -106,8 +106,10 @@ function usePaymentSave({ items, onSaved, onReread, onClose }: Pick<PaymentDialo
   };
 }
 
+const NAMED: ReadonlySet<string> = new Set(['OWN_SALARY', 'NOTHING_TO_PAY', 'NOT_IN_RUN', 'DUPLICATE', 'RECEIPT_RECORDED', 'ALREADY_RECEIVED', 'SHEET_BEFORE_DENIAL']);
+
 /** Why nothing was saved: person by person, with what is true now. */
-function Refusals({ save, nameOf }: { save: ReturnType<typeof usePaymentSave>; nameOf: NameOf }) {
+export function Refusals({ save, nameOf }: { save: ReturnType<typeof usePaymentSave>; nameOf: NameOf }) {
   const { t } = usePayrollTranslation();
   const dates = useDateFormatters();
   const who = useWho();
@@ -121,7 +123,13 @@ function Refusals({ save, nameOf }: { save: ReturnType<typeof usePaymentSave>; n
         at: dates.instant(item.payment.recorded_at),
       });
     }
-    if (code === 'OWN_SALARY' || code === 'NOTHING_TO_PAY') return t(`payments.refused.${code}`, { name });
+    if (code === 'RECEIVED_BY_EMPLOYEE' && item.receipt) return t('payments.refused.RECEIVED_BY_EMPLOYEE', { name, at: dates.instant(item.receipt.at) });
+    if (code === 'SHEET_BEFORE_PAYMENT' && item.payment) return t('payments.refused.SHEET_BEFORE_PAYMENT', { name, date: dates.civil(item.payment.paid_on) });
+    if (code === 'SHEET_BEFORE_DENIAL' && item.status === 'NOT_RECEIVED' && item.receipt) {
+      return t('payments.refused.SHEET_BEFORE_DENIAL', { name, at: dates.instant(item.receipt.at) });
+    }
+    // Their words need nothing but the name.
+    if (NAMED.has(code)) return t(`payments.refused.${code === 'SHEET_BEFORE_DENIAL' ? 'SHEET_BEFORE_OLD_DENIAL' : code}`, { name });
     return t('payments.refused.STALE', { name, status: t(`payments.status.${item.status}`) });
   };
   return (
@@ -150,7 +158,7 @@ function Refusals({ save, nameOf }: { save: ReturnType<typeof usePaymentSave>; n
   );
 }
 
-function People({ items, nameOf }: { items: readonly RunPaymentItem[]; nameOf: NameOf }) {
+export function People({ items, nameOf }: { items: readonly RunPaymentItem[]; nameOf: NameOf }) {
   const { t } = usePayrollTranslation();
   if (items.length < 2) return null;
   return (
@@ -168,7 +176,7 @@ function People({ items, nameOf }: { items: readonly RunPaymentItem[]; nameOf: N
   );
 }
 
-function useTitle(key: 'record' | 'undo', items: readonly RunPaymentItem[], nameOf: NameOf, month: string): string {
+export function useTitle(key: 'record' | 'undo' | 'receipt' | 'receiptUndo', items: readonly RunPaymentItem[], nameOf: NameOf, month: string): string {
   const { t } = usePayrollTranslation();
   return items.length === 1 ? t(`payments.${key}.titleOne`, { name: nameOf(items[0]!), month }) : t(`payments.${key}.title`, { month });
 }

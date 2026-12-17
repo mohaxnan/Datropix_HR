@@ -1,6 +1,6 @@
 import type { ApiClient } from '@datropix/api-client';
 import { type CallOutcome, type ClientResult, NETWORK_FAILURE, failureFromResponse } from '@/lib/apiResult';
-import type { SalaryPaymentInput, SalaryPaymentUndoInput } from './payments/paymentsModel';
+import type { SalaryPaymentInput, SalaryPaymentUndoInput, SalaryReceiptInput } from './payments/paymentsModel';
 import type {
   CompanyEntryNamePatch,
   EmployeePay,
@@ -186,6 +186,11 @@ export const payrollApi = {
     client.POST('/v1/payroll/runs/{run_id}/payments/record', { params: run(runId), body }),
   undoPayments: (client: ApiClient, runId: string, body: SalaryPaymentUndoInput) =>
     client.POST('/v1/payroll/runs/{run_id}/payments/undo', { params: run(runId), body }),
+  /** The sheet that people signed on one day: their money arrived (T-0150 slice 2). */
+  recordReceipt: (client: ApiClient, runId: string, body: SalaryReceiptInput) =>
+    client.POST('/v1/payroll/runs/{run_id}/payments/received', { params: run(runId), body }),
+  undoReceipt: (client: ApiClient, runId: string, body: SalaryPaymentUndoInput) =>
+    client.POST('/v1/payroll/runs/{run_id}/payments/received/undo', { params: run(runId), body }),
   paymentHistory: (client: ApiClient, payslipId: string) =>
     client.GET('/v1/payroll/payslips/{payslip_id}/payment-history', { params: { path: { payslip_id: payslipId } } }),
 };

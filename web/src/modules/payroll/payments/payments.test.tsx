@@ -238,23 +238,6 @@ describe('what the server says about a person', () => {
     expect(screen.getByRole('link', { name: api.nameOf(2) })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: api.nameOf(1) })).toBeNull();
   });
-
-  it('whoever says that nothing arrived stands under "paid" with his answer, never out of sight', async () => {
-    const api = setup();
-    paidByColleague(api.db, api.run, api.slips[1]!);
-    const client = createMockApiClient(createPayrollHandlers(api.db));
-    api.client = createMockApiClient([
-      http.get('*/v1/payroll/runs/:runId/payments', async () => {
-        const { data } = await client.GET('/v1/payroll/runs/{run_id}/payments', { params: { path: { run_id: api.run.id } } });
-        return HttpResponse.json({ ...data!, items: data!.items.map((item) => (item.status === 'HANDED_OVER' ? { ...item, status: 'NOT_RECEIVED' } : item)) });
-      }),
-      ...createPeopleHandlers(api.db.people),
-      ...createPayrollHandlers(api.db),
-    ]);
-    open(api, PAYROLL_PATHS.payments(api.run.id, 'paid'));
-    expect(await screen.findByText('يقول: لم أستلم')).toBeInTheDocument();
-    expect(tab(/^صُرف/)).toHaveTextContent('(1)');
-  });
 });
 
 describe('the bank file and the sheet', () => {

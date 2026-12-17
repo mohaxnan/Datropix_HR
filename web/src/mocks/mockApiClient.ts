@@ -23,7 +23,7 @@ import { createMeDb, createMeHandlers } from './meHandlers';
 import { createNotificationsDb, createNotificationsHandlers } from './notificationsHandlers';
 import { createPeopleDb } from './peopleData';
 import { createPayrollDb, createPayrollHandlers, linkPayrollApprovals } from './payrollHandlers';
-import { paidByColleague, trackRun } from './paymentsMock';
+import { employeeAnswers, paidByColleague, trackRun } from './paymentsMock';
 import { createPeopleHandlers, linkDecisionPapers } from './peopleHandlers';
 import { createReportsDb, createReportsHandlers } from './reportsHandlers';
 import { createScheduleDb, createScheduleHandlers } from './scheduleHandlers';
@@ -73,10 +73,14 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   const payroll = createPayrollDb({ people, files });
   linkPayrollApprovals(payroll, approvals);
   seedCompanyNames(payroll);
-  // Last month is locked: two people are paid, the others are still due.
+  // Last month is locked: four people are paid, the others are still due.
   for (const run of payroll.runs.filter((one) => one.status === 'LOCKED')) {
     trackRun(payroll, run);
-    for (const slip of (payroll.payslips.get(run.id) ?? []).slice(1, 3)) paidByColleague(payroll, run, slip);
+    const slips = payroll.payslips.get(run.id) ?? [];
+    for (const slip of slips.slice(1, 5)) paidByColleague(payroll, run, slip);
+    // One of them says that nothing arrived, one confirmed.
+    if (slips[1]) employeeAnswers(payroll, run, slips[1], 'NOT_RECEIVED', 'راجعت البنك اليوم ولم يصل شيء.');
+    if (slips[2]) employeeAnswers(payroll, run, slips[2], 'RECEIVED');
   }
   const loans = createLoansDb({ people });
   linkLoanPapers(loans, files);

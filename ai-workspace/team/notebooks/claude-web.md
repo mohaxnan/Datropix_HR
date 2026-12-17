@@ -976,3 +976,10 @@
 - Nobody of a month without payment records may be called unpaid: ask `summary.state` first.
 - Mock: `paymentsMock.ts`; `trackRun` = followed, `paidByColleague` = somebody else was faster. The mock user is the first employee.
 - `python - <<'E'` with nothing in it opens a prompt that never ends.
+
+## 64. 2026-12-17 — T-0150 web slice 2: did the salary arrive? (IN REVIEW, branch `task/T-0150-s2-web`)
+- `me/SalaryAnswer.tsx` = status and answer of one salary, used on the payslips and the home page; `answersFor(payment)` = which answers are open.
+- `payments/paymentSteps.ts`: the four steps `record`, `undo`, `receipt`, `receiptUndo` are also the keys of their words (`payments.<step>.doneOne`).
+- `usePaymentSave`, `Refusals`, `People`, `useTitle` are exported from `PaymentDialogs`: a new step of slices 3 to 5 is a dialog on top of them.
+- `Objections.tsx` stands above the tiles. `ReceiptFact` = one sentence about the receipt of a row.
+- Mock: `employeeAnswers(db, run, slip, answer, note)`, `db.withoutLogin`; my own payslips are another mock (`meHandlers`), the two are not connected.

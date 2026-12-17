@@ -23,9 +23,10 @@ import { factText } from '../runSelectionModel';
 import { FilterFields } from '../RunTableView';
 import { FILTER_FACTS, type FilterFact, type FilterOption, type Filters, filterOptions, passes, validFilters } from '../tableView';
 import { usePayrollTranslation } from '../usePayrollTranslation';
-import { RecordPaymentDialog, UndoPaymentDialog } from './PaymentDialogs';
+import { Objections } from './Objections';
+import { DIALOGS, type PaymentStep } from './paymentSteps';
 import { PAY_TABS, type PayTab, type RunPaymentItem, type RunPaymentSummary, type RunPayments, inTab, may, readTab, sumOf, withChanged } from './paymentsModel';
-import { BankFileResult, PaymentBadge, PaymentFact, useBankFile, usePaidName } from './paymentsUi';
+import { BankFileResult, PaymentBadge, PaymentFact, ReceiptFact, useBankFile, usePaidName } from './paymentsUi';
 
 const linkClasses = 'text-primary underline-offset-4 hover:underline';
 
@@ -98,7 +99,7 @@ function PaymentList({ run, list, onList, onReread }: { run: PayrollRun; list: R
   const [wanted, setWanted] = useState<Filters>({});
   const [filtering, setFiltering] = useState(false);
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
-  const [open, setOpen] = useState<{ what: 'record' | 'undo'; ids: readonly string[] } | null>(null);
+  const [open, setOpen] = useState<{ what: PaymentStep; ids: readonly string[] } | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const doneRef = useRef<HTMLDivElement>(null);
   const bank = useBankFile(run);
@@ -131,6 +132,9 @@ function PaymentList({ run, list, onList, onReread }: { run: PayrollRun; list: R
   const picked = items.filter((item) => chosen.has(item.payslip_id));
   const toRecord = picked.filter((item) => may(item, 'RECORD'));
   const toUndo = picked.filter((item) => may(item, 'UNDO'));
+  const toReceipt = picked.filter((item) => may(item, 'RECORD_RECEIPT'));
+  const toReceiptUndo = picked.filter((item) => may(item, 'UNDO_RECEIPT'));
+  const denied = items.filter((item) => item.status === 'NOT_RECEIVED');
   const noAccount = toRecord.filter((item) => item.employee.payment_method === 'NO_BANK_ACCOUNT').length;
 
   function choose(ids: readonly string[], on: boolean) {
@@ -152,24 +156,27 @@ function PaymentList({ run, list, onList, onReread }: { run: PayrollRun; list: R
   }
 
   function saved(answer: RunPayments, count: number) {
-    const undo = open?.what === 'undo';
+    const what = open?.what ?? 'record';
     onList(withChanged(list, answer));
     setOpen(null);
     setChosen(new Set());
-    setDone(t(undo ? 'payments.undo.doneMany' : 'payments.record.done', { n: count, still: answer.summary.due.people }));
+    setDone(t(`payments.${what}.${what === 'undo' ? 'doneMany' : 'done'}`, { n: count, still: answer.summary.due.people }));
     requestAnimationFrame(() => doneRef.current?.focus());
   }
 
-  const action = (item: RunPaymentItem) =>
-    may(item, 'RECORD') ? (
-      <Button type="button" size="sm" variant="outline" className="max-md:h-11" onClick={() => setOpen({ what: 'record', ids: [item.payslip_id] })}>
-        {t('payments.record.open')} <span className="sr-only">{nameOf(item)}</span>
-      </Button>
-    ) : may(item, 'UNDO') ? (
-      <Button type="button" size="sm" variant="ghost" className="max-md:h-11" onClick={() => setOpen({ what: 'undo', ids: [item.payslip_id] })}>
-        {t('payments.undo.short')} <span className="sr-only">{nameOf(item)}</span>
-      </Button>
-    ) : null;
+  const step = (item: RunPaymentItem, what: PaymentStep, text: string, variant: 'outline' | 'ghost' = 'outline') => (
+    <Button key={what} type="button" size="sm" variant={variant} className="max-md:h-11" onClick={() => setOpen({ what, ids: [item.payslip_id] })}>
+      {t(text)} <span className="sr-only">{nameOf(item)}</span>
+    </Button>
+  );
+  const action = (item: RunPaymentItem) => (
+    <span className="flex flex-wrap gap-1 empty:hidden">
+      {may(item, 'RECORD') ? step(item, 'record', 'payments.record.open') : null}
+      {may(item, 'RECORD_RECEIPT') ? step(item, 'receipt', item.status === 'NOT_RECEIVED' ? 'payments.receipt.openNew' : 'payments.receipt.open') : null}
+      {may(item, 'UNDO_RECEIPT') ? step(item, 'receiptUndo', 'payments.receiptUndo.open', 'ghost') : null}
+      {may(item, 'UNDO') ? step(item, 'undo', item.status === 'NOT_RECEIVED' ? 'payments.undo.open' : 'payments.undo.short', 'ghost') : null}
+    </span>
+  );
   const box = (item: RunPaymentItem) =>
     item.allowed_actions.length > 0 ? (
       <PickBox label={t('pick.one', { name: nameOf(item) })} checked={chosen.has(item.payslip_id)} onChange={(on) => choose([item.payslip_id], on)} />
@@ -188,8 +195,9 @@ function PaymentList({ run, list, onList, onReread }: { run: PayrollRun; list: R
     />
   );
   const dialogItems = open ? items.filter((item) => open.ids.includes(item.payslip_id)) : [];
-  const Dialog = open?.what === 'undo' ? UndoPaymentDialog : RecordPaymentDialog;
+  const Dialog = open ? DIALOGS[open.what] : null;
   const caption = t(`payments.tab.${tab}`);
+  const nobody = tab === 'due' && summary.due.people === 0 ? 'payments.dueEmpty' : tab === 'denied' && denied.length === 0 ? 'payments.denied.empty' : null;
 
   return (
     <>
@@ -201,12 +209,13 @@ function PaymentList({ run, list, onList, onReread }: { run: PayrollRun; list: R
           </InlineMessage>
         ) : null}
       </div>
+      {denied.length > 0 || tab === 'denied' ? <Objections items={denied} nameOf={nameOf} open={tab === 'denied'} onOpen={() => show('denied')} /> : null}
       <Tiles summary={summary} tab={tab} onTab={show} />
       <FilterTabs<PayTab>
         label={t('payments.tabs')}
         value={tab}
         onChange={show}
-        tabs={PAY_TABS.map((key) => ({ key, label: `${t(`payments.tab.${key}`)} (${items.filter((item) => inTab(item, key)).length})` }))}
+        tabs={PAY_TABS.filter((key) => key !== 'denied' || denied.length > 0 || tab === 'denied').map((key) => ({ key, label: `${t(`payments.tab.${key}`)} (${items.filter((item) => inTab(item, key)).length})` }))}
       />
       <div className="mb-3 flex flex-wrap items-end gap-3">
         <Field label={t('facts.search')} className="w-72 max-md:w-full">
@@ -222,8 +231,8 @@ function PaymentList({ run, list, onList, onReread }: { run: PayrollRun; list: R
       {rows.length === 0 ? (
         <EmptyState
           icon={UsersIcon}
-          title={t(tab === 'due' && summary.due.people === 0 ? 'payments.dueEmpty' : 'table.emptyTitle')}
-          description={tab === 'due' && summary.due.people === 0 ? undefined : t('table.empty')}
+          title={t(nobody ?? 'table.emptyTitle')}
+          description={nobody ? undefined : t('table.empty')}
         />
       ) : wide ? (
         <TableRegion label={caption}>
@@ -257,6 +266,9 @@ function PaymentList({ run, list, onList, onReread }: { run: PayrollRun; list: R
                     <PaymentBadge status={item.status} />
                     <span className="mt-1 block text-xs text-muted-foreground">
                       <PaymentFact item={item} />
+                    </span>
+                    <span className="mt-1 block max-w-80 text-xs whitespace-normal text-muted-foreground empty:hidden">
+                      <ReceiptFact item={item} />
                     </span>
                   </td>
                   <td className={tdClasses}>{action(item)}</td>
@@ -306,7 +318,10 @@ function PaymentList({ run, list, onList, onReread }: { run: PayrollRun; list: R
                       <PaymentFact item={item} />
                     </span>
                   </p>
-                  <div className="mt-2 empty:hidden">{action(item)}</div>
+                  <div className="mt-1 text-xs text-muted-foreground empty:hidden">
+                    <ReceiptFact item={item} />
+                  </div>
+                  <div className="mt-2">{action(item)}</div>
                 </div>
               </li>
             ))}
@@ -326,6 +341,16 @@ function PaymentList({ run, list, onList, onReread }: { run: PayrollRun; list: R
           {toRecord.length > 0 ? (
             <Button type="button" size="sm" className="max-md:h-11 max-md:w-full" onClick={() => setOpen({ what: 'record', ids: toRecord.map((item) => item.payslip_id) })}>
               {t('payments.record.open')}
+            </Button>
+          ) : null}
+          {toReceipt.length > 0 ? (
+            <Button type="button" size="sm" className="max-md:h-11 max-md:w-full" onClick={() => setOpen({ what: 'receipt', ids: toReceipt.map((item) => item.payslip_id) })}>
+              {t('payments.receipt.open')}
+            </Button>
+          ) : null}
+          {toReceiptUndo.length > 0 ? (
+            <Button type="button" size="sm" variant="outline" className="max-md:h-11" onClick={() => setOpen({ what: 'receiptUndo', ids: toReceiptUndo.map((item) => item.payslip_id) })}>
+              {t('payments.receiptUndo.open')}
             </Button>
           ) : null}
           {toUndo.length > 0 ? (
@@ -352,21 +377,23 @@ function PaymentList({ run, list, onList, onReread }: { run: PayrollRun; list: R
         {bank.failure ? <SaveFailureMessage failure={bank.failure} /> : null}
         {bank.file ? <BankFileResult file={bank.file} /> : null}
       </SelectionBar>
-      {open ? <Dialog run={run} items={dialogItems} nameOf={nameOf} onClose={() => setOpen(null)} onSaved={saved} onReread={onReread} /> : null}
+      {open && Dialog ? <Dialog run={run} items={dialogItems} nameOf={nameOf} onClose={() => setOpen(null)} onSaved={saved} onReread={onReread} /> : null}
     </>
   );
 }
 
-/** Two numbers before everything else: still due and paid. Each leads to its people. */
+/** The numbers before everything else: who says that nothing arrived, still due, and paid. Together they are what is to pay. */
 function Tiles({ summary, tab, onTab }: { summary: RunPaymentSummary; tab: PayTab; onTab: (tab: PayTab) => void }) {
   const { t } = usePayrollTranslation();
+  const denied = summary.not_received ?? { people: 0, amount: 0 };
   const tiles = [
+    ...(denied.people > 0 ? [{ key: 'denied' as const, sum: denied, look: 'border-danger-border bg-danger-bg text-danger-fg' }] : []),
     { key: 'due' as const, sum: summary.due, look: summary.due.people > 0 ? 'border-warning-border bg-warning-bg text-warning-fg' : 'border-success-border bg-success-bg text-success-fg' },
     { key: 'paid' as const, sum: summary.paid, look: 'border-border bg-card' },
   ];
   return (
     <div className="mb-4 flex flex-wrap items-center gap-x-6 gap-y-3">
-      <div className="grid grid-cols-2 gap-3 max-sm:w-full">
+      <div className={cn('grid gap-3 max-sm:w-full max-sm:grid-cols-2', tiles.length > 2 ? 'grid-cols-3' : 'grid-cols-2')}>
         {tiles.map(({ key, sum, look }) => (
           <button
             key={key}
@@ -387,6 +414,7 @@ function Tiles({ summary, tab, onTab }: { summary: RunPaymentSummary; tab: PayTa
         <p>
           {t('payments.toPay')} <Sar halalas={summary.to_pay.amount} unit /> · {t('hs.count', { count: summary.to_pay.people })}
         </p>
+        {(summary.awaiting_receipt ?? 0) > 0 ? <p className="text-muted-foreground">{t('payments.receipt.awaiting', { count: summary.awaiting_receipt })}</p> : null}
         {summary.below_zero.people > 0 ? (
           <p className="text-muted-foreground">
             {t('payments.belowSum', { n: summary.below_zero.people })} <Sar halalas={summary.below_zero.amount} unit />

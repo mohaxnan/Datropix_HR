@@ -137,7 +137,12 @@
     "CUSTODY_DISPUTED": "{{name}} objects to an item handed over on {{date}}. Correct or cancel the hand-over.",
     "CUSTODY_REQUEST_WAITING": "A custody request of {{name}} waits for you. Wanted on {{date}}.",
     "CUSTODY_RETURN_DUE": "An item in your custody is expected back on {{date}}.",
-    "CUSTODY_RETURN_OVERDUE": "{{name}} has not returned an item that was expected back on {{date}}."
+    "CUSTODY_RETURN_OVERDUE": "{{name}} has not returned an item that was expected back on {{date}}.",
+    "SALARY_PAID": "The salary of {{period}} was recorded as paid. Open the payslip and confirm.",
+    "SALARY_RECEIPT_REMINDER": "Did the salary of {{period}} arrive? Open the payslip and answer: received, or not received.",
+    "SALARY_NOT_RECEIVED": "{{name}} says the salary of {{period}} did not arrive.",
+    "SALARY_SHEET_RECORDED": "HR recorded that you signed for the salary of {{period}}. If the money did not arrive, open the payslip and choose \"I did not receive it\".",
+    "SALARY_RECORD_UNDONE": "The payment record for {{period}} was withdrawn. Ask HR if you have a question."
   },
   "settings": {
     "title": "Alert settings",

@@ -291,6 +291,10 @@
       "work_ramadan_ranges": {
         "label": "Ramadan dates",
         "desc": "Used for the Ramadan times of work patterns, for employees with reduced hours only."
+      },
+      "payroll_receipt_reminder_days": {
+        "label": "Reminder to confirm the salary (in days)",
+        "desc": "When a salary is recorded as paid and the employee does not answer \"received\" or \"not received\", one reminder is sent after this many days (1–30). Silence never counts as received."
       }
     },
     "ramadan": {
@@ -745,7 +749,8 @@
       "display_digits": "digits, numbers, الأرقام",
       "setup_checklist_hidden": "setup checklist, قائمة الإعداد",
       "time_notify_on_publish": "publish notification, roster, إشعار النشر، نشر الجدول، جدول الدوام",
-      "work_ramadan_ranges": "ramadan, ramadan dates, رمضان، دوام رمضان، تواريخ رمضان"
+      "work_ramadan_ranges": "ramadan, ramadan dates, رمضان، دوام رمضان، تواريخ رمضان",
+      "payroll_receipt_reminder_days": "salary receipt, confirm salary, reminder, received, استلام الراتب، تأكيد الراتب، تذكير"
     },
     "perm": {
       "platform_company_update": "Change company profile",

@@ -29,9 +29,10 @@ import { useLettersTranslation } from '@/modules/letters/useLettersTranslation';
 import { Sar } from '@/modules/payroll/payrollUi';
 import { Clock, useMonthLabel } from '@/modules/time/timeUi';
 import { meApi } from './meApi';
-import { CardEmpty, CountChip, MeCard, PaidNote, PayslipDownloadButton, usePayslipDownload } from './meUi';
+import { CardEmpty, CountChip, MeCard, PayslipDownloadButton, usePayslipDownload } from './meUi';
 import type { AttendanceToday, BalanceList, Letter, MyPayslipItem, MySummary } from './meTypes';
 import { MyScheduleCard } from './MySchedulePage';
+import { SalaryAnswer } from './SalaryAnswer';
 import { ME_PATHS } from './paths';
 import { useMeTranslation } from './useMeTranslation';
 
@@ -192,7 +193,7 @@ function PayslipCard({ latest }: { latest: MyPayslipItem | null }) {
               <Sar halalas={latest.net_amount} unit />
             </span>
           </div>
-          <PaidNote payment={latest.payment} />
+          <SalaryAnswer key={latest.run_id} slip={latest} />
           <div>
             <PayslipDownloadButton
               monthLabel={monthLabel(latest.month)}

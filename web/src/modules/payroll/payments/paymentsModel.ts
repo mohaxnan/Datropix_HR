@@ -1,4 +1,5 @@
 import type { Schemas } from '@datropix/api-client';
+import { instantToCivilDate } from '@datropix/date-utils';
 
 // Who was paid from a locked run (T-0150 slice 1, specs/ux/16). The system records payments; it sends none.
 
@@ -9,6 +10,7 @@ export type SalaryPayment = Schemas['SalaryPayment'];
 export type SalaryPaymentHistory = Schemas['SalaryPaymentHistory'];
 export type SalaryPaymentInput = Schemas['SalaryPaymentInput'];
 export type SalaryPaymentUndoInput = Schemas['SalaryPaymentUndoInput'];
+export type SalaryReceiptInput = Schemas['SalaryReceiptInput'];
 export type PayoutMethod = Schemas['PayoutMethod'];
 type Details = ReadonlyArray<{ field: string; code: string }>;
 
@@ -21,14 +23,15 @@ const REASON_MIN = 10;
 
 // --- the list ---------------------------------------------------------------------------------------
 
-export const PAY_TABS = ['due', 'paid', 'none', 'all'] as const;
+/** Who says that nothing arrived stands first: HR must act (spec 16 §9.2). */
+export const PAY_TABS = ['denied', 'due', 'paid', 'none', 'all'] as const;
 export type PayTab = (typeof PAY_TABS)[number];
-/** Every status stands in one tab; whatever HR recorded as paid is under "paid", with the employee's answer beside it. */
+/** Every status stands in one tab, so that a tab is always the same people as its sum. */
 const TAB_OF: Record<RunPaymentItem['status'], Exclude<PayTab, 'all'>> = {
   DUE: 'due',
   HANDED_OVER: 'paid',
   RECEIVED: 'paid',
-  NOT_RECEIVED: 'paid',
+  NOT_RECEIVED: 'denied',
   NOTHING_TO_PAY: 'none',
 };
 
@@ -46,6 +49,22 @@ export const sumOf = (items: readonly RunPaymentItem[]) => items.reduce((sum, it
 export function withChanged(list: RunPayments, answer: RunPayments): RunPayments {
   const changed = new Map(answer.items.map((item) => [item.payslip_id, item]));
   return { ...list, summary: answer.summary, items: list.items.map((item) => changed.get(item.payslip_id) ?? item) };
+}
+
+/** The first day a signed sheet can have for all of them: not before the payment, and not before somebody said that nothing arrived. */
+export function earliestSheet(items: readonly RunPaymentItem[]): string | null {
+  const days = items.flatMap(({ status, payment, receipt }) => [
+    ...(payment ? [payment.paid_on] : []),
+    ...(status === 'NOT_RECEIVED' && receipt ? [instantToCivilDate(receipt.at)] : []),
+  ]);
+  return days.sort().at(-1) ?? null;
+}
+
+export function receiptProblem(signedOn: string, items: readonly RunPaymentItem[], today: string): string | undefined {
+  if (!signedOn) return 'form.required';
+  if (signedOn > today) return 'payments.error.SHEET_FUTURE';
+  const earliest = earliestSheet(items);
+  return earliest && signedOn < earliest ? 'payments.error.SHEET_EARLY' : undefined;
 }
 
 const targets = (items: readonly RunPaymentItem[]) => items.map(({ payslip_id, version }) => ({ payslip_id, expected_version: version }));
@@ -127,6 +146,12 @@ export function payBody(
 export const undoBody = (items: readonly RunPaymentItem[], reason: string, key: string): SalaryPaymentUndoInput => ({
   payslips: targets(items),
   reason: reason.trim(),
+  idempotency_key: key,
+});
+
+export const receiptBody = (items: readonly RunPaymentItem[], signedOn: string, key: string): SalaryReceiptInput => ({
+  payslips: targets(items),
+  received_on: signedOn,
   idempotency_key: key,
 });
 

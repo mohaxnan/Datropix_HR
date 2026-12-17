@@ -291,6 +291,10 @@
       "work_ramadan_ranges": {
         "label": "تواريخ رمضان",
         "desc": "تُستخدم لأوقات رمضان في أنماط الدوام، للموظفين المشمولين بالساعات المخفّضة فقط."
+      },
+      "payroll_receipt_reminder_days": {
+        "label": "تذكير الموظف بتأكيد استلام راتبه (بالأيام)",
+        "desc": "إذا سُجّل صرف راتب ولم يجب الموظف: استلمت، أو لم أستلم، يصله تذكير واحد بعد هذه الأيام (1–30). السكوت لا يُحسب استلامًا."
       }
     },
     "ramadan": {
@@ -765,7 +769,8 @@
       "display_digits": "الأرقام، digits, numbers",
       "setup_checklist_hidden": "قائمة الإعداد، setup checklist",
       "time_notify_on_publish": "إشعار النشر، نشر الجدول، جدول الدوام، publish notification, roster",
-      "work_ramadan_ranges": "رمضان، دوام رمضان، تواريخ رمضان، ramadan, ramadan dates"
+      "work_ramadan_ranges": "رمضان، دوام رمضان، تواريخ رمضان، ramadan, ramadan dates",
+      "payroll_receipt_reminder_days": "استلام الراتب، تأكيد الراتب، لم أستلم، تذكير، salary receipt, reminder, received"
     },
     "perm": {
       "platform_company_update": "تعديل ملف الشركة",

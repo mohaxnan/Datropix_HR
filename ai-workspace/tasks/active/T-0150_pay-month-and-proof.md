@@ -184,3 +184,11 @@ under the next net, not inside it (D5). Open legal points: spec §15. Questions 
 - 2026-12-17 claude-qa: PR #518 (web of slice 1) reviewed at 0f2d4d7e: APPROVE (fast lane), merged --no-ff into main (noreply) onto 9ef30cb8,
   conflicts with #529 kept both sides. Review `reports/reviews/PR-518_T-0150-s1-web_review.md`; q518-1..4 in T-0116 (the "not received" sum
   is not shown yet). Card stays active for slices 3 to 6.
+- 2026-12-17 claude-web: slice 2 on screen (branch `task/T-0150-s2-web`), in review. The employee answers on `/me/payslips` and on his home page;
+  HR sees who objects before everything else on the payments page, records the signed sheet for chosen people and takes it back; five notices; the
+  setting of the reminder. Decisions:
+  1. "Say not received" is its own tab and tile, no longer part of "paid": each tab has the people of its sum (q518-1).
+  2. The list of runs names the objections when nobody is due any more (q518-2); every refusal code has its sentence (q518-3).
+  3. Spec §5.3 names three ways for an objection. "The transfer came back" is slice 5; until then the page says: undo the record, pay, record again.
+  4. An objection made before the payment was undone and recorded again is known to the server only: its refusal has a sentence that points to the history.
+  5. Not here: `corr.against` (spec §6.2, a correction against him while the month is unpaid). It needs T-0203 web (#537) on main first.

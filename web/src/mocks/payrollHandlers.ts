@@ -80,6 +80,8 @@ export interface PayrollDb {
   seq: number;
   /** The approvals mock the runs are sent to ({@link linkPayrollApprovals}); unset = a made-up request id. */
   approvals?: ApprovalsDb;
+  /** Employees who cannot answer themselves whether their salary arrived (T-0150). */
+  withoutLogin?: Set<string>;
   /** What the check before the month finds beside the payslips (`payrollMonthHandlers`, T-0202). */
   month?: MonthMock;
 }

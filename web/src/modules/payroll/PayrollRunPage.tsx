@@ -582,7 +582,7 @@ function RunActions({
       {buttons.length > 0 ? <div className="flex flex-wrap gap-2">{buttons}</div> : null}
       {run.status === 'LOCKED' && run.payment ? (
         <p className="text-sm text-muted-foreground">
-          {t(run.payment.state === 'NOT_TRACKED' ? 'payments.notTracked' : run.payment.state === 'DONE' ? 'payments.dueEmpty' : 'payments.runInfo')}
+          {t(run.payment.state === 'NOT_TRACKED' ? 'payments.notTracked' : run.payment.state === 'DONE' ? 'payments.dueEmpty' : run.payment.due.people === 0 ? 'payments.runDenied' : 'payments.runInfo')}
         </p>
       ) : null}
       {waitsForSheet ? <SheetNotConfirmed key={`${sheetRefused}-${refusedLate?.count ?? 0}`} run={run} at={refusedLate?.at ?? 'send'} attendance={known} /> : null}

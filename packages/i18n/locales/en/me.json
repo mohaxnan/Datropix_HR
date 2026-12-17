@@ -60,7 +60,25 @@
     "colDeductions": "Deductions",
     "colNet": "Net",
     "colActions": "Actions",
-    "period": "{{from}} to {{to}}"
+    "period": "{{from}} to {{to}}",
+    "answer": {
+      "ask": "Did you get the money?",
+      "yes": "Yes, I received it",
+      "yesNow": "It arrived, I received it",
+      "no": "I did not receive it",
+      "confirmTitle": "Confirm that you received the salary of {{month}}?",
+      "confirmText": "You can't take this back.",
+      "noTitle": "You did not receive the salary of {{month}}?",
+      "noText": "HR gets your answer now. A bank transfer can take some time; you can still confirm later if it arrives.",
+      "note": "Note (optional)",
+      "noteHint": "HR reads it. Don't write your account number.",
+      "noteLong": "Write {{max}} characters at most.",
+      "send": "Send: not received",
+      "noted": "HR has your answer: not received. If the money arrives, confirm it here.",
+      "confirmed": "You confirmed that you received the money.",
+      "bySheet": "HR recorded that you signed for it. If the money did not arrive, choose \"I did not receive it\".",
+      "gone": "The record of this salary changed before your answer. Nothing was saved. This is its status now."
+    }
   },
   "letters": {
     "title": "My letters",
