@@ -208,6 +208,8 @@ what changed, ask again) · already confirmed (`ALREADY_CONFIRMED`: name and tim
 6. Each difference is settled once. A later change of the same day makes a new one against the last settled value.
 7. Against the employee (money to take back): never selected in bulk, the dialog says `diff.against`, and it obeys the
    half-wage limit like every deduction «verify» **[D7]**.
+   HR may choose another open month than the earliest (T-0231). Until a locked salary has it, every month check and the list of
+   open differences name it: a month that never gets a run hides nothing.
 8. The employee left meanwhile: no next salary. The row offers only «سُوّي خارج الرواتب» with a reason.
 
 ## 8. Settings (section «الحضور» and «الرواتب» of the settings hub, spec 08)

@@ -12,6 +12,11 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-17 IN REVIEW T-0231 server (branch task/T-0231-server, worktree `.claude/worktrees/be-t0231`), no migration. `payroll/src/open_differences.rs` (every attendance
+  difference until a LOCKED payslip holds it; also in the month check), `open_payments.rs` (who is still due over all months), `open_months` / `salary_month` when a
+  difference is added. Not compiled locally. Where I stand: built and pushed; next is CI, then the open question on 0065 in the card.
+  LESSONS: a decision that names a month can outlive that month, so whoever stores one also lists what still waits for it; `contracts/tools` runs only from its own folder
+  (`npm run generate`), from the root it ends silently.
 - 2026-12-17 IN REVIEW T-0230 (branch task/T-0230-server, worktree `.claude/worktrees/t0230`), no migration. `approvals::TakenBack` = port by which a module
   says that an approved record was taken back (leave, short absence); `approvals/src/task_brief.rs` = what a task may tell of a request;
   `notices::settle` ends "waits for your decision" where the step ends. Not compiled locally.

@@ -438,6 +438,21 @@ pub(crate) async fn holders(
     Ok(held.into_iter().collect())
 }
 
+/// How many differences the payslips of `run` settle (T-0231).
+pub(crate) async fn held_by_run(tx: &mut TenantTx, run: Uuid) -> Result<i64, AppError> {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM payroll_payslips p \
+         CROSS JOIN LATERAL jsonb_array_elements(p.facts->'attendance'->'differences') AS kept(settled) \
+         CROSS JOIN LATERAL jsonb_array_elements_text(kept.settled->'difference_ids') AS held(id) \
+         WHERE p.tenant_id = $1 AND p.run_id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("count the differences of a run"))
+}
+
 /// The months before `month` whose run is locked.
 async fn locked_months(
     tx: &mut TenantTx,

@@ -163,8 +163,14 @@ pub async fn check(
         found.entry(employee).or_default().push(reason);
     }
     let of_month = (legal_entity_id, from);
-    let open_differences =
-        open_differences::before_run(module, &mut tx, of_month, run.is_some()).await?;
+    // Boxed: it prices days with the calculation.
+    let open_differences = Box::pin(open_differences::before_run(
+        module,
+        &mut tx,
+        of_month,
+        run.is_some(),
+    ))
+    .await?;
 
     let with_reasons: Vec<Uuid> = found.keys().copied().collect();
     let mut names = module

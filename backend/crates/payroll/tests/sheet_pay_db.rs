@@ -1402,6 +1402,10 @@ async fn a_difference_for_a_month_without_a_run_is_never_silent() {
     let found = named_before(&w, JANUARY).await;
     assert_eq!(found.iter().map(told).collect::<Vec<_>>(), [held]);
     assert_eq!(found[0].run_id, Some(december));
+    let would = payroll::run_delete::preview(&w.module, &caller(&w.hr), december)
+        .await
+        .unwrap();
+    assert_eq!(would.attendance_differences, 1);
     payroll::run_delete::delete(&w.module, &caller(&w.hr), &meta(), december)
         .await
         .unwrap();

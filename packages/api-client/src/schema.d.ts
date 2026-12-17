@@ -11465,6 +11465,11 @@ export interface components {
         PayrollRunDeletion: {
             /**
              * Format: int64
+             * @description Changed attendance days of earlier months that the run pays or takes. They wait again, and no other run takes one whose salary month is this one: make the run again, or it stays in the list of open differences (T-0231).
+             */
+            attendance_differences?: number;
+            /**
+             * Format: int64
              * @description Corrections of earlier payslips that the run pays or takes back, in full or in part: that amount is
              *     owed again.
              */
