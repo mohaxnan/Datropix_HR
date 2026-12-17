@@ -21,6 +21,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, readonly string[]>> = {
   '/custody/assignments': [PERMISSION.custodyAssignmentManage],
   '/custody/types': [PERMISSION.custodyAssetManage],
   '/custody/requests': [PERMISSION.custodyAssignmentManage],
+  '/custody/damage-cases': [PERMISSION.custodyDamageManage],
   '/discipline/violations': [PERMISSION.disciplineRead],
   '/discipline/objections': [PERMISSION.disciplineObjectionDecide],
   '/letters/manage': [PERMISSION.lettersRevoke, PERMISSION.lettersRequestOnBehalf],

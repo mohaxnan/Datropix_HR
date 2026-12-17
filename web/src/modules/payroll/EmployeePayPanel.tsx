@@ -4,7 +4,7 @@ import { Dialog, DialogDescription, DialogTitle, DrawerContent } from '@/compone
 import { InlineMessage } from '@/components/ui/field';
 import { PEOPLE_PATHS } from '@/modules/people/paths';
 import { useMonthLabel } from '@/modules/time/timeUi';
-import { CarriedForwardSection } from './CarriedForward';
+import { CarriedForwardSection, DamageLineNote } from './CarriedForward';
 import { EntryList, type EntryListProps } from './EntryList';
 import { entriesOfLine, lineSource } from './lineSource';
 import { OvertimeRow } from './OvertimeExplanation';
@@ -194,6 +194,7 @@ export function Lines({
                       .filter(Boolean)
                       .join(' · ')}
                   </span>{' '}
+                  <DamageLineNote code={line.code} />
                   {notesOf(line).map((note) => (
                     <span key={note} className="block text-xs text-muted-foreground">
                       {t('col.note')}: {note}

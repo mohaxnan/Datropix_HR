@@ -449,6 +449,25 @@ describe('Payslip', () => {
     expect(screen.getByText(/penalties deducted in a month may not exceed five days’ wage/)).toBeInTheDocument();
     expect(carried.closest('section')).not.toHaveClass('print:hidden');
   });
+
+  it('a charge for a custody item: what it is, what is carried and why (T-0154 B3)', async () => {
+    const { client, db, people } = mockApi();
+    const previous = db.runs.find((run) => run.status === 'LOCKED')!;
+    const employee = people.employees[0]!;
+    const slip = db.payslips.get(previous.id)!.find((candidate) => candidate.employee_id === employee.id)!;
+    slip.lines.push({ ...slip.lines[0]!, code: 'CUSTODY_DAMAGE', kind: 'DEDUCTION', amount: 75_000, name_ar: null, name_en: null, quantity: null, unit: null, rate_bp: null });
+    slip.facts.carried_forward = [
+      { code: 'CUSTODY_DAMAGE', amount: 45_000, reason: 'ART_91_MONTHLY_DAMAGE_CAP' },
+      { code: 'CUSTODY_DAMAGE', amount: 20_000, reason: 'OBJECTION_PENDING' },
+    ];
+    renderScreen(<PayslipPage runId={previous.id} employeeId={employee.id} />, { client, locale: 'en' });
+    const deductions = await screen.findByRole('table', { name: 'Deductions' });
+    expect(within(deductions).getByRole('row', { name: /Charge for a damaged or lost custody item.*the employee was told.*750\.00/ })).toBeInTheDocument();
+    const carried = screen.getByRole('table', { name: 'Amounts carried to next month' });
+    expect(within(carried).getByText('Monthly damage cap (Art. 91)')).toBeInTheDocument();
+    expect(within(carried).getByText('Objection not answered yet')).toBeInTheDocument();
+    expect(screen.getByText(/nothing of it is deducted until he is answered/)).toBeInTheDocument();
+  });
 });
 
 describe('Pay tab', () => {

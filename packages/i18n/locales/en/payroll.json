@@ -135,6 +135,7 @@
       "LEAVE_CHANGED": "unpaid or sick leave changed",
       "LOAN_CHANGED": "loan installment changed",
       "PENALTY_CHANGED": "a penalty, or an objection to it, changed",
+      "CUSTODY_DAMAGE_CHANGED": "an amount for a damaged or lost custody item, or an objection to it, changed",
       "GOSI_CHANGED": "GOSI contribution changed",
       "PAY_CHANGED": "something else that affects pay changed, such as a company setting",
       "none": "net changed with the recalculation"
@@ -558,20 +559,26 @@
   },
   "carried": {
     "title": "Amounts carried to next month",
-    "hint": "These were due this month, but the Labour Law limits what may be deducted in one month, so they are deducted in next month’s run.",
+    "hint": "These were due this month but are not in it. The reason stands beside each amount.",
     "why": "Why carried",
     "total": "Total carried",
     "note": "Carried to next month",
     "and": ", ",
-    "runSummary_one": "{{count}} employee has amounts not deducted this month because of the legal caps; they carry to next month, in total",
-    "runSummary_other": "{{count}} employees have amounts not deducted this month because of the legal caps; they carry to next month, in total",
+    "runSummary_one": "{{count}} employee has amounts not deducted this month because of the legal caps or an unanswered objection; they carry to next month, in total",
+    "runSummary_other": "{{count}} employees have amounts not deducted this month because of the legal caps or an unanswered objection; they carry to next month, in total",
     "reason": {
       "ART_70_MONTHLY_PENALTY_CAP": "Monthly penalty cap (Art. 70)",
-      "ART_93_HALF_WAGE_CAP": "Half-wage cap (Art. 93)"
+      "ART_93_HALF_WAGE_CAP": "Half-wage cap (Art. 93)",
+      "ART_91_MONTHLY_DAMAGE_CAP": "Monthly damage cap (Art. 91)",
+      "OBJECTION_PENDING": "Objection not answered yet",
+      "NO_CONTRACT": "No contract in this run"
     },
     "explain": {
       "ART_70_MONTHLY_PENALTY_CAP": "Art. 70: penalties deducted in a month may not exceed five days’ wage; the rest is deducted in the following months.",
-      "ART_93_HALF_WAGE_CAP": "Art. 93: deductions (the employee’s GOSI share included) may not exceed half the wage due in the month; the rest is deducted in the following months."
+      "ART_93_HALF_WAGE_CAP": "Art. 93: deductions (the employee’s GOSI share included) may not exceed half the wage due in the month; the rest is deducted in the following months.",
+      "ART_91_MONTHLY_DAMAGE_CAP": "Art. 91: at most five days’ wage is deducted in a month for damaged or lost custody items; the rest is carried to the following months.",
+      "OBJECTION_PENDING": "The employee objected to the amount, so nothing of it is deducted until he is answered.",
+      "NO_CONTRACT": "The employee has no contract in this run, so the amount waits for a later one."
     }
   },
   "open": {
@@ -917,6 +924,7 @@
       "leave": "From leave",
       "loan": "From loans",
       "penalty": "From violations and penalties",
+      "custody": "From damage and loss of custody items",
       "gosi": "Social insurance",
       "entered": "Entered this month"
     }
@@ -1218,5 +1226,6 @@
     "whole": "Open the whole pay",
     "people_one": "1 employee",
     "people_other": "{{count}} employees"
-  }
+  },
+  "custodyDamage": "An amount decided for a custody item that was damaged, lost or incomplete; the employee was told. At most five days’ wage of it is deducted in a month."
 }

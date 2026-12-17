@@ -123,7 +123,15 @@
     "CUSTODY_DISPUTED": "{{name}} objects to an item handed over on {{date}}. Correct or cancel the hand-over.",
     "CUSTODY_REQUEST_WAITING": "A custody request of {{name}} waits for you. Wanted on {{date}}.",
     "CUSTODY_RETURN_DUE": "An item in your custody is expected back on {{date}}.",
-    "CUSTODY_RETURN_OVERDUE": "{{name}} has not returned an item that was expected back on {{date}}."
+    "CUSTODY_RETURN_OVERDUE": "{{name}} has not returned an item that was expected back on {{date}}.",
+    "CUSTODY_CHARGED": "The company decided an amount for you to pay for a custody item that was damaged, lost or incomplete. Read why; you may object until {{date}}.",
+    "CUSTODY_CHARGE_OBJECTED": "{{name}} objected to an amount for a custody item and waits for your answer. Nothing is deducted before it.",
+    "CUSTODY_CHARGE_DECIDED": "There is a decision on the amount for your custody item. Open the case to read it.",
+    "CUSTODY_CHARGE_DECIDED_ACCEPTED": "Your objection was accepted: you pay nothing for the custody item.",
+    "CUSTODY_CHARGE_DECIDED_REDUCED": "Your objection was answered and the amount for the custody item was lowered. Open the case to read the answer.",
+    "CUSTODY_CHARGE_DECIDED_REJECTED": "Your objection was answered and the amount for the custody item stays as it was. Open the case to read why.",
+    "CUSTODY_CHARGE_DECIDED_WAIVED": "The rest of the amount for the custody item was let go.",
+    "CUSTODY_REQUEST_CLOSED": "HR closed a custody request of yours that was wanted on {{date}}. Open “My custody” to see it."
   },
   "settings": {
     "title": "Alert settings",

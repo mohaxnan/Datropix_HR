@@ -70,6 +70,11 @@ describe('notification model', () => {
     expect(href({ kind: 'CUSTODY_RETURN_OVERDUE', entity_type: 'CUSTODY_ASSIGNMENT' }, true)).toBe(`/people/employees/${employee}?tab=custody`);
     expect(href({ kind: 'CUSTODY_RETURN_OVERDUE', entity_type: 'CUSTODY_ASSIGNMENT' })).toBeNull();
     expect(href({ kind: 'CUSTODY_REQUEST_WAITING', entity_type: 'CUSTODY_REQUEST' }, true)).toBe('/custody/requests');
+    // T-0154 B3: one page of the case for the employee and for who answers him; a closed request on his own page.
+    for (const kind of ['CUSTODY_CHARGED', 'CUSTODY_CHARGE_OBJECTED', 'CUSTODY_CHARGE_DECIDED'] as const) {
+      expect(href({ kind, entity_type: 'CUSTODY_DAMAGE_CASE', entity_id: 'c1' })).toBe('/custody/damage-cases/c1');
+    }
+    expect(href({ kind: 'CUSTODY_REQUEST_CLOSED', entity_type: 'CUSTODY_REQUEST' }, true)).toBe('/custody/mine');
     expect(href({ kind: 'CUSTODY_UNACKNOWLEDGED', entity_type: 'CUSTODY_ASSIGNMENT' }, true)).toBe(
       `/people/employees/${employee}?tab=custody`,
     );
@@ -104,6 +109,8 @@ describe('notification model', () => {
     expect(sentenceKey(notification({ kind: 'VIOLATION_DECIDED', params: { decision: 'ODD' } })).key).toBe(
       'kind.VIOLATION_DECIDED',
     );
+    expect(sentenceKey(notification({ kind: 'CUSTODY_CHARGE_DECIDED', params: { decision: 'WAIVED' } })).key).toBe('kind.CUSTODY_CHARGE_DECIDED_WAIVED');
+    expect(sentenceKey(notification({ kind: 'CUSTODY_CHARGE_DECIDED', params: { decision: 'ODD' } })).key).toBe('kind.CUSTODY_CHARGE_DECIDED');
     for (const kind of KNOWN_KINDS) expect(sentenceKey(notification({ kind, params: {} })).key).not.toBe('kind.UNKNOWN');
     expect(sentenceKey(notification({ kind: 'BRAND_NEW' as Notification['kind'] })).key).toBe('kind.UNKNOWN');
   });

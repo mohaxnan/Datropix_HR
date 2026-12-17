@@ -1,4 +1,4 @@
-import { PencilIcon, PlusIcon } from 'lucide-react';
+import { HistoryIcon, PencilIcon, PlusIcon } from 'lucide-react';
 import { useState } from 'react';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, LoadingState } from '@/components/states';
@@ -6,7 +6,6 @@ import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { callApi, useApiLoad } from '@/lib/apiResult';
-import { useDateFormatters } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { CheckboxField, Notice } from '@/modules/approvals/approvalsUi';
 import { AccessoriesField, CustodyForm, type OnClose, textareaClasses, useSave } from './CustodyForm';
@@ -23,6 +22,7 @@ import {
   validateUndertaking,
 } from './custodyModel';
 import { ASSET_CATEGORIES, type AssetCategory, type CustodyType, type CustodyUndertaking, NUMBER_KINDS, type NumberKind } from './custodyTypes';
+import { EarlierWordingsDialog, Wording } from './UndertakingDialogs';
 import { CustodyTabs, RowButton } from './custodyUi';
 import { CUSTODY_PATHS } from './paths';
 import { useCustodyTranslation } from './useCustodyTranslation';
@@ -129,8 +129,8 @@ function TypeCard({ type, onEdit }: { type: CustodyType; onEdit: (() => void) | 
 function UndertakingCard({ onEdit }: { onEdit: ((undertaking: CustodyUndertaking) => void) | null }) {
   const { t } = useCustodyTranslation();
   const client = useApiClient();
-  const dates = useDateFormatters();
   const { can } = usePermissions();
+  const [earlier, setEarlier] = useState(false);
   const { state, reload } = useApiLoad(() => custodyApi.undertaking(client), [client]);
   if (!can(PERMISSION.custodyAssignmentRead)) return null;
   return (
@@ -150,17 +150,15 @@ function UndertakingCard({ onEdit }: { onEdit: ((undertaking: CustodyUndertaking
         <ApiFailureState failure={state.failure} onRetry={reload} headingLevel={3} />
       ) : (
         <>
-          <div className="grid gap-3 lg:grid-cols-2">
-            <p lang="ar" dir="rtl" className="rounded-input bg-muted p-3 text-sm whitespace-pre-line wrap-anywhere">
-              {state.data.text_ar}
-            </p>
-            <p lang="en" dir="ltr" className="rounded-input bg-muted p-3 text-sm whitespace-pre-line wrap-anywhere">
-              {state.data.text_en}
-            </p>
-          </div>
-          <p className="text-xs text-muted-foreground">{t('undertaking.version', { n: state.data.version, date: dates.instant(state.data.created_at) })}</p>
+          <Wording undertaking={state.data} />
+          {state.data.version > 1 && can(PERMISSION.custodyAssetRead) ? (
+            <div>
+              <RowButton icon={HistoryIcon} label={t('undertaking.earlier')} onClick={() => setEarlier(true)} />
+            </div>
+          ) : null}
         </>
       )}
+      {earlier ? <EarlierWordingsDialog onClose={() => setEarlier(false)} /> : null}
     </section>
   );
 }

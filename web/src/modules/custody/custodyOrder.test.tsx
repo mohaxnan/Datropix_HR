@@ -104,6 +104,12 @@ describe('types', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Save a new version' }));
     expect(await screen.findByText(/^Version 2 · since/)).toBeVisible();
     expect(api.db.undertakings).toHaveLength(2);
+    // The wording before it can still be read, for who accepted it.
+    await user.click(await screen.findByRole('button', { name: 'Earlier wordings' }));
+    const earlier = await screen.findByRole('dialog', { name: 'Earlier wordings' });
+    expect(await within(earlier).findByText(/I undertake to look after this item/)).toBeVisible();
+    expect(within(earlier).getByText(/^Version 1 · since/)).toBeVisible();
+    expect(within(earlier).queryByText(/but long enough now/)).toBeNull();
   });
 
   it('a reader sees them and changes nothing; in Arabic', async () => {

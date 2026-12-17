@@ -236,7 +236,18 @@
     "outstanding": "The employee still has an item that was not returned, so there is no clearance.",
     "notReturned": "This item was not returned yet, so there is no return receipt.",
     "lostNoPaper": "This item was recorded as lost, so there is no return receipt.",
-    "itemMoved": "This asset changed a moment ago, so nothing was done. Close the window to see where it stands now."
+    "itemMoved": "This asset changed a moment ago, so nothing was done. Close the window to see where it stands now.",
+    "damageOpen": "The employee has a damage or loss case that is still open, so the clearance is not issued. It needs a decision, the payment of the rest, or letting it go.",
+    "noDamage": "This item came back complete and in order, or is not back yet, so no case can be opened.",
+    "caseExists": "This item has a case already. Close this window to see it.",
+    "decidedAlready": "This case was decided a moment ago, so nothing was changed. Close this window to see the decision.",
+    "chargeClosed": "This case was closed a moment ago, so nothing was changed. Close this window to see it as it is now.",
+    "objectedAlready": "An objection to this amount was sent before; there is no second one.",
+    "objectionLate": "The time to object is over, so nothing was sent. If you had a good reason, talk to HR.",
+    "objectionClosed": "No objection waits for an answer any more, so nothing was changed. Close this window to see the case as it is now.",
+    "objectionWaits": "The employee objected to the amount. Answer him before a payment is recorded.",
+    "decider": "You decided this amount, so you cannot answer the objection, and nothing was sent. A second person with the right “Open and decide damage or loss of custody items” is needed. If there is none, give it to somebody else under roles and permissions. Nothing is deducted until the objection is answered.",
+    "amountMoved": "What is left to pay changed a moment ago, so nothing was recorded. Close this window to see the amount now."
   },
   "own": {
     "note": "This is your own custody: someone else who may manage custody hands it to you or takes it back."
@@ -353,11 +364,13 @@
     "hint": {
       "issue": "The item will not be handed to you. You can send a new request later.",
       "return": "The item stays with you. You can ask to return it later.",
-      "hr": "The request is cancelled, and the employee sees it as cancelled. Tell him why: he gets no notice of it."
+      "hr": "The request is cancelled and the employee is notified."
     },
     "submit": "Yes, withdraw it",
     "submitHr": "Yes, close it",
-    "keep": "Keep the request"
+    "keep": "Keep the request",
+    "reason": "Reason",
+    "reasonHint": "Optional. The employee reads it on his request."
   },
   "request": {
     "ISSUE": "Request: {{what}}",
@@ -366,7 +379,8 @@
     "back": "Return on {{date}}",
     "until": "Until {{date}}",
     "follow": "Follow the request",
-    "why": "Read why it was rejected"
+    "why": "Read why it was rejected",
+    "closedBecause": "Why it was closed"
   },
   "requestStatus": {
     "PENDING": "Waiting for approval",
@@ -411,7 +425,8 @@
     "assets": "Assets",
     "assignments": "With employees",
     "requests": "Requests",
-    "types": "Types and undertaking"
+    "types": "Types and undertaking",
+    "damage": "Damage and loss"
   },
   "type": {
     "label": "Type",
@@ -508,6 +523,281 @@
     "text_ar": "Text in Arabic",
     "text_en": "Text in English",
     "submit": "Save a new version",
-    "effect": "Who confirmed before keeps the text he accepted. Who has not confirmed yet reads the new text."
+    "effect": "Who confirmed before keeps the text he accepted. Who has not confirmed yet reads the new text.",
+    "earlier": "Earlier wordings",
+    "earlierHint": "Who confirmed a receipt with an earlier wording stays with that wording.",
+    "noEarlier": "There are no earlier wordings.",
+    "close": "Close",
+    "accepted": "Undertaking accepted",
+    "acceptedTitle": "Undertaking accepted with {{name}}"
+  },
+  "damage": {
+    "offer": "{{name}} came back damaged or incomplete, or is lost. Nothing was asked of the employee. Open a case if you want to look into it.",
+    "ref": "Damage or loss case",
+    "open": "Open the case",
+    "back": "Back to damage and loss",
+    "backMine": "Back to my custody",
+    "notFoundTitle": "There is no case here",
+    "notFound": "The link may be wrong, or you may not read this case.",
+    "what": "What happened",
+    "decision": "The decision",
+    "reason": "Reason",
+    "how": "How it is paid",
+    "lastDay": "Last day to object",
+    "decidedAt": "Decided on",
+    "openedAt": "Case opened on",
+    "waived": "The rest was let go",
+    "until": "The employee may object until {{date}}",
+    "untilOwn": "You may object until {{date}}",
+    "mineTitle": "Damaged or lost items",
+    "employeeReads": "The employee reads it.",
+    "secondPerson": "Who decides the amount does not answer the objection to it. A second person with the right “Open and decide damage or loss of custody items” is needed. If only one person in your company has it, give it to somebody else; otherwise the objection stays unanswered and nothing is deducted.",
+    "toRoles": "Open roles and permissions",
+    "held": "A part of the amount is in a payroll run that is not locked yet. After this step the run must be calculated again before it is sent or locked. Amount in it:",
+    "title": {
+      "DAMAGED": "Damage: {{name}}",
+      "LOST": "Loss: {{name}}",
+      "ACCESSORIES_MISSING": "Missing accessories: {{name}}"
+    },
+    "cause": {
+      "DAMAGED": "Came back damaged",
+      "LOST": "Lost",
+      "ACCESSORIES_MISSING": "Accessories missing"
+    },
+    "status": {
+      "hr": {
+        "OPEN": "Waits for the decision",
+        "CHARGED": "The employee has an amount to pay",
+        "NOT_CHARGED": "Nothing for the employee to pay",
+        "RECOVERED": "Paid in full",
+        "WAIVED": "The rest was let go"
+      },
+      "own": {
+        "OPEN": "Being looked into",
+        "CHARGED": "You have an amount to pay",
+        "NOT_CHARGED": "Nothing for you to pay",
+        "RECOVERED": "Paid in full",
+        "WAIVED": "The rest was let go"
+      }
+    },
+    "stage": {
+      "hr": {
+        "UNDECIDED": "Waits for the decision",
+        "CAN_OBJECT": "The employee may object",
+        "OBJECTED": "Objection waits for an answer",
+        "DUE": "Not paid in full",
+        "NOT_CHARGED": "Nothing for the employee to pay",
+        "RECOVERED": "Paid in full",
+        "WAIVED": "The rest was let go"
+      },
+      "own": {
+        "UNDECIDED": "Being looked into",
+        "CAN_OBJECT": "You may object",
+        "OBJECTED": "Your objection waits for an answer",
+        "DUE": "Not paid in full",
+        "NOT_CHARGED": "Nothing for you to pay",
+        "RECOVERED": "Paid in full",
+        "WAIVED": "The rest was let go"
+      }
+    },
+    "now": {
+      "hr": {
+        "UNDECIDED": "Nothing is decided yet, and no amount was asked of the employee.",
+        "CAN_OBJECT": "The employee was told and may object until {{date}}. Nothing is deducted before that.",
+        "OBJECTED": "The employee objected. Nothing is deducted until he is answered.",
+        "DUE": "The employee can no longer object. The case stays open until the amount is paid or the rest is let go.",
+        "NOT_CHARGED": "The case is closed with nothing for the employee to pay.",
+        "RECOVERED": "The amount is paid in full and the case is closed.",
+        "WAIVED": "The rest was let go and the case is closed."
+      },
+      "own": {
+        "UNDECIDED": "The company is looking into what happened. Nothing is decided, and no amount is asked of you now.",
+        "CAN_OBJECT": "The company decided that you pay the amount below. If you do not agree, you may object until {{date}}. Nothing is deducted before that.",
+        "OBJECTED": "Your objection arrived. Somebody else than the person who decided the amount answers it. Nothing is deducted until you have the answer.",
+        "DUE": "The amount below stands. Read the reason and how it is paid.",
+        "NOT_CHARGED": "No amount is asked of you, and the case is closed.",
+        "RECOVERED": "The amount is paid in full and the case is closed.",
+        "WAIVED": "The rest was let go and the case is closed."
+      }
+    },
+    "step": {
+      "decide": "Decide",
+      "correct": "Correct the details",
+      "answer": "Answer the objection",
+      "waive": "Let the rest go",
+      "pay": "Record the payment",
+      "object": "Object to the amount",
+      "takeBack": "Take the objection back"
+    },
+    "create": {
+      "open": "Open a damage or loss case",
+      "title": "Damage or loss case: {{name}}",
+      "returnedAs": "The return was recorded as “{{condition}}”.",
+      "description": "What happened?",
+      "descriptionHint": "10 to 1000 characters. The employee reads it.",
+      "cost": "Estimated cost",
+      "costHint": "In SAR: what the repair or a new one costs.",
+      "submit": "Open the case",
+      "effectNothing": "Opening a case decides nothing and asks no amount of the employee. The decision is a separate step.",
+      "effectReads": "The employee is not notified now, but he can read the case under “My custody”."
+    },
+    "correct": {
+      "title": "Correct the details",
+      "hint": "This is only possible before the decision.",
+      "submit": "Save"
+    },
+    "decide": {
+      "title": "Decision on {{name}}",
+      "hint": "The decision is yours; the system proposes nothing.",
+      "what": "What is the decision?",
+      "amount": "Amount for the employee to pay",
+      "atMost": "In SAR, at most the estimated cost:",
+      "reason": "Reason for the decision",
+      "submit": "Save the decision"
+    },
+    "choice": {
+      "PAYROLL": "The employee pays an amount, from the salary",
+      "DIRECT": "The employee pays an amount directly",
+      "NO_CHARGE": "Nothing for the employee to pay"
+    },
+    "recovery": {
+      "PAYROLL": "From the salary",
+      "DIRECT": "Paid to the company directly"
+    },
+    "effect": {
+      "title": "What will happen?",
+      "told": "The employee is notified and may object once within 15 working days.",
+      "payrollStart": "Nothing is deducted before the last day to object, or while an objection is unanswered. The first salary that can be touched is that of the month after the last day to object.",
+      "payrollCap": "At most five days' basic wage is deducted in a month, and less when the deductions reach half the wage. The rest is carried to the following months.",
+      "direct": "Nothing is deducted from the salary. The employee pays the company outside the system, and you record the payment here.",
+      "noCharge": "The case is closed and nothing is asked of the employee. He is not notified, but he can read the decision and its reason.",
+      "final": "The decision cannot be changed once it is saved."
+    },
+    "object": {
+      "title": "Object to the amount",
+      "until": "Last day to object: {{date}}",
+      "text": "Why do you object?",
+      "textHint": "Say in your own words what happened, up to 1000 characters.",
+      "submit": "Send the objection",
+      "effectWho": "Somebody else than the person who decided the amount answers you.",
+      "effectHold": "Nothing is deducted until you have the answer.",
+      "effectOnce": "You may object once to this amount."
+    },
+    "takeBack": {
+      "title": "Take the objection back?",
+      "hint": "The amount stays as decided, and you cannot object to it again.",
+      "submit": "Yes, take it back",
+      "keep": "Keep the objection"
+    },
+    "answer": {
+      "title": "Answer the objection",
+      "notDecider": "If you decided the amount yourself, you cannot answer; somebody else with the right does.",
+      "what": "What is the answer?",
+      "outcome": {
+        "ACCEPTED": "Accept the objection: nothing to pay",
+        "REDUCED": "Lower the amount",
+        "REJECTED": "The amount stays as it is"
+      },
+      "amount": "New amount",
+      "below": "In SAR, below the amount now:",
+      "reason": "Reason for the answer",
+      "submit": "Send the answer",
+      "effectTold": "The employee is notified and reads the answer and its reason.",
+      "effectClosed": "The case is closed and nothing is deducted.",
+      "effectPayroll": "The deduction can start with the salary of {{month}}."
+    },
+    "waive": {
+      "title": "Let the rest go",
+      "hint": "The case is closed and the rest is not asked of the employee. What was deducted before is not given back by this step.",
+      "reason": "Reason",
+      "submit": "Let the rest go"
+    },
+    "pay": {
+      "title": "Record the payment",
+      "hint": "Record that the employee paid all that is left, outside the salary. The system moves no money, and a part payment cannot be recorded.",
+      "on": "Paid on",
+      "reference": "Receipt or transfer number",
+      "referenceHint": "Optional. The employee reads it.",
+      "submit": "Record the payment"
+    },
+    "money": {
+      "title": "The amount",
+      "titleOwn": "What you pay",
+      "due": "Amount to pay",
+      "first": "Amount before the objection",
+      "deducted": "Deducted from the salary",
+      "inPayroll": "In a payroll run not locked yet",
+      "paid": "Paid directly",
+      "remaining": "Left to pay",
+      "from": "Nothing is deducted before the salary of {{month}}.",
+      "fromOwn": "Nothing is deducted from your salary before that of {{month}}.",
+      "direct": "This amount is not deducted from the salary. Record the payment once the employee has paid.",
+      "directOwn": "This amount is not deducted from your salary. You pay the company directly, and HR records the payment."
+    },
+    "objection": {
+      "title": "The employee's objection",
+      "own": "Your objection",
+      "said": "What the employee wrote",
+      "saidOwn": "What you wrote",
+      "sentAt": "Sent on",
+      "answer": "The answer",
+      "answerAt": "The answer on {{date}}",
+      "status": {
+        "SUBMITTED": "Waits for an answer",
+        "WITHDRAWN": "Taken back",
+        "ACCEPTED": "Objection accepted",
+        "REDUCED": "The amount was lowered",
+        "REJECTED": "The amount stayed as it was"
+      }
+    },
+    "done": {
+      "charged": "The decision is saved, and the employee was notified that he may object.",
+      "notCharged": "The decision is saved and the case is closed with nothing for the employee to pay.",
+      "correct": "The details are saved.",
+      "answer": "The answer was sent to the employee.",
+      "waive": "The rest was let go.",
+      "pay": "The payment is recorded and the case is closed.",
+      "object": "Your objection arrived. Nothing is deducted until you have the answer.",
+      "takeBack": "The objection was taken back."
+    },
+    "error": {
+      "short": "Write at least 10 characters.",
+      "amount": "Write an amount above zero, with at most two decimals.",
+      "aboveCost": "The amount is above the estimated cost.",
+      "notReduced": "The new amount must be below the amount now.",
+      "choose": "Choose one.",
+      "beforeDecision": "The payment is dated before the decision."
+    },
+    "exit": {
+      "title": "Damage or loss cases still open",
+      "hint": "The settlement does not take these amounts by itself. Record the payment or let the rest go; the clearance is not issued until they are closed.",
+      "failed": "Damage and loss cases could not be checked."
+    },
+    "list": {
+      "title": "Damage and loss",
+      "subtitle": "Items that came back damaged or incomplete or were lost, and what was decided.",
+      "caption": "Damage and loss cases",
+      "filter": "Choose the list",
+      "cost": "Estimated cost",
+      "due": "For the employee",
+      "view": {
+        "undecided": "Wait for the decision",
+        "objections": "Objections to answer",
+        "due": "Not paid in full",
+        "all": "All cases"
+      },
+      "empty": {
+        "undecided": "No case waits for a decision",
+        "objections": "No objection waits for an answer",
+        "due": "Every amount is paid",
+        "all": "No cases yet"
+      },
+      "emptyHint": "A case is opened from the record of an item, after its return was recorded as damaged, incomplete or lost."
+    }
+  },
+  "settled": {
+    "on": "Settled on {{date}} · {{how}}",
+    "CHARGED": "Counted in the end-of-service settlement",
+    "WAIVED": "Let go in the settlement"
   }
 }

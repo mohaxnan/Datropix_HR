@@ -36,6 +36,7 @@ function setup(extra: RequestHandler[] = []) {
   const [first, second, third] = people.employees as [(typeof people.employees)[0], (typeof people.employees)[0], (typeof people.employees)[0]];
   return {
     db,
+    client,
     people,
     first,
     second,
@@ -73,6 +74,33 @@ describe('requests', () => {
     expect(api.db.assignments.at(-1)).toMatchObject({ employee_id: api.third.id, accessories: ['شاحن', 'Mouse'], request_id: api.db.requests[0]!.id });
     expect(api.db.requests[0]!.status).toBe('COMPLETED');
     expect(await screen.findByText('No request waits for a hand-over')).toBeVisible();
+  });
+
+  it('HR closes one with a reason, and both read it on the request', async () => {
+    const api = setup();
+    const { user } = api.requests();
+    await user.click(await button(/^Close the request/));
+    const dialog = await screen.findByRole('dialog', { name: 'Close the request without acting on it?' });
+    expect(within(dialog).getByText(/the employee is notified/)).toBeVisible();
+    await user.type(within(dialog).getByLabelText('Reason'), 'No laptop before January');
+    await user.click(within(dialog).getByRole('button', { name: 'Yes, close it' }));
+    await waitFor(() => expect(api.db.requests[0]).toMatchObject({ status: 'CANCELLED', close_reason: 'No laptop before January' }));
+    await user.click(await button('All requests'));
+    expect(await screen.findByText('No laptop before January')).toBeVisible();
+  });
+
+  it('a damaged item collected from a request: the next step is offered, not taken', async () => {
+    const api = setup();
+    const view = renderScreen(<CustodyRequestsPage />, { client: api.client, permissions: grantedPermissions([PERMISSION.employeeRead, PERMISSION.custodyAssignmentRead, PERMISSION.custodyAssignmentManage, PERMISSION.custodyDamageManage]), locale: 'en' });
+    await view.user.click(await button(/^To collect/));
+    await view.user.click(await button(/^Collect$/));
+    const dialog = await screen.findByRole('dialog');
+    await view.user.selectOptions(within(dialog).getByLabelText(/Condition at return/), 'DAMAGED');
+    await view.user.click(within(dialog).getByRole('button', { name: 'Record the return' }));
+    expect(await screen.findByText(/Nothing was asked of the employee/)).toBeVisible();
+    expect(api.db.damage.cases).toHaveLength(0);
+    await view.user.click(await button(/^Open a damage or loss case/));
+    expect(await screen.findByRole('dialog', { name: `Damage or loss case: ${CAR}` })).toBeVisible();
   });
 
   it('withdrawn meanwhile: nothing is handed over, and the words say why', async () => {

@@ -411,6 +411,18 @@ const REFUSALS: Readonly<Record<string, string>> = {
   'state.NOT_IN_MAINTENANCE': 'itemMoved',
   'status.ASSIGNED': 'itemMoved',
   'status.RETIRED': 'itemMoved',
+  // Damage cases (T-0154 B3).
+  'outstanding.DAMAGE_CASE_OPEN': 'damageOpen',
+  'assignment_id.NO_DAMAGE': 'noDamage',
+  'assignment_id.CASE_EXISTS': 'caseExists',
+  'status.ALREADY_DECIDED': 'decidedAlready',
+  'status.NOT_CHARGED': 'chargeClosed',
+  'status.OBJECTION_EXISTS': 'objectedAlready',
+  'objection_deadline.OBJECTION_DEADLINE_PASSED': 'objectionLate',
+  'status.OBJECTION_NOT_OPEN': 'objectionClosed',
+  'status.OBJECTION_OPEN': 'objectionWaits',
+  'status.DECIDER_CANNOT_ANSWER': 'decider',
+  'amount.STALE': 'amountMoved',
 };
 
 export function refusalOf(details: ReadonlyArray<{ field: string; code: string }>): string | null {
@@ -444,8 +456,12 @@ export function serverFieldError(detail: { field: string; code: string }): { fie
     OUT_OF_RANGE: 'error.months',
     UNKNOWN: 'error.typeArchived',
     NOT_HANDED_OVER: 'error.notHandedOver',
+    ABOVE_COST: 'damage.error.aboveCost',
+    NOT_REDUCED: 'damage.error.notReduced',
+    BEFORE_DECISION: 'damage.error.beforeDecision',
   };
   if (!detail.field || refusalOf([detail])) return null;
   if (detail.field === 'name_ar' && detail.code === 'DUPLICATE') return { field: 'name_ar', key: 'error.duplicateType' };
+  if (detail.code === 'OUT_OF_RANGE' && ['estimated_cost', 'charge_amount', 'amount'].includes(detail.field)) return { field: detail.field, key: 'damage.error.amount' };
   return { field: detail.field, key: KEYS[detail.code] ?? 'form.invalid' };
 }

@@ -1,4 +1,4 @@
-import { ArrowLeftRightIcon, CalendarClockIcon, CircleMinusIcon, FileSignatureIcon, PencilIcon, UndoIcon } from 'lucide-react';
+import { ArrowLeftRightIcon, CalendarClockIcon, CircleAlertIcon, CircleMinusIcon, FileSignatureIcon, PencilIcon, UndoIcon } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { SaveFailureMessage } from '@/components/states';
 import { InlineMessage } from '@/components/ui/field';
@@ -12,6 +12,8 @@ import { custodyApi } from './custodyApi';
 import { isOpenStage, refusalOf, returnedText, stageOf } from './custodyModel';
 import type { Assignment } from './custodyTypes';
 import { AssignmentPapers, RowButton } from './custodyUi';
+import { AcceptedWordingButton } from './UndertakingDialogs';
+import { CaseLink, useOpenCase } from './damageUi';
 import { useCustodyTranslation } from './useCustodyTranslation';
 
 type Step = 'return' | 'transfer' | 'correct' | 'cancel' | 'expected';
@@ -40,9 +42,12 @@ export function useAssignmentSteps(reload: () => void): {
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const mayManage = can(PERMISSION.custodyAssignmentManage);
   const isMe = (employeeId: string) => me.state.status === 'ready' && me.state.data.employee_id === employeeId;
+  const damage = useOpenCase(isMe);
+  const readsCase = (employeeId: string) => can(PERMISSION.custodyDamageManage) || isMe(employeeId);
 
-  const done = (said: string) => {
+  const done = (said: string, returned: Assignment | null = null) => {
     setDialog(null);
+    damage.offer(returned);
     setText(said);
     reload();
   };
@@ -83,7 +88,10 @@ export function useAssignmentSteps(reload: () => void): {
         {mayManage && !own && stage === 'AWAITING_RECEIPT' ? (
           <RowButton icon={FileSignatureIcon} label={t('tab.recordSignedForm')} disabled={signing === assignment.id} onClick={() => void recordSignedForm(assignment)} />
         ) : null}
+        {damage.may(assignment) ? <RowButton icon={CircleAlertIcon} label={t('damage.create.open')} of={assignment.asset_name} onClick={() => damage.open(assignment)} /> : null}
+        {assignment.damage_case && readsCase(assignment.employee_id) ? <CaseLink id={assignment.damage_case.id} of={assignment.asset_name} /> : null}
         <AssignmentPapers assignment={assignment} />
+        <AcceptedWordingButton assignment={assignment} />
       </>
     );
   };
@@ -99,6 +107,7 @@ export function useAssignmentSteps(reload: () => void): {
     notice: (
       <>
         <Notice text={text} />
+        {damage.offerNote}
         {refused ? (
           <InlineMessage tone="warning" role="alert">
             {t(`refused.${refused}`)}
@@ -108,8 +117,8 @@ export function useAssignmentSteps(reload: () => void): {
         ) : null}
       </>
     ),
-    dialogs: !item ? null : dialog.kind === 'return' ? (
-      <ReturnDialog assignment={item} onClose={close} onSaved={(saved) => done(t(returnedText(saved), { name: saved.asset_name }))} />
+    dialogs: !item ? damage.dialog : dialog.kind === 'return' ? (
+      <ReturnDialog assignment={item} onClose={close} onSaved={(saved) => done(t(returnedText(saved), { name: saved.asset_name }), saved)} />
     ) : dialog.kind === 'transfer' ? (
       <TransferDialog assignment={item} onClose={close} onSaved={(opened) => done(t('done.transferred', { name: opened.asset_name, employee: name(opened.employee_id) }))} />
     ) : dialog.kind === 'correct' ? (

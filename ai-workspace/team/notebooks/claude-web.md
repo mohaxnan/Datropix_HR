@@ -953,3 +953,13 @@
 - After T-0149 part 3: remove `short.effect.pay` (time.json) and the last sentence of the limit's description in `admin.json`.
 - Mock: `mocks/shortAbsenceHandlers.ts`, `db.short` = `{ limit, stop, effect, openHours }`. `node_modules` came from `web-t0218` (merged).
 - Never call bare `python -` in this shell: it waits for input and the task hangs.
+
+## 62. 2026-12-17 — T-0154 W3 web: custody damage (IN REVIEW, branch `task/T-0154-b3-web`, on #530)
+- `custody/damageModel.ts` = where a case stands (`damageStageOf`) and what is sent; `DamageDialogs.tsx` = every step, with `Effects` ("what will happen").
+- `DamageCasePage` is one address for the employee and HR; `own` picks the words (`damage.*.own`) and the steps. It shows the saved answer with `setData`:
+  a `reload()` there unmounts the page and the message is lost.
+- `useOpenCase(isMe)` offers and opens a case; a new place that records a return calls `offer(saved)`.
+- A new `CarryReason` needs its words twice (`carried.reason`, `carried.explain`) and its place in `carryReasons`, or it is not shown at all.
+- Mock: `mocks/custodyDamageMock.ts` (`addCase`, `decideCase`); `db.damage.decidedByMe` refuses the decider's answer.
+- `node_modules` came from `web-t0207` (merged). After moving them the five links in `node_modules/@datropix` must be made again: they point to the old worktree.
+- A full `tsc` took 7 minutes tonight: run it in the background.

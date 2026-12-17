@@ -15,10 +15,11 @@ import { PEOPLE_PATHS } from '@/modules/people/paths';
 import { useEmployeeDirectory, useMyEmployee } from '@/modules/time/timeUi';
 import { AssignDialog, ReturnDialog } from './MovementDialogs';
 import { WithdrawDialog } from './RequestDialogs';
+import { useOpenCase } from './damageUi';
 import { custodyApi } from './custodyApi';
 import { returnedText } from './custodyModel';
 import type { Assignment, CustodyRequest, CustodyRequestKind, CustodyRequestStatus, CustodySummary } from './custodyTypes';
-import { CustodyTabs, RequestBadge, RowButton, tdClasses, thClasses, useTypeName } from './custodyUi';
+import { CloseReason, CustodyTabs, RequestBadge, RowButton, tdClasses, thClasses, useTypeName } from './custodyUi';
 import { CUSTODY_PATHS } from './paths';
 import { useCustodyTranslation } from './useCustodyTranslation';
 
@@ -53,13 +54,15 @@ export function CustodyRequestsPage() {
   const narrow = useNarrow();
   const mayManage = can(PERMISSION.custodyAssignmentManage);
   const myId = me.state.status === 'ready' ? me.state.data.employee_id : null;
+  const damage = useOpenCase((employeeId) => employeeId === myId);
 
   const reload = () => {
     list.reload();
     summary.reload();
   };
-  const done = (text: string) => {
+  const done = (text: string, returned: Assignment | null = null) => {
     setDialog(null);
+    damage.offer(returned);
     setNotice(text);
     reload();
   };
@@ -115,6 +118,7 @@ export function CustodyRequestsPage() {
       <PageHeader title={t('requests.title')} subtitle={t('requests.subtitle')} />
       <CustodyTabs current={CUSTODY_PATHS.requests} />
       <Notice text={notice} />
+      {damage.offerNote}
       {failure ? <SaveFailureMessage failure={failure} /> : null}
       <FilterTabs
         label={t('requests.filter')}
@@ -123,6 +127,7 @@ export function CustodyRequestsPage() {
         onChange={(next) => {
           setView(next);
           setNotice(null);
+          damage.offer(null);
         }}
       />
       {list.state.status === 'loading' ? (
@@ -147,6 +152,7 @@ export function CustodyRequestsPage() {
                   <p>{t(request.kind === 'ISSUE' ? 'request.wanted' : 'request.back', { date: dates.civil(request.wanted_on) })}</p>
                   {request.expected_return_on ? <p>{t('request.until', { date: dates.civil(request.expected_return_on) })}</p> : null}
                   {request.reason ? <p className="whitespace-pre-line wrap-anywhere">{request.reason}</p> : null}
+                  <CloseReason request={request} />
                   <div className="flex flex-wrap gap-2 empty:hidden">{actions(request)}</div>
                 </li>
               ))}
@@ -192,6 +198,7 @@ export function CustodyRequestsPage() {
                       <td className={`${tdClasses} max-w-64 min-w-40 whitespace-pre-line wrap-anywhere`}>{request.reason ?? '—'}</td>
                       <td className={tdClasses}>
                         <RequestBadge status={request.status} kind={request.kind} />
+                        <CloseReason request={request} />
                       </td>
                       <td className={tdClasses}>
                         <div className="flex flex-wrap gap-2">{actions(request)}</div>
@@ -213,9 +220,10 @@ export function CustodyRequestsPage() {
         />
       ) : null}
       {dialog?.kind === 'return' ? (
-        <ReturnDialog assignment={dialog.assignment} onClose={close} onSaved={(assignment) => done(t(returnedText(assignment), { name: assignment.asset_name }))} />
+        <ReturnDialog assignment={dialog.assignment} onClose={close} onSaved={(assignment) => done(t(returnedText(assignment), { name: assignment.asset_name }), assignment)} />
       ) : null}
-      {dialog?.kind === 'withdraw' ? <WithdrawDialog request={dialog.request} byHr onClose={close} onSaved={() => done(t('done.requestClosed'))} /> : null}
+      {dialog?.kind === 'withdraw' ? <WithdrawDialog request={dialog.request} byHr={dialog.request.employee_id !== myId} onClose={close} onSaved={() => done(t('done.requestClosed'))} /> : null}
+      {damage.dialog}
     </>
   );
 }

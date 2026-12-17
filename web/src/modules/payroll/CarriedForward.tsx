@@ -4,6 +4,12 @@ import type { CarriedLine, CarryReason } from './payrollTypes';
 import { Sar, useLineLabel } from './payrollUi';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
+/** Under a charge for a custody item: what it is, and that a month takes only a part (T-0154 B3). */
+export function DamageLineNote({ code }: { code: string }) {
+  const { t } = usePayrollTranslation();
+  return code === 'CUSTODY_DAMAGE' ? <span className="block text-xs font-normal text-muted-foreground">{t('custodyDamage')}</span> : null;
+}
+
 /** The cap in plain words: short name with the article. */
 export function useCarryReason() {
   const { t } = usePayrollTranslation();
