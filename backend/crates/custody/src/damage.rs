@@ -689,6 +689,8 @@ pub async fn seen(
         .await?;
     let today = module.today();
     let before = lock_own(&mut tx, caller, id, today).await?;
+    // Read again behind the row lock: just after midnight the employee must not lose a day (d0062-4).
+    let today = module.today();
     let mut after = vec![if needs_telling(&before) {
         write_told(&mut tx, &before, today, CustodyToldVia::Opened, None).await?;
         changed(&mut tx, caller, meta, DAMAGE_TOLD, &before, today).await?
@@ -716,6 +718,8 @@ pub async fn tell(
         .await?;
     let today = module.today();
     let before = lock_managed(&mut tx, caller, id, today).await?;
+    // Read again behind the row lock: just after midnight the employee must not lose a day (d0062-4).
+    let today = module.today();
     require_charged(&before)?;
     if !needs_telling(&before) {
         return Err(conflict(

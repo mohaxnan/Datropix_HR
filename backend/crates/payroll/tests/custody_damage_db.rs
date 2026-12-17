@@ -1226,6 +1226,37 @@ async fn waiting(w: &World, count: i64) {
     panic!("the sessions never met at the lock");
 }
 
+/// d0062-4: he opens the case just before midnight and waits behind a lock until after it: his time starts on the
+/// day he got through, so he never loses one.
+#[tokio::test]
+async fn opening_the_case_at_midnight_counts_the_new_day() {
+    let w = world().await;
+    let case = open(&w, "LT-1").await;
+    decide_charge(&w, &w.hr, case.id, CustodyRecovery::Payroll).await;
+    let midnight = Arc::new(FakeClock::new(
+        Utc.with_ymd_and_hms(2026, 12, 11, 20, 59, 0).unwrap(),
+    ));
+    let late = Custody::new(w.db.app_user().clone(), midnight.clone());
+    let mut gate = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap();
+    sqlx::query("SELECT id FROM custody_damage_cases WHERE tenant_id = $1 AND id = $2 FOR UPDATE")
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(case.id)
+        .execute(&mut *gate)
+        .await
+        .unwrap();
+    let (opened, ()) = tokio::join!(
+        custody::damage::seen(&late, &caller(&w.staff), &meta(), case.id),
+        async {
+            waiting(&w, 1).await;
+            midnight.advance(chrono::TimeDelta::minutes(2));
+            gate.commit().await.unwrap();
+        }
+    );
+    assert_eq!(opened.unwrap().told_on, Some(day(12)));
+}
+
 /// d530-1: the waiver and the lock of the run stand in front of the charge together. Whoever comes first,
 /// the case and the payslip tell the same story.
 #[tokio::test]
