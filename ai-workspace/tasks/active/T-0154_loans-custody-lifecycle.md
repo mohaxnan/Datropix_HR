@@ -357,6 +357,25 @@ calls `/seen`. CUSTODY_CHARGED has no `due_date` any more: its text must not nam
 - `decided_by` is not in the contract: the button to answer is also shown to the decider, who is then refused.
 - The end-of-service page shows open cases only to holders of `custody.damage.manage`; others read it in the refusal of the clearance.
 
+## Screens for 0062 (claude-web, 2026-12-17, branch `task/T-0154-told-web`, holds the server branch)
+### What works
+1. The employee opens the page of his own charge: it calls `/seen`, then shows the last day inside the company, the last day for the labour court and that he
+   was told. Before that no date stands anywhere: his list says that the time starts when he opens the case.
+2. HR sees on the case whether he was told, on which day and how, and records it when he was told outside the system (signed paper, registered mail, e-mail).
+3. `/custody/damage-cases` has two more lists with counts: employee not told, and items that came back without a case (a case is opened from there).
+4. Papers and photos on a case. The answer button only for who may answer.
+5. Notice, decision dialog, payslip and run warning name no fixed number of days; a charge that waits because he was not told says so.
+6. The box at the end of service says that a case may first need a decision or an answer to an objection.
+
+### Decisions (claude-web)
+- Seeing the list is not being told; only the page of the case is. If `/seen` fails, he can still read the decision and object, and no day is shown.
+- The day HR records is not filled in: a last day hangs on it and it cannot be changed. The dialog says both.
+- The decision dialog names no number; it says that the days are a company setting and links to it (group "violations" in the settings).
+- The two last days are shown side by side with one sentence: two separate ways, each with its own last day. Nothing is said about the outcome.
+
+### Gap of the server
+- An objection can only come from the employee's own account. HR cannot record one he hands in on paper; the dialog tells HR to give him an account in time.
+
 ## Evidence (filled by owner before moving to review/)
 - B1, local (1 GB free memory, no Docker): `cargo clippy --workspace --tests -- -D warnings` clean;
   `cargo fmt --check` clean; `cargo test -p loans -p tenancy -p settingshub -p alerts -p payroll --lib` → 86
