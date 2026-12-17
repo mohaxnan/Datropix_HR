@@ -513,6 +513,22 @@ pub(crate) async fn held_by_run(tx: &mut TenantTx, run_id: Uuid) -> Result<Vec<U
     .map_err(query_failed("read the corrections of a run"))
 }
 
+/// Who made the corrections that `run_id` pays or takes a part of: they changed its amounts (T-0206).
+pub(crate) async fn makers_of_run(tx: &mut TenantTx, run_id: Uuid) -> Result<Vec<Uuid>, AppError> {
+    sqlx::query_scalar(
+        "SELECT DISTINCT c.created_by_membership_id FROM payroll_payslips p \
+         CROSS JOIN LATERAL jsonb_array_elements(p.lines) AS l(line) \
+         JOIN payroll_payslip_corrections c ON c.tenant_id = p.tenant_id AND c.employee_id = p.employee_id \
+              AND c.id::text = l.line->'correction'->>'id' \
+         WHERE p.tenant_id = $1 AND p.run_id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read who made the corrections of a run"))
+}
+
 /// What a run does with the corrections of one person.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) struct Allocated {

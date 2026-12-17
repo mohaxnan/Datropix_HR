@@ -6234,6 +6234,114 @@ async fn whoever_prepared_a_run_never_approves_it_in_a_place() {
     w.db.drop_database().await;
 }
 
+/// T-0206 with T-0203: a correction of October changes what November pays, so whoever made it neither approves
+/// November in the owner's place nor gets the step. The run of a month without it is open to him.
+#[tokio::test]
+async fn whoever_made_a_correction_the_run_pays_never_approves_it_in_a_place() {
+    use approvals::stand_in::{DecideForInput, HandOverInput, decide_for, hand_over};
+    use payroll::corrections::{
+        PayslipCorrectedLine, PayslipCorrectionDraft, PayslipCorrectionInput,
+        PayslipCorrectionStart, create, preview,
+    };
+
+    let w = world().await;
+    let admin = || {
+        member_with_role(
+            w.db.migrator(),
+            w.db.app_user(),
+            w.tenant,
+            DefaultRole::HrAdmin,
+        )
+    };
+    let (other, corrector) = (admin().await, admin().await);
+    let engine = w
+        .module
+        .attendance
+        .approvals
+        .clone()
+        .with_stand_in_guard(Arc::new(payroll::stand_in::PreparersGuard));
+    let sent = async |run: Uuid| {
+        let sent = payroll::runs::review(&w.module, &caller(&w.hr), &meta(), run)
+            .await
+            .unwrap();
+        let id = sent.approval_request_id.unwrap();
+        let detail = approvals::requests::get(&engine, &caller(&w.owner), id)
+            .await
+            .unwrap();
+        (id, detail.request.activation)
+    };
+    let reason = "Synthetic: the owner is travelling";
+    let approve_at = |activation| DecideForInput {
+        decision: Decision::Approve,
+        activation,
+        reason: reason.into(),
+    };
+
+    let october = calculated(&w, "2026-10").await;
+    approve(&w, october).await;
+    lock(&w, october).await;
+    let draft = PayslipCorrectionDraft {
+        start_from: Some(PayslipCorrectionStart::Paid),
+        keep: None,
+        lines: Some(vec![PayslipCorrectedLine {
+            code: "BONUS".into(),
+            days: None,
+            minutes: None,
+            amount: Some(Money::from_halalas(10_000)),
+        }]),
+    };
+    let him = caller(&corrector);
+    let shown = preview(&w.module, &him, october, w.saudi, &draft)
+        .await
+        .unwrap();
+    let input = PayslipCorrectionInput {
+        draft,
+        check: shown.check,
+        reason: "Synthetic reason".into(),
+        consent_on: None,
+    };
+    create(&w.module, &him, &meta(), october, w.saudi, &input)
+        .await
+        .unwrap();
+
+    let november = calculated(&w, "2026-11").await;
+    let paying = payslip_of(&w, november, w.saudi).await;
+    assert_eq!(amount(&paying, "CORRECTION_ADDED"), Some(10_000));
+    let (id, activation) = sent(november).await;
+    let refused = decide_for(&engine, &him, &meta(), id, &approve_at(activation))
+        .await
+        .unwrap_err();
+    assert_eq!(refused.details[0].code, "PREPARED_THE_RUN");
+    let to_him = HandOverInput {
+        to_membership_id: corrector.membership_id,
+        activation,
+        reason: reason.into(),
+    };
+    let refused = hand_over(&engine, &caller(&other), &meta(), id, &to_him)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.details[0].code, "PREPARED_THE_RUN");
+    decide_for(
+        &engine,
+        &caller(&other),
+        &meta(),
+        id,
+        &approve_at(activation),
+    )
+    .await
+    .unwrap();
+    drain(&w).await;
+    assert_eq!(state(&w, november).await.0, RunStatus::Approved);
+
+    // December takes nothing of it any more: he had no hand in that run.
+    let december = calculated(&w, "2026-12").await;
+    let (id, activation) = sent(december).await;
+    decide_for(&engine, &him, &meta(), id, &approve_at(activation))
+        .await
+        .unwrap();
+    w.db.drop_database().await;
+}
+
 // --- T-0223: a change saved while the run is checked -----------------------------------------------
 
 /// Waits until a session of this database stands in front of a lock.
