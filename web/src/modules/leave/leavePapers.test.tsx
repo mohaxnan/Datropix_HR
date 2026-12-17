@@ -106,6 +106,17 @@ describe('who sees what', () => {
     expect(files.files[0]!.record.owner_id).toBe(mine.id);
   });
 
+  it('HR does not remove a paper of his own leave', async () => {
+    const { client, files, mine } = mockApi({ opensPapers: true });
+    seedFile(files, LEAVE_PAPER_OWNER_TYPE, mine.id, { name: 'mine.pdf' });
+    const { user } = en(<MyLeavePage />, client, [PERMISSION.leavePaperOpen]);
+    await user.click(await screen.findByRole('button', { name: /^Show paper Annual leave from/ }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(await dialog.findByRole('button', { name: 'Open mine.pdf' })).toBeInTheDocument();
+    expect(dialog.queryByRole('button', { name: /^Remove/ })).toBeNull();
+    expect(dialog.getByText(/ask HR to remove it/)).toBeInTheDocument();
+  });
+
   it('HR opens the paper and removes a wrong one; a closed request no longer changes', async () => {
     const { client, db, files, other } = mockApi({ opensPapers: true });
     const paper = seedFile(files, LEAVE_PAPER_OWNER_TYPE, other.id, { name: 'wrong.pdf' });

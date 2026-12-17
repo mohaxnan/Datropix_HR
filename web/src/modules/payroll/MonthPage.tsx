@@ -31,7 +31,8 @@ function MonthOfEntity() {
   const thisMonth = monthOf(useTodayCivilDate());
   const query = readMonthQuery(useLocationSearch());
   const entities = useLegalEntities();
-  const month = query.month ?? thisMonth;
+  // An address written by hand: a coming month has nothing to check.
+  const month = query.month && query.month <= thisMonth ? query.month : thisMonth;
   const entity = query.entity ?? entities.list[0]?.id ?? null;
   const load = entities.load.state;
   const go = (nextEntity: string | null, nextMonth: string) => navigate(PAYROLL_PATHS.month(nextEntity, nextMonth), { replace: true });

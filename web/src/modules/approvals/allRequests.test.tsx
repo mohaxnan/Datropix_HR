@@ -118,7 +118,9 @@ describe('where is my request? (T-0206)', () => {
 
     await user.selectOptions(screen.getByLabelText('Status'), 'Past the time limit');
     expect(await screen.findByText('1 request')).toBeInTheDocument();
-    expect(window.location.search).toBe('?q=EMP-0001&state=OVERDUE');
+    // The search is a name or a number: it never enters the address.
+    expect(window.location.search).toBe('?state=OVERDUE');
+    expect(lists().at(-1)!.searchParams.get('q')).toBe('EMP-0001');
 
     await user.click(screen.getByRole('button', { name: 'Download Excel' }));
     await waitFor(() => expect(save).toHaveBeenCalledWith('requests-2026-12-11.xlsx', expect.any(Blob)));
@@ -239,6 +241,20 @@ describe('remind', () => {
 });
 
 describe('the request itself', () => {
+  it('the way back finds the search again, which the address does not carry', async () => {
+    const { client, mine, lists } = mockApi();
+    const { user } = renderScreen(withSession(<Pages />), { client, locale: 'en' });
+    await screen.findByRole('table');
+    await user.type(screen.getByRole('searchbox', { name: 'Employee' }), 'EMP-0001');
+    expect(await screen.findByText('2 requests')).toBeInTheDocument();
+    await user.click(within(await rowOf(mine.id)).getByRole('link'));
+    await user.click(await screen.findByRole('link', { name: 'Back to all requests' }));
+    expect(await screen.findByText('2 requests')).toBeInTheDocument();
+    expect(window.location.search).toBe('');
+    expect(screen.getByRole('searchbox', { name: 'Employee' })).toHaveValue('EMP-0001');
+    expect(lists().at(-1)!.searchParams.get('q')).toBe('EMP-0001');
+  });
+
   it('opened from the list: reminds, prints in either language, and leads back to the same list and row', async () => {
     const save = vi.spyOn(letters, 'saveBlob').mockImplementation(() => {});
     window.history.replaceState(null, '', '/all-requests?state=IN_APPROVAL');
@@ -329,9 +345,9 @@ describe('who decides', () => {
 describe('the address and the question', () => {
   it('keeps what it knows and drops the rest', () => {
     const filters = readAllFilters('?q=sara&state=LATE&type=leave&from=2026-12-01&to=2026-13-99');
-    expect(filters).toEqual({ q: 'sara', state: '', type: 'leave', from: '2026-12-01', to: '' });
-    expect(allRequestsHref(filters)).toBe('/all-requests?q=sara&type=leave&from=2026-12-01');
-    expect(allRequestsQuery({ ...filters, state: 'REJECTED' })).toEqual({
+    expect(filters).toEqual({ q: '', state: '', type: 'leave', from: '2026-12-01', to: '' });
+    expect(allRequestsHref({ ...filters, q: 'sara' })).toBe('/all-requests?type=leave&from=2026-12-01');
+    expect(allRequestsQuery({ ...filters, q: 'sara', state: 'REJECTED' })).toEqual({
       q: 'sara',
       status: 'REJECTED',
       request_type_code: 'leave',

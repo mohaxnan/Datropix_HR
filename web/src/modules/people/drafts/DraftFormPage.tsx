@@ -117,11 +117,13 @@ export function DraftForm({ initial = null, onCreated }: { initial?: EmployeeDra
   const [gone, setGone] = useState(false);
   const [notice, setNotice] = useState(false);
   const [discarding, setDiscarding] = useState(false);
+  /** Set at once, before React draws the disabled button: a second press never makes a second person. */
+  const finishing = useRef(false);
   const formRef = useRef<HTMLFormElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   const unsaved = isDirty(values, saved);
-  const guard = useLeaveGuard(unsaved);
+  const guard = useLeaveGuard(unsaved, PEOPLE_PATHS.drafts);
   const problems = draftProblems(values, { today });
   const errors: DraftErrors = strict ? { ...problems, ...refused } : refused;
 
@@ -207,6 +209,16 @@ export function DraftForm({ initial = null, onCreated }: { initial?: EmployeeDra
   }
 
   async function finish() {
+    if (finishing.current) return;
+    finishing.current = true;
+    try {
+      await finishOnce();
+    } finally {
+      finishing.current = false;
+    }
+  }
+
+  async function finishOnce() {
     setFailure(null);
     setRefused({});
     if (problemsOf('check', problems).length > 0) {
@@ -218,7 +230,7 @@ export function DraftForm({ initial = null, onCreated }: { initial?: EmployeeDra
     setBusy('finishing');
     const outcome = await callApi(() => draftsApi.finish(client, ready.id, ready.version));
     if (outcome.ok) {
-      navigate(PEOPLE_PATHS.employee(outcome.data.id), { replace: true });
+      guard.goTo(PEOPLE_PATHS.employee(outcome.data.id), { replace: true });
       return;
     }
     await refusal(outcome.failure, ready.id);
@@ -376,19 +388,18 @@ export function DraftForm({ initial = null, onCreated }: { initial?: EmployeeDra
       </div>
 
       {discarding && draft ? (
-        <DiscardDialog id={draft.id} name={name} onClose={() => setDiscarding(false)} onDone={() => navigate(PEOPLE_PATHS.drafts, { replace: true })} />
+        <DiscardDialog id={draft.id} name={name} onClose={() => setDiscarding(false)} onDone={() => guard.goTo(PEOPLE_PATHS.drafts, { replace: true })} />
       ) : null}
-      {guard.target ? (
+      {guard.asking ? (
         <LeaveDialog
           canSave={!gone}
           saving={busy !== null}
           onStay={guard.stay}
-          onLeave={() => navigate(guard.target!)}
+          onLeave={guard.leave}
           onSave={() => {
-            const target = guard.target!;
             void save(step).then((done) => {
-              guard.stay();
-              if (done) navigate(target);
+              if (done) guard.leave();
+              else guard.stay();
             });
           }}
         />

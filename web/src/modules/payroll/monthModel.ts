@@ -51,7 +51,9 @@ type Checked = Pick<MonthCheck, 'month' | 'run_id' | 'run_status'>;
 /** The exact place to repair a reason; null when this user is known to have no way in. */
 export function fixOf(person: CheckPerson, reason: CheckReason, check: Checked, { can }: Permissions): Fix | null {
   const id = person.employee.id;
-  if (reason.approval_request_id) return { href: APPROVALS_PATHS.request(reason.approval_request_id), label: 'request' };
+  if (reason.approval_request_id) {
+    return can(PERMISSION.approvalsRead) ? { href: APPROVALS_PATHS.request(reason.approval_request_id), label: 'request' } : null;
+  }
   const file = can(PERMISSION.employeeRead);
   const change = file && can(PERMISSION.employeeWrite);
   switch (reason.place) {
@@ -62,7 +64,7 @@ export function fixOf(person: CheckPerson, reason: CheckReason, check: Checked, 
     case 'IDENTITY':
       return change ? { href: PEOPLE_PATHS.editEmployee(id, 'id_number'), label: 'identity' } : null;
     case 'LOAN':
-      return reason.record_id ? { href: LOANS_PATHS.loan(reason.record_id), label: 'loan' } : null;
+      return reason.record_id && can(PERMISSION.loansRead) ? { href: LOANS_PATHS.loan(reason.record_id), label: 'loan' } : null;
     case 'LEAVE_REQUEST':
     case 'ATTENDANCE_CORRECTION':
     case 'ATTENDANCE':
