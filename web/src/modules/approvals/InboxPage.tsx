@@ -263,7 +263,7 @@ function DecidedList() {
   return (
     <>
       <TableRegion label={t('inbox.decidedCaption')}>
-        <table className="w-full text-sm">
+        <table className="stack-table w-full text-sm">
           <caption className="sr-only">{t('inbox.decidedCaption')}</caption>
           <thead className="bg-muted text-muted-foreground">
             <tr>
@@ -276,18 +276,18 @@ function DecidedList() {
           <tbody>
             {list.items.map((entry) => (
               <tr key={entry.id} className="border-t border-border">
-                <td className={tdClasses}>
+                <td data-label={t('inbox.decidedCol.when')} className={tdClasses}>
                   <time dateTime={entry.occurred_at}>{dates.instant(entry.occurred_at)}</time>
                 </td>
                 <th scope="row" className={thClasses}>
                   {t(`history.${entry.event}`)}
                 </th>
-                <td className={tdClasses}>
+                <td data-label={t('inbox.decidedCol.request')} className={tdClasses}>
                   <Link href={APPROVALS_PATHS.request(entry.request_id)} className="text-primary underline-offset-4 hover:underline">
                     <Ltr>{shortRef(entry.request_id)}</Ltr>
                   </Link>
                 </td>
-                <td className={tdClasses}>{entry.comment ?? <NotSet />}</td>
+                <td data-label={t('inbox.decidedCol.comment')} className={tdClasses}>{entry.comment ?? <NotSet />}</td>
               </tr>
             ))}
           </tbody>

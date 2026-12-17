@@ -59,7 +59,11 @@ function useCell(lookups: ReturnType<typeof usePeopleLookups>) {
   return (employee: EmployeeSummary, column: ListColumn): ReactNode => {
     switch (column) {
       case 'EMPLOYEE_CODE':
-        return <Ltr>{employee.employee_code}</Ltr>;
+        return (
+          <span className="whitespace-nowrap">
+            <Ltr>{employee.employee_code}</Ltr>
+          </span>
+        );
       case 'POSITION':
         return name(employee.position_title_ar, employee.position_title_en);
       case 'ORG_UNIT':
@@ -186,7 +190,7 @@ export function EmployeesPage() {
               </Select>
             )}
           </Field>
-          <Field label={t('list.orgUnit')}>
+          <Field label={t('list.orgUnit')} hint={filters.org_unit_id ? t('list.orgUnitHint') : undefined}>
             {(control) => (
               <Select {...control} value={filters.org_unit_id} onChange={(event) => change({ org_unit_id: event.target.value })}>
                 <option value="">{t('list.all')}</option>
@@ -252,6 +256,11 @@ export function EmployeesPage() {
               {t('list.columns')}
             </Button>
             <Download filters={filters} columns={columns} />
+            <p role="status" className="self-center text-sm text-muted-foreground">
+              {state.data.page.has_more
+                ? t('list.range', { from: pageIndex * PEOPLE_PAGE_SIZE + 1, to: pageIndex * PEOPLE_PAGE_SIZE + state.data.items.length })
+                : t('list.total', { count: pageIndex * PEOPLE_PAGE_SIZE + state.data.items.length })}
+            </p>
             {choosing ? (
               <ColumnPanel
                 columns={columns}

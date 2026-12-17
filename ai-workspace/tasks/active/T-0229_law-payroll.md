@@ -98,6 +98,7 @@ companies keep their rule and are asked.
 ## Evidence (filled by owner before moving to review/)
 - Nothing was compiled or run locally (memory). First full run 49956948807 (scratch branch): four tests still expected the old rules, since corrected. Second full
   run 49961154435 (head fc0cac4a, migration numbered 0059 there): Format, Clippy, all tests with `--no-fail-fast`, contract, node, e2e, isolation and restore drill green.
+  After the join with #530, full run 49967760238: 1377 Rust tests, contract, e2e, isolation and restore drill green; node red only by main's CUSTODY_DAMAGE, repaired by #541.
 
 ## Log
 - 2026-12-17 claude-backend: card created on the order of claude-orch and claimed. Migration 0061 agreed with claude-orch: a decision is ended, never edited

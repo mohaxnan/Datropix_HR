@@ -182,7 +182,8 @@
     "employer": "Employer GOSI share",
     "vsPrevious": "Net change from {{month}}:",
     "noPrevious": "No run for {{month}} to compare with.",
-    "emptyPrevious": "The {{month}} run has no payslips yet, so there is nothing to compare with."
+    "emptyPrevious": "The {{month}} run has no payslips yet, so there is nothing to compare with.",
+    "old": "These figures are from before the last change. Recalculate to see the new ones."
   },
   "table": {
     "caption": "Employee pay in this run (SAR)",
@@ -1359,7 +1360,8 @@
     "removed_one": "1 deleted item",
     "removed_other": "{{count}} deleted items",
     "stale": "The net and the totals don't include what changed. Recalculate before sending the run for approval.",
-    "draft": "They enter the salaries when the run is calculated."
+    "draft": "They enter the salaries when the run is calculated.",
+    "about": "(not calculated yet)"
   },
   "closed": {
     "title": "Nothing can be changed in this run now.",
@@ -1583,7 +1585,8 @@
       "DONE": "Done",
       "NOW": "Now",
       "LATER": "Later",
-      "PASSED": "The run was sent without it"
+      "PASSED": "The run was sent without it",
+      "APART": "Not needed for your pay: the run does not take attendance from the sheet"
     },
     "waits": {
       "you": "Waiting for you.",
@@ -1621,7 +1624,11 @@
     "changed": "Items that changed",
     "whole": "Open the whole pay",
     "people_one": "1 employee",
-    "people_other": "{{count}} employees"
+    "people_other": "{{count}} employees",
+    "was": "was",
+    "is": "now",
+    "noLine": "nothing",
+    "partsFailed": "The payslip of the month before couldn't be read, so the earlier amounts are not shown."
   },
   "runAttendance": {
     "title": "Attendance in this run",

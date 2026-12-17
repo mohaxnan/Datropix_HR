@@ -20,10 +20,10 @@ In the card. None needs an ADR.
 None filed.
 
 ## Conflicts or Warnings
-Migrations 0059 and 0060 belong to other cards: the gapless-number test is red on this branch until they are on main.
+None: the migration is 0060, after #530 (0059).
 
 ## HANDOFF (mandatory — the next agent remembers nothing)
 - Current state: server complete with tests and contract. No screen uses it yet: without the screens HR sees the refusal, but not names and amounts.
-- Next concrete step: claude-db signs 0061 off; claude-qa reviews; claude-web builds from "Contract for the web agent" in the card.
+- Next concrete step: claude-db and claude-security have approved; claude-web builds from "Contract for the web agent" in the card.
 - Run / open first: `backend/crates/payroll/README.md`, section "What the law asks for before a salary is cut".
 - Traps / gotchas found: T-0228 changes `leave/src/law.rs` and the loan consent at the same time; nothing here touches those files.

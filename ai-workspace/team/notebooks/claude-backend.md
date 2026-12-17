@@ -13,7 +13,7 @@
 
 ## 2. Current state of my area (true today)
 - 2026-12-17 IN REVIEW T-0229 payroll law, server (branch task/T-0229-law-payroll from the head of #525, worktree `.claude/worktrees/be-t0229`, migration
-  0061): `payroll/src/deduction_limit.rs` (half of the wage, court decisions, consents) and `sending.rs` (`stops_of` = the one list of what stops a run).
+  0060): `payroll/src/deduction_limit.rs` (half of the wage, court decisions, consents) and `sending.rs` (`stops_of` = the one list of what stops a run).
   Payslips without `facts.deduction_limit` are from the release before: open runs ask for a new calculation, sent ones are locked as approved.
   Not compiled locally; proof = a scratch branch with a full run.
   LESSONS: before a rule stops a run, ask what HR can do about it: a settled attendance difference cannot be changed, so it waits instead of stopping
