@@ -9,6 +9,9 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-17 (newest): worktree qa-511 (detached f7eff1a3) + merge-511. #511 T-0170 web part 3 (join names, legal basis, hints) fast lane
+  APPROVE + merged --no-ff (noreply); only claude-web notebook conflicted (both kept, T-0170 entry renumbered 60). q511-1..4. Review
+  `reports/reviews/2026-12-17_claude-qa_PR-511_T-0170-web-part3.md`. Reading + PR CI only. Card stays active.
 - 2026-12-17 (newest): worktree v-516 (detached at #516 head 12ddd3a9, then records/claude-qa-516 from main). #516 T-0203 slice 1 server
   (correction of a locked payslip) fast lane APPROVE, NOT merged (goes with a later integration branch). Reading only (no cargo/Docker);
   money checked by hand (+541.50, −4 000 → 2 415 + 1 585, own loan/room case). q516-1..8. Review

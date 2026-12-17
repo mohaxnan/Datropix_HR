@@ -6221,6 +6221,17 @@ async fn whoever_prepared_a_run_never_approves_it_in_a_place() {
         .await
         .unwrap_err();
     assert_eq!(refused.details[0].code, "PREPARED_THE_RUN");
+    // Nor does he choose who approves it.
+    let chosen = HandOverInput {
+        to_membership_id: w.staff.membership_id,
+        activation,
+        reason: reason.into(),
+    };
+    let refused = hand_over(&engine, &caller(&helper), &meta(), id, &chosen)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.details[0].field, "caller");
+    assert_eq!(refused.details[0].code, "PREPARED_THE_RUN");
     for (to, code) in [(&helper, "PREPARED_THE_RUN"), (&w.hr, "OWN_REQUEST")] {
         let input = HandOverInput {
             to_membership_id: to.membership_id,
