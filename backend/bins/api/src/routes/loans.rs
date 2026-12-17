@@ -18,6 +18,7 @@ use loans::changes::{
     WithdrawLoanChangeInput,
 };
 use loans::consent::LoanMissingConsentList;
+use loans::consent_answer::{self, LoanConsentInput, LoanConsentQuestion};
 use loans::lifecycle::{
     CancelLoanInput, CorrectDisbursementInput, DisburseInput, PostponeInput, RescheduleInput,
     ReschedulePlanInput, ReschedulePreview, SettleInput,
@@ -460,6 +461,76 @@ pub async fn cancel_loan(
     let caller = caller(&state, principal);
     Ok(ApiJson(
         loans::lifecycle::cancel(&module(&state), &caller, &meta, path.loan_id, &input).await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/loans/{loan_id}/consent",
+    tag = "loans",
+    operation_id = "getLoanConsent",
+    params(LoanPath),
+    responses(
+        (status = 200, description = "The figures the employee is asked to agree to, whether his consent is missing, and his answers so far. `can_answer` is true only for the employee himself. Needs `loans.loan.read` on the employee.", body = LoanConsentQuestion),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_loan_consent(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<LoanPath>,
+) -> Result<ApiJson<LoanConsentQuestion>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        consent_answer::question(&module(&state), &caller, path.loan_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/loans/{loan_id}/consent",
+    tag = "loans",
+    operation_id = "answerLoanConsent",
+    params(LoanPath),
+    request_body = LoanConsentInput,
+    responses(
+        (status = 200, description = "The employee answers on his OWN loan (`loans.loan.request`), once, with the figures he saw. 403 for anyone else, whatever his role. 409 `together` STALE when the figures changed meanwhile, `answer` ALREADY_ANSWERED when his other answer stands, `answer` NOT_ASKED when no consent is missing; the same answer again changes nothing. Figures that get worse ask him again. Audited; whoever requested the loan for him gets LOAN_CONSENT_ANSWERED.", body = LoanConsentQuestion),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn answer_loan_consent(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<LoanPath>,
+    ApiJson(input): ApiJson<LoanConsentInput>,
+) -> Result<ApiJson<LoanConsentQuestion>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        consent_answer::answer(&module(&state), &caller, &meta, path.loan_id, &input).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/loans/{loan_id}/consent/ask",
+    tag = "loans",
+    operation_id = "askLoanConsent",
+    params(LoanPath),
+    responses(
+        (status = 200, description = "HR asks the employee for his answer: notice LOAN_CONSENT_ASKED, at most one a day for a loan. Needs `loans.loan.request_on_behalf` on the employee; never on one's own loan. 409 `answer` NOT_ASKED when no consent is missing, `employee_id` NO_ACCOUNT when he has no user (he signs a paper). Changes nothing on the loan. Audited.", body = LoanConsentQuestion),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn ask_loan_consent(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<LoanPath>,
+) -> Result<ApiJson<LoanConsentQuestion>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        consent_answer::ask(&module(&state), &caller, &meta, path.loan_id).await?,
     ))
 }
 

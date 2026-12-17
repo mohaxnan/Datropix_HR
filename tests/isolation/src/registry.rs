@@ -756,6 +756,18 @@ pub const TENANT_TABLES: &[TenantTable] = &[
         ),
     },
     TenantTable {
+        name: "public.loan_consents",
+        insert: with_params!(
+            employee_cte!(),
+            ", n AS (INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month) \
+                    SELECT tenant_id, id, 'LOAN', 1000, 1, DATE '2027-01-01' FROM e RETURNING tenant_id, id) \
+             INSERT INTO loan_consents (tenant_id, loan_id, seq, answer, principal, installment, month, together, \
+             monthly_wage, share_bp, limit_bp, loans, answered_by_membership_id) \
+             SELECT n.tenant_id, n.id, 1, 'AGREED', 1000, 1000, DATE '2027-01-01', 1000, 5000, 2000, 1000, \
+                    jsonb_build_array(p.marker), p.membership_id FROM n, p"
+        ),
+    },
+    TenantTable {
         name: "public.loan_disbursement_corrections",
         insert: with_params!(
             employee_cte!(),
@@ -2120,6 +2132,22 @@ pub const FK_PROBES: &[FkProbe] = &[
                     closed_at = now(), closed_by_membership_id = $1::uuid WHERE tenant_id = $2 \
                     AND id = (SELECT id FROM loan_change_requests WHERE tenant_id = $2 AND kind = 'SETTLE' \
                     AND status = 'APPROVED' ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.loan_consents.loan_consents_loan_fk",
+        target: FkTarget::Loan,
+        statement: "INSERT INTO loan_consents (tenant_id, loan_id, seq, answer, principal, installment, month, together, \
+                    monthly_wage, share_bp, limit_bp, loans, answered_by_membership_id) VALUES ($2, $1::uuid, 99, \
+                    'AGREED', 1000, 1000, DATE '2027-01-01', 1000, 5000, 2000, 1000, '[]', $3)",
+    },
+    // seq 100: the loan picked may already have an answer.
+    FkProbe {
+        constraint: "public.loan_consents.loan_consents_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO loan_consents (tenant_id, loan_id, seq, answer, principal, installment, month, together, \
+                    monthly_wage, share_bp, limit_bp, loans, answered_by_membership_id) SELECT $2, id, 100, 'AGREED', \
+                    1000, 1000, DATE '2027-01-01', 1000, 5000, 2000, 1000, '[]', $1::uuid \
+                    FROM loans WHERE tenant_id = $2 ORDER BY id LIMIT 1",
     },
     FkProbe {
         constraint: "public.loan_disbursement_corrections.loan_disbursement_corrections_loan_fk",

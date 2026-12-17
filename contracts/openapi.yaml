@@ -9240,6 +9240,86 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/loans/{loan_id}/consent:
+    get:
+      tags:
+        - loans
+      operationId: getLoanConsent
+      parameters:
+        - name: loan_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "The figures the employee is asked to agree to, whether his consent is missing, and his answers so far. `can_answer` is true only for the employee himself. Needs `loans.loan.read` on the employee."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoanConsentQuestion"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - loans
+      operationId: answerLoanConsent
+      parameters:
+        - name: loan_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoanConsentInput"
+        required: true
+      responses:
+        "200":
+          description: "The employee answers on his OWN loan (`loans.loan.request`), once, with the figures he saw. 403 for anyone else, whatever his role. 409 `together` STALE when the figures changed meanwhile, `answer` ALREADY_ANSWERED when his other answer stands, `answer` NOT_ASKED when no consent is missing; the same answer again changes nothing. Figures that get worse ask him again. Audited; whoever requested the loan for him gets LOAN_CONSENT_ANSWERED."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoanConsentQuestion"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/loans/{loan_id}/consent/ask:
+    post:
+      tags:
+        - loans
+      operationId: askLoanConsent
+      parameters:
+        - name: loan_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "HR asks the employee for his answer: notice LOAN_CONSENT_ASKED, at most one a day for a loan. Needs `loans.loan.request_on_behalf` on the employee; never on one's own loan. 409 `answer` NOT_ASKED when no consent is missing, `employee_id` NO_ACCOUNT when he has no user (he signs a paper). Changes nothing on the loan. Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoanConsentQuestion"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/loans/{loan_id}/change-requests:
     get:
       tags:
@@ -22614,7 +22694,9 @@ components:
         employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM):
         LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an
         instalment waits for a later month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED /
-        APPROVED / NOT_APPLIED / REJECTED). Attendance sheet (T-0149, to the employee, `period` = the attendance
+        APPROVED / NOT_APPLIED / REJECTED), LOAN_CONSENT_ASKED (his loans would take more of his wage than the
+        limit: he says whether he agrees, T-0228). LOAN_CONSENT_ANSWERED goes to whoever requested the loan for him
+        (`decision` = AGREED / REFUSED). Attendance sheet (T-0149, to the employee, `period` = the attendance
         month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan),
         ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his is in a salary: the pay run
         that takes it was locked). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an
@@ -22669,6 +22751,8 @@ components:
         - LOAN_CARRIED
         - LOAN_COMPLETED
         - LOAN_CHANGE_DECIDED
+        - LOAN_CONSENT_ASKED
+        - LOAN_CONSENT_ANSWERED
         - ATTENDANCE_OPEN_DAYS
         - ATTENDANCE_CONFIRMED
         - ATTENDANCE_DIFFERENCE_ADDED
@@ -26786,12 +26870,13 @@ components:
           $ref: "#/components/schemas/LoanStatus"
     LoanConsentState:
       type: string
-      description: "Is the employee's consent needed, and is it there? NOT_NEEDED = all his loans together stay inside the limit; GIVEN = he agreed in the system; SIGNED_PAPER = a signed paper is on the loan; MISSING = no approval, no payout; WAGE_UNKNOWN = no contract wage today, nothing is refused."
+      description: "Is the employee's consent needed, and is it there? NOT_NEEDED = all his loans together stay inside the limit; GIVEN = he agreed in the system; SIGNED_PAPER = a signed paper is on the loan; MISSING = no approval, no payout; REFUSED = the employee said no to these figures, so no approval and no payout (409 `consent` CONSENT_REFUSED); WAGE_UNKNOWN = no contract wage today, nothing is refused."
       enum:
         - NOT_NEEDED
         - GIVEN
         - SIGNED_PAPER
         - MISSING
+        - REFUSED
         - WAGE_UNKNOWN
     LoanConsentCheck:
       type: object
@@ -26825,6 +26910,129 @@ components:
         ticked_for_him:
           type: boolean
           description: Somebody else ticked the consent when the loan was requested. It does not count.
+    LoanConsentAnswerKind:
+      type: string
+      enum:
+        - AGREED
+        - REFUSED
+    LoanConsentPart:
+      type: object
+      description: What one loan takes in the month of the question.
+      required:
+        - loan_id
+        - kind
+        - amount
+      properties:
+        loan_id:
+          type: string
+          format: uuid
+        kind:
+          $ref: "#/components/schemas/LoanKind"
+        amount:
+          $ref: "#/components/schemas/Money"
+    LoanConsentFigures:
+      type: object
+      description: What the employee is asked to agree to.
+      required:
+        - principal
+        - installment
+        - month
+        - together
+        - monthly_wage
+        - share_bp
+        - limit_bp
+        - loans
+      properties:
+        principal:
+          $ref: "#/components/schemas/Money"
+          description: The amount of the loan.
+        installment:
+          $ref: "#/components/schemas/Money"
+          description: Its largest open installment.
+        month:
+          type: string
+          description: "`YYYY-MM`: the month in which his running loans take the most."
+        together:
+          $ref: "#/components/schemas/Money"
+          description: "What they take in that month, this loan included: the sum of `loans`."
+        monthly_wage:
+          $ref: "#/components/schemas/Money"
+        share_bp:
+          type: integer
+          format: int64
+          description: "`together` in basis points of `monthly_wage`."
+        limit_bp:
+          type: integer
+          format: int64
+        loans:
+          type: array
+          items:
+            $ref: "#/components/schemas/LoanConsentPart"
+          description: Every running loan of his with an installment in that month, this one included.
+    LoanConsentAnswer:
+      type: object
+      description: An answer the employee gave, with the figures he saw.
+      required:
+        - answer
+        - answered_at
+        - figures
+      properties:
+        answer:
+          $ref: "#/components/schemas/LoanConsentAnswerKind"
+        answered_at:
+          $ref: "#/components/schemas/Timestamp"
+        figures:
+          $ref: "#/components/schemas/LoanConsentFigures"
+    LoanConsentQuestion:
+      type: object
+      description: The question of one loan and the answers so far.
+      required:
+        - loan_id
+        - check
+        - can_answer
+        - figures
+        - answers
+      properties:
+        loan_id:
+          type: string
+          format: uuid
+        check:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/LoanConsentCheck"
+          description: As on the loan; null for a loan that is closed or has no open installment.
+        can_answer:
+          type: boolean
+          description: "His consent is missing and the reader is the employee: he can answer now."
+        figures:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/LoanConsentFigures"
+          description: What he would agree to; null without a contract wage or an open installment.
+        answers:
+          type: array
+          items:
+            $ref: "#/components/schemas/LoanConsentAnswer"
+          description: His answers, the last one first. One that no longer counts (the figures changed) stays here.
+    LoanConsentInput:
+      type: object
+      description: "The employee's answer, with the figures he saw (`figures` of the question)."
+      required:
+        - answer
+        - installment
+        - together
+        - share_bp
+      properties:
+        answer:
+          $ref: "#/components/schemas/LoanConsentAnswerKind"
+        installment:
+          $ref: "#/components/schemas/Money"
+        together:
+          $ref: "#/components/schemas/Money"
+        share_bp:
+          type: integer
+          format: int64
+      additionalProperties: false
     LoanMissingConsent:
       type: object
       description: A running loan that takes more than the limit without a consent.

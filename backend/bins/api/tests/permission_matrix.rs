@@ -38,7 +38,7 @@ const PUBLIC: [(&str, &str); 8] = [
 /// payslip of a locked run (the matrix members are linked to no employee, so these answer 404
 /// here). Their every-role × endpoint table, with the callers refused everywhere, is
 /// `tests/me_api.rs`.
-const SELF_LINKED: [(&str, &str); 18] = [
+const SELF_LINKED: [(&str, &str); 20] = [
     // T-0154 B3: one's OWN objection to a charge (404 for anyone else's), and its answer by another
     // person than the one who decided; tested in crates/payroll tests/custody_damage_db.rs.
     ("POST", "/v1/custody/damage-cases/{case_id}/objection"),
@@ -50,6 +50,10 @@ const SELF_LINKED: [(&str, &str); 18] = [
         "POST",
         "/v1/custody/damage-cases/{case_id}/objection/answer",
     ),
+    // T-0228: one's OWN answer about a loan (403 for anyone else's), and HR's question, which needs an employee
+    // with a user; both with every refused caller in crates/eos tests/loans_lifecycle_db.rs.
+    ("POST", "/v1/loans/{loan_id}/consent"),
+    ("POST", "/v1/loans/{loan_id}/consent/ask"),
     // T-0150: the answer whether one's OWN salary arrived; tested with linked employees in me_api.rs.
     ("POST", "/v1/me/payslips/{run_id}/receipt"),
     // T-0154 B2: one's OWN request for an item or its return, and one's OWN objection to a hand-over
@@ -2106,6 +2110,13 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
                 "reason": "Synthetic reschedule reason", "schedule_version": 2
             })),
             ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/loans/{loan_id}/consent",
+            format!("/v1/loans/{loan}/consent"),
+            None,
+            HR,
         ),
         case(
             "GET",

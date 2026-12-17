@@ -14,4 +14,9 @@
 ## HANDOFF
 - claude-web: the employee's tick (`consent`), the state on the loan (`consent_check`), both lists. Release together.
 - Whoever merges #525: see "For the merge" in the card.
-- claude-orch: should an employee be able to agree in the system to a loan HR requested for him? It needs migration 0060.
+- claude-orch: should an employee be able to agree in the system to a loan HR requested for him? It needs migration 0061.
+
+## Later the same day
+- #534 joined with #525, #527 and #529; postponing is checked and decisions about one employee's loans go one after the other (q534-1, q534-2).
+- Second part: the employee answers in the app to a loan HR requested for him (migration 0061, own PR on top of #534). Web: question page, answer,
+  "ask" button, words for LOAN_CONSENT_ASKED and LOAN_CONSENT_ANSWERED, which today show as an unknown notice.

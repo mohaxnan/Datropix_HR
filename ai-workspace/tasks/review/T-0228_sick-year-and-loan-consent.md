@@ -57,8 +57,17 @@ consent. HR sees what is already wrong; the system repairs nothing by itself.
 - A new schedule by HR is refused when it takes more than before and no consent is there; one the employee asked for himself is his consent.
 - No contract wage today: nothing can be compared, nothing is refused (state WAGE_UNKNOWN).
 - End of service reads no sick tiers (it uses annual leave only): nothing to change there.
-- No migration. Limit of that: an employee cannot agree in the system to a loan HR requested for him, because `consent_at` never changes after
-  the insert (0036). He signs a paper. A button for him would need 0060: decision of claude-orch.
+- The first part has no migration.
+
+## Second part: the employee answers in the app (branch task/T-0228-consent-in-app, migration 0061, claude-db signs)
+- A loan HR requested, or one that already runs: the employee answers yes or no from his own account. Nobody can do it for him, also not the owner.
+- He sees and sends back: the amount, the installment, his wage, all his running loans of the heaviest month and their share. Changed figures: look again.
+- Once: the same answer again changes nothing, the other answer is refused while the figures are the same.
+- His yes holds while the loan takes no more than he saw, alone and with his EARLIER loans (a later loan asks for itself). More needs a new yes. The
+  same now holds for the tick on his own request and for a schedule he asked for (q534-3).
+- His no stands, also against a paper added later. Lower figures are a new question; for a request that waits, HR sends a new one.
+- He is told when HR requests such a loan; HR can ask about running ones (one notice a day). Whoever requested the loan is told the answer.
+- Answers are insert-only, with the figures he saw. Payroll still changes nothing by itself.
 
 ## Waiting for the lawyer (our reading, not the text)
 - A leave over the end of a sick year is split by day between the two years (q534-5).
@@ -78,7 +87,7 @@ consent. HR sees what is already wrong; the system repairs nothing by itself.
 - q534-2: approvals, payouts and changes of one employee's loans go one after the other (a lock on the employee), and a loan approved a moment ago counts
   before the job has made it ACTIVE. Test with two sessions.
 - q534-5: the texts said that a locked payslip can only have paid too little. Almost always: see point 1.
-- The others stay in T-0116. q534-3 is closed by the second part (0060).
+- The others stay in T-0116. q534-3 is closed by the second part (0061).
 
 ## Web part (claude-web, 2026-12-17, branch task/T-0228-web, stands on the server branch)
 - **The employee's request.** The form asks the server what the request takes (`/v1/loans/preview`). Above the limit he reads his installment, his other
@@ -109,6 +118,9 @@ consent. HR sees what is already wrong; the system repairs nothing by itself.
   restore drill failed there because the image registry refused the download (rate limit); it passed in the two runs before. New tests:
   a_sick_leave_over_the_turn_of_the_sick_year_gives_back_the_right_share, two_decisions_at_once_never_both_pass_the_limit,
   postponing_never_stacks_two_loans_above_the_limit.
+- Second part: full run 49969173281 on a scratch branch (deleted): 1370 Rust tests passed, 2 failed. Both only say that migration 0060 is missing before
+  0061. Node had one red test, the CUSTODY_DAMAGE entry missing on main. New tests: the_employee_answers_for_himself_about_a_loan_hr_requested,
+  consent::his_answer_holds_for_the_figures_he_saw.
 - Tests by name: law::the_sick_year_starts_with_the_first_sick_leave (TC-SL-05), sick_days_count_in_the_year_of_the_first_sick_leave,
   a_payslip_that_took_too_much_for_sick_leave_is_shown_until_it_is_corrected, a_loan_above_a_tenth_of_the_wage_waits_for_his_own_yes,
   what_already_runs_without_a_consent_is_listed_and_goes_on.

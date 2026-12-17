@@ -26,6 +26,7 @@ use loans::changes::{
     WithdrawLoanChangeInput,
 };
 use loans::consent::LoanConsentState;
+use loans::consent_answer::{self, LoanConsentAnswerKind, LoanConsentInput, LoanConsentQuestion};
 use loans::lifecycle::{
     CancelLoanInput, CorrectDisbursementInput, DisburseInput, PostponeInput, RescheduleInput,
     SettleEffect, SettleInput,
@@ -3103,5 +3104,128 @@ async fn postponing_never_stacks_two_loans_above_the_limit() {
             .iter()
             .any(|one| one.due_month == "2027-06")
     );
+    w.db.drop_database().await;
+}
+
+fn reply(question: &LoanConsentQuestion, answer: LoanConsentAnswerKind) -> LoanConsentInput {
+    let figures = question.figures.as_ref().unwrap();
+    LoanConsentInput {
+        answer,
+        installment: figures.installment,
+        together: figures.together,
+        share_bp: figures.share_bp,
+    }
+}
+
+/// T-0228 (0061): a loan HR requested is answered by the employee himself, once, with the figures he saw.
+#[tokio::test]
+async fn the_employee_answers_for_himself_about_a_loan_hr_requested() {
+    use LoanConsentAnswerKind::{Agreed, Refused};
+    let w = world().await;
+    let m = meta();
+    let (hr, staff) = (caller(&w.hr), caller(&w.staff));
+    let engine = w
+        .loans
+        .approvals
+        .clone()
+        .with_decide_guard(loans::decide_guard(w.loans.approvals.clock.clone()));
+    let wanted = input(Some(w.senior), 300_000, 2, "2027-03");
+    let loan = loans::loans::request(&w.loans, &hr, &m, &wanted)
+        .await
+        .unwrap();
+    assert_eq!(notices(&w, &w.staff, "LOAN_CONSENT_ASKED").await, 1);
+    let seen = consent_answer::question(&w.loans, &staff, loan.id)
+        .await
+        .unwrap();
+    assert!(seen.can_answer && seen.answers.is_empty());
+    let figures = seen.figures.clone().unwrap();
+    assert_eq!(figures.principal.halalas(), 300_000);
+    assert_eq!(figures.installment.halalas(), 150_000);
+    assert_eq!(figures.monthly_wage.halalas(), 1_300_000);
+    assert_eq!((figures.share_bp, figures.loans.len()), (1_154, 1));
+
+    // Nobody else, whatever his role; HR sees the question.
+    let shown = consent_answer::question(&w.loans, &hr, loan.id)
+        .await
+        .unwrap();
+    assert!(!shown.can_answer);
+    for who in [&w.hr, &w.owner, &w.officer] {
+        let error =
+            consent_answer::answer(&w.loans, &caller(who), &m, loan.id, &reply(&seen, Agreed))
+                .await
+                .unwrap_err();
+        assert_eq!(error.code, ErrorCode::Forbidden);
+    }
+    let error = consent_answer::ask(&w.loans, &staff, &m, loan.id)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    // Asked again on the same day: one notice.
+    consent_answer::ask(&w.loans, &hr, &m, loan.id)
+        .await
+        .unwrap();
+    assert_eq!(notices(&w, &w.staff, "LOAN_CONSENT_ASKED").await, 1);
+
+    let mut old = reply(&seen, Agreed);
+    old.together = Money::from_halalas(140_000);
+    let error = consent_answer::answer(&w.loans, &staff, &m, loan.id, &old)
+        .await
+        .unwrap_err();
+    assert_eq!(code(&error), "STALE");
+    let yes = reply(&seen, Agreed);
+    let (one, two) = tokio::join!(
+        consent_answer::answer(&w.loans, &staff, &m, loan.id, &yes),
+        consent_answer::answer(&w.loans, &staff, &m, loan.id, &yes),
+    );
+    assert_eq!(one.unwrap().answers.len(), 1);
+    let after = two.unwrap();
+    assert_eq!(after.answers.len(), 1);
+    assert_eq!(after.answers[0].figures, figures);
+    assert_eq!(after.check.unwrap().state, LoanConsentState::Given);
+    assert_eq!(notices(&w, &w.hr, "LOAN_CONSENT_ANSWERED").await, 1);
+    let error = consent_answer::answer(&w.loans, &staff, &m, loan.id, &reply(&seen, Refused))
+        .await
+        .unwrap_err();
+    assert_eq!(code(&error), "ALREADY_ANSWERED");
+    for sql in [
+        "UPDATE loan_consents SET answer = 'REFUSED' WHERE loan_id = $1",
+        "DELETE FROM loan_consents WHERE loan_id = $1",
+    ] {
+        refused_by_the_database(&w, sql, loan.id).await;
+    }
+    owner_approves(&engine, &w, loan.approval_request_id.unwrap())
+        .await
+        .unwrap();
+    drain(&w).await;
+    let paid = pay(&w, loan.id).await.unwrap();
+
+    // HR doubles the installment: not what he agreed to.
+    let raise = RescheduleInput {
+        from_month: "2027-03".to_owned(),
+        installment_count: Some(1),
+        monthly_amount: None,
+        reason: "Synthetic reschedule reason".to_owned(),
+        schedule_version: paid.schedule_version,
+    };
+    let raised = loans::lifecycle::reschedule(&w.loans, &hr, &m, loan.id, &raise).await;
+    needs_consent(&raised.unwrap_err());
+
+    // His no to another loan stands, also against a paper HR adds afterwards.
+    let second = input(Some(w.senior), 200_000, 1, "2027-09");
+    let second = loans::loans::request(&w.loans, &hr, &m, &second)
+        .await
+        .unwrap();
+    let asked = consent_answer::question(&w.loans, &staff, second.id)
+        .await
+        .unwrap();
+    consent_answer::answer(&w.loans, &staff, &m, second.id, &reply(&asked, Refused))
+        .await
+        .unwrap();
+    let paper = add_paper(&w, second.id).await;
+    paper_is(&w, paper, "CLEAN").await;
+    let refused = owner_approves(&engine, &w, second.approval_request_id.unwrap())
+        .await
+        .unwrap_err();
+    assert_eq!(code(&refused), "CONSENT_REFUSED");
     w.db.drop_database().await;
 }

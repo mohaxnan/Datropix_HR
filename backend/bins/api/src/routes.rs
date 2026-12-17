@@ -461,6 +461,8 @@ fn benefit_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(loans::reschedule_loan))
         .routes(routes!(loans::preview_loan_reschedule))
         .routes(routes!(loans::cancel_loan))
+        .routes(routes!(loans::get_loan_consent, loans::answer_loan_consent))
+        .routes(routes!(loans::ask_loan_consent))
         .routes(routes!(
             loans::list_loan_change_requests,
             loans::request_loan_change
