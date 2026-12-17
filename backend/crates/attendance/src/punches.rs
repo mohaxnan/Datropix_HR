@@ -270,6 +270,8 @@ pub async fn import(
         .await?;
     }
     let valid_lines = i64::try_from(valid).map_err(|_| AppError::internal())?;
+    let edge = |at: Option<&DateTime<Utc>>| at.map(|at| Timestamp::from_datetime(*at));
+    let (first, last) = (edge(instants.iter().min()), edge(instants.iter().max()));
     let result = PunchImportResult {
         valid_lines,
         imported,
@@ -288,6 +290,8 @@ pub async fn import(
             after: Some(json!({
                 "valid_lines": result.valid_lines, "imported": result.imported,
                 "duplicates": result.duplicates, "error_lines": result.errors.len(),
+                // Which time the file is about: a payroll run of another month goes on (T-0223).
+                "first_punched_at": first, "last_punched_at": last,
             })),
         },
     )

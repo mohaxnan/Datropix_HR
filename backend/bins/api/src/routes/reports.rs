@@ -21,6 +21,7 @@ use reports::headcount::HeadcountReport;
 use reports::leave::LeaveReport;
 use reports::loans::LoansReport;
 use reports::payroll::PayrollReport;
+use reports::person_summary::PersonSummaryInput;
 use reports::{ReportCatalog, ReportFile, ReportFilter, Reports, XLSX_CONTENT_TYPE};
 use serde::Deserialize;
 use utoipa::openapi::RefOr;
@@ -30,9 +31,10 @@ use uuid::Uuid;
 
 use crate::auth::{Authenticated, Meta};
 use crate::error::{ApiError, ErrorResponse};
-use crate::extract::{ApiJson, ApiQuery};
+use crate::extract::{ApiJson, ApiPath, ApiQuery};
 use crate::routes::AppState;
 use crate::routes::letters::PdfDocument;
+use crate::routes::people::EmployeePath;
 
 fn caller(state: &AppState, principal: access::Principal) -> Caller<'_> {
     Caller {
@@ -331,6 +333,32 @@ pub async fn get_headcount_report(
     Ok(ApiJson(
         reports::headcount::get(&module(&state), &caller, &query.into()).await?,
     ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/people/employees/{employee_id}/summary/pdf",
+    tag = "people",
+    operation_id = "createEmployeeSummaryPdf",
+    params(EmployeePath),
+    request_body = PersonSummaryInput,
+    responses(
+        (status = 200, description = "The chosen parts of the employee's file as an A4 PDF (attachment, not cached). Audited.", content_type = "application/pdf", body = PdfDocument),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn create_employee_summary_pdf(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<EmployeePath>,
+    ApiJson(input): ApiJson<PersonSummaryInput>,
+) -> Result<Response, ApiError> {
+    let caller = caller(&state, principal);
+    let ctx = crate::routes::people::ctx(&state, &caller);
+    let file = reports::person_summary::pdf(&module(&state), &ctx, &meta, path.employee_id, &input)
+        .await?;
+    attachment(file, "application/pdf")
 }
 
 #[utoipa::path(

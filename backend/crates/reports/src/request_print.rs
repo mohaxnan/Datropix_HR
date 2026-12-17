@@ -19,7 +19,7 @@ use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use crate::handover::isolated;
-use crate::request_words::{CODES, FACTS, Kind, NOT_PRINTED};
+use crate::request_words::{CODES, FACTS, Kind, NOT_PRINTED, label};
 use crate::{ReportFile, invalid};
 
 /// The layout (Typst source, part of the code).
@@ -244,6 +244,7 @@ impl Words<'_> {
                 Some(months.join(self.separator()))
             }
             Kind::Day => day(value.as_str()?),
+            Kind::Time => Some(ltr(value.as_str()?)),
             Kind::Code => self.codes(key, value.as_str()?),
             Kind::LeaveType => {
                 let code = value.as_str()?;
@@ -320,7 +321,10 @@ impl Words<'_> {
         let mut unknown = 0;
         for (key, ar, en, kind) in FACTS.iter().filter(|_| builtin) {
             match self.fact(key, *kind, facts) {
-                Some(value) => rows.push([self.pick(ar, en).to_owned(), value]),
+                Some(value) => {
+                    let (ar, en) = label(code, key, (*ar, *en));
+                    rows.push([self.pick(ar, en).to_owned(), value]);
+                }
                 None if says_something(facts.get(*key)) => unknown += 1,
                 None => {}
             }

@@ -11,7 +11,7 @@ Write and read the append-only audit log of one tenant.
 | Item | Where | Notes |
 |------|-------|-------|
 | `record`, `Actor`, `RequestMeta`, `AuditEvent`, `Action`, `SECURITY_ALERT` | `src/lib.rs` | in the caller's `TenantTx`; error → caller must not commit |
-| `record_decision`; `trail::committed_by_others` | `src/lib.rs`, `src/trail.rs` | T-0223: the row of a decision job; what others committed while a transaction worked (read by the payroll lock) |
+| `record_decision`; `trail::{mark, since}` | `src/lib.rs`, `src/trail.rs` | T-0223: the row of a decision job; what others committed while a transaction worked (read by the payroll lock) |
 | `redact::{prepare, is_denied_key, REDACTED, CHANGED}` | `src/redact.rs` | changed fields only; credential deny-list on key segments |
 | `list`, `AuditFilter`, `AuditEventView`, `AuditEventPage`, `AUDIT_READ`, `PERMISSIONS` | `src/query.rs` | static SQL with optional filters, keyset cursor `(occurred_at, id)`; `PERMISSIONS` = registry declaration (T-0094) |
 | `actors::{of, of_removed}` | `src/actors.rs` | T-0206: who did an act to a record, for a separation rule (payroll); never shown |
@@ -31,7 +31,7 @@ Write and read the append-only audit log of one tenant.
 | 7 | A refused role change leaves a committed alert row; the change itself is not written (T-0107) | `tests/denied_role_changes.rs::every_kind_of_refusal_is_recorded_in_its_own_transaction`, `access/tests/access_db.rs` (reasons) |
 | 8 | A flood of refusals costs at most 1 + log10(N) rows per actor and window | `src/denial_limit.rs::tests::*`, `tests/denied_role_changes.rs::a_flood_of_refusals_collapses_into_counted_rows` |
 | 9 | PII values are stored only encrypted, never credentials, and do not open in another event / tenant; a crypto-shred leaves the skeleton (T-0109) | `secrets/tests/keyring_db.rs::audit_pii_values_are_stored_encrypted_and_bound_to_their_event`, `src/pii.rs::tests::*` |
-| 10 | The trail counts only what others of the same company committed, from their commit on (T-0223) | `tests/audit_db.rs::the_trail_counts_what_others_committed_meanwhile`, `payroll/tests/payroll_db.rs::a_change_saved_while_the_run_is_checked_is_not_missed` |
+| 10 | The trail shows what the same company committed since the mark, from the commit on (T-0223) | `tests/audit_db.rs::the_trail_shows_what_was_committed_meanwhile`, `payroll/tests/payroll_db.rs::a_change_saved_while_the_run_is_checked_is_not_missed` |
 
 ## 4. How to change safely
 - New action: `const X: Action = Action::new("module.resource.verb")` (checked at compile time).

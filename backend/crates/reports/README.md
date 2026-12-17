@@ -36,9 +36,12 @@ One request on paper (`request_print.rs`, `request_words.rs`, `request_print.typ
 `approvals::requests::get` answers the same reader; audited as `approvals.request.print`. A new fact of a built-in type needs its
 words in `request_words.rs` (a unit test fails otherwise); a code without words is counted on the paper, never printed.
 
+The printed summary of one person's file (`person_summary.rs` + `person_summary.typ`, T-0210): chosen parts, each read through its own
+service; one part without its right refuses the paper. Audited on the employee.
+
 Rules that must stay true:
 - The employees shown are those covered by ALL the permissions a report checks (intersection of scopes).
-- No identity number, IBAN, birth date or mobile is read by any report.
+- No identity number, IBAN, birth date or mobile is read by any report (the summary of one person, above, is not a report).
 - `xlsx.rs` is the only place that writes a workbook: right-to-left sheets, Arabic headers, real number / date
   cells, text ALWAYS as a string cell (never a formula); money stays integer halalas until the cell.
 - The information sheet names the legal entity and the department, never an id. Unknown, another company's or out of

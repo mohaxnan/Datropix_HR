@@ -15,11 +15,13 @@
 mod common;
 pub mod contact;
 pub mod contracts;
+pub mod countries;
 mod crypto;
 pub mod demo;
 pub mod dependants;
 pub mod directory;
 pub mod documents;
+pub mod drafts;
 pub mod emergency;
 pub mod employees;
 pub mod employment_changes;
