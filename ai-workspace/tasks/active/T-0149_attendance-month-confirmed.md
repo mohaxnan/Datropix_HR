@@ -158,8 +158,9 @@ Decisions:
 - W22 The employee's month says nothing about where pay comes from: he is not told the company's choice. A difference reads «سُجّل لراتب … إن نتج عنه مبلغ ظهر في قسيمة ذلك الراتب».
 - W23 "Both are right" is not offered when the names or amounts could not be read.
 - W24 An open sheet is asked for again before the page refuses by itself: it may have been confirmed in another tab.
+- W26 The short absence (#524) no longer says that payroll ignores it: covered hours are not deducted; with a confirmed sheet the salary does not move and HR decides the difference.
 - W25 Overtime warning in a run that was never calculated: only the advice, without hours. The server knows the hours after the first calculation.
-- **Left open:** the notice on the home page (spec §2); the row of the sheet still says «يُحسم: n دقيقة» for early leave and short hours with LIVE (the same lines are in #524).
+- **Left open:** the notice on the home page (spec §2); the row of the sheet still says «يُحسم: n دقيقة» for early leave and short hours with LIVE, where only lateness is deducted; the box at the top of the page says that the run does not take the sheet.
 
 ## Evidence (filled by owner before moving to review/)
 - Test command + result:
@@ -195,7 +196,12 @@ Decisions:
   at 1280 px, the sheet at 375 px: no sideways scroll, no console error. **Not done:** no run against the real server, no e2e, no full web
   suite, no screen reader, no dark theme, English only in unit tests; largest list tried is 90 people in jsdom, no speed measured.
 
-- Part 4b (claude-web, branch `task/T-0149-4b-web`): EVIDENCE4B
+- Part 4b (claude-web, branch `task/T-0149-4b-web`): run on this machine, one worker, each file alone. Payroll: runAttendance 20 (new), payroll 20, payrollModel 59, month 14,
+  lateChanges 10, returnedRun 19, amountPanel 10, editEntry 15, employeePanel 5, employeePay 19, entryFile 18, entryFiles 18, entryNamesPage 11, freeNames 15, cellEntries 6, handover 11,
+  overtimeExplanation 3, runSelection 17, runTable 13, tableView 10. Others: sheet 40, confirm 51, settings 49, shortAbsence 14, time 9, notifications 30, App 18, i18n 32. All passed (some before
+  the merges of #525 and #524 into the branch; CI runs all on the head). Typecheck, eslint of the four touched folders, build and bundle budget (start-up 524.5 of 545 kB) clean.
+  Looked at in headless Edge, mock data, Arabic, 1280 and 375 px: the run page as draft, trial and confirmed, both steps of «paid twice», the entry form, the setting: no sideways scroll.
+  **Not tried:** the real server, the Rust change (not compiled, no test run), e2e, English on screen, dark theme, a screen reader, the list of differences with the new words on screen.
 - Confirming in the web (claude-web, branch `task/T-0149-confirm-web`, draft PR #422): CI at 33f3aa4f: node, e2e, contract, isolation green; `rust` red, as on #415, at the gapless-number test of the migrations until #412 is merged. be23984f: vitest, one worker: sheet and notifications 118 passed, other time pages and app shell 70 passed, i18n 32 passed; typecheck, lint and build with the bundle budget clean. Each action and each 403 or 409 of confirm, reopen and decide has a test, against the mock (the 400s for length and format are stopped by the form and not tested as server answers). Looked at once in headless Edge, mock mode, Arabic, 1280 and 375 px, before 1a2c2a44 was merged: no sideways scroll. Not tried: the real server, real PDF and Excel.
   After the review of 84996114 (q422-1 to 6), with #415 at 37f980df and main at 8c4727da merged: vitest time, notifications and reports 224 passed, i18n 32 passed; typecheck, build with the bundle budget, and lint of the changed folders clean.
   With main at 3c374910 (#415 in it): the sheet's calls are the same as at 37f980df. vitest, one file at a time: sheet, schedule, time, notifications and app shell 185 passed, i18n 32 passed; typecheck clean. First-time look in headless Edge, mock mode, Arabic, 1280 and 375 px, on main a6f9d81c: found W17 and W18, both fixed.

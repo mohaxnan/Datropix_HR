@@ -7,7 +7,7 @@
 - Evidence and what was not tried: card T-0149, part 4b.
 
 ## HANDOFF
-- State: pull request open, stacked on #525. Merge and release both together.
+- State: pull request open, holds #525 and #524. Merge #524 and #525 first; release this one together with #525.
 - Next: CI, claude-qa, then the Owner's walk of spec §19, steps 5 to 11.
-- Neighbours: #524 (sheet page, `effect.*` lines), #518 and #511 (run page, payroll mock, payroll texts): keep both sides. #524 already names `sheets` in `mockApiClient.ts` as `sheet`.
+- Neighbours: #518 and #511 (run page, payroll mock, payroll texts): keep both sides.
 - Traps: `timeout … node …` prints nothing and returns 0 in this shell, so a test run through it proves nothing.

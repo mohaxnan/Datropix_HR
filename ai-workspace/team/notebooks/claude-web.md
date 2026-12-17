@@ -929,7 +929,6 @@
 - `useIsAboutMe(request)` hides the decision of a request somebody sent about me; it holds for every request type.
 - `useDuration` and the words of hours and minutes moved from `sheet.json` to `time.json` (`unit`).
 - Sheet: a POLICY row may have no minutes at all (settled by an approval): ask `hasMinutes` before offering to waive.
-- After T-0149 part 3: remove `short.effect.pay` (time.json) and the last sentence of the limit's description in `admin.json`.
 - Mock: `mocks/shortAbsenceHandlers.ts`, `db.short` = `{ limit, stop, effect, openHours }`. `node_modules` came from `web-t0218` (merged).
 - Never call bare `python -` in this shell: it waits for input and the task hangs.
 

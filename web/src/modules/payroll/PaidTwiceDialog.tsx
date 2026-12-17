@@ -97,11 +97,12 @@ export function PaidTwiceDialog({
         <DialogFooter>
           {sure ? (
             <>
-              <Button type="button" variant="outline" className="max-sm:h-11 max-sm:w-full" disabled={sending} onClick={() => setSure(false)}>
-                {t('twice.back')}
-              </Button>
+              {/* "Back" takes the place of "Both are right": a double click there must not send the run. */}
               <Button type="button" className="max-sm:h-11 max-sm:w-full" disabled={sending} onClick={onSend}>
                 {t('twice.send')}
+              </Button>
+              <Button type="button" variant="outline" className="max-sm:h-11 max-sm:w-full" disabled={sending} onClick={() => setSure(false)}>
+                {t('twice.back')}
               </Button>
             </>
           ) : (
