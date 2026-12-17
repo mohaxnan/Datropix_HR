@@ -433,8 +433,41 @@ async fn approved_leave(w: &World, employee: Uuid, code: &str, start: NaiveDate,
     tx.commit().await.unwrap();
 }
 
+/// HR takes an approved leave back, as `leave::cancel` writes it.
+async fn taken_back(w: &World, employee: Uuid, start: NaiveDate, end: NaiveDate) {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let stored = sqlx::query(
+        "UPDATE leave_requests SET status = 'CANCELLED', cancelled_at = clock_timestamp(), \
+         cancelled_by_membership_id = $4, cancel_reason = 'Synthetic reason' \
+         WHERE tenant_id = $1 AND employee_id = $2 AND start_date = $3 AND status = 'APPROVED'",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(employee)
+    .bind(start)
+    .bind(w.hr.membership_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(stored.rows_affected(), 1);
+    let days = FactDays {
+        employee_id: employee,
+        from: start,
+        to: end,
+    };
+    let calendar = leave::calendar::LeaveCalendar;
+    sheet::fact_changed(&calendar, &mut tx, &[days], SheetDifferenceCause::Leave)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+}
+
 /// The waiting difference of `employee`, added to the next salary.
 async fn add_difference(w: &World, employee: Uuid) -> SheetDifference {
+    settle(w, employee, SheetDifferenceAction::Add).await
+}
+
+/// HR's answer on the waiting difference of `employee`.
+async fn settle(w: &World, employee: Uuid, action: SheetDifferenceAction) -> SheetDifference {
     let owner = caller(&w.owner);
     let filter = DifferenceFilter {
         legal_entity_id: w.entity,
@@ -453,9 +486,9 @@ async fn add_difference(w: &World, employee: Uuid) -> SheetDifference {
         .collect();
     assert_eq!(of_him.len(), 1, "{waiting:?}");
     let input = SheetDifferenceInput {
-        action: SheetDifferenceAction::Add,
+        action,
         accepted_minutes: None,
-        reason: None,
+        reason: (action != SheetDifferenceAction::Add).then(|| REASON.to_owned()),
         facts_key: of_him[0].facts_key.clone(),
     };
     sheet::decide_difference(&w.time, &owner, &meta(), of_him[0].id, &input)
@@ -860,6 +893,54 @@ async fn sick_leave_after_the_confirmation_gives_back_what_the_day_is_worth() {
     let december = run_of(&w, "2026-12").await;
     let slip = payslip(&w, december, w.absent).await;
     assert_eq!(line(&slip, DIFFERENCE), Some((None, 15_000)));
+    w.db.drop_database().await;
+}
+
+/// q525-1: a sick day at 75 % on the confirmed sheet is taken back. This run still takes the quarter, as the
+/// sheet has it, and only a difference HR settles changes the pay: left alone, nobody is paid too much.
+#[tokio::test]
+async fn sick_leave_taken_back_changes_pay_only_with_its_difference() {
+    let w = world().await;
+    let may = |day| NaiveDate::from_ymd_opt(2026, 5, day).unwrap();
+    for employee in [w.extra, w.refused, w.absent] {
+        approved_leave(&w, employee, "sick", may(1), may(30)).await;
+        approved_leave(&w, employee, "sick", nov(8), nov(8)).await;
+    }
+    confirm(&w).await;
+    // The leave of May goes first for one of them: the rate stays the one of the confirmation.
+    taken_back(&w, w.refused, may(1), may(30)).await;
+    for employee in [w.extra, w.refused, w.absent] {
+        taken_back(&w, employee, nov(8), nov(8)).await;
+    }
+    let november = paid_november(&w).await;
+    for employee in [w.extra, w.refused, w.absent] {
+        let slip = payslip(&w, november, employee).await;
+        let quarter = line(&slip, "SICK_LEAVE_REDUCED");
+        assert_eq!(quarter, Some((Some(1), 5_000)), "{}", slip.employee_code);
+    }
+
+    // He was at work that day. Left alone: he keeps what the sheet said and gets nothing more.
+    let left = settle(&w, w.extra, SheetDifferenceAction::Ignore).await;
+    assert!(!left.against_employee);
+    // At work too, and settled: the quarter comes back.
+    add_difference(&w, w.refused).await;
+    // He never came: the three quarters he was paid are taken, only because HR says so.
+    assert!(add_difference(&w, w.absent).await.against_employee);
+    let december = run_of(&w, "2026-12").await;
+    let difference = async |employee: Uuid| {
+        let slip = payslip(&w, december, employee).await;
+        let found = slip.lines.iter().find(|line| line.code == DIFFERENCE);
+        found.map(|line| (line.kind, line.amount))
+    };
+    assert_eq!(difference(w.extra).await, None);
+    assert_eq!(
+        difference(w.refused).await,
+        Some((LineKind::Earning, 5_000))
+    );
+    assert_eq!(
+        difference(w.absent).await,
+        Some((LineKind::Deduction, 15_000))
+    );
     w.db.drop_database().await;
 }
 

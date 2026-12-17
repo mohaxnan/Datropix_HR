@@ -252,6 +252,7 @@ pub async fn added_differences(
 pub struct CorrectedMonth {
     /// The policy of the confirmed sheet.
     pub policy: SheetPolicy,
+    pub confirmed_at: DateTime<Utc>,
     /// A day that is missing was paid in full, without any effect of attendance.
     pub before: HashMap<NaiveDate, SheetDayValue>,
     pub after: HashMap<NaiveDate, SheetDayValue>,
@@ -266,15 +267,15 @@ pub async fn corrected_month(
     differences: &[Uuid],
 ) -> Result<Option<CorrectedMonth>, AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
-    let policy: Option<Value> = sqlx::query_scalar(
-        "SELECT policy FROM time_sheet_versions WHERE tenant_id = $1 AND id = $2",
+    let version_row: Option<(Value, DateTime<Utc>)> = sqlx::query_as(
+        "SELECT policy, confirmed_at FROM time_sheet_versions WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tenant)
     .bind(version)
     .fetch_optional(&mut **tx)
     .await
     .map_err(query_failed("read the policy of a confirmed sheet"))?;
-    let Some(policy) = policy else {
+    let Some((policy, confirmed_at)) = version_row else {
         return Ok(None);
     };
     let read = |_: serde_json::Error| AppError::internal();
@@ -305,6 +306,7 @@ pub async fn corrected_month(
     }
     Ok(Some(CorrectedMonth {
         policy,
+        confirmed_at,
         before,
         after,
     }))
