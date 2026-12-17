@@ -250,14 +250,19 @@ pub fn wage_due(result: &Calculated) -> i64 {
     wage_due_of(result.gross, &result.lines)
 }
 
-/// [`wage_due`] of a stored payslip.
+/// [`wage_due`] of a stored payslip. What a corrected earlier payslip brings is wage of that month, not of
+/// this one (T-0203).
 pub(crate) fn wage_due_of(gross: i64, lines: &[PayLine]) -> i64 {
-    let not_earned: i64 = lines
+    let of_other_months_or_not_earned: i64 = lines
         .iter()
-        .filter(|l| l.kind == LineKind::Deduction && NOT_EARNED.contains(&l.code.as_str()))
+        .filter(|l| match l.kind {
+            LineKind::Earning => l.code == CORRECTION_ADDED,
+            LineKind::Deduction => NOT_EARNED.contains(&l.code.as_str()),
+            LineKind::Employer => false,
+        })
         .map(|l| l.amount)
         .sum();
-    (gross - not_earned).max(0)
+    (gross - of_other_months_or_not_earned).max(0)
 }
 
 /// Art. 93: the deductions from the wage (the Art. 92 list: loans, penalties, the run's deduction
@@ -1005,6 +1010,19 @@ mod tests {
         input.employed_days = 0;
         input.absent_days = 30;
         assert_eq!(wage_due(&calculate(&input)), 0);
+    }
+
+    /// T-0203 with T-0170: the hints about special limits read the wage due of a stored payslip.
+    #[test]
+    fn the_difference_of_another_month_is_no_wage_of_this_one() {
+        let mut input = month();
+        input.absent_days = 3;
+        let mut result = calculate(&input);
+        let due = wage_due(&result);
+        result.add(line(CORRECTION_ADDED, LineKind::Earning, 500_000));
+        assert_eq!(wage_due(&result), due);
+        result.add(line(CORRECTION_DEDUCTED, LineKind::Deduction, 200_000));
+        assert_eq!(wage_due(&result), due);
     }
 
     #[test]
