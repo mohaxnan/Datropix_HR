@@ -124,6 +124,9 @@ pub struct CustodyRequest {
     pub approval_request_id: Option<Uuid>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub decided_at: Option<Timestamp>,
+    /// Why HR closed the approved request.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub close_reason: Option<String>,
     pub created_at: Timestamp,
 }
 
@@ -149,6 +152,15 @@ pub struct CustodyRequestInput {
     /// ISSUE only, on or after `wanted_on`.
     pub expected_return_on: Option<CivilDate>,
     /// Up to 300 characters.
+    pub reason: Option<String>,
+}
+
+/// Close an approved request.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct CustodyRequestCloseInput {
+    /// HR only: up to 300 characters. The employee reads it on his request.
     pub reason: Option<String>,
 }
 
@@ -398,12 +410,15 @@ async fn tell_officers(
 
 /// Withdraws an APPROVED request that is still waiting: by the employee himself or with
 /// `custody.assignment.manage` on him. 409 NOT_WAITING: a PENDING one is cancelled through its
-/// approval request, a closed one stays. Audited.
+/// approval request, a closed one stays. When HR closes it, the employee is told
+/// (CUSTODY_REQUEST_CLOSED) and reads the reason on the request; 400 `reason` NOT_ALLOWED for his own.
+/// Audited without the reason.
 pub async fn cancel(
     module: &Custody,
     caller: &Caller<'_>,
     meta: &RequestMeta,
     id: Uuid,
+    input: &CustodyRequestCloseInput,
 ) -> Result<CustodyRequest, AppError> {
     let mut tx = module
         .database
@@ -414,7 +429,8 @@ pub async fn cancel(
     }
     // The employee of a request never changes: his reach is checked before the row is held.
     let found = load(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
-    if own_employee(&mut tx, caller).await? != Some(found.employee_id) {
+    let own = own_employee(&mut tx, caller).await? == Some(found.employee_id);
+    if !own {
         require_on_record(&mut tx, caller, ASSIGNMENT_MANAGE, found.employee_id).await?;
     }
     let current = lock(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
@@ -426,7 +442,24 @@ pub async fn cancel(
             "NOT_WAITING",
         ));
     }
-    set_status(&mut tx, id, CustodyRequestStatus::Cancelled).await?;
+    let mut problems = Vec::new();
+    let reason = clean_text(input.reason.as_deref(), "reason", MAX_REASON, &mut problems);
+    if own && reason.is_some() {
+        problems.push(field_error("reason", "NOT_ALLOWED"));
+    }
+    if !problems.is_empty() {
+        return Err(AppError::validation(problems));
+    }
+    sqlx::query(
+        "UPDATE custody_requests SET status = 'CANCELLED', closed_at = now(), close_reason = $3 \
+         WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .bind(&reason)
+    .execute(&mut *tx)
+    .await
+    .map_err(query_failed("close custody request"))?;
     let after = load(&mut tx, id).await?.ok_or_else(AppError::internal)?;
     audit::record(
         &mut tx,
@@ -437,10 +470,25 @@ pub async fn cancel(
             entity_type: "custody_request",
             entity_id: Some(id),
             before: Some(json!({ "status": current.status })),
-            after: Some(json!({ "status": after.status })),
+            after: Some(json!({ "status": after.status, "with_reason": reason.is_some() })),
         },
     )
     .await?;
+    if !own {
+        notices::to_employee_about(
+            &mut tx,
+            NotificationKind::CustodyRequestClosed,
+            EntityType::CustodyRequest,
+            id,
+            after.employee_id,
+            NotificationParams {
+                due_date: Some(after.wanted_on),
+                ..NotificationParams::default()
+            },
+            None,
+        )
+        .await?;
+    }
     tx.commit().await?;
     Ok(after)
 }
@@ -563,7 +611,7 @@ pub(crate) async fn apply_decision(
 macro_rules! request_select {
     () => {
         "SELECT r.id, r.employee_id, r.kind, r.assignment_id, a.asset_code, a.name AS asset_name, r.wanted_on, \
-                r.expected_return_on, r.reason, r.status, r.approval_request_id, r.decided_at, r.created_at, \
+                r.expected_return_on, r.reason, r.status, r.approval_request_id, r.decided_at, r.close_reason, r.created_at, \
                 t.id AS type_ref, t.name_ar AS type_name_ar, t.name_en AS type_name_en, \
                 t.number_kind AS type_number_kind \
          FROM custody_requests r \
@@ -700,6 +748,7 @@ fn to_request(row: &sqlx::postgres::PgRow) -> Result<CustodyRequest, sqlx::Error
             .ok_or_else(|| sqlx::Error::Decode("unknown status".into()))?,
         approval_request_id: row.try_get("approval_request_id")?,
         decided_at: decided.map(Timestamp::from_datetime),
+        close_reason: row.try_get("close_reason")?,
         created_at: Timestamp::from_datetime(created),
     })
 }

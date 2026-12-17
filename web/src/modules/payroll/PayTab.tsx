@@ -216,7 +216,7 @@ function ComponentDialog({
       onSaved(outcome.data);
       return false;
     }
-    // The code comes from the name, so a refused code is said there.
+    // The server makes the code from the name, so a refused code is said there.
     const { code, ...fields } = serverErrors(outcome.failure.details);
     if (code) fields.name_ar ??= code;
     if (Object.keys(fields).length > 0) {
@@ -240,7 +240,7 @@ function ComponentDialog({
       <Field label={t('pay.nameAr')} required error={error('name_ar')}>
         {(control) => <Input {...control} lang="ar" dir="rtl" value={values.name_ar} onChange={(event) => set('name_ar', event.target.value)} />}
       </Field>
-      <Field label={t('pay.nameEn')} hint={t('pay.nameEnHint')} required error={error('name_en')}>
+      <Field label={t('pay.nameEn')} hint={t('pay.nameEnHint')} error={error('name_en')}>
         {(control) => <Input {...control} lang="en" dir="ltr" value={values.name_en} onChange={(event) => set('name_en', event.target.value)} />}
       </Field>
       <Field label={t('pay.amountLabel')} hint={t('entries.amountHint')} required error={error('amount')}>

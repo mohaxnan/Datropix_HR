@@ -4,8 +4,8 @@
 //! `leave.paper.open` with him in scope (HR). A manager who approves the leave is not one of them.
 //!
 //! A paper goes with the request ([`take`]) or comes later, while the request waits or after it was
-//! approved. The employee only adds: taking one away (a wrong paper) is HR's, and audited. The papers
-//! of a request that was refused, withdrawn or taken back stay with it.
+//! approved. The employee only adds: taking one away (a wrong paper) is HR's, never for his own leave,
+//! and audited. The papers of a request that was refused, withdrawn or taken back stay with it.
 
 use std::collections::HashMap;
 
@@ -141,7 +141,7 @@ async fn authorize(
     }
     match action {
         FileAction::Open | FileAction::CheckAgain => return Ok(()),
-        FileAction::Remove if !hr => return Err(AccessDenied.into()),
+        FileAction::Remove if own || !hr => return Err(AccessDenied.into()),
         FileAction::Attach | FileAction::Remove => {}
     }
     // Read again under the lock: the request is not decided or taken back until the file's change is

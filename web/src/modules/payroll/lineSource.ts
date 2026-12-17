@@ -2,7 +2,7 @@ import { ENTRY_TYPES } from './payrollModel';
 import type { PayLine, Payslip, RunEntry } from './payrollTypes';
 
 /** Where an amount of a payslip comes from: the place to look when it is wrong. */
-export type LineSource = 'contract' | 'component' | 'attendance' | 'leave' | 'loan' | 'penalty' | 'gosi' | 'entered' | 'sheet' | 'sheetAndEntered' | 'difference';
+export type LineSource = 'contract' | 'component' | 'attendance' | 'leave' | 'loan' | 'penalty' | 'gosi' | 'entered' | 'sheet' | 'sheetAndEntered' | 'difference' | 'correction';
 
 const BY_CODE: Readonly<Record<string, LineSource>> = {
   BASIC: 'contract',
@@ -47,6 +47,7 @@ export function lineSource(line: Line, entries: readonly RunEntry[], facts?: Pay
   if (line.code === 'OVERTIME' && (facts?.attendance?.overtime_minutes ?? 0) > 0) return facts!.overtime_minutes > 0 ? 'sheetAndEntered' : 'sheet';
   // One line per earlier month, with the month in its code and its name (P7 of the card).
   if (line.code.startsWith('ATTENDANCE_DIFFERENCE')) return 'difference';
+  if (line.code === 'CORRECTION_ADDED' || line.code === 'CORRECTION_DEDUCTED') return 'correction';
   // First: an advance taken back by hand has the code of the loans module.
   if (entriesOfLine(line, entries).length > 0 || ENTERED.has(line.code) || line.name_ar) return 'entered';
   return BY_CODE[line.code] ?? 'component';

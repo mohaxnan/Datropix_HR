@@ -152,6 +152,12 @@ pub struct CustodyUndertaking {
     pub created_at: Timestamp,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct CustodyUndertakingList {
+    pub items: Vec<CustodyUndertaking>,
+}
+
 /// A new wording of the undertaking.
 #[derive(Debug, Clone, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -541,6 +547,50 @@ pub async fn undertaking(
     Ok(current)
 }
 
+/// Every wording the company had, newest first (at most 200). Needs `custody.asset.read`.
+pub async fn undertakings(
+    module: &Custody,
+    caller: &Caller<'_>,
+) -> Result<CustodyUndertakingList, AppError> {
+    let mut tx = module
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, ASSET_READ).await?;
+    ensure_seeded(&mut tx).await?;
+    let rows: Vec<UndertakingRow> = sqlx::query_as(
+        "SELECT id, version, text_ar, text_en, created_at FROM custody_undertakings \
+         WHERE tenant_id = $1 ORDER BY version DESC LIMIT 200",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(query_failed("list undertakings"))?;
+    tx.commit().await?;
+    Ok(CustodyUndertakingList {
+        items: rows.into_iter().map(to_undertaking).collect(),
+    })
+}
+
+/// One wording by its id, e.g. the `undertaking_id` of a receipt. For everyone who may read custody: it
+/// is a text of the company about nobody. 404 unknown.
+pub async fn undertaking_by_id(
+    module: &Custody,
+    caller: &Caller<'_>,
+    id: Uuid,
+) -> Result<CustodyUndertaking, AppError> {
+    let mut tx = module
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.grants(&mut tx, ASSIGNMENT_READ).await?;
+    let found = read_undertaking(&mut tx, Some(id))
+        .await?
+        .ok_or_else(AppError::not_found)?;
+    tx.commit().await?;
+    Ok(found)
+}
+
 /// Writes a new version of the undertaking. Needs `custody.asset.manage`. Earlier acknowledgements
 /// keep the wording they accepted. Audited (the version, not the text).
 pub async fn update_undertaking(
@@ -605,12 +655,25 @@ pub(crate) async fn current_undertaking(tx: &mut TenantTx) -> Result<CustodyUnde
         .ok_or_else(AppError::internal)
 }
 
+/// (id, version, Arabic text, English text, created).
+type UndertakingRow = (Uuid, i32, String, String, DateTime<Utc>);
+
+fn to_undertaking((id, version, text_ar, text_en, created): UndertakingRow) -> CustodyUndertaking {
+    CustodyUndertaking {
+        id,
+        version,
+        text_ar,
+        text_en,
+        created_at: Timestamp::from_datetime(created),
+    }
+}
+
 /// The wording `id`, or the newest one.
 pub(crate) async fn read_undertaking(
     tx: &mut TenantTx,
     id: Option<Uuid>,
 ) -> Result<Option<CustodyUndertaking>, AppError> {
-    let row: Option<(Uuid, i32, String, String, DateTime<Utc>)> = sqlx::query_as(
+    let row: Option<UndertakingRow> = sqlx::query_as(
         "SELECT id, version, text_ar, text_en, created_at FROM custody_undertakings \
          WHERE tenant_id = $1 AND ($2::uuid IS NULL OR id = $2) ORDER BY version DESC LIMIT 1",
     )
@@ -619,15 +682,7 @@ pub(crate) async fn read_undertaking(
     .fetch_optional(&mut **tx)
     .await
     .map_err(query_failed("read undertaking"))?;
-    Ok(row.map(
-        |(id, version, text_ar, text_en, created)| CustodyUndertaking {
-            id,
-            version,
-            text_ar,
-            text_en,
-            created_at: Timestamp::from_datetime(created),
-        },
-    ))
+    Ok(row.map(to_undertaking))
 }
 
 #[cfg(test)]
