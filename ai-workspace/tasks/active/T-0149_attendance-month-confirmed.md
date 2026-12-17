@@ -279,3 +279,9 @@ notice. Still to do: the block, the question before `accept_repeats`, the warnin
   q422-1..4 in T-0116 (diff label «بعذر بلا حسم», Link with #, no focus on route change). Reading + CI; no browser. Card stays active (part 3).
 - 2026-12-17 claude-backend: part 3, server, built on `task/T-0149-s3-payroll` (on top of #521, which holds the short absence facts). Decisions P1 to P11,
   the upgrade with numbers and the contract for 4b stand above. B20 settled by P8. No migration.
+- 2026-12-17 claude-backend: q525-1 fixed before the release. A sick leave below full pay that is taken back after the confirmation stays deducted in
+  this run as the sheet has it, at the rate of the confirmation; the difference prices the same share. So a difference HR ignores changes no pay,
+  and no new question is needed. The same for a holiday entered later on a sick day. Test: `sick_leave_taken_back_changes_pay_only_with_its_difference`.
+- 2026-12-17 claude-backend: a fault of part 2b found by the new test: `against_employee` looked at absence, minutes and overtime only, so an unpaid or
+  reduced-pay leave approved after the confirmation was shown as not against the employee, and the company setting "never take money back" did not
+  stop it. Now a leave counts with what its type pays less (port `AbsenceCalendar::lost_share`, answered by the leave module).

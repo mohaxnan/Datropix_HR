@@ -16,7 +16,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use attendance::compute::DayStatus;
-use attendance::sheet::{AddedDifference, SheetDayValue};
+use attendance::sheet::{AddedDifference, CorrectedMonth, SheetDayValue};
 use chrono::NaiveDate;
 use db::TenantTx;
 use kernel::AppError;
@@ -174,20 +174,14 @@ pub(crate) async fn due(
                     .or_insert_with(|| value.clone());
             }
         }
-        let shares = sick_shares(
-            tx,
-            employee,
-            &corrected.before,
-            &corrected.after,
-            &unpaid_types,
-        )
-        .await?;
-        let taken = |days: &Days| Taken::of(&corrected.policy, days, &unpaid_types, &shares);
-        let (before, after) = (taken(&corrected.before), taken(&corrected.after));
+        let (lost_before, lost_after) =
+            sick_shares(tx, employee, &corrected, &unpaid_types).await?;
+        let policy = &corrected.policy;
+        let before = Taken::of(policy, &corrected.before, &unpaid_types, &lost_before);
+        let after = Taken::of(policy, &corrected.after, &unpaid_types, &lost_after);
         effect.overtime |= after.overtime > before.overtime;
         effect.day_given |= after.days() < before.days();
         effect.day_taken |= after.days() > before.days();
-        let policy = &corrected.policy;
         out.paid.entry(employee).or_default().push(PaidDifference {
             month: of_month.format("%Y-%m").to_string(),
             sheet_id: differences[0].sheet,
@@ -216,7 +210,7 @@ impl Taken {
         policy: &SheetPolicy,
         days: &Days,
         unpaid_types: &HashSet<String>,
-        sick_shares: &HashMap<NaiveDate, i32>,
+        sick_shares: &Shares,
     ) -> Self {
         let mut taken = Taken::default();
         for (date, day) in days {
@@ -285,32 +279,45 @@ fn is_unpaid(day: &SheetDayValue, unpaid_types: &HashSet<String>) -> bool {
         .is_some_and(|code| unpaid_types.contains(code))
 }
 
-/// The unpaid share of each leave day below full pay that stands on one side only; a day that is the
-/// same leave on both sides changes nothing.
+/// The share of the wage lost on each sick day below full pay.
+type Shares = HashMap<NaiveDate, i32>;
+
+/// The shares before and after, of the leave days that stand on one side only; a day that is the same leave
+/// on both sides changes nothing. Before: as at the confirmation, which is what the salary of that month took,
+/// also when the leave was taken back since (q525-1). After: as now.
 async fn sick_shares(
     tx: &mut TenantTx,
     employee: Uuid,
-    before: &Days,
-    after: &Days,
+    month: &CorrectedMonth,
     unpaid_types: &HashSet<String>,
-) -> Result<HashMap<NaiveDate, i32>, AppError> {
+) -> Result<(Shares, Shares), AppError> {
     let on_leave = |days: &Days, date: &NaiveDate| {
         days.get(date)
             .filter(|day| day.status == DayStatus::OnLeave && !is_unpaid(day, unpaid_types))
             .and_then(|day| day.leave_type_code.clone())
     };
-    let dates: BTreeSet<NaiveDate> = before.keys().chain(after.keys()).copied().collect();
-    let mut shares = HashMap::new();
+    let days = month.before.keys().chain(month.after.keys());
+    let dates: BTreeSet<NaiveDate> = days.copied().collect();
+    let (mut before, mut after) = (Shares::new(), Shares::new());
     for date in dates {
-        if on_leave(before, &date) == on_leave(after, &date) {
+        let (was, is) = (
+            on_leave(&month.before, &date),
+            on_leave(&month.after, &date),
+        );
+        if was == is {
             continue;
         }
-        let tiers = leave::payroll::sick_reduced_days(tx, &[(employee, date, date)]).await?;
-        if let Some(tier) = tiers.get(&employee).and_then(|tiers| tiers.first()) {
-            shares.insert(date, leave::law::FULL_PAY_BP - tier.pay_bp);
+        if let Some(code) = was {
+            let at = Some(month.confirmed_at);
+            let lost = leave::payroll::lost_share_on(tx, employee, date, &code, at).await?;
+            before.insert(date, lost);
+        }
+        if let Some(code) = is {
+            let lost = leave::payroll::lost_share_on(tx, employee, date, &code, None).await?;
+            after.insert(date, lost);
         }
     }
-    Ok(shares)
+    Ok((before, after))
 }
 
 /// The wages the payslip of `employee` for `month` used, when it was calculated from `version`.
