@@ -24,7 +24,8 @@
 //! - A DAY of a person belongs to the sheet of ONE legal entity: the one that employed him on that
 //!   day ([`people::entities`]). Somebody who moved stands on both sheets of the month, each with
 //!   its own days, whichever is confirmed first.
-//! - Nothing here changes pay: payroll reads the sheet in part 3.
+//!
+//! Part 3: [`pay_month`] gives payroll the month, [`added_differences`] what HR added to a salary.
 
 mod closed_shapes;
 mod confirm;
@@ -35,6 +36,7 @@ mod export;
 mod list;
 mod me;
 mod month_end;
+mod pay;
 mod read;
 mod reconcile;
 mod shapes;
@@ -62,6 +64,11 @@ pub use list::{confirmed_at, sheets};
 pub use me::my_month;
 pub use month_end::{
     MONTH_END_JOB, MonthEndHandler, Ran, entities as month_end_entities, run as run_month_end,
+};
+pub use pay::{
+    AddedDifference, ChangedDays, CorrectedMonth, PayDays, PayMonth, PaySheet, PayVersion,
+    added_differences, confirmations, corrected_month, differences_of, pay_month,
+    versions_in_force,
 };
 pub use read::{ItemFilter, PeopleFilter, employees, items, sheet};
 pub(crate) use reconcile::{Affected, any_confirmed, refuse_confirmed_days};

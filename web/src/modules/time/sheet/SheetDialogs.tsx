@@ -63,6 +63,7 @@ export function ReasonDialog({
   onClose: () => void;
 }) {
   const { t } = useSheetTranslation();
+  const { sheet } = useSheet();
   const text = useSheetText();
   const refusalText = useRefusalText();
   const [item, setItem] = useState(opened);
@@ -141,7 +142,7 @@ export function ReasonDialog({
         </Field>
       ) : null}
       <ReasonField value={reason} error={errors.reason} onChange={setReason} />
-      <p className="text-xs text-muted-foreground">{t('payNote')}</p>
+      <p className="text-xs text-muted-foreground">{t(`pay.note.${sheet.policy.attendance_source}`)}</p>
     </FormDialog>
   );
 }
@@ -311,10 +312,10 @@ export function OpinionDialog({ item, onSaved, onClose }: { item: SheetItem; onS
   );
 }
 
-/** «إبقاؤه خارج الكشف»: the dialog says what it will mean for the salary, and that nothing changes now. */
+/** «إبقاؤه خارج الكشف»: the dialog says what it means for the salary. */
 export function ExcludeDialog({ person, onDone, onClose }: { person: SheetEmployee['employee']; onDone: () => void; onClose: () => void }) {
   const { t } = useSheetTranslation();
-  const { sheetKey } = useSheet();
+  const { sheet, sheetKey } = useSheet();
   const client = useApiClient();
   const text = useSheetText();
   const refusalText = useRefusalText();
@@ -348,7 +349,7 @@ export function ExcludeDialog({ person, onDone, onClose }: { person: SheetEmploy
       onSubmit={submit}
       submitLabel={t('act.exclude')}
     >
-      <InlineMessage tone="info">{t('exclude.when')}</InlineMessage>
+      {sheet.policy.attendance_source === 'CONFIRMED_SHEET' ? null : <InlineMessage tone="info">{t('exclude.when')}</InlineMessage>}
       {refusal ? (
         <InlineMessage tone="danger" role="alert">
           {refusal}
@@ -439,7 +440,7 @@ export function BulkDialog({
       {needsReason ? (
         <ReasonField value={reason} error={error ? t(error as 'form.reasonRequired') : undefined} onChange={setReason} />
       ) : null}
-      <p className="text-xs text-muted-foreground">{t('payNote')}</p>
+      <p className="text-xs text-muted-foreground">{t(`pay.note.${sheet.policy.attendance_source}`)}</p>
     </FormDialog>
   );
 }

@@ -169,7 +169,7 @@ async fn approved_hours_settle_the_day_until_they_are_taken_back() {
     assert_eq!(after.short_absences[0].id, asked.id);
     let totals = person(&w, &w.hr, w.staff_employee).await.totals;
     assert_eq!((totals.late_minutes, totals.excused_minutes), (0, 40));
-    // Payroll reads the sheet later (T-0149 part 3): the days it reads today are as they were.
+    // His own days still show the punches as they were, with what the absence covers beside them.
     let second = CivilDate::from_naive(nov(2));
     let live = attendance::report::employee_days(
         &w.module,

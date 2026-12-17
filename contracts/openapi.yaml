@@ -5379,8 +5379,8 @@ paths:
       operationId: decideTimeSheetDifference
       description: |-
         Needs `time.sheet.manage` covering the person; nobody decides his own (403 OWN_RECORD; the account owner may). ADD puts
-        the difference on the sheet of `target_month` (payroll does not read it before part 3 of T-0149, and nobody is told until
-        then); IGNORE and SETTLE_OUTSIDE need a reason. It is
+        the difference into the salary of `target_month`: a line of its own that names this month. The employee is told when
+        that pay run is locked. IGNORE and SETTLE_OUTSIDE need a reason. It is
         final: a later change of the same day makes a new difference. 404 for an unknown id and for a person outside the
         caller's reach. 409 `difference_id` ALREADY_DECIDED, or SHEET_REOPENED when the sheet of the day is no longer confirmed
         by the same version; 409 `facts_key` DAY_CHANGED; with ADD also 409 `action` NO_OPEN_SHEET (no later month has an open sheet whose pay run was not sent),
@@ -5770,7 +5770,7 @@ paths:
         For yourself: `time.correction.submit`; for another employee: `time.correction.submit_on_behalf` covering him.
         Built-in request type `short_absence`, default path: the direct manager. Approved, the monthly sheet does not count
         these hours as late, early leave or short hours; on a confirmed sheet that is a difference (cause SHORT_ABSENCE).
-        Payroll reads the sheet later (T-0149 part 3): until then an approval changes no pay. A day without any punch stays
+        Payroll never deducts them (T-0149). A day without any punch stays
         an absence.
         400 `work_date` TOO_FAR_AHEAD (more than 62 days) / NOT_A_WORK_DAY; `starts_at` OUTSIDE_WORK_DATE /
         OUTSIDE_WORK_HOURS; `ends_at` BEFORE_START / OUTSIDE_WORK_DATE / WHOLE_DAY (ask for a leave); `reason`
@@ -7616,6 +7616,31 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/attendance:
+    get:
+      tags:
+        - payroll
+      operationId: getPayrollRunAttendance
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Where the run takes attendance from, the state of its attendance sheet, and what the sheet pays by itself. Needs payroll.run.read. Reads the last calculation. 404 unknown run.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunAttendance"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/runs/{run_id}/columns:
     get:
       tags:
@@ -7983,7 +8008,7 @@ paths:
             format: uuid
       responses:
         "200":
-          description: "The run, LOCKED (the manual payroll confirmation). 409 `status` NOT_APPROVED; 409 `run` INPUTS_CHANGED with the same `employee:<code>` details as sending, when the pay would be different now: the run is then back to CALCULATED with `needs_recalculation`, to be calculated and sent again. 409 `run` PAYROLL_BUSY when data it depends on kept changing during the check: nothing was done, try again."
+          description: "The run, LOCKED (the manual payroll confirmation). 409 `status` NOT_APPROVED; 409 `run` ATTENDANCE_CHANGED when an attendance sheet the run used is no longer the confirmed one, and 409 `run` INPUTS_CHANGED with the same `employee:<code>` details as sending, when the pay would be different now: the run is then back to CALCULATED with `needs_recalculation`, to be calculated and sent again. 409 `run` PAYROLL_BUSY when data it depends on kept changing during the check: nothing was done, try again."
           content:
             application/json:
               schema:
@@ -8338,7 +8363,7 @@ paths:
         required: true
       responses:
         "200":
-          description: "Paid, right and difference as the draft would store them; nothing is stored. Needs payroll.run.manage. 404 unknown run or no payslip of that employee; 403 `employee_id` OWN_PAYSLIP; 409 `status` NOT_LOCKED, `draft.start_from` NOT_IN_RUN / NO_CONTRACT (the month cannot be calculated again for him: start from PAID) / WAGE_UNKNOWN (start from DATA); 400 `draft.lines[n].code` NOT_ALLOWED / ONE_VALUE / DUPLICATE, `.days` / `.minutes` / `.amount` OUT_OF_RANGE, `.minutes` NEEDS_DATA, `draft.keep[n]` INVALID_FORMAT / ALSO_IN_LINES."
+          description: "Paid, right and difference as the draft would store them; nothing is stored. Needs payroll.run.manage. 404 unknown run or no payslip of that employee; 403 `employee_id` OWN_PAYSLIP; 409 `status` NOT_LOCKED, `draft.start_from` NOT_IN_RUN / NO_CONTRACT (the month cannot be calculated again for him: start from PAID) / WAGE_UNKNOWN (start from DATA); 400 `draft.lines[n].code` NOT_ALLOWED / ONE_VALUE / DUPLICATE / USE_SHEET (the payslip used a confirmed attendance sheet: correct the day there), `.days` / `.minutes` / `.amount` OUT_OF_RANGE, `.minutes` NEEDS_DATA, `draft.keep[n]` INVALID_FORMAT / ALSO_IN_LINES."
           content:
             application/json:
               schema:
@@ -8402,9 +8427,17 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: accept_repeats
+          in: query
+          description: |-
+            HR looked at who may be paid twice and both payments are right: the mark of that list, `repeats_check` of
+            the 409 MAY_PAY_TWICE or of `GET …/attendance`. Without it such a run is refused.
+          required: false
+          schema:
+            type: string
       responses:
         "200":
-          description: "The run, REVIEWED and waiting in its approval chain (approval_request_id). 409 `status` NOT_CALCULATED; 409 `run` ENTRIES_CHANGED when `needs_recalculation` is true (calculate it again first). 409 `run` INPUTS_CHANGED when the pay would be different now; the run is then marked `needs_recalculation`, and every changed person is one or more details `employee:<code>` with the reason: EMPLOYEE_ADDED, EMPLOYEE_REMOVED, EMPLOYMENT_DATES_CHANGED, WAGE_CHANGED, ATTENDANCE_CHANGED, LEAVE_CHANGED, LOAN_CHANGED, PENALTY_CHANGED, GOSI_CHANGED, PAY_CHANGED (another reason). 409 `run` PAYROLL_BUSY when data it depends on kept changing during the check: nothing was done, try again."
+          description: "The run, REVIEWED and waiting in its approval chain (approval_request_id). 409 `status` NOT_CALCULATED; 409 `run` ATTENDANCE_NOT_CONFIRMED while the attendance sheet of the month is open and ATTENDANCE_CHANGED when it was confirmed, or opened, after the calculation (calculate again); 409 `run` MAY_PAY_TWICE with `employee:<code>` details OVERTIME_TWICE or ADDED_DAYS_MAY_REPEAT: an entry by hand may pay what the attendance sheet pays too. The detail `repeats_check:<value>` is the mark of that list: `accept_repeats=<value>` sends the run when both are right; 409 `accept_repeats` CHANGED with the new list and mark when it is another list by then; 409 `run` ENTRIES_CHANGED when `needs_recalculation` is true (calculate it again first). 409 `run` INPUTS_CHANGED when the pay would be different now; the run is then marked `needs_recalculation`, and every changed person is one or more details `employee:<code>` with the reason: EMPLOYEE_ADDED, EMPLOYEE_REMOVED, EMPLOYMENT_DATES_CHANGED, WAGE_CHANGED, ATTENDANCE_CHANGED, LEAVE_CHANGED, LOAN_CHANGED, PENALTY_CHANGED, GOSI_CHANGED, PAY_CHANGED (another reason). 409 `run` PAYROLL_BUSY when data it depends on kept changing during the check: nothing was done, try again."
           content:
             application/json:
               schema:
@@ -19539,7 +19572,7 @@ components:
           description: Every row of group POLICY, waived or not.
     SheetAttendanceSource:
       type: string
-      description: Where payroll takes attendance from (payroll follows it from T-0149 part 3 on).
+      description: Where payroll takes attendance from.
       enum: [CONFIRMED_SHEET, LIVE, NONE]
     SheetDeductionRule:
       type: string
@@ -22149,8 +22182,8 @@ components:
         instalment waits for a later month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED /
         APPROVED / NOT_APPLIED / REJECTED). Attendance sheet (T-0149, to the employee, `period` = the attendance
         month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan),
-        ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his was added to a later salary;
-        not sent before payroll reads the sheet). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an
+        ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his is in a salary: the pay run
+        that takes it was locked). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an
         approved leave of his, `due_date` = its first day). Approvals (T-0206): APPROVAL_REMINDER (a request still waits
         for your decision: somebody reminded you, or the time limit is near; `due_date` = the limit or null,
         `pending_days` = days since it was sent), APPROVAL_STEP_TAKEN (a step that waited for you was given to somebody
@@ -23400,9 +23433,11 @@ components:
           type: string
           description: |-
             Stable English code: BASIC, HOUSING, OTHER, a recurring component code, OVERTIME, ABSENCE,
-            UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, GOSI_EMPLOYEE, GOSI_EMPLOYER, WORK_DAYS_ADDED,
-            WORK_DAYS_DEDUCTED (days entered by hand, T-0198d), CORRECTION_ADDED, CORRECTION_DEDUCTED (the
-            difference of a corrected earlier payslip, one line per correction, T-0203), or the code of a one-off
+            UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, EARLY_LEAVE, SHORT_HOURS, ATTENDANCE_DIFFERENCE_yyyy_mm (a day of
+            that month changed after its sheet was confirmed; its name carries the month, T-0149), GOSI_EMPLOYEE,
+            GOSI_EMPLOYER, WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED (days entered by hand, T-0198d), CORRECTION_ADDED,
+            CORRECTION_DEDUCTED (the difference of a corrected earlier payslip, one line per correction, T-0203), or the
+            code of a one-off
             entry. SICK_LEAVE_REDUCED comes once per sick-pay tier of the month (T-0169).
         correction:
           oneOf:
@@ -23977,13 +24012,20 @@ components:
             DEDUCTIONS_OVER_HALF_WAGE (Art. 93: loans / penalties carried forward),
             MANUAL_DEDUCTIONS_OVER_HALF_WAGE (the run's own deduction entries alone exceed what half the
             wage leaves after the GOSI employee share; not cut — HR entered them),
-            ATTENDANCE_NOT_PRICED (early leave, short hours or missing punches were counted but nothing is
-            deducted for them; the counts are in `facts`, T-0169),
+            ATTENDANCE_NOT_PRICED (early leave, short hours, missing punches or overtime were counted but changed no
+            pay; which ones is in `facts.attendance.not_priced`, T-0169),
             NO_ATTENDANCE_RECORDED (nobody in the run has a punch in the month, so attendance changed no
             pay, T-0182),
             DEDUCTED_DAYS_MAY_REPEAT (days taken off by hand have no date, and the month also has absence, unpaid
             leave or unpaid sick days: the same day may be deducted twice; the counts are in `work_days`, T-0216),
-            UNPAID_DAYS_OVER_EMPLOYMENT (those days together are more than `employed_days`, T-0216).
+            UNPAID_DAYS_OVER_EMPLOYMENT (those days together are more than `employed_days`, T-0216),
+            ATTENDANCE_NOT_CONFIRMED (the attendance sheet is open: these numbers are a trial, T-0149),
+            ATTENDANCE_SOURCE_CHANGED (the last locked run took attendance from another place, so compare),
+            ATTENDANCE_LEFT_OUT (the sheet does not count this employee, so attendance changed nothing),
+            OVERTIME_TWICE (overtime entered by hand beside overtime accepted on the sheet: both are paid),
+            ADDED_DAYS_MAY_REPEAT (days added by hand beside an attendance difference that pays a day back),
+            ATTENDANCE_DIFFERENCE_NOT_PAID (a difference was added to this salary, but its month was not paid from
+            the sheet, so nothing was paid or taken for it: settle it by hand).
         work_days:
           $ref: "#/components/schemas/WorkDays"
           description: |-
@@ -24131,7 +24173,7 @@ components:
       properties:
         code:
           type: string
-          description: "`days`: ABSENCE, UNPAID_LEAVE, WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED. `minutes`: OVERTIME. `amount`: LATE, an entry on the payslip, or a listed entry type."
+          description: "`days`: ABSENCE, UNPAID_LEAVE, WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED. `minutes`: OVERTIME. `amount`: LATE, an entry on the payslip, or a listed entry type. ABSENCE, UNPAID_LEAVE, OVERTIME and LATE only when the payslip did not use a confirmed attendance sheet."
         days:
           type: [integer, "null"]
           format: int32
@@ -24223,6 +24265,25 @@ components:
             - $ref: "#/components/schemas/PayslipCorrectionCancelReason"
             - type: "null"
           description: "Null while it is not closed by hand."
+    PayslipCorrectionAttendance:
+      type: object
+      description: "Attendance in a correction (T-0149)."
+      required:
+        - from_sheet
+        - differences_waiting
+        - differences_added
+      properties:
+        from_sheet:
+          type: boolean
+          description: "The payslip used a confirmed sheet: a day that changed later is settled as a difference of that sheet and is not part of the correction. False: the correction itself takes changed days."
+        differences_waiting:
+          type: integer
+          format: int64
+          description: "Changed days of this person and month that wait for HR's decision on the sheet."
+        differences_added:
+          type: integer
+          format: int64
+          description: "Changed days HR added to a salary already."
     PayslipCorrectionCancelInput:
       type: object
       description: "Why a correction is closed without a run."
@@ -24379,6 +24440,7 @@ components:
         - changed
         - consent_required
         - waits_for
+        - attendance
         - late_minutes_changed
         - figures
       properties:
@@ -24396,6 +24458,9 @@ components:
             - $ref: "#/components/schemas/PayslipCorrectionWaitsFor"
             - type: "null"
           description: "Null when no money is owed."
+        attendance:
+          $ref: "#/components/schemas/PayslipCorrectionAttendance"
+          description: "How the payslip took attendance, and what is settled through the sheet instead."
         late_minutes_changed:
           type: boolean
           description: "Late minutes counted today differ from those of the payslip. They are not priced here: type the right amount of LATE when it matters."
@@ -24506,6 +24571,13 @@ components:
           type: integer
           format: int64
           description: Absent work days of the month (attendance).
+        attendance:
+          oneOf:
+            - $ref: "#/components/schemas/PayslipAttendance"
+              description: |-
+                Where the attendance came from and what of it counted (T-0149). Not sent for payslips calculated
+                before.
+            - type: "null"
         attendance_computed_to:
           oneOf:
             - $ref: "#/components/schemas/CivilDate"
@@ -24522,8 +24594,8 @@ components:
           type: integer
           format: int64
           description: |-
-            Early-leave minutes of the month (attendance). Counted, NOT deducted (T-0169); 0 for payslips
-            calculated before.
+            Early-leave minutes of the month (attendance). Deducted only by the line EARLY_LEAVE, when the sheet's
+            policy says so (T-0149); 0 for payslips calculated before T-0169.
         employment:
           oneOf:
             - $ref: "#/components/schemas/Employment"
@@ -24544,17 +24616,280 @@ components:
         overtime_minutes:
           type: integer
           format: int64
-          description: Overtime minutes entered on the run.
+          description: Overtime minutes entered on the run. Those of the attendance sheet are in `attendance`.
         short_minutes:
           type: integer
           format: int64
           description: |-
             Scheduled minutes not worked: missing hours of an open day, a missed period (attendance).
-            Counted, NOT deducted (T-0169); 0 for payslips calculated before.
+            Deducted only by the line SHORT_HOURS, when the sheet's policy says so (T-0149); 0 for payslips
+            calculated before T-0169.
         unpaid_leave_days:
           type: integer
           format: int64
           description: Approved unpaid leave days in the month (leave).
+    PayslipAttendance:
+      type: object
+      description: Where the attendance of a payslip came from and what of it counted (T-0149).
+      required:
+        - source
+        - sheets
+        - left_out
+        - excused_days
+        - excused_minutes
+        - overtime_minutes
+        - overtime_waiting_minutes
+        - not_priced
+        - differences
+      properties:
+        source:
+          $ref: "#/components/schemas/SheetAttendanceSource"
+        sheets:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayslipSheet"
+          description: |-
+            The sheets that hold his days of the month: one, or two when he moved between legal entities. Empty
+            unless the source is CONFIRMED_SHEET.
+        left_out:
+          type: boolean
+          description: |-
+            The sheet does not count him (HR left him out, or he was recorded after the confirmation):
+            attendance changed nothing here.
+        excused_days:
+          type: integer
+          format: int64
+          description: "Absences HR excused: paid, not in `absent_days`."
+        excused_minutes:
+          type: integer
+          format: int64
+          description: "Minutes an approved short absence covers: not in the late, early-leave and short minutes."
+        overtime_minutes:
+          type: integer
+          format: int64
+          description: |-
+            Overtime accepted on the sheet, paid in the line OVERTIME together with `overtime_minutes` of the facts
+            (entered by hand).
+        overtime_waiting_minutes:
+          type: integer
+          format: int64
+          description: |-
+            Overtime attendance found that this payslip does not pay: waiting on an open sheet, or with the source
+            LIVE all of it (there it is entered by hand).
+        not_priced:
+          type: array
+          items:
+            $ref: "#/components/schemas/UnpricedAttendance"
+          description: |-
+            What was counted and changed no pay because the company chose nothing for it: the reasons of the
+            warning ATTENDANCE_NOT_PRICED.
+        rates:
+          oneOf:
+            - $ref: "#/components/schemas/AttendanceRates"
+              description: |-
+                The wages attendance was priced with. A later difference of this month uses them again. Not sent
+                without a contract.
+            - type: "null"
+        differences:
+          type: array
+          items:
+            $ref: "#/components/schemas/PaidDifference"
+          description: Differences of earlier months this payslip settles.
+    PayslipSheet:
+      type: object
+      description: A sheet a payslip was calculated from.
+      required:
+        - legal_entity_id
+        - version_id
+        - version_no
+      properties:
+        legal_entity_id:
+          type: string
+          format: uuid
+        version_id:
+          type: [string, "null"]
+          format: uuid
+          description: The confirmed version; null = the sheet was open.
+        version_no:
+          type: [integer, "null"]
+          format: int32
+    AttendanceRates:
+      type: object
+      description: The wages of a full month and the length of the day, as the calculation used them.
+      required:
+        - monthly_wage
+        - monthly_basic
+        - weekly_hours
+        - work_days_per_week
+        - overtime_day
+      properties:
+        monthly_wage:
+          type: integer
+          format: int64
+          description: Halalas.
+        monthly_basic:
+          type: integer
+          format: int64
+          description: Halalas.
+        weekly_hours:
+          type: integer
+          format: int64
+        work_days_per_week:
+          type: integer
+          format: int64
+        overtime_day:
+          $ref: "#/components/schemas/OvertimeDayRule"
+    UnpricedAttendance:
+      type: string
+      description: Something attendance counted that changed no pay.
+      enum: [EARLY_LEAVE, SHORT_HOURS, MISSING_PUNCH, OVERTIME]
+    PaidDifference:
+      type: object
+      description: The differences of one attendance month that a payslip settles.
+      required:
+        - month
+        - sheet_id
+        - amount
+        - difference_ids
+      properties:
+        month:
+          type: string
+          description: "`YYYY-MM`: the month of the changed days."
+        sheet_id:
+          type: string
+          format: uuid
+          description: The attendance sheet of that month.
+        amount:
+          type: integer
+          format: int64
+          description: "Halalas; below zero = taken from the salary. 0: the change is worth nothing, and no line shows it."
+        difference_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: "`/v1/time/sheet-differences/{id}`."
+    RunAttendance:
+      type: object
+      description: The attendance of a payroll run (T-0149).
+      required:
+        - source
+        - state
+        - sheets
+        - overtime
+        - left_out
+        - differences
+        - repeats_check
+      properties:
+        source:
+          $ref: "#/components/schemas/SheetAttendanceSource"
+          description: "What the company chose; for a run that was sent, approved or locked: what it was calculated from."
+        state:
+          $ref: "#/components/schemas/RunAttendanceState"
+        sheets:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunAttendanceSheet"
+          description: |-
+            The sheet of the run's legal entity, and those of people who moved to it in the month. Empty unless the
+            source is CONFIRMED_SHEET.
+        overtime:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunAttendanceOvertime"
+          description: |-
+            Overtime from the sheet, by employee code: show it read-only beside the entries, and warn before another
+            overtime entry of the same person. Empty before the first calculation.
+        left_out:
+          type: array
+          items:
+            $ref: "#/components/schemas/EmployeeRef"
+          description: "People the sheet does not count: paid without any effect of attendance."
+        differences:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunAttendanceDifference"
+          description: Differences of earlier months, by employee code.
+        repeats_check:
+          type: [string, "null"]
+          description: |-
+            The mark of who may be paid twice in the last calculation, for what and how much: sent back as
+            `accept_repeats` when HR finds this list right. Null when nobody is.
+    RunAttendanceState:
+      type: string
+      description: |-
+        How a run and the attendance of its month stand to each other. LIVE = attendance as it is at the calculation, without a
+        confirmed sheet; NONE = by company setting attendance does not affect pay; OPEN = a sheet is open: calculating is a
+        trial, sending is refused; READY = the sheet is confirmed and the run is not calculated yet; USED = the run uses the
+        confirmed sheet; CHANGED = the sheet or the company's choice changed after the calculation: calculate again.
+      enum: [LIVE, NONE, OPEN, READY, USED, CHANGED]
+    RunAttendanceSheet:
+      type: object
+      description: A sheet of the run's month.
+      required:
+        - legal_entity_id
+        - status
+        - version_no
+        - confirmed_at
+        - confirmed_by
+        - without_effect
+      properties:
+        legal_entity_id:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/SheetStatus"
+        version_no:
+          type: [integer, "null"]
+          format: int32
+          description: Null while it is open.
+        confirmed_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        confirmed_by:
+          oneOf:
+            - $ref: "#/components/schemas/EmployeeRef"
+              description: Null while it is open, and for a user without an employee record.
+            - type: "null"
+        without_effect:
+          type: boolean
+          description: "Confirmed for a month without any punch: attendance changes no pay."
+    RunAttendanceOvertime:
+      type: object
+      description: Overtime of one person in the last calculation.
+      required:
+        - employee
+        - accepted_minutes
+        - entered_minutes
+      properties:
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        accepted_minutes:
+          type: integer
+          format: int64
+          description: Accepted on the sheet; paid without an entry.
+        entered_minutes:
+          type: integer
+          format: int64
+          description: Entered by hand in this run; paid on top.
+    RunAttendanceDifference:
+      type: object
+      description: A difference of an earlier month in the last calculation.
+      required:
+        - employee
+        - month
+        - amount
+      properties:
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        month:
+          type: string
+          description: "`YYYY-MM`: the month of the changed days."
+        amount:
+          type: integer
+          format: int64
+          description: Halalas; below zero = taken from the salary.
     PayslipLanguage:
       type: string
       description: The language of a payslip PDF (same codes as the letters).

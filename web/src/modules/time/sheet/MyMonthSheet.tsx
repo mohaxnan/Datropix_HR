@@ -82,7 +82,6 @@ export function MyMonthSheet({
         <p>{confirmed ? t('me.confirmed', { date: month.confirmed_at ? dates.instant(month.confirmed_at) : '' }) : t('me.open')}</p>
         {month.without_effect ? <p>{t('me.withoutEffect')}</p> : null}
         {month.left_out ? <p>{t('me.leftOut', { reason: month.left_out_reason ?? '' })}</p> : null}
-        {confirmed ? <p className="text-muted-foreground">{t('me.pay')}</p> : null}
       </div>
       {open.length > 0 ? (
         <div>

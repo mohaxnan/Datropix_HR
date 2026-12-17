@@ -10,6 +10,9 @@
 //! worker running (scripts/demo-up starts it before the seeds): it waits up to
 //! `DEMO_WORKER_WAIT_SECONDS` (default 180) for each approval to be applied.
 //!
+//! Last month's attendance sheet is not confirmed by anybody here, so its runs take attendance live (the
+//! company setting, reset afterwards): the current month then waits for its confirmed sheet (T-0149).
+//!
 //! Environment: `APP_ENV=local`, `DATABASE_URL` (app_user), `DEMO_TENANT_ID`. Idempotent (a
 //! locked run is left alone, an existing current-month run is kept). Prints only counts.
 
@@ -103,6 +106,31 @@ fn check_again(error: &kernel::AppError) -> bool {
         .details
         .iter()
         .any(|d| again.contains(&d.code.as_str()))
+}
+
+/// Where payroll takes attendance from, as the owner sets it; None = the default.
+async fn set_source(
+    database: &db::Database,
+    owner: &Caller<'_>,
+    value: Option<&str>,
+) -> Result<(), SeedError> {
+    let change = tenancy::settings::SettingChange {
+        key: tenancy::settings::ATTENDANCE_SOURCE.to_owned(),
+        value: value.map(Into::into),
+    };
+    let meta = RequestMeta::default();
+    tenancy::settings::update_settings(database, owner, &meta, &[change]).await?;
+    Ok(())
+}
+
+/// Some run among `runs` is not locked yet.
+async fn any_open(module: &Payroll, officer: &Caller<'_>, ids: &[Uuid]) -> Result<bool, SeedError> {
+    for run_id in ids {
+        if runs::get(module, officer, *run_id).await?.status != RunStatus::Locked {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Moves one run to LOCKED through the services (calculate → review → approve → [worker] → lock).
@@ -228,9 +256,16 @@ async fn seed(
     }
 
     let mut summary = Summary::default();
+    let live = any_open(&module, &officer, &previous_runs).await?;
+    if live {
+        set_source(database, &owner, Some("LIVE")).await?;
+    }
     for run_id in previous_runs {
         lock_run(&module, &officer, &owner, run_id, wait).await?;
         summary.locked += 1;
+    }
+    if live {
+        set_source(database, &owner, None).await?;
     }
 
     // One open DRAFT run of the current month for the HR flow.

@@ -83,7 +83,19 @@ Otherwise the next run pays the same difference again. The test for it belongs i
 
 **Not in slice 1:** "paid now" (waits for T-0150); the employee's own view of the paper (he sees the line with its month on his next payslip); an
 extra fact about corrections in the approver's request.
-**For T-0149 part 3:** when payroll reads the confirmed sheet, a day that was settled as a sheet difference must not also be corrected here.
+**Together with T-0149 part 3 (branch task/T-0203-basis, on top of #525): one changed day is settled once.**
+| The locked payslip took attendance from | A day that changed after the lock | What HR sees in the correction |
+|---|---|---|
+| the confirmed sheet | **The sheet's difference wins.** The month is calculated again from that sheet, so the day is no part of the correction. Absence, unpaid leave, overtime and late minutes cannot be typed (`USE_SHEET`). | `attendance.from_sheet` true, with `differences_waiting` and `differences_added` |
+| live attendance, or before T-0149 | **The correction wins.** A difference pays nothing against such a payslip, and the run says so (`ATTENDANCE_DIFFERENCE_NOT_PAID`). | `attendance.from_sheet` false; the changed day is a line of the correction |
+
+Words for the web: `differences_waiting` > 0: "في هذا الشهر {العدد} يوم تغيّر حضوره بعد التأكيد. يُسوّى من كشف الحضور، وليس من هذا التصحيح." /
+"{count} days of this month changed after the attendance was confirmed. They are settled on the attendance sheet, not in this correction."
+`USE_SHEET`: "هذا البند محسوب من كشف الحضور المؤكد: صحّح اليوم نفسه في الحضور." / "This line comes from the confirmed attendance sheet: correct the day itself in attendance."
+
+Known limits: (1) A difference is priced with the wage stored on the payslip. When the wage of that month is corrected as well, a day given
+back is worth the old daily wage; HR types the rest. (2) Days added by hand (`WORK_DAYS_ADDED`) can still repeat a changed day; the counts above are
+the warning.
 
 ## Files / areas locked
 - Hot spots, one card at a time: backend/migrations/<next, reserved by orch>, contracts/openapi.yaml, packages/api-client/src/**
@@ -121,3 +133,7 @@ extra fact about corrections in the approver's request.
 - 2026-12-17 claude-security: integration PR #528 (0055-0058) reviewed (joining code cb3d42f4, 4383b85c, d48ee6e4, 7f150761, run_table
   fixture): APPROVE (fast lane), merged --no-ff into main (noreply) with main's #520. Slice 1 server (#516, 0055) is on main. Review
   `reports/security/2026-12-17_claude-security_PR-528_integration-0055-0058.md`; q528-1..5 in T-0116.
+- 2026-12-17 claude-security: #527 (T-0203 basis: a correction reads attendance as the corrected payslip did; one changed day is settled
+  once) merged to main inside #529 (APPROVE, fast lane, noreply merge). Every order of difference / correction / run deletion / ignore /
+  setting change checked by reading: paid once (ignore = never, by HR's decision). Review
+  `reports/security/2026-12-17_claude-security_PR-529_525_527_payroll-from-sheet.md`.

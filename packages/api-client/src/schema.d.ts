@@ -2816,6 +2816,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/runs/{run_id}/attendance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getPayrollRunAttendance"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/runs/{run_id}/calculate": {
         parameters: {
             query?: never;
@@ -5251,8 +5267,8 @@ export interface paths {
         put?: never;
         /**
          * @description Needs `time.sheet.manage` covering the person; nobody decides his own (403 OWN_RECORD; the account owner may). ADD puts
-         *     the difference on the sheet of `target_month` (payroll does not read it before part 3 of T-0149, and nobody is told until
-         *     then); IGNORE and SETTLE_OUTSIDE need a reason. It is
+         *     the difference into the salary of `target_month`: a line of its own that names this month. The employee is told when
+         *     that pay run is locked. IGNORE and SETTLE_OUTSIDE need a reason. It is
          *     final: a later change of the same day makes a new difference. 404 for an unknown id and for a person outside the
          *     caller's reach. 409 `difference_id` ALREADY_DECIDED, or SHEET_REOPENED when the sheet of the day is no longer confirmed
          *     by the same version; 409 `facts_key` DAY_CHANGED; with ADD also 409 `action` NO_OPEN_SHEET (no later month has an open sheet whose pay run was not sent),
@@ -5650,7 +5666,7 @@ export interface paths {
          * @description For yourself: `time.correction.submit`; for another employee: `time.correction.submit_on_behalf` covering him.
          *     Built-in request type `short_absence`, default path: the direct manager. Approved, the monthly sheet does not count
          *     these hours as late, early leave or short hours; on a confirmed sheet that is a difference (cause SHORT_ABSENCE).
-         *     Payroll reads the sheet later (T-0149 part 3): until then an approval changes no pay. A day without any punch stays
+         *     Payroll never deducts them (T-0149). A day without any punch stays
          *     an absence.
          *     400 `work_date` TOO_FAR_AHEAD (more than 62 days) / NOT_A_WORK_DAY; `starts_at` OUTSIDE_WORK_DATE /
          *     OUTSIDE_WORK_HOURS; `ends_at` BEFORE_START / OUTSIDE_WORK_DATE / WHOLE_DAY (ask for a leave); `reason`
@@ -6309,6 +6325,24 @@ export interface components {
             unapproved_overtime_minutes?: number | null;
             /** Format: int64 */
             worked_minutes: number;
+        };
+        /** @description The wages of a full month and the length of the day, as the calculation used them. */
+        AttendanceRates: {
+            /**
+             * Format: int64
+             * @description Halalas.
+             */
+            monthly_basic: number;
+            /**
+             * Format: int64
+             * @description Halalas.
+             */
+            monthly_wage: number;
+            overtime_day: components["schemas"]["OvertimeDayRule"];
+            /** Format: int64 */
+            weekly_hours: number;
+            /** Format: int64 */
+            work_days_per_week: number;
         };
         AttendanceReport: {
             computed_to: components["schemas"]["CivilDate"] | null;
@@ -10068,7 +10102,7 @@ export interface components {
          */
         NotificationEntityType: "APPROVAL_REQUEST" | "HR_LETTER" | "PAYSLIP" | "CUSTODY_ASSIGNMENT" | "VIOLATION" | "EMPLOYEE" | "IDENTITY_DOCUMENT" | "CONTRACT" | "SCHEDULE" | "TASK" | "LOAN" | "ATTENDANCE_SHEET" | "LEAVE_REQUEST" | "CUSTODY_REQUEST";
         /**
-         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED). Attendance sheet (T-0149, to the employee, `period` = the attendance month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan), ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his was added to a later salary; not sent before payroll reads the sheet). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an approved leave of his, `due_date` = its first day). Approvals (T-0206): APPROVAL_REMINDER (a request still waits for your decision: somebody reminded you, or the time limit is near; `due_date` = the limit or null, `pending_days` = days since it was sent), APPROVAL_STEP_TAKEN (a step that waited for you was given to somebody else or decided in your place; `decision` = HANDED_OVER / APPROVED / REJECTED / RETURNED, with `actor` and `given_to`). Custody (T-0154): CUSTODY_DISPUTED (to the custody officers: an employee reported a problem with a hand-over), CUSTODY_REQUEST_WAITING (to the custody officers: a request waits for the hand-over or the collection, `due_date` = the day wanted), CUSTODY_RETURN_DUE (to the employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to HR and the direct manager). Attendance (T-0207, to the employee): SHORT_ABSENCE_WITHDRAWN (HR took back an approved short absence of his, `due_date` = its day). Salary payment (T-0150, `period` = the salary month): SALARY_PAID (to the employee: recorded as paid, did it arrive?), SALARY_RECEIPT_REMINDER (daily scan, once, to the employee who has not answered), SALARY_NOT_RECEIVED (to HR: an employee says that nothing arrived), SALARY_SHEET_RECORDED (to the employee: HR recorded that he signed for it; he can say that nothing arrived), SALARY_RECORD_UNDONE (to the employee: the record was withdrawn).
+         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED). Attendance sheet (T-0149, to the employee, `period` = the attendance month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan), ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his is in a salary: the pay run that takes it was locked). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an approved leave of his, `due_date` = its first day). Approvals (T-0206): APPROVAL_REMINDER (a request still waits for your decision: somebody reminded you, or the time limit is near; `due_date` = the limit or null, `pending_days` = days since it was sent), APPROVAL_STEP_TAKEN (a step that waited for you was given to somebody else or decided in your place; `decision` = HANDED_OVER / APPROVED / REJECTED / RETURNED, with `actor` and `given_to`). Custody (T-0154): CUSTODY_DISPUTED (to the custody officers: an employee reported a problem with a hand-over), CUSTODY_REQUEST_WAITING (to the custody officers: a request waits for the hand-over or the collection, `due_date` = the day wanted), CUSTODY_RETURN_DUE (to the employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to HR and the direct manager). Attendance (T-0207, to the employee): SHORT_ABSENCE_WITHDRAWN (HR took back an approved short absence of his, `due_date` = its day). Salary payment (T-0150, `period` = the salary month): SALARY_PAID (to the employee: recorded as paid, did it arrive?), SALARY_RECEIPT_REMINDER (daily scan, once, to the employee who has not answered), SALARY_NOT_RECEIVED (to HR: an employee says that nothing arrived), SALARY_SHEET_RECORDED (to the employee: HR recorded that he signed for it; he can say that nothing arrived), SALARY_RECORD_UNDONE (to the employee: the record was withdrawn).
          * @enum {string}
          */
         NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_CHANGE_DECIDED" | "ATTENDANCE_OPEN_DAYS" | "ATTENDANCE_CONFIRMED" | "ATTENDANCE_DIFFERENCE_ADDED" | "LEAVE_CANCELLED" | "APPROVAL_REMINDER" | "APPROVAL_STEP_TAKEN" | "CUSTODY_DISPUTED" | "CUSTODY_REQUEST_WAITING" | "CUSTODY_RETURN_DUE" | "CUSTODY_RETURN_OVERDUE" | "SHORT_ABSENCE_WITHDRAWN" | "SALARY_PAID" | "SALARY_RECEIPT_REMINDER" | "SALARY_NOT_RECEIVED" | "SALARY_SHEET_RECORDED" | "SALARY_RECORD_UNDONE";
@@ -10525,6 +10559,23 @@ export interface components {
             /** @description Pass as `cursor` to get the next page. Null exactly when has_more is false. */
             next_cursor: string | null;
         };
+        /** @description The differences of one attendance month that a payslip settles. */
+        PaidDifference: {
+            /**
+             * Format: int64
+             * @description Halalas; below zero = taken from the salary. 0: the change is worth nothing, and no line shows it.
+             */
+            amount: number;
+            /** @description `/v1/time/sheet-differences/{id}`. */
+            difference_ids: string[];
+            /** @description `YYYY-MM`: the month of the changed days. */
+            month: string;
+            /**
+             * Format: uuid
+             * @description The attendance sheet of that month.
+             */
+            sheet_id: string;
+        };
         /**
          * @description FIXED = clock-time periods; OPEN = hours only (no lateness, only missing hours).
          * @enum {string}
@@ -10691,9 +10742,11 @@ export interface components {
             amount: number;
             /**
              * @description Stable English code: BASIC, HOUSING, OTHER, a recurring component code, OVERTIME, ABSENCE,
-             *     UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, GOSI_EMPLOYEE, GOSI_EMPLOYER, WORK_DAYS_ADDED,
-             *     WORK_DAYS_DEDUCTED (days entered by hand, T-0198d), CORRECTION_ADDED, CORRECTION_DEDUCTED (the
-             *     difference of a corrected earlier payslip, one line per correction, T-0203), or the code of a one-off
+             *     UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, EARLY_LEAVE, SHORT_HOURS, ATTENDANCE_DIFFERENCE_yyyy_mm (a day of
+             *     that month changed after its sheet was confirmed; its name carries the month, T-0149), GOSI_EMPLOYEE,
+             *     GOSI_EMPLOYER, WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED (days entered by hand, T-0198d), CORRECTION_ADDED,
+             *     CORRECTION_DEDUCTED (the difference of a corrected earlier payslip, one line per correction, T-0203), or the
+             *     code of a one-off
              *     entry. SICK_LEAVE_REDUCED comes once per sick-pay tier of the month (T-0169).
              */
             code: string;
@@ -11031,13 +11084,20 @@ export interface components {
              *     DEDUCTIONS_OVER_HALF_WAGE (Art. 93: loans / penalties carried forward),
              *     MANUAL_DEDUCTIONS_OVER_HALF_WAGE (the run's own deduction entries alone exceed what half the
              *     wage leaves after the GOSI employee share; not cut — HR entered them),
-             *     ATTENDANCE_NOT_PRICED (early leave, short hours or missing punches were counted but nothing is
-             *     deducted for them; the counts are in `facts`, T-0169),
+             *     ATTENDANCE_NOT_PRICED (early leave, short hours, missing punches or overtime were counted but changed no
+             *     pay; which ones is in `facts.attendance.not_priced`, T-0169),
              *     NO_ATTENDANCE_RECORDED (nobody in the run has a punch in the month, so attendance changed no
              *     pay, T-0182),
              *     DEDUCTED_DAYS_MAY_REPEAT (days taken off by hand have no date, and the month also has absence, unpaid
              *     leave or unpaid sick days: the same day may be deducted twice; the counts are in `work_days`, T-0216),
-             *     UNPAID_DAYS_OVER_EMPLOYMENT (those days together are more than `employed_days`, T-0216).
+             *     UNPAID_DAYS_OVER_EMPLOYMENT (those days together are more than `employed_days`, T-0216),
+             *     ATTENDANCE_NOT_CONFIRMED (the attendance sheet is open: these numbers are a trial, T-0149),
+             *     ATTENDANCE_SOURCE_CHANGED (the last locked run took attendance from another place, so compare),
+             *     ATTENDANCE_LEFT_OUT (the sheet does not count this employee, so attendance changed nothing),
+             *     OVERTIME_TWICE (overtime entered by hand beside overtime accepted on the sheet: both are paid),
+             *     ADDED_DAYS_MAY_REPEAT (days added by hand beside an attendance difference that pays a day back),
+             *     ATTENDANCE_DIFFERENCE_NOT_PAID (a difference was added to this salary, but its month was not paid from
+             *     the sheet, so nothing was paid or taken for it: settle it by hand).
              */
             warnings: string[];
             /**
@@ -11046,11 +11106,55 @@ export interface components {
              */
             work_days: components["schemas"]["WorkDays"];
         };
+        /** @description Where the attendance of a payslip came from and what of it counted (T-0149). */
+        PayslipAttendance: {
+            /** @description Differences of earlier months this payslip settles. */
+            differences: components["schemas"]["PaidDifference"][];
+            /**
+             * Format: int64
+             * @description Absences HR excused: paid, not in `absent_days`.
+             */
+            excused_days: number;
+            /**
+             * Format: int64
+             * @description Minutes an approved short absence covers: not in the late, early-leave and short minutes.
+             */
+            excused_minutes: number;
+            /**
+             * @description The sheet does not count him (HR left him out, or he was recorded after the confirmation):
+             *     attendance changed nothing here.
+             */
+            left_out: boolean;
+            /**
+             * @description What was counted and changed no pay because the company chose nothing for it: the reasons of the
+             *     warning ATTENDANCE_NOT_PRICED.
+             */
+            not_priced: components["schemas"]["UnpricedAttendance"][];
+            /**
+             * Format: int64
+             * @description Overtime accepted on the sheet, paid in the line OVERTIME together with `overtime_minutes` of the facts
+             *     (entered by hand).
+             */
+            overtime_minutes: number;
+            /**
+             * Format: int64
+             * @description Overtime attendance found that this payslip does not pay: waiting on an open sheet, or with the source
+             *     LIVE all of it (there it is entered by hand).
+             */
+            overtime_waiting_minutes: number;
+            rates?: components["schemas"]["AttendanceRates"] | null;
+            /**
+             * @description The sheets that hold his days of the month: one, or two when he moved between legal entities. Empty
+             *     unless the source is CONFIRMED_SHEET.
+             */
+            sheets: components["schemas"]["PayslipSheet"][];
+            source: components["schemas"]["SheetAttendanceSource"];
+        };
         /** @description The right value of one line; exactly one of `days`, `minutes`, `amount`. 0 = the line should not be there. */
         PayslipCorrectedLine: {
             /** @description Halalas, 0–100000000000. */
             amount?: components["schemas"]["Money"] | null;
-            /** @description `days`: ABSENCE, UNPAID_LEAVE, WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED. `minutes`: OVERTIME. `amount`: LATE, an entry on the payslip, or a listed entry type. */
+            /** @description `days`: ABSENCE, UNPAID_LEAVE, WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED. `minutes`: OVERTIME. `amount`: LATE, an entry on the payslip, or a listed entry type. ABSENCE, UNPAID_LEAVE, OVERTIME and LATE only when the payslip did not use a confirmed attendance sheet. */
             code: string;
             /**
              * Format: int32
@@ -11097,6 +11201,21 @@ export interface components {
             still_owed: components["schemas"]["Money"];
             /** @description Null when nothing is owed. */
             waits_for: components["schemas"]["PayslipCorrectionWaitsFor"] | null;
+        };
+        /** @description Attendance in a correction (T-0149). */
+        PayslipCorrectionAttendance: {
+            /**
+             * Format: int64
+             * @description Changed days HR added to a salary already.
+             */
+            differences_added: number;
+            /**
+             * Format: int64
+             * @description Changed days of this person and month that wait for HR's decision on the sheet.
+             */
+            differences_waiting: number;
+            /** @description The payslip used a confirmed sheet: a day that changed later is settled as a difference of that sheet and is not part of the correction. False: the correction itself takes changed days. */
+            from_sheet: boolean;
         };
         /** @description Why a correction is closed without a run. */
         PayslipCorrectionCancelInput: {
@@ -11169,6 +11288,8 @@ export interface components {
         };
         /** @description What the correction would be. Nothing is stored. */
         PayslipCorrectionPreview: {
+            /** @description How the payslip took attendance, and what is settled through the sheet instead. */
+            attendance: components["schemas"]["PayslipCorrectionAttendance"];
             /** @description False: paid and right are the same, there is nothing to save. */
             changed: boolean;
             /** @description Send it back with the correction. */
@@ -11237,6 +11358,7 @@ export interface components {
              * @description Absent work days of the month (attendance).
              */
             absent_days: number;
+            attendance?: components["schemas"]["PayslipAttendance"] | null;
             attendance_computed_to: components["schemas"]["CivilDate"] | null;
             /**
              * @description Loan installments and disciplinary penalties due this month but NOT deducted because of the
@@ -11245,8 +11367,8 @@ export interface components {
             carried_forward?: components["schemas"]["CarriedLine"][];
             /**
              * Format: int64
-             * @description Early-leave minutes of the month (attendance). Counted, NOT deducted (T-0169); 0 for payslips
-             *     calculated before.
+             * @description Early-leave minutes of the month (attendance). Deducted only by the line EARLY_LEAVE, when the sheet's
+             *     policy says so (T-0149); 0 for payslips calculated before T-0169.
              */
             early_leave_minutes?: number;
             employment?: components["schemas"]["Employment"] | null;
@@ -11263,13 +11385,14 @@ export interface components {
             missing_punch_days?: number;
             /**
              * Format: int64
-             * @description Overtime minutes entered on the run.
+             * @description Overtime minutes entered on the run. Those of the attendance sheet are in `attendance`.
              */
             overtime_minutes: number;
             /**
              * Format: int64
              * @description Scheduled minutes not worked: missing hours of an open day, a missed period (attendance).
-             *     Counted, NOT deducted (T-0169); 0 for payslips calculated before.
+             *     Deducted only by the line SHORT_HOURS, when the sheet's policy says so (T-0149); 0 for payslips
+             *     calculated before T-0169.
              */
             short_minutes?: number;
             /**
@@ -11306,6 +11429,18 @@ export interface components {
              * @description Sent back with the answer as `expected_version`.
              */
             version?: number;
+        };
+        /** @description A sheet a payslip was calculated from. */
+        PayslipSheet: {
+            /** Format: uuid */
+            legal_entity_id: string;
+            /**
+             * Format: uuid
+             * @description The confirmed version; null = the sheet was open.
+             */
+            version_id: string | null;
+            /** Format: int32 */
+            version_no: number | null;
         };
         /**
          * @description Whose payslips go into one PDF (card T-0198). One file holds at most 200 people: 400 `employee_ids`
@@ -12235,6 +12370,79 @@ export interface components {
             /** Format: int64 */
             unpublished: number;
         };
+        /** @description The attendance of a payroll run (T-0149). */
+        RunAttendance: {
+            /** @description Differences of earlier months, by employee code. */
+            differences: components["schemas"]["RunAttendanceDifference"][];
+            /** @description People the sheet does not count: paid without any effect of attendance. */
+            left_out: components["schemas"]["EmployeeRef"][];
+            /**
+             * @description Overtime from the sheet, by employee code: show it read-only beside the entries, and warn before another
+             *     overtime entry of the same person. Empty before the first calculation.
+             */
+            overtime: components["schemas"]["RunAttendanceOvertime"][];
+            /**
+             * @description The mark of who may be paid twice in the last calculation, for what and how much: sent back as
+             *     `accept_repeats` when HR finds this list right. Null when nobody is.
+             */
+            repeats_check: string | null;
+            /**
+             * @description The sheet of the run's legal entity, and those of people who moved to it in the month. Empty unless the
+             *     source is CONFIRMED_SHEET.
+             */
+            sheets: components["schemas"]["RunAttendanceSheet"][];
+            /** @description What the company chose; for a run that was sent, approved or locked: what it was calculated from. */
+            source: components["schemas"]["SheetAttendanceSource"];
+            state: components["schemas"]["RunAttendanceState"];
+        };
+        /** @description A difference of an earlier month in the last calculation. */
+        RunAttendanceDifference: {
+            /**
+             * Format: int64
+             * @description Halalas; below zero = taken from the salary.
+             */
+            amount: number;
+            employee: components["schemas"]["EmployeeRef"];
+            /** @description `YYYY-MM`: the month of the changed days. */
+            month: string;
+        };
+        /** @description Overtime of one person in the last calculation. */
+        RunAttendanceOvertime: {
+            /**
+             * Format: int64
+             * @description Accepted on the sheet; paid without an entry.
+             */
+            accepted_minutes: number;
+            employee: components["schemas"]["EmployeeRef"];
+            /**
+             * Format: int64
+             * @description Entered by hand in this run; paid on top.
+             */
+            entered_minutes: number;
+        };
+        /** @description A sheet of the run's month. */
+        RunAttendanceSheet: {
+            confirmed_at: components["schemas"]["Timestamp"] | null;
+            confirmed_by: components["schemas"]["EmployeeRef"] | null;
+            /** Format: uuid */
+            legal_entity_id: string;
+            status: components["schemas"]["SheetStatus"];
+            /**
+             * Format: int32
+             * @description Null while it is open.
+             */
+            version_no: number | null;
+            /** @description Confirmed for a month without any punch: attendance changes no pay. */
+            without_effect: boolean;
+        };
+        /**
+         * @description How a run and the attendance of its month stand to each other. LIVE = attendance as it is at the calculation, without a
+         *     confirmed sheet; NONE = by company setting attendance does not affect pay; OPEN = a sheet is open: calculating is a
+         *     trial, sending is refused; READY = the sheet is confirmed and the run is not calculated yet; USED = the run uses the
+         *     confirmed sheet; CHANGED = the sheet or the company's choice changed after the calculation: calculate again.
+         * @enum {string}
+         */
+        RunAttendanceState: "LIVE" | "NONE" | "OPEN" | "READY" | "USED" | "CHANGED";
         /** @description One item of a run over all its payslips. */
         RunColumn: {
             /** @description The sum over the run. */
@@ -12994,7 +13202,7 @@ export interface components {
             step: components["schemas"]["SetupStep"];
         };
         /**
-         * @description Where payroll takes attendance from (payroll follows it from T-0149 part 3 on).
+         * @description Where payroll takes attendance from.
          * @enum {string}
          */
         SheetAttendanceSource: "CONFIRMED_SHEET" | "LIVE" | "NONE";
@@ -14730,6 +14938,11 @@ export interface components {
          * @enum {string}
          */
         UnpaidReason: "JOINED" | "LEFT" | "NOT_EMPLOYED" | "NO_CONTRACT" | "ABSENCE" | "UNPAID_LEAVE" | "SICK_LEAVE";
+        /**
+         * @description Something attendance counted that changed no pay.
+         * @enum {string}
+         */
+        UnpricedAttendance: "EARLY_LEAVE" | "SHORT_HOURS" | "MISSING_PUNCH" | "OVERTIME";
         UserLink: {
             /** Format: uuid */
             employee_id: string;
@@ -21791,6 +22004,37 @@ export interface operations {
             };
         };
     };
+    getPayrollRunAttendance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Where the run takes attendance from, the state of its attendance sheet, and what the sheet pays by itself. Needs payroll.run.read. Reads the last calculation. 404 unknown run. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunAttendance"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     calculatePayrollRun: {
         parameters: {
             query?: never;
@@ -22232,7 +22476,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The run, LOCKED (the manual payroll confirmation). 409 `status` NOT_APPROVED; 409 `run` INPUTS_CHANGED with the same `employee:<code>` details as sending, when the pay would be different now: the run is then back to CALCULATED with `needs_recalculation`, to be calculated and sent again. 409 `run` PAYROLL_BUSY when data it depends on kept changing during the check: nothing was done, try again. */
+            /** @description The run, LOCKED (the manual payroll confirmation). 409 `status` NOT_APPROVED; 409 `run` ATTENDANCE_CHANGED when an attendance sheet the run used is no longer the confirmed one, and 409 `run` INPUTS_CHANGED with the same `employee:<code>` details as sending, when the pay would be different now: the run is then back to CALCULATED with `needs_recalculation`, to be calculated and sent again. 409 `run` PAYROLL_BUSY when data it depends on kept changing during the check: nothing was done, try again. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -22575,7 +22819,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Paid, right and difference as the draft would store them; nothing is stored. Needs payroll.run.manage. 404 unknown run or no payslip of that employee; 403 `employee_id` OWN_PAYSLIP; 409 `status` NOT_LOCKED, `draft.start_from` NOT_IN_RUN / NO_CONTRACT (the month cannot be calculated again for him: start from PAID) / WAGE_UNKNOWN (start from DATA); 400 `draft.lines[n].code` NOT_ALLOWED / ONE_VALUE / DUPLICATE, `.days` / `.minutes` / `.amount` OUT_OF_RANGE, `.minutes` NEEDS_DATA, `draft.keep[n]` INVALID_FORMAT / ALSO_IN_LINES. */
+            /** @description Paid, right and difference as the draft would store them; nothing is stored. Needs payroll.run.manage. 404 unknown run or no payslip of that employee; 403 `employee_id` OWN_PAYSLIP; 409 `status` NOT_LOCKED, `draft.start_from` NOT_IN_RUN / NO_CONTRACT (the month cannot be calculated again for him: start from PAID) / WAGE_UNKNOWN (start from DATA); 400 `draft.lines[n].code` NOT_ALLOWED / ONE_VALUE / DUPLICATE / USE_SHEET (the payslip used a confirmed attendance sheet: correct the day there), `.days` / `.minutes` / `.amount` OUT_OF_RANGE, `.minutes` NEEDS_DATA, `draft.keep[n]` INVALID_FORMAT / ALSO_IN_LINES. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -22667,7 +22911,13 @@ export interface operations {
     };
     reviewPayrollRun: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description HR looked at who may be paid twice and both payments are right: the mark of that list, `repeats_check` of
+                 *     the 409 MAY_PAY_TWICE or of `GET …/attendance`. Without it such a run is refused.
+                 */
+                accept_repeats?: string;
+            };
             header?: never;
             path: {
                 run_id: string;
@@ -22676,7 +22926,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The run, REVIEWED and waiting in its approval chain (approval_request_id). 409 `status` NOT_CALCULATED; 409 `run` ENTRIES_CHANGED when `needs_recalculation` is true (calculate it again first). 409 `run` INPUTS_CHANGED when the pay would be different now; the run is then marked `needs_recalculation`, and every changed person is one or more details `employee:<code>` with the reason: EMPLOYEE_ADDED, EMPLOYEE_REMOVED, EMPLOYMENT_DATES_CHANGED, WAGE_CHANGED, ATTENDANCE_CHANGED, LEAVE_CHANGED, LOAN_CHANGED, PENALTY_CHANGED, GOSI_CHANGED, PAY_CHANGED (another reason). 409 `run` PAYROLL_BUSY when data it depends on kept changing during the check: nothing was done, try again. */
+            /** @description The run, REVIEWED and waiting in its approval chain (approval_request_id). 409 `status` NOT_CALCULATED; 409 `run` ATTENDANCE_NOT_CONFIRMED while the attendance sheet of the month is open and ATTENDANCE_CHANGED when it was confirmed, or opened, after the calculation (calculate again); 409 `run` MAY_PAY_TWICE with `employee:<code>` details OVERTIME_TWICE or ADDED_DAYS_MAY_REPEAT: an entry by hand may pay what the attendance sheet pays too. The detail `repeats_check:<value>` is the mark of that list: `accept_repeats=<value>` sends the run when both are right; 409 `accept_repeats` CHANGED with the new list and mark when it is another list by then; 409 `run` ENTRIES_CHANGED when `needs_recalculation` is true (calculate it again first). 409 `run` INPUTS_CHANGED when the pay would be different now; the run is then marked `needs_recalculation`, and every changed person is one or more details `employee:<code>` with the reason: EMPLOYEE_ADDED, EMPLOYEE_REMOVED, EMPLOYMENT_DATES_CHANGED, WAGE_CHANGED, ATTENDANCE_CHANGED, LEAVE_CHANGED, LOAN_CHANGED, PENALTY_CHANGED, GOSI_CHANGED, PAY_CHANGED (another reason). 409 `run` PAYROLL_BUSY when data it depends on kept changing during the check: nothing was done, try again. */
             200: {
                 headers: {
                     [name: string]: unknown;

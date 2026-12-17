@@ -19,8 +19,13 @@ use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
 use kernel::{AppError, CivilDate, EmployeeRef, Timestamp};
 use serde::Serialize;
+use tenancy::settings::SheetAttendanceSource;
 use uuid::Uuid;
 
+use crate::attendance_difference;
+use crate::attendance_month::{
+    ATTENDANCE_LEFT_OUT, ATTENDANCE_NOT_CONFIRMED, ATTENDANCE_SOURCE_CHANGED, chosen,
+};
 use crate::payslips::{Payslip, payslips_of};
 use crate::runs::{PayrollRun, RunStatus, calculate_in, insert_run, lock_status, run_of_month};
 use crate::wps::{SkipReason, skip_reasons};
@@ -311,14 +316,22 @@ fn of_warning(code: &str) -> Option<PayrollCheckReason> {
         return None;
     }
     Some(match code {
-        "ATTENDANCE_NOT_PRICED" => changes(code, PayrollCheckPlace::Attendance),
+        "ATTENDANCE_NOT_PRICED" | ATTENDANCE_LEFT_OUT | attendance_difference::NOT_PAID => {
+            changes(code, PayrollCheckPlace::Attendance)
+        }
         // A code this list does not know is shown, never dropped.
         _ => changes(code, PayrollCheckPlace::Run),
     })
 }
 
 fn is_about_the_month(code: &str) -> bool {
-    matches!(code, "ATTENDANCE_PARTIAL" | "NO_ATTENDANCE_RECORDED")
+    matches!(
+        code,
+        "ATTENDANCE_PARTIAL"
+            | "NO_ATTENDANCE_RECORDED"
+            | ATTENDANCE_NOT_CONFIRMED
+            | ATTENDANCE_SOURCE_CHANGED
+    )
 }
 
 fn stops(code: &str, place: PayrollCheckPlace) -> PayrollCheckReason {
@@ -487,7 +500,13 @@ pub async fn state(
             .map(|person| person.id)
             .collect();
     let requests = waiting_requests(module, &mut tx, &employees, from, to).await?;
-    let mut steps = steps_of(run.as_ref(), confirmed, count(requests.len()));
+    let sheet_required = chosen(&mut tx).await? == SheetAttendanceSource::ConfirmedSheet;
+    let mut steps = steps_of(
+        run.as_ref(),
+        sheet_required,
+        confirmed,
+        count(requests.len()),
+    );
 
     let mut approvals: Vec<Uuid> = requests
         .iter()
@@ -581,6 +600,7 @@ pub async fn state(
 /// The six steps, without the people.
 fn steps_of(
     run: Option<&PayrollRun>,
+    sheet_required: bool,
     attendance_confirmed: Option<DateTime<Utc>>,
     requests_waiting: i64,
 ) -> Vec<PayrollMonthStep> {
@@ -612,10 +632,15 @@ fn steps_of(
     steps
         .into_iter()
         .map(|(step, done, done_at)| {
-            let required = !matches!(step, Attendance | Requests);
+            // T-0149: the run is not sent before the sheet is confirmed, unless the company takes
+            // attendance from elsewhere.
+            let required = match step {
+                Attendance => sheet_required,
+                _ => step != Requests,
+            };
             let state = if done {
                 PayrollMonthStepState::Done
-            } else if sent && !required {
+            } else if sent && matches!(step, Attendance | Requests) {
                 PayrollMonthStepState::Passed
             } else if now_given {
                 PayrollMonthStepState::Later
@@ -676,6 +701,7 @@ mod tests {
     fn states(run: Option<PayrollRun>, confirmed: bool, waiting: i64) -> String {
         steps_of(
             run.as_ref(),
+            true,
             confirmed.then_some(DateTime::<Utc>::UNIX_EPOCH),
             waiting,
         )
@@ -710,11 +736,13 @@ mod tests {
     #[test]
     fn a_step_that_is_not_done_has_no_time() {
         // Sent before and returned: the old time of sending is still on the run.
-        let steps = steps_of(Some(&run(RunStatus::Calculated, false)), None, 0);
+        let steps = steps_of(Some(&run(RunStatus::Calculated, false)), false, None, 0);
         assert!(steps[2].done_at.is_some());
         assert_eq!(steps[3].done_at, None);
         let required: Vec<bool> = steps.iter().map(|step| step.required).collect();
         assert_eq!(required, [false, false, true, true, true, true]);
+        // T-0149: with the confirmed sheet as the source the run waits for it.
+        assert!(steps_of(None, true, None, 0)[0].required);
     }
 
     #[test]
@@ -724,6 +752,8 @@ mod tests {
             NET_NEGATIVE,
             "ATTENDANCE_PARTIAL",
             "NO_ATTENDANCE_RECORDED",
+            ATTENDANCE_NOT_CONFIRMED,
+            ATTENDANCE_SOURCE_CHANGED,
         ] {
             assert_eq!(of_warning(code), None, "{code}");
         }
