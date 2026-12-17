@@ -1381,3 +1381,7 @@
 - 2026-12-17: fast lane #533 (T-0226 last web part, delete a never-sent run) @ 0ca771ba → APPROVE, merged locally (noreply); card done,
   BOARD ✅; q533-1..4. Lesson: a web "read the preview again before deleting" only narrows the race; unless the DELETE itself carries what
   was shown (version/figures), something added in the gap still goes unseen — check where the guard really lives.
+- 2026-12-17: fast lane #537 (T-0203 web slice 1, correct a locked payslip) @ d0d90d17 → APPROVE, merged locally (noreply); q537-1..5;
+  card log + BOARD row (card stays active: slices 2-4). Lesson: when the web mirrors a server permission rule (`waysToClose` vs `cancel()`),
+  match it branch by branch incl. which run statuses block which reason — here LOCKED blocks only MISTAKE; and map every 400 code of a
+  field to its own text, not one catch-all per field.

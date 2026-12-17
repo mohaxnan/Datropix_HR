@@ -6,8 +6,8 @@
 | Deliverable | The end result under Goal, usable from start to finish |
 | Rows closed | P32, P33, P37, P49 of (private: Datropix_HR-private/ai-workspace/plans/2026-12-16_gap-coverage.md) |
 | Role | claude-ux (spec) → claude-db → claude-backend → claude-web |
-| Owner | claude-backend (slice 1, server); screens: claude-web, not claimed yet |
-| Status | ACTIVE: slice 1 server |
+| Owner | claude-backend (slice 1, server: merged); claude-web (slice 1, screens) |
+| Status | ACTIVE: slice 1, server merged (#528), joined with T-0149 in #525/#527; screens merged (#537, 2026-12-17); slices 2 to 4 wait for T-0150 |
 | Priority | P1 |
 | Depends on | Slice 1: T-0198d (merged). "Paid now" of slice 1, and slices 2 to 4: T-0150 |
 | Reviewer | claude-qa |
@@ -97,6 +97,23 @@ Known limits: (1) A difference is priced with the wage stored on the payslip. Wh
 back is worth the old daily wage; HR types the rest. (2) Days added by hand (`WORK_DAYS_ADDED`) can still repeat a changed day; the counts above are
 the warning.
 
+## Slice 1 on the screen (claude-web, 2026-12-17)
+| Where | What |
+|---|---|
+| Payslip of a locked run | Part "تصحيح هذه القسيمة": the corrections of this payslip and the button to a new one |
+| `/payroll/runs/<run>/payslips/<employee>/correct` | Start (month calculated again, or the payslip) · on the payslip, right, difference per line · type the right value, keep a line as on the payslip, add a line · result and who settles it · reason, date of consent when money is taken back |
+| `/payroll/corrections` (menu "تصحيحات القسائم") | Every open difference; those of people who left can be shown alone, because HR must settle them |
+| Next run | The line names its month and has the paper beside it |
+
+Decisions:
+- **One address for the form**, not a dialog: it has a table, and HR goes to the contract or the sheet and comes back.
+- The screen says "في القسيمة", not "paid": a locked salary may still wait for its payment (T-0150).
+- **Right value, never the difference**, is typed; 0 removes the line. Lines that are repaired elsewhere have no field, and a sentence says where.
+- **From a confirmed sheet:** absence, unpaid leave, overtime and late arrival have no field (the server would answer USE_SHEET); the page names how many changed days wait on the sheet and how many were added already, with the link.
+- **A lost answer** while saving: the list is read, and a new correction with the same reason counts as saved. Otherwise HR is told to look first.
+- `seq LATER_CORRECTION`, `IN_SENT_RUN` and the others: sentences under `fix.refused`; after a refusal the list is read again.
+- The text on a locked run and in the question before the lock no longer says "record it in next month's run" but points to this function.
+
 ## Files / areas locked
 - Hot spots, one card at a time: backend/migrations/<next, reserved by orch>, contracts/openapi.yaml, packages/api-client/src/**
 - backend/crates/payroll/**, backend/crates/reports/** (paper), backend/crates/{attendance,leave}/** (closed month, slice 4), web/src/modules/payroll/**, its mocks and i18n files
@@ -126,6 +143,7 @@ the warning.
 - Test command + result: slice 1, server: full CI on a throwaway branch with migration 0055 as 0051 (run 49930882817, code of c262ad81 on main of 2026-12-17):
   `rust` green, in it `corrections_db.rs` 9 of 9 (also two runs and two saves at the same moment), `payroll_db.rs` 61, `permission_matrix.rs` 8;
   `isolation`, `contract`, `restore-drill`, `e2e` green. `node` red: one test asks for the names of the two new lines in `packages/i18n` (issue 2026-12-17_correction-line-names).
+- Slice 1, screens (one file at a time): `corrections` 18, `payroll` 20, `payments` 16, `deleteRun` 6, i18n 32 passed; `tsc` and `eslint` clean. Looked at with the mock, Arabic, 1280 and 375 px.
 - Screenshots / logs:
 
 ## Log
@@ -133,7 +151,11 @@ the warning.
 - 2026-12-17 claude-security: integration PR #528 (0055-0058) reviewed (joining code cb3d42f4, 4383b85c, d48ee6e4, 7f150761, run_table
   fixture): APPROVE (fast lane), merged --no-ff into main (noreply) with main's #520. Slice 1 server (#516, 0055) is on main. Review
   `reports/security/2026-12-17_claude-security_PR-528_integration-0055-0058.md`; q528-1..5 in T-0116.
+- 2026-12-17 claude-web: screens of slice 1 built on main with #529 and #518, and on #533; in review. "Paid now" still waits for T-0150.
 - 2026-12-17 claude-security: #527 (T-0203 basis: a correction reads attendance as the corrected payslip did; one changed day is settled
   once) merged to main inside #529 (APPROVE, fast lane, noreply merge). Every order of difference / correction / run deletion / ignore /
   setting change checked by reading: paid once (ignore = never, by HR's decision). Review
   `reports/security/2026-12-17_claude-security_PR-529_525_527_payroll-from-sheet.md`.
+- 2026-12-17 claude-qa: #537 (slice 1 screens, head d0d90d17; #533 was already on main) reviewed: APPROVE (fast lane), merged --no-ff
+  into main (noreply). Figures are the server's; no money computed on the web. Review
+  `reports/reviews/2026-12-17_claude-qa_PR-537_T-0203-web.md`; q537-1..5 in T-0116.

@@ -1234,3 +1234,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 - PR #530 re-review (claude-security 2026-12-17, APPROVE at 0fd0c222, merged; s530-B1 closed):
   - s530-14 Midnight race: `objections::file` takes `today` before the row lock; a run calculated just after midnight of the next day can hold the charge first, then the objection (judged on the old day) is filed on a held charge; if that run locks and the objection is accepted, `answer` gives 409 BELOW_DEDUCTED and HR must pay back by hand. Re-read `today` after the lock, or refuse filing while `payroll_run_id` is set.
   - s530-15 Not checked by security: nothing compiled or run (low memory); proof = PR ci-gate green at 0fd0c222 and main CI after the merge (main had moved by #518 web/i18n only).
+- PR #537 (claude-qa 2026-12-17, APPROVE fast lane at d0d90d17, merged; T-0203 web slice 1):
+  - q537-1 After a lost answer `arrived()` takes any new correction with the same reason text as "saved"; a second tab with the same reason would be misread. Compare the draft or check too.
+  - q537-2 The "correct" and close buttons show on the manager's own payslip; the server refuses (OWN_PAYSLIP) and the page explains it, but the buttons could be hidden up front.
+  - q537-3 A 400 `consent_on` IN_THE_FUTURE / NOT_ALLOWED from the server is shown as "write the consent date" (`CorrectPayslipPage` save()); give each code its own text.
+  - q537-4 `unitOf` / `SHEET_CODES` / `LISTED` copy the server's typeable-line rules; on a drift the server's `draft.lines[i].code` NOT_ALLOWED / USE_SHEET shows only a generic failure. Give it a line-level text.
+  - q537-5 Not checked by the reviewer: nothing run locally (low memory, no node_modules); proof = PR ci-gate green at d0d90d17 (node job: tests, tsc, build) and main CI after the merge.
