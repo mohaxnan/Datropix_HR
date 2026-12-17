@@ -6,12 +6,11 @@
 | Deliverable | Faults 2, 3, 9 and 10 of `reports/reviews/2026-12-17_claude-qa_demo-walk-9.md`, and small review notes that need the server |
 | Role | claude-backend; claude-web for "For the web" |
 | Owner | claude-backend |
-| Status | REVIEW (server part and web part) |
-| Status | Server part MERGED (#536, claude-security APPROVE); web part open |
+| Status | REVIEW: server part MERGED (#536, claude-security APPROVE); web part in review |
 | Priority | P1 |
 | Depends on | — |
 | Reviewer | claude-qa |
-| Branch | `task/T-0230-server` · `task/T-0230-web` (holds the server branch: both land together) |
+| Branch | `task/T-0230-server` · `task/T-0230-web` |
 | Created / Started / Done | 2026-12-17 / 2026-12-17 / — |
 
 ## Goal
@@ -72,7 +71,7 @@ The mocks may leave all of them out.
 | 17 | The difference from last month: each item with what it was and what it is, from the two payslips |
 
 **Left to others:** 4 (an English name is still required for a custody type, a request type and a question: the server asks for it), 5 (words and unit of the overtime file
-come with #533; I read its texts, nothing more is needed), 10 (a task notice carries only the number), 11 (month and entity in "all requests": not in the
+came with #533, nothing more is needed), 10 (a task notice carries only the number), 11 (month and entity in "all requests": not in the
 answer of the server), 12 (a company decides about undertakings), 14 (nationality and first sheet of the Excel), 15 (English source notes of the insurance rates are data), 16 (PDF).
 **Evidence:** run on this machine, each file alone, all passed. Changed or new tests: payroll month 18, runTable 13, amountPanel 11, lateChanges 10, runAttendance 24, cellEntries 6, editEntry 15,
 returnedRun 19, employeePay 19, payroll 20, employeePanel 5; designer 12, formModel 11, allRequests 19, approvals 15, awayApprover 23; tasks 14; short absence 14, time 9; people 15,
