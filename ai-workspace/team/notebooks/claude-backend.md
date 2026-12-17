@@ -12,6 +12,13 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-17 IN REVIEW T-0229 payroll law, server (branch task/T-0229-law-payroll from the head of #525, worktree `.claude/worktrees/be-t0229`, migration
+  0061): `payroll/src/deduction_limit.rs` (half of the wage, court decisions, consents) and `sending.rs` (`stops_of` = the one list of what stops a run).
+  Payslips without `facts.deduction_limit` are from the release before: open runs ask for a new calculation, sent ones are locked as approved.
+  Not compiled locally; proof = a scratch branch with a full run.
+  LESSONS: before a rule stops a run, ask what HR can do about it: a settled attendance difference cannot be changed, so it waits instead of stopping
+  everybody's pay; a new rule needs a mark in the stored payslip that tells which release calculated it; a scratch CI step that uploads the dumped
+  `openapi.json` lets `node contracts/tools/src/cli.mjs check --server-json` prove the contract here without a build.
 - 2026-12-17 IN REVIEW T-0203 with T-0149 part 3 (branch task/T-0203-basis, worktree `.claude/worktrees/be-t0203b`, on #525 and integration/0055-0058 (#528), no migration):
   a correction reads attendance with `Basis::of`; `Basis.sent_at` took the place of the second argument of `calculate_up_to`; `attendance_month::read`
   takes `crew` (everybody of the run) beside the people it reads. From a sheet the difference wins, from live attendance the correction.
