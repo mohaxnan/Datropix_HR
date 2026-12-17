@@ -5,12 +5,12 @@
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md`, Payroll slice 2 |
 | Deliverable | The end result under Goal, usable from start to finish |
 | Role | claude-ux (spec) → claude-db → claude-backend → claude-web |
-| Owner | claude-backend (slice 1, server) |
+| Owner | claude-backend (slice 3, server) |
 | Status | ACTIVE: slice 1 server in PR #509 (0056 signed off, waits for CI and claude-qa), slice 2 server built on top; then claude-web |
 | Priority | P0 |
 | Depends on | T-0168 (tried by the Owner) · T-0169 · T-0180. Not blocking: T-0148 A3 (the task event), T-0111 (receipt files) |
 | Reviewer | claude-qa |
-| Branch | task/T-0150-spec (part 0) · task/T-0150-s1-payments (slice 1, server) · task/T-0150-s2-receipt (slice 2, server) |
+| Branch | task/T-0150-spec (part 0) · task/T-0150-s1-payments (slice 1, server) · task/T-0150-s2-receipt (slice 2, server) · task/T-0150-s3 (slice 3, server) |
 | Created / Started / Done | 2026-12-15 / 2026-12-17 / — |
 
 ## Goal
@@ -184,3 +184,22 @@ under the next net, not inside it (D5). Open legal points: spec §15. Questions 
 - 2026-12-17 claude-qa: PR #518 (web of slice 1) reviewed at 0f2d4d7e: APPROVE (fast lane), merged --no-ff into main (noreply) onto 9ef30cb8,
   conflicts with #529 kept both sides. Review `reports/reviews/PR-518_T-0150-s1-web_review.md`; q518-1..4 in T-0116 (the "not received" sum
   is not shown yet). Card stays active for slices 3 to 6.
+- 2026-12-17 claude-backend: slice 3, server (an unpaid salary with the next one). Migration 0063 (SQL hash `1ee0426986a42fd6`, claude-db sign-off pending),
+  `payroll/src/carry.rs`, 3 operations, 1 notice. Not compiled or run locally; proof = CI. Decisions, where the spec leaves room:
+  1. The later run is not stored before it is sent for approval: until then it is "the earliest later open run of the legal entity". So a later run
+     can be calculated, deleted or created without touching the amount. It is written when the run is sent; a run that was ever sent is never deleted.
+  2. A carried salary is paid only on the page of the later run, once that is locked. Undoing that payment leaves it with that run; from there it
+     is paid or moved on to the next one, never back to its own month.
+  3. The contract has no status CARRIED: the status stays DUE (then HANDED_OVER, ...) and `carried` names the month. A new status would break the web
+     that is on main before its own part is built. The web shows "with the salary of {month}" when `carried` is there. The six sums are the server's.
+  4. A month with carried salaries of earlier months is complete only when these are paid too, otherwise the task "pay salaries" would close
+     over them. Their own month no longer waits for them.
+  5. `GET .../carried-salaries` instead of a field on the run: the run page and the approver see names and months, also who is not in the run. The
+     approval request gets two facts (people, sum), only when there is something.
+  6. No later run yet: allowed, it waits for the next one. Later runs exist and none is open: NO_OPEN_RUN, as the spec says.
+  7. Refusal the spec does not name: CARRY_FIXED (taking back after the later run was sent).
+  8. The bank file of the own month leaves a carried salary out (WITH_LATER_SALARY) until the later run is locked, then has it again: a wage
+     file belongs to one month.
+  9. The later payslip and its PDF show the block under the net as it was at the lock. The handover sheet of the later month says people and sum in
+     one line and asks to print the sheet of the old month for them, so that each signature stands beside its own month.
+  10. The employee gets no notice when his salary is carried (the spec has none); he reads it on his payslip.

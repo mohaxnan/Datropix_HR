@@ -12,6 +12,12 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-17 IN REVIEW T-0150 slice 3, an unpaid salary with the next one (branch task/T-0150-s3, worktree `.claude/worktrees/T-0150-s3`, migration 0063):
+  `payroll/src/carry.rs`, `Standing` and `lock_runs` in `payments.rs`, one call of `carry::attach` in `runs::review_once`. Not compiled locally.
+  WHERE I STAND: everything is written and pushed; open = CI, sign-off of 0063, web part. #538 touches `payments.rs` (`methods`) and `review_once` too.
+  LESSONS: do not store which open run something goes with, look it up until the run is sent: deleting and recalculating then need no care;
+  an enum value in an answer breaks the exhaustive maps of the web, an optional field does not; a format script needs its own temp file: two runs at
+  once mixed up the contents of 80 files (git checkout + scripted edits brought them back).
 - 2026-12-17 IN REVIEW T-0230 (branch task/T-0230-server, worktree `.claude/worktrees/t0230`), no migration. `approvals::TakenBack` = port by which a module
   says that an approved record was taken back (leave, short absence); `approvals/src/task_brief.rs` = what a task may tell of a request;
   `notices::settle` ends "waits for your decision" where the step ends. Not compiled locally.

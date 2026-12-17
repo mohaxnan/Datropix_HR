@@ -1509,7 +1509,7 @@ pub(crate) async fn is_repeat(tx: &mut TenantTx, key: Uuid, save: &Save) -> Resu
     .map_err(query_failed("find the save of a key"))?;
     for row in &rows {
         if row
-            .try_get("of_carry")
+            .try_get::<bool, _>("of_carry")
             .map_err(query_failed("decode the save of a key"))?
         {
             return Err(key_reused());

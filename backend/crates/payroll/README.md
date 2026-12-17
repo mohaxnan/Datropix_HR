@@ -144,6 +144,19 @@ constant `PAYMENT_RECORD`), `GET /v1/payroll/payslips/{payslip_id}/payment-histo
 - `announce` publishes `record.state_changed` of the run for the task engine: LOCKED at the lock and when a paid month opens again, PAID when
   nobody is due and nobody says that nothing arrived.
 
+## With the next salary (src/carry.rs, T-0150 slice 3, migration 0063)
+`POST …/payments/carry` and `…/payments/carry/undo` (`payroll.run.manage`), `GET /v1/payroll/runs/{id}/carried-salaries` (`payroll.run.read`).
+- HR puts an unpaid salary with the next one, with a reason. Nothing is carried by itself: who is not paid stays "still due".
+- The amount stands BESIDE the later net pay. The calculation never reads it, so insurance, limits, absence and totals cannot move.
+- It is a state of the one open row per payslip: CARRIED. Paying it closes that row and opens a HANDED_OVER row with the same `home_run_id`;
+  undoing the payment goes back to CARRIED at that run.
+- Which run: until it is sent, "the earliest later open run of the legal entity", looked up and NOT stored. So the later run may be calculated,
+  deleted or created without a word here. `carry::attach` (in `runs::review_once`) stores it when the run is sent; whoever has no payslip there
+  is due in his own month again (NOT_IN_RUN, notice SALARY_CARRY_FAILED).
+- `Standing` says where an amount is seen from a run: Own, Later (paid elsewhere), Earlier (paid here). Only where it stands it is paid.
+- Locks: the LOCKED runs of the payslips in the order of their months (`payments::lock_runs`), then the open ones (`runs::lock_later_open`).
+- In the answers the status of a carried salary is DUE (or what it is after the payment) and `carried` names the later month.
+
 ## Work days (src/work_days.rs, T-0198d, migration 0043)
 Every payslip answers `work_days`: days of the month, days paid, days not paid with the reason and the amount each reason took
 (`JOINED`, `LEFT`, `ABSENCE`, `UNPAID_LEAVE`, `SICK_LEAVE` per tier, `NO_CONTRACT`), and the days HR added or took off. It is READ
