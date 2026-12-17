@@ -27,7 +27,7 @@ import type {
 } from '@/modules/payroll/payrollTypes';
 import { createEntryFileHandlers } from './entryFileHandlers';
 import { type MonthMock, createPayrollMonthHandlers } from './payrollMonthHandlers';
-import { type MockEntryName, companyNameHandlers } from './companyNameHandlers';
+import { type MockEntryName, companyNameHandlers, legalWarnings } from './companyNameHandlers';
 import { listedName, matchKey, nameRefusal, printedName } from './entryNames';
 import { asApiObject } from '@/modules/approvals/approvalsTypes';
 import { type ApprovalsDb, submitMockRequest } from './approvalsHandlers';
@@ -502,6 +502,8 @@ function suggest(db: PayrollDb, kind: 'ADDITION' | 'DEDUCTION', q: string) {
 /** Remembers a name, or finds its spelling variant; a missing English name is filled in. */
 function remember(db: PayrollDb, kind: EntryKind, name_ar: string, name_en: string | null): MockEntryName {
   const same = db.entryNames.find((item) => item.kind === kind && matchKey(item.name_ar) === matchKey(name_ar));
+  // A joined name leads to the one that stayed.
+  if (same?.joined_into) return db.entryNames.find((item) => item.code === same.joined_into)!;
   if (same) return Object.assign(same, { name_en: same.name_en ?? name_en });
   const created: MockEntryName = { code: `NAME_MOCK${++db.seq}`, kind, name_ar, name_en, listed: false };
   db.entryNames.push(created);
@@ -557,6 +559,7 @@ function addEntry(db: PayrollDb, run: PayrollRun, input: RunEntryInput, keptCode
   } else if (code.startsWith('NAME_')) {
     free = db.entryNames.find((item) => item.kind === input.kind && item.code === code);
     if (!free) return { problems: [{ field: 'code', code: 'NOT_FOUND' }] };
+    if (free.joined_into) free = db.entryNames.find((item) => item.code === free?.joined_into)!;
     // An entry that is corrected keeps its name, also a stopped one.
     if (free.stopped_at && code !== keptCode) return { problems: [{ field: 'code', code: 'NAME_STOPPED' }] };
   }
@@ -746,8 +749,10 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       return run ? HttpResponse.json(run) : error(404, 'NOT_FOUND');
     }),
     http.get('*/v1/payroll/runs/:runId/entries', ({ params }) => {
-      if (!findRun(String(params.runId))) return error(404, 'NOT_FOUND');
-      return HttpResponse.json({ items: db.entries.filter((entry) => entry.run_id === params.runId).map((entry) => shown(db, entry)) });
+      const run = findRun(String(params.runId));
+      if (!run) return error(404, 'NOT_FOUND');
+      const items = db.entries.filter((entry) => entry.run_id === params.runId).map((entry) => shown(db, entry));
+      return HttpResponse.json({ items, legal_warnings: editable(run) ? legalWarnings(db, items) : [] });
     }),
     http.post('*/v1/payroll/runs/:runId/entries', async ({ params, request }) => {
       const run = findRun(String(params.runId));

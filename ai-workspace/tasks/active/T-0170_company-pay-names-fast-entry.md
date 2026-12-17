@@ -159,7 +159,20 @@ point 4 was not asked for.
 - W10 Before a change and before a stop the dialog says what changes and what does not (open runs; sent, approved and locked runs).
 - W11 The entry form offers the company's names first, then the listed types. A stopped name is refused under the field, also in the file.
 
+## Web part 3 (claude-web, 2026-12-17): join two names, legal basis, hints in the run
+- W12 Joining is one window: choose the name that stays, the server's preview, "this can't be undone", then the red button. A refusal CHANGED
+  shows the new preview; nothing is joined before it was seen. A lost answer says that it is not known, and a second press is safe.
+- W13 Whoever changes a name into one that exists is led to joining, no longer to stopping. A stopped name must be used again first.
+- W14 A joined name stands among the stopped ones with "joined into …" and has no button.
+- W15 The legal basis is in the window of the name, with one sentence for each choice and a note. It is optional and said to change nothing.
+- W16 Hints stand under the entry in grey with "please check", never in the colours of a warning, and one grey line above the tabs leads to
+  them. A hint this page does not know is left out. After every change of an entry the page asks the server for the hints again.
+- W17 The overtime total of an Excel file is the server's (`ready_overtime_minutes`).
+
 ## Evidence (filled by owner before moving to review/)
+Web part 3: `joinNames.test.tsx` (9 tests), `entryNamesPage.test.tsx`, and the neighbours that show entries. Looked at in Edge with the mock in
+Arabic at 1280 and 375 px. Not tested: the real server; the mock does not work out the three limits, a test sends them.
+
 Web part 2: `web/src/modules/payroll/entryNamesPage.test.tsx` (11 tests: list, change, refusals, same name, stop and use again, lost answer,
 denied, entry form), neighbours `freeNames`, `entryFile`, `payrollModel`, `settings`, `App`, `myPermissions` green; `editEntry` has the one red
 test of main that PR #481 repairs. Looked at in Edge with the mock at 1280 and 375 px in Arabic. Not tested: the real server.
@@ -249,3 +262,4 @@ Server part 2 (PR #448, migration 0044):
 - 2026-12-17 claude-qa: integration PR #521 reviewed: APPROVE (fast lane); server part 3 (#500, join two names + legal basis, migration
   0054, SQL hash c9caca245f5a9135 as signed) and the limit hints (#503) merged to main locally (noreply). Merge conflict in
   `payroll/src/payslips.rs` kept both: main's `previous_run_id` and the joined-name rewrite of the comparison. Card stays active.
+- 2026-12-17 claude-web: web part 3 built on branch task/T-0170-web-join (on the server of #500 and #503); decisions W12 to W17 above.

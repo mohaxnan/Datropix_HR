@@ -934,3 +934,10 @@
 - `/people/employee-drafts/*` has ONE key in `App.tsx`: the first save changes the address and the form must stay. `DraftRoutePage` gives its own key.
 - `useLeaveGuard(unsaved)` holds links of the app; usable on any page with a long form.
 - `python -` with a heredoc waits forever here: write a script file.
+
+## 60. 2026-12-17 — T-0170 web part 3: joining names, legal basis, hints (IN REVIEW, branch `task/T-0170-web-join`, on #503)
+- `JoinNamesDialog.tsx`: `check` of the preview goes back with the join; CHANGED reloads the preview. The same join twice is safe on the server.
+- `NameBasis.tsx`: `basisPatch` sends only what changed; `legal_basis: null` takes the note along.
+- `LegalHints.tsx`: the hints reach every list of entries through a context (`LegalHintsProvider` around the run page). Grey, never a warning.
+- `PayrollRunPage.showEntries` shows a change at once and asks again quietly; an older answer is dropped (`entriesTurn`).
+- A new `DeductionBasis` or `LegalGap` needs its words in `payroll.json` (`basis`, `legal.gap`) and its place in `BASES` / `GAPS`.

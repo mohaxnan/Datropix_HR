@@ -4,6 +4,7 @@ import type {
   CompanyEntryNamePatch,
   EmployeePay,
   EntryKind,
+  EntryNameJoinInput,
   PayComponent,
   PayComponentInput,
   PayrollRun,
@@ -134,6 +135,11 @@ export const payrollApi = {
   companyNames: (client: ApiClient) => client.GET('/v1/payroll/company-entry-names'),
   updateCompanyName: (client: ApiClient, code: string, body: CompanyEntryNamePatch) =>
     client.PATCH('/v1/payroll/company-entry-names/{code}', { params: { path: { code } }, body }),
+  /** What joining `code` into `into` would do now; its `check` goes back with {@link joinNames}. */
+  previewNameJoin: (client: ApiClient, code: string, into: string) =>
+    client.GET('/v1/payroll/company-entry-names/{code}/join', { params: { path: { code }, query: { into } } }),
+  joinNames: (client: ApiClient, code: string, body: EntryNameJoinInput) =>
+    client.POST('/v1/payroll/company-entry-names/{code}/join', { params: { path: { code } }, body }),
   /** One column per item that occurs in the run, with its printed name. */
   columns: (client: ApiClient, runId: string) => client.GET('/v1/payroll/runs/{run_id}/columns', { params: run(runId) }),
   updateEntry: (client: ApiClient, runId: string, entryId: string, body: RunEntryUpdate) =>
