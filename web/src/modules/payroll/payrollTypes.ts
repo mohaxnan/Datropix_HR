@@ -37,6 +37,8 @@ export interface PayrollRun {
   created_at: string;
   /** Entries changed after the last calculation: recalculate before sending for approval (T-0168). */
   needs_recalculation: boolean;
+  /** Who was paid and who is still due; only of a LOCKED run (T-0150). */
+  payment?: Schemas['RunPaymentSummary'] | null;
 }
 
 export interface PayrollRunPage {
@@ -157,6 +159,9 @@ export type GosiRegime = 'SAUDI_LEGACY' | 'SAUDI_NEW' | 'NON_SAUDI';
 
 /** What a payslip was calculated from, incl. the amounts a legal cap carried to next month (T-0125). */
 export type PayslipFacts = Schemas['PayslipFacts'];
+/** Where the attendance of a run or of one payslip came from, and what of it counted (T-0149 part 3). */
+export type RunAttendance = Schemas['RunAttendance'];
+export type PayslipAttendance = Schemas['PayslipAttendance'];
 /** An amount due this month that Art. 70 / Art. 93 moved to a later month. */
 export type CarriedLine = Schemas['CarriedLine'];
 export type CarryReason = Schemas['CarryReason'];
@@ -204,6 +209,8 @@ export interface Payslip {
   /** Missing from a server before T-0198d (PR #447). */
   work_days?: WorkDays;
   warnings: string[];
+  /** Only when one payslip of a followed LOCKED run is read (T-0150). */
+  payment?: Schemas['PayslipPayment'] | null;
   /** The company's names of this employee's own pay components; empty in the list of a run (T-0168). */
   component_names: Schemas['PayComponentName'][];
 }
@@ -277,7 +284,7 @@ export interface EmployeePay {
 
 export type PayComponentInput = Schemas['PayComponentInput'];
 
-export type WpsSkipReason = 'NET_NOT_POSITIVE' | 'NO_IBAN' | 'NO_ID_NUMBER';
+export type WpsSkipReason = 'NET_NOT_POSITIVE' | 'NO_IBAN' | 'NO_ID_NUMBER' | 'ALREADY_PAID';
 
 export interface WpsSkipped {
   employee_id: string;

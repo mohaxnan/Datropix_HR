@@ -14,9 +14,11 @@ import { PEOPLE_PATHS } from '@/modules/people/paths';
 import { useEmployeeDirectory, useMonthLabel } from '@/modules/time/timeUi';
 import { OvertimeRow } from './OvertimeExplanation';
 import { PAYROLL_PATHS } from './paths';
+import { PaymentBlock } from './payments/PaymentBlock';
 import { payrollApi } from './payrollApi';
+import { AttendanceFacts } from './AttendanceFacts';
 import { CarriedForwardSection } from './CarriedForward';
-import { carriedOf, formatHours, linesOfKind, notPricedOf } from './payrollModel';
+import { carriedOf, formatHours, linesOfKind, warningText } from './payrollModel';
 import type { PayLine } from './payrollTypes';
 import { Sar, useLegalEntities, useLineLabel } from './payrollUi';
 import { usePayrollTranslation } from './usePayrollTranslation';
@@ -62,6 +64,7 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
   const earnings = linesOfKind(slip.lines, 'EARNING');
   const deductions = linesOfKind(slip.lines, 'DEDUCTION');
   const employer = linesOfKind(slip.lines, 'EMPLOYER');
+  const fromSheet = slip.facts.attendance?.overtime_minutes ?? 0;
   const draft = current.status !== 'APPROVED' && current.status !== 'LOCKED';
 
   const quantity = (line: PayLine) =>
@@ -209,6 +212,8 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
           </span>
         </div>
 
+        {current.status === 'LOCKED' ? <PaymentBlock run={current} payslipId={slip.id} /> : null}
+
         <section className="break-inside-avoid">
           <h2 className="mb-2 text-sm font-semibold">{t('payslip.facts')}</h2>
           <dl className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm sm:grid-cols-4">
@@ -227,7 +232,12 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
             <div>
               <dt className="text-muted-foreground">{t('fact.overtime')}</dt>
               <dd className="tabular-nums">
-                <bdi dir="ltr">{formatHours(slip.facts.overtime_minutes)}</bdi>
+                <bdi dir="ltr">{formatHours(slip.facts.overtime_minutes + fromSheet)}</bdi>
+                {fromSheet > 0 ? (
+                  <span className="block text-xs text-muted-foreground">
+                    {t('fact.fromSheet')}: <bdi dir="ltr">{formatHours(fromSheet)}</bdi>
+                  </span>
+                ) : null}
               </dd>
             </div>
           </dl>
@@ -236,6 +246,7 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
               {t('fact.computedTo', { date: dates.civil(slip.facts.attendance_computed_to) })}
             </p>
           ) : null}
+          <AttendanceFacts payslip={slip} />
         </section>
 
         {slip.work_days ? <WorkDaysSection days={slip.work_days} /> : null}
@@ -249,7 +260,7 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
             <h2 className="mb-2 text-sm font-semibold">{t('payslip.warnings')}</h2>
             <ul className="list-disc ps-5 text-sm text-warning-fg">
               {slip.warnings.map((warning) => (
-                <li key={warning}>{t(`warning.${warning}`, { defaultValue: warning, ...notPricedOf(slip) })}</li>
+                <li key={warning}>{warningText(t, slip, warning)}</li>
               ))}
             </ul>
           </section>

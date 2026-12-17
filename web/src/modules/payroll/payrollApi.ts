@@ -1,5 +1,6 @@
 import type { ApiClient } from '@datropix/api-client';
 import { type CallOutcome, type ClientResult, NETWORK_FAILURE, failureFromResponse } from '@/lib/apiResult';
+import type { SalaryPaymentInput, SalaryPaymentUndoInput } from './payments/paymentsModel';
 import type {
   CompanyEntryNamePatch,
   EmployeePay,
@@ -112,9 +113,16 @@ export const payrollApi = {
   deleteRun: (client: ApiClient, runId: string) => client.DELETE('/v1/payroll/runs/{run_id}', { params: run(runId) }),
   calculate: (client: ApiClient, runId: string) =>
     draft(client).POST<PayrollRun>('/v1/payroll/runs/{run_id}/calculate', { params: run(runId) }),
-  /** Marks the run reviewed AND sends it to the approvals engine (one step on the server). */
-  review: (client: ApiClient, runId: string) =>
-    draft(client).POST<PayrollRun>('/v1/payroll/runs/{run_id}/review', { params: run(runId) }),
+  /**
+   * Marks the run reviewed AND sends it to the approvals engine (one step on the server). `acceptRepeats` = the
+   * mark (`repeats_check`) of the list of people that was on the screen and found right (T-0149, q529-3).
+   */
+  review: (client: ApiClient, runId: string, acceptRepeats?: string) =>
+    client.POST('/v1/payroll/runs/{run_id}/review', {
+      params: { path: { run_id: runId }, query: acceptRepeats ? { accept_repeats: acceptRepeats } : {} },
+    }),
+  /** Where the run takes attendance from, and what its sheet pays by itself (T-0149). */
+  attendance: (client: ApiClient, runId: string) => client.GET('/v1/payroll/runs/{run_id}/attendance', { params: { path: { run_id: runId } } }),
   lock: (client: ApiClient, runId: string) =>
     draft(client).POST<PayrollRun>('/v1/payroll/runs/{run_id}/lock', { params: run(runId) }),
   listEntries: (client: ApiClient, runId: string) =>
@@ -172,6 +180,17 @@ export const payrollApi = {
   comparison: (client: ApiClient, runId: string) =>
     draft(client).GET<RunComparison>('/v1/payroll/runs/{run_id}/comparison', { params: run(runId) }),
   /** POST: every export is audited on the server (the file holds IBANs and identity numbers). */
-  wpsFile: (client: ApiClient, runId: string) =>
-    draft(client).POST<WpsFile>('/v1/payroll/runs/{run_id}/wps-file', { params: run(runId) }),
+  wpsFile: (client: ApiClient, runId: string, employeeIds?: string[]) =>
+    draft(client).POST<WpsFile>('/v1/payroll/runs/{run_id}/wps-file', {
+      params: run(runId),
+      ...(employeeIds ? { body: { employee_ids: employeeIds } } : {}),
+    }),
+  /** Who was paid from a LOCKED run: everybody in one answer (T-0150). Recording sends no money. */
+  payments: (client: ApiClient, runId: string) => client.GET('/v1/payroll/runs/{run_id}/payments', { params: run(runId) }),
+  recordPayments: (client: ApiClient, runId: string, body: SalaryPaymentInput) =>
+    client.POST('/v1/payroll/runs/{run_id}/payments/record', { params: run(runId), body }),
+  undoPayments: (client: ApiClient, runId: string, body: SalaryPaymentUndoInput) =>
+    client.POST('/v1/payroll/runs/{run_id}/payments/undo', { params: run(runId), body }),
+  paymentHistory: (client: ApiClient, payslipId: string) =>
+    client.GET('/v1/payroll/payslips/{payslip_id}/payment-history', { params: { path: { payslip_id: payslipId } } }),
 };

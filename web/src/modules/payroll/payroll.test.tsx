@@ -417,7 +417,7 @@ describe('Payslip', () => {
     const slip = db.payslips.get(previous.id)!.find((candidate) => candidate.employee_id === employee.id)!;
     const sick = (quantity: number, rate_bp: number, amount: number) => ({ code: 'SICK_LEAVE_REDUCED', kind: 'DEDUCTION' as const, amount, quantity, unit: 'DAYS' as const, rate_bp });
     slip.lines.push(sick(6, 2_500, 45_000), sick(2, 10_000, 60_000));
-    Object.assign(slip.facts, { early_leave_minutes: 120, short_minutes: 45, missing_punch_days: 3 });
+    Object.assign(slip.facts, { early_leave_minutes: 120, short_minutes: 45, missing_punch_days: 3, attendance: null });
     slip.warnings = ['ATTENDANCE_NOT_PRICED'];
     const payslip = renderScreen(<PayslipPage runId={previous.id} employeeId={employee.id} />, { client });
     const deductions = await screen.findByRole('table', { name: 'الحسميات' });
@@ -425,12 +425,12 @@ describe('Payslip', () => {
     expect(partly).toHaveTextContent('6 أيام');
     expect(partly).toHaveTextContent('450.00');
     expect(within(deductions).getByRole('row', { name: /حسم الإجازة المرضية.*100\.00/ })).toHaveTextContent('600.00');
-    expect(screen.getByText(/في الحضور ما لم يُحسم من الراتب/)).toHaveTextContent(/120.*45.*3/);
+    expect(screen.getByText(/في الحضور ما لم يغيّر الراتب/)).toHaveTextContent(/120.*45.*3/);
     payslip.unmount();
 
     renderScreen(<PayrollRunPage runId={previous.id} />, { client, permissions: ALL, locale: 'en' });
-    expect(await screen.findByText(/Attendance recorded but not deducted\. Employees: 1\./)).toHaveTextContent(
-      'Early leave: 120 min. Short hours: 45 min. Days with a missing punch: 3.',
+    expect(await screen.findByText(/Some attendance changed no pay\. Employees: 1\./)).toHaveTextContent(
+      'Early leave: 120 min · Short hours: 45 min · Days with a missing punch: 3.',
     );
   });
 
