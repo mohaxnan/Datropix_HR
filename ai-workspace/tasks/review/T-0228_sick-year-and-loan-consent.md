@@ -104,6 +104,9 @@ consent. HR sees what is already wrong; the system repairs nothing by itself.
   restore drill failed there because the image registry refused the download (rate limit); it passed in the two runs before. New tests:
   a_sick_leave_over_the_turn_of_the_sick_year_gives_back_the_right_share, two_decisions_at_once_never_both_pass_the_limit,
   postponing_never_stacks_two_loans_above_the_limit.
+- Second part: full run 49969173281 on a scratch branch (deleted): 1370 Rust tests passed, 2 failed. Both only say that migration 0060 is missing before
+  0061. Node had one red test, the CUSTODY_DAMAGE entry missing on main. New tests: the_employee_answers_for_himself_about_a_loan_hr_requested,
+  consent::his_answer_holds_for_the_figures_he_saw.
 - Tests by name: law::the_sick_year_starts_with_the_first_sick_leave (TC-SL-05), sick_days_count_in_the_year_of_the_first_sick_leave,
   a_payslip_that_took_too_much_for_sick_leave_is_shown_until_it_is_corrected, a_loan_above_a_tenth_of_the_wage_waits_for_his_own_yes,
   what_already_runs_without_a_consent_is_listed_and_goes_on.
