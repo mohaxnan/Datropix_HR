@@ -601,7 +601,8 @@
       "refused": {
         "STALE": "Your answer was not saved, because the amounts changed after you opened the page. Read the amounts as they are now, then answer again.",
         "ALREADY_ANSWERED": "You have answered this question before and the amounts are the same, so your earlier answer stands and no new one was saved.",
-        "NOT_ASKED": "This question no longer waits for your answer, so nothing was saved."
+        "NOT_ASKED": "This question no longer waits for your answer, so nothing was saved.",
+        "TOO_MANY": "The deduction of this loan has been answered too many times, so no other answer can be saved here. If you agree, sign a paper that says so and attach it on the page of the loan or hand it to HR."
       },
       "closed": {
         "MISSING": "Only the employee can answer, from their own account. Nobody answers for them.",

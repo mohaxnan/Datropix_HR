@@ -79,7 +79,7 @@ export function LettersTable({
   const dates = useDateFormatters();
   return (
     <TableRegion label={caption}>
-      <table className="w-full text-sm">
+      <table className="stack-table w-full text-sm">
         <caption className="sr-only">{caption}</caption>
         <thead className="bg-muted text-muted-foreground">
           <tr>
@@ -103,10 +103,10 @@ export function LettersTable({
                     {letter.addressee ? <> · {letter.addressee}</> : null}
                   </span>
                 </th>
-                {employee ? <td className={tdClasses}>{employee(letter)}</td> : null}
-                <td className={tdClasses}>{t(`language.${letter.language}`)}</td>
-                <td className={tdClasses}>{dates.instant(letter.created_at)}</td>
-                <td className={tdClasses}>
+                {employee ? <td data-label={t('col.employee')} className={tdClasses}>{employee(letter)}</td> : null}
+                <td data-label={t('col.language')} className={tdClasses}>{t(`language.${letter.language}`)}</td>
+                <td data-label={t('col.requested')} className={tdClasses}>{dates.instant(letter.created_at)}</td>
+                <td data-label={t('col.status')} className={tdClasses}>
                   <LetterStatusBadge status={letter.status} />
                   {letter.status === 'ISSUED' && letter.issued_on ? (
                     <span className="mt-1 block text-xs text-muted-foreground">{t('col.issuedOn', { date: dates.civil(letter.issued_on) })}</span>

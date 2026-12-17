@@ -127,7 +127,7 @@
     "TASK_ESCALATED": "مهمة متأخرة تحتاج متابعتك: {{task}}",
     "TASK_REMINDER": "تذكير بمهمة: {{task}}",
     "TASK_MENTION": "أُشير إليك في تعليق على مهمة {{task}}",
-    "TASK_DONE": "أُنجزت مهمة أسندتها: {{task}}",
+    "TASK_DONE": "أُنجزت المهمة: {{task}}",
     "TASK_REASSIGNED": "أُعيد إسناد مهمة كانت لديك: {{task}}",
     "TASK_CANCELLED": "أُلغيت مهمة: {{task}}",
     "ATTENDANCE_OPEN_DAYS": "في حضورك لشهر {{period}} أيام تحتاج مراجعتك.",
@@ -149,7 +149,15 @@
     "LOAN_CONSENT_ASKED": "يأخذ خصم سلفك من أجرك أكثر من الحد الذي نسألك عنده. اقرأ المبالغ، ثم أجب بنعم أو لا.",
     "LOAN_CONSENT_ANSWERED": "أجاب {{name}} عن سؤال خصم سلفته. افتح السلفة لترى جوابه.",
     "LOAN_CONSENT_ANSWERED_AGREED": "وافق {{name}} على خصم أقساط سلفته.",
-    "LOAN_CONSENT_ANSWERED_REFUSED": "لم يوافق {{name}} على خصم أقساط سلفته. افتح السلفة لترى ما يلزم."
+    "LOAN_CONSENT_ANSWERED_REFUSED": "لم يوافق {{name}} على خصم أقساط سلفته. افتح السلفة لترى ما يلزم.",
+    "CUSTODY_CHARGED": "قرّرت الشركة عليك مبلغًا عن عهدة تلفت أو فُقدت أو نقصت. اقرأ السبب؛ يمكنك الاعتراض حتى {{date}}.",
+    "CUSTODY_CHARGE_OBJECTED": "اعترض {{name}} على مبلغ عن عهدة، وينتظر ردك. لا يُحسم شيء قبل الرد.",
+    "CUSTODY_CHARGE_DECIDED": "صدر القرار في المبلغ الذي عليك عن عهدة. افتح الحالة لتقرأه.",
+    "CUSTODY_CHARGE_DECIDED_ACCEPTED": "قُبل اعتراضك: لا مبلغ عليك عن العهدة.",
+    "CUSTODY_CHARGE_DECIDED_REDUCED": "رُدّ على اعتراضك، وخُفّض المبلغ عن العهدة. افتح الحالة لتقرأ الرد.",
+    "CUSTODY_CHARGE_DECIDED_REJECTED": "رُدّ على اعتراضك، وبقي المبلغ عن العهدة كما هو. افتح الحالة لتقرأ السبب.",
+    "CUSTODY_CHARGE_DECIDED_WAIVED": "أُعفيت مما بقي من المبلغ عن العهدة.",
+    "CUSTODY_REQUEST_CLOSED": "أغلقت الموارد البشرية طلب عهدة لك كان مطلوبًا في {{date}}. افتح «عهدتي» لترى الطلب."
   },
   "settings": {
     "title": "إعدادات التنبيهات",

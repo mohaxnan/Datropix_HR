@@ -126,6 +126,19 @@ describe('the question to the employee', () => {
     expect(screen.queryByRole('button', { name: YES })).toBeNull();
   });
 
+  it('too many answers on one loan: nothing is saved, and a signed paper is the way', async () => {
+    const { answer, db, loan } = question((db) => {
+      const one = requested(db);
+      putAnswer(db, one, 'AGREED');
+      const last = db.answers.get(one.id)![0]!;
+      db.answers.set(one.id, Array.from({ length: 100 }, (_, n) => ({ ...last, answered_at: `2026-12-01T07:${String(n % 60).padStart(2, '0')}:${n < 60 ? '00' : '30'}Z`, figures: { ...last.figures, installment: 100 } })));
+      return one;
+    });
+    await (await answer(YES)).send();
+    expect(await screen.findByText(/فوقّع ورقة بذلك/)).toBeInTheDocument();
+    expect(db.answers.get(loan.id)).toHaveLength(100);
+  });
+
   it('a lost connection keeps the question open, and the same answer can be sent again', async () => {
     let lost = true;
     const { answer, db, loan } = question(requested, [http.post('*/v1/loans/:id/consent', () => (lost ? HttpResponse.error() : undefined))]);

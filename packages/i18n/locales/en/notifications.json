@@ -119,7 +119,7 @@
     "TASK_ESCALATED": "An overdue task needs your follow-up: {{task}}",
     "TASK_REMINDER": "Reminder of task {{task}}",
     "TASK_MENTION": "You were mentioned on task {{task}}",
-    "TASK_DONE": "A task you assigned is done: {{task}}",
+    "TASK_DONE": "Task done: {{task}}",
     "TASK_REASSIGNED": "A task of yours was reassigned: {{task}}",
     "TASK_CANCELLED": "Task cancelled: {{task}}",
     "ATTENDANCE_OPEN_DAYS": "Your attendance for {{period}} has days for you to check.",
@@ -141,7 +141,15 @@
     "LOAN_CONSENT_ASKED": "Your loans take more of your wage than the limit above which we ask you. Read the amounts, then answer yes or no.",
     "LOAN_CONSENT_ANSWERED": "{{name}} answered about the deduction of a loan. Open the loan to see the answer.",
     "LOAN_CONSENT_ANSWERED_AGREED": "{{name}} agreed to the deduction of the loan installments.",
-    "LOAN_CONSENT_ANSWERED_REFUSED": "{{name}} did not agree to the deduction of the loan installments. Open the loan to see what is needed."
+    "LOAN_CONSENT_ANSWERED_REFUSED": "{{name}} did not agree to the deduction of the loan installments. Open the loan to see what is needed.",
+    "CUSTODY_CHARGED": "The company decided an amount for you to pay for a custody item that was damaged, lost or incomplete. Read why; you may object until {{date}}.",
+    "CUSTODY_CHARGE_OBJECTED": "{{name}} objected to an amount for a custody item and waits for your answer. Nothing is deducted before it.",
+    "CUSTODY_CHARGE_DECIDED": "There is a decision on the amount for your custody item. Open the case to read it.",
+    "CUSTODY_CHARGE_DECIDED_ACCEPTED": "Your objection was accepted: you pay nothing for the custody item.",
+    "CUSTODY_CHARGE_DECIDED_REDUCED": "Your objection was answered and the amount for the custody item was lowered. Open the case to read the answer.",
+    "CUSTODY_CHARGE_DECIDED_REJECTED": "Your objection was answered and the amount for the custody item stays as it was. Open the case to read why.",
+    "CUSTODY_CHARGE_DECIDED_WAIVED": "The rest of the amount for the custody item was let go.",
+    "CUSTODY_REQUEST_CLOSED": "HR closed a custody request of yours that was wanted on {{date}}. Open “My custody” to see it."
   },
   "settings": {
     "title": "Alert settings",

@@ -18,6 +18,8 @@ type Due = ReadonlyArray<{ due_month: string; amount: number }>;
 
 export const SHARE_LIMIT_BP = 1000;
 export const WAGE = 1_000_000;
+/** Answers one loan may ever have. */
+const MAX_ANSWERS = 100;
 
 const conflict = (field: string, code: string) => new Refusal(409, [{ field, code }]);
 const dueOf = (loan: Loan): Due => loan.installments.filter((item) => item.status === 'SCHEDULED');
@@ -120,6 +122,7 @@ export function answerConsent(db: LoansDb, loan: Loan, input: Schemas['LoanConse
   }
   const now = asked.figures!;
   if (input.installment !== now.installment || input.together !== now.together || input.share_bp !== now.share_bp) throw conflict('together', 'STALE');
+  if (asked.answers.length >= MAX_ANSWERS) throw conflict('answer', 'TOO_MANY');
   putAnswer(db, loan, input.answer);
   return consentQuestion(db, loan);
 }

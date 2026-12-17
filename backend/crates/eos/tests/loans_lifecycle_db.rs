@@ -3229,3 +3229,125 @@ async fn the_employee_answers_for_himself_about_a_loan_hr_requested() {
     assert_eq!(code(&refused), "CONSENT_REFUSED");
     w.db.drop_database().await;
 }
+
+/// T-0228 (0061): what HR and the employee are told when there is nothing to ask, nobody to ask, or the question
+/// was sent today already.
+#[tokio::test]
+async fn a_question_is_sent_once_a_day_and_only_when_it_can_be_answered() {
+    let w = world().await;
+    let m = meta();
+    let (hr, owner, staff) = (caller(&w.hr), caller(&w.owner), caller(&w.staff));
+    // 7.7 % of his wage: no consent is missing, for neither of them.
+    let small = loans::loans::request(&w.loans, &staff, &m, &input(None, 100_000, 1, "2027-03"))
+        .await
+        .unwrap();
+    let error = consent_answer::ask(&w.loans, &hr, &m, small.id)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        (error.code, code(&error)),
+        (ErrorCode::Conflict, "NOT_ASKED")
+    );
+    let seen = consent_answer::question(&w.loans, &staff, small.id)
+        .await
+        .unwrap();
+    assert!(!seen.can_answer);
+    let yes = reply(&seen, LoanConsentAnswerKind::Agreed);
+    let error = consent_answer::answer(&w.loans, &staff, &m, small.id, &yes)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        (error.code, code(&error)),
+        (ErrorCode::Conflict, "NOT_ASKED")
+    );
+    assert_eq!(notices(&w, &w.staff, "LOAN_CONSENT_ASKED").await, 0);
+
+    // Somebody without an account can be asked by nobody: he signs a paper.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let without: Uuid = sqlx::query_scalar(
+        "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+         family_name_en, nationality, gender, hire_date, legal_entity_id) \
+         VALUES ($1, 'LN09', 'موظف', 'تجريبي', 'Synthetic', 'Employee', 'SAU', 'MALE', DATE '2020-01-01', $2) \
+         RETURNING id",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(w.entity)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, weekly_hours, basic_salary) \
+         VALUES ($1, $2, 'INDEFINITE', DATE '2020-01-01', 40, 1000000)",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(without)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let wanted = input(Some(without), 200_000, 1, "2027-06");
+    let loan = loans::loans::request(&w.loans, &hr, &m, &wanted)
+        .await
+        .unwrap();
+    let error = consent_answer::ask(&w.loans, &hr, &m, loan.id)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        (error.code, code(&error)),
+        (ErrorCode::Conflict, "NO_ACCOUNT")
+    );
+
+    // Once a day, whoever asks; the next day it can be asked again.
+    let wanted = input(Some(w.senior), 300_000, 2, "2027-08");
+    let loan = loans::loans::request(&w.loans, &hr, &m, &wanted)
+        .await
+        .unwrap();
+    let tomorrow = Arc::new(FakeClock::new(
+        Utc.with_ymd_and_hms(2026, 12, 12, 9, 0, 0).unwrap(),
+    ));
+    let next_day = Loans::new(w.db.app_user().clone(), tomorrow);
+    for (module, told) in [(&w.loans, 1), (&next_day, 2)] {
+        for who in [&hr, &owner, &hr] {
+            consent_answer::ask(module, who, &m, loan.id).await.unwrap();
+            assert_eq!(notices(&w, &w.staff, "LOAN_CONSENT_ASKED").await, told);
+        }
+    }
+
+    // After a hundred answers (each to other figures) the next one is refused, not an error of the server.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO loan_consents (tenant_id, loan_id, seq, answer, principal, installment, month, together, \
+         monthly_wage, share_bp, limit_bp, loans, answered_by_membership_id) \
+         SELECT $1, $2, n, 'AGREED', 300000, 1, DATE '2027-08-01', 1, 1300000, 1, 1000, '[]', $3 \
+         FROM generate_series(1, 100) n",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(loan.id)
+    .bind(w.staff.membership_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let seen = consent_answer::question(&w.loans, &staff, loan.id)
+        .await
+        .unwrap();
+    assert!(seen.can_answer);
+    let yes = reply(&seen, LoanConsentAnswerKind::Agreed);
+    let error = consent_answer::answer(&w.loans, &staff, &m, loan.id, &yes)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        (error.code, code(&error)),
+        (ErrorCode::Conflict, "TOO_MANY")
+    );
+
+    // Nobody asks about his own loan.
+    let own = loans::loans::request(&w.loans, &hr, &m, &input(None, 200_000, 1, "2027-06"))
+        .await
+        .unwrap();
+    let error = consent_answer::ask(&w.loans, &hr, &m, own.id)
+        .await
+        .unwrap_err();
+    assert_eq!(code(&error), "OWN_LOAN");
+    w.db.drop_database().await;
+}

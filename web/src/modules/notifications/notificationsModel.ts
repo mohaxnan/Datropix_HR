@@ -66,6 +66,11 @@ export const KNOWN_KINDS = [
   'CUSTODY_REQUEST_WAITING',
   'CUSTODY_RETURN_DUE',
   'CUSTODY_RETURN_OVERDUE',
+  // T-0154 B3: a charge for an item, the objection to it, its answer; a request HR closed.
+  'CUSTODY_CHARGED',
+  'CUSTODY_CHARGE_OBJECTED',
+  'CUSTODY_CHARGE_DECIDED',
+  'CUSTODY_REQUEST_CLOSED',
 ] as const satisfies ReadonlyArray<Notification['kind']>;
 
 /** The profile tab a notification opens (`?tab=` of `/people/employees/<id>`). */
@@ -97,12 +102,16 @@ export function notificationHref(n: Notification, { managesCustody = false }: { 
       return ME_PATHS.payslips;
     case 'CUSTODY_ASSIGNMENT':
       if (n.kind === 'CUSTODY_DISPUTED') return employeeId ? profile(employeeId, 'custody') : null;
-      // To HR and to the direct manager, who has no custody screen of his team.
+      // To who may take it back; one sent before T-0154 B3 also went to the direct manager, who has no custody screen.
       if (n.kind === 'CUSTODY_RETURN_OVERDUE') return managesCustody && employeeId ? profile(employeeId, 'custody') : null;
       if (managesCustody && employeeId && n.kind === 'CUSTODY_UNACKNOWLEDGED') return profile(employeeId, 'custody');
       return CUSTODY_PATHS.mine;
     case 'CUSTODY_REQUEST':
-      return CUSTODY_PATHS.requests;
+      // Closed by HR: the employee reads the reason on his own page.
+      return n.kind === 'CUSTODY_REQUEST_CLOSED' ? CUSTODY_PATHS.mine : CUSTODY_PATHS.requests;
+    case 'CUSTODY_DAMAGE_CASE':
+      // One page for the employee and for who answers him.
+      return CUSTODY_PATHS.damageCase(n.entity_id);
     case 'VIOLATION':
       // T-0142: the charge and the objection answer go to the employee (his own case page); a new or
       // unanswered objection to the deciders (the case, at its objection section).
@@ -156,6 +165,9 @@ const APPROVAL_KINDS: ReadonlyArray<string> = ['APPROVAL_WAITING', 'APPROVAL_REM
 
 /** What became of a step that was taken over (`decision`). */
 const STEP_TAKEN = ['HANDED_OVER', 'APPROVED', 'REJECTED', 'RETURNED'] as const;
+
+/** What became of a charge for a custody item (`decision`). */
+const CHARGE_DECIDED = ['ACCEPTED', 'REDUCED', 'REJECTED', 'WAIVED'] as const;
 
 /** A payroll run's approval is about a month and a legal entity, never about a person (T-0191). */
 export function isPayrollRun(n: Notification): boolean {
@@ -230,7 +242,14 @@ export function sentenceKey(n: Notification): { key: string; counted?: { key: 'w
     case 'CUSTODY_REQUEST_WAITING':
     case 'CUSTODY_RETURN_DUE':
     case 'CUSTODY_RETURN_OVERDUE':
+    case 'CUSTODY_CHARGED':
+    case 'CUSTODY_CHARGE_OBJECTED':
+    case 'CUSTODY_REQUEST_CLOSED':
       return { key: `kind.${n.kind}` };
+    case 'CUSTODY_CHARGE_DECIDED': {
+      const what = CHARGE_DECIDED.find((known) => known === p.decision);
+      return { key: `kind.CUSTODY_CHARGE_DECIDED${what ? `_${what}` : ''}` };
+    }
     case 'LOAN_CHANGE_DECIDED':
       // Approved but not carried out, also when HR closed an early payment nobody paid: the reason stands on the loan.
       return { key: p.decision === 'NOT_APPLIED' ? 'kind.LOAN_CHANGE_DECIDED_NOT_APPLIED' : 'kind.LOAN_CHANGE_DECIDED' };

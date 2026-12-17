@@ -234,7 +234,7 @@
     "saved": "حُفظ إصدار جديد من {{name}} يسري من {{date}}.",
     "accrual": "{{days}} يوم في السنة",
     "accrualAfter": "{{days}} يوم في السنة، ثم {{after}} يوم بعد {{years}} سنوات",
-    "tier": "{{days}} يوم بأجر {{pay}}٪",
+    "tier": "{{days}} بأجر {{pay}}٪",
     "noBalance": "بدون رصيد",
     "caption": "أنواع الإجازات",
     "col": {
@@ -335,7 +335,7 @@
     "title": "تفاصيل الإجازة",
     "unavailable": "تعذّر تحميل تفاصيل الإجازة.",
     "pay": "الأجر",
-    "payTier": "{{days}} يوم بأجر {{pay}}٪"
+    "payTier": "{{days}} بأجر {{pay}}٪"
   },
   "takeBack": {
     "action": "إلغاء الإجازة المعتمدة",

@@ -67,6 +67,9 @@ consent. HR sees what is already wrong; the system repairs nothing by itself.
   same now holds for the tick on his own request and for a schedule he asked for (q534-3).
 - His no stands, also against a paper added later. Lower figures are a new question; for a request that waits, HR sends a new one.
 - He is told when HR requests such a loan; HR can ask about running ones (one notice a day). Whoever requested the loan is told the answer.
+- **Going back to the release before 0061:** it works with the table there, but it ignores every answer, also a "no". A loan he agreed to in the app asks
+  for a paper again, and one he refused can be approved and paid out with a paper. Look at `loan_consents` before that.
+- After 100 answers of one loan the next one is refused (TOO_MANY).
 - Answers are insert-only, with the figures he saw. Payroll still changes nothing by itself.
 
 ## Second part on screen (claude-web, branch task/T-0228-consent-web, on #539 and #542)

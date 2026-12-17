@@ -200,7 +200,7 @@ export function UncalculatedBar({
         {mayManage ? (
           <Button type="button" className="max-sm:h-11 max-sm:w-full" disabled={calculating} onClick={onCalculate}>
             <CalculatorIcon aria-hidden="true" />
-            {calculating ? t('run.calculating') : t(draft ? 'run.calculate' : 'run.recalculate')}
+            {calculating ? t('run.calculating') : t(draft ? 'run.calculate' : 'run.recalculate')} <span className="sr-only">{t('bar.about')}</span>
           </Button>
         ) : null}
       </section>

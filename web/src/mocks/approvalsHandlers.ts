@@ -701,6 +701,7 @@ export function overviewRows(db: ApprovalsDb, url: URL): RequestOverviewItem[] {
         waiting_since: waits ? (db.history.findLast((entry) => entry.request_id === request.id)?.occurred_at ?? request.submitted_at) : null,
         step_due_at: request.step_due_at,
         overdue: late(request),
+        ...(request.taken_back_at ? { taken_back_at: request.taken_back_at } : {}),
         ...reminderOf(db, request),
       };
     });

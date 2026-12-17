@@ -70,7 +70,7 @@ export function ConsentPage({ id }: { id: string }) {
   );
 }
 
-const REFUSALS = ['STALE', 'ALREADY_ANSWERED', 'NOT_ASKED'] as const;
+const REFUSALS = ['STALE', 'ALREADY_ANSWERED', 'NOT_ASKED', 'TOO_MANY'] as const;
 type Outcome = 'SAVED' | (typeof REFUSALS)[number];
 
 /** What an answer does differs before the approval, before the payout and while he repays. */
