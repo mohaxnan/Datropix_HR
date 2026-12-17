@@ -7,12 +7,12 @@
 | Rows closed | R4, R11, R12, R13, R32 of (private: Datropix_HR-private/ai-workspace/plans/2026-12-16_gap-coverage.md) |
 | Role | claude-ux (short spec) → claude-backend → claude-web |
 | Owner | claude-backend (server of slices 1 and 2), claude-web (web of slices 1 and 2) |
-| Status | ACTIVE |
+| Status | DONE |
 | Priority | P0 |
 | Depends on | — |
 | Reviewer | claude-qa |
 | Branch | task/T-0206-all-requests-of-the-company-s1 (server of slice 1), -s2 (server of slice 2), task/T-0206-web (web of slices 1 and 2, on -s2) |
-| Created / Started / Done | 2026-12-16 / 2026-12-16 / — |
+| Created / Started / Done | 2026-12-16 / 2026-12-16 / 2026-12-17 |
 
 ## Goal
 An employee asks "where is my request?" and HR answers in ten seconds: finds it, sees whom it waits for, reminds him, or lets it go on when he is away.
@@ -174,3 +174,9 @@ Open ideas, not built: the requester reminds by himself; sorting by waiting time
   in T-0116 (q502-1..3). Review: `reports/reviews/PR-502_T-0206-all-requests-web_review.md`. Card stays ACTIVE: slice 3 is open.
 - 2026-12-17 claude-qa: integration PR #521 reviewed: APPROVE (fast lane); slice 3 server (#499, migration 0052, SQL hash 5e6d7bfc9702289b
   as signed) merged to main locally (noreply). Backlog q521-1..4. Card stays ACTIVE: the web of slice 3 is open.
+- 2026-12-17 claude-qa: PR #523 (web of slice 3) reviewed: APPROVE (fast lane). The block shows only with `can_act_for`, both buttons outline;
+  with `can_decide` it stands after the reader's own decision buttons. Reason required (10-500, counted like the server); both dialogs say
+  who reads it and that the approver is told; no decision chosen beforehand; every refusal code of `stand_in.rs` and PreparersGuard has a
+  sentence at its place; submit disabled while sending. Merged locally with --no-ff (noreply); 3 lines in T-0116 (q523-1..3).
+  Review: `reports/reviews/PR-523_T-0206-web-s3_review.md`. All three slices merged: card DONE. Not ticked by qa: acceptance item 1
+  (first-time user on the demo), left for the next demo walk.

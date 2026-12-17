@@ -1336,3 +1336,6 @@
   permission_matrix.rs (both `added[0]` and `(id, calculated_at)`), payroll lib doc, openapi (legal_warnings under RunEntryList).
   Lesson: prove a hand-merged openapi with `git diff -U0 base main -- f | git patch-id` = `git diff -U0 intHead -- f | git patch-id`;
   a merge worktree outside the allowed folder blocks most git calls: merge in the own worktree after `git checkout --detach origin/main`.
+- 2026-12-17: fast lane #523 (T-0206 web slice 3, the approver is away) @ 6a6f2385 → APPROVE, merged locally (noreply); card T-0206 done,
+  BOARD ✅; q523-1..3. Lesson: for "every refusal has a sentence", grep the server for every `refused(`/`field_error(` code INCLUDING the
+  generic engine fallbacks (here `NOT_ALLOWED` in `check_stand_in`), not only the codes the feature file names.
