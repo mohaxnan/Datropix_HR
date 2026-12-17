@@ -280,6 +280,7 @@ async fn the_rows_shown_are_saved_and_the_refused_ones_are_corrected_alone() {
     assert_eq!((shown.ready, shown.refused, shown.already_saved), (3, 2, 0));
     assert_eq!(shown.ready_additions, Money::from_halalas(50_000));
     assert_eq!(shown.ready_deductions, Money::from_halalas(15_050));
+    assert_eq!(shown.ready_overtime_minutes, 90);
     assert!(!shown.rows[0].new_name && shown.rows[1].new_name);
     assert_eq!(shown.rows[1].row, 3);
     assert_eq!(shown.rows[1].employee_id, Some(w.people[1]));
@@ -341,9 +342,9 @@ async fn the_rows_shown_are_saved_and_the_refused_ones_are_corrected_alone() {
     assert_eq!(book.file_name, "payroll-entries-2026-11-refused.xlsx");
     let rows = cells(&book, "البنود");
     assert_eq!(rows.len(), 3);
-    assert_eq!(rows[0][7], "سبب الرفض");
+    assert_eq!(rows[0][8], "سبب الرفض");
     assert_eq!(rows[1][0], "9999");
-    assert!(rows[1][7].contains("لا يوجد"));
+    assert!(rows[1][8].contains("لا يوجد"));
     assert_eq!(rows[2][3], "=1+1");
     assert_eq!(rows[2][4], "-5");
 
@@ -413,6 +414,51 @@ async fn the_same_rows_are_saved_once() {
     w.db.drop_database().await;
 }
 
+/// A file with the old name of a joined pair: the rows saved before are known again, new ones take the name
+/// that stayed, and the template offers that one only.
+#[tokio::test]
+async fn a_file_with_a_joined_name_finds_the_name_that_stayed() {
+    const STAYS: &str = "تلف جهاز تجريبي";
+    let w = world().await;
+    let upload = file(&[["E001", "حسم", NAME, "150", "", NOTE]]);
+    let token = check(&w, &upload).await.check.unwrap();
+    save(&w, &upload, &token).await.unwrap();
+    let from = entries(&w).await[0].code.clone();
+    let into = add(&w, w.people[1], STAYS, 100, NOTE).await.code;
+    let hr = caller(&w.hr);
+    let shown = payroll::name_join::preview(&w.module, &hr, &from, &into)
+        .await
+        .unwrap();
+    let join = payroll::name_join::EntryNameJoinInput {
+        into: into.clone(),
+        check: shown.check,
+    };
+    payroll::name_join::join(&w.module, &hr, &meta(), &from, &join)
+        .await
+        .unwrap();
+
+    let again = file(&[
+        ["E001", "حسم", NAME, "150", "", NOTE],
+        ["E001", "حسم", STAYS, "150", "", NOTE],
+        ["0003", "حسم", NAME, "20", "", NOTE],
+    ]);
+    let shown = check(&w, &again).await;
+    // Both names say the same entry now, so the second row repeats the first.
+    assert_eq!(statuses(&shown), [AlreadySaved, Refused, Ready]);
+    assert_eq!(shown.rows[1].problems[0].code, "REPEATED_IN_FILE");
+    assert_eq!(shown.rows[2].name_ar, STAYS);
+    assert!(!shown.rows[2].new_name);
+    save(&w, &again, &shown.check.unwrap()).await.unwrap();
+    let stored = entries(&w).await;
+    assert_eq!(stored.len(), 3);
+    assert!(stored.iter().all(|e| e.code == into));
+    let book = template(&w, &w.hr).await.unwrap();
+    let names: Vec<String> = cells(&book, "الأسماء").into_iter().flatten().collect();
+    assert!(names.iter().any(|name| name == STAYS));
+    assert!(names.iter().all(|name| name != NAME));
+    w.db.drop_database().await;
+}
+
 /// Between the check and the confirmation something changed: nothing is saved, and it says so.
 #[tokio::test]
 async fn only_what_was_shown_is_saved() {
@@ -461,6 +507,8 @@ async fn the_template_holds_the_runs_employees_and_the_names() {
     let codes: Vec<&str> = rows.iter().skip(1).map(|row| row[0].as_str()).collect();
     assert_eq!(codes, ["0003", "E001", "E002"]);
     assert!(rows[1][1].contains("تجريبي"));
+    // T-0226: overtime in hours, beside the minutes of older files.
+    assert!(rows[0][5].contains("2:30") && rows[0][6].contains("دقائق"));
     let names: Vec<String> = cells(&book, "الأسماء").into_iter().flatten().collect();
     assert!(names.iter().any(|name| name == NAME));
     assert!(names.iter().any(|name| name == "مخالفة مرورية"));

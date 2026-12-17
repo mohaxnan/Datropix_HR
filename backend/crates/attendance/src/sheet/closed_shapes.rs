@@ -150,6 +150,11 @@ pub struct SheetDayValue {
     pub overtime_refused_minutes: i64,
     /// Nobody accepted or refused them yet; only on a difference.
     pub overtime_waiting_minutes: i64,
+    /// Minutes an approved short absence covers; not in the late, early-leave and short minutes
+    /// (T-0207). Always sent.
+    #[serde(default)]
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub excused_minutes: i64,
 }
 
 /// Why a closed day changed.
@@ -167,10 +172,12 @@ pub enum SheetDifferenceCause {
     Exclusion,
     /// His hire date or the end of his service changed.
     Employment,
+    /// A short absence was approved, or taken back (T-0207).
+    ShortAbsence,
 }
 
 impl SheetDifferenceCause {
-    pub const ALL: [SheetDifferenceCause; 7] = [
+    pub const ALL: [SheetDifferenceCause; 8] = [
         SheetDifferenceCause::Punch,
         SheetDifferenceCause::Correction,
         SheetDifferenceCause::Leave,
@@ -178,6 +185,7 @@ impl SheetDifferenceCause {
         SheetDifferenceCause::AfterClose,
         SheetDifferenceCause::Exclusion,
         SheetDifferenceCause::Employment,
+        SheetDifferenceCause::ShortAbsence,
     ];
 
     pub const fn db_value(self) -> &'static str {
@@ -189,6 +197,7 @@ impl SheetDifferenceCause {
             SheetDifferenceCause::AfterClose => "AFTER_CLOSE",
             SheetDifferenceCause::Exclusion => "EXCLUSION",
             SheetDifferenceCause::Employment => "EMPLOYMENT",
+            SheetDifferenceCause::ShortAbsence => "SHORT_ABSENCE",
         }
     }
 
@@ -352,6 +361,9 @@ pub struct MyAttendanceMonthItem {
     pub late_minutes: i64,
     pub early_leave_minutes: i64,
     pub short_minutes: i64,
+    /// Covered by an approved short absence; not in the minutes above (T-0207). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub excused_minutes: i64,
     pub overtime_minutes: i64,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub decision: Option<SheetDecisionCode>,

@@ -153,6 +153,7 @@ fn rows_of(person: &Person, records: &Records) -> Vec<MyAttendanceMonthItem> {
                 late_minutes: day.late_minutes,
                 early_leave_minutes: day.early_leave_minutes,
                 short_minutes: day.short_minutes,
+                excused_minutes: day.excused_minutes,
                 overtime_minutes: day.overtime_minutes,
                 decision: decision.map(|d| d.code),
                 accepted_minutes: decision.and_then(|d| d.accepted_minutes),

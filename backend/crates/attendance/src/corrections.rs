@@ -245,12 +245,12 @@ pub async fn submit(
 }
 
 /// The instant's Saudi date is the work date or the next day (overnight shifts).
-fn on_work_date(at: DateTime<Utc>, date: NaiveDate) -> bool {
+pub(crate) fn on_work_date(at: DateTime<Utc>, date: NaiveDate) -> bool {
     let day = local_date(at);
     day == date || date.succ_opt() == Some(day)
 }
 
-async fn resolve_employee(
+pub(crate) async fn resolve_employee(
     tx: &mut TenantTx,
     caller: &Caller<'_>,
     employee_id: Option<Uuid>,
@@ -403,7 +403,7 @@ pub async fn waiting(
         .collect())
 }
 
-fn decode_cursor(cursor: &str) -> Result<(NaiveDate, Uuid), AppError> {
+pub(crate) fn decode_cursor(cursor: &str) -> Result<(NaiveDate, Uuid), AppError> {
     let bad = || invalid("cursor", "INVALID_VALUE");
     let (date, id) = cursor.split_once('_').ok_or_else(bad)?;
     let date: CivilDate = date.parse().map_err(|_| bad())?;

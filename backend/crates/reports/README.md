@@ -32,12 +32,12 @@ with the columns the reader chose from a closed set. Limit 10,000 people, then r
 The list of the company's requests (`all_requests.rs`, T-0206): Excel only, the rows of `approvals::overview` with its
 permission (`approvals.request.read`), reach, filters and audit event (`approvals.request.export`). Limit 5,000 requests.
 
-The printed summary of one person's file (`person_summary.rs` + `person_summary.typ`, T-0210): chosen parts, each read through its own
-service; one part without its right refuses the paper. Audited on the employee.
-
 One request on paper (`request_print.rs`, `request_words.rs`, `request_print.typ`, T-0206): PDF, Arabic or English, exactly what
 `approvals::requests::get` answers the same reader; audited as `approvals.request.print`. A new fact of a built-in type needs its
 words in `request_words.rs` (a unit test fails otherwise); a code without words is counted on the paper, never printed.
+
+The printed summary of one person's file (`person_summary.rs` + `person_summary.typ`, T-0210): chosen parts, each read through its own
+service; one part without its right refuses the paper. Audited on the employee.
 
 Rules that must stay true:
 - The employees shown are those covered by ALL the permissions a report checks (intersection of scopes).

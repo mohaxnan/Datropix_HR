@@ -150,14 +150,8 @@ pub async fn handle(
                         .await?
                 && !parties.is_excluded(delegate)
             {
-                reassign(
-                    tx,
-                    &request,
-                    Assignee::Member(delegate),
-                    HistoryEvent::Delegate,
-                    now,
-                )
-                .await?;
+                let row = system_row(&request, HistoryEvent::Delegate, None);
+                reassign(tx, &request, Assignee::Member(delegate), now, row).await?;
                 return Ok(TimeoutOutcome::Delegated);
             }
             escalate(tx, &request, &parties, now).await
@@ -194,7 +188,8 @@ async fn escalate(
         Some(Assignee::Role(code)) => role_above(tx, parties, Some(code)).await?,
         None => return Ok(TimeoutOutcome::Ignored),
     };
-    reassign(tx, request, target, HistoryEvent::Escalate, now).await?;
+    let row = system_row(request, HistoryEvent::Escalate, None);
+    reassign(tx, request, target, now, row).await?;
     Ok(TimeoutOutcome::Escalated)
 }
 
@@ -211,13 +206,14 @@ async fn role_above(
     ))
 }
 
-/// New assignee for the same step: new activation, new due time, history row, new timeout job.
-async fn reassign(
+/// New assignee for the same step: new activation, new due time, the history `row` (its `to` is filled
+/// here), new timeout job and the notice to the new assignee.
+pub(crate) async fn reassign(
     tx: &mut TenantTx,
     request: &RequestRow,
     to: Assignee,
-    event: HistoryEvent,
     now: DateTime<Utc>,
+    mut row: History,
 ) -> Result<(), AppError> {
     let step_no = request.current_step.ok_or_else(AppError::internal)?;
     let spec = request.current_spec().ok_or_else(AppError::internal)?;
@@ -235,7 +231,8 @@ async fn reassign(
     .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("reassign step"))?;
-    engine::insert_history(tx, system_row(request, event, Some(to.clone()))).await?;
+    row.to = Some(to.clone());
+    engine::insert_history(tx, row).await?;
     let resolution = Resolution {
         assignee: to,
         reason: None,

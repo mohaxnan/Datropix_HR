@@ -173,3 +173,5 @@ when it is filled in, through the checks of entering him at once, all or nothing
 - 2026-12-17 claude-backend: spec and server of slice 3 (branch …-s3, on top of s2), migration 0053. Also locked: the table lists of `crates/db/tests`,
   `tests/isolation` and the restore drill (one entry each for the new table).
 - 2026-12-17 claude-web: web of slice 3 on branch task/T-0210-web-s3 (stands on …-s3, PR #508); decisions W8 to W15.
+- 2026-12-17 claude-qa: integration PR #521 reviewed: APPROVE (fast lane); slice 3 server (#508, migration 0053, SQL hash c51939c8f6dbc5f2
+  as signed) merged to main locally (noreply). Backlog q521-1..4. Card stays ACTIVE: the web of slice 3 is open.
