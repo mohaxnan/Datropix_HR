@@ -384,7 +384,7 @@
     "title": "One question about “{{name}}”",
     "text": "Today no paper is asked for with this leave. Shall it stay so? Nothing changes until you answer.",
     "open": "Answer the question",
-    "lead": "The law gives sick pay to a worker who proves his illness (Art. 117). You may always ask for the report, or be content with less.",
+    "lead": "The law gives sick pay to a worker who proves his illness (Art. 117). Choose what you ask for with the request.",
     "question": "When must a medical report come with the request?",
     "choose": "Choose one.",
     "answer": {
