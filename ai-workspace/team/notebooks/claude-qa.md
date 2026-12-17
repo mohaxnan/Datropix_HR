@@ -1336,3 +1336,5 @@
   permission_matrix.rs (both `added[0]` and `(id, calculated_at)`), payroll lib doc, openapi (legal_warnings under RunEntryList).
   Lesson: prove a hand-merged openapi with `git diff -U0 base main -- f | git patch-id` = `git diff -U0 intHead -- f | git patch-id`;
   a merge worktree outside the allowed folder blocks most git calls: merge in the own worktree after `git checkout --detach origin/main`.
+- 2026-12-17: #525 (T-0149 part 3, payroll from the sheet) @ d4b0a22c → APPROVE fast lane, not merged; q525-1..8.
+  Lesson: a difference priced as (month after − month before) in decided order telescopes; check every leave type is given back both ways.
