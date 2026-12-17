@@ -353,6 +353,7 @@ fn entry(
         overtime_minutes: (minutes > 0).then_some(minutes),
         note: Some("synthetic".to_owned()),
         idempotency_key: None,
+        consent_on: None,
     }
 }
 

@@ -1124,7 +1124,7 @@ async fn payslip_of(
     Ok(found.into_iter().next())
 }
 
-async fn refuse_own(
+pub(crate) async fn refuse_own(
     tx: &mut TenantTx,
     caller: &Caller<'_>,
     employee_id: Uuid,

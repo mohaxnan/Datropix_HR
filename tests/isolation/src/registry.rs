@@ -680,6 +680,26 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT r.tenant_id, r.id, e.id, 'QA1', 31, 31, 100, 0, 100, 0, '[]', '{}' FROM r, e"
         ),
     },
+    // T-0229: a court decision and a consent, each with an employee of its own.
+    TenantTable {
+        name: "public.payroll_court_decisions",
+        insert: with_params!(
+            employee_cte!(),
+            " INSERT INTO payroll_court_decisions (tenant_id, employee_id, reference, decided_on, share_bp, \
+             created_by_membership_id) \
+             SELECT e.tenant_id, e.id, p.marker, DATE '2026-01-01', 6000, p.membership_id FROM e, p"
+        ),
+    },
+    TenantTable {
+        name: "public.payroll_difference_consents",
+        insert: with_params!(
+            employee_cte!(),
+            " INSERT INTO payroll_difference_consents (tenant_id, employee_id, month, amount, difference_ids, \
+             consent_on, created_by_membership_id) \
+             SELECT e.tenant_id, e.id, DATE '2026-01-01', -100, ARRAY[e.id], DATE '2026-02-01', p.membership_id \
+             FROM e, p"
+        ),
+    },
     // T-0203: the corrected payslip and its run are created in the same statement.
     TenantTable {
         name: "public.payroll_payslip_corrections",
@@ -1801,6 +1821,42 @@ pub const FK_PROBES: &[FkProbe] = &[
         statement: "INSERT INTO payroll_payment_events (tenant_id, place_id, run_id, employee_id, seq, kind, \
                     by_membership_id) SELECT $2, s.id, s.run_id, s.employee_id, 99, 'NOT_RECEIVED', $1::uuid \
                     FROM payroll_salary_places s WHERE s.tenant_id = $2 ORDER BY s.id LIMIT 1",
+    },
+    // T-0229: one decision in force per employee, so the probes take somebody without one.
+    FkProbe {
+        constraint: "public.payroll_court_decisions.payroll_court_decisions_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO payroll_court_decisions (tenant_id, employee_id, reference, decided_on, share_bp, \
+                    created_by_membership_id) VALUES ($2, $1::uuid, 'probe', DATE '2026-01-01', 6000, $3)",
+    },
+    FkProbe {
+        constraint: "public.payroll_court_decisions.payroll_court_decisions_created_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO payroll_court_decisions (tenant_id, employee_id, reference, decided_on, share_bp, \
+                    created_by_membership_id) SELECT $2, e.id, 'probe', DATE '2026-01-01', 6000, $1::uuid \
+                    FROM employees e WHERE e.tenant_id = $2 AND NOT EXISTS (SELECT 1 FROM payroll_court_decisions d \
+                    WHERE d.tenant_id = e.tenant_id AND d.employee_id = e.id AND d.ended_at IS NULL) \
+                    ORDER BY e.id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_court_decisions.payroll_court_decisions_ended_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE payroll_court_decisions SET ended_at = now(), ended_by_membership_id = $1::uuid \
+                    WHERE tenant_id = $2 AND id = (SELECT id FROM payroll_court_decisions WHERE tenant_id = $2 \
+                    AND ended_at IS NULL ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.payroll_difference_consents.payroll_difference_consents_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO payroll_difference_consents (tenant_id, employee_id, month, amount, difference_ids, \
+                    created_by_membership_id) VALUES ($2, $1::uuid, DATE '2026-01-01', -100, ARRAY[$2::uuid], $3)",
+    },
+    FkProbe {
+        constraint: "public.payroll_difference_consents.payroll_difference_consents_created_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO payroll_difference_consents (tenant_id, employee_id, month, amount, difference_ids, \
+                    created_by_membership_id) SELECT $2, e.id, DATE '2026-01-01', -100, ARRAY[e.id], $1::uuid \
+                    FROM employees e WHERE e.tenant_id = $2 ORDER BY e.id LIMIT 1",
     },
     // T-0203: the correction of a payslip. Its run and employee are one key; A's own payslip is made beside
     // the probe of the other key.

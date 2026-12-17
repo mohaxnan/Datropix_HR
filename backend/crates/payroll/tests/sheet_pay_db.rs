@@ -22,14 +22,16 @@ use attendance::shifts::ShiftInput;
 use audit::RequestMeta;
 use chrono::{Datelike, NaiveDate, NaiveTime, TimeZone, Utc, Weekday};
 use db::testing::TestDb;
-use kernel::{AppError, ErrorCode, FakeClock, Money, PageRequest, TenantContext, Timestamp};
+use kernel::{
+    AppError, CivilDate, ErrorCode, FakeClock, Money, PageRequest, TenantContext, Timestamp,
+};
 use payroll::Payroll;
 use payroll::calc::LineKind;
 use payroll::corrections::{
     self, PayslipCorrectedLine, PayslipCorrectionDraft, PayslipCorrectionInput,
     PayslipCorrectionPreview,
 };
-use payroll::payslips::Payslip;
+use payroll::payslips::{CarryReason, Payslip};
 use payroll::run_attendance::{RunAttendance, RunAttendanceState};
 use payroll::runs::{EntryKind, PayrollRun, PayrollRunInput, RunEntryInput, RunStatus};
 use payroll::time_locks::LockedMonths;
@@ -396,6 +398,7 @@ fn by_hand(
         days: amount.1,
         note: Some("Synthetic note".to_owned()),
         idempotency_key: None,
+        consent_on: None,
     }
 }
 
@@ -890,7 +893,36 @@ async fn a_difference_against_the_employee_takes_one_day_once() {
     assert!(add_difference(&w, w.refused).await.against_employee);
 
     let december = run_of(&w, "2026-12").await;
+    // T-0229: without his written consent nothing is taken, and everybody sees that it waits.
+    let before = payslip(&w, december, w.refused).await;
+    assert_eq!(line(&before, DIFFERENCE), None);
+    assert!(warns(&before, "ATTENDANCE_DIFFERENCE_NEEDS_CONSENT"));
+    assert_eq!(
+        waits(&before),
+        [(DIFFERENCE, 20_000, CarryReason::ConsentMissing)]
+    );
+    let shown = block(&w, december).await.differences;
+    assert_eq!(shown[0].amount, -20_000);
+    assert_eq!(shown[0].waiting, Some(CarryReason::ConsentMissing));
+    // The consent is for the amount he read, and it is not from tomorrow.
+    let error = consent(&w, december, w.refused, -19_999).await.unwrap_err();
+    assert_eq!(refusal(&error), [("amount", "CHANGED")]);
+    let run = consent(&w, december, w.refused, -20_000).await.unwrap();
+    assert!(run.needs_recalculation);
+    // Deleting the run and making it again loses neither the difference nor the consent.
+    payroll::run_delete::delete(&w.module, &caller(&w.hr), &meta(), december)
+        .await
+        .unwrap();
+    let december = run_of(&w, "2026-12").await;
+
     let slip = payslip(&w, december, w.refused).await;
+    assert!(waits(&slip).is_empty());
+    assert!(!warns(&slip, "ATTENDANCE_DIFFERENCE_NEEDS_CONSENT"));
+    assert!(
+        block(&w, december).await.differences[0]
+            .consent_on
+            .is_some()
+    );
     let found = slip.lines.iter().find(|line| line.code == DIFFERENCE);
     let found = found.unwrap();
     assert_eq!((found.kind, found.amount), (LineKind::Deduction, 20_000));
@@ -911,8 +943,48 @@ async fn a_difference_against_the_employee_takes_one_day_once() {
         &payslip(&w, december, w.refused).await,
         "DEDUCTED_DAYS_MAY_REPEAT"
     ));
+    // It does not fit beside what HR typed: it waits whole, and nothing is cut.
+    let limit = slip.facts.deduction_limit.unwrap();
+    let room = limit.half - limit.statutory;
+    let mut typed = by_hand.clone();
+    typed.days = None;
+    typed.amount = Some(Money::from_halalas(room - 20_000 - 19_999));
+    add(&w, december, &typed).await;
+    calculate(&w, december).await;
+    let full = payslip(&w, december, w.refused).await;
+    assert_eq!(line(&full, DIFFERENCE), None);
+    assert_eq!(
+        waits(&full),
+        [(DIFFERENCE, 20_000, CarryReason::Art93HalfWageCap)]
+    );
+    assert!(warns(&full, "DEDUCTIONS_OVER_HALF_WAGE"));
+    assert!(!warns(&full, "MANUAL_DEDUCTIONS_OVER_HALF_WAGE"));
     assert_eq!(payslip(&w, november, w.refused).await, paid);
     w.db.drop_database().await;
+}
+
+/// The differences and parts this payslip does not take.
+fn waits(payslip: &Payslip) -> Vec<(&str, i64, CarryReason)> {
+    let carried = payslip.facts.carried_forward.iter();
+    carried
+        .map(|line| (line.code.as_str(), line.amount, line.reason))
+        .collect()
+}
+
+/// HR records that `employee` agreed on paper to give back `amount` (below zero) of November.
+async fn consent(
+    w: &World,
+    run: Uuid,
+    employee_id: Uuid,
+    amount: i64,
+) -> Result<PayrollRun, AppError> {
+    let input = payroll::deduction_limit::PayrollDifferenceConsentInput {
+        employee_id,
+        month: MONTH.into(),
+        amount: Money::from_halalas(amount),
+        consent_on: Some(CivilDate::from_ymd(2026, 12, 1).unwrap()),
+    };
+    payroll::deduction_limit::record_consent(&w.module, &caller(&w.hr), &meta(), run, &input).await
 }
 
 /// The confirmed absence turns out to be a sick day at 75 %: this run keeps the absence and takes nothing for
@@ -968,6 +1040,8 @@ async fn sick_leave_taken_back_changes_pay_only_with_its_difference() {
     // He never came: the three quarters he was paid are taken, only because HR says so.
     assert!(add_difference(&w, w.absent).await.against_employee);
     let december = run_of(&w, "2026-12").await;
+    consent(&w, december, w.absent, -15_000).await.unwrap();
+    calculate(&w, december).await;
     let difference = async |employee: Uuid| {
         let slip = payslip(&w, december, employee).await;
         let found = slip.lines.iter().find(|line| line.code == DIFFERENCE);

@@ -23,6 +23,7 @@ pub mod loans;
 pub mod me;
 pub mod payroll;
 pub mod payroll_corrections;
+pub mod payroll_limits;
 pub mod payroll_month;
 pub mod payroll_payments;
 pub mod people;
@@ -398,6 +399,15 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(payroll_month::get_payroll_month_check))
         .routes(routes!(payroll_month::get_payroll_month_state))
         .routes(routes!(payroll_month::get_payroll_run_attendance))
+        .routes(routes!(payroll_limits::list_payroll_sending_stops))
+        .routes(routes!(
+            payroll_limits::record_attendance_difference_consent
+        ))
+        .routes(routes!(
+            payroll_limits::list_court_decisions,
+            payroll_limits::create_court_decision
+        ))
+        .routes(routes!(payroll_limits::end_court_decision))
         .routes(routes!(
             payroll::get_payroll_run,
             payroll::delete_payroll_run

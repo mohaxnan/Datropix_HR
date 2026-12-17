@@ -483,6 +483,7 @@ mod tests {
                 carried_forward: vec![],
                 employment: Some(employment),
                 attendance: None,
+                deduction_limit: None,
             },
             warnings: vec![],
             component_names: vec![],

@@ -289,6 +289,13 @@ WHERE e.tenant_id = :'tenant'::uuid;
 INSERT INTO payroll_payslip_corrections (tenant_id, run_id, employee_id, seq, wrong_lines, right_lines, net_difference, employer_difference, reason, created_by_membership_id)
 SELECT p.tenant_id, p.run_id, p.employee_id, 1, p.lines, p.lines, 0, 0, 'Synthetic reason', (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = p.tenant_id ORDER BY m.id LIMIT 1)
 FROM payroll_payslips AS p WHERE p.tenant_id = :'tenant'::uuid;
+-- T-0229 (migration 0061): a court decision and a consent to an attendance difference per employee.
+INSERT INTO payroll_court_decisions (tenant_id, employee_id, reference, decided_on, share_bp, created_by_membership_id)
+SELECT e.tenant_id, e.id, 'SYN-1', DATE '2026-01-01', 6000, (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = e.tenant_id ORDER BY m.id LIMIT 1)
+FROM employees AS e WHERE e.tenant_id = :'tenant'::uuid;
+INSERT INTO payroll_difference_consents (tenant_id, employee_id, month, amount, difference_ids, consent_on, created_by_membership_id)
+SELECT e.tenant_id, e.id, DATE '2026-01-01', -100, ARRAY[e.id], DATE '2026-02-01', (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = e.tenant_id ORDER BY m.id LIMIT 1)
+FROM employees AS e WHERE e.tenant_id = :'tenant'::uuid;
 -- T-0122 loans + end of service (migration 0021): an active loan per employee with 3 installments, the rules,
 -- one draft settlement per employee.
 INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month)

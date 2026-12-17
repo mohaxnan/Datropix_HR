@@ -453,6 +453,8 @@ pub fn layout_inputs(
                 (CarryReason::ObjectionPending, false) => "objection pending",
                 (CarryReason::NoContract, true) => "لا يوجد عقد سارٍ في هذا الشهر",
                 (CarryReason::NoContract, false) => "no contract in force this month",
+                (CarryReason::ConsentMissing, true) => "بانتظار موافقة خطية",
+                (CarryReason::ConsentMissing, false) => "waiting for written consent",
             };
             let label = label_of(&c.code, header, language);
             if ar {
@@ -882,6 +884,7 @@ mod tests {
             facts: PayslipFacts {
                 employment: None,
                 attendance: None,
+                deduction_limit: None,
                 absent_days: 0,
                 late_minutes: 0,
                 unpaid_leave_days: 0,

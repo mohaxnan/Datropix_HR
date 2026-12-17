@@ -6,7 +6,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use access::Caller;
 use attendance::sheet::SheetStatus;
-use kernel::{AppError, EmployeeRef, Timestamp};
+use kernel::{AppError, CivilDate, EmployeeRef, Timestamp};
 use serde::Serialize;
 use tenancy::settings::SheetAttendanceSource;
 use uuid::Uuid;
@@ -14,7 +14,7 @@ use uuid::Uuid;
 use crate::attendance_month::{
     PayslipAttendance, SheetKey, Used, chosen, repeats_check, used_by_run,
 };
-use crate::payslips::{Payslip, payslips_of};
+use crate::payslips::{CarryReason, Payslip, payslips_of};
 use crate::runs::load;
 use crate::{Payroll, RUN_READ};
 
@@ -75,6 +75,14 @@ pub struct RunAttendanceDifference {
     pub month: String,
     /// Halalas; below zero = taken from the salary.
     pub amount: i64,
+    /// Below zero: the date of the employee's written consent to this amount. Not sent without one (T-0229).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub consent_on: Option<CivilDate>,
+    /// Not taken by this run, and why: CONSENT_MISSING (record the date with
+    /// `/v1/payroll/runs/{run_id}/attendance-differences/consent`) or ART_93_HALF_WAGE_CAP (no room this month). It stays
+    /// owed. Not sent when the run takes or pays it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub waiting: Option<CarryReason>,
 }
 
 /// The attendance of a payroll run (T-0149).
@@ -137,7 +145,10 @@ pub async fn of_run(
         .iter()
         .filter_map(|payslip| Some((payslip, payslip.facts.attendance.as_ref()?)))
         .filter(|(_, kept)| {
-            kept.left_out || kept.overtime_minutes > 0 || !kept.differences.is_empty()
+            kept.left_out
+                || kept.overtime_minutes > 0
+                || !kept.differences.is_empty()
+                || !kept.waiting.is_empty()
         })
         .collect();
     let versions: Vec<Uuid> = in_force.values().copied().collect();
@@ -192,11 +203,15 @@ pub async fn of_run(
         if kept.left_out {
             out.left_out.push(employee.clone());
         }
-        for difference in &kept.differences {
+        let taken = kept.differences.iter().map(|d| (d, None));
+        let waiting = kept.waiting.iter().map(|w| (&w.difference, Some(w.reason)));
+        for (difference, waiting) in taken.chain(waiting) {
             out.differences.push(RunAttendanceDifference {
                 employee: employee.clone(),
                 month: difference.month.clone(),
                 amount: difference.amount,
+                consent_on: difference.consent_on,
+                waiting,
             });
         }
     }

@@ -306,6 +306,17 @@ pub fn statutory_deductions(result: &Calculated) -> i64 {
         .sum()
 }
 
+/// Everything taken from the wage due: every deduction that is not pay not earned, the statutory
+/// contributions included (T-0229).
+pub(crate) fn of_the_wage(result: &Calculated) -> i64 {
+    result
+        .lines
+        .iter()
+        .filter(|l| l.kind == LineKind::Deduction && !NOT_EARNED.contains(&l.code.as_str()))
+        .map(|l| l.amount)
+        .sum()
+}
+
 /// What the Art. 93 half-wage budget leaves for loans, penalties and the run's deduction entries
 /// after the statutory contributions. Never negative.
 pub fn deduction_budget(result: &Calculated) -> i64 {

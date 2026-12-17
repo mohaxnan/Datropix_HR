@@ -29,7 +29,7 @@ use tenancy::settings::{
 };
 use uuid::Uuid;
 
-use crate::attendance_difference::{self, DueDifferences, PaidDifference};
+use crate::attendance_difference::{self, DueDifferences, PaidDifference, WaitingDifference};
 use crate::calc::{
     AttendanceMinutes, DEDUCTED_DAYS_MAY_REPEAT, EmployeeMonth, LateRule, WORK_DAYS_ADDED,
     day_minutes,
@@ -86,6 +86,9 @@ pub struct PayslipAttendance {
     pub rates: Option<AttendanceRates>,
     /// Differences of earlier months this payslip settles.
     pub differences: Vec<PaidDifference>,
+    /// Differences against him that this payslip does not take, and why (T-0229). Not sent when there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waiting: Vec<WaitingDifference>,
 }
 
 /// A sheet a payslip was calculated from.
@@ -145,6 +148,9 @@ pub(crate) struct Basis {
     /// When the run was sent for approval: a correction of an earlier payslip made after it belongs to the run
     /// after this one (T-0203). None = the run is open.
     pub sent_at: Option<Timestamp>,
+    /// The run was sent by the release before T-0229: its differences were taken without a recorded consent,
+    /// and it is locked as it was approved.
+    pub before_limits: bool,
 }
 
 impl Basis {
@@ -154,6 +160,7 @@ impl Basis {
         Basis {
             counted_to,
             sent_at: run.reviewed_at.filter(|_| !run.status.is_open()),
+            before_limits: sent.is_some_and(|p| p.facts.deduction_limit.is_none()),
             reading: sent.map(|payslip| match &payslip.facts.attendance {
                 Some(attendance) => Reading::From(attendance.source),
                 None => Reading::Before,
@@ -522,8 +529,8 @@ impl RunMonth {
         self.people.get(&employee).cloned().unwrap_or_default()
     }
 
-    /// (line code, amount) differences of earlier months take from the salary. They are deductions HR decided
-    /// one by one, so they count like those entered by hand: never cut, and before loans and penalties.
+    /// (line code, amount) differences of earlier months take from the salary, before loans and penalties. The
+    /// calculation takes out those that have to wait ([`crate::deduction_limit::hold_differences`]).
     pub(crate) fn taken(&self, employee: Uuid) -> Vec<(String, i64)> {
         self.differences.lines(employee, |amount| amount < 0)
     }
@@ -607,6 +614,7 @@ impl RunMonth {
                 overtime_day: month.overtime_day,
             }),
             differences: if month.is_some() { due } else { Vec::new() },
+            waiting: Vec::new(),
         })
     }
 
