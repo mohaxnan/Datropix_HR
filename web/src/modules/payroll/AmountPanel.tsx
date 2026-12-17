@@ -104,7 +104,7 @@ export function AmountPanel({
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
   const lines = linesOf(payslip.lines, column);
-  const parts = { entries, lineLabel };
+  const parts = { entries, lineLabel, facts: payslip.facts };
   const changed = (diff?.changed_codes ?? []).map((code) => {
     const printed = comparison?.names?.find((one) => one.code === code);
     return lineLabel({ code, name_ar: printed?.name_ar, name_en: printed?.name_en } as PayLine);

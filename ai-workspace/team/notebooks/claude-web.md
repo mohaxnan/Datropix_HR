@@ -950,6 +950,21 @@
 - `useIsAboutMe(request)` hides the decision of a request somebody sent about me; it holds for every request type.
 - `useDuration` and the words of hours and minutes moved from `sheet.json` to `time.json` (`unit`).
 - Sheet: a POLICY row may have no minutes at all (settled by an approval): ask `hasMinutes` before offering to waive.
-- After T-0149 part 3: remove `short.effect.pay` (time.json) and the last sentence of the limit's description in `admin.json`.
 - Mock: `mocks/shortAbsenceHandlers.ts`, `db.short` = `{ limit, stop, effect, openHours }`. `node_modules` came from `web-t0218` (merged).
 - Never call bare `python -` in this shell: it waits for input and the task hangs.
+
+## 62. 2026-12-17 — T-0227 web leftovers of the reviews (IN REVIEW, branch `task/T-0227-web-leftovers`, on #520)
+- `useLeaveGuard(unsaved, home)` also holds the browser's Back through a second history entry of the same page. Leave such a page with `guard.goTo`.
+- The search of `/all-requests` is state, not address (`searchOfOpened` brings it back from a request). A new filter that is a name: the same way.
+- `comparedItems(comparison)` decides whether there is a last month to compare with; do not test `previous_run_id` yourself.
+- A settings link with `needs` is offered only to the holder of that permission.
+- `refusalOf`: `member` = who decides (or would get the step), `caller` = who gives it away.
+- `isMe` of `useAssignmentSteps` is null while unknown: compare with `=== false`.
+## 60. 2026-12-17 — T-0149 part 4b: payroll uses the confirmed sheet (IN REVIEW, branch `task/T-0149-4b-web`, joins #525)
+- `payroll/runAttendance.ts` = the read of `…/attendance`, the refusals of sending and locking, what is paid beside each other. `RunAttendanceBlock` = the block;
+  `PaidTwiceDialog` = the second step before `accept_repeats`; `AttendanceFacts` = where one payslip took attendance from.
+- `AttendanceSourceHelp` (texts in `payroll`) is shown on the setting (lazy, so the settings do not load the payroll texts), the run and the month check. Its figures are fixed: change them only with the table in the card.
+- `warningText(t, payslip, code)` is the one way to say a warning of a payslip: ATTENDANCE_NOT_PRICED names only what `facts.attendance.not_priced` lists.
+- `LateChanges.refused.sheet` = refused because the sheet changed; nobody is named then, the comparison after the recalculation names them.
+- Words of the sheet page follow `sheet.policy.attendance_source` (`pay.truth`, `pay.do`, `pay.note`). Never write there that something changes pay without asking the source.
+- Mock: `db.attendance` (`runAttendanceMock.ts`). LIVE in tests unless they set it; the demo is CONFIRMED_SHEET and follows the sheet mock.

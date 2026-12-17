@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-research
 
-> Role: Non-code research: naming, trademarks, third-party API terms, PDPL, government integration docs (Mudad/GOSI/Qiwa/Muqeem), Saudi labor law rules for payroll/leave (team/ROSTER.md) · Last updated: 2026-12-16
+> Role: Non-code research: naming, trademarks, third-party API terms, PDPL, government integration docs (Mudad/GOSI/Qiwa/Muqeem), Saudi labor law rules for payroll/leave (team/ROSTER.md) · Last updated: 2026-12-17
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/knowledge/**` (the private reference map is claude-jisr's, private repo), `ai-workspace/reports/analysis/**`.
@@ -23,6 +23,9 @@
 
 - REVIEW: gap cards (2026-12-16, branch records/2026-12-16-gap-cards): T-0201 to T-0215, roadmap 1.2, QUALITY A.8 and A.9, BOARD rows.
   The row list lives in (private: Datropix_HR-private/ai-workspace/plans/2026-12-16_gap-coverage.md): keep its "Today" and "Card" columns true.
+
+- REVIEW: open law points of payroll (2026-12-17, branch research/2026-12-17-open-law-points, order without a card): `saudi-labor-rules.md` section 14
+  (built default against text), 17 questions in `reports/issues/2026-12-17_questions-for-the-lawyer.md`. Wait for the lawyer before changing Q3, Q10, Q11, Q23–Q31.
 
 ## 3. Decisions that bind my area (links + one-line why)
 - CONSTRAINTS.md §1 — source-of-truth order; two files disagree → issue, never pick silently.
@@ -53,6 +56,11 @@
 - 2026-12-16: "server ready" is not "have". Check that a screen calls the endpoint before writing that a function exists. Read the body of a
   neighbour card before writing "no card": T-0150 already held the list of people missing from a run.
 - 2026-12-16: a long heredoc is refused on Windows; save a script with the Write tool and run it.
+
+- 2026-12-17: WebFetch only paraphrases laws (short quotes). Download with curl and read the text: the Bureau of Experts page is plain HTML, ministry PDFs work
+  with `pdftotext -enc UTF-8 -layout`; scans: images with pypdf, `tesseract -l ara` to find the page, then read the page by eye. The ministry of justice judgments
+  need a browser. The ministry's consolidated law (S15) names the labor court where the Bureau's text still prints the old committee.
+- 2026-12-17: the schedule of EMPLOYER violations (decision 112377, 2026) answers questions the law leaves open (cash, holding a wage). Look there too.
 
 ## 6. Dependencies (what I wait for / who waits for me)
 - T-0003 (P1, private) — see private repo.

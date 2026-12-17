@@ -153,6 +153,15 @@ async fn world() -> World {
     .execute(&mut *tx)
     .await
     .unwrap();
+    // These runs take attendance live: no sheet has to be confirmed before they are sent (T-0149).
+    sqlx::query(
+        "INSERT INTO tenant_settings (tenant_id, key, value_type, value) \
+         VALUES ($1, 'payroll.attendance_source', 'string', '\"LIVE\"')",
+    )
+    .bind(t)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
     people::directory::seed_user_link(&mut tx, employee, staff.membership_id)
         .await
         .unwrap();

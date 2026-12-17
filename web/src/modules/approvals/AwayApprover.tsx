@@ -157,9 +157,10 @@ function HandOverDialog({ request, approver, onClose, onDone, onStale }: DialogP
     };
   }, [client, attempt]);
 
-  // Not himself, not the one who is away, and nobody who could not decide it anyway.
+  // Not himself, not the one who is away, not whom it is about, and nobody who could not decide it anyway.
+  const subject = request.subject?.id ?? null;
   const never = [me, request.assignee_membership_id, request.requester_membership_id];
-  const options = (people?.ok ? people.data : []).filter((one) => one.status === 'ACTIVE' && one.roles.length > 0 && !never.includes(one.membership_id));
+  const options = (people?.ok ? people.data : []).filter((one) => one.status === 'ACTIVE' && one.roles.length > 0 && !never.includes(one.membership_id) && !(subject && one.employee?.id === subject));
   const label = useOptionLabel(options);
 
   async function submit(): Promise<boolean> {

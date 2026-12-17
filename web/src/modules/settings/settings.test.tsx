@@ -9,6 +9,7 @@ import { errorResponse, fakeApi, jsonResponse, renderScreen } from '@/test/fakeA
 import { integerInput } from './SettingControl';
 import { historyRows } from './SettingsHistory';
 import { SettingsHubPage } from './SettingsHubPage';
+import { SectionLinks } from './settingsUi';
 import { SettingsRoutePage } from './SettingsRoutePage';
 import { SettingsSectionPage } from './SettingsSectionPage';
 import { EosRulesPage, GosiRatesPage, percentOf } from './SettingsViewPages';
@@ -217,6 +218,29 @@ describe('section page (spec 08 §2.2)', () => {
       'time.late_rounding_minutes': 10,
       'time.sheet_close_day': '25',
     });
+  });
+
+  it('where payroll takes attendance from: the three choices on one example, the upgrade, and what a change does to the runs (T-0149)', async () => {
+    const { client, requests } = api();
+    const { user } = renderScreen(<SettingsSectionPage def={def('attendance')} />, { client, locale: 'en' });
+    const group = await screen.findByRole('group', { name: 'Where does payroll take attendance from?' });
+    const table = await within(group).findByRole('table', { name: 'What the same employee is paid with each choice' }, { timeout: 10_000 });
+    expect(within(table).getAllByRole('row').slice(1).map((row) => row.textContent)).toEqual([
+      expect.stringMatching(/^The confirmed sheet only.*Not deducted.*Paid by itself: 70\.83.*6,070\.83$/),
+      expect.stringMatching(/^Attendance at calculation time.*200\.00 deducted.*5,800\.00$/),
+      expect.stringMatching(/^Attendance does not affect pay.*6,000\.00$/),
+    ]);
+    expect(within(group).getByText('What changed for a company that already runs payroll here?')).toBeInTheDocument();
+    expect(screen.queryByText(/does not apply this yet|does not follow this yet/)).toBeNull();
+    await user.click(within(group).getByRole('radio', { name: 'Attendance at calculation time' }));
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText(/a calculated run that was not sent must be calculated again/)).toBeInTheDocument();
+    expect(dialog.queryByText(/no run can be sent for approval before/)).toBeNull();
+    await user.click(dialog.getByRole('button', { name: 'Save 1 change' }));
+    await waitFor(() =>
+      expect(requests.find((request) => request.method === 'PATCH')?.body).toEqual({ changes: [{ key: 'payroll.attendance_source', value: 'LIVE' }] }),
+    );
   });
 
   it('the short absence limit says what each choice does, and 0 is no limit (T-0207)', async () => {
@@ -793,4 +817,15 @@ describe('settings model', () => {
     expect(weekdaysFrom(6)).toEqual([6, 7, 1, 2, 3, 4, 5]);
     expect(weekdaysFrom(99)[0]).toBe(7);
   });
+});
+
+it('a list inside a section is offered only to whoever may open it', () => {
+  const { client } = api();
+  const link = () => screen.queryByRole('link', { name: 'Addition and deduction names' });
+  const without = renderScreen(<SectionLinks def={def('payroll')} />, { client, locale: 'en', permissions: grantedPermissions(['payroll.component.manage']) });
+  expect(screen.getAllByRole('link').length).toBeGreaterThan(0);
+  expect(link()).toBeNull();
+  without.unmount();
+  renderScreen(<SectionLinks def={def('payroll')} />, { client, locale: 'en', permissions: grantedPermissions(['payroll.run.manage']) });
+  expect(link()).toHaveAttribute('href', '/payroll/names');
 });

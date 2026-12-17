@@ -3,7 +3,14 @@
 //! difference and the reason.
 //!
 //! **How "right" is found** ([`right_lines`]): the month calculated again with today's data (the default) or
-//! the paid lines, then the values HR types. Loans, penalties and late minutes are never calculated again.
+//! the paid lines, then the values HR types. Loans, penalties and differences of other months are never
+//! calculated again.
+//!
+//! **One day is settled once (T-0149):** attendance is read as the corrected payslip read it ([`Basis::of`]). A
+//! payslip that used the confirmed sheet is calculated again from that sheet, so a day that changed after the
+//! confirmation is no part of the correction: it is a difference of the sheet, and that one wins. For the same
+//! reason HR does not type absence, unpaid leave, overtime or late minutes of such a payslip (USE_SHEET). A
+//! payslip that read attendance live has no such difference (it would not be paid), so the correction takes it.
 //!
 //! **How the difference is settled:** a run of a later month takes it as a line of its payslip that carries
 //! the correction's id ([`owed_for_run`], [`allocate`]). What is still owed is the difference less those lines
@@ -25,6 +32,7 @@ use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
+use crate::attendance_month::Basis;
 use crate::calc::{
     self, CORRECTION_ADDED, CORRECTION_DEDUCTED, CorrectedPayslip, EmployeeMonth, LineKind,
     LineUnit, PayLine, WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED, calculate,
@@ -78,7 +86,8 @@ pub enum PayslipCorrectionStart {
 #[serde(deny_unknown_fields)]
 pub struct PayslipCorrectedLine {
     /// `days`: ABSENCE, UNPAID_LEAVE, WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED. `minutes`: OVERTIME. `amount`: LATE, an
-    /// entry on the payslip, or a listed entry type.
+    /// entry on the payslip, or a listed entry type. ABSENCE, UNPAID_LEAVE, OVERTIME and LATE only when the payslip
+    /// did not use a confirmed attendance sheet.
     pub code: String,
     /// Whole days, 0–31.
     pub days: Option<i32>,
@@ -220,10 +229,25 @@ pub struct PayslipCorrectionPreview {
     /// Null when no money is owed.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub waits_for: Option<PayslipCorrectionWaitsFor>,
+    /// How the payslip took attendance, and what is settled through the sheet instead.
+    pub attendance: PayslipCorrectionAttendance,
     /// Late minutes counted today differ from those of the payslip. They are not priced here: type the right
     /// amount of LATE when it matters.
     pub late_minutes_changed: bool,
     pub figures: PayslipCorrectionFigures,
+}
+
+/// Attendance in a correction (T-0149).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayslipCorrectionAttendance {
+    /// The payslip used a confirmed sheet: a day that changed later is settled as a difference of that sheet and
+    /// is not part of the correction. False: the correction itself takes changed days.
+    pub from_sheet: bool,
+    /// Changed days of this person and month that wait for HR's decision on the sheet.
+    pub differences_waiting: i64,
+    /// Changed days HR added to a salary already.
+    pub differences_added: i64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -619,12 +643,14 @@ const OVERTIME: &str = "OVERTIME";
 const ABSENCE: &str = "ABSENCE";
 const UNPAID_LEAVE: &str = "UNPAID_LEAVE";
 
-/// Lines other modules are the proof of, and late minutes: the company's rule of that time is not kept.
-fn never_calculated_again(code: &str) -> bool {
+/// Lines other modules are the proof of. Late minutes too, unless the sheet keeps the rule of that time.
+fn never_calculated_again(code: &str, from_sheet: bool) -> bool {
     loans::payroll::is_line_code(code)
         || crate::inputs::is_penalty(code)
         || crate::custody_damage::is_line_code(code)
-        || [CORRECTION_ADDED, CORRECTION_DEDUCTED, LATE].contains(&code)
+        || crate::attendance_difference::is_line_code(code)
+        || [CORRECTION_ADDED, CORRECTION_DEDUCTED].contains(&code)
+        || (code == LATE && !from_sheet)
 }
 
 /// The kind of a line counted in days that HR may type.
@@ -641,7 +667,7 @@ fn amount_kind(code: &str, base: &[PayLine]) -> Option<LineKind> {
     if code == LATE {
         return Some(LineKind::Deduction);
     }
-    if never_calculated_again(code) || is_reserved_code(code) {
+    if never_calculated_again(code, false) || is_reserved_code(code) {
         return None;
     }
     // The wage components are counted in days, entries are not.
@@ -670,6 +696,7 @@ type TypedLines = BTreeMap<String, Typed>;
 fn read_draft(
     draft: &PayslipCorrectionDraft,
     base: &[PayLine],
+    from_sheet: bool,
 ) -> Result<(TypedLines, BTreeSet<String>), AppError> {
     let lines = draft.lines.as_deref().unwrap_or_default();
     let keep = draft.keep.as_deref().unwrap_or_default();
@@ -686,6 +713,10 @@ fn read_draft(
             problems.push(field_error(format!("draft.lines[{index}].{name}"), code))
         };
         let code = line.code.as_str();
+        if from_sheet && [ABSENCE, UNPAID_LEAVE, OVERTIME, LATE].contains(&code) {
+            problem("code", "USE_SHEET");
+            continue;
+        }
         let value = match (line.days, line.minutes, line.amount) {
             (Some(days), None, None) => {
                 if !(0..=31).contains(&days) {
@@ -764,13 +795,14 @@ fn right_lines(
     stands: &BTreeSet<String>,
     typed: &TypedLines,
     monthly_wage: Option<i64>,
+    from_sheet: bool,
 ) -> Result<Vec<PayLine>, AppError> {
     let from_data = calculated.is_some();
     let mut lines: Vec<PayLine> = match calculated {
         None => base.to_vec(),
         Some(calculated) => {
             let keeps = |line: &PayLine| {
-                never_calculated_again(&line.code)
+                never_calculated_again(&line.code, from_sheet)
                     || (stands.contains(&line.code) && !typed.contains_key(&line.code))
             };
             let new = calculated.into_iter().filter(|line| !keeps(line));
@@ -920,6 +952,7 @@ struct Built {
     by_hand: BTreeSet<String>,
     monthly_wage: Option<i64>,
     late_minutes_changed: bool,
+    attendance: PayslipCorrectionAttendance,
     figures: PayslipCorrectionFigures,
 }
 
@@ -955,7 +988,14 @@ async fn build(
     let seq = before.last().map_or(1, |c| c.seq + 1);
     let standing = before.iter().rfind(|c| c.stands());
     let base: &[PayLine] = standing.map_or(payslip.lines.as_slice(), |c| c.right_lines.as_slice());
-    let (typed, mut by_hand) = read_draft(draft, base)?;
+    let used = payslip.facts.attendance.as_ref();
+    let versions: Vec<Uuid> = used
+        .into_iter()
+        .flat_map(|attendance| &attendance.sheets)
+        .filter_map(|sheet| sheet.version_id)
+        .collect();
+    let from_sheet = !versions.is_empty();
+    let (typed, mut by_hand) = read_draft(draft, base, from_sheet)?;
     by_hand.extend(standing.into_iter().flat_map(|c| c.by_hand.iter().cloned()));
 
     let mut monthly_wage = match standing {
@@ -966,10 +1006,12 @@ async fn build(
     let mut late_minutes_changed = false;
     let calculated = if draft.start_from.unwrap_or_default() == PayslipCorrectionStart::Data {
         let entries = entries_of(tx, run.id).await?;
+        // As the payslip read it, whatever the company chose since.
         let to = Some(run.period_end.as_naive());
+        let basis = Basis::of(run, std::slice::from_ref(payslip), to);
         // Boxed: it is the reading half of a calculation.
         let only = Some(payslip.employee_id);
-        let months = Box::pin(months_of(module, tx, run, &entries, to, only)).await?;
+        let months = Box::pin(months_of(module, tx, run, &entries, basis, only)).await?;
         let person = months.people.into_iter().next().ok_or_else(|| {
             draft_conflict(
                 "NOT_IN_RUN",
@@ -995,7 +1037,9 @@ async fn build(
     } else {
         None
     };
-    let right = right_lines(base, calculated, &by_hand, &typed, monthly_wage)?;
+    let right = right_lines(base, calculated, &by_hand, &typed, monthly_wage, from_sheet)?;
+    let employee = payslip.employee_id;
+    let changed_days = attendance::sheet::differences_of(tx, &versions, employee).await?;
     by_hand.extend(typed.into_keys());
     let all: Vec<PayLine> = base.iter().chain(&right).cloned().collect();
     let names = names_of(tx, &all).await?;
@@ -1006,7 +1050,12 @@ async fn build(
         right,
         by_hand,
         monthly_wage,
-        late_minutes_changed,
+        late_minutes_changed: late_minutes_changed && !from_sheet,
+        attendance: PayslipCorrectionAttendance {
+            from_sheet,
+            differences_waiting: changed_days.waiting,
+            differences_added: changed_days.added,
+        },
     })
 }
 
@@ -1117,6 +1166,7 @@ pub async fn preview(
         changed: built.changed(),
         consent_required: difference < 0,
         waits_for: waits.get(&employee_id).copied().filter(|_| difference != 0),
+        attendance: built.attendance,
         late_minutes_changed: built.late_minutes_changed,
         figures: built.figures,
     })
@@ -1624,14 +1674,15 @@ mod tests {
             ])
         };
         let (base, nothing) = (paid(), TypedLines::new());
-        let right = right_lines(&base, calculated(), &BTreeSet::new(), &nothing, None).unwrap();
+        let right =
+            right_lines(&base, calculated(), &BTreeSet::new(), &nothing, None, false).unwrap();
         assert_eq!(net(&right) - net(&base), 40_000);
         let amount = |code: &str| right.iter().find(|l| l.code == code).map(|l| l.amount);
         assert_eq!(amount("LOAN_INSTALLMENT"), Some(30_000));
         assert_eq!(amount(LATE), Some(500));
         // HR keeps the absence: nothing is left of the correction.
         let stands = BTreeSet::from([ABSENCE.to_owned()]);
-        let right = right_lines(&base, calculated(), &stands, &nothing, None).unwrap();
+        let right = right_lines(&base, calculated(), &stands, &nothing, None, false).unwrap();
         assert_eq!(net(&right), net(&base));
     }
 
@@ -1639,18 +1690,18 @@ mod tests {
     fn typed_values_replace_their_line_and_nothing_else() {
         let (base, none) = (paid(), BTreeSet::new());
         let one_day = typed(ABSENCE, Typed::Days(LineKind::Deduction, 1));
-        let right = right_lines(&base, None, &none, &one_day, Some(600_000)).unwrap();
+        let right = right_lines(&base, None, &none, &one_day, Some(600_000), false).unwrap();
         assert_eq!(net(&right) - net(&base), 20_000);
         let no_bonus = typed("BONUS", Typed::Amount(LineKind::Earning, 0));
-        let right = right_lines(&base, None, &none, &no_bonus, None).unwrap();
+        let right = right_lines(&base, None, &none, &no_bonus, None, false).unwrap();
         assert!(!right.iter().any(|l| l.code == "BONUS"));
         assert_eq!(net(&right) - net(&base), -10_000);
         // The wage of an old payslip is not known: days have no price.
-        let error = right_lines(&base, None, &none, &one_day, None).unwrap_err();
+        let error = right_lines(&base, None, &none, &one_day, None, false).unwrap_err();
         assert_eq!(error.details[0].code, "WAGE_UNKNOWN");
         // Kinds stay together: the payslip layout reads them in this order.
         let added = typed(WORK_DAYS_ADDED, Typed::Days(LineKind::Earning, 2));
-        let right = right_lines(&base, None, &none, &added, Some(600_000)).unwrap();
+        let right = right_lines(&base, None, &none, &added, Some(600_000), false).unwrap();
         assert!(right.is_sorted_by_key(|l| l.kind));
     }
 
@@ -1662,14 +1713,15 @@ mod tests {
             minutes,
             amount: amount.map(Money::from_halalas),
         };
-        let refused = |line: &PayslipCorrectedLine| {
+        let refused_as = |line: &PayslipCorrectedLine, from_sheet: bool| {
             let draft = PayslipCorrectionDraft {
                 lines: Some(vec![line.clone()]),
                 ..PayslipCorrectionDraft::default()
             };
-            let error = read_draft(&draft, &paid()).err();
+            let error = read_draft(&draft, &paid(), from_sheet).err();
             error.map(|e| e.details[0].code.clone())
         };
+        let refused = |line: &PayslipCorrectedLine| refused_as(line, false);
         for accepted in [
             line(ABSENCE, Some(0), None, None),
             line(OVERTIME, None, Some(90), None),
@@ -1692,6 +1744,16 @@ mod tests {
         ] {
             assert_eq!(refused(&wrong).as_deref(), Some("NOT_ALLOWED"), "{wrong:?}");
         }
+        // T-0149: what a confirmed sheet holds is corrected on the sheet.
+        for of_sheet in [
+            line(ABSENCE, Some(0), None, None),
+            line(UNPAID_LEAVE, Some(0), None, None),
+            line(OVERTIME, None, Some(90), None),
+            line(LATE, None, None, Some(0)),
+        ] {
+            assert_eq!(refused_as(&of_sheet, true).as_deref(), Some("USE_SHEET"));
+        }
+        assert_eq!(refused_as(&line("BONUS", None, None, Some(1)), true), None);
         let both = line(ABSENCE, Some(1), None, Some(1));
         assert_eq!(refused(&both).as_deref(), Some("ONE_VALUE"));
         let too_many = line(ABSENCE, Some(32), None, None);

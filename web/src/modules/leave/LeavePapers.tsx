@@ -53,6 +53,8 @@ export function LeavePaperCell({
   const own = me !== null && me === request.employee_id;
   const [open, setOpen] = useState(false);
   const changeable = paperOpen(request);
+  // Nobody takes a paper out of his own leave, HR neither.
+  const removes = hr && !own;
   const offered = (own || hr) && (!!request.paper || changeable);
 
   async function close() {
@@ -76,10 +78,10 @@ export function LeavePaperCell({
           ownerType={LEAVE_PAPER_OWNER_TYPE}
           ownerId={request.id}
           title={t('paper.title', { name })}
-          description={`${t(own ? 'paper.audienceMine' : 'paper.audience')} ${t(!changeable ? 'paper.closed' : hr ? 'paper.hrRemoves' : 'paper.addOnly')}`}
+          description={`${t(own ? 'paper.audienceMine' : 'paper.audience')} ${t(!changeable ? 'paper.closed' : removes ? 'paper.hrRemoves' : 'paper.addOnly')}`}
           field={t('paper.field')}
           readOnly={!changeable}
-          removal={changeable && hr ? 'server' : 'none'}
+          removal={changeable && removes ? 'server' : 'none'}
           mayCheckAgain
           onClose={() => void close()}
         />

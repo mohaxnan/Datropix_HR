@@ -8,8 +8,10 @@ import type { ApiFailure } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
 import { usePermissions } from '@/lib/permissions';
 import { usePick } from '@/modules/approvals/approvalsUi';
+import { AttendanceSourceHelp } from './AttendanceSourceHelp';
 import { type CheckPerson, type CheckReason, type MonthCheck, WAITING, fixOf, groupsOf, isMonthNote, isSent, reasonChoices, reasonKey } from './monthModel';
 import { leaveForRow } from './returnToRow';
+import { Fold } from './RunAttendanceBlock';
 import { type Checked, isPayrollBusy } from './useMonthCheck';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
@@ -88,7 +90,14 @@ function Found({ check, wanted, onWanted }: { check: MonthCheck; wanted: string;
     <>
       {check.month_notes.filter(isMonthNote).map((note) => (
         <InlineMessage key={note} tone="info" className="mb-3">
-          {t(`payMonth.note.${note}`)}
+          <p>{t(`payMonth.note.${note}`)}</p>
+          {note === 'ATTENDANCE_SOURCE_CHANGED' ? (
+            <div className="mt-2 rounded-input bg-card text-card-foreground">
+              <Fold title={t('runAttendance.help')}>
+                <AttendanceSourceHelp upgradeOpen />
+              </Fold>
+            </div>
+          ) : null}
         </InlineMessage>
       ))}
       {isSent(check) ? <InlineMessage tone="info" className="mb-3">{t('payMonth.check.sent')}</InlineMessage> : null}

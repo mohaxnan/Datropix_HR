@@ -47,6 +47,7 @@ import {
   actionsFor,
   carriedOf,
   carriedTotal,
+  comparedItems,
   comparisonByEmployee,
   distinctLabels,
   downloadText,
@@ -56,6 +57,7 @@ import {
   itemColumns,
   itemKey,
   notPricedInRun,
+  notPricedText,
   payslipColumns,
   formatHours,
 } from './payrollModel';
@@ -66,6 +68,7 @@ import {
   type PayrollRun,
   type Payslip,
   type PayslipEmployee,
+  type RunAttendance,
   type RunComparison,
   type RunEntry,
   type RunEntryList,
@@ -86,6 +89,9 @@ import {
 } from './payrollUi';
 import { useReturnToRow } from './returnToRow';
 import { MoneyWarnings, generalWarnings, moneyWarnings } from './MoneyWarnings';
+import { PaidTwiceDialog } from './PaidTwiceDialog';
+import { type LoadedRunAttendance, readRepeats, sheetRefusalOf, twiceRefusalOf, useRunAttendance } from './runAttendance';
+import { RunAttendanceBlock, SheetLinks, SheetOvertime } from './RunAttendanceBlock';
 import { hasDayChanges, paidDaysText } from './WorkDays';
 import { type Chosen, PickBox, PrintResult, SelectionBar, usePayslipPrint } from './RunSelection';
 import { ROW_FACTS, type RowFact, factText } from './runSelectionModel';
@@ -124,6 +130,8 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   const late = lateNow(lateChanges, run);
   const refused = late?.step === 'refused' ? late : null;
   const returned = useRunReturn(run);
+  const attendance = useRunAttendance(run);
+  const sectionsRef = useRef<HTMLDivElement>(null);
 
   const mayManage = permissions.can(PERMISSION.payrollRunManage);
   const open = isOpenRun(run);
@@ -257,12 +265,21 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
       </p>
       <RunSteps run={run} />
       <Notice text={notice} />
+      <RunAttendanceBlock run={run} attendance={attendance} />
       <RunActions
         run={run}
         returned={returned}
         entityName={entities.name(run.legal_entity_id)}
         late={late}
-        onRefused={(at, people) => setLate({ step: 'refused', at, people, count: (refused?.count ?? 0) + 1 })}
+        onRefused={(at, people, sheet) => setLate({ step: 'refused', at, people, count: (refused?.count ?? 0) + 1, sheet })}
+        attendance={attendance}
+        onReviewEntries={() => {
+          setTab('entries');
+          requestAnimationFrame(() => {
+            sectionsRef.current?.focus();
+            sectionsRef.current?.scrollIntoView?.({ block: 'start' });
+          });
+        }}
         calculating={calculating}
         calculateHere={!bar && !refused}
         calculateFailure={bar ? null : calculateFailure}
@@ -289,17 +306,28 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
         }}
       />
       <LegalHintsNote items={items} onShow={tab === 'entries' ? null : () => setTab('entries')} />
-      <FilterTabs<Tab>
-        label={t('run.sections')}
-        value={tab}
-        onChange={setTab}
-        tabs={[
-          { key: 'employees', label: t('run.tab.employees') },
-          { key: 'entries', label: t('run.tab.entries') },
-        ]}
-      />
+      <div ref={sectionsRef} tabIndex={-1} className="scroll-mt-24 outline-none">
+        <FilterTabs<Tab>
+          label={t('run.sections')}
+          value={tab}
+          onChange={setTab}
+          tabs={[
+            { key: 'employees', label: t('run.tab.employees') },
+            { key: 'entries', label: t('run.tab.entries') },
+          ]}
+        />
+      </div>
       {returned.kind === 'loading' ? null : <ClosedNote run={run} returned={returned} mayManage={mayManage} />}
-      {tab === 'employees' ? <EmployeesSection month={month} changedEntries={changedEntries} chosen={chosen} onChosen={setChosen} /> : <EntriesPanel month={month} />}
+      {tab === 'employees' ? <EmployeesSection month={month} changedEntries={changedEntries} chosen={chosen} onChosen={setChosen} /> : (
+        <>
+          {attendance.state.status === 'ready' && attendance.state.data.overtime.length > 0 ? (
+            <div className="mb-4">
+              <SheetOvertime attendance={attendance.state.data} open />
+            </div>
+          ) : null}
+          <EntriesPanel month={month} />
+        </>
+      )}
       {bar ? (
         <UncalculatedBar
           run={run}
@@ -346,6 +374,8 @@ function RunActions({
   entityName,
   late,
   onRefused,
+  attendance,
+  onReviewEntries,
   calculating,
   calculateHere,
   calculateFailure,
@@ -357,7 +387,10 @@ function RunActions({
   entityName: string;
   /** The pay changed after the calculation: who, why and, once calculated again, by how much. */
   late: LateChanges | null;
-  onRefused: (at: 'send' | 'lock', people: LatePerson[]) => void;
+  onRefused: (at: 'send' | 'lock', people: LatePerson[], sheet?: boolean) => void;
+  attendance: LoadedRunAttendance;
+  /** Leads to the entries of the month. */
+  onReviewEntries: () => void;
   calculating: boolean;
   /** False while the bar under the table or the refusal has the button. */
   calculateHere: boolean;
@@ -382,6 +415,11 @@ function RunActions({
   /** Counts "send for approval" refused because entries changed (T-0168): each refusal takes the focus (T-0184). */
   const [sendRefused, setSendRefused] = useState(0);
   const refusedRef = useRef<HTMLDivElement>(null);
+  const sendRef = useRef<HTMLButtonElement>(null);
+  /** The same for a sheet that is not confirmed (T-0149). */
+  const [sheetRefused, setSheetRefused] = useState(0);
+  /** Something may be paid twice; the number = how often the accepted list was another one by then. */
+  const [twice, setTwice] = useState<number | null>(null);
   const monthLabel = useMonthLabel();
   useEffect(() => {
     if (sendRefused > 0) refusedRef.current?.focus();
@@ -390,32 +428,71 @@ function RunActions({
   // Calculated again: the refusal is about the old numbers.
   useEffect(() => setSendRefused(0), [run.calculated_at]);
 
-  function askSend() {
+  const known = attendance.state.status === 'ready' ? attendance.state.data : null;
+  const refusedLate = late?.step === 'refused' ? late : null;
+  /** Refused, and the sheet is open: calculating again comes after confirming it. */
+  const waitsForSheet = known ? known.state === 'OPEN' && (sheetRefused > 0 || refusedLate?.sheet === true) : sheetRefused > 0;
+
+  /** The numbers were calculated from another sheet, or from another place. */
+  function sheetChanged(at: 'send' | 'lock') {
+    onChanged({ ...run, needs_recalculation: true }, null);
+    onRefused(at, [], true);
+  }
+
+  async function askSend() {
     setSendFailure(null);
+    setSheetRefused(0);
+    if (known?.state === 'OPEN') {
+      // It may have been confirmed in another tab or by somebody else since the page was opened.
+      const now = await attendance.refresh();
+      if (now?.state === 'OPEN') return setSheetRefused((n) => n + 1);
+      if (now?.state === 'CHANGED') return sheetChanged('send');
+    }
     // Known to be refused: say so here instead of asking first.
-    if (late?.step === 'refused') return onRefused(late.at, late.people);
+    if (refusedLate) return onRefused(refusedLate.at, refusedLate.people, refusedLate.sheet);
     if (run.needs_recalculation) return setSendRefused((n) => n + 1);
     setConfirmSend(true);
   }
 
-  async function send() {
+  /** Somebody else calculated the run meanwhile: the page behind the dialog shows it as it is now. */
+  async function rereadRun() {
+    const fresh = await callApi(() => payrollApi.getRun(client, run.id));
+    if (fresh.ok) onChanged(fresh.data, null);
+  }
+
+  /** `acceptRepeats` = the mark of the list that was shown and found right. */
+  async function send(acceptRepeats?: string) {
     setBusy('review');
     setSendFailure(null);
-    const outcome = await callApi(() => payrollApi.review(client, run.id));
+    const outcome = await callApi(() => payrollApi.review(client, run.id, acceptRepeats));
     setBusy(null);
     if (!outcome.ok) {
+      const sheet = sheetRefusalOf(outcome.failure);
+      const repeats = twiceRefusalOf(outcome.failure);
+      if (sheet || repeats) {
+        setConfirmSend(false);
+        // Never sent again by itself: another list is shown and asked about.
+        setTwice((before) => (!repeats ? null : repeats === 'CHANGED' ? (before ?? 0) + 1 : 0));
+        if (repeats === 'CHANGED') void rereadRun();
+        if (sheet === 'CHANGED') sheetChanged('send');
+        if (sheet) void attendance.refresh();
+        if (sheet === 'NOT_CONFIRMED') setSheetRefused((n) => n + 1);
+        return false;
+      }
       const people = latePeopleOf(outcome.failure);
       if (!people && !outcome.failure.details.some((detail) => detail.field === 'run' && detail.code === 'ENTRIES_CHANGED')) {
         setSendFailure(outcome.failure);
         return false;
       }
       setConfirmSend(false);
+      setTwice(null);
       onChanged({ ...run, needs_recalculation: true }, null);
       if (people) onRefused('send', people);
       else setSendRefused((n) => n + 1);
       return false;
     }
     setConfirmSend(false);
+    setTwice(null);
     setSendRefused(0);
     onChanged(outcome.data, t('run.done.reviewed'));
     return false;
@@ -432,7 +509,7 @@ function RunActions({
         // The server put the run back to CALCULATED: close the dialog, say who and what to do next, and
         // show the run as it is now (read again; the page keeps its place, no full reload).
         setConfirmLock(false);
-        onRefused('lock', refused);
+        onRefused('lock', refused, sheetRefusalOf(outcome.failure) === 'CHANGED');
         const fresh = await callApi(() => payrollApi.getRun(client, run.id));
         onChanged(fresh.ok ? fresh.data : { ...run, status: 'CALCULATED', approved_at: null, needs_recalculation: true }, null);
         return false;
@@ -464,7 +541,7 @@ function RunActions({
       </Button>
     ) : null,
     actions.includes('review') && mayManage ? (
-      <Button key="review" type="button" disabled={!!busy} onClick={askSend}>
+      <Button key="review" ref={sendRef} type="button" disabled={!!busy} onClick={() => void askSend()}>
         <SendIcon aria-hidden="true" />
         {t('run.review')}
       </Button>
@@ -506,7 +583,8 @@ function RunActions({
       ) : null}
       {run.status === 'CALCULATED' ? <p className="text-sm text-muted-foreground">{t('run.reviewHint')}</p> : null}
       {buttons.length > 0 ? <div className="flex flex-wrap gap-2">{buttons}</div> : null}
-      {late ? <LateChangesPanel late={late} run={run} mayManage={mayManage} calculating={calculating} onCalculate={onCalculate} /> : null}
+      {waitsForSheet ? <SheetNotConfirmed key={`${sheetRefused}-${refusedLate?.count ?? 0}`} run={run} at={refusedLate?.at ?? 'send'} attendance={known} /> : null}
+      {late && !waitsForSheet ? <LateChangesPanel late={late} run={run} mayManage={mayManage} calculating={calculating} onCalculate={onCalculate} /> : null}
       {run.needs_recalculation && sendRefused > 0 && !late ? (
         <div
           key={sendRefused}
@@ -532,7 +610,7 @@ function RunActions({
           failure={isRunBusy(sendFailure) ? null : sendFailure}
           hasErrors={false}
           onClose={() => setConfirmSend(false)}
-          onSubmit={send}
+          onSubmit={() => send()}
           submitLabel={t('send.confirm')}
         >
           {isRunBusy(sendFailure) ? <RunBusy at="send" /> : null}
@@ -557,6 +635,28 @@ function RunActions({
           ) : null}
         </FormDialog>
       ) : null}
+      {twice !== null ? (
+        <PaidTwiceDialog
+          changed={twice}
+          read={() => readRepeats(client, run.id, () => readPayslips(client, run.id))}
+          sending={busy === 'review'}
+          failure={sendFailure}
+          onSend={(mark) => void send(mark)}
+          onNobody={() => {
+            setTwice(null);
+            setConfirmSend(true);
+            void rereadRun();
+          }}
+          onReview={() => {
+            setTwice(null);
+            onReviewEntries();
+          }}
+          onClose={() => {
+            setTwice(null);
+            requestAnimationFrame(() => sendRef.current?.focus());
+          }}
+        />
+      ) : null}
       {confirmLock ? (
         <FormDialog
           title={t('lock.title')}
@@ -577,6 +677,33 @@ function RunActions({
         </FormDialog>
       ) : null}
     </section>
+  );
+}
+
+/** Not sent or not locked, because the attendance sheet of the month is open: what to do, in its order, and the way there (T-0149). */
+function SheetNotConfirmed({ run, at, attendance }: { run: PayrollRun; at: 'send' | 'lock'; attendance: RunAttendance | null }) {
+  const { t } = usePayrollTranslation();
+  const monthLabel = useMonthLabel();
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => box.current?.focus(), []);
+  return (
+    <div
+      ref={box}
+      role="alert"
+      tabIndex={-1}
+      className="rounded-card outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+    >
+      <InlineMessage tone="danger">
+        <p className="font-semibold">{t(at === 'lock' ? 'lock.refusedTitle' : 'send.refusedTitle')}</p>
+        <p>{t('send.sheetOpen', { month: monthLabel(run.month) })}</p>
+        <ol className="my-1 list-decimal ps-5">
+          {(['confirm', 'calculate', 'send'] as const).map((step) => (
+            <li key={step}>{t(`send.sheetStep.${step}`)}</li>
+          ))}
+        </ol>
+        <SheetLinks run={run} attendance={attendance} openOnly />
+      </InlineMessage>
+    </div>
   );
 }
 
@@ -675,10 +802,10 @@ function RunTotals({ run }: { run: PayrollRun }) {
       </dl>
       {previous ? (
         <p className="mt-2 text-sm text-muted-foreground" role="status">
-          {previous.previous_run_id
-            ? t('totals.vsPrevious', { month: monthLabel(previous.previous_month) })
-            : t('totals.noPrevious', { month: monthLabel(previous.previous_month) })}{' '}
-          {previous.previous_run_id ? (
+          {t(comparedItems(previous) ? 'totals.vsPrevious' : previous.previous_run_id ? 'totals.emptyPrevious' : 'totals.noPrevious', {
+            month: monthLabel(previous.previous_month),
+          })}{' '}
+          {comparedItems(previous) ? (
             <span className={previous.net_difference === 0 ? '' : 'font-semibold text-foreground'}>
               <Sar halalas={previous.net_difference} signed unit />
             </span>
@@ -1066,8 +1193,7 @@ function EmployeesTable({
   // Beside the payslips on screen: after a recalculation both change together.
   const changes = uncalculatedChanges(entered, changedEntries, payslips.state.data.calculatedAt, run.needs_recalculation);
 
-  // Without a run last month the server marks everybody as new: then there is nothing to compare with.
-  const compared = comparison.state.status === 'ready' && comparison.state.data.previous_run_id ? comparison.state.data.items : undefined;
+  const compared = comparedItems(comparison.state.status === 'ready' ? comparison.state.data : null);
   const diffs = comparisonByEmployee(compared);
   const nameOf = (id: string) => {
     const found = directory.byId.get(id);
@@ -1156,7 +1282,8 @@ function EmployeesTable({
   const carriedCount = carriedLists.length;
   const carriedSum = carriedLists.reduce((total, lines) => total + carriedTotal(lines), 0);
   const notPriced = notPricedInRun(all);
-  const noAttendance = all.some((payslip) => payslip.warnings.includes('NO_ATTENDANCE_RECORDED'));
+  /** Notes of the calculation about the whole run, each said once. */
+  const runNotes = (['NO_ATTENDANCE_RECORDED', 'ATTENDANCE_SOURCE_CHANGED'] as const).filter((code) => all.some((payslip) => payslip.warnings.includes(code)));
   /** The item columns shown beside a total: none while it is closed, and never on a phone. */
   const shownItems = (group: ItemGroup) => {
     if (!wide || !opened[group]) return [];
@@ -1274,14 +1401,14 @@ function EmployeesTable({
       ) : null}
       {notPriced ? (
         <InlineMessage tone="warning" className="mb-2">
-          {t('run.notPriced', { ...notPriced })}
+          {t('run.notPriced', { employees: notPriced.employees, items: notPricedText(t, notPriced) })}
         </InlineMessage>
       ) : null}
-      {noAttendance ? (
-        <InlineMessage tone="warning" role="status" className="mb-2">
-          {t('warning.NO_ATTENDANCE_RECORDED')}
+      {runNotes.map((code) => (
+        <InlineMessage key={code} tone="warning" role="status" className="mb-2">
+          {t(`warning.${code}`)}
         </InlineMessage>
-      ) : null}
+      ))}
       {wide && rows.length > 0 ? (
         <p className="mb-2 text-sm text-muted-foreground">{t('table.openHint')}</p>
       ) : null}
@@ -1462,9 +1589,11 @@ function OvertimeRate({ payslip }: { payslip: Payslip }) {
   const { t } = usePayrollTranslation();
   const line = payslip.lines.find((one) => one.kind === 'EARNING' && one.code === 'OVERTIME');
   if (!line?.quantity || line.unit !== 'MINUTES') return null;
+  const fromSheet = payslip.facts.attendance?.overtime_minutes ?? 0;
   return (
     <span className="flex flex-col items-end text-xs text-muted-foreground">
       <span>{t('payslip.hours', { h: formatHours(line.quantity) })}</span>{' '}
+      {fromSheet > 0 ? <span>{t('runAttendance.accepted', { h: formatHours(fromSheet) })}</span> : null}{' '}
       <span>
         × <Sar halalas={Math.round((line.amount * 60) / line.quantity)} />
       </span>

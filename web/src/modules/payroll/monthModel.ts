@@ -28,6 +28,10 @@ export const REASON_CODES = [
   'LOAN_NOT_PAID_OUT',
   'LOAN_CHANGE_WAITING',
   'ATTENDANCE_NOT_PRICED',
+  'ATTENDANCE_LEFT_OUT',
+  'OVERTIME_TWICE',
+  'ADDED_DAYS_MAY_REPEAT',
+  'ATTENDANCE_DIFFERENCE_NOT_PAID',
   'PENALTIES_OVER_MONTHLY_CAP',
   'DEDUCTIONS_OVER_HALF_WAGE',
   'MANUAL_DEDUCTIONS_OVER_HALF_WAGE',
@@ -36,8 +40,9 @@ export const REASON_CODES = [
 ] as const;
 export const reasonKey = (code: string): string => ((REASON_CODES as readonly string[]).includes(code) ? code : 'OTHER');
 
-/** The two notes about the whole month. */
-export const isMonthNote = (code: string): boolean => code === 'ATTENDANCE_PARTIAL' || code === 'NO_ATTENDANCE_RECORDED';
+/** The notes about the whole month that have words. */
+const MONTH_NOTES = ['ATTENDANCE_PARTIAL', 'NO_ATTENDANCE_RECORDED', 'ATTENDANCE_NOT_CONFIRMED', 'ATTENDANCE_SOURCE_CHANGED'];
+export const isMonthNote = (code: string): boolean => MONTH_NOTES.includes(code);
 
 /** Where a button leads, and the key of its words (`payMonth.fix.*`). */
 export interface Fix {
@@ -50,7 +55,9 @@ type Checked = Pick<MonthCheck, 'month' | 'run_id' | 'run_status'>;
 /** The exact place to repair a reason; null when this user is known to have no way in. */
 export function fixOf(person: CheckPerson, reason: CheckReason, check: Checked, { can }: Permissions): Fix | null {
   const id = person.employee.id;
-  if (reason.approval_request_id) return { href: APPROVALS_PATHS.request(reason.approval_request_id), label: 'request' };
+  if (reason.approval_request_id) {
+    return can(PERMISSION.approvalsRead) ? { href: APPROVALS_PATHS.request(reason.approval_request_id), label: 'request' } : null;
+  }
   const file = can(PERMISSION.employeeRead);
   const change = file && can(PERMISSION.employeeWrite);
   switch (reason.place) {
@@ -61,7 +68,7 @@ export function fixOf(person: CheckPerson, reason: CheckReason, check: Checked, 
     case 'IDENTITY':
       return change ? { href: PEOPLE_PATHS.editEmployee(id, 'id_number'), label: 'identity' } : null;
     case 'LOAN':
-      return reason.record_id ? { href: LOANS_PATHS.loan(reason.record_id), label: 'loan' } : null;
+      return reason.record_id && can(PERMISSION.loansRead) ? { href: LOANS_PATHS.loan(reason.record_id), label: 'loan' } : null;
     case 'LEAVE_REQUEST':
     case 'ATTENDANCE_CORRECTION':
     case 'ATTENDANCE':

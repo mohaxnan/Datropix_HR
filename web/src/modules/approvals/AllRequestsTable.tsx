@@ -15,12 +15,15 @@ import { useApprovalsTranslation } from './useApprovalsTranslation';
 export function AllRequestsTable({
   items,
   href,
+  search,
   onReminder,
   onStale,
 }: {
   items: readonly RequestOverviewItem[];
   /** The address of this list, for the way back from a request. */
   href: string;
+  /** What was searched for: it goes along in memory, not in the address. */
+  search: string;
   onReminder: (id: string, next: ReminderState) => void;
   onStale: () => void;
 }) {
@@ -51,7 +54,7 @@ export function AllRequestsTable({
       <Link
         href={APPROVALS_PATHS.request(item.id)}
         data-request-link={item.id}
-        onClick={() => rememberOpened(item.id, href)}
+        onClick={() => rememberOpened(item.id, href, search)}
         className="font-medium text-primary underline-offset-4 hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center"
       >
         {pick(item.request_type_name_ar, item.request_type_name_en)}

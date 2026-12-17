@@ -12,6 +12,7 @@ import {
   carriedOf,
   carriedTotal,
   carryReasons,
+  comparedItems,
   componentCode,
   distinctLabels,
   entryServerErrors,
@@ -33,7 +34,7 @@ import {
   validateComponent,
   validateEntry,
 } from './payrollModel';
-import type { PayLine } from './payrollTypes';
+import type { ComparisonItem, PayLine } from './payrollTypes';
 
 const RUN = '90000000-0000-4000-8000-000000000001';
 const EMP = '0c000000-0000-4000-8000-000000000001';
@@ -392,12 +393,21 @@ describe('attendance counted but not priced (T-0169)', () => {
   const facts = { absent_days: 0, late_minutes: 0, unpaid_leave_days: 0, overtime_minutes: 0, attendance_computed_to: null };
 
   it('totals the flagged payslips only, and older payslips count as zero', () => {
-    expect(notPricedOf({ facts })).toEqual({ early: 0, short: 0, missing: 0 });
+    expect(notPricedOf({ facts })).toEqual({ early: 0, short: 0, missing: 0, overtime: 0 });
     expect(notPricedInRun([{ facts, warnings: ['NET_NEGATIVE'] }])).toBeNull();
     const flagged = (early: number, short: number, missing: number) => ({
       facts: { ...facts, early_leave_minutes: early, short_minutes: short, missing_punch_days: missing },
       warnings: ['ATTENDANCE_NOT_PRICED'],
     });
-    expect(notPricedInRun([flagged(120, 0, 1), { facts, warnings: [] }, flagged(30, 45, 2)])).toEqual({ employees: 2, early: 150, short: 45, missing: 3 });
+    expect(notPricedInRun([flagged(120, 0, 1), { facts, warnings: [] }, flagged(30, 45, 2)])).toEqual({ employees: 2, early: 150, short: 45, missing: 3, overtime: 0 });
   });
+});
+
+it('compares with last month only when that month has payslips', () => {
+  const item = (change: ComparisonItem['change']) => ({ employee_id: change, change }) as ComparisonItem;
+  expect(comparedItems(null)).toBeUndefined();
+  expect(comparedItems({ previous_run_id: null, items: [item('NEW')] })).toBeUndefined();
+  // A run that was never calculated: the server marks everybody as new.
+  expect(comparedItems({ previous_run_id: 'p', items: [item('NEW'), item('NEW')] })).toBeUndefined();
+  expect(comparedItems({ previous_run_id: 'p', items: [item('NEW'), item('SAME')] })).toHaveLength(2);
 });

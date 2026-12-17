@@ -36,7 +36,7 @@ export function EmployeeCustodyTab({ employeeId }: { employeeId: string }) {
       <div className="flex flex-wrap items-center gap-3">
         <ClearanceSummary state={clearance.state} />
         {clearance.state.status === 'ready' && clearance.state.data.cleared ? <PaperButton paper={{ kind: 'CLEARANCE', employeeId }} /> : null}
-        {steps.mayManage && !steps.isMe(employeeId) ? (
+        {steps.mayManage && steps.isMe(employeeId) === false ? (
           <Button type="button" className="ms-auto max-sm:h-11 max-sm:w-full" onClick={() => setAssigning(true)}>
             <UserPlusIcon aria-hidden="true" />
             {t('tab.assign')}

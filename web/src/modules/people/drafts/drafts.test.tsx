@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { usePathname } from '@/app/router';
@@ -139,6 +139,20 @@ describe('entering a person in steps', () => {
     expect(db.drafts.drafts).toEqual([]);
   });
 
+  it('pressed twice it makes one person', async () => {
+    const { db, saves } = await openSteps({ draft: full });
+    const button = await screen.findByRole('button', { name: 'أضفه موظفًا' });
+    // Both presses before React can draw the disabled button.
+    act(() => {
+      button.click();
+      button.click();
+    });
+    await waitFor(() => expect(db.employees).toHaveLength(13));
+    await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent('/people/employees/'));
+    expect(saves).toEqual(['POST']);
+    expect(db.employees).toHaveLength(13);
+  });
+
   it('shows what only the server knows at its field: the number belongs to another employee', async () => {
     const { user, db } = await openSteps({ draft: { ...full, employee_code: 'E1001' } });
     await user.click(await screen.findByRole('button', { name: 'أضفه موظفًا' }));
@@ -218,6 +232,64 @@ describe('when somebody else was there', () => {
     await user.click(await screen.findByRole('button', { name: 'احفظ واخرج' }));
     await waitFor(() => expect(window.location.pathname).toBe('/people/employee-drafts'));
     expect(db.drafts.drafts[0]!.data.first_name_ar).toBe('ريم');
+  });
+});
+
+describe("the browser's Back", () => {
+  const LIST = '/people/employees?status=ACTIVE';
+  /** The steps opened from a list, as a link would. */
+  async function fromList() {
+    window.history.replaceState(null, '', LIST);
+    window.history.pushState(null, '', NEW);
+    const made = setup();
+    const view = renderScreen(
+      <>
+        <Where />
+        <DraftRoutePage />
+      </>,
+      { client: made.client },
+    );
+    await screen.findByRole('navigation', { name: 'خطوات الإدخال' });
+    return { ...made, ...view, name: () => screen.getByLabelText(/الاسم الأول \(عربي\)/) };
+  }
+  const here = () => `${window.location.pathname}${window.location.search}`;
+
+  it('asks first and keeps what was typed; "leave" goes to where he came from', async () => {
+    const { user, name, saves } = await fromList();
+    await user.type(name(), 'ريم');
+    act(() => window.history.back());
+    const dialog = await screen.findByRole('dialog');
+    expect(here()).toBe(NEW);
+    await user.click(within(dialog).getAllByRole('button', { name: 'ابقَ هنا' })[0]!);
+    expect(name()).toHaveValue('ريم');
+    act(() => window.history.back());
+    await user.click(await screen.findByRole('button', { name: 'اخرج بلا حفظ' }));
+    await waitFor(() => expect(here()).toBe(LIST));
+    expect(saves).toEqual([]);
+  });
+
+  it('saved, one press leaves, also after the address changed', async () => {
+    const { user, name, db } = await fromList();
+    await user.type(name(), 'ريم');
+    await user.click(screen.getByRole('button', { name: 'احفظ' }));
+    await screen.findByText('حُفظ.');
+    expect(here()).toBe(`/people/employee-drafts/${db.drafts.drafts[0]!.id}`);
+    act(() => window.history.back());
+    await waitFor(() => expect(here()).toBe(LIST));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('a link after saving leaves one entry of the draft behind, not two', async () => {
+    const { user, name, db } = await fromList();
+    await user.type(name(), 'ريم');
+    await user.click(screen.getByRole('button', { name: 'احفظ' }));
+    await screen.findByText('حُفظ.');
+    await user.click(screen.getByRole('link', { name: 'قائمة من لم يكتمل إدخالهم' }));
+    await waitFor(() => expect(here()).toBe('/people/employee-drafts'));
+    act(() => window.history.back());
+    await waitFor(() => expect(here()).toBe(`/people/employee-drafts/${db.drafts.drafts[0]!.id}`));
+    act(() => window.history.back());
+    await waitFor(() => expect(here()).toBe(LIST));
   });
 });
 

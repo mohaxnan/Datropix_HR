@@ -236,9 +236,9 @@ describe('/notifications', () => {
   });
 
   it.each([
-    ['en', /was recorded for a later salary\. Recording it does not change your salary now\./],
-    ['ar', /لراتب لاحق\. تسجيله لا يغيّر راتبك الآن\./],
-  ] as const)('the notice of an attendance difference says that no salary changes now (%s)', async (locale, words) => {
+    ['en', /is in your salary\. Your payslip shows it\./],
+    ['ar', /في راتبك\. تفاصيله في قسيمة راتبك\./],
+  ] as const)('the notice of an attendance difference says that it is in the salary (%s)', async (locale, words) => {
     const db = createNotificationsDb([notification({ kind: 'ATTENDANCE_DIFFERENCE_ADDED', entity_type: 'ATTENDANCE_SHEET', params: { period: '2026-11' } })]);
     const { client } = mockApi(db);
     renderScreen(<NotificationsPage />, { client, locale });
@@ -274,15 +274,30 @@ describe('/notifications', () => {
   });
 
   it('tells the absent approver what became of his step, and sends him to the request (T-0206)', async () => {
-    const taken = (n: number, decision: string, request_type_code = 'leave') =>
-      notification({ id: notificationId(n), kind: 'APPROVAL_STEP_TAKEN', entity_type: 'APPROVAL_REQUEST', params: { request_type_code, decision, period: '2026-11' } });
-    const { client } = mockApi(createNotificationsDb([taken(1, 'HANDED_OVER'), taken(2, 'APPROVED'), taken(3, 'REJECTED'), taken(4, 'RETURNED', 'payroll_run'), taken(5, 'NEW_CODE')]));
+    const taken = (n: number, decision: string, request_type_code = 'leave', names: Over = {}) =>
+      notification({ id: notificationId(n), kind: 'APPROVAL_STEP_TAKEN', entity_type: 'APPROVAL_REQUEST', params: { request_type_code, decision, period: '2026-11' }, ...names });
+    const actor = { id: 'a1', employee_code: 'E1', full_name_ar: 'منى سالم', full_name_en: 'Mona Salem' };
+    const given_to = { id: 'a2', employee_code: 'E2', full_name_ar: 'فهد ناصر', full_name_en: 'Fahd Nasser' };
+    const named = [
+      taken(6, 'HANDED_OVER', 'leave', { actor, given_to }),
+      taken(7, 'HANDED_OVER', 'leave', { actor }),
+      taken(8, 'HANDED_OVER', 'payroll_run', { given_to }),
+      taken(9, 'APPROVED', 'payroll_run', { actor }),
+      taken(10, 'NEW_CODE', 'leave', { actor, given_to }),
+    ];
+    const { client } = mockApi(createNotificationsDb([taken(1, 'HANDED_OVER'), taken(2, 'APPROVED'), taken(3, 'REJECTED'), taken(4, 'RETURNED', 'payroll_run'), taken(5, 'NEW_CODE'), ...named]));
     renderScreen(<NotificationsPage />, { client });
-    expect(await screen.findByText('أُعطيت خطوتك لشخص آخر: طلب الإجازة لـموظف تجريبي. افتح الطلب لترى الاسمين والسبب.')).toBeInTheDocument();
-    expect(screen.getByText(/^اعتُمدت خطوتك بدلًا عنك: طلب الإجازة/)).toBeInTheDocument();
+    // A delegate reads no names and may no longer open the request: nothing is promised.
+    expect(await screen.findByText('أُعطيت خطوة كانت تنتظرك لشخص آخر: طلب الإجازة لـموظف تجريبي. السبب في الطلب، إن كان مفتوحًا لك.')).toBeInTheDocument();
+    expect(screen.getByText(/^اعتُمدت خطوة كانت تنتظرك بدلًا عنك: طلب الإجازة/)).toBeInTheDocument();
     expect(screen.getByText(/^رُفض بدلًا عنك: /)).toBeInTheDocument();
     expect(screen.getByText(/^أُعيد للتعديل بدلًا عنك: مسير رواتب نوفمبر 2026/)).toBeInTheDocument();
-    expect(screen.getByText(/^تصرّف شخص آخر في خطوتك: /)).toBeInTheDocument();
+    expect(screen.getByText(/^تصرّف شخص آخر في خطوة كانت تنتظرك: /)).toBeInTheDocument();
+    expect(screen.getByText('أُعطيت خطوتك إلى فهد ناصر بقرار من منى سالم: طلب الإجازة لـموظف تجريبي. السبب في الطلب.')).toBeInTheDocument();
+    expect(screen.getByText(/^أُعطيت خطوتك لشخص آخر بقرار من منى سالم: /)).toBeInTheDocument();
+    expect(screen.getByText(/^أُعطيت خطوتك إلى فهد ناصر: مسير رواتب نوفمبر 2026/)).toBeInTheDocument();
+    expect(screen.getByText(/^اعتُمدت خطوتك بدلًا عنك بقرار من منى سالم: مسير رواتب/)).toBeInTheDocument();
+    expect(screen.getByText(/^تصرّف منى سالم في خطوتك: /)).toBeInTheDocument();
   });
 
   describe('payroll run (T-0191)', () => {

@@ -263,6 +263,19 @@ pub trait AbsenceCalendar: Send + Sync {
     ) -> CalendarFuture<'a, Vec<PendingLeave>> {
         Box::pin(async { Ok(Vec::new()) })
     }
+
+    /// The share of the daily wage (basis points, 10000 = the whole day) that `date` loses as a day of a leave
+    /// of type `code`, with the leaves in force at `at` (None = now). 0 unless the implementation knows more.
+    fn lost_share<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _employee: Uuid,
+        _date: NaiveDate,
+        _code: &'a str,
+        _at: Option<chrono::DateTime<chrono::Utc>>,
+    ) -> CalendarFuture<'a, i32> {
+        Box::pin(async { Ok(0) })
+    }
 }
 
 /// No holidays and no leave (tests, and a deployment without the leave module).

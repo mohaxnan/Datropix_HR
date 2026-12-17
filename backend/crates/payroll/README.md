@@ -81,8 +81,41 @@ one entry per person with all reasons, what each does (`STOPS` / `CHANGES`) and 
 - Not here: active employees a run leaves out, and the stop before approval. T-0150 uses this check for both.
 
 `GET /v1/payroll/months/state` (same right): ATTENDANCE, REQUESTS, CALCULATE, SEND, APPROVE, LOCK, exactly one of them `NOW` until the run is
-locked, each with the people it waits for. Reads only. ATTENDANCE and REQUESTS do not hold the run (`required` false): payroll does not
-read the confirmed sheet yet (T-0149 part 3).
+locked, each with the people it waits for. Reads only. REQUESTS does not hold the run (`required` false); ATTENDANCE does, unless the
+company takes attendance from elsewhere (T-0149).
+
+## Attendance of a run (src/attendance_month.rs, attendance_difference.rs, run_attendance.rs, T-0149 part 3)
+`payroll.attendance_source`: `CONFIRMED_SHEET` (default), `LIVE` (as before; this is how a company turns the rule off) or `NONE`.
+- **Read once, stored with the payslip.** `facts.attendance` keeps the source, the versions of the sheets, what counted, the wages used and
+  the differences settled. No column and no table: "which sheet did this run use" is always read from there (`used_by`).
+- **Open sheet = trial**: calculated with the sheet as it stands, warning `ATTENDANCE_NOT_CONFIRMED`. Sending: 409 `run: ATTENDANCE_NOT_CONFIRMED`,
+  or `ATTENDANCE_CHANGED` when a sheet was confirmed or opened since (`gate`; the list shows `needs_recalculation`). Locking: `ATTENDANCE_CHANGED`
+  when a sheet the run used is not in force any more; the run goes back to CALCULATED. Reopening holds the run's row, so it never passes a
+  sending; a confirmation writes an audit row, which starts the check again.
+- **A sent run keeps its way of reading** (`Basis::of`): another setting, or an upgrade, never makes it bounce. A payslip without
+  `facts.attendance` is from the release before and is read as that release did (`Reading::Before`). Do not remove that path while such runs
+  can still be APPROVED.
+- **What counts**: absences not excused; late, early-leave and short minutes not waived, by the policy stored with the sheet, all of one day
+  together at most the day; accepted overtime in the line OVERTIME with the entered minutes. Early leave and short hours are never deducted
+  from LIVE. Approved short absences (T-0207) are deducted from no source. A missing punch never costs anything.
+- **Leave** is deducted by the leave module as it is now, but on a confirmed day as the sheet has it (`leave_as_confirmed`), else one day would
+  be taken as absence and as leave, or again by its difference. A sick day taken back since keeps the unpaid share it had at the confirmation
+  (`leave::payroll::lost_share_on`, from the request, which is never deleted); only its difference gives it back (q525-1).
+- **Somebody who moved** has the sheets of both legal entities; both must be confirmed.
+- **Twice?** Overtime entered beside overtime of the sheet: both are paid, warning `OVERTIME_TWICE`; days added beside a difference that pays a
+  day back: `ADDED_DAYS_MAY_REPEAT`. Sending then answers 409 `run: MAY_PAY_TWICE` with the people, until the entry is gone or HR sends
+  `accept_repeats` = the mark of the list HR saw (`repeats_check`: persons, reasons, amounts; audited). Another list by then: 409
+  `accept_repeats: CHANGED` with the new one (q529-3). Days taken off by hand beside absence: the older warning `DEDUCTED_DAYS_MAY_REPEAT`, which stops nothing.
+- **Another source than the last locked run**: `ATTENDANCE_SOURCE_CHANGED` on every payslip, once, so nobody overlooks the switch.
+
+**Differences.** What HR added to a salary is one line per earlier month, `ATTENDANCE_DIFFERENCE_yyyy_mm`, named after it: the earlier month
+priced twice (`Taken::pay`) with the policy of its sheet and the wages kept on its payslip. No social insurance. Paid: added after the caps were
+read, as a penalty refund. Taken: like a deduction HR entered, never cut. Only when the earlier payslip used that very version; otherwise the
+warning `ATTENDANCE_DIFFERENCE_NOT_PAID`. Once: no run takes an id that a payslip of another run holds; when the run it was added to is locked
+without it (no contract), the next one takes it. The employee is told when the run is locked.
+
+`GET /v1/payroll/runs/{id}/attendance` (`payroll.run.read`) is the block of the run page: source, state (LIVE, NONE, OPEN, READY, USED, CHANGED), sheets,
+overtime from the sheet beside the entered one, people left out, differences.
 
 ## Who was paid (src/payments.rs, T-0150 slice 1, migration 0056)
 `GET /v1/payroll/runs/{id}/payments` (`payroll.run.read`), `POST …/payments/record`, `POST …/payments/undo` (`payroll.run.manage`, one
@@ -190,8 +223,14 @@ effect moved). Same kind only, into a name in use; it cannot be undone.
 The locked payslip and its run never change. A row of `payroll_payslip_corrections` stands beside them: the paid lines, the right lines, the
 difference, the reason. Spec and reasons: card T-0203, slice 1.
 - **Right** = the month calculated again with today's data (`runs::months_of`, the reading half of a calculation) or the paid lines, then the
-  values HR types. Loans, penalties, refunds, LATE and earlier correction lines always stay as they were paid. What HR typed or kept once
+  values HR types. Loans, penalties, refunds, differences of other months and earlier correction lines always stay as they were paid, LATE too when the payslip
+  did not use a confirmed sheet. What HR typed or kept once
   (`by_hand`) stays in later corrections too.
+- **One day is settled once (T-0149).** Attendance is read as the corrected payslip read it (`Basis::of`). From a confirmed sheet: a day that changed
+  later is the sheet's difference and no part of the correction (**the difference wins**); ABSENCE, UNPAID_LEAVE, OVERTIME and LATE are not typed
+  (400 `USE_SHEET`); the preview says how many changed days wait on the sheet or were added to a salary. From live attendance: the correction
+  takes the day, because a difference pays nothing against such a payslip (`ATTENDANCE_DIFFERENCE_NOT_PAID`).
+  Known limit: a difference is priced with the wage on the payslip, not with a wage corrected later (card T-0203).
 - **Preview, then save** with the preview's `check`: 409 `CHANGED` when anything moved. So a save that is sent twice is stored once.
 - **Settled by later runs**: a line `CORRECTION_ADDED` / `CORRECTION_DEDUCTED` with `correction {id, month}` and the month in its name. Still owed = the
   difference less those lines on the payslips of other runs. There is no second counter; the row is locked while a run reads them.
@@ -239,7 +278,8 @@ as before. If the explanations make a file too large, one sentence replaces them
 - daily wage = monthly wage / 30 → absence days (attendance) and unpaid leave days (leave) deducted at it;
 - sick days below full pay (Art. 117, `leave::payroll::sick_reduced_days`): line `SICK_LEAVE_REDUCED` per tier =
   daily wage × days × unpaid share (`rate_bp` 2500 or 10000), official holidays excepted; not earned for Art. 93;
-- early leave, short hours and missing punches are NOT deducted: counts in `facts` + warning `ATTENDANCE_NOT_PRICED`;
+- early leave and short hours: lines `EARLY_LEAVE`, `SHORT_HOURS` at the minute wage, only from a sheet whose policy says MINUTE_RATE; not earned
+  for Art. 93. What the company chose nothing for, and every missing punch: counts in `facts` + warning `ATTENDANCE_NOT_PRICED`;
 - no punch of any source by any employee of the run in the month (Saudi days) → attendance changes no pay (no absence,
   lateness, early leave, short hours) + warning `NO_ATTENDANCE_RECORDED`; unpaid leave and sick tiers still apply (T-0182);
 - work days in a week come from the employee's lasting work pattern at the end of the month (own, else org unit, else company
@@ -257,7 +297,7 @@ as before. If the explanations make a file too large, one sentence replaces them
 
 ## Boundaries
 People data only through `people::payroll` (contracts, bank details) and `people::directory`; attendance through
-`attendance::report::compute` and `attendance::punches::any_punch`; unpaid leave through `leave::payroll::unpaid_days`, sick tiers
+`attendance::sheet::{pay_month, added_differences, corrected_month, versions_in_force, confirmations}`, `attendance::report::compute` and `attendance::punches::any_punch`; unpaid leave through `leave::payroll::unpaid_days`, sick tiers
 through `leave::payroll::sick_reduced_days`; legal-entity header through
 `tenancy::legal_entities::payroll_header`. The WPS file is returned, never sent; it carries IBANs and identity
 numbers and is never logged (the audit row holds counts only).

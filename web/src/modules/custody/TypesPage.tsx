@@ -126,13 +126,16 @@ function TypeCard({ type, onEdit }: { type: CustodyType; onEdit: (() => void) | 
   );
 }
 
-function UndertakingCard({ onEdit }: { onEdit: ((undertaking: CustodyUndertaking) => void) | null }) {
+function UndertakingCard(props: { onEdit: ((undertaking: CustodyUndertaking) => void) | null }) {
+  const { can } = usePermissions();
+  return can(PERMISSION.custodyAssignmentRead) ? <LoadedUndertaking {...props} /> : null;
+}
+
+function LoadedUndertaking({ onEdit }: { onEdit: ((undertaking: CustodyUndertaking) => void) | null }) {
   const { t } = useCustodyTranslation();
   const client = useApiClient();
   const dates = useDateFormatters();
-  const { can } = usePermissions();
   const { state, reload } = useApiLoad(() => custodyApi.undertaking(client), [client]);
-  if (!can(PERMISSION.custodyAssignmentRead)) return null;
   return (
     <section aria-labelledby="custody-undertaking" className="flex flex-col gap-3 rounded-card border border-border bg-card p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
