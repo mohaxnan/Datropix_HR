@@ -26,8 +26,8 @@ export function useAssignmentSteps(reload: () => void): {
   notice: ReactNode;
   say: (text: string) => void;
   mayManage: boolean;
-  /** Nobody closes or changes his own custody (the server refuses OWN_CUSTODY). */
-  isMe: (employeeId: string) => boolean;
+  /** Nobody closes or changes his own custody (the server refuses OWN_CUSTODY); null while it is not known yet. */
+  isMe: (employeeId: string) => boolean | null;
 } {
   const { t } = useCustodyTranslation();
   const client = useApiClient();
@@ -39,7 +39,7 @@ export function useAssignmentSteps(reload: () => void): {
   const [signing, setSigning] = useState<string | null>(null);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const mayManage = can(PERMISSION.custodyAssignmentManage);
-  const isMe = (employeeId: string) => me.state.status === 'ready' && me.state.data.employee_id === employeeId;
+  const isMe = (employeeId: string) => (me.state.status === 'loading' ? null : me.state.status === 'ready' && me.state.data.employee_id === employeeId);
 
   const done = (said: string) => {
     setDialog(null);
@@ -67,20 +67,20 @@ export function useAssignmentSteps(reload: () => void): {
     return (
       <>
         {mayManage && open && own ? <p className="max-w-60 text-xs text-muted-foreground">{t('own.note')}</p> : null}
-        {mayManage && !own && stage === 'DISPUTED' ? (
+        {mayManage && own === false && stage === 'DISPUTED' ? (
           <>
             <RowButton icon={PencilIcon} label={t('correct.open')} onClick={act('correct')} />
             <RowButton icon={CircleMinusIcon} label={t('cancelHandover.open')} onClick={act('cancel')} />
           </>
         ) : null}
-        {mayManage && !own && open && stage !== 'DISPUTED' ? (
+        {mayManage && own === false && open && stage !== 'DISPUTED' ? (
           <>
             <RowButton icon={UndoIcon} label={t('assets.return')} onClick={act('return')} />
             <RowButton icon={ArrowLeftRightIcon} label={t('assets.transfer')} onClick={act('transfer')} />
             <RowButton icon={CalendarClockIcon} label={t('expected.open')} onClick={act('expected')} />
           </>
         ) : null}
-        {mayManage && !own && stage === 'AWAITING_RECEIPT' ? (
+        {mayManage && own === false && stage === 'AWAITING_RECEIPT' ? (
           <RowButton icon={FileSignatureIcon} label={t('tab.recordSignedForm')} disabled={signing === assignment.id} onClick={() => void recordSignedForm(assignment)} />
         ) : null}
         <AssignmentPapers assignment={assignment} />

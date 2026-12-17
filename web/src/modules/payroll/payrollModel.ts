@@ -1,7 +1,7 @@
 import type { TFunction } from 'i18next';
 import { toLatinDigits } from '@/lib/digits';
 import { nameProblem } from './entryName';
-import type { CarriedLine, CarryReason, ComparisonItem, EntryKind, PayLine, Payslip, RunColumn, RunEntryInput, RunStatus } from './payrollTypes';
+import type { CarriedLine, CarryReason, ComparisonItem, EntryKind, PayLine, Payslip, RunColumn, RunComparison, RunEntryInput, RunStatus } from './payrollTypes';
 
 /** Halalas per riyal. Money never becomes a floating-point number on this side either. */
 export const HALALAS_PER_SAR = 100;
@@ -324,6 +324,15 @@ export function actionsFor(status: RunStatus): RunAction[] {
 export const RUN_STEPS: readonly RunStatus[] = ['DRAFT', 'CALCULATED', 'REVIEWED', 'APPROVED', 'LOCKED'];
 
 // --- comparison with the previous month ------------------------------------------------------------
+
+/**
+ * The people to compare with last month. Nothing without a run there, and nothing when that run was never calculated:
+ * the server then marks everybody as new (it also names those who are only in the month before).
+ */
+export function comparedItems(comparison: Pick<RunComparison, 'previous_run_id' | 'items'> | null): ComparisonItem[] | undefined {
+  if (!comparison?.previous_run_id || comparison.items.every((item) => item.change === 'NEW')) return undefined;
+  return comparison.items;
+}
 
 export function comparisonByEmployee(items: readonly ComparisonItem[] | undefined): Map<string, ComparisonItem> {
   return new Map((items ?? []).map((item) => [item.employee_id, item]));

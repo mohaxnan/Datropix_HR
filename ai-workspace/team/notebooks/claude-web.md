@@ -961,3 +961,10 @@
 - `LateChanges.refused.sheet` = refused because the sheet changed; nobody is named then, the comparison after the recalculation names them.
 - Words of the sheet page follow `sheet.policy.attendance_source` (`pay.truth`, `pay.do`, `pay.note`). Never write there that something changes pay without asking the source.
 - Mock: `db.attendance` (`runAttendanceMock.ts`). LIVE in tests unless they set it; the demo is CONFIRMED_SHEET and follows the sheet mock.
+## 62. 2026-12-17 — T-0227 web leftovers of the reviews (IN REVIEW, branch `task/T-0227-web-leftovers`, on #520)
+- `useLeaveGuard(unsaved, home)` also holds the browser's Back through a second history entry of the same page. Leave such a page with `guard.goTo`.
+- The search of `/all-requests` is state, not address (`searchOfOpened` brings it back from a request). A new filter that is a name: the same way.
+- `comparedItems(comparison)` decides whether there is a last month to compare with; do not test `previous_run_id` yourself.
+- A settings link with `needs` is offered only to the holder of that permission.
+- `refusalOf`: `member` = who decides (or would get the step), `caller` = who gives it away.
+- `isMe` of `useAssignmentSteps` is null while unknown: compare with `=== false`.

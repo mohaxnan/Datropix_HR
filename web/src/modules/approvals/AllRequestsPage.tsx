@@ -11,7 +11,7 @@ import { useTodayCivilDate } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { NotFoundPage } from '@/modules/home/NotFoundPage';
 import { saveBlob } from '@/modules/letters/lettersModel';
-import { type AllFilters, EXCEL_MAX, NO_FILTERS, allRequestsHref, allRequestsQuery, readAllFilters, takeOpened } from './allRequests';
+import { type AllFilters, EXCEL_MAX, NO_FILTERS, allRequestsHref, allRequestsQuery, readAllFilters, searchOfOpened, takeOpened } from './allRequests';
 import { AllRequestsFilters } from './AllRequestsFilters';
 import { AllRequestsTable } from './AllRequestsTable';
 import { approvalsApi } from './approvalsApi';
@@ -33,9 +33,11 @@ function AllRequests() {
   const { t } = useApprovalsTranslation();
   const client = useApiClient();
   const search = useLocationSearch();
-  const filters = readAllFilters(search);
+  // The typed name stays in memory: not in the address, and so not in the history of the browser.
+  const [q, setQ] = useState(() => searchOfOpened(allRequestsHref(readAllFilters(search))));
+  const filters = { ...readAllFilters(search), q };
   const href = allRequestsHref(filters);
-  const list = usePaged<RequestOverviewItem>((cursor) => approvalsApi.listAllRequests(client, allRequestsQuery(filters), cursor), [client, href]);
+  const list = usePaged<RequestOverviewItem>((cursor) => approvalsApi.listAllRequests(client, allRequestsQuery(filters), cursor), [client, href, q]);
   const { state } = list;
   const ready = state.status === 'ready';
   // The server's first answer decides whether this reader may know of the page at all.
@@ -51,7 +53,10 @@ function AllRequests() {
   // `total` stands beside the page of items in the same answer, so the two never come from different questions.
   const total = ready && 'total' in state.data && typeof state.data.total === 'number' ? state.data.total : null;
   const filtered = Object.values(filters).some((value) => value !== '');
-  const apply = (next: AllFilters) => navigate(allRequestsHref(next), { replace: true });
+  const apply = (next: AllFilters) => {
+    setQ(next.q);
+    navigate(allRequestsHref(next), { replace: true });
+  };
 
   return (
     <>
@@ -61,7 +66,7 @@ function AllRequests() {
         <p role="status" className="text-sm font-medium">
           {total === null ? '' : t('all.count', { count: total })}
         </p>
-        <ExcelButton key={href} filters={filters} total={total} />
+        <ExcelButton key={`${href} ${q}`} filters={filters} total={total} />
       </div>
       {state.status === 'loading' ? (
         <LoadingState lines={6} />
@@ -85,6 +90,7 @@ function AllRequests() {
           <AllRequestsTable
             items={list.items}
             href={href}
+            search={q}
             onReminder={(id, next) => list.update((items) => items.map((item) => (item.id === id ? { ...item, ...next } : item)))}
             onStale={list.reload}
           />

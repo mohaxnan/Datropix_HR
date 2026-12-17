@@ -47,6 +47,7 @@ import {
   actionsFor,
   carriedOf,
   carriedTotal,
+  comparedItems,
   comparisonByEmployee,
   distinctLabels,
   downloadText,
@@ -801,10 +802,10 @@ function RunTotals({ run }: { run: PayrollRun }) {
       </dl>
       {previous ? (
         <p className="mt-2 text-sm text-muted-foreground" role="status">
-          {previous.previous_run_id
-            ? t('totals.vsPrevious', { month: monthLabel(previous.previous_month) })
-            : t('totals.noPrevious', { month: monthLabel(previous.previous_month) })}{' '}
-          {previous.previous_run_id ? (
+          {t(comparedItems(previous) ? 'totals.vsPrevious' : previous.previous_run_id ? 'totals.emptyPrevious' : 'totals.noPrevious', {
+            month: monthLabel(previous.previous_month),
+          })}{' '}
+          {comparedItems(previous) ? (
             <span className={previous.net_difference === 0 ? '' : 'font-semibold text-foreground'}>
               <Sar halalas={previous.net_difference} signed unit />
             </span>
@@ -1192,8 +1193,7 @@ function EmployeesTable({
   // Beside the payslips on screen: after a recalculation both change together.
   const changes = uncalculatedChanges(entered, changedEntries, payslips.state.data.calculatedAt, run.needs_recalculation);
 
-  // Without a run last month the server marks everybody as new: then there is nothing to compare with.
-  const compared = comparison.state.status === 'ready' && comparison.state.data.previous_run_id ? comparison.state.data.items : undefined;
+  const compared = comparedItems(comparison.state.status === 'ready' ? comparison.state.data : null);
   const diffs = comparisonByEmployee(compared);
   const nameOf = (id: string) => {
     const found = directory.byId.get(id);
