@@ -2250,6 +2250,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/loans/{loan_id}/consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getLoanConsent"];
+        put?: never;
+        post: operations["answerLoanConsent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/loans/{loan_id}/consent/ask": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["askLoanConsent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/loans/{loan_id}/disburse": {
         parameters: {
             query?: never;
@@ -2370,6 +2402,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["getLoanTimeline"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/loans/missing-consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listLoansMissingConsent"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2909,6 +2957,38 @@ export interface paths {
             cookie?: never;
         };
         get: operations["getPayrollMonthState"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/open-differences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listOpenAttendanceDifferences"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/open-payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listOpenSalaries"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3536,6 +3616,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["exportWpsFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/underpaid-sick-leave": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listUnderpaidSickLeave"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -5525,13 +5621,14 @@ export interface paths {
         put?: never;
         /**
          * @description Needs `time.sheet.manage` covering the person; nobody decides his own (403 OWN_RECORD; the account owner may). ADD puts
-         *     the difference into the salary of `target_month`: a line of its own that names this month. The employee is told when
+         *     the difference into the salary of `salary_month`, else of `target_month`: a line of its own that names this month. The employee is told when
          *     that pay run is locked. IGNORE and SETTLE_OUTSIDE need a reason. It is
          *     final: a later change of the same day makes a new difference. 404 for an unknown id and for a person outside the
          *     caller's reach. 409 `difference_id` ALREADY_DECIDED, or SHEET_REOPENED when the sheet of the day is no longer confirmed
          *     by the same version; 409 `facts_key` DAY_CHANGED; with ADD also 409 `action` NO_OPEN_SHEET (no later month has an open sheet whose pay run was not sent),
          *     NOT_ON_SHEET (he is not employed there in that month), RECOVERY_OFF (it goes against the employee and the company does
-         *     not recover differences) or PAYROLL_BUSY; 400 `accepted_minutes` REQUIRED / INVALID_VALUE; 400 `reason` REQUIRED /
+         *     not recover differences) or PAYROLL_BUSY, and 409 `salary_month` MONTH_NOT_OPEN (that month cannot take it any more);
+         *     400 `salary_month` INVALID_FORMAT, or NOT_ALLOWED without ADD; 400 `accepted_minutes` REQUIRED / INVALID_VALUE; 400 `reason` REQUIRED /
          *     INVALID_LENGTH. Audited without the reason.
          */
         post: operations["decideTimeSheetDifference"];
@@ -9430,6 +9527,8 @@ export interface components {
              * @description Days of PENDING requests.
              */
             pending_x100: number;
+            /** @description SICK_TIERS only: the sick year the numbers are of. Left out when none runs on that day: the next sick day starts one, with all days free. */
+            sick_year?: null | components["schemas"]["LeaveSickYear"];
             /**
              * Format: int64
              * @description APPROVED days.
@@ -9573,7 +9672,7 @@ export interface components {
              *     PENDING or APPROVED (409 `leave_request_id` REQUEST_CLOSED afterwards); only HR removes one.
              */
             paper?: null | components["schemas"]["LeavePaper"];
-            /** @description How the days are paid (sick tiers; one entry for other types). */
+            /** @description How the days are paid; one entry for types without tiers. Sick leave: per rate, the best paid first, counted again at every reading while the leave is PENDING or APPROVED, because another leave can move its place in the sick year (T-0228). */
             pay_breakdown: components["schemas"]["PayTier"][];
             /** Format: uuid */
             requested_by_membership_id: string | null;
@@ -9630,6 +9729,11 @@ export interface components {
             taken_in_period_days: number;
             /** Format: int64 */
             used_x100: number;
+        };
+        /** @description A sick year (Art. 117): 12 months from the first sick day. */
+        LeaveSickYear: {
+            first_day: components["schemas"]["CivilDate"];
+            last_day: components["schemas"]["CivilDate"];
         };
         /**
          * @description CANCELLED = withdrawn before it was approved, or taken back by HR afterwards (then with `cancellation`).
@@ -9943,6 +10047,8 @@ export interface components {
             completed_via: components["schemas"]["CompletedVia"] | null;
             /** @description When the employee consented to an instalment above the policy share of his wage. */
             consent_at: components["schemas"]["Timestamp"] | null;
+            /** @description Whether the employee's consent is needed and there (T-0228). Only of a PENDING or ACTIVE loan with open installments, and only when loans are read or requested; left out otherwise. MISSING: the last approval (decision endpoint) and the payout answer 409 `consent` CONSENT_REQUIRED until a signed paper is on the loan. */
+            consent_check?: null | components["schemas"]["LoanConsentCheck"];
             created_at: components["schemas"]["Timestamp"];
             decided_at: components["schemas"]["Timestamp"] | null;
             /** @description The recorded payment; null while not paid out (and for loans from before T-0154). */
@@ -10039,6 +10145,88 @@ export interface components {
          * @enum {string}
          */
         LoanChangeStatus: "PENDING" | "APPROVED" | "APPLIED" | "NOT_APPLIED" | "REJECTED" | "CANCELLED";
+        /** @description An answer the employee gave, with the figures he saw. */
+        LoanConsentAnswer: {
+            answer: components["schemas"]["LoanConsentAnswerKind"];
+            answered_at: components["schemas"]["Timestamp"];
+            figures: components["schemas"]["LoanConsentFigures"];
+        };
+        /** @enum {string} */
+        LoanConsentAnswerKind: "AGREED" | "REFUSED";
+        /** @description What all running loans of the employee take together, against the limit that needs his consent (Art. 92, T-0228). */
+        LoanConsentCheck: {
+            /**
+             * Format: int64
+             * @description Above it the consent is needed, in basis points: the company's limit, at most 1000 (Art. 92).
+             */
+            limit_bp: number;
+            /** @description `YYYY-MM`: the month of this loan in which his loans take the most. */
+            month: string;
+            /**
+             * Format: int64
+             * @description `together` in basis points of the monthly contract wage of today; null without a wage.
+             */
+            share_bp: number | null;
+            state: components["schemas"]["LoanConsentState"];
+            /** @description Somebody else ticked the consent when the loan was requested. It does not count. */
+            ticked_for_him: boolean;
+            /** @description The installments of all his approved loans in that month, this loan included. */
+            together: components["schemas"]["Money"];
+        };
+        /** @description What the employee is asked to agree to. */
+        LoanConsentFigures: {
+            /** @description Its largest open installment. */
+            installment: components["schemas"]["Money"];
+            /** Format: int64 */
+            limit_bp: number;
+            /** @description Every running loan of his with an installment in that month, this one included. */
+            loans: components["schemas"]["LoanConsentPart"][];
+            /** @description `YYYY-MM`: the month in which his running loans take the most. */
+            month: string;
+            monthly_wage: components["schemas"]["Money"];
+            /** @description The amount of the loan. */
+            principal: components["schemas"]["Money"];
+            /**
+             * Format: int64
+             * @description `together` in basis points of `monthly_wage`.
+             */
+            share_bp: number;
+            /** @description What they take in that month, this loan included: the sum of `loans`. */
+            together: components["schemas"]["Money"];
+        };
+        /** @description The employee's answer, with the figures he saw (`figures` of the question). */
+        LoanConsentInput: {
+            answer: components["schemas"]["LoanConsentAnswerKind"];
+            installment: components["schemas"]["Money"];
+            /** Format: int64 */
+            share_bp: number;
+            together: components["schemas"]["Money"];
+        };
+        /** @description What one loan takes in the month of the question. */
+        LoanConsentPart: {
+            amount: components["schemas"]["Money"];
+            kind: components["schemas"]["LoanKind"];
+            /** Format: uuid */
+            loan_id: string;
+        };
+        /** @description The question of one loan and the answers so far. */
+        LoanConsentQuestion: {
+            /** @description His answers, the last one first. One that no longer counts (the figures changed) stays here. */
+            answers: components["schemas"]["LoanConsentAnswer"][];
+            /** @description His consent is missing and the reader is the employee: he can answer now. */
+            can_answer: boolean;
+            /** @description As on the loan; null for a loan that is closed or has no open installment. */
+            check: null | components["schemas"]["LoanConsentCheck"];
+            /** @description What he would agree to; null without a contract wage or an open installment. */
+            figures: null | components["schemas"]["LoanConsentFigures"];
+            /** Format: uuid */
+            loan_id: string;
+        };
+        /**
+         * @description Is the employee's consent needed, and is it there? NOT_NEEDED = all his loans together stay inside the limit; GIVEN = he agreed in the system; SIGNED_PAPER = a signed paper is on the loan; MISSING = no approval, no payout; REFUSED = the employee said no to these figures, so no approval and no payout (409 `consent` CONSENT_REFUSED); WAGE_UNKNOWN = no contract wage today, nothing is refused.
+         * @enum {string}
+         */
+        LoanConsentState: "NOT_NEEDED" | "GIVEN" | "SIGNED_PAPER" | "MISSING" | "REFUSED" | "WAGE_UNKNOWN";
         /** @description The recorded payment of the loan to the employee (made outside the system). Date, method and reference are the valid ones: those of the last correction, if there was one. */
         LoanDisbursement: {
             /** @description Every correction, oldest first. Left out when there are none. */
@@ -10056,7 +10244,7 @@ export interface components {
         LoanEventKind: "REQUESTED" | "APPROVED" | "REJECTED" | "CANCELLED" | "DISBURSED" | "DISBURSEMENT_CORRECTED" | "SHIFTED" | "INSTALLMENT_DEDUCTED" | "POSTPONED" | "RESCHEDULED" | "SETTLED_EARLY" | "SETTLED_EOS" | "COMPLETED" | "CHANGE_REQUESTED" | "CHANGE_DECIDED" | "CHANGE_CLOSED";
         /** @description A new loan or advance request. */
         LoanInput: {
-            /** @description The employee agrees to an instalment above the policy share of his wage (stored with the time). */
+            /** @description The employee agrees that his loans take more of his wage than the limit (stored with the time). Counts only when he sends the request himself: for somebody else it is not stored (T-0228). */
             consent?: boolean | null;
             /**
              * Format: uuid
@@ -10110,6 +10298,22 @@ export interface components {
             outstanding: components["schemas"]["Money"];
             principal: components["schemas"]["Money"];
         };
+        /** @description A running loan that takes more than the limit without a consent. */
+        LoanMissingConsent: {
+            check: components["schemas"]["LoanConsentCheck"];
+            employee: components["schemas"]["EmployeeRef"];
+            kind: components["schemas"]["LoanKind"];
+            /** Format: uuid */
+            loan_id: string;
+            /** @description The installments not deducted yet. */
+            open_amount: components["schemas"]["Money"];
+            /** @description AWAITING_PAYOUT (its payout is refused) or REPAYING (it goes on as it is). */
+            stage: components["schemas"]["LoanStage"];
+        };
+        LoanMissingConsentList: {
+            /** @description By employee code, then the oldest loan first. */
+            items: components["schemas"]["LoanMissingConsent"][];
+        };
         LoanNextInstallment: {
             amount: components["schemas"]["Money"];
             /** @description `YYYY-MM`. */
@@ -10136,7 +10340,7 @@ export interface components {
         /** @description What a loan request would be, without writing anything. */
         LoanPreview: {
             checks: components["schemas"]["EligibilityCheck"][];
-            /** @description The instalment is above the policy share of the wage, so the employee's written consent is asked for. */
+            /** @description With his other open loans he would pay back more of his wage in a month than the limit (the company's, at most 10 %), so his consent is needed: sent by himself as `consent`, or a signed paper on the loan. Without it the loan is neither approved nor paid out (T-0228). */
             consent_required: boolean;
             /** @description No FAIL line. */
             eligible: boolean;
@@ -10600,10 +10804,10 @@ export interface components {
          */
         NotificationEntityType: "APPROVAL_REQUEST" | "HR_LETTER" | "PAYSLIP" | "CUSTODY_ASSIGNMENT" | "VIOLATION" | "EMPLOYEE" | "IDENTITY_DOCUMENT" | "CONTRACT" | "SCHEDULE" | "TASK" | "LOAN" | "ATTENDANCE_SHEET" | "LEAVE_REQUEST" | "CUSTODY_REQUEST" | "CUSTODY_DAMAGE_CASE";
         /**
-         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED). Attendance sheet (T-0149, to the employee, `period` = the attendance month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan), ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his is in a salary: the pay run that takes it was locked). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an approved leave of his, `due_date` = its first day). Approvals (T-0206): APPROVAL_REMINDER (a request still waits for your decision: somebody reminded you, or the time limit is near; `due_date` = the limit or null, `pending_days` = days since it was sent), APPROVAL_STEP_TAKEN (a step that waited for you was given to somebody else or decided in your place; `decision` = HANDED_OVER / APPROVED / REJECTED / RETURNED, with `actor` and `given_to`). Custody (T-0154): CUSTODY_DISPUTED (to the custody officers: an employee reported a problem with a hand-over), CUSTODY_REQUEST_WAITING (to the custody officers: a request waits for the hand-over or the collection, `due_date` = the day wanted), CUSTODY_RETURN_DUE (to the employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to the custody officers), CUSTODY_REQUEST_CLOSED (to the employee: HR closed his approved request; the reason stands on it), CUSTODY_CHARGED (to the employee; his time to object starts when he opens the case), CUSTODY_CHARGE_OBJECTED (to who may answer it), CUSTODY_CHARGE_DECIDED (to the employee, `decision` = ACCEPTED / REDUCED / REJECTED / WAIVED). Attendance (T-0207, to the employee): SHORT_ABSENCE_WITHDRAWN (HR took back an approved short absence of his, `due_date` = its day). Salary payment (T-0150, `period` = the salary month): SALARY_PAID (to the employee: recorded as paid, did it arrive?), SALARY_RECEIPT_REMINDER (daily scan, once, to the employee who has not answered), SALARY_NOT_RECEIVED (to HR: an employee says that nothing arrived), SALARY_SHEET_RECORDED (to the employee: HR recorded that he signed for it; he can say that nothing arrived), SALARY_RECORD_UNDONE (to the employee: the record was withdrawn).
+         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED), LOAN_CONSENT_ASKED (his loans would take more of his wage than the limit: he says whether he agrees, T-0228). LOAN_CONSENT_ANSWERED goes to whoever requested the loan for him (`decision` = AGREED / REFUSED). Attendance sheet (T-0149, to the employee, `period` = the attendance month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan), ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his is in a salary: the pay run that takes it was locked). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an approved leave of his, `due_date` = its first day). Approvals (T-0206): APPROVAL_REMINDER (a request still waits for your decision: somebody reminded you, or the time limit is near; `due_date` = the limit or null, `pending_days` = days since it was sent), APPROVAL_STEP_TAKEN (a step that waited for you was given to somebody else or decided in your place; `decision` = HANDED_OVER / APPROVED / REJECTED / RETURNED, with `actor` and `given_to`). Custody (T-0154): CUSTODY_DISPUTED (to the custody officers: an employee reported a problem with a hand-over), CUSTODY_REQUEST_WAITING (to the custody officers: a request waits for the hand-over or the collection, `due_date` = the day wanted), CUSTODY_RETURN_DUE (to the employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to the custody officers), CUSTODY_REQUEST_CLOSED (to the employee: HR closed his approved request; the reason stands on it), CUSTODY_CHARGED (to the employee; his time to object starts when he opens the case), CUSTODY_CHARGE_OBJECTED (to who may answer it), CUSTODY_CHARGE_DECIDED (to the employee, `decision` = ACCEPTED / REDUCED / REJECTED / WAIVED). Attendance (T-0207, to the employee): SHORT_ABSENCE_WITHDRAWN (HR took back an approved short absence of his, `due_date` = its day). Salary payment (T-0150, `period` = the salary month): SALARY_PAID (to the employee: recorded as paid, did it arrive?), SALARY_RECEIPT_REMINDER (daily scan, once, to the employee who has not answered), SALARY_NOT_RECEIVED (to HR: an employee says that nothing arrived), SALARY_SHEET_RECORDED (to the employee: HR recorded that he signed for it; he can say that nothing arrived), SALARY_RECORD_UNDONE (to the employee: the record was withdrawn).
          * @enum {string}
          */
-        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_CHANGE_DECIDED" | "ATTENDANCE_OPEN_DAYS" | "ATTENDANCE_CONFIRMED" | "ATTENDANCE_DIFFERENCE_ADDED" | "LEAVE_CANCELLED" | "APPROVAL_REMINDER" | "APPROVAL_STEP_TAKEN" | "CUSTODY_DISPUTED" | "CUSTODY_REQUEST_WAITING" | "CUSTODY_RETURN_DUE" | "CUSTODY_RETURN_OVERDUE" | "CUSTODY_CHARGED" | "CUSTODY_CHARGE_OBJECTED" | "CUSTODY_CHARGE_DECIDED" | "CUSTODY_REQUEST_CLOSED" | "SHORT_ABSENCE_WITHDRAWN" | "SALARY_PAID" | "SALARY_RECEIPT_REMINDER" | "SALARY_NOT_RECEIVED" | "SALARY_SHEET_RECORDED" | "SALARY_RECORD_UNDONE";
+        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_CHANGE_DECIDED" | "LOAN_CONSENT_ASKED" | "LOAN_CONSENT_ANSWERED" | "ATTENDANCE_OPEN_DAYS" | "ATTENDANCE_CONFIRMED" | "ATTENDANCE_DIFFERENCE_ADDED" | "LEAVE_CANCELLED" | "APPROVAL_REMINDER" | "APPROVAL_STEP_TAKEN" | "CUSTODY_DISPUTED" | "CUSTODY_REQUEST_WAITING" | "CUSTODY_RETURN_DUE" | "CUSTODY_RETURN_OVERDUE" | "CUSTODY_CHARGED" | "CUSTODY_CHARGE_OBJECTED" | "CUSTODY_CHARGE_DECIDED" | "CUSTODY_REQUEST_CLOSED" | "SHORT_ABSENCE_WITHDRAWN" | "SALARY_PAID" | "SALARY_RECEIPT_REMINDER" | "SALARY_NOT_RECEIVED" | "SALARY_SHEET_RECORDED" | "SALARY_RECORD_UNDONE";
         /** @description The legal entity a notification is about, read live (T-0191). */
         NotificationLegalEntity: {
             /** Format: uuid */
@@ -10747,8 +10951,126 @@ export interface components {
          * @enum {string}
          */
         OnTimeout: "ESCALATE" | "AUTO_SKIP" | "DELEGATE" | "AUTO_APPROVE";
+        /** @description A changed day that no locked salary has paid or taken. */
+        OpenAttendanceDifference: {
+            /** @description What it is worth now; below zero = to be taken from the employee. Null while the month of the day has no payslip from its attendance sheet, and always with NOT_PRICED. */
+            amount: components["schemas"]["Money"] | null;
+            /**
+             * Format: int64
+             * @description Whole days from `since` to today in Saudi Arabia.
+             */
+            days_waiting: number;
+            /**
+             * Format: uuid
+             * @description `/v1/time/sheet-differences/{id}`.
+             */
+            difference_id: string;
+            employee: components["schemas"]["EmployeeRef"];
+            /** @description His last working day, when one is recorded. */
+            left_on: components["schemas"]["CivilDate"] | null;
+            /** Format: uuid */
+            legal_entity_id: string;
+            /** @description The month of the day (`YYYY-MM`). */
+            month: string;
+            /**
+             * Format: int64
+             * @description Overtime of the day that nobody accepted or refused; it is not in `amount`.
+             */
+            overtime_waiting_minutes: number;
+            /**
+             * Format: uuid
+             * @description The run of `run_month`; null when nobody created it yet (only in the month check).
+             */
+            run_id: string | null;
+            /** @description IN_RUN: the month of the run that has it (`YYYY-MM`). CONSENT_MISSING, OVER_LIMIT: of the latest run that did not take it. NOT_IN_RUN, PASSED: as `salary_month`. Else null. */
+            run_month: string | null;
+            /** @description The month whose salary HR added it to (`YYYY-MM`); null with UNDECIDED. */
+            salary_month: string | null;
+            /** @description When the change became known. */
+            since: components["schemas"]["Timestamp"];
+            state: components["schemas"]["OpenDifferenceState"];
+            work_date: components["schemas"]["CivilDate"];
+        };
+        /** @description A page of open differences. */
+        OpenAttendanceDifferencePage: {
+            /** @description The oldest day first. */
+            items: components["schemas"]["OpenAttendanceDifference"][];
+            page: components["schemas"]["PageInfo"];
+            /** @description Of everything that matches the filter, on every page. */
+            sum: components["schemas"]["OpenDifferenceSum"];
+        };
+        /**
+         * @description What a difference waits for, and so what to do. UNDECIDED: HR has not decided it, so decide it on the attendance sheet. NO_RUN: the salary month has no run, so nothing pays or takes it, until somebody creates that run. NOT_IN_RUN: the run of the salary month is open and does not have it yet, so calculate it again. PASSED: the run of the salary month was sent or locked without it; once that run is locked, the next run that is calculated takes it. CONSENT_MISSING: it is against the employee and the run of `run_month` did not take it, because the date of his written consent is not recorded; record it in that run, or in the next one when it is closed. OVER_LIMIT: it is against the employee and did not fit into what may be deducted in `run_month`; it is never split and the next run tries again. FINAL_SETTLEMENT: he left before the salary that would take it and no run covers him, so settle it in his final settlement. IN_RUN: a calculated run has it, and it is settled when that run is locked. NOT_PRICED: the month of the day was not paid from its attendance sheet, so no run can price it: settle it by hand.
+         * @enum {string}
+         */
+        OpenDifferenceState: "UNDECIDED" | "NO_RUN" | "NOT_IN_RUN" | "PASSED" | "CONSENT_MISSING" | "OVER_LIMIT" | "FINAL_SETTLEMENT" | "IN_RUN" | "NOT_PRICED";
+        /** @description How many differences, and their amounts on both sides. */
+        OpenDifferenceSum: {
+            /** Format: int64 */
+            count: number;
+            /** @description In favour of employees, 0 or above. */
+            to_pay: components["schemas"]["Money"];
+            /** @description Against employees, 0 or below. */
+            to_take: components["schemas"]["Money"];
+            /**
+             * Format: int64
+             * @description Differences without an amount: they are in no sum.
+             */
+            without_amount: number;
+        };
         /** @enum {string} */
         OpenMode: "DAILY" | "WEEKLY";
+        /** @description The net pay of one locked payslip that the employee does not have yet. */
+        OpenSalary: {
+            /** @description The whole net pay. */
+            amount: components["schemas"]["Money"];
+            /**
+             * Format: int64
+             * @description Whole days from `since` to today in Saudi Arabia.
+             */
+            days_waiting: number;
+            employee: components["schemas"]["PayslipEmployee"];
+            /** @description The caller's own salary: somebody else records it. */
+            is_own: boolean;
+            /** Format: uuid */
+            legal_entity_id: string;
+            /** @description `YYYY-MM`. */
+            month: string;
+            /** Format: uuid */
+            payslip_id: string;
+            /**
+             * Format: uuid
+             * @description The payment is recorded on the payments page of this run.
+             */
+            run_id: string;
+            /** @description DUE: since the lock, or since the last payment was undone. NOT_RECEIVED: since he said so. */
+            since: components["schemas"]["Timestamp"];
+            status: components["schemas"]["OpenSalaryStatus"];
+        };
+        /** @description A page of the salaries that are still due. The sums are of everything that matches the filter, on every page. */
+        OpenSalaryPage: {
+            due: components["schemas"]["OpenSalarySum"];
+            /** @description The oldest month first, then by employee code. */
+            items: components["schemas"]["OpenSalary"][];
+            not_received: components["schemas"]["OpenSalarySum"];
+            page: components["schemas"]["PageInfo"];
+            /**
+             * Format: int64
+             * @description Different employees.
+             */
+            people: number;
+        };
+        /**
+         * @description Why a salary is in the list. DUE: not paid yet. NOT_RECEIVED: recorded as paid, but the employee says that nothing arrived.
+         * @enum {string}
+         */
+        OpenSalaryStatus: "DUE" | "NOT_RECEIVED";
+        /** @description Salaries and their sum. Somebody who is due for two months counts twice. */
+        OpenSalarySum: {
+            amount: components["schemas"]["Money"];
+            /** Format: int64 */
+            salaries: number;
+        };
         /** @description An org unit. */
         OrgUnit: {
             /**
@@ -11391,6 +11713,10 @@ export interface components {
             month: string;
             /** @description About the whole month, not a person: ATTENDANCE_PARTIAL (days of the month are not over), NO_ATTENDANCE_RECORDED (nobody has a punch, so attendance changes no pay). */
             month_notes: string[];
+            /** @description Attendance differences of earlier months that no locked salary has paid or taken, whatever month they wait for, also of people this run does not cover; the oldest day first. Left out: those that HR added to exactly this month and that its run has (T-0231). */
+            open_differences?: components["schemas"]["OpenAttendanceDifference"][];
+            /** @description The sums of `open_differences`. */
+            open_differences_sum?: components["schemas"]["OpenDifferenceSum"];
             /**
              * Format: uuid
              * @description The run of the month; null when nobody created it yet.
@@ -11522,6 +11848,11 @@ export interface components {
         };
         /** @description What deleting a run takes away and sets free. */
         PayrollRunDeletion: {
+            /**
+             * Format: int64
+             * @description Changed attendance days of earlier months that the run pays or takes. They wait again, and no other run takes one whose salary month is this one: make the run again, or it stays in the list of open differences (T-0231).
+             */
+            attendance_differences?: number;
             /**
              * Format: int64
              * @description Corrections of earlier payslips that the run pays or takes back, in full or in part: that amount is
@@ -12671,6 +13002,8 @@ export interface components {
             after: components["schemas"]["PlannedInstallment"][];
             before: components["schemas"]["LoanInstallment"][];
             checks: components["schemas"]["EligibilityCheck"][];
+            /** @description HR cannot save this plan: it takes more than before, above the limit, and the employee's consent is missing (409 `consent` CONSENT_REQUIRED, T-0228). He can ask for the plan himself. */
+            consent_missing?: boolean;
             free_balance: components["schemas"]["Money"];
             ok: boolean;
         };
@@ -13806,7 +14139,9 @@ export interface components {
             wage_base: components["schemas"]["Money"];
             /**
              * @description NO_CONTRACT, NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
-             *     CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED.
+             *     CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED,
+             *     ATTENDANCE_DIFFERENCES_OPEN (changed attendance days that no run has: see `GET /v1/payroll/open-differences?employee_id=`;
+             *     they are not in `net_amount`).
              */
             warnings: string[];
         };
@@ -14062,6 +14397,8 @@ export interface components {
             legal_entity_id: string;
             /** @description The month of the confirmed sheet (`YYYY-MM`). */
             month: string;
+            /** @description PENDING only: every salary month that may take it now (`YYYY-MM`), the earliest first (= `target_month`). Send one as `salary_month` to choose another, for example when the earliest one will never have a pay run. */
+            open_months?: string[];
             /** @description The caller's own day: he cannot decide it (the account owner may). */
             own_record: boolean;
             reason: string | null;
@@ -14107,6 +14444,8 @@ export interface components {
             facts_key: string;
             /** @description 3–300 characters; required with IGNORE and SETTLE_OUTSIDE, and with ADD when not all waiting overtime is accepted. The employee may see it. */
             reason?: string | null;
+            /** @description With ADD only: one of `open_months`; `target_month` when it is left out. */
+            salary_month?: string | null;
         };
         /** @description A page of differences. */
         SheetDifferencePage: {
@@ -15574,6 +15913,31 @@ export interface components {
          * @enum {string}
          */
         TypeLifecycle: "DRAFT" | "PUBLISHED";
+        /** @description A locked payslip that would have been higher (T-0228). */
+        UnderpaidSickLeave: {
+            /** @description `paid_deduction` − `right_deduction`, always > 0. The correction can differ when something else of the month changed too. */
+            difference: components["schemas"]["Money"];
+            employee: components["schemas"]["EmployeeRef"];
+            /** @description `YYYY-MM`. */
+            month: string;
+            /** @description What the payslip took for sick days, or its last correction that stands. */
+            paid_deduction: components["schemas"]["Money"];
+            /** @description What it should have taken. */
+            right_deduction: components["schemas"]["Money"];
+            /**
+             * Format: uuid
+             * @description Correct it at `/v1/payroll/runs/{run_id}/payslips/{employee.id}/corrections`.
+             */
+            run_id: string;
+            /** @description Who pays it once the correction is made. */
+            waits_for: components["schemas"]["PayslipCorrectionWaitsFor"];
+        };
+        UnderpaidSickLeaveList: {
+            /** @description The oldest month first, then by employee code. */
+            items: components["schemas"]["UnderpaidSickLeave"][];
+            /** @description The sum of `difference`. */
+            total_difference: components["schemas"]["Money"];
+        };
         /** @description Days not paid, or not paid in full, for one reason. */
         UnpaidDays: {
             amount: components["schemas"]["Money"] | null;
@@ -21535,6 +21899,103 @@ export interface operations {
             };
         };
     };
+    getLoanConsent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                loan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The figures the employee is asked to agree to, whether his consent is missing, and his answers so far. `can_answer` is true only for the employee himself. Needs `loans.loan.read` on the employee. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoanConsentQuestion"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    answerLoanConsent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                loan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoanConsentInput"];
+            };
+        };
+        responses: {
+            /** @description The employee answers on his OWN loan (`loans.loan.request`), once, with the figures he saw. 403 for anyone else, whatever his role. 409 `together` STALE when the figures changed meanwhile, `answer` ALREADY_ANSWERED when his other answer stands, `answer` NOT_ASKED when no consent is missing, `answer` TOO_MANY after 100 answers; the same answer again changes nothing. Figures that get worse ask him again. Audited; whoever requested the loan for him gets LOAN_CONSENT_ANSWERED. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoanConsentQuestion"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    askLoanConsent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                loan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description HR asks the employee for his answer: notice LOAN_CONSENT_ASKED, at most one a day for a loan. Needs `loans.loan.request_on_behalf` on the employee; never on one's own loan. 409 `answer` NOT_ASKED when no consent is missing, `employee_id` NO_ACCOUNT when he has no user (he signs a paper). Changes nothing on the loan. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoanConsentQuestion"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     disburseLoan: {
         parameters: {
             query?: never;
@@ -21550,7 +22011,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Records that the approved loan was paid to the employee OUTSIDE the system (no money moves). Needs `loans.loan.disburse` on the employee; never on one's own loan. Once only (409 ALREADY_DISBURSED). Installments whose month passed shift by whole months; payroll deducts only paid-out loans. Audited, event `loan.disbursed`, notice LOAN_DISBURSED. */
+            /** @description Records that the approved loan was paid to the employee OUTSIDE the system (no money moves). Needs `loans.loan.disburse` on the employee; never on one's own loan. Once only (409 ALREADY_DISBURSED). 409 `consent` CONSENT_REQUIRED while the loan needs the employee's consent and has none (`consent_check`). Installments whose month passed shift by whole months; payroll deducts only paid-out loans. Audited, event `loan.disbursed`, notice LOAN_DISBURSED. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -21797,6 +22258,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LoanTimeline"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listLoansMissingConsent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every approved loan that, with the employee's other running loans, takes more of his wage in a month than the limit (the company's, at most 10 %) and has neither his own consent nor a signed paper. Reads only: a running loan goes on, a paper on it or a lower schedule takes it off the list. Needs `loans.loan.read` for the whole company. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoanMissingConsentList"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -22943,6 +23433,92 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PayrollMonthState"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listOpenAttendanceDifferences: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                employee_id?: string;
+                legal_entity_id?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                /** @description The month of the changed day (`YYYY-MM`). */
+                month?: string;
+                /** @description Part of the name or the employee code (at most 100 characters). */
+                q?: string;
+                /** @description The month whose salary HR added it to (`YYYY-MM`). */
+                salary_month?: string;
+                /** @description What it waits for. */
+                state?: "UNDECIDED" | "NO_RUN" | "NOT_IN_RUN" | "PASSED" | "CONSENT_MISSING" | "OVER_LIMIT" | "FINAL_SETTLEMENT" | "IN_RUN" | "NOT_PRICED";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every attendance difference of the company that no locked salary has paid or taken, over all months and with the reason it waits, the oldest day first, also of people who left. Needs payroll.run.read. 400 `month` / `salary_month` INVALID_FORMAT, `q` TOO_LONG. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenAttendanceDifferencePage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listOpenSalaries: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                legal_entity_id?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                /** @description Only those that wait at least this many days. */
+                min_days?: number;
+                /** @description The salary month (`YYYY-MM`). */
+                month?: string;
+                /** @description Part of the name or the employee code (at most 100 characters). */
+                q?: string;
+                status?: "DUE" | "NOT_RECEIVED";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Who is still due over all locked months, by name, the oldest month first: not paid yet, or the employee says that nothing arrived. Needs payroll.run.read. Months locked before payments were recorded are not in it. 400 `month` INVALID_FORMAT, `q` TOO_LONG. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenSalaryPage"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -24308,6 +24884,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WpsFile"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listUnderpaidSickLeave: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The locked payslips that took more for sick leave than Art. 117 allows (its year starts with the first sick leave) and are not corrected yet, the oldest month first, also of people who left. Reads only: HR corrects each one with a payslip correction. Needs payroll.run.read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnderpaidSickLeaveList"];
                 };
             };
             /** @description Any error, in the standard error format. */

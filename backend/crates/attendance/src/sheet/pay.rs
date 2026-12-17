@@ -13,6 +13,7 @@ use kernel::AppError;
 use people::directory::EmployeeFacts;
 use people::entities::entity_histories;
 use serde_json::Value;
+use sqlx::Row;
 use tenancy::settings::SheetPolicy;
 use uuid::Uuid;
 
@@ -278,6 +279,61 @@ pub async fn added_differences(
         .collect())
 }
 
+/// A changed day that HR has not decided, or added to a salary (T-0231). Whether a salary paid it already,
+/// only payroll knows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenDay {
+    pub id: Uuid,
+    pub employee: Uuid,
+    pub entity: Uuid,
+    pub date: NaiveDate,
+    /// The first day of the month the day belongs to.
+    pub month: NaiveDate,
+    pub version: Uuid,
+    /// The first day of the month whose salary takes it; None while HR has not decided.
+    pub salary_month: Option<NaiveDate>,
+    /// Overtime of the day that nobody accepted or refused yet.
+    pub overtime_waiting_minutes: i64,
+    pub created_at: DateTime<Utc>,
+}
+
+/// The [`OpenDay`]s of the company, or of one legal entity; the oldest day first.
+pub async fn open_days(tx: &mut TenantTx, entity: Option<Uuid>) -> Result<Vec<OpenDay>, AppError> {
+    let rows = sqlx::query(
+        "SELECT d.id, d.employee_id, s.legal_entity_id, d.work_date, s.month, d.version_id, \
+                t.month AS salary_month, d.created_at, \
+                COALESCE((d.day_after->>'overtime_waiting_minutes')::bigint, 0) AS overtime_waiting \
+         FROM time_sheet_differences d \
+         JOIN time_sheet_versions v ON v.tenant_id = d.tenant_id AND v.id = d.version_id \
+         JOIN time_sheets s ON s.tenant_id = v.tenant_id AND s.id = v.sheet_id \
+         LEFT JOIN time_sheets t ON t.tenant_id = d.tenant_id AND t.id = d.settled_sheet_id \
+         WHERE d.tenant_id = $1 AND ($2::uuid IS NULL OR s.legal_entity_id = $2) \
+           AND (d.status = 'ADDED' OR (d.status = 'PENDING' AND s.current_version_id = d.version_id)) \
+         ORDER BY d.work_date, d.id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(entity)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read open attendance differences"))?;
+    rows.iter()
+        .map(|row| {
+            Ok(OpenDay {
+                id: row.try_get("id")?,
+                employee: row.try_get("employee_id")?,
+                entity: row.try_get("legal_entity_id")?,
+                date: row.try_get("work_date")?,
+                month: row.try_get("month")?,
+                version: row.try_get("version_id")?,
+                salary_month: row.try_get("salary_month")?,
+                overtime_waiting_minutes: row.try_get("overtime_waiting")?,
+                created_at: row.try_get("created_at")?,
+            })
+        })
+        .collect::<Result<Vec<_>, sqlx::Error>>()
+        .map_err(query_failed("decode open attendance differences"))
+}
+
 /// A person's month as it was settled before some differences and after them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CorrectedMonth {
@@ -290,7 +346,8 @@ pub struct CorrectedMonth {
 }
 
 /// The days of `employee` on the confirmed `version` with every difference settled until the last of
-/// `differences` was; `after` counts `differences` themselves too. None for an unknown version.
+/// `differences` was; `after` counts `differences` themselves too, also one HR has not decided (it comes
+/// last). None for an unknown version.
 pub async fn corrected_month(
     tx: &mut TenantTx,
     version: Uuid,
@@ -314,9 +371,10 @@ pub async fn corrected_month(
     let known = reconcile::confirmed_days(tx, version, employee).await?;
     let rows: Vec<(Uuid, NaiveDate, Value)> = sqlx::query_as(
         "SELECT id, work_date, day_after FROM time_sheet_differences \
-         WHERE tenant_id = $1 AND version_id = $2 AND employee_id = $3 AND status IN ('ADDED', 'SETTLED_OUTSIDE') \
-           AND decided_at <= (SELECT max(decided_at) FROM time_sheet_differences \
-                              WHERE tenant_id = $1 AND id = ANY($4)) \
+         WHERE tenant_id = $1 AND version_id = $2 AND employee_id = $3 \
+           AND (id = ANY($4) OR (status IN ('ADDED', 'SETTLED_OUTSIDE') \
+                AND decided_at <= COALESCE((SELECT max(decided_at) FROM time_sheet_differences \
+                                            WHERE tenant_id = $1 AND id = ANY($4)), 'infinity'::timestamptz))) \
          ORDER BY decided_at, created_at, id",
     )
     .bind(tenant)

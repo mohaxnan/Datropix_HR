@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { callApi, useApiLoad } from '@/lib/apiResult';
-import { usePermissions } from '@/lib/permissions';
+import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { Notice } from '@/modules/approvals/approvalsUi';
 import { NotFoundPage } from '@/modules/home/NotFoundPage';
 import { formatSar } from '@/modules/payroll/payrollModel';
@@ -16,23 +16,29 @@ import { useEmployeeDirectory, useMyEmployee } from '@/modules/time/timeUi';
 import { CancelLoanDialog, PostponeDialog, RescheduleDialog } from './ChangeDialogs';
 import { ChangeRequestDialog } from './ChangeRequestDialog';
 import { ChangeRequests } from './ChangeRequests';
+import { AskConsent, ConsentAnswers } from './ConsentAnswers';
+import { ConsentPage } from './ConsentPage';
 import { CorrectPayoutDialog } from './CorrectPayoutDialog';
 import { EndRequestDialog } from './EndRequestDialog';
+import { LoanConsentNote, goToPapers } from './LoanConsent';
 import { loansApi } from './loansApi';
-import { LoanPapers } from './LoanPapers';
+import { LoanPapers, mayOpenPapers } from './LoanPapers';
 import { LoanFacts, PayoutFacts, Schedule, StageNote } from './LoanSections';
 import { LoanTimeline } from './LoanTimeline';
 import { freeInstallments, loanActions, recordActions } from './loansModel';
 import { useMonthLabel } from './loansUi';
 import type { EarlySettlement, Loan, LoanChangeRequest } from './loanTypes';
-import { LOANS_PATHS, readLoanPath } from './paths';
+import { LOANS_PATHS, readConsentPath, readLoanPath } from './paths';
 import { PayoutDialog } from './PayoutDialog';
 import { SettleDialog } from './SettleDialog';
 import { useLoansTranslation } from './useLoansTranslation';
 
-/** `/loans/<id>`: the id comes from the path. */
+/** `/loans/<id>` and `/loans/<id>/consent`: the id comes from the path. */
 export function LoanRoutePage() {
-  const id = readLoanPath(usePathname());
+  const pathname = usePathname();
+  const asked = readConsentPath(pathname);
+  const id = readLoanPath(pathname);
+  if (asked) return <ConsentPage id={asked} />;
   return id ? <LoanPage id={id} /> : <NotFoundPage />;
 }
 
@@ -81,6 +87,7 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
   // Until it is known whose loan this is, nothing is offered: nobody acts on their own loan.
   const known = me.state.status === 'ready';
   const own = me.state.status === 'ready' && me.state.data.employee_id === loan.employee_id;
+  const opensPapers = mayOpenPapers(permissions.can);
   const actions = loanActions(loan, { own, can: permissions.can });
   // One open request at a time; until the requests are read, asking for another is not offered.
   const mayAsk = changes.state.status === 'ready' && !requests.some((request) => request.status === 'PENDING');
@@ -139,7 +146,10 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
     saved(next, [t('postpone.done'), ...moves].join(' '));
   }
 
-  const main = ACTIONS.find(({ action }) => actions[action])?.action;
+  // Without his consent the server refuses the payout: nobody is told to pay him now, and it is not the main button.
+  const consent = loan.consent_check?.state;
+  const payoutStopped = loan.stage === 'AWAITING_PAYOUT' && (consent === 'MISSING' || consent === 'REFUSED');
+  const main = payoutStopped ? undefined : ACTIONS.find(({ action }) => actions[action])?.action;
   const waits: Partial<Record<Action, boolean>> = { requestChange: !mayAsk, settle: changes.state.status !== 'ready' };
   const offered = known ? ACTIONS.filter(({ action }) => actions[action] && !waits[action]) : [];
   const dialogProps = { loan, onClose: close, onRefused: () => void readAgain() };
@@ -173,7 +183,22 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
           </button>
         </InlineMessage>
       ) : null}
-      {known || loan.stage === 'AWAITING_APPROVAL' ? <StageNote loan={loan} own={own} /> : null}
+      {(known && (own || !payoutStopped)) || loan.stage === 'AWAITING_APPROVAL' ? <StageNote loan={loan} own={own} /> : null}
+      {known && loan.consent_check ? (
+        <LoanConsentNote
+          check={loan.consent_check}
+          stage={loan.stage}
+          own={own}
+          onPapers={opensPapers ? goToPapers : undefined}
+          answerAt={LOANS_PATHS.consent(loan.id)}
+          className="mb-4"
+        >
+          <ConsentAnswers loanId={loan.id} state={loan.consent_check.state} own={own} revision={revision} />
+          {loan.consent_check.state === 'MISSING' && !own && permissions.can(PERMISSION.loansRequestOnBehalf) ? (
+            <AskConsent loanId={loan.id} name={name} onChanged={() => void readAgain()} />
+          ) : null}
+        </LoanConsentNote>
+      ) : null}
       <LoanFacts loan={loan} />
       <PayoutFacts loan={loan} onCorrect={known && correctPayout ? () => setCorrecting(true) : null} />
       {known ? <LoanPapers loan={loan} name={name} own={own} onClosed={() => void readAgain()} /> : null}

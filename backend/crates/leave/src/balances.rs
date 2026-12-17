@@ -1,15 +1,15 @@
 //! Balances per employee (card T-0118 D2, D3, D5), in hundredths of a day:
 //! - ACCRUAL (annual): entitled = accrued from the hire date to `as_of` (or the end date);
 //!   available = entitled + adjustments − used − pending;
-//! - SICK_TIERS (sick): entitled = the tier total; used / pending = sick days that start in the
-//!   365 days up to `as_of`.
+//! - SICK_TIERS (sick): entitled = the tier total; used / pending = the sick days of the sick year `as_of`
+//!   falls in (Art. 117: it starts with the first sick leave, T-0228), of leaves that start by `as_of`.
 //!
 //! `used` of ACCRUAL types is the stored total of APPROVED requests (written by the decision job),
 //! `pending` is computed from PENDING requests.
 
 use access::Caller;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
-use chrono::{Days, NaiveDate};
+use chrono::NaiveDate;
 use db::TenantTx;
 use kernel::{AppError, CivilDate};
 use people::directory::EmployeeFacts;
@@ -18,6 +18,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::law::{self, BalanceRule};
+use crate::tiers::{self, DaysOff, StoredLeave, YearUse};
 use crate::types::{LeaveType, current_versions};
 use crate::{
     LEAVE_MANAGE, LEAVE_READ, Leave, ensure_setup, field_error, is_type_code, query_failed,
@@ -49,6 +50,28 @@ pub struct LeaveBalance {
     /// null when every day counts.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub not_counted: Option<LeaveNotCounted>,
+    /// SICK_TIERS only: the sick year the numbers are of. Left out when none runs on that day: the next sick
+    /// day starts one, with all days free.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sick_year: Option<LeaveSickYear>,
+}
+
+/// A sick year (Art. 117): 12 months from the first sick day.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LeaveSickYear {
+    pub first_day: CivilDate,
+    pub last_day: CivilDate,
+}
+
+impl LeaveSickYear {
+    fn from(first: NaiveDate) -> Self {
+        let after = law::after_sick_year(first);
+        LeaveSickYear {
+            first_day: CivilDate::from_naive(first),
+            last_day: CivilDate::from_naive(after.pred_opt().unwrap_or(after)),
+        }
+    }
 }
 
 /// Days of a balance that are not counted, and why.
@@ -201,6 +224,7 @@ pub(crate) async fn balance_of(
 ) -> Result<LeaveBalance, AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
     let mut cap_days = 0;
+    let mut sick_year = None;
     let (entitled, adjustment, used, pending, forfeited) = match leave_type.balance_rule {
         BalanceRule::Accrual => {
             let until = employee.end_date.map_or(as_of, |end| end.min(as_of));
@@ -227,8 +251,7 @@ pub(crate) async fn balance_of(
             .await
             .map_err(query_failed("read balance"))?;
             let (adjustment, used) = stored.unwrap_or_default();
-            let pending =
-                days_with_status(tx, employee.id, &leave_type.code, "PENDING", None).await?;
+            let pending = pending_days(tx, employee.id, &leave_type.code).await?;
             let (forfeited, cap) =
                 forfeited_of(tx, employee, &leave_type.code, until, accrual).await?;
             cap_days = cap;
@@ -236,14 +259,15 @@ pub(crate) async fn balance_of(
         }
         BalanceRule::SickTiers => {
             let total = law::tiers_total(leave_type.pay_tiers.as_deref().unwrap_or_default());
-            let window = sick_window(as_of);
-            let used =
-                days_with_status(tx, employee.id, &leave_type.code, "APPROVED", Some(window))
-                    .await?;
-            let pending =
-                days_with_status(tx, employee.id, &leave_type.code, "PENDING", Some(window))
-                    .await?;
-            (total * 100, 0, used * 100, pending * 100, 0)
+            let stored = tiers::stored(tx, &[employee.id]).await?;
+            let off = DaysOff::of(tx, &stored).await?;
+            let of_type: Vec<&StoredLeave> = stored
+                .iter()
+                .filter(|one| one.code == leave_type.code)
+                .collect();
+            let year = tiers::year_use(&of_type, as_of, &off);
+            sick_year = year.first.map(LeaveSickYear::from);
+            (total * 100, 0, year.approved * 100, year.pending * 100, 0)
         }
         BalanceRule::None => (0, 0, 0, 0, 0),
     };
@@ -261,6 +285,7 @@ pub(crate) async fn balance_of(
             reason: LeaveNotCountedReason::CarryOverCap,
             carry_over_max_days: cap_days,
         }),
+        sick_year,
     })
 }
 
@@ -325,7 +350,7 @@ type DayRow<'a> = (&'a str, NaiveDate, i64);
 /// the reports and the end-of-service liability called [`balance_of`] once per employee × type,
 /// about 7 statements each). The rules are those of [`balance_of`], applied to the same rows read
 /// in one go; `leave_db.rs::batched_balances_equal_the_per_employee_balance` compares both for
-/// many employees, types, adjustments, carry-over and sick windows. Every type of `types` is
+/// many employees, types, adjustments, carry-over and sick years. Every type of `types` is
 /// returned for every employee, in the order of `types` (as the per-employee loop did).
 pub(crate) async fn balances_of(
     tx: &mut TenantTx,
@@ -388,6 +413,20 @@ pub(crate) async fn balances_of(
     } else {
         None
     };
+    let with_tiers = types
+        .iter()
+        .any(|t| t.balance_rule == BalanceRule::SickTiers);
+    let sick = if with_tiers {
+        tiers::stored(tx, &ids).await?
+    } else {
+        Vec::new()
+    };
+    let off = DaysOff::of(tx, &sick).await?;
+    let mut tiered: HashMap<(Uuid, &str), Vec<&StoredLeave>> = HashMap::new();
+    for one in &sick {
+        let key = (one.employee_id, one.code.as_str());
+        tiered.entry(key).or_default().push(one);
+    }
     let none: Vec<DayRow<'_>> = Vec::new();
     for employee in employees {
         let mut items = Vec::with_capacity(types.len());
@@ -396,12 +435,18 @@ pub(crate) async fn balances_of(
                 .get(&(employee.id, leave_type.code.as_str()))
                 .unwrap_or(&none);
             let stored = stored.get(&(employee.id, leave_type.code.clone())).copied();
+            let year = tiered
+                .get(&(employee.id, leave_type.code.as_str()))
+                .map_or_else(YearUse::default, |of_type| {
+                    tiers::year_use(of_type, as_of, &off)
+                });
             items.push(balance_from_rows(
                 employee,
                 leave_type,
                 as_of,
                 stored,
                 rows,
+                year,
                 carry_over_max_days,
             ));
         }
@@ -411,24 +456,19 @@ pub(crate) async fn balances_of(
 }
 
 /// [`balance_of`] over rows already read: `stored` = (adjustment, used) of `leave_balances`,
-/// `rows` = (status, start, days) of the employee's PENDING / APPROVED requests of the type.
+/// `rows` = (status, start, days) of the employee's PENDING / APPROVED requests of the type, `year` = his
+/// sick year when the type has tiers.
 fn balance_from_rows(
     employee: &EmployeeFacts,
     leave_type: &LeaveType,
     as_of: NaiveDate,
     stored: Option<(i64, i64)>,
     rows: &[(&str, NaiveDate, i64)],
+    year: YearUse,
     carry_over_max_days: Option<u32>,
 ) -> LeaveBalance {
-    let sum = |status: &str, window: Option<(NaiveDate, NaiveDate)>| -> i64 {
-        rows.iter()
-            .filter(|(s, start, _)| {
-                *s == status && window.is_none_or(|(from, to)| *start >= from && *start <= to)
-            })
-            .map(|(_, _, days)| *days)
-            .sum()
-    };
     let mut cap_days = 0;
+    let mut sick_year = None;
     let (entitled, adjustment, used, pending, forfeited) = match leave_type.balance_rule {
         BalanceRule::Accrual => {
             let until = employee.end_date.map_or(as_of, |end| end.min(as_of));
@@ -445,7 +485,11 @@ fn balance_from_rows(
                 accrual.threshold_years,
             );
             let (adjustment, used) = stored.unwrap_or_default();
-            let pending = sum("PENDING", None);
+            let pending: i64 = rows
+                .iter()
+                .filter(|(s, _, _)| *s == "PENDING")
+                .map(|(_, _, days)| *days)
+                .sum();
             // forfeited_of, on the same rows.
             let max_days = carry_over_max_days.unwrap_or_default();
             cap_days = i32::try_from(max_days).unwrap_or(i32::MAX);
@@ -468,10 +512,8 @@ fn balance_from_rows(
         }
         BalanceRule::SickTiers => {
             let total = law::tiers_total(leave_type.pay_tiers.as_deref().unwrap_or_default());
-            let window = sick_window(as_of);
-            let used = sum("APPROVED", Some(window));
-            let pending = sum("PENDING", Some(window));
-            (total * 100, 0, used * 100, pending * 100, 0)
+            sick_year = year.first.map(LeaveSickYear::from);
+            (total * 100, 0, year.approved * 100, year.pending * 100, 0)
         }
         BalanceRule::None => (0, 0, 0, 0, 0),
     };
@@ -489,37 +531,20 @@ fn balance_from_rows(
             reason: LeaveNotCountedReason::CarryOverCap,
             carry_over_max_days: cap_days,
         }),
+        sick_year,
     }
 }
 
-/// The sick window ending on `on` (inclusive): the 365 days up to it.
-pub(crate) fn sick_window(on: NaiveDate) -> (NaiveDate, NaiveDate) {
-    let days = u64::try_from(law::SICK_WINDOW_DAYS - 1).unwrap_or(0);
-    (on.checked_sub_days(Days::new(days)).unwrap_or(on), on)
-}
-
-/// Sum of the counted days of the employee's requests of `code` with `status`, optionally only
-/// those that start inside `window`.
-pub(crate) async fn days_with_status(
-    tx: &mut TenantTx,
-    employee_id: Uuid,
-    code: &str,
-    status: &str,
-    window: Option<(NaiveDate, NaiveDate)>,
-) -> Result<i64, AppError> {
-    let (from, to) = window.unzip();
+/// Sum of the counted days of the employee's PENDING requests of `code`.
+async fn pending_days(tx: &mut TenantTx, employee_id: Uuid, code: &str) -> Result<i64, AppError> {
     sqlx::query_scalar(
         "SELECT coalesce(sum(days), 0)::bigint FROM leave_requests \
-         WHERE tenant_id = $1 AND employee_id = $2 AND leave_type_code = $3 AND status = $4 \
-           AND ($5::date IS NULL OR start_date BETWEEN $5 AND $6)",
+         WHERE tenant_id = $1 AND employee_id = $2 AND leave_type_code = $3 AND status = 'PENDING'",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employee_id)
     .bind(code)
-    .bind(status)
-    .bind(from)
-    .bind(to)
     .fetch_one(&mut **tx)
     .await
-    .map_err(query_failed("sum leave days"))
+    .map_err(query_failed("sum pending leave days"))
 }

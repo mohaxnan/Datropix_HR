@@ -192,7 +192,8 @@
     "doneMoved": "The payout is recorded. The first installment moved from {{from}} to {{to}}, and the others moved with it.",
     "section": "Payout",
     "recordedAt": "Recorded at",
-    "noRecord": "There is no payout record for this loan."
+    "noRecord": "There is no payout record for this loan.",
+    "askHim": "If the employee has an account, close this window, ask them on the page of the loan, and record the payout once they agree."
   },
   "awaitingPayout": {
     "staff": "The loan is approved but its payout is not recorded yet. Pay the employee outside the system, then record the payout here. No installment is deducted from salary before that.",
@@ -239,7 +240,9 @@
     "APPROVED_REQUEST_OPEN": "The employee has an approved early-payment request that waits for its payment, so nothing was saved. The payment is recorded on that request: check the amount, then record it again.",
     "REQUEST_ENDED": "This request no longer waits for a payment: it was paid, closed or withdrawn after you opened it, so nothing was saved. Close this window to see its state.",
     "CORRECTED_MEANWHILE": "Someone else corrected the payout record after you opened it, so nothing was saved. What you see beside \"Now\" is the latest correction. Check it, then save if the correction is still needed.",
-    "TOO_MANY_CORRECTIONS": "This payout record was corrected too many times and accepts no more corrections."
+    "TOO_MANY_CORRECTIONS": "This payout record was corrected too many times and accepts no more corrections.",
+    "CONSENT_REQUIRED": "The employee's consent to this deduction is missing, and it is above the limit from which it is asked for, so nothing was saved. Attach a paper the employee signed to agree, then try again once the file is checked.",
+    "CONSENT_REFUSED": "The employee said no to this deduction, so nothing was saved, and a paper attached now does not change that. The loan is cancelled, then a new request with a smaller installment is sent."
   },
   "cancel": {
     "open": "Cancel the loan",
@@ -300,7 +303,8 @@
       "OTHER": "The request was approved but could not be applied, and the schedule did not change. Ask HR.",
       "PAID_MEANWHILE": "No payment is left to record for this request: an early payment of the loan was recorded after it was sent and before the decision.",
       "NOT_PAID": "HR closed the request because the amount was not paid. No payment was recorded, and the schedule did not change.",
-      "WITHDRAWN": "The employee withdrew the request before paying. No payment was recorded, and the schedule did not change."
+      "WITHDRAWN": "The employee withdrew the request before paying. No payment was recorded, and the schedule did not change.",
+      "CONSENT_REQUIRED": "The schedule did not change: in one month more than before would be deducted, above the limit from which the employee's consent is asked for, and there is none. Attach a signed paper and ask again, or ask for another change."
     },
     "what": {
       "RESCHEDULE_AMOUNT": "Reschedule at {{amount}} SAR a month from {{month}}",
@@ -350,7 +354,7 @@
     "done": "The new plan is saved. The schedule below shows it."
   },
   "check": {
-    "INSTALLMENT_SHARE": "The largest installment is {{share}}% of the monthly wage; the limit in the loan settings is {{limit}}%. This is a warning and does not stop you.",
+    "INSTALLMENT_SHARE": "With all open loans, up to {{share}}% of the monthly wage is deducted in a month. The employee's consent is asked for above {{limit}}%.",
     "WAGE_UNKNOWN": "There is no wage on the employee's contract, so the installment cannot be compared with it.",
     "EXIT_DATE": "The last installment falls after the end of service date, so this plan is not possible. Choose fewer installments or an earlier month.",
     "WARN": "The loan policy has a warning about this plan. It does not stop you.",
@@ -414,13 +418,216 @@
   },
   "paper": {
     "title": "Signed paper",
-    "about": "Attach the signed loan request or acknowledgement, as a file or a photo taken with your phone. Neither the payout nor the installments wait for it.",
+    "about": "Attach the signed loan request or acknowledgement, as a file or a photo taken with your phone.",
     "noAccess": "You see only how many papers there are. The employee and HR can open them.",
     "closed": "This loan is closed, so its papers no longer change.",
     "of": "Signed papers: {{kind}}, {{name}}",
     "audienceMine": "Only you and HR can open them.",
     "audience": "Only the employee and HR can open them.",
     "addOnly": "You can add a paper. Whoever manages loans removes one that was attached by mistake.",
-    "removes": "You can add a paper, or remove one that was attached by mistake; the removal is recorded."
+    "removes": "You can add a paper, or remove one that was attached by mistake; the removal is recorded.",
+    "aboutConsent": "Attach a paper the employee signed to agree to the deduction, as a file or a photo taken with your phone. It counts once the file is checked.",
+    "afterNo": "The employee's recorded answer is no. A paper attached after it does not change that."
+  },
+  "consent": {
+    "toPapers": "To the signed paper",
+    "state": {
+      "MISSING": "The employee's consent is missing",
+      "GIVEN": "The employee agreed to this deduction in the system",
+      "SIGNED_PAPER": "There is a signed paper on the loan",
+      "WAGE_UNKNOWN": "The deduction cannot be compared with the wage",
+      "REFUSED": "The employee does not agree to this deduction"
+    },
+    "ownState": {
+      "MISSING": "We are waiting for your answer: do you agree to this deduction?",
+      "GIVEN": "You agreed to this deduction in the system",
+      "REFUSED": "You said that you do not agree to this deduction"
+    },
+    "takes": {
+      "staff": "Together with the approved loans, up to SAR {{amount}} is deducted in {{month}}, which is {{share}}% of the monthly wage today. The consent is asked for above {{limit}}%.",
+      "own": "Together with your approved loans, up to SAR {{amount}} is deducted from you in {{month}}, which is {{share}}% of your monthly wage today. Your consent is asked for above {{limit}}%."
+    },
+    "missing": {
+      "AWAITING_APPROVAL": {
+        "staff": "Without it the loan gets no final approval and is not paid out. The employee answers from their own account. Without an account, attach a paper they signed to agree to this deduction.",
+        "own": "Without your consent the loan gets no final approval and is not paid out. It is your decision."
+      },
+      "AWAITING_PAYOUT": {
+        "staff": "Without it the payout cannot be recorded. The employee answers from their own account. Without an account, attach a paper they signed to agree to this deduction.",
+        "own": "Without your consent the loan is not paid out. It is your decision."
+      },
+      "REPAYING": {
+        "staff": "The installments go on as they are. The employee answers from their own account. Without an account, attach a paper they signed to agree, or agree on a smaller installment together.",
+        "own": "The installments go on as they are whatever you answer, and the deduction is not raised above them without your consent. You can also ask for a smaller installment."
+      }
+    },
+    "about": {
+      "SIGNED_PAPER": "The system does not read it. Make sure it is the employee's consent to this deduction.",
+      "WAGE_UNKNOWN": "There is no wage on the employee's contract today, so it is not known whether a consent is needed. Check the contract."
+    },
+    "ticked": "Somebody else ticked the consent when the loan was requested. It does not count: only the employee can agree.",
+    "ask": {
+      "title": {
+        "own": "This deduction needs your consent",
+        "staff": "This deduction needs the employee's consent"
+      },
+      "this": "This loan: up to SAR {{amount}} a month, from {{from}} to {{to}}.",
+      "thisOnce": "This loan: SAR {{amount}} in {{month}}.",
+      "other": "Another open {{kind}}: SAR {{amount}} a month.",
+      "share": {
+        "own": "In the heaviest month that is {{share}}% of your monthly wage. Your consent is asked for above {{limit}}%.",
+        "staff": "In the heaviest month that is {{share}}% of the monthly wage. The consent is asked for above {{limit}}%."
+      },
+      "tick": "I agree that these amounts are deducted from my salary.",
+      "otherwise": {
+        "own": "It is your decision. If you send the request without it, the loan gets no final approval and is not paid out until you agree, which you can do later on the page of the loan. You can also choose a smaller amount or more installments.",
+        "staff": "Nobody can agree for the employee. After sending, the question reaches their account and they answer yes or no. Without an account, attach a paper they signed on the page of the loan. Without the consent the loan gets no final approval and is not paid out."
+      }
+    },
+    "plan": {
+      "staff": "This plan takes more of the employee's salary than the present one and is above the limit, and the consent is missing. Choose a smaller installment, attach a paper the employee signed, or let the employee ask for this plan on the page of the loan.",
+      "tick": "I agree that the installments of this plan are deducted from my salary.",
+      "own": "This plan takes more of your salary than your present one, and it is above the limit from which your consent is asked for. Asking for it is your consent, so it is not sent without this tick.",
+      "needed": "Tick the box if you agree, or choose a smaller installment."
+    },
+    "toAnswer": "Read the amounts and answer",
+    "refused": {
+      "AWAITING_APPROVAL": {
+        "staff": "The loan cannot be approved or paid out with these amounts, and a paper attached now does not change that. This request cannot be edited: it is rejected, then a new one with a smaller installment is sent.",
+        "own": "The loan is not approved or paid out with these amounts. If you still need it, a new request with a smaller installment is needed."
+      },
+      "AWAITING_PAYOUT": {
+        "staff": "The payout cannot be recorded with these amounts, and a paper attached now does not change that. The loan is cancelled, then a new request with a smaller installment is sent.",
+        "own": "The loan is not paid out with these amounts. If you still need it, a new request with a smaller installment is needed."
+      },
+      "REPAYING": {
+        "staff": "Nothing changes by itself, and the installments go on as they are. Agree on a smaller installment with the employee, then reschedule what is left.",
+        "own": "The installments go on as they are until the schedule changes. You can ask for a smaller installment on the page of the loan."
+      }
+    },
+    "waiting": {
+      "title": "A question waits for your answer",
+      "loan": "{{kind}} of SAR {{amount}}",
+      "takes": "Your loans take up to SAR {{amount}} in {{month}}, which is {{share}}% of your monthly wage. Do you agree?"
+    },
+    "answers": {
+      "mine": "My answers",
+      "his": "The employee's answers",
+      "failed": "The earlier answers could not be loaded.",
+      "none": "No answer from the employee yet. If you are not sure the question reached them, ask.",
+      "outdated": {
+        "own": "The amounts changed after your earlier answer, so we ask you again.",
+        "staff": "The amounts changed after the earlier answer, so a new one is needed."
+      },
+      "AGREED": {
+        "own": "You said yes ({{date}}): up to SAR {{installment}} a month for this loan, and SAR {{together}} for all your loans in {{month}}, which is {{share}}% of your wage.",
+        "staff": "Said yes ({{date}}): up to SAR {{installment}} a month for this loan, and SAR {{together}} for all loans in {{month}}, which is {{share}}% of the wage."
+      },
+      "REFUSED": {
+        "own": "You said no ({{date}}): up to SAR {{installment}} a month for this loan, and SAR {{together}} for all your loans in {{month}}, which is {{share}}% of your wage.",
+        "staff": "Said no ({{date}}): up to SAR {{installment}} a month for this loan, and SAR {{together}} for all loans in {{month}}, which is {{share}}% of the wage."
+      }
+    },
+    "askHim": {
+      "open": "Ask the employee",
+      "busy": "Sending…",
+      "done": "The question is with the employee, and the answer shows on the page of the loan. They get at most one notice a day about it.",
+      "refused": {
+        "NO_ACCOUNT": "This employee has no account in the system, so the question cannot reach them. Write these amounts on a paper, let them sign it if they agree, then attach it to the loan.",
+        "NOT_ASKED": "This loan no longer waits for an answer, so nothing was sent.",
+        "OWN_LOAN": "This is your own loan, so the question is not sent from here. Answer it on the page of your loan."
+      }
+    },
+    "page": {
+      "title": "Do you agree to this deduction?",
+      "back": "Back to the loan",
+      "where": {
+        "AWAITING_APPROVAL": "This loan is waiting for approval and is not paid out yet.",
+        "AWAITING_PAYOUT": "This loan is approved and not paid out yet.",
+        "REPAYING": "This loan is being repaid: its installments are deducted from your salary now."
+      },
+      "why": "Your loans take more than {{limit}}% of your monthly wage. Above this limit we ask you.",
+      "rule": {
+        "AWAITING_APPROVAL": "Without your consent, here or on a paper you sign, this loan is not paid out, so it does not take the deduction above {{limit}}% of your wage.",
+        "AWAITING_PAYOUT": "Without your consent, here or on a paper you sign, this loan is not paid out, so it does not take the deduction above {{limit}}% of your wage.",
+        "REPAYING": "The present installments go on whatever you answer, and the deduction is not raised above them without your consent."
+      },
+      "thisLoan": "This loan ({{kind}})",
+      "otherLoan": "Another running loan ({{kind}})",
+      "installment": "Highest installment in a month",
+      "left": "Installments left",
+      "months_one": "{{count}} installment in {{from}}",
+      "months_other": "{{count}} installments, from {{from}} to {{to}}",
+      "month": "The month with the highest deduction: {{month}}",
+      "monthHint": "All your loans with an installment in this month.",
+      "together": "Together in this month",
+      "wage": "Your monthly contract wage today",
+      "share": "Share of your wage",
+      "percent": "{{share}}%",
+      "was": "was {{value}}",
+      "choose": "Your answer",
+      "yours": "It is your decision alone, and nobody answers for you. Read what each answer does.",
+      "answer": {
+        "AGREED": "Yes, I agree",
+        "REFUSED": "No, I do not agree"
+      },
+      "effect": {
+        "AGREED": {
+          "AWAITING_APPROVAL": "If you agree: the loan can be approved and paid out, then these installments are deducted from your salary. The final decision on the loan is made by its approver.",
+          "AWAITING_PAYOUT": "If you agree: the loan can be paid out, then these installments are deducted from your salary.",
+          "REPAYING": "If you agree: your consent is recorded and the installments go on with these amounts."
+        },
+        "REFUSED": {
+          "AWAITING_APPROVAL": "If you do not agree: the loan is not approved or paid out with these amounts. If you still need it, a new request with a smaller installment is needed.",
+          "AWAITING_PAYOUT": "If you do not agree: the loan is not paid out with these amounts, although it is approved. If you still need it, a new request with a smaller installment is needed.",
+          "REPAYING": "If you do not agree: your answer is recorded and HR sees it, but the present installments do not stop by themselves. You can ask for a smaller installment on the page of the loan."
+        }
+      },
+      "holds": {
+        "AGREED": "Your consent is for these amounts or less. If this loan takes more, we ask you again.",
+        "REFUSED": "A paper attached later does not change your answer. If the amounts get smaller and are still above the limit, we ask you again."
+      },
+      "final": "You cannot change your answer here while the amounts stay the same.",
+      "confirm": {
+        "AGREED": "Confirm: I agree to the deduction",
+        "REFUSED": "Confirm: I do not agree to the deduction"
+      },
+      "confirmFigures": "Up to SAR {{installment}} a month for this loan, and SAR {{together}} for all your loans in the heaviest month, which is {{share}}% of your wage.",
+      "goBack": "Back to the amounts",
+      "saved": {
+        "AGREED": "Your consent is recorded.",
+        "REFUSED": "It is recorded that you do not agree."
+      },
+      "refused": {
+        "STALE": "Your answer was not saved, because the amounts changed after you opened the page. Read the amounts as they are now, then answer again.",
+        "ALREADY_ANSWERED": "You have answered this question before and the amounts are the same, so your earlier answer stands and no new one was saved.",
+        "NOT_ASKED": "This question no longer waits for your answer, so nothing was saved.",
+        "TOO_MANY": "The deduction of this loan has been answered too many times, so no other answer can be saved here. If you agree, sign a paper that says so and attach it on the page of the loan or hand it to HR."
+      },
+      "closed": {
+        "MISSING": "Only the employee can answer, from their own account. Nobody answers for them.",
+        "GIVEN": "The consent to this deduction is recorded. No other answer is needed.",
+        "REFUSED": "The recorded answer is \"I do not agree\". No other answer is needed while the amounts stay the same.",
+        "SIGNED_PAPER": "There is a signed paper on the loan, so no answer is needed here.",
+        "NOT_NEEDED": "The deduction is inside the limit, so no answer is needed.",
+        "WAGE_UNKNOWN": "There is no wage on the contract today, so the share cannot be calculated and no answer is needed now.",
+        "ENDED": "This loan has no open installment left, so no answer is needed."
+      }
+    }
+  },
+  "missing": {
+    "title": "Loans without the employee's consent",
+    "line_one": "1 loan needs the employee's consent and has none",
+    "line_other": "{{count}} loans need the employee's consent and have none",
+    "lineUnknown": "Loans that may lack the employee's consent",
+    "about": "Approved loans that, with the employee's other loans, take more than the limit from which the consent is asked for: there is no answer, or the answer was no. Nothing changes by itself, and running installments go on.",
+    "todo": "A loan leaves this list when the employee agrees from their account, or when the installment gets smaller. A paper they signed also takes it off, unless they had said no.",
+    "emptyTitle": "No consent is missing",
+    "empty": "Every approved loan is inside the limit or has the employee's consent.",
+    "open": "Left to repay on this loan: SAR {{amount}}",
+    "payoutStopped": "Its payout cannot be recorded before the consent.",
+    "noAnswer": "No answer yet",
+    "saidNo": "Said no",
+    "openLoan": "Open the loan"
   }
 }

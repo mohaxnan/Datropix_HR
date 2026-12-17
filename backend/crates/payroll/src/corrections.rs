@@ -461,7 +461,7 @@ async fn settlements_of(
     Ok(found)
 }
 
-fn month_text(start: NaiveDate) -> String {
+pub(crate) fn month_text(start: NaiveDate) -> String {
     format!("{:04}-{:02}", start.year(), start.month())
 }
 
@@ -1060,7 +1060,7 @@ async fn build(
 }
 
 /// A person whose service ended by the last day of the latest closed run with his payslip is in no later run.
-async fn waits_for(
+pub(crate) async fn waits_for(
     tx: &mut TenantTx,
     employees: &[Uuid],
 ) -> Result<HashMap<Uuid, PayslipCorrectionWaitsFor>, AppError> {

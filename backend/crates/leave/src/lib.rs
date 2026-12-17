@@ -8,6 +8,7 @@
 //! - [`balances`] — per employee: accrued / adjustments / used / pending / available;
 //! - [`requests`] — submit (the leave row and its approval request in ONE transaction), read, list;
 //! - [`paper`] — the paper of a request, and who may open it (T-0208);
+//! - `tiers` — the leaves with pay tiers and the sick year they make, read in one place (T-0228);
 //! - [`calendar`] — holidays and approved leave for the attendance module (its port, T-0120);
 //! - [`decision`] — the worker job that applies an approval decision (status; the balance on
 //!   APPROVED), subscribed to the approvals outbox events;
@@ -30,6 +31,7 @@ pub mod paper;
 pub mod payroll;
 pub mod reporting;
 pub mod requests;
+mod tiers;
 pub mod types;
 
 use std::sync::Arc;

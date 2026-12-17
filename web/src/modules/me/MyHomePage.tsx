@@ -31,6 +31,7 @@ import { Clock, useMonthLabel } from '@/modules/time/timeUi';
 import { meApi } from './meApi';
 import { CardEmpty, CountChip, MeCard, PayslipDownloadButton, usePayslipDownload } from './meUi';
 import type { AttendanceToday, BalanceList, Letter, MyPayslipItem, MySummary } from './meTypes';
+import { MyLoanQuestions } from './MyLoanQuestions';
 import { MyScheduleCard } from './MySchedulePage';
 import { SalaryAnswer } from './SalaryAnswer';
 import { ME_PATHS } from './paths';
@@ -93,6 +94,7 @@ export function MyHomePage() {
           <StaleNotice asOf={`${data.as_of}T00:00:00+03:00`} onRefresh={summary.reload} />
         </div>
       ) : null}
+      <MyLoanQuestions employeeId={data.employee_id} />
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
         {data.attendance_today ? <MyScheduleCard /> : null}
         {data.attendance_today ? <AttendanceCard today={data.attendance_today} /> : null}

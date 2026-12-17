@@ -317,3 +317,17 @@ describe('a balance with days not counted (T-0141, UAT L12)', () => {
     expect(screen.getByText(/above the carry-over limit \(30 days\)/)).toBeInTheDocument();
   });
 });
+
+describe('the sick leave year (T-0228)', () => {
+  const sick = { leave_type_code: 'SICK', balance_rule: 'SICK_TIERS', entitled_x100: 12_000, adjustment_x100: 0, used_x100: 300, pending_x100: 0, forfeited_x100: 0, available_x100: 11_700, not_counted: null } as const;
+
+  it('says its first and last day, and what happens when none is running', async () => {
+    const { client } = mockApi();
+    const year = { first_day: '2026-03-10', last_day: '2027-03-09' };
+    const first = renderScreen(<BalanceCards typeName={() => 'Sick leave'} items={[{ ...sick, sick_year: year }]} />, { client, locale: 'en' });
+    expect(await screen.findByText(/^Sick leave year: .*10 Mar 2026 to .*9 Mar 2027\. It began with the first sick day\.$/)).toBeInTheDocument();
+    first.unmount();
+    renderScreen(<BalanceCards typeName={() => 'Sick leave'} items={[sick]} />, { client, locale: 'en' });
+    expect(await screen.findByText(/^No sick leave year is running today/)).toBeInTheDocument();
+  });
+});
