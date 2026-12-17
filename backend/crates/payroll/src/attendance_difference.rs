@@ -10,8 +10,8 @@
 //! - **Once.** A payslip keeps the ids of what it settled. A difference belongs to the salary HR added it to;
 //!   when that run is locked without it (no contract that month), the next run takes it. No other run takes
 //!   what a payslip of any run holds.
-//! - Against the employee HR decided it alone, for this day. It is a deduction like one entered by hand: not
-//!   cut, and it counts for the warning MANUAL_DEDUCTIONS_OVER_HALF_WAGE.
+//! - Against the employee it is taken only with the date of his written consent to exactly this amount, and only
+//!   when it fits into half of the wage due; until then it waits, whole ([`crate::deduction_limit`], T-0229).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -19,7 +19,7 @@ use attendance::compute::DayStatus;
 use attendance::sheet::{AddedDifference, CorrectedMonth, SheetDayValue};
 use chrono::NaiveDate;
 use db::TenantTx;
-use kernel::AppError;
+use kernel::{AppError, CivilDate};
 use serde::{Deserialize, Serialize};
 use tenancy::settings::SheetPolicy;
 use uuid::Uuid;
@@ -27,7 +27,7 @@ use uuid::Uuid;
 use crate::attendance_month::{AttendanceRates, deducted_minutes, late_rule_of, within_the_day};
 use crate::calc::{EmployeeMonth, PayLine, SickReduction, calculate};
 use crate::payslip_pdf::{PayslipLanguage, month_name};
-use crate::payslips::payslips_of;
+use crate::payslips::{CarryReason, payslips_of};
 use crate::query_failed;
 use crate::runs::PayrollRun;
 
@@ -81,6 +81,18 @@ pub struct PaidDifference {
     pub amount: i64,
     /// `/v1/time/sheet-differences/{id}`.
     pub difference_ids: Vec<Uuid>,
+    /// Below zero: the date of the employee's written consent (T-0229). Not sent without one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub consent_on: Option<CivilDate>,
+}
+
+/// A difference against the employee that this payslip does not take: it stays owed (T-0229).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct WaitingDifference {
+    pub difference: PaidDifference,
+    /// CONSENT_MISSING, or ART_93_HALF_WAGE_CAP: it does not fit into half of the wage due. It is never split.
+    pub reason: CarryReason,
 }
 
 /// What the differences of one person do, for the warnings about entries by hand.
@@ -187,6 +199,7 @@ pub(crate) async fn due(
             sheet_id: differences[0].sheet,
             amount: after.pay(policy, &rates) - before.pay(policy, &rates),
             difference_ids: ids,
+            consent_on: None,
         });
     }
     Ok(out)
