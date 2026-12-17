@@ -101,6 +101,7 @@ pub struct CarriedLine {
     /// Which cap: ART_70_MONTHLY_PENALTY_CAP (penalties ≤ 5 days' wage a month) or
     /// ART_93_HALF_WAGE_CAP (deductions, the GOSI employee share included, ≤ half the wage due);
     /// OBJECTION_PENDING: a penalty held back while the employee's objection is open (T-0142);
+    /// NO_CONTRACT: nothing is paid or taken without a contract in this run, so it stays owed (T-0140);
     /// CONSENT_MISSING: an attendance difference against him without the date of his written consent (T-0229).
     pub reason: CarryReason,
 }

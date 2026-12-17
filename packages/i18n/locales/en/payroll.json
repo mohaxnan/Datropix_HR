@@ -411,6 +411,7 @@
     "OVERTIME_TWICE": "This employee has overtime accepted on the attendance sheet and overtime entered by hand in this run. Both are paid. Delete the entry if it is for the same hours.",
     "ADDED_DAYS_MAY_REPEAT": "Days were added by hand, and an attendance difference in this salary pays a day back. Check that the same day is not paid twice.",
     "ATTENDANCE_DIFFERENCE_NOT_PAID": "An attendance difference was added to this salary, but its month was not paid from the attendance sheet, so nothing was paid or taken for it. Settle it by hand.",
+    "ATTENDANCE_DIFFERENCE_NEEDS_CONSENT": "An attendance difference against this employee is not taken: the date of his written consent is not recorded. It waits and is not lost. Record the date, then calculate again.",
     "NET_NEGATIVE": "Deductions are larger than the salary, so the net is below zero. Review the deductions before approval."
   },
   "wps": {
@@ -576,11 +577,13 @@
     "runSummary_other": "{{count}} employees have amounts not deducted this month because of the legal caps; they carry to next month, in total",
     "reason": {
       "ART_70_MONTHLY_PENALTY_CAP": "Monthly penalty cap (Art. 70)",
-      "ART_93_HALF_WAGE_CAP": "Half-wage cap (Art. 93)"
+      "ART_93_HALF_WAGE_CAP": "Half-wage cap (Art. 93)",
+      "CONSENT_MISSING": "Waiting for written consent"
     },
     "explain": {
       "ART_70_MONTHLY_PENALTY_CAP": "Art. 70: penalties deducted in a month may not exceed five days’ wage; the rest is deducted in the following months.",
-      "ART_93_HALF_WAGE_CAP": "Art. 93: deductions (the employee’s GOSI share included) may not exceed half the wage due in the month; the rest is deducted in the following months."
+      "ART_93_HALF_WAGE_CAP": "Art. 93: deductions (the employee’s GOSI share included) may not exceed half the wage due in the month; the rest is deducted in the following months.",
+      "CONSENT_MISSING": "The employee has not agreed in writing yet, so this amount is not taken. It waits for a later month."
     }
   },
   "open": {

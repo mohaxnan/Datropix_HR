@@ -2597,6 +2597,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/court-decisions/{decision_id}/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["endCourtDecision"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/employees/{employee_id}/court-decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listCourtDecisions"];
+        put?: never;
+        post: operations["createCourtDecision"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/employees/{employee_id}/pay": {
         parameters: {
             query?: never;
@@ -2826,6 +2858,22 @@ export interface paths {
         get: operations["getPayrollRunAttendance"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/runs/{run_id}/attendance-differences/consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["recordAttendanceDifferenceConsent"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3248,6 +3296,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["reviewPayrollRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/runs/{run_id}/sending-stops": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listPayrollSendingStops"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4866,6 +4930,8 @@ export interface paths {
          *     `payroll.early_leave_deduction` and `payroll.short_hours_deduction` `UNSET` | `NONE` | `MINUTE_RATE` ·
          *     `payroll.overtime_day_hours` `EIGHT_OR_CONTRACT` (default) | `CONTRACT` (see OvertimeDayRule) ·
          *     `payroll.receipt_reminder_days` 1–30 (default 3) ·
+         *     `payroll.cash_exemption_reference` up to 120 characters and `payroll.cash_exemption_date` `YYYY-MM-DD`, both empty by
+         *     default (with both, payroll offers cash, T-0229) · `leave.sick_paper_less_chosen` true | false (default) ·
          *     `payroll.missing_punch_deduction` `UNSET` | `NONE` · `payroll.attendance_difference_recovery`
          *     `ONE_BY_ONE` | `OFF` · `time.sheet_open_exceptions` `WARN` | `STOP` · `time.sheet_close_day` `MONTH_END`
          *     | `"20"`–`"28"` (text) · `approvals.remind_before_days` 0–14 (default 1; 0 = off) · `time.late_rounding_minutes` 0 | 5 | 10 | 15 ·
@@ -6601,16 +6667,17 @@ export interface components {
             /**
              * @description Which cap: ART_70_MONTHLY_PENALTY_CAP (penalties ≤ 5 days' wage a month) or
              *     ART_93_HALF_WAGE_CAP (deductions, the GOSI employee share included, ≤ half the wage due);
-             *     OBJECTION_PENDING; NO_CONTRACT (T-0140: a refund owed to an employee without a contract in
-             *     this run stays owed and is paid by the next run that covers him).
+             *     OBJECTION_PENDING: a penalty held back while the employee's objection is open (T-0142);
+             *     NO_CONTRACT: nothing is paid or taken without a contract in this run, so it stays owed (T-0140);
+             *     CONSENT_MISSING: an attendance difference against him without the date of his written consent (T-0229).
              */
             reason: components["schemas"]["CarryReason"];
         };
         /**
-         * @description Why an amount was carried forward (a legal cap, an open objection, or no contract in the run).
+         * @description Why an amount was carried forward (a legal cap, an open objection, no contract in the run, or no written consent).
          * @enum {string}
          */
-        CarryReason: "ART_70_MONTHLY_PENALTY_CAP" | "ART_93_HALF_WAGE_CAP" | "OBJECTION_PENDING" | "NO_CONTRACT";
+        CarryReason: "ART_70_MONTHLY_PENALTY_CAP" | "ART_93_HALF_WAGE_CAP" | "OBJECTION_PENDING" | "NO_CONTRACT" | "CONSENT_MISSING";
         Chain: {
             active: boolean;
             condition: Record<string, never> | null;
@@ -6921,6 +6988,42 @@ export interface components {
         };
         /** @enum {string} */
         CorrectionStatus: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
+        /**
+         * @description A court allowed more than half of the wage due to be deducted from one employee (Art. 93). Recorded by HR from
+         *     the judgment; it is ended, never changed.
+         */
+        CourtDecision: {
+            created_at: components["schemas"]["Timestamp"];
+            created_by: components["schemas"]["EmployeeRef"] | null;
+            decided_on: components["schemas"]["CivilDate"];
+            ended_at: components["schemas"]["Timestamp"] | null;
+            /** Format: uuid */
+            id: string;
+            month_amount: components["schemas"]["Money"] | null;
+            /** @description The number of the judgment. For payroll staff only: in no notice and no audit row. */
+            reference: string;
+            /**
+             * Format: int32
+             * @description The same as a share of the wage due, in basis points; null when it is an amount.
+             */
+            share_bp: number | null;
+        };
+        CourtDecisionInput: {
+            /** @description Its date, not in the future (IN_THE_FUTURE). */
+            decided_on: components["schemas"]["CivilDate"];
+            month_amount?: components["schemas"]["Money"] | null;
+            /** @description The number of the judgment, 1–120 characters (REQUIRED, TOO_LONG). */
+            reference: string;
+            /**
+             * Format: int32
+             * @description 5001–10000 basis points of the wage due (OUT_OF_RANGE): half is allowed without a court.
+             */
+            share_bp?: number | null;
+        };
+        CourtDecisionList: {
+            /** @description The newest first; at most one is in force. */
+            items: components["schemas"]["CourtDecision"][];
+        };
         /** @description One custody item charged to the employee. */
         CustodyCharge: {
             /** @description Halalas, 1 – 100 000 000 000. */
@@ -9178,6 +9281,12 @@ export interface components {
              */
             paper_after_days?: number | null;
             /**
+             * @description A sick leave type that asks for no paper, and nobody has said yet that the company wants it so: the law gives
+             *     the right to a worker who proves his illness (Art. 117). Ask HR, then save a version with
+             *     `paper_after_days` 0 (or another number), or set `leave.sick_paper_less_chosen` to true (T-0229).
+             */
+            paper_choice_open?: boolean;
+            /**
              * Format: int32
              * @description Pay of the other types in basis points (10000 = full pay, 0 = unpaid).
              */
@@ -10561,6 +10670,7 @@ export interface components {
              * @description Halalas; below zero = taken from the salary. 0: the change is worth nothing, and no line shows it.
              */
             amount: number;
+            consent_on?: components["schemas"]["CivilDate"] | null;
             /** @description `/v1/time/sheet-differences/{id}`. */
             difference_ids: string[];
             /** @description `YYYY-MM`: the month of the changed days. */
@@ -10795,7 +10905,7 @@ export interface components {
         /** @description One person with everything found about him. */
         PayrollCheckPerson: {
             employee: components["schemas"]["EmployeeRef"];
-            /** @description What stops the salary first. Never empty. */
+            /** @description What stops the run first, then what stops the salary. Never empty. */
             reasons: components["schemas"]["PayrollCheckReason"][];
         };
         /**
@@ -10810,7 +10920,21 @@ export interface components {
              * @description The approval request that waits; null when nothing is waiting in approvals.
              */
             approval_request_id: string | null;
-            /** @description NO_CONTRACT (none covers the month), CONTRACT_ENDED (the last one ended before it, on `until`), NO_IBAN, NO_ID_NUMBER, NET_NEGATIVE, NET_ZERO (nothing to pay), CONTRACT_ENDS_IN_MONTH (on `until`, he stays employed, and the calculation still pays the days after it), LEAVE_WAITING, CORRECTION_WAITING, LOAN_NOT_PAID_OUT (an installment is due, but the payment of the loan is not recorded, so nothing is deducted), LOAN_CHANGE_WAITING; and every other code of `Payslip.warnings` that is about one person. */
+            /** @description CONTRACT_ENDED of somebody who is not a Saudi: Art. 37 applies to the renewal, and HR decides. */
+            article_37?: boolean;
+            /**
+             * @description The run of the month cannot be sent for approval before this is repaired (T-0229): CONTRACT_ENDED,
+             *     MANUAL_DEDUCTIONS_OVER_HALF_WAGE without a court decision, CONSENT_MISSING.
+             */
+            blocks_sending?: boolean;
+            /**
+             * @description NO_CONTRACT (none covers the month), CONTRACT_ENDED (the last one ended before it, on `until`),
+             *     NO_IBAN, NO_ID_NUMBER, NET_NEGATIVE, NET_ZERO (nothing to pay), CONTRACT_ENDS_IN_MONTH (on `until`, he stays
+             *     employed, and the calculation still pays the days after it), LEAVE_WAITING, CORRECTION_WAITING,
+             *     LOAN_NOT_PAID_OUT (an installment is due, but the payment of the loan is not recorded, so nothing is
+             *     deducted), LOAN_CHANGE_WAITING, CONSENT_MISSING (an amount typed as overpaid before has no date of written
+             *     consent; `record_id` is null, the entries are in `/v1/payroll/runs/{run_id}/sending-stops`); and every other code of `Payslip.warnings` that is about one person.
+             */
             code: string;
             effect: components["schemas"]["PayrollCheckEffect"];
             /** @description First day of a waiting leave; the day of a waiting correction. */
@@ -10834,6 +10958,16 @@ export interface components {
              */
             org_unit_id: string | null;
         };
+        /** @description The employee's written consent to take back one attendance difference. */
+        PayrollDifferenceConsentInput: {
+            /** @description The amount the person saw, below zero: the consent is for this amount only. */
+            amount: components["schemas"]["Money"];
+            consent_on?: components["schemas"]["CivilDate"] | null;
+            /** Format: uuid */
+            employee_id: string;
+            /** @description `YYYY-MM`: the month of the changed days, as in `differences[].month` of the run's attendance. */
+            month: string;
+        };
         /** @description What stops or spoils a salary of one legal entity and month, as of now. */
         PayrollMonthCheck: {
             /**
@@ -10841,7 +10975,10 @@ export interface components {
              * @description Everyone the run covers.
              */
             employee_count: number;
-            /** @description By employee code; empty = nothing found, the month can start. */
+            /**
+             * @description Those who stop the run from being sent first, then by employee code; empty = nothing found, the month can
+             *     start.
+             */
             items: components["schemas"]["PayrollCheckPerson"][];
             /** Format: uuid */
             legal_entity_id: string;
@@ -11041,6 +11178,52 @@ export interface components {
             items: components["schemas"]["PayrollRun"][];
             page: components["schemas"]["PageInfo"];
         };
+        /** @description One reason why the run cannot be sent. */
+        PayrollSendingStop: {
+            amount: components["schemas"]["Money"] | null;
+            /**
+             * @description CONTRACT_ENDED: he is not a Saudi, so Art. 37 applies (the contract is written and has an end date); what it
+             *     means here is HR's decision.
+             */
+            article_37: boolean;
+            code: components["schemas"]["PayrollSendingStopCode"];
+            contract_ended_on: components["schemas"]["CivilDate"] | null;
+            employee: components["schemas"]["EmployeeRef"];
+            /** @description DEDUCTIONS_OVER_HALF: the entries that can be split or moved. CONSENT_MISSING: those without a date. */
+            entries: components["schemas"]["PayrollStopEntry"][];
+            limit: components["schemas"]["Money"] | null;
+            over_by: components["schemas"]["Money"] | null;
+        };
+        /** @enum {string} */
+        PayrollSendingStopCode: "DEDUCTIONS_OVER_HALF" | "CONSENT_MISSING" | "CONTRACT_ENDED";
+        /** @description Who stops a run from being sent. */
+        PayrollSendingStops: {
+            /**
+             * @description By employee code. From the last calculation with the entries and contracts of now; empty when nobody stops
+             *     it, before the first calculation and when the run was sent.
+             */
+            items: components["schemas"]["PayrollSendingStop"][];
+        };
+        /** @description An entry typed by hand that HR can change. The system never does it by itself. */
+        PayrollStopEntry: {
+            /** @description What it takes this month. */
+            amount: components["schemas"]["Money"];
+            /** @description All of it can be entered in a later month. */
+            can_move: boolean;
+            /** @description A part can stay in this month and the rest be entered in a later one. */
+            can_split: boolean;
+            code: string;
+            /**
+             * Format: int32
+             * @description Work days, for an entry in days.
+             */
+            days?: number | null;
+            /** Format: uuid */
+            entry_id: string;
+            /** @description The free name. Not sent for a listed type. */
+            name_ar?: string | null;
+            name_en?: string | null;
+        };
         /** @description One employee's payslip in a run. */
         Payslip: {
             /**
@@ -11078,7 +11261,10 @@ export interface components {
              * @description NO_CONTRACT, NET_NEGATIVE, ATTENDANCE_PARTIAL, PENALTIES_OVER_MONTHLY_CAP (Art. 70),
              *     DEDUCTIONS_OVER_HALF_WAGE (Art. 93: loans / penalties carried forward),
              *     MANUAL_DEDUCTIONS_OVER_HALF_WAGE (the run's own deduction entries alone exceed what half the
-             *     wage leaves after the GOSI employee share; not cut — HR entered them),
+             *     wage leaves after the GOSI employee share; not cut — HR entered them. Without a recorded court decision the
+             *     run cannot be sent, T-0229),
+             *     ATTENDANCE_DIFFERENCE_NEEDS_CONSENT (a difference against him is not taken: the date of his written consent
+             *     is not recorded, T-0229),
              *     ATTENDANCE_NOT_PRICED (early leave, short hours, missing punches or overtime were counted but changed no
              *     pay; which ones is in `facts.attendance.not_priced`, T-0169),
              *     NO_ATTENDANCE_RECORDED (nobody in the run has a punch in the month, so attendance changed no
@@ -11144,6 +11330,8 @@ export interface components {
              */
             sheets: components["schemas"]["PayslipSheet"][];
             source: components["schemas"]["SheetAttendanceSource"];
+            /** @description Differences against him that this payslip does not take, and why (T-0229). Not sent when there are none. */
+            waiting?: components["schemas"]["WaitingDifference"][];
         };
         /** @description The right value of one line; exactly one of `days`, `minutes`, `amount`. 0 = the line should not be there. */
         PayslipCorrectedLine: {
@@ -11323,6 +11511,30 @@ export interface components {
          * @enum {string}
          */
         PayslipCorrectionWaitsFor: "NEXT_RUN" | "FINAL_SETTLEMENT";
+        /** @description What a payslip takes of the wage due (Art. 93, T-0229). Halalas. */
+        PayslipDeductionLimit: {
+            /**
+             * Format: int64
+             * @description Half of it: the most that may be deducted without a court.
+             */
+            half: number;
+            /**
+             * Format: int64
+             * @description Of `taken`: the employee's share of social insurance.
+             */
+            statutory: number;
+            /**
+             * Format: int64
+             * @description Everything deducted from it, social insurance included.
+             */
+            taken: number;
+            /**
+             * Format: int64
+             * @description The pay of the month less what was not earned (absence, unpaid leave, unpaid sick days, minutes). What an
+             *     earlier month brings is not in it.
+             */
+            wage_due: number;
+        };
         /**
          * @description A person of the payroll table as recorded today, not when the run was calculated. Match it to a payslip
          *     by `employee_id`.
@@ -11360,6 +11572,7 @@ export interface components {
              *     legal caps (T-0125): they carry to the next run. Empty for payslips calculated before.
              */
             carried_forward?: components["schemas"]["CarriedLine"][];
+            deduction_limit?: components["schemas"]["PayslipDeductionLimit"] | null;
             /**
              * Format: int64
              * @description Early-leave minutes of the month (attendance). Deducted only by the line EARLY_LEAVE, when the sheet's
@@ -12395,9 +12608,11 @@ export interface components {
              * @description Halalas; below zero = taken from the salary.
              */
             amount: number;
+            consent_on?: components["schemas"]["CivilDate"] | null;
             employee: components["schemas"]["EmployeeRef"];
             /** @description `YYYY-MM`: the month of the changed days. */
             month: string;
+            waiting?: components["schemas"]["CarryReason"] | null;
         };
         /** @description Overtime of one person in the last calculation. */
         RunAttendanceOvertime: {
@@ -12525,6 +12740,7 @@ export interface components {
         RunEntry: {
             amount: components["schemas"]["Money"] | null;
             code: string;
+            consent_on?: components["schemas"]["CivilDate"] | null;
             created_at: components["schemas"]["Timestamp"];
             /**
              * Format: int32
@@ -12577,6 +12793,7 @@ export interface components {
              *     writes itself (ABSENCE, LATE, …) is refused: `code` RESERVED_CODE. Ignored for OVERTIME.
              */
             code?: string | null;
+            consent_on?: components["schemas"]["CivilDate"] | null;
             /**
              * Format: int32
              * @description Work days to add (ADDITION) or to take off (DEDUCTION) instead of an amount (T-0198d): whole
@@ -12643,6 +12860,7 @@ export interface components {
              *     `name_ar`.
              */
             code?: string | null;
+            consent_on?: components["schemas"]["CivilDate"] | null;
             /**
              * Format: int32
              * @description ADDITION / DEDUCTION: the new number of work days. An entry with an amount becomes one in days, and
@@ -12695,8 +12913,16 @@ export interface components {
         };
         /** @description The payments of a run. */
         RunPayments: {
-            /** @description By employee code. The full list: everybody in the run, not in pages. After a change: the changed people. Empty when `summary.state` is NOT_TRACKED. */
+            /**
+             * @description By employee code. The full list: everybody in the run, not in pages. After a change: the
+             *     changed people. Empty when `summary.state` is NOT_TRACKED.
+             */
             items: components["schemas"]["RunPaymentItem"][];
+            /**
+             * @description How a salary may be paid now (Art. 90): BANK_TRANSFER, and CASH with a recorded exemption. Payments recorded
+             *     before keep their method.
+             */
+            methods?: components["schemas"]["PayoutMethod"][];
             /** @description `YYYY-MM`. */
             month: string;
             /** Format: uuid */
@@ -12843,6 +13069,11 @@ export interface components {
              * @description A UUID made once per opened form and sent again with every retry: the payment is stored once, and a repeat answers with the rows as they are now. With other content: 409 `idempotency_key` KEY_REUSED.
              */
             idempotency_key: string;
+            /**
+             * @description One of `methods` of the run's payments, else 400 `method`: CHEQUE is NOT_OFFERED, CASH is CASH_NOT_EXEMPT while the
+             *     company has not recorded the exemption from paying wages through a bank (settings
+             *     `payroll.cash_exemption_reference` and `payroll.cash_exemption_date`, T-0229).
+             */
             method: components["schemas"]["PayoutMethod"];
             /** @description Why not through a bank, 10–300 characters (LENGTH). Required for CASH and CHEQUE (METHOD_REASON_REQUIRED), refused for BANK_TRANSFER (NOT_ALLOWED). HR only. */
             method_reason?: string | null;
@@ -15132,6 +15363,12 @@ export interface components {
          * @enum {string}
          */
         WageComponent: "BASIC" | "HOUSING" | "OTHER";
+        /** @description A difference against the employee that this payslip does not take: it stays owed (T-0229). */
+        WaitingDifference: {
+            difference: components["schemas"]["PaidDifference"];
+            /** @description CONSENT_MISSING, or ART_93_HALF_WAGE_CAP: it does not fit into half of the wage due. It is never split. */
+            reason: components["schemas"]["CarryReason"];
+        };
         /** @description The employee withdraws his approved early-payment request before it is paid. */
         WithdrawLoanChangeInput: {
             /** @description Up to 300 characters. */
@@ -21430,6 +21667,103 @@ export interface operations {
             };
         };
     };
+    endCourtDecision: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                decision_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The decision, ended for good. Runs that are not locked keep to half of the wage due again: an approved run above it is refused at the lock. Ended already: nothing changes. Needs payroll.run.manage. 404 unknown decision; 403 `employee_id` OWN_PAYSLIP. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CourtDecision"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listCourtDecisions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The court decisions that allow more than half of the wage due to be deducted from this employee (Art. 93), the newest first, the ended ones too. Needs payroll.run.read. 404 unknown employee. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CourtDecisionList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createCourtDecision: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CourtDecisionInput"];
+            };
+        };
+        responses: {
+            /** @description The recorded decision. It counts from the next time a run is sent or locked, until it is ended; it is never changed or deleted. Needs payroll.run.manage. 404 unknown employee; 403 `employee_id` OWN_PAYSLIP; 409 `employee_id` DECISION_IN_FORCE (end that one first); 400 `reference` REQUIRED / TOO_LONG, `decided_on` IN_THE_FUTURE, `month_amount` ONE_OF_TWO / OUT_OF_RANGE, `share_bp` OUT_OF_RANGE. Audited without the reference. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CourtDecision"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     getEmployeePay: {
         parameters: {
             query?: never;
@@ -22010,6 +22344,41 @@ export interface operations {
             };
         };
     };
+    recordAttendanceDifferenceConsent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayrollDifferenceConsentInput"];
+            };
+        };
+        responses: {
+            /** @description The run. The date of the employee's written consent to take back one attendance difference (`differences` of getPayrollRunAttendance with `waiting` CONSENT_MISSING) is recorded, for exactly this amount; calculate the run again to take it. Until then it waits and stays owed. `consent_on` null takes a wrong record back. The same date again changes nothing. Needs payroll.run.manage. 404 unknown run; 403 `employee_id` OWN_PAYSLIP; 409 `status` RUN_NOT_OPEN, `amount` CHANGED (the difference is another one by now: read it again); 400 `month` INVALID_FORMAT, `consent_on` IN_THE_FUTURE. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollRun"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     calculatePayrollRun: {
         parameters: {
             query?: never;
@@ -22451,7 +22820,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The run, LOCKED (the manual payroll confirmation). 409 `status` NOT_APPROVED; 409 `run` ATTENDANCE_CHANGED when an attendance sheet the run used is no longer the confirmed one, and 409 `run` INPUTS_CHANGED with the same `employee:<code>` details as sending, when the pay would be different now: the run is then back to CALCULATED with `needs_recalculation`, to be calculated and sent again. 409 `run` PAYROLL_BUSY when data it depends on kept changing during the check: nothing was done, try again. */
+            /** @description The run, LOCKED (the manual payroll confirmation). 409 `status` NOT_APPROVED; 409 `run` ATTENDANCE_CHANGED when an attendance sheet the run used is no longer the confirmed one, and 409 `run` INPUTS_CHANGED with the same `employee:<code>` details as sending, when the pay would be different now, and 409 `run` DEDUCTIONS_OVER_HALF with `employee:<code>` details when a court decision it was sent with was ended: the run is then back to CALCULATED with `needs_recalculation`, to be calculated and sent again. 409 `run` PAYROLL_BUSY when data it depends on kept changing during the check: nothing was done, try again. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -22901,13 +23270,44 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The run, REVIEWED and waiting in its approval chain (approval_request_id). 409 `status` NOT_CALCULATED; 409 `run` ATTENDANCE_NOT_CONFIRMED while the attendance sheet of the month is open and ATTENDANCE_CHANGED when it was confirmed, or opened, after the calculation (calculate again); 409 `run` MAY_PAY_TWICE with `employee:<code>` details OVERTIME_TWICE or ADDED_DAYS_MAY_REPEAT: an entry by hand may pay what the attendance sheet pays too. The detail `repeats_check:<value>` is the mark of that list: `accept_repeats=<value>` sends the run when both are right; 409 `accept_repeats` CHANGED with the new list and mark when it is another list by then; 409 `run` ENTRIES_CHANGED when `needs_recalculation` is true (calculate it again first). 409 `run` INPUTS_CHANGED when the pay would be different now; the run is then marked `needs_recalculation`, and every changed person is one or more details `employee:<code>` with the reason: EMPLOYEE_ADDED, EMPLOYEE_REMOVED, EMPLOYMENT_DATES_CHANGED, WAGE_CHANGED, ATTENDANCE_CHANGED, LEAVE_CHANGED, LOAN_CHANGED, PENALTY_CHANGED, GOSI_CHANGED, PAY_CHANGED (another reason). 409 `run` PAYROLL_BUSY when data it depends on kept changing during the check: nothing was done, try again. */
+            /** @description The run, REVIEWED and waiting in its approval chain (approval_request_id). 409 `status` NOT_CALCULATED; 409 `run` ATTENDANCE_NOT_CONFIRMED while the attendance sheet of the month is open and ATTENDANCE_CHANGED when it was confirmed, or opened, after the calculation (calculate again); 409 `run` MAY_PAY_TWICE with `employee:<code>` details OVERTIME_TWICE or ADDED_DAYS_MAY_REPEAT: an entry by hand may pay what the attendance sheet pays too. The detail `repeats_check:<value>` is the mark of that list: `accept_repeats=<value>` sends the run when both are right; 409 `accept_repeats` CHANGED with the new list and mark when it is another list by then; 409 `run` ENTRIES_CHANGED when `needs_recalculation` is true (calculate it again first). 409 `run` SENDING_STOPPED with `employee:<code>` details DEDUCTIONS_OVER_HALF, CONSENT_MISSING or CONTRACT_ENDED: the law does not allow it as it is; names, amounts and what to do are in listPayrollSendingStops. 409 `run` INPUTS_CHANGED when the pay would be different now; the run is then marked `needs_recalculation`, and every changed person is one or more details `employee:<code>` with the reason: EMPLOYEE_ADDED, EMPLOYEE_REMOVED, EMPLOYMENT_DATES_CHANGED, WAGE_CHANGED, ATTENDANCE_CHANGED, LEAVE_CHANGED, LOAN_CHANGED, PENALTY_CHANGED, GOSI_CHANGED, PAY_CHANGED (another reason). 409 `run` PAYROLL_BUSY when data it depends on kept changing during the check: nothing was done, try again. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["PayrollRun"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listPayrollSendingStops: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Who stops this run from being sent for approval, why, how much, and which typed entries can be split or moved. The law does not let the company send it as it is (reviewPayrollRun answers 409 `run` SENDING_STOPPED). Empty when nobody does, before the first calculation and when the run was sent. Needs payroll.run.read. 404 unknown run. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollSendingStops"];
                 };
             };
             /** @description Any error, in the standard error format. */
