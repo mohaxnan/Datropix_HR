@@ -9,7 +9,7 @@
 |-------|-------|
 | Card | T-0006 (D0.6) |
 | Author | claude-research |
-| Researched | 2026-12-07 (all sources below accessed on this date) |
+| Researched | 2026-12-07. Deductions, sick leave, payment of wages and the end of a contract read again on 2026-12-17: **section 14** has the answers and what the software must change |
 | Law version | Labor Law (نظام العمل), Royal Decree M/51 of 23/8/1426H, as last amended by Royal Decree M/44 of 8/2/1446H, in force from 20/8/1446H (19 Feb 2025). No later amendment appears on the official consolidated text as of 2026-12-07 |
 | Regulation version | Implementing Regulation of the Labor Law and its annexes (اللائحة التنفيذية لنظام العمل وملحقاتها), Ministerial Decision 115921 of 19/8/1446H, HRSD file dated 2025-04 |
 | Scope | Private-sector employees (Saudi and non-Saudi) of a Saudi employer. Out of scope: domestic workers, flexible work (العمل المرن), part-time details, public sector |
@@ -54,6 +54,15 @@
 | S12 | GOSI maternity compensation guide (PDF) | https://awareness.gosi.gov.sa/pdf/MaternityCompensation.pdf | 2026-12-07 |
 | S13 | HRSD service page: wage-protection file upload (Mudad) | https://www.hrsd.gov.sa/ministry-services/services/wage-protection-file-upload-service | 2026-12-07 |
 | S14 | Okaz newspaper on WPS escalation steps (press, not official text) | https://www.okaz.com.sa/economy/na/2218688 | 2026-12-07 |
+| S15 | Labor Law, consolidated text published by HRSD (2025-11, PDF). Names the labor court where S1 still prints the old committee (Arts. 91, 93, 94) | https://www.hrsd.gov.sa/sites/default/files/2025-11/labor-law.pdf | 2026-12-17 |
+| S16 | HRSD, deductions from wages and their share (13 Nov 2019) | https://www.hrsd.gov.sa/knowledge-centre/articles/311 | 2026-12-17 |
+| S17 | HRSD awareness guide to rights and duties, first issue 2025 (PDF) | https://www.hrsd.gov.sa/sites/default/files/2025-12/dlyl-tw-wy-balhqwq-walwajbat-lashab-al-ml-wal-mal.pdf | 2026-12-17 |
+| S18 | User guide of the wage protection system on Mudad, HRSD file 2025-05 (PDF) | https://www.hrsd.gov.sa/sites/default/files/2025-05/dlyl-almstkhdm-mlf-hmayt-alajwr.pdf | 2026-12-17 |
+| S19 | HRSD page of the wage protection program (undated; older than S18) | https://www.hrsd.gov.sa/knowledge-centre/initiatives/national-transformation-initiatives-bank/108808 | 2026-12-17 |
+| S20 | Schedule of violations and penalties of employers, Ministerial Decision 112377 of 21/8/1447H (9 Feb 2026), PDF (scan, page 5 read by eye) | https://www.hrsd.gov.sa/sites/default/files/2026-02/qrar-wzary---112377.pdf | 2026-12-17 |
+| S21 | HRSD news of 6 Oct 2025: the wage clause of a documented contract can be enforced directly | https://www.hrsd.gov.sa/media-center/news/%D8%A8%D9%86%D8%AF-%D8%A7%D9%84%D8%A3%D8%AC%D8%B1-%D9%81%D9%8A-%D8%B9%D9%82%D8%AF-%D8%A7%D9%84%D8%B9%D9%85%D9%84-%D8%A7%D9%84%D9%85%D9%88%D8%AB%D9%82-%D8%B3%D9%86%D8%AF%D9%8B%D8%A7-%D8%AA%D9%86%D9%81%D9%8A%D8%B0%D9%8A%D9%8B%D8%A7-%D9%84%D8%AA%D8%B3%D8%B1%D9%8A%D8%B9-%D8%A7%D9%84%D9%81%D8%B5%D9%84-%D9%81%D9%8A-%D8%A7%D9%84%D9%85%D9%86%D8%A7%D8%B2%D8%B9%D8%A7%D8%AA-%D8%A7%D9%84%D8%B9%D9%85%D8%A7%D9%84%D9%8A%D8%A9 | 2026-12-17 |
+| S22 | Civil Transactions Law, Royal Decree M/191 of 29/11/1444H, Bureau of Experts | https://laws.boe.gov.sa/BoeLaws/Laws/LawDetails/655fdb42-8c96-422b-b8c4-b04f0095c94c/1 | 2026-12-17 |
+| S23 | Law of Evidence, Umm al-Qura gazette | https://www.uqn.gov.sa/details?p=18818 | 2026-12-17 |
 
 Notes on the sources:
 - S1 shows, for each article, the amendment history and then the original 1426H text. The **current**
@@ -124,8 +133,9 @@ Notes on the sources:
 | Notice pay in lieu (Art. 76) | Worker's wage for the notice period | Art. 76 | HIGH |
 | Art. 77 compensation | Wage (actual) | Arts. 2, 77 | MEDIUM-HIGH |
 | Absence: wage for absent days | Actual wage / 30 | Annex 1 schedule ("deduct the wage of the absence period"), Art. 2 | MEDIUM |
-| Penalty fines (% of daily wage, days' wage) | "Daily wage" / "wage of N days": not defined; actual wage by default under Art. 2 | Art. 70; Annex 1 | MEDIUM (Q11) |
-| Loan recovery cap 10%; overall 50% cap | Wage (actual) due | Arts. 92, 93 | MEDIUM-HIGH |
+| Penalty fines (% of daily wage, days' wage); five days' wage for damage | "Daily wage" / "wage of N days": actual wage, because Art. 2 defines "wage" so; neither article says "basic" | Arts. 2, 70, 91; Annex 1 | MEDIUM-HIGH (Q11) |
+| Loan recovery cap 10% | "His wage" (من أجره): actual wage. The word "due" is not there | Arts. 2, 92(1) | MEDIUM (Q24) |
+| Court debts 1/4; overall 50% cap | "The wage due" (الأجر المستحق): actual wage due | Arts. 92(6), 93 | MEDIUM-HIGH |
 | GOSI contributions | Basic (+ commissions) + housing (cash, or in-kind valued at 2 months' basic); max 45,000/month | GOSI law, S10 | HIGH (Saudi, new law); MEDIUM (old law) |
 
 | Test ID | Inputs | Expected output |
@@ -219,9 +229,9 @@ Consequences for implementation:
 | ID | Rule | Article | Source | Confidence |
 |----|------|---------|--------|------------|
 | R-SL-01 | Worker with proven illness: **first 30 days full wage, next 60 days at 3/4 wage, next 30 days unpaid**, within one year, continuous or intermittent | Art. 117 | S1 | HIGH |
-| R-SL-02 | "One year" = **the year that starts on the date of the first sick leave** (a rolling cycle per employee, not the calendar year) | Art. 117 | S1 | HIGH |
-| R-SL-03 | Proof: certificate from the company doctor or an approved medical body (Annex 1 Art. 41) | Annex 1 Art. 41 | S5 | HIGH |
-| R-SL-04 | Weekly rest days inside sick leave are **not** compensated | Reg. Art. 26 | S5 | HIGH |
+| R-SL-02 | "One year" = **the year that starts on the date of the first sick leave** (a cycle per employee, not the calendar year and **not the 365 days before each leave**). That the next cycle starts with the first sick leave after the old one ended is our reading (Q31) | Art. 117 | S1 | HIGH; next cycle MEDIUM |
+| R-SL-03 | Proof: the right belongs to the worker "who proves his illness" (Art. 117), by a certificate from the company doctor or an approved medical body (Annex 1 Art. 41). **No text gives a number of days that need no certificate** | Art. 117; Annex 1 Art. 41 | S1, S5 | HIGH |
+| R-SL-04 | Weekly rest days inside sick leave are **not** compensated. That they take a place in the 30 / 60 / 30 days follows from "days" in Art. 117, but is not said (Q31) | Reg. Art. 26; Annex 1 Art. 41 | S5 | HIGH; counting MEDIUM |
 | R-SL-05 | Official holidays inside sick leave are paid at **full wage**, whatever the sick-leave tier | Reg. Art. 24(2)(3) | S5 | HIGH |
 | R-SL-06 | The employer may not end the contract for illness before the sick-leave periods are exhausted | Art. 82 | S1 | HIGH |
 | R-SL-07 | Kidney-dialysis day: paid leave on each dialysis day, with a medical report | Annex 1 Art. 42 | S5 | HIGH |
@@ -234,6 +244,7 @@ Consequences for implementation:
 | TC-SL-02 | Same wage, 100 sick days in the cycle | 30 full; 60 at 75% (reduction 3,000); 10 unpaid (reduction 2,000) → total reduction **5,000.00** |
 | TC-SL-03 | Cycle started 2026-01-10. Next sick leave starts 2027-01-12 | Cycle 1 covered 2026-01-10 to 2027-01-09; **new cycle** starts 2027-01-12 with full-pay tier reset |
 | TC-SL-04 | Worker in the 75% tier; a hypothetical 1-day official holiday falls inside the sick period | Holiday day paid at **100%** (Reg. Art. 24) |
+| TC-SL-05 | Same wage. Sick 2026-01-10 to 01-19 (10 days), 2026-11-01 to 12-10 (40 days), 2027-01-12 to 01-21 (10 days) | Cycle 1 (to 2027-01-09): days 1–30 full, days 31–50 at 75% → reduction 20 × 50 = **1,000.00**. The January 2027 leave opens cycle 2: **full pay, reduction 0.00** (365 days looking back would wrongly take 500.00) |
 
 ### Maternity, paternity, marriage, bereavement, Iddah, Hajj, exam, unpaid
 
@@ -275,12 +286,17 @@ Consequences for implementation:
 
 | ID | Rule | Article | Source | Confidence |
 |----|------|---------|--------|------------|
-| R-DD-01 | No deduction for private claims without the worker's **written** consent, except: (1) employer loans, **max 10% of the wage** per deduction; (2) social insurance and other statutory contributions; (3) savings fund; (4) employer housing-ownership schemes; (5) **fines for violations and the amount for damaged property**; (6) court-ordered debts, **max 1/4 of the wage** per month unless the judgment says otherwise (maintenance debts first) | Art. 92 | S1 | HIGH |
-| R-DD-02 | **Overall cap: deductions may never exceed half (50%) of the wage due**, unless the labor court allows more; and if the court finds the worker needs more than half, he is given **no more than 3/4** of his wage | Art. 93 | S1 | HIGH |
-| R-DD-03 | Damage to employer property by the worker's fault: deduct the repair cost, **max 5 days' wage per month**; grievance window 15 working days | Art. 91 | S1 | HIGH |
+| R-DD-01 | No deduction for private claims without the worker's **written** consent, except: (1) employer loans, if **what is deducted from the worker for them** is at most **10% of his wage** (all his loans together, not each one); (2) social insurance and other statutory contributions; (3) savings fund and its loans; (4) employer housing-ownership schemes "or any other benefit"; (5) **fines for violations and the amount for damaged property**; (6) court-ordered debts, **max 1/4 of the wage due** per month unless the judgment says otherwise (maintenance debts first) | Art. 92 | S1, S15, S16 | HIGH (text); "all loans together" MEDIUM-HIGH |
+| R-DD-02 | **Overall cap: "in all cases" deductions may never exceed half (50%) of the wage due**, unless the labor court allows more. Consent is not named as an exception. If the court finds the worker needs more than half, he is given **no more than 3/4** of his wage. Everything on the Art. 92 list counts, social insurance included (our reading) | Art. 93 | S1, S15, S16 | HIGH; what counts MEDIUM-HIGH |
+| R-DD-03 | Loss of or damage to employer property by the worker's fault: deduct what the repair needs, **max 5 days' wage per month "for this purpose"**. **Grievance: either side, before the labor court, within 15 working days, or the right lapses**; for the worker from the day the employer told him, for the employer (who wants more) from the discovery. If the court decides for the worker, the money goes back within 7 days. "Working day" is not defined | Art. 91 | S1, S15 | HIGH |
 | R-DD-04 | Unlawful deduction or late wages: court may order repayment and fine the employer up to **double** the amount | Art. 94 | S1 | HIGH |
 | R-DD-05 | **Wage for unexcused absence**: the penalty schedule (Annex 1) adds "in addition to deducting the wage of the absence period" to the continuous-absence rows 12–14 (not to row 11, one day). There is no separate article that sets the formula; daily wage = actual wage / 30 (C2) | Annex 1 schedule; Art. 2 | S5 | MEDIUM |
-| R-DD-06 | Whether the unpaid absence wage counts toward the Art. 93 50% cap (it is arguably non-payment, not a deduction) is not stated | — | — | Q10 |
+| R-DD-06 | Whether the unpaid absence wage counts toward the Art. 93 50% cap (it is arguably non-payment, not a deduction) is not stated. The penalty schedule calls it a deduction ("حسم أجر مدة الغياب"), and the wage protection system flags any record with more than 50% in its deductions column | Annex 1; S18 | S5, S18 | Q10 |
+| R-DD-07 | **Two monthly limits of 5 days**: fines (Art. 70: "وفاءً للغرامات") and damage (Art. 91: "لهذا الغرض") each name their own purpose. No text adds them up; both stay inside the half of Art. 93 | Arts. 70, 91, 93 | S1 | MEDIUM-HIGH (Q23) |
+| R-DD-08 | **Grievance inside the company**: the model Work Regulation gives the worker 30 days (without official holidays) against any act, measure or penalty, an answer within 15 days, then 30 days for the court. Whether it stops the 15 working days of Art. 91 is not said | Annex 1 Art. 71 | S5 | HIGH (text); relation UNVERIFIED (Q23) |
+| R-DD-09 | **Wage paid by mistake**: the receiver must give it back, unless the payer knew that it was not owed (S22 Art. 145). The Labor Law has no rule for taking it from a later wage, and it is not on the Art. 92 list, so **written consent** is needed as the text reads; Art. 94 punishes a deduction without it. At the end of service the employer may deduct "any debt due to him because of the work" (Art. 88) | Arts. 88, 92, 94; S22 Arts. 145, 281 | S1, S22 | MEDIUM-HIGH (Q26) |
+| R-DD-10 | Written consent for more than 10% for a loan: not answered. Art. 92 reads as if the 10% belongs to deductions **without** consent; Art. 8 voids any condition against the law and any waiver during the contract unless it is better for the worker | Arts. 8, 92 | S1 | UNVERIFIED (Q24) |
+| R-DD-11 | Whether taking back a salary advance is a "loan" of Art. 92(1): no text and no guide defines "قروض" | Art. 92 | S1, S15–S18 | UNVERIFIED (Q25) |
 
 **Correction to the reference-map notes (private):** they cite "Articles 91 and 93" as the
 basis for the absence-deduction formula and say the employee "must retain at least 25% of basic salary".
@@ -381,6 +397,18 @@ resignation factor: Y < 2 → 0; 2 ≤ Y ≤ 5 → 1/3; 5 < Y < 10 → 2/3; Y �
 
 ## 7. Probation, notice, termination and compensation
 
+### Work goes on after the contract ended
+
+| ID | Rule | Article | Source | Confidence |
+|----|------|---------|--------|------------|
+| R-CT-01 | Fixed-term contract, both sides go on after its end: it is **renewed for an indefinite period**. With a renewal clause it is renewed for the agreed period; after three renewals in a row or four years, whichever is less, and work going on, it becomes indefinite | Art. 55 (M/46) | S1 | HIGH |
+| R-CT-02 | Non-Saudi: the contract must be written and fixed-term. Without a period it counts as one year from the first working day and, if work goes on, as renewed for the same period. Whether a contract **with** a period is renewed in the same way is not said | Arts. 37 (M/44), 55(1) | S1, S2 | HIGH (text); Q28 |
+| R-CT-03 | So the wage stays due for every day worked after the end date. That it is the **old wage** follows from "renewed", but is not said | Arts. 55, 90 | S1 | MEDIUM-HIGH (Q28) |
+
+| Test ID | Inputs | Expected output |
+|---------|--------|-----------------|
+| TC-CT-01 | Saudi, fixed term ends 2026-11-15 without a renewal clause, works on. Actual wage 6,000 | November **6,000.00** and December **6,000.00**; the contract is indefinite from 2026-11-16 |
+
 ### Probation (فترة التجربة), Art. 53 as amended in 2025
 
 | ID | Rule | Article | Source | Confidence |
@@ -463,14 +491,20 @@ resignation factor: Y < 2 → 0; 2 ≤ Y ≤ 5 → 1/3; 5 < Y < 10 → 2/3; Y �
 
 | ID | Rule | Article / source | Confidence |
 |----|------|------------------|------------|
-| R-WPS-01 | Monthly-paid workers are paid **once a month**; daily workers at least weekly; piece work over 2 weeks gets weekly instalments | Art. 90(1) | HIGH |
-| R-WPS-02 | Establishments **must pay wages into workers' accounts through banks approved in the Kingdom**, by the due dates above (minister may exempt) | Art. 90(2) (M/46) | HIGH |
+| R-WPS-01 | Monthly-paid workers are paid **once a month**; daily workers at least weekly; piece work over 2 weeks gets weekly instalments. **The law sets no day**: the contract or the work regulation does | Art. 90(1); Annex 1 Art. 15; Annex 5 cl. 9.1.2; S17 | HIGH |
+| R-WPS-02 | Establishments **must pay wages into workers' accounts through banks approved in the Kingdom**, by the due dates above. Only the minister may exempt establishments; we found no published exemption. **Cash is therefore not an option of the employer.** The program covers every size since 1 Dec 2020 (last step: 1–4 workers) and accepts an account or a payroll card | Art. 90(2) (M/46); S19 | HIGH; "no exemption" UNVERIFIED (Q29) |
 | R-WPS-03 | If payday falls on the weekly rest day or an official holiday, pay on the **previous working day** | Annex 1 Art. 17 | HIGH |
 | R-WPS-04 | Establishments upload a monthly **electronically sealed wage file** through **Mudad** (mudad.com.sa), choosing wage month and wage type; it is matched against GOSI data and the **compliance percentage** updates in real time; violations can be justified, and the employee accepts or rejects the justification in Mudad | S13 | HIGH |
-| R-WPS-05 | Compliance = workers paid through WPS ÷ workers registered with GOSI; exclusions include new expatriates in their first 90 days, workers on leave abroad, workers with court cases (must be justified) | HRSD pages via search summary; not read directly | LOW |
-| R-WPS-06 | Escalation: reminder at the wage due date, second reminder after 10 days, inspection request if the file is 20 days late | S14 (press) | LOW |
+| R-WPS-05 | Compliance = workers paid through WPS ÷ workers registered with GOSI; exclusions include new expatriates in their first 90 days, workers on leave abroad, workers with court cases (must be justified); a Saudi counts after a full month | S19 (undated) | MEDIUM |
+| R-WPS-06 | Escalation: notice when the wage is due; warning after 10 days without a file, last warning after 15, inspection request after 20. A gap of more than 30 days between two monthly wages is flagged | S18; S14 | MEDIUM-HIGH |
 | R-WPS-07 | Exact file columns (basic, housing, other allowances, deductions, net, IBAN, ID) | HRSD user guide PDF not read | **UNVERIFIED** |
 | R-WPS-08 | Late wage payment: worker may claim; court may fine up to double the late wage (Art. 94) | Art. 94 | HIGH |
+| R-WPS-09 | **Violations with a fine per worker** (300 SAR for every size of employer, class "serious"): not paying wages in the official currency, on their due dates, **in the approved bank accounts**, **or holding back a wage or part of it without a judicial instrument** (دون سند قضائي). Late file or too low compliance: 500 / 1,000 / 2,000 SAR by size. Late final settlement: 1,000 / 2,000 / 3,000 SAR per worker | S20 rows 36, 39, 40 | HIGH |
+| R-WPS-10 | **More than 50% of the wage in the deductions column is flagged** and must be justified; the worker accepts or refuses. S18 takes 50% of the total of the file; the older page S19 says 50% of the basic wage registered with GOSI | S18, S19 | MEDIUM-HIGH |
+| R-WPS-11 | Paying a worker twice in one month is flagged, but needs no justification | S18 | MEDIUM-HIGH |
+| R-WPS-12 | With a documented contract the worker may ask for **enforcement** when the full wage has not arrived **30 days** after the due date, or was paid only in part after 90 days. New or changed contracts from 6 Oct 2025, renewed fixed-term from 6 Mar 2026, indefinite from 6 Aug 2026 | S21 | HIGH |
+| R-WPS-13 | **Proof of payment**: the employer keeps a wage record with the dates of receipt, the deductions and their reason (Reg. Art. 5(2)). No form for cash is prescribed. S19: the program proves payment "without receipt sheets". Digital evidence counts as written evidence (S23 Art. 55); an unofficial one binds the parties in the cases of Art. 57, for example a digital means named in the contract. Whether a press in an app is enough is not said | Reg. Art. 5; S19; S23 | HIGH (texts); Q30 |
+| R-WPS-14 | Overtime pay is due at the end of the month in which the work was assigned | Annex 1 Art. 16 | HIGH (model regulation) |
 
 | Test ID | Inputs | Expected output |
 |---------|--------|-----------------|
@@ -519,7 +553,9 @@ resignation factor: Y < 2 → 0; 2 ≤ Y ≤ 5 → 1/3; 5 < Y < 10 → 2/3; Y �
 - The official gosi.gov.sa pages and GOSI's FAQ (JavaScript site); GOSI facts rely on GOSI's awareness
   platform (S9–S12).
 - The minimum contributory wage; the exact old-law treatment of in-kind housing.
-- The HRSD WPS user guide (file format); WPS escalation timings (press only).
+- The file layout in the WPS user guide (S18): its tables were not copied out.
+- Judgments of the labor courts on the points of section 14: the ministry of justice portal could not be read by our tools.
+- laboreducation.hrsd.gov.sa (connection refused on 2026-12-17 too).
 - The colors in the Annex 5 contract template (which words are "red"/optional).
 - Labor-court practice (case law) on any rule; this file uses statutes and regulations only.
 - Any HRSD circular or regulation amendment published after the April 2025 regulation PDF, other than
@@ -544,7 +580,7 @@ resignation factor: Y < 2 → 0; 2 ≤ Y ≤ 5 → 1/3; 5 < Y < 10 → 2/3; Y �
 9. Unpaid leave above 20 days: confirm the suspended days are excluded from EOS service and leave accrual
    when the parties agreed nothing.
 10. Does the unpaid wage for absence days count toward the 50% deduction cap of Art. 93?
-11. Penalty fines "% of daily wage": basic or actual daily wage?
+11. Fines (Art. 70) and damage (Art. 91), "wage of five days" and "% of daily wage": actual wage (our reading, Art. 2) or basic?
 12. Answered 2026-12-16: only rows 6 and 7 among the lateness rows. Still open: may a company deduct the
     minutes of rows 1–5?
 13. Fines above the monthly 5-day cap: carried to the next month, or lost?
@@ -562,5 +598,53 @@ resignation factor: Y < 2 → 0; 2 ≤ Y ≤ 5 → 1/3; 5 < Y < 10 → 2/3; Y �
 20. Sick-leave pay base: actual wage including all fixed allowances (our reading)?
 21. Does Art. 79 bis ("all his rights") change the Art. 85 reduction in any way? (We read: no.)
 22. Probation: is pro-rata annual-leave pay owed for a probation termination (our reading: yes, Art. 111)?
+23. Art. 91: are the five days for damage separate from the five days for fines (our reading: yes)? Does a
+    grievance inside the company stop the 15 working days for the court, and which days are "working days"?
+24. Art. 92(1): is the 10% taken from the full wage or the wage due, and may written consent go above it
+    (Art. 8)?
+25. Is taking back a salary advance a "loan" of Art. 92(1)?
+26. Wage paid by mistake: may it be taken from a later wage without written consent, for example by set-off?
+27. Art. 93: does written consent to a deduction allow more than half (our reading: no)?
+28. Work after a contract's end date: is the old wage due unchanged, and is a non-Saudi's fixed-term contract
+    renewed for the same period?
+29. Cash wages: does any ministerial exemption exist, and does a signed receipt release the employer although
+    the payment broke Art. 90(2)?
+30. Is the employee's confirmation in an app enough proof of receipt? Is there any case in which a wage may be
+    held back without a judicial instrument?
+31. Art. 117: does a new year start with the first sick leave after the old year ended; how is a leave counted
+    that runs over that day; and do weekly rest days inside it take a place in the 30 / 60 / 30 days?
 
-Total open questions: **22**.
+Total open questions: **31** (two of them answered in part). The payroll ones are ready for a lawyer in
+`reports/issues/2026-12-17_questions-for-the-lawyer.md`.
+
+## 14. Built payroll defaults checked against the official texts (2026-12-17)
+
+The defaults were read in the code, not run: main at 72bdfdab, and the open branches of T-0149, T-0150, T-0154 and T-0203. None of
+these points depends on a GOSI rule except that social insurance is on the list of Art. 92; GOSI's own site was not searched
+again. This is a reading of texts, not legal advice.
+
+| # | Built default | Verdict | What the text says | What to change |
+|---|---------------|---------|--------------------|----------------|
+| 1a | Five days' wage for fines and damage = basic / 30 × 5 | **Not the text, but never takes too much** | Actual wage (R-WG-03) | Nothing until Q11 is answered. The hint for entries typed by hand uses the full wage: use one base |
+| 1b | Fines and damage have a limit each | **Confirmed** (MEDIUM-HIGH) | R-DD-07 | The hint for typed entries adds both up: split the legal basis "violation or damage" in two |
+| 1c | Objection to a damage charge within 15 working days, inside the company (T-0154 B3) | **Number confirmed, place wrong** | The 15 working days are for the **labor court**; inside the company the model regulation gives 30 days (R-DD-03, R-DD-08) | Tell the employee both ways and both dates. Allow 30 days inside. Count from the day he was told, not from the decision: somebody without an account needs a recorded date |
+| 2a | Loan instalment compared with 10% of the full wage; the hint uses the wage due | **Open** (Q24) | "His wage" | One base in both places, the lower one until answered |
+| 2b | Each loan is compared with 10% alone | **Wrong** | What is deducted for loans, together (R-DD-01) | Add up all open loans and the typed loan entries of the month |
+| 2c | Above 10% the consent is asked for, but the loan is saved without it, and HR can tick it for the employee | **Wrong** | Without written consent 10% is the limit | Refuse an instalment above 10% without the employee's own consent or a signed paper. Whether consent is enough: Q24 |
+| 2d | Recovery of an advance gets no 10% hint | **Open** (Q25) | Nothing | Safe default: treat it as a loan |
+| 3a | Half of the wage **due**; social insurance, loans, fines, damage and typed deductions count | **Confirmed** (MEDIUM-HIGH) | R-DD-02 | Nothing |
+| 3b | Typed deductions and attendance differences may go over half, with a warning | **Wrong** | "In all cases" not above half; only the court allows more | Stop the run from being sent, unless HR records the court decision |
+| 3c | Absence, late minutes and unpaid days lower the wage due and do not count as deductions | **Open** (Q10) | Nothing clear (R-DD-06) | Show a notice when the deductions column of the wage file goes above 50% (R-WPS-10) |
+| 4a | A correction against the employee needs the date of his written consent (T-0203) | **Confirmed** (MEDIUM-HIGH) | R-DD-09 | Nothing |
+| 4b | An attendance difference against him (T-0149) and the typed item "overpaid earlier" need no consent | **Wrong** | The same money, the same rule | Ask for the same consent in both places |
+| 5a | Overtime hour: / 240, or the contract's day if shorter | **Confirmed for 8 hours** (official guide); longer days open (Q3) | `overtime-hourly-wage.md` | Nothing |
+| 5b | Late minutes and short hours: the real length of the day | **Open**, safe | The schedule deducts "the wage of the late minutes / of the time away" without a formula | Nothing |
+| 6a | A contract ends inside the month: the whole month is paid | **Confirmed** if he works on | R-CT-01, R-CT-03 | Nothing |
+| 6b | From the next month: no contract, so no pay | **Wrong** | Work that goes on is a renewed contract, and the wage is due | Today only a warning says so. Stop the run until HR records the renewal or the last day |
+| 7a | Cash or cheque with a written reason (T-0150) | **Wrong as a free choice** | Bank account or payroll card; only the minister exempts (R-WPS-02, R-WPS-09) | Off by default. To switch it on, record the exemption. Remove cheque |
+| 7b | Receipt: the employee's press or a signed sheet | **Open**, sensible | R-WPS-13 | Keep both and the date of receipt. Name the app in the contract or its annex |
+| 7c | Holding a salary with a reason and a review date (planned, T-0150 slice 5) | **Wrong** | Holding back without a judicial instrument is a listed violation (R-WPS-09) | Do not build it as planned: ask for the judicial instrument |
+| 7d | Payday | No default needed | The contract's day; rest day or holiday: the working day before (R-WPS-01, R-WPS-03) | Warn when pay moves to the next salary: it is late pay, enforceable after 30 days (R-WPS-12) |
+| 8a | Sick tiers count the 365 days before each leave | **Wrong; pays too little** | The year starts with the first sick leave (R-SL-02) | Count per cycle; test TC-SL-05. Check months already locked |
+| 8b | Separate leaves add up; 30 / 60 / 30; holidays at full pay | **Confirmed** (HIGH) | R-SL-01, R-SL-05 | Nothing |
+| 8c | A sick leave needs no paper unless the company sets a number of days | **Weaker than the text** | Proof for every sick leave (R-SL-03) | Sick leave: paper always, by default; a company may ask for less. A missing paper is shown to HR, not turned into absence |
