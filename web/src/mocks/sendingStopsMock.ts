@@ -78,7 +78,10 @@ export const lockOverHalf = (db: PayrollDb, run: PayrollRun): boolean =>
 export function lawHandlers(db: PayrollDb): RequestHandler[] {
   const findRun = (id: unknown) => db.runs.find((run) => run.id === id);
   const own = (id: unknown) => id === db.people.employees[0]?.id;
-  const view = ({ employee_id: _owner, ...decision }: LawMock['decisions'][number]): CourtDecision => decision;
+  const view = (decision: LawMock['decisions'][number]): CourtDecision => {
+    const { employee_id, ...shownOf } = decision;
+    return employee_id ? shownOf : decision;
+  };
   return [
     http.get('*/v1/payroll/runs/:runId/sending-stops', ({ params }) => {
       const run = findRun(params.runId);
