@@ -291,7 +291,9 @@ describe('the employee file', () => {
       expect(within(row).getByText('10,025.00')).toBeInTheDocument();
     }
     expect(within(rows[2]!).getByText('شهر واحد')).toBeInTheDocument();
-    expect(screen.getByText(/القفل يعني أن المبلغ نهائي، ولا يعني أنه صُرف/)).toBeInTheDocument();
+    // This month was locked before payments were recorded (T-0150): it is called neither paid nor unpaid.
+    expect(within(table).queryByText(/صرف/)).toBeNull();
+    expect(screen.getByText(/والشهر الذي لا يذكر الصرف لم يُتابَع صرفه في النظام/)).toBeInTheDocument();
   });
 
   it('read only: the numbers without add, delete or recalculate', async () => {

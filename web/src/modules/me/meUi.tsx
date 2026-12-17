@@ -5,6 +5,7 @@ import { Link } from '@/app/router';
 import { Button } from '@/components/ui/button';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
+import { useDateFormatters } from '@/lib/date';
 import { cn } from '@/lib/utils';
 import { saveBlob } from '@/modules/letters/lettersModel';
 import { meApi } from './meApi';
@@ -132,4 +133,19 @@ export function CountChip({ children, tone = 'muted' }: { children: ReactNode; t
 /** The empty line inside a card. */
 export function CardEmpty({ children }: { children: ReactNode }) {
   return <p className="text-sm text-muted-foreground">{children}</p>;
+}
+
+/** Whether his salary was paid, and when, as HR recorded it (T-0150). Nothing for a month that nobody followed. */
+export function PaidNote({ payment }: { payment: MyPayslipItem['payment'] }) {
+  const { t } = useMeTranslation();
+  const dates = useDateFormatters();
+  if (!payment) return null;
+  const { status, paid_on, method } = payment;
+  return (
+    <p className="text-xs text-muted-foreground">
+      {paid_on && method
+        ? t('payslips.paid', { date: dates.civil(paid_on), method: t(`payslips.method.${method}`) })
+        : t(status === 'NOTHING_TO_PAY' ? 'payslips.nothingToPay' : 'payslips.due')}
+    </p>
+  );
 }
