@@ -283,7 +283,6 @@ function Outcome({
       ) : null}
       <InlineMessage tone={shown.effect === 'SHEET' ? 'info' : 'warning'}>
         <p>{t(`short.effect.${shown.effect}`)}</p>
-        <p className="mt-1">{t('short.effect.pay')}</p>
       </InlineMessage>
     </div>
   );

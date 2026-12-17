@@ -81,6 +81,15 @@ async fn world(nationality: &str) -> World {
     .fetch_one(&mut *tx)
     .await
     .unwrap();
+    // The month is paid from live attendance: the confirmed sheet has its own tests (T-0149).
+    sqlx::query(
+        "INSERT INTO tenant_settings (tenant_id, key, value_type, value) \
+         VALUES ($1, 'payroll.attendance_source', 'string', '\"LIVE\"')",
+    )
+    .bind(t)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
     let employee: Uuid = sqlx::query_scalar(
         "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
          family_name_en, nationality, gender, hire_date, legal_entity_id) \

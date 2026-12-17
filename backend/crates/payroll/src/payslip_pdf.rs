@@ -194,6 +194,9 @@ pub(crate) const SYSTEM_LABELS: &[(&str, &str, &str)] = &[
         "Sick leave deduction",
     ),
     ("LATE", "حسم التأخير", "Late arrival"),
+    // Minutes the attendance sheet deducts, when the company chose it (T-0149).
+    ("EARLY_LEAVE", "حسم الخروج المبكر", "Early leave"),
+    ("SHORT_HOURS", "حسم نقص الساعات", "Short hours"),
     (
         "GOSI_EMPLOYEE",
         "التأمينات الاجتماعية (حصة الموظف)",
@@ -892,6 +895,7 @@ mod tests {
             ],
             facts: PayslipFacts {
                 employment: None,
+                attendance: None,
                 absent_days: 0,
                 late_minutes: 0,
                 unpaid_leave_days: 0,

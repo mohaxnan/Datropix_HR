@@ -1,17 +1,19 @@
 //! `/v1/payroll/months/*` (T-0202): what stops or spoils a salary before the run, and the step the month
-//! is at. Thin HTTP layer over `payroll::month`.
+//! is at; and where a run takes attendance from (T-0149). Thin HTTP layer over `payroll::month` and
+//! `payroll::run_attendance`.
 
 use axum::extract::State;
 use payroll::month::{PayrollMonthCheck, PayrollMonthState};
+use payroll::run_attendance::RunAttendance;
 use serde::Deserialize;
 use utoipa::IntoParams;
 use uuid::Uuid;
 
 use crate::auth::Authenticated;
 use crate::error::{ApiError, ErrorResponse};
-use crate::extract::{ApiJson, ApiQuery};
+use crate::extract::{ApiJson, ApiPath, ApiQuery};
 use crate::routes::AppState;
-use crate::routes::payroll::module;
+use crate::routes::payroll::{PayrollRunPath, module};
 
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
@@ -72,5 +74,31 @@ pub async fn get_payroll_month_state(
     let module = module(&state);
     Ok(ApiJson(
         payroll::month::state(&module, &caller, query.legal_entity_id, &query.month).await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/payroll/runs/{run_id}/attendance",
+    tag = "payroll",
+    operation_id = "getPayrollRunAttendance",
+    params(PayrollRunPath),
+    responses(
+        (status = 200, description = "Where the run takes attendance from, the state of its attendance sheet, and what the sheet pays by itself. Needs payroll.run.read. Reads the last calculation. 404 unknown run.", body = RunAttendance),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_payroll_run_attendance(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<PayrollRunPath>,
+) -> Result<ApiJson<RunAttendance>, ApiError> {
+    let caller = access::Caller {
+        principal,
+        access: state.access.as_ref(),
+    };
+    let module = module(&state);
+    Ok(ApiJson(
+        payroll::run_attendance::of_run(&module, &caller, path.run_id).await?,
     ))
 }

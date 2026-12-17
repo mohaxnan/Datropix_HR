@@ -56,9 +56,9 @@ export function lateDifferences(people: readonly LatePerson[], before: readonly 
   return [...people, ...others].map((person) => ({ ...person, before: old.get(person.code) ?? null, after: now.get(person.code) ?? null }));
 }
 
-/** A refused lock also comes for entries changed after the calculation; then nobody is named. */
+/** A refused lock also comes for entries or an attendance sheet changed after the calculation; then nobody is named. */
 export function lockRefusalOf(failure: ApiFailure): LatePerson[] | null {
-  const entries = failure.details.some((detail) => detail.field === 'run' && detail.code === 'ENTRIES_CHANGED');
+  const entries = failure.details.some((detail) => detail.field === 'run' && (detail.code === 'ENTRIES_CHANGED' || detail.code === 'ATTENDANCE_CHANGED'));
   return latePeopleOf(failure) ?? (entries ? [] : null);
 }
 
@@ -68,11 +68,12 @@ export const isRunBusy = (failure: ApiFailure | null) =>
 
 /**
  * Sending or locking refused because the pay changed. `refused`: who and why, until the run is
- * calculated again (`count` = how often it was refused or asked for). `compared`: what that
+ * calculated again (`count` = how often it was refused or asked for; `sheet` = the attendance sheet
+ * changed, so nobody is named). `compared`: what that
  * calculation changed; `differences` is null when it could not be read.
  */
 export type LateChanges =
-  | { step: 'refused'; at: 'send' | 'lock'; people: LatePerson[]; count: number }
+  | { step: 'refused'; at: 'send' | 'lock'; people: LatePerson[]; count: number; sheet?: boolean }
   | { step: 'compared'; differences: LateDifference[] | null; netBefore: number; calculatedAt: string | null };
 
 /** What still fits the run as it is now: not after somebody else calculated it, changed an entry or sent it. */

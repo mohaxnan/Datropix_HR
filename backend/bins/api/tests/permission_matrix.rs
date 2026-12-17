@@ -1579,6 +1579,13 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
         ),
         case(
             "GET",
+            "/v1/payroll/runs/{run_id}/attendance",
+            format!("/v1/payroll/runs/{calculated}/attendance"),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
             "/v1/payroll/runs/{run_id}/columns",
             format!("/v1/payroll/runs/{calculated}/columns"),
             None,
@@ -3852,6 +3859,15 @@ async fn make_fixture(db: &TestDb) -> (TenantContext, Fixture) {
     )
     .bind(tenant.tenant_id.as_uuid())
     .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    // The month is paid from live attendance: the confirmed sheet has its own tests (T-0149).
+    sqlx::query(
+        "INSERT INTO tenant_settings (tenant_id, key, value_type, value) \
+         VALUES ($1, 'payroll.attendance_source', 'string', '\"LIVE\"')",
+    )
+    .bind(tenant.tenant_id.as_uuid())
+    .execute(&mut *tx)
     .await
     .unwrap();
     let tenant_uuid = *tenant.tenant_id.as_uuid();

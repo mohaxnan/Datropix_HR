@@ -787,3 +787,13 @@
   own numbers; 13 lines s530-* in T-0116 incl. joins with #528 (run delete must release holds) and #525.
 - Lesson: in a money test, check the CLOCK of each step against the deadlines — the PR's own test locked inside the window and passed.
 - Lesson: Git Bash turns a leading `/path` arg into `C:/Program Files/Git/path` (sparse-checkout); use relative patterns.
+
+## 7z19. 2026-12-17 — PR #529 (+ #525, #527) T-0149 parts 3 + 4b, T-0203 basis (fast lane, reviewer + merger)
+- APPROVE @ d53b01fb (PR CI all green incl. rust). Took in claude-qa approvals (#525 @ d4b0a22c, #529 @ 73112631) and reviewed only what
+  came after: `repeats_check` (SHA-256 of the may-pay-twice list; stale mark → 409 `accept_repeats: CHANGED`), `lost_share` direction,
+  q525-1 fix, joining with #528. Merged locally (noreply) onto b0f2fda3; conflicts only in notebooks + T-0116 (both kept). Static only.
+  - One changed day paid once: sheet reopen refused once the run is sent → a correction recalculates the same version; USE_SHEET stops
+    typing attendance lines; `due` pays a difference only with rates of a payslip that used that version (LIVE month → not_paid).
+  - Backlog s529-1..4 (same-code tier change not "against"; LIVE/NONE text on differences; sick tier edge).
+- Lesson: for "paid once across two mechanisms", find the gate that freezes the shared input (here: reopen refused after send) and the
+  price lookup that silently returns nothing when the other mechanism was used (rates_of → not_paid); then walk every order.

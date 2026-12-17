@@ -1,0 +1,43 @@
+import { useMonthLabel } from '@/modules/time/timeUi';
+import { formatHours } from './payrollModel';
+import type { Payslip } from './payrollTypes';
+import { usePayrollTranslation } from './usePayrollTranslation';
+
+/** Where the attendance of this salary came from and what of it counted (T-0149). Nothing for a payslip from before. */
+export function AttendanceFacts({ payslip }: { payslip: Pick<Payslip, 'facts'> }) {
+  const { t } = usePayrollTranslation();
+  const monthLabel = useMonthLabel();
+  const { attendance, early_leave_minutes: early = 0, short_minutes: short = 0 } = payslip.facts;
+  if (!attendance) return null;
+  const trial = attendance.source === 'CONFIRMED_SHEET' && attendance.sheets.some((sheet) => sheet.version_no === null);
+  const facts = [
+    { key: 'excusedDays', value: attendance.excused_days },
+    { key: 'excusedMinutes', value: attendance.excused_minutes },
+    { key: 'early', value: early },
+    { key: 'short', value: short },
+    { key: 'waiting', value: attendance.overtime_waiting_minutes },
+  ].filter(({ value }) => value > 0);
+  return (
+    <div className="mt-2 flex flex-col gap-1 text-sm">
+      {facts.length > 0 ? (
+        <dl className="grid grid-cols-2 gap-x-6 gap-y-1 sm:grid-cols-4">
+          {facts.map(({ key, value }) => (
+            <div key={key}>
+              <dt className="text-muted-foreground">{t(`fact.${key}`)}</dt>
+              <dd className="tabular-nums">{key === 'waiting' ? <bdi dir="ltr">{formatHours(value)}</bdi> : value}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
+      <p className="text-xs text-muted-foreground">{t(`fact.source.${trial ? 'OPEN' : attendance.source}`)}</p>
+      {attendance.left_out ? <p className="text-xs text-muted-foreground">{t('fact.leftOut')}</p> : null}
+      {attendance.differences
+        .filter(({ amount }) => amount === 0)
+        .map(({ month }) => (
+          <p key={month} className="text-xs text-muted-foreground">
+            {t('fact.noAmount', { month: monthLabel(month) })}
+          </p>
+        ))}
+    </div>
+  );
+}

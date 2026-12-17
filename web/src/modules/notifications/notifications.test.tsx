@@ -243,9 +243,9 @@ describe('/notifications', () => {
   });
 
   it.each([
-    ['en', /was recorded for a later salary\. Recording it does not change your salary now\./],
-    ['ar', /لراتب لاحق\. تسجيله لا يغيّر راتبك الآن\./],
-  ] as const)('the notice of an attendance difference says that no salary changes now (%s)', async (locale, words) => {
+    ['en', /is in your salary\. Your payslip shows it\./],
+    ['ar', /في راتبك\. تفاصيله في قسيمة راتبك\./],
+  ] as const)('the notice of an attendance difference says that it is in the salary (%s)', async (locale, words) => {
     const db = createNotificationsDb([notification({ kind: 'ATTENDANCE_DIFFERENCE_ADDED', entity_type: 'ATTENDANCE_SHEET', params: { period: '2026-11' } })]);
     const { client } = mockApi(db);
     renderScreen(<NotificationsPage />, { client, locale });

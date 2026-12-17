@@ -26,7 +26,7 @@ use super::{
     covers, ensure_sheet, is_owner, last_day, month_of, month_text, names_of, parse_month,
     people_from, read_grants, reconcile, refusal,
 };
-use crate::{Attendance, SHEET_MANAGE, invalid, query_failed};
+use crate::{AbsenceCalendar, Attendance, SHEET_MANAGE, invalid, query_failed};
 
 pub const DIFFERENCE_DECIDE: Action = Action::new("time.sheet_difference.decide");
 
@@ -59,6 +59,7 @@ struct Stored {
     month: NaiveDate,
     /// The policy of the confirmed sheet.
     policy: SheetPolicy,
+    confirmed_at: DateTime<Utc>,
     added_to: Option<NaiveDate>,
     /// The sheet is still confirmed by the version this difference is measured against.
     in_force: bool,
@@ -71,8 +72,28 @@ impl Stored {
             .map_or_else(Effect::default, |before| before.effect(&self.policy))
     }
 
-    fn against(&self) -> bool {
-        self.after.effect(&self.policy).against(&self.paid())
+    /// He gets less than before. A leave costs what its type pays less, which the leave module knows: at the
+    /// confirmation for the day as it was, now for the day as it is.
+    async fn against(
+        &self,
+        calendar: &dyn AbsenceCalendar,
+        tx: &mut TenantTx,
+    ) -> Result<bool, AppError> {
+        let (paid, now) = (self.paid(), self.after.effect(&self.policy));
+        // Without a day before, the leave on it was already deducted by the leave itself.
+        let was = self.before.as_ref().map_or(&now.leave, |_| &paid.leave);
+        let mut lost = (0, 0);
+        if *was != now.leave {
+            let (employee, date) = (self.employee, self.date);
+            if let Some(code) = was {
+                let at = Some(self.confirmed_at);
+                lost.0 = calendar.lost_share(tx, employee, date, code, at).await?;
+            }
+            if let Some(code) = &now.leave {
+                lost.1 = calendar.lost_share(tx, employee, date, code, None).await?;
+            }
+        }
+        Ok(now.against(&paid, lost))
     }
 }
 
@@ -81,7 +102,7 @@ macro_rules! select_differences {
     () => {
         "SELECT d.id, d.employee_id, d.work_date, d.cause, d.status, d.day_before, d.day_after, d.reason, \
          d.decided_by_membership_id, d.decided_at, d.created_at, s.legal_entity_id, s.id AS sheet_id, s.month, \
-         v.policy, t.month AS added_to, \
+         v.policy, v.confirmed_at, t.month AS added_to, \
          s.current_version_id IS NOT DISTINCT FROM d.version_id AS in_force FROM time_sheet_differences d \
          JOIN time_sheet_versions v ON v.tenant_id = d.tenant_id AND v.id = d.version_id \
          JOIN time_sheets s ON s.tenant_id = v.tenant_id AND s.id = v.sheet_id \
@@ -116,6 +137,7 @@ fn to_stored(row: &sqlx::postgres::PgRow) -> Result<Stored, AppError> {
         sheet: row.try_get("sheet_id").map_err(read())?,
         month: row.try_get("month").map_err(read())?,
         policy: serde_json::from_value(policy).map_err(broken)?,
+        confirmed_at: row.try_get("confirmed_at").map_err(read())?,
         added_to: row.try_get("added_to").map_err(read())?,
         in_force: row.try_get("in_force").map_err(read())?,
     })
@@ -353,7 +375,8 @@ async fn wires(
             }
             .filter(|month| on_sheet(person, row.entity, *month));
         }
-        items.push(wire(row, person, &names, target));
+        let against = row.against(module.calendar.as_ref(), tx).await?;
+        items.push(wire(row, person, &names, target, against));
     }
     Ok(items)
 }
@@ -363,6 +386,7 @@ fn wire(
     person: &Person,
     names: &HashMap<Uuid, EmployeeRef>,
     target: Option<NaiveDate>,
+    against_employee: bool,
 ) -> SheetDifference {
     SheetDifference {
         id: row.id,
@@ -375,7 +399,7 @@ fn wire(
         status: row.status,
         before: row.before.clone(),
         after: row.after.clone(),
-        against_employee: row.against(),
+        against_employee,
         facts_key: row.after.key(),
         target_month: target.map(month_text),
         added_to_month: row.added_to.map(month_text),
@@ -508,13 +532,17 @@ pub async fn decide_difference(
         SheetDifferenceAction::Ignore => SheetDifferenceStatus::Ignored,
         SheetDifferenceAction::SettleOutside => SheetDifferenceStatus::SettledOutside,
     };
-    let mut target = None;
     if input.action == SheetDifferenceAction::Add {
         let minutes = accepted.unwrap_or(0);
         row.after.overtime_accepted_minutes += minutes;
         row.after.overtime_refused_minutes += row.after.overtime_waiting_minutes - minutes;
         row.after.overtime_waiting_minutes = 0;
-        let month = salary_month(module, &mut tx, &row, &person).await?;
+    }
+    // With the answer on the overtime in it.
+    let against = row.against(module.calendar.as_ref(), &mut tx).await?;
+    let mut target = None;
+    if input.action == SheetDifferenceAction::Add {
+        let month = salary_month(module, &mut tx, &row, &person, against).await?;
         row.added_to = Some(month);
         target = Some(ensure_sheet(&mut tx, entity, month).await?);
     }
@@ -552,11 +580,11 @@ pub async fn decide_difference(
         ),
     )
     .await?;
-    // Nobody is told: payroll does not read the sheet yet, so a notice would promise a pay effect. Part 3
-    // sends `AttendanceDifferenceAdded` (T-0149, issue 2026-12-16_0430 point 7).
+    // The employee is told when the pay run that takes it is locked (`payroll::attendance_difference`): until
+    // then the salary can still be calculated without it.
     let names = names_of(&mut tx, &[by]).await?;
     tx.commit().await?;
-    Ok(wire(&row, &person, &names, None))
+    Ok(wire(&row, &person, &names, None, against))
 }
 
 /// The month whose salary takes the difference, its pay run held; or the reason why there is none.
@@ -565,11 +593,12 @@ async fn salary_month(
     tx: &mut TenantTx,
     row: &Stored,
     person: &Person,
+    against: bool,
 ) -> Result<NaiveDate, AppError> {
     let recovery = tenancy::settings::sheet_policy(tx)
         .await?
         .difference_recovery;
-    if recovery == SheetDifferenceRecovery::Off && row.against() {
+    if recovery == SheetDifferenceRecovery::Off && against {
         return Err(conflict(
             "action",
             "RECOVERY_OFF",

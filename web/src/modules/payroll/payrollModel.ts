@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next';
 import { toLatinDigits } from '@/lib/digits';
 import { nameProblem } from './entryName';
 import type { CarriedLine, CarryReason, ComparisonItem, EntryKind, PayLine, Payslip, RunColumn, RunComparison, RunEntryInput, RunStatus } from './payrollTypes';
@@ -160,6 +161,8 @@ export const KNOWN_LINE_CODES = [
   'UNPAID_LEAVE',
   'SICK_LEAVE_REDUCED',
   'LATE',
+  'EARLY_LEAVE',
+  'SHORT_HOURS',
   'GOSI_EMPLOYEE',
   'GOSI_EMPLOYER',
   'ADDITION',
@@ -238,29 +241,58 @@ export function carryReasons(lines: readonly CarriedLine[]): CarryReason[] {
   return order.filter((reason) => lines.some((line) => line.reason === reason));
 }
 
-/** What attendance counted for an employee but payroll does not deduct (T-0169). */
+/** What attendance counted for an employee but changed no pay (T-0169, T-0149): minutes, and days with a missing punch. */
 export interface NotPriced {
   early: number;
   short: number;
   missing: number;
+  overtime: number;
 }
 
-/** The counts behind the ATTENDANCE_NOT_PRICED warning (0 on payslips calculated before T-0169). */
+/**
+ * The counts behind the ATTENDANCE_NOT_PRICED warning (0 on payslips calculated before T-0169). A payslip with
+ * `facts.attendance` names them itself: the others were deducted, or the company chose to deduct nothing.
+ */
 export function notPricedOf(payslip: Pick<Payslip, 'facts'>): NotPriced {
-  const { early_leave_minutes: early = 0, short_minutes: short = 0, missing_punch_days: missing = 0 } = payslip.facts;
-  return { early, short, missing };
+  const { early_leave_minutes: early = 0, short_minutes: short = 0, missing_punch_days: missing = 0, attendance } = payslip.facts;
+  if (!attendance) return { early, short, missing, overtime: 0 };
+  const named = (what: (typeof attendance.not_priced)[number], counted: number) => (attendance.not_priced.includes(what) ? counted : 0);
+  return {
+    early: named('EARLY_LEAVE', early),
+    short: named('SHORT_HOURS', short),
+    missing: named('MISSING_PUNCH', missing),
+    overtime: named('OVERTIME', attendance.overtime_waiting_minutes),
+  };
+}
+
+/** "Early leave: 120 min · Overtime not paid: 2:00 h": only what is there. */
+export function notPricedText(t: TFunction, { early, short, missing, overtime }: NotPriced): string {
+  return [
+    early > 0 ? t('notPriced.EARLY_LEAVE', { n: early }) : null,
+    short > 0 ? t('notPriced.SHORT_HOURS', { n: short }) : null,
+    missing > 0 ? t('notPriced.MISSING_PUNCH', { n: missing }) : null,
+    overtime > 0 ? t('notPriced.OVERTIME', { n: formatHours(overtime) }) : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+/** A warning of a payslip in words; an unknown code is shown as it is, never dropped. */
+export function warningText(t: TFunction, payslip: Pick<Payslip, 'facts'>, code: string): string {
+  return t(`warning.${code}`, { defaultValue: code, items: code === 'ATTENDANCE_NOT_PRICED' ? notPricedText(t, notPricedOf(payslip)) : '' });
 }
 
 /** The run's totals over the payslips with that warning, or null when there is none. */
 export function notPricedInRun(payslips: ReadonlyArray<Pick<Payslip, 'facts' | 'warnings'>>): (NotPriced & { employees: number }) | null {
   const flagged = payslips.filter((payslip) => payslip.warnings.includes('ATTENDANCE_NOT_PRICED'));
   if (flagged.length === 0) return null;
-  const total = { employees: flagged.length, early: 0, short: 0, missing: 0 };
+  const total = { employees: flagged.length, early: 0, short: 0, missing: 0, overtime: 0 };
   for (const payslip of flagged) {
     const counts = notPricedOf(payslip);
     total.early += counts.early;
     total.short += counts.short;
     total.missing += counts.missing;
+    total.overtime += counts.overtime;
   }
   return total;
 }

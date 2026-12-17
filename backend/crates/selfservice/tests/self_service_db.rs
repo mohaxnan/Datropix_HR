@@ -112,6 +112,15 @@ async fn company(db: &TestDb) -> Company {
     .fetch_one(&mut *tx)
     .await
     .unwrap();
+    // The month is paid from live attendance: the confirmed sheet has its own tests (T-0149).
+    sqlx::query(
+        "INSERT INTO tenant_settings (tenant_id, key, value_type, value) \
+         VALUES ($1, 'payroll.attendance_source', 'string', '\"LIVE\"')",
+    )
+    .bind(t)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
     let mut employees = Vec::new();
     for code in ["SELF01", "SELF02"] {
         let id: Uuid = sqlx::query_scalar(

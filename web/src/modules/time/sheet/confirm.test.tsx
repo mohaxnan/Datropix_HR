@@ -67,11 +67,11 @@ describe('confirming the month', () => {
     expect(line('Absence without leave')).toHaveTextContent('1 day (1 employee)');
     expect(line('Days with a missing punch')).toHaveTextContent('1 day');
     expect(within(dialog).getByText('1 row is still undecided. Its day is confirmed as computed.')).toBeInTheDocument();
-    expect(within(dialog).getByText('This does not change any pay now.')).toBeInTheDocument();
+    expect(within(dialog).getByText('The pay run takes its attendance numbers from this sheet once it is confirmed.')).toBeInTheDocument();
     expect(posts(setup, '/confirm')).toHaveLength(0);
 
     await send(user, dialog);
-    expect(await screen.findByText(`The ${inWords(MONTH)} sheet is confirmed. No pay has changed.`)).toBeInTheDocument();
+    expect(await screen.findByText(`The ${inWords(MONTH)} sheet is confirmed. Calculate the pay run of the month now, or recalculate it if it was calculated before.`)).toBeInTheDocument();
     expect(await screen.findByText(new RegExp(`^Confirmed by ${setup.name(0)} on .* · version 1$`))).toBeInTheDocument();
     expect(screen.getByText(/stored and read only/)).toBeInTheDocument();
     await waitFor(() => expect(document.getElementById('sheet-state')).toHaveFocus());
@@ -134,7 +134,7 @@ describe('confirming the month', () => {
     expect(late).toHaveTextContent('40 minutes');
     expect(late).toHaveTextContent('Was: 0 minutes');
     await send(user, dialog);
-    expect(await screen.findByText(/sheet is confirmed\. No pay has changed\.$/)).toBeInTheDocument();
+    expect(await screen.findByText(/sheet is confirmed\. Calculate the pay run of the month now/)).toBeInTheDocument();
     expect(posts(setup, '/confirm')).toHaveLength(2);
   });
 
@@ -378,7 +378,7 @@ describe('differences after the confirmation', () => {
     return screen.findByRole('dialog');
   };
 
-  it('lists was and now, and records one for the next salary without changing any pay', async () => {
+  it('lists was and now, and records one for the next salary, saying when it is paid', async () => {
     const setup = await changedDay();
     const { user } = await open(setup);
     expect(screen.getByText(/^1 change arrived after the confirmation\./)).toBeInTheDocument();
@@ -387,13 +387,13 @@ describe('differences after the confirmation', () => {
     expect(within(list).getByText('Now: Absent')).toBeInTheDocument();
     expect(within(list).getByText('Against the employee')).toBeInTheDocument();
     const dialog = await choose(user, new RegExp(`^Record for the ${inWords(THIS_MONTH)} salary: ${setup.name(1)}`));
-    expect(within(dialog).getByText(/so no pay changes now and the employee gets no notice\./)).toBeInTheDocument();
+    expect(within(dialog).getByText(/^The difference enters the .* pay run when it is calculated.*The employee gets a notice when that run is locked\./)).toBeInTheDocument();
     expect(within(dialog).getByText(/Check its legal basis/)).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: /^Record for the / }));
-    expect(await screen.findByText(new RegExp(`^The difference is recorded for the ${inWords(THIS_MONTH)} salary: ${setup.name(1)}.*No pay changes now\\.$`))).toBeInTheDocument();
+    expect(await screen.findByText(new RegExp(`^The difference is recorded for the ${inWords(THIS_MONTH)} salary: ${setup.name(1)}.*It enters when the run is calculated\\.$`))).toBeInTheDocument();
     expect(await screen.findByText('No differences with this status.')).toBeInTheDocument();
     await user.selectOptions(screen.getAllByRole('combobox', { name: 'Status' })[0]!, 'ADDED');
-    expect(await screen.findByText(`Recorded for the ${inWords(THIS_MONTH)} salary. Recording it does not change any salary now.`)).toBeInTheDocument();
+    expect(await screen.findByText(`Recorded for the ${inWords(THIS_MONTH)} salary. If it is worth an amount, the payslip of that salary shows it.`)).toBeInTheDocument();
     expect(setup.sheet.differences[0]).toMatchObject({ status: 'ADDED', added_to_month: THIS_MONTH });
   });
 
@@ -624,13 +624,13 @@ describe('my own month', () => {
     expect(within(dialog).queryByText(/sheet is confirmed/)).not.toBeInTheDocument();
   });
 
-  it('shows the confirmed totals and says that no pay changed and that a late request is reviewed', async () => {
+  it('shows the confirmed totals and says that a late request is reviewed', async () => {
     const setup = setUp();
     setup.drop(0, DAYS[2]!, 'OUT');
     await confirmNow(setup);
     const { user, section } = await mine(setup);
     expect(within(section).getByText(/^This month's sheet was confirmed on /)).toBeInTheDocument();
-    expect(within(section).getByText(/does not change your pay now/)).toBeInTheDocument();
+    expect(within(section).queryByText(/your pay/)).toBeNull();
     expect(within(section).getByRole('heading', { name: 'Your confirmed totals' })).toBeInTheDocument();
     await user.click(within(section).getByRole('button', { name: /^Request a correction: / }));
     expect(within(await screen.findByRole('dialog')).getByText(/the difference is reviewed for a later salary/)).toBeInTheDocument();
