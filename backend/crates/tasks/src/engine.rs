@@ -12,6 +12,9 @@
 //!   approved is taken back: every open automatic task made from that request is cancelled, also one
 //!   linked to another record or to none. It proves nothing, because the approval itself stays
 //!   APPROVED; only `request.approved` proves a task linked to a request (T-0223);
+//!   A payroll run that reaches LOCKED is also the catalog event PAYROLL_RUN_LOCKED (T-0150): the rules open
+//!   the task to pay it, and the state PAID proves it. A run that opens again after it was PAID comes with
+//!   its own `source_ref`, so it gets a new task, about the one employee it names;
 //! - [`TASK_CLOSED`] (published by the close of a rule's task, T-0199) → the receivers of the result are
 //!   told, then the lines that come after this one open, when their condition holds for the request,
 //!   the employee and the result. They are read from the run's own plan, so editing a rule changes
@@ -78,6 +81,15 @@ struct StateEvent {
     state: String,
     #[serde(default)]
     cancelled: bool,
+    /// For the condition of a rule.
+    #[serde(default)]
+    legal_entity_id: Option<Uuid>,
+    /// The one employee the event is about.
+    #[serde(default)]
+    employee_id: Option<Uuid>,
+    /// Tells a later event of the same record and state from the first one; the record itself when left out.
+    #[serde(default)]
+    source_ref: Option<Uuid>,
 }
 
 /// What one event did (tests).
@@ -162,6 +174,11 @@ pub async fn apply(job: &JobContext, now: DateTime<Utc>) -> Result<Applied, JobF
                     .map_err(failed)?
                     .cancelled;
             }
+            if let Some(code) = record_event(link.record_type, &event.state) {
+                applied.created += on_record_event(&mut tx, code, link, &event, now)
+                    .await
+                    .map_err(failed)?;
+            }
             applied
         }
         "task.closed" => {
@@ -218,6 +235,45 @@ pub(crate) fn module_of_event(event: &str) -> Option<Option<&'static str>> {
         .iter()
         .find(|(code, _)| *code == event)
         .map(|(_, owner)| *owner)
+}
+
+/// The catalog event that a record state fires, if any.
+fn record_event(record_type: TaskRecordType, state: &str) -> Option<&'static str> {
+    (record_type == TaskRecordType::PayrollRun && state == "LOCKED").then_some("PAYROLL_RUN_LOCKED")
+}
+
+/// Opens the tasks of the rules on a record event. Returns the number of new tasks.
+async fn on_record_event(
+    tx: &mut TenantTx,
+    code: &str,
+    link: TaskRecordLink,
+    event: &StateEvent,
+    now: DateTime<Utc>,
+) -> Result<u32, AppError> {
+    let Some(def) = event_def(code) else {
+        return Ok(0);
+    };
+    // A company that never opened its rules has the seeded ones too.
+    crate::rules::ensure_seeded(tx).await?;
+    let source_ref = event.source_ref.unwrap_or(link.id);
+    let context = Context::of_record(tx, event, now).await?;
+    let mut created = 0;
+    for rule in crate::rules::enabled_rules(tx, code).await? {
+        match context.verdict(&rule) {
+            Verdict::Matches => {}
+            Verdict::OtherType => continue,
+            Verdict::Not(mismatch) => {
+                runs::not_matched(tx, rule.id, code, source_ref, mismatch).await?;
+                continue;
+            }
+        }
+        let plan = plan_of(tx, &rule, def, Some(link)).await?;
+        let Some(run) = runs::start(tx, rule.id, code, source_ref, plan).await? else {
+            continue;
+        };
+        created += open_lines(tx, &run, def, &context, None, &Facts::new()).await?;
+    }
+    Ok(created)
 }
 
 async fn on_request_approved(
@@ -332,6 +388,36 @@ impl Context {
             request_facts: facts.facts.clone(),
             employee_facts,
         })
+    }
+
+    /// An event of a record, without a request: nobody asked and nobody approved.
+    async fn of_record(
+        tx: &mut TenantTx,
+        event: &StateEvent,
+        now: DateTime<Utc>,
+    ) -> Result<Self, AppError> {
+        let mut context = Context {
+            subject_employee_id: event.employee_id,
+            subject: None,
+            subject_name: None,
+            legal_entity_id: event.legal_entity_id,
+            requester: None,
+            last_approver: None,
+            request_type_code: String::new(),
+            amount: None,
+            today: company_day(tx, now).await?.today,
+            request_facts: Facts::new(),
+            employee_facts: Facts::new(),
+        };
+        if let Some(employee) = event.employee_id {
+            context.subject = people::directory::subject_of_employee(tx, employee).await?;
+            context.subject_name = people::insights::employee_refs(tx, &[employee])
+                .await?
+                .into_iter()
+                .next()
+                .map(|r| r.full_name_ar);
+        }
+        Ok(context)
     }
 
     fn verdict(&self, rule: &RuleRow) -> Verdict {

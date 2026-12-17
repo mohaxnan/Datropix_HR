@@ -24,6 +24,7 @@ pub mod me;
 pub mod payroll;
 pub mod payroll_corrections;
 pub mod payroll_month;
+pub mod payroll_payments;
 pub mod people;
 pub mod people_file;
 pub mod reports;
@@ -397,7 +398,11 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(payroll_month::get_payroll_month_check))
         .routes(routes!(payroll_month::get_payroll_month_state))
         .routes(routes!(payroll_month::get_payroll_run_attendance))
-        .routes(routes!(payroll::get_payroll_run))
+        .routes(routes!(
+            payroll::get_payroll_run,
+            payroll::delete_payroll_run
+        ))
+        .routes(routes!(payroll::preview_payroll_run_deletion))
         .routes(routes!(
             payroll::list_payroll_entries,
             payroll::create_payroll_entry
@@ -432,6 +437,12 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(payroll::get_payroll_run_columns))
         .routes(routes!(payroll::get_payroll_comparison))
         .routes(routes!(payroll::export_wps_file))
+        .routes(routes!(payroll_payments::list_run_payments))
+        .routes(routes!(payroll_payments::record_run_payments))
+        .routes(routes!(payroll_payments::undo_run_payments))
+        .routes(routes!(payroll_payments::record_signed_salary_sheet))
+        .routes(routes!(payroll_payments::undo_signed_salary_sheet))
+        .routes(routes!(payroll_payments::get_payslip_payment_history))
 }
 
 fn benefit_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
@@ -566,6 +577,7 @@ fn workplace_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> 
         .routes(routes!(me::get_my_summary))
         .routes(routes!(me::list_my_payslips))
         .routes(routes!(me::get_my_payslip))
+        .routes(routes!(me::answer_my_salary_receipt))
         .routes(routes!(me::download_my_payslip_pdf))
         .routes(routes!(me::list_my_violations))
         .routes(routes!(me::get_my_violation))

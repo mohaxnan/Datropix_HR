@@ -122,6 +122,19 @@ macro_rules! sheet_probe_cte {
     };
 }
 
+/// T-0150: the start of an INSERT … SELECT over `p` and `f` = one locked payslip that is not paid yet. Without
+/// one (no or another tenant context) `f` is all null and the row is still written: the refusal is then RLS.
+macro_rules! unpaid_payslip {
+    () => {
+        " FROM p LEFT JOIN LATERAL (SELECT s.run_id, s.employee_id, s.net_amount FROM payroll_payslips s \
+             JOIN payroll_runs r ON r.tenant_id = s.tenant_id AND r.id = s.run_id \
+             WHERE r.payments_tracked AND NOT EXISTS (SELECT 1 FROM payroll_salary_places o \
+               WHERE o.tenant_id = s.tenant_id AND o.run_id = s.run_id AND o.employee_id = s.employee_id \
+                 AND o.closed_at IS NULL) \
+             ORDER BY r.period_start LIMIT 1) AS f ON true"
+    };
+}
+
 /// A tenant-owned table (RLS on `tenant_id`) and one valid INSERT of a new row as a runtime role
 /// writes it (only granted columns, never `id`). The suite runs it:
 /// - as the owner, to seed tenants A and B (so every registered table has rows in both);
@@ -629,6 +642,31 @@ pub const TENANT_TABLES: &[TenantTable] = &[
             employee_cte!(),
             " INSERT INTO payroll_pay_components (tenant_id, employee_id, code, name_ar, name_en, amount, effective_from) \
              SELECT e.tenant_id, e.id, 'QA', 'بدل', p.marker, 100, DATE '2026-01-01' FROM e, p"
+        ),
+    },
+    // T-0150: paid from one of the locked months of the fixture tenant.
+    TenantTable {
+        name: "public.payroll_salary_places",
+        insert: with_params!(
+            "INSERT INTO payroll_salary_places (tenant_id, run_id, employee_id, amount, state, paid_on, method, \
+             reference, note) SELECT p.tenant_id, COALESCE(f.run_id, gen_random_uuid()), \
+             COALESCE(f.employee_id, gen_random_uuid()), COALESCE(f.net_amount, 100), 'HANDED_OVER', \
+             DATE '2025-06-01', 'BANK_TRANSFER', 'TRX-1', p.marker",
+            unpaid_payslip!()
+        ),
+    },
+    TenantTable {
+        name: "public.payroll_payment_events",
+        insert: with_params!(
+            ", s AS (INSERT INTO payroll_salary_places (tenant_id, run_id, employee_id, amount, state, paid_on, method, \
+                    reference) SELECT p.tenant_id, COALESCE(f.run_id, gen_random_uuid()), \
+                    COALESCE(f.employee_id, gen_random_uuid()), COALESCE(f.net_amount, 100), 'HANDED_OVER', \
+                    DATE '2025-06-01', 'BANK_TRANSFER', 'TRX-1'",
+            unpaid_payslip!(),
+            " RETURNING tenant_id, id, run_id, employee_id) \
+             INSERT INTO payroll_payment_events (tenant_id, place_id, run_id, employee_id, seq, kind, reason, \
+             by_membership_id) SELECT s.tenant_id, s.id, s.run_id, s.employee_id, 1, 'RECORDED', \
+             'Synthetic ' || p.marker, p.membership_id FROM s, p"
         ),
     },
     TenantTable {
@@ -1714,7 +1752,8 @@ pub const FK_PROBES: &[FkProbe] = &[
         constraint: "public.payroll_run_entries.payroll_run_entries_employee_fk",
         target: FkTarget::Employee,
         statement: "INSERT INTO payroll_run_entries (tenant_id, run_id, employee_id, kind, code, amount) \
-                    SELECT $2, r.id, $1::uuid, 'ADDITION', 'BONUS', 100 FROM payroll_runs r WHERE r.tenant_id = $2 LIMIT 1",
+                    SELECT $2, r.id, $1::uuid, 'ADDITION', 'BONUS', 100 FROM payroll_runs r WHERE r.tenant_id = $2 \
+                    AND r.status = 'DRAFT' LIMIT 1",
     },
     FkProbe {
         constraint: "public.payroll_run_entries.payroll_run_entries_created_by_fk",
@@ -1722,7 +1761,8 @@ pub const FK_PROBES: &[FkProbe] = &[
         statement: "INSERT INTO payroll_run_entries (tenant_id, run_id, employee_id, kind, code, amount, \
                     created_by_membership_id) \
                     SELECT $2, r.id, e.id, 'ADDITION', 'BONUS', 100, $1::uuid \
-                    FROM payroll_runs r JOIN employees e ON e.tenant_id = r.tenant_id WHERE r.tenant_id = $2 LIMIT 1",
+                    FROM payroll_runs r JOIN employees e ON e.tenant_id = r.tenant_id WHERE r.tenant_id = $2 \
+                    AND r.status = 'DRAFT' LIMIT 1",
     },
     FkProbe {
         constraint: "public.payroll_payslips.payroll_payslips_run_fk",
@@ -1738,7 +1778,29 @@ pub const FK_PROBES: &[FkProbe] = &[
         statement: "INSERT INTO payroll_payslips (tenant_id, run_id, employee_id, employee_code, days_in_period, \
                     employed_days, gross_amount, deduction_amount, net_amount, employer_contribution, lines, facts) \
                     SELECT $2, r.id, $1::uuid, 'P1', 31, 31, 0, 0, 0, 0, '[]', '{}' FROM payroll_runs r \
-                    WHERE r.tenant_id = $2 LIMIT 1",
+                    WHERE r.tenant_id = $2 AND r.status = 'DRAFT' LIMIT 1",
+    },
+    // T-0150: a payment and its history. Each names the payslip by run + employee in one key.
+    FkProbe {
+        constraint: "public.payroll_salary_places.payroll_salary_places_payslip_fk",
+        target: FkTarget::PayrollRun,
+        statement: "INSERT INTO payroll_salary_places (tenant_id, run_id, employee_id, amount, state, paid_on, method, \
+                    reference) SELECT $2, $1::uuid, e.id, 100, 'HANDED_OVER', DATE '2025-06-01', 'BANK_TRANSFER', \
+                    'TRX-1' FROM employees e WHERE e.tenant_id = $2 ORDER BY e.id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_payment_events.payroll_payment_events_place_fk",
+        target: FkTarget::PayrollRun,
+        statement: "INSERT INTO payroll_payment_events (tenant_id, place_id, run_id, employee_id, seq, kind, \
+                    by_membership_id) SELECT $2, s.id, $1::uuid, s.employee_id, 1, 'NOT_RECEIVED', $3 \
+                    FROM payroll_salary_places s WHERE s.tenant_id = $2 ORDER BY s.id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_payment_events.payroll_payment_events_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO payroll_payment_events (tenant_id, place_id, run_id, employee_id, seq, kind, \
+                    by_membership_id) SELECT $2, s.id, s.run_id, s.employee_id, 99, 'NOT_RECEIVED', $1::uuid \
+                    FROM payroll_salary_places s WHERE s.tenant_id = $2 ORDER BY s.id LIMIT 1",
     },
     // T-0203: the correction of a payslip. Its run and employee are one key; A's own payslip is made beside
     // the probe of the other key.

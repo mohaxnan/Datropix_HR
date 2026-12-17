@@ -30,6 +30,8 @@
 //! - [`month`] — before the run: who will not be paid, or not rightly, and the next step (T-0202);
 //! - [`history`] — one employee's payroll months of a year, entries + payslip totals (T-0168);
 //! - `overtime` — open runs whose overtime was priced with another company rule (T-0218);
+//! - [`payments`] — who was paid from a locked run and who is still due: a record, no transfer (T-0150);
+//! - [`receipts`] — did the salary arrive: the employee's answer, the signed sheet, one reminder (T-0150);
 //! - [`payslip_pdf`] — the payslip as an Arabic / English PDF (Typst via `documents`);
 //! - [`wps`] — the bank transfer file (WPS SIF layout), export only: it is returned to the caller,
 //!   never sent anywhere;
@@ -60,10 +62,13 @@ mod legal_limits;
 pub mod month;
 pub mod name_join;
 mod overtime;
+pub mod payments;
 pub mod payslip_pdf;
 pub mod payslips;
+pub mod receipts;
 pub mod reporting;
 pub mod run_attendance;
+pub mod run_delete;
 pub mod run_table;
 pub mod runs;
 pub mod stand_in;

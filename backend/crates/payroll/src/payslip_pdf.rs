@@ -845,6 +845,7 @@ mod tests {
             approved_at: None,
             locked_at: None,
             created_at: Timestamp::from_datetime(chrono::DateTime::UNIX_EPOCH),
+            payment: None,
         }
     }
 
@@ -897,6 +898,7 @@ mod tests {
             },
             warnings: vec![],
             component_names: vec![],
+            payment: None,
         }
     }
 

@@ -9,6 +9,15 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-17 (newest): worktree v-516 (detached at #516 head 12ddd3a9, then records/claude-qa-516 from main). #516 T-0203 slice 1 server
+  (correction of a locked payslip) fast lane APPROVE, NOT merged (goes with a later integration branch). Reading only (no cargo/Docker);
+  money checked by hand (+541.50, −4 000 → 2 415 + 1 585, own loan/room case). q516-1..8. Review
+  `reports/reviews/2026-12-17_claude-qa_PR-516_T-0203-s1.md`. LESSON: "exactly once" here = owed − Σ lines with the correction id on
+  other runs' payslips; check every path that deletes or rebuilds payslips (recalc, delete, reject) against that sum, not a counter.
+- 2026-12-17 (newest): PR #519 T-0226 point 2 (delete a never-sent run, 0059), deletion part only, fast lane APPROVE at be22992c, NOT merged
+  (goes with a later integration branch). Reading only (no cargo/Docker); CI pending at read. q519-1..5 in T-0116. Review
+  `reports/reviews/2026-12-17_claude-qa_PR519-delete-run.md`, records branch records/claude-qa-519. Lesson: for a delete, check the
+  file sweep is a DB row (rolls back with a preview) before fearing byte loss.
 - 2026-12-17 (newest): worktree qa-515 (detached 202e518a) + merge worktree in the session scratchpad (a worktree beside qa-515 is outside
   the allowed dirs: Grep/Read blocked). #510 + #515 T-0208 web slices 1-3 fast lane APPROVE + merged --no-ff (noreply); conflicts: card,
   backend notebook (both kept, duplicate T-0210 line once) and `web/src/mocks/mockApiClient.ts` (papers links + custody `withRequests`).
@@ -1321,6 +1330,9 @@
 - 2026-12-17: fast lane #507 + #512 (T-0154 W2 custody screens, web, stacked) @ 5b14ff03 → APPROVE, merged locally (noreply); q512-1..4.
   Lesson: for "he confirms the version shown", follow the id from the GET that painted the text to the POST body, then what a STALE
   answer does to the tick (must reset and re-read, never resend); and a "can I see my own item" check must also hold while "who am I" loads.
+- 2026-12-17: fast lane #500 + #503 (T-0170 server: joining names, legal basis, limit hints) @ 1c4f17e5 → APPROVE, NOT merged (goes with
+  integration/0051-0054); q503-1..7. Lesson: when PR CI stops at an expected failure (gapless migration number), find the scratch run
+  (`gh run list` by branch name), check `git diff head scratchSHA` is ci.yml only, and read every test result in that run's log.
 - 2026-12-17: fast lane #522 (T-0223 follow-up: only pay changes hold a run up; short-absence print words) @ b539b65a → APPROVE, merged
   locally (noreply); card done, BOARD row; q522-1..5. Lesson: for an "ignore list" of audit actions, trace each name to its writer AND to the
   status the reader filters on (PENDING rows are harmless only if no pay reader reads PENDING — loans' waiting changes are read, but only by
@@ -1328,9 +1340,6 @@
 - 2026-12-17: fast lane #517 (T-0226 server: allowance code from the name, overtime hours, PDF days in words) @ 6425c710 → APPROVE,
   merged locally (noreply); q517-1..4; card log + the take_apart line for #516/#519. Lesson: for "the server makes a unique code", check
   the lock is taken BEFORE the read of existing codes and that the hand-typed path cannot collide with the made ones (it can: q517-2).
-- 2026-12-17: fast lane #500 + #503 (T-0170 server: joining names, legal basis, limit hints) @ 1c4f17e5 → APPROVE, NOT merged (goes with
-  integration/0051-0054); q503-1..7. Lesson: when PR CI stops at an expected failure (gapless migration number), find the scratch run
-  (`gh run list` by branch name), check `git diff head scratchSHA` is ci.yml only, and read every test result in that run's log.
 - 2026-12-17: integration #521 (0051-0054: #496, #499, #508, #500, #503) @ 72b32e5e → APPROVE, merged locally (noreply) onto 93b76a7e;
   four signed SQL hashes match; code conflicts in payslips.rs (main's `previous_run_id` + the int's `mut` for joined names),
   permission_matrix.rs (both `added[0]` and `(id, calculated_at)`), payroll lib doc, openapi (legal_warnings under RunEntryList).

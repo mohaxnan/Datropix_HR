@@ -3,7 +3,8 @@
 //! amounts in SAR with two decimals (formatted from integer halalas, never through a float).
 //!
 //! EXPORT ONLY: the file is returned to the caller (who uploads it to the bank / Mudad himself);
-//! the system never sends it anywhere. Only an APPROVED or LOCKED run can be exported. The file
+//! the system never sends it anywhere. Only a LOCKED run can be exported, because the amounts may change
+//! before, and whoever is recorded as paid is left out, so no second payday pays him again (T-0150). The file
 //! carries IBANs and identity numbers: it is never logged or stored, and the audit row holds counts
 //! only. The exact column layout differs between banks: VERIFY against the payroll bank's
 //! specification before production use.
@@ -14,18 +15,21 @@
 //! ```
 //! fixed = net pay without the variable part; variable = overtime + one-off additions (capped at net).
 
+use std::collections::BTreeSet;
+
 use access::Caller;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{Duration, NaiveDate, NaiveDateTime};
 use kernel::{AppError, Money};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
 use crate::calc::{LineKind, LineUnit};
+use crate::payments::paid_in;
 use crate::payslips::{Payslip, payslips_of};
 use crate::runs::{RunStatus, load};
-use crate::{Payroll, RUN_EXPORT, conflict};
+use crate::{Payroll, RUN_EXPORT, conflict, field_error, invalid};
 
 pub const WPS_EXPORTED: Action = Action::new("payroll.run.export_wps");
 
@@ -38,6 +42,41 @@ pub enum SkipReason {
     NetNotPositive,
     NoIban,
     NoIdNumber,
+    /// His payment is already recorded (T-0150).
+    AlreadyPaid,
+}
+
+/// Whom the bank file is for.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct WpsFileInput {
+    /// Employees of the run; omit for everyone. 400 `employee_ids` REQUIRED (an empty list);
+    /// `employee_ids[n]` NOT_IN_RUN.
+    pub employee_ids: Option<Vec<Uuid>>,
+}
+
+/// The chosen people only; all of them must be in the run.
+fn choose(mut payslips: Vec<Payslip>, chosen: Option<&[Uuid]>) -> Result<Vec<Payslip>, AppError> {
+    let Some(chosen) = chosen else {
+        return Ok(payslips);
+    };
+    if chosen.is_empty() {
+        return Err(invalid("employee_ids", "REQUIRED"));
+    }
+    let in_run: BTreeSet<Uuid> = payslips.iter().map(|p| p.employee_id).collect();
+    let missing: Vec<_> = chosen
+        .iter()
+        .enumerate()
+        .filter(|(_, id)| !in_run.contains(*id))
+        .map(|(index, _)| field_error(format!("employee_ids[{index}]"), "NOT_IN_RUN"))
+        .collect();
+    if !missing.is_empty() {
+        return Err(AppError::validation(missing));
+    }
+    let chosen: BTreeSet<Uuid> = chosen.iter().copied().collect();
+    payslips.retain(|p| chosen.contains(&p.employee_id));
+    Ok(payslips)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -159,8 +198,8 @@ pub fn render(header: &ScrHeader, records: &[EdrRecord]) -> Result<String, AppEr
     String::from_utf8(bytes).map_err(|_| AppError::internal())
 }
 
-/// Why the bank file leaves a person out, the reason it names first; empty = he is in it. The check
-/// before the month ([`crate::month`]) asks the same.
+/// Why the bank file leaves a person out who is not paid yet, the reason it names first; empty = he is in
+/// it. The check before the month ([`crate::month`]) asks the same.
 pub(crate) fn skip_reasons(net: Money, has_iban: bool, has_id_number: bool) -> Vec<SkipReason> {
     [
         (net.halalas() <= 0, SkipReason::NetNotPositive),
@@ -186,13 +225,14 @@ fn split(payslip: &Payslip) -> (i64, i64) {
     (net - variable, variable)
 }
 
-/// Needs `payroll.run.export`. 404 unknown run; 409 unless APPROVED or LOCKED. Audited (counts
+/// Needs `payroll.run.export`. 404 unknown run; 409 RUN_NOT_LOCKED unless LOCKED. Audited (counts
 /// only). Recurring components count as fixed pay.
 pub async fn export(
     module: &Payroll,
     caller: &Caller<'_>,
     meta: &RequestMeta,
     run_id: Uuid,
+    input: &WpsFileInput,
 ) -> Result<WpsFile, AppError> {
     let mut tx = module
         .database()
@@ -202,17 +242,19 @@ pub async fn export(
     let run = load(&mut tx, run_id)
         .await?
         .ok_or_else(AppError::not_found)?;
-    if !matches!(run.status, RunStatus::Approved | RunStatus::Locked) {
+    if run.status != RunStatus::Locked {
         return Err(conflict(
-            "Only an approved or locked payroll run can be exported.",
+            "The bank file is made after the payroll run is locked.",
             "status",
-            "NOT_APPROVED",
+            "RUN_NOT_LOCKED",
         ));
     }
     let entity = tenancy::legal_entities::payroll_header(&mut tx, run.legal_entity_id)
         .await?
         .ok_or_else(AppError::internal)?;
     let payslips = payslips_of(&mut tx, run_id, None).await?;
+    let payslips = choose(payslips, input.employee_ids.as_deref())?;
+    let paid = paid_in(&mut tx, run_id).await?;
     let ids: Vec<Uuid> = payslips.iter().map(|p| p.employee_id).collect();
     let bank = people::payroll::bank_details(&mut tx, module.keyring.as_deref(), &ids).await?;
     let mut records = Vec::new();
@@ -221,9 +263,13 @@ pub async fn export(
         let details = bank.get(&payslip.employee_id);
         let iban = details.and_then(|d| d.iban.clone());
         let id_number = details.and_then(|d| d.id_number.clone());
-        let reason = skip_reasons(payslip.net_amount, iban.is_some(), id_number.is_some())
-            .first()
-            .copied();
+        let reason = if paid.contains(&payslip.employee_id) {
+            Some(SkipReason::AlreadyPaid)
+        } else {
+            skip_reasons(payslip.net_amount, iban.is_some(), id_number.is_some())
+                .first()
+                .copied()
+        };
         match (reason, iban, id_number) {
             (None, Some(iban), Some(id_number)) => {
                 let (fixed, variable) = split(payslip);
@@ -404,6 +450,7 @@ mod tests {
             },
             warnings: vec![],
             component_names: vec![],
+            payment: None,
         };
         assert_eq!(split(&payslip), (950_000, 110_000));
     }

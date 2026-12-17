@@ -21,7 +21,7 @@ use uuid::Uuid;
 static ACCESS: RoleAccess = RoleAccess;
 
 /// A tenant with one member per default role, each linked to his own employee, and one LOCKED run
-/// (2026-10) with a payslip for every employee.
+/// (2026-10) with a payslip for every employee, each recorded as paid (T-0150).
 async fn company(db: &TestDb) -> (TenantContext, Vec<(DefaultRole, Principal)>, Uuid) {
     let tenant = tenant_with_roles(db.migrator(), db.app_user(), &PERMISSION_REGISTRY).await;
     let mut members = Vec::new();
@@ -117,6 +117,37 @@ async fn company(db: &TestDb) -> (TenantContext, Vec<(DefaultRole, Principal)>, 
     payroll::runs::lock(&module, &as_owner, &meta, run.id)
         .await
         .unwrap();
+    // Nobody records his own salary: the owner records the others, HR the owner.
+    let as_hr = Caller {
+        principal: members[1].1,
+        access: &ACCESS,
+    };
+    for caller in [as_owner, as_hr] {
+        let page = payroll::payments::list(&module, &caller, run.id)
+            .await
+            .unwrap();
+        let payslips = page
+            .items
+            .iter()
+            .filter(|item| !item.allowed_actions.is_empty() && item.version == 0)
+            .map(|item| payroll::payments::SalaryPaymentTarget {
+                payslip_id: item.payslip_id,
+                expected_version: 0,
+            })
+            .collect();
+        let input = payroll::payments::SalaryPaymentInput {
+            payslips,
+            paid_on: kernel::CivilDate::from_ymd(2026, 10, 28).unwrap(),
+            method: loans::loans::PayoutMethod::BankTransfer,
+            reference: Some("TRX-1".into()),
+            method_reason: None,
+            note: None,
+            idempotency_key: Uuid::now_v7(),
+        };
+        payroll::payments::record(&module, &caller, &meta, run.id, &input)
+            .await
+            .unwrap();
+    }
     (tenant, members, run.id)
 }
 
@@ -135,6 +166,13 @@ fn cases(run: Uuid) -> Vec<Case> {
             template: "/v1/me/payslips/{run_id}/pdf",
             uri: format!("/v1/me/payslips/{run}/pdf?language=AR"),
             body: None,
+            allowed: EVERYONE,
+        },
+        Case {
+            method: "POST",
+            template: "/v1/me/payslips/{run_id}/receipt",
+            uri: format!("/v1/me/payslips/{run}/receipt"),
+            body: Some(serde_json::json!({"answer": "RECEIVED", "expected_version": 1})),
             allowed: EVERYONE,
         },
     ]

@@ -149,6 +149,9 @@ pub struct PayrollRun {
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub locked_at: Option<Timestamp>,
     pub created_at: Timestamp,
+    /// Who was paid and who is still due (T-0150). Sent for a LOCKED run only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub payment: Option<crate::payments::RunPaymentSummary>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -440,6 +443,7 @@ pub async fn list(
         .collect::<Result<Vec<_>, _>>()
         .map_err(query_failed("decode payroll run"))?;
     flag_outdated(&mut tx, &mut items).await?;
+    crate::payments::fill_summaries(&mut tx, &mut items).await?;
     tx.commit().await?;
     let limit = usize::try_from(page.limit).unwrap_or(usize::MAX);
     let page = if items.len() > limit {
@@ -497,6 +501,7 @@ pub(crate) async fn load(tx: &mut TenantTx, id: Uuid) -> Result<Option<PayrollRu
         .transpose()
         .map_err(query_failed("decode payroll run"))?;
     flag_outdated(tx, run.as_mut_slice()).await?;
+    crate::payments::fill_summaries(tx, run.as_mut_slice()).await?;
     Ok(run)
 }
 
@@ -625,6 +630,7 @@ fn to_run(row: &sqlx::postgres::PgRow) -> Result<PayrollRun, sqlx::Error> {
         approved_at: at("approved_at")?,
         locked_at: at("locked_at")?,
         created_at: Timestamp::from_datetime(created),
+        payment: None,
     })
 }
 
@@ -2338,6 +2344,7 @@ async fn lock_once(
     let updated = load(&mut tx, run_id)
         .await?
         .ok_or_else(AppError::internal)?;
+    crate::payments::announce_locked(&mut tx, &updated).await?;
     // The last statement before the commit: a change that landed during the check was not read.
     if crate::inputs::pay_moved_since(&mut tx, &mark, &run).await? {
         tx.rollback().await?;

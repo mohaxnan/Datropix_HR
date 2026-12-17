@@ -9,7 +9,8 @@
 //!   without any open installment become COMPLETED (PAYROLL).
 //!
 //! An installment held by a run that is never locked stays held: early settlement and end of
-//! service leave it to that run (documented trade-off, hardening backlog).
+//! service leave it to that run (documented trade-off, hardening backlog), until a run that was
+//! never sent is deleted ([`release_run`], T-0226).
 //!
 //! T-0154: a run never holds an installment of a loan whose payment is not recorded (loans from
 //! before migration 0036 need no record), and the employee hears once per loan and month when an
@@ -79,6 +80,21 @@ pub fn allocate(due: &[(Uuid, &'static str, i64)], budget: i64) -> (Vec<Uuid>, H
     (taken, held)
 }
 
+/// Frees the installments `run_id` holds: the run is calculated again, or deleted (T-0226). Returns the
+/// employee of each one.
+pub async fn release_run(tx: &mut TenantTx, run_id: Uuid) -> Result<Vec<Uuid>, AppError> {
+    sqlx::query_scalar(
+        "UPDATE loan_installments i SET payroll_run_id = NULL FROM loans l \
+         WHERE i.tenant_id = $1 AND i.payroll_run_id = $2 AND i.status = 'SCHEDULED' \
+           AND l.tenant_id = i.tenant_id AND l.id = i.loan_id RETURNING l.employee_id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("release installments"))
+}
+
 /// Holds the due installments of the employees in `budgets` for `run_id` (month starting
 /// `month_start`), each employee within his Art. 93 budget (halalas; T-0125), and returns what is
 /// held / carried per employee.
@@ -89,15 +105,7 @@ pub async fn hold_for_run(
     budgets: &HashMap<Uuid, i64>,
 ) -> Result<HashMap<Uuid, Held>, AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
-    sqlx::query(
-        "UPDATE loan_installments SET payroll_run_id = NULL \
-         WHERE tenant_id = $1 AND payroll_run_id = $2 AND status = 'SCHEDULED'",
-    )
-    .bind(tenant)
-    .bind(run_id)
-    .execute(&mut **tx)
-    .await
-    .map_err(query_failed("release installments"))?;
+    release_run(tx, run_id).await?;
     let employees: Vec<Uuid> = budgets.keys().copied().collect();
     let rows: Vec<(Uuid, Uuid, Uuid, String, i64)> = sqlx::query_as(concat!(
         "SELECT i.id, l.id, l.employee_id, l.kind, i.amount FROM loan_installments i \
