@@ -306,6 +306,8 @@ request (notices never carry free text); an overdue return is told to who may ta
 - B3-6 The end-of-service settlement does not take the rest of a charge by itself («from the settlement» of spec §16 is not built): the last pay run takes its
   share, HR records the rest as paid or waives it. The clearance PDF is refused until then (`DAMAGE_CASE_OPEN`).
 - B3-7 Items charged or waived on settlements confirmed before 0057 stay OPEN: HR records their return.
+- B3-8 Open: an amount HR types by hand under «damage or loss of company property» is not counted in the five days of these charges. The hint of T-0170
+  looks at the typed amounts alone, and takes the day from the full wage where the charges take it from the basic wage (the lower one).
 
 ## Evidence (filled by owner before moving to review/)
 - B1, local (1 GB free memory, no Docker): `cargo clippy --workspace --tests -- -D warnings` clean;

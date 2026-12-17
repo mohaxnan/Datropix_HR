@@ -33,10 +33,13 @@ days' wage a month (`ART_91_MONTHLY_DAMAGE_CAP`) inside the rest of the half-wag
 case is `CUSTODY_DAMAGE_CHANGED` at sending and at the lock; the lock first locks the held cases, so a waiver waits.
 
 **A change saved during that check (T-0223).** Only loans and taken-back leaves meet the run's row lock. For everything else, sending
-and locking count the company's audit rows before the check and as the last statement before the commit: when somebody else committed
-one meanwhile, the attempt is rolled back and starts again, three times at most, then 409 `run: PAYROLL_BUSY` (nothing was done). No
-other module waits. It rests on one rule: **whatever changes an input of the pay writes its audit row in the same transaction**, jobs
-too (`audit::record_decision`). A change whose commit comes after that last statement counts as made after the lock.
+and locking mark the audit trail before the check and read, as the last statement before the commit, what others committed since. When
+one of these changes may move the pay of this run, the attempt is rolled back and starts again, three times at most, then 409
+`run: PAYROLL_BUSY` (nothing was done). No other module waits. `inputs::NO_INPUT_ACTIONS` names the changes the calculation never reads;
+whatever is not named counts. Punches count only when they may be of a day the run counts (`attendance::report::punch_spans`), so a
+device that records the new month holds nothing up. Two rules hold this up: **whatever changes an input of the pay writes its audit row
+in the same transaction**, jobs too (`audit::record_decision`), and **whoever makes the calculation read something new takes its action
+out of that list**. A change whose commit comes after the last statement counts as made after the lock.
 
 ## Pay history (src/history.rs, T-0168)
 `GET /v1/payroll/employees/{id}/pay-history?year=` (`payroll.run.read`): the months of a year with a payslip or an entry of
@@ -111,6 +114,8 @@ Only for an open run, all with `payroll.run.manage`. No table and no file kept: 
 
 - A row is recognised by what it says (employee, kind, name, amount or minutes, note), so the same rows in any file are saved once.
   Two equal rows inside one file: the second is refused (REPEATED_IN_FILE). Another amount = one more entry, `same_name_in_run` warns.
+- Overtime is typed as hours (`2:30`, a time cell of Excel, or whole hours) or in the minutes column of older files; both in one row is
+  refused, and so is 2.5 or 2,5 (`overtime_hours: DECIMAL_HOURS`). The hours column is a text column, so Excel changes nothing in it.
 - Rows follow the rules of an entry typed by hand (`runs::entry_problems`, `stored_item`, `insert_entry`). Amounts are never rounded.
 - Reading: `calamine` (rust_xlsxwriter only writes). The file is untrusted: 2 MiB, 10 MiB unpacked (measured before it is parsed), 1000
   filled rows, at most two files read at once. Formulas are never evaluated, the saved value counts. Text is written as text cells.
@@ -121,7 +126,25 @@ Only for an open run, all with `payroll.run.manage`. No table and no file kept: 
   their entries show the copy saved with them. Open runs show the new name (`runs::use_current_names`); a CALCULATED one that uses
   it gets `needs_recalculation`. Lock order: open runs, then the name, as a new entry does.
 - A stopped name is in no suggestion and no template; a new entry with it: 400 NAME_STOPPED (`name_ar`, `code`, or `name` in a file).
-- The new name is another remembered name: 409 NAME_TAKEN (joining is not built). A listed type: 409 LISTED_NAME.
+- The new name is another remembered name (also a stopped or joined one): 409 NAME_TAKEN. A listed type: 409 LISTED_NAME.
+- `legal_basis` + `legal_basis_note` (deductions only, migration 0054): what allows the deduction (Art. 92, R-DD-01), as HR recorded it.
+  A record: no amount, limit or approval reads it; the Art. 93 room and `MANUAL_DEDUCTIONS_OVER_HALF_WAGE` are as before. Nothing is
+  required to save an entry. The entry list of an open run answers `legal_warnings`: `BASIS_MISSING`, or `CONSENT_FILE_MISSING` when the
+  basis is WRITTEN_CONSENT and the entry has no usable file. The note is never logged.
+- Hints where a deduction by hand is above a special limit (`src/legal_limits.rs`; R-DD-01, R-DD-03): a loan above 10 % of the wage due, per
+  entry; court debts above a quarter of it, damages above the wage of 5 days, per employee and month. Read from the last payslips;
+  `amount` and `limit` come along. The listed type DAMAGE_OR_LOSS counts as damage; the other listed types get no hint.
+
+## Joining two names (src/name_join.rs, T-0170, migration 0054)
+`GET …/company-entry-names/{code}/join?into=` shows the effect, `POST …/{code}/join` with its `check` does it (409 `check: CHANGED` when the
+effect moved). Same kind only, into a name in use; it cannot be undone.
+- Entries of open runs take the other code and name (their `version` grows); a CALCULATED run gets `needs_recalculation`. Amounts stay:
+  two entries stay two lines, and `employees_with_both` says who has both.
+- Sent, approved and locked runs keep code, names, payslips, columns and reports, and an approved run is still locked as it is. One that is
+  opened again reads as `needs_recalculation` (`runs_with_joined`); the calculation moves its entries first (`follow`).
+- The joined name stays with `joined_into`, stopped for good. Typed by hand, in a file or as a code it gives the name that stayed, and
+  the suggestions find that one by the old letters. Links are one step: joining b into c moves every name joined into b along.
+- The month comparison counts a joined code as the one it was joined into. Nothing stored is changed for that.
 
 ## One column per item (src/columns.rs, T-0180)
 `GET /v1/payroll/runs/{id}/columns` (`payroll.run.read`): every code + kind on the stored payslips with its printed name, sum and

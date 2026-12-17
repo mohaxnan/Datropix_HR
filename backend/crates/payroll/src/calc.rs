@@ -209,13 +209,17 @@ pub const SICK_LEAVE_REDUCED: &str = "SICK_LEAVE_REDUCED";
 /// The wage due for the month (Labour Law Art. 93, T-0125): the earnings minus the pay not earned
 /// (absence, unpaid leave, the unpaid share of sick days, late minutes). Never negative.
 pub fn wage_due(result: &Calculated) -> i64 {
-    let not_earned: i64 = result
-        .lines
+    wage_due_of(result.gross, &result.lines)
+}
+
+/// [`wage_due`] of a stored payslip.
+pub(crate) fn wage_due_of(gross: i64, lines: &[PayLine]) -> i64 {
+    let not_earned: i64 = lines
         .iter()
         .filter(|l| l.kind == LineKind::Deduction && NOT_EARNED.contains(&l.code.as_str()))
         .map(|l| l.amount)
         .sum();
-    (result.gross - not_earned).max(0)
+    (gross - not_earned).max(0)
 }
 
 /// Art. 93: the deductions from the wage (the Art. 92 list: loans, penalties, the run's deduction

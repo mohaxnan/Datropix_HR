@@ -7,13 +7,14 @@
 //!   [`AUDIT_READ`]).
 //! - [`pii::record_with_pii`] / [`pii::read_pii`] — PII before/after values, encrypted by a
 //!   [`pii::PiiCipher`] (implemented by the `secrets` crate, ADR-0013 §2).
-//! - [`trail::committed_by_others`] — did anybody commit a change while this transaction worked?
+//! - [`trail::mark`] / [`trail::since`] — what did others commit while this transaction worked?
 //!
 //! The actor is never taken from request input: it comes from the authenticated [`Principal`]
 //! (security note N1, PR #173). Security alerts (spec §9) are audit rows whose action is in the
 //! [`SECURITY_ALERT`] category until the alerts module (wave 2) exists.
 
 mod access_log;
+pub mod actors;
 pub mod denial_limit;
 pub mod latest;
 pub mod pii;

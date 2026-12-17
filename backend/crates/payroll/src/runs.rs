@@ -13,7 +13,7 @@
 //! leave, punches, penalties, GOSI rates) is checked when the run is sent and when it is locked
 //! ([`crate::inputs`], T-0217, T-0219).
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use access::Caller;
 use approvals::requests::{RequestStatus, SubmitInput};
@@ -31,8 +31,9 @@ use crate::calc::{
     EmployeeMonth, LateRule, PayLine, SickReduction, calculate, deduction_budget,
     late_within_the_day, manual_deductions, monthly_penalty_cap,
 };
+use crate::company_names::{self, EntryLegalWarning};
 use crate::entry_files::{ENTRY_OWNER_TYPE, count_files};
-use crate::entry_names::{self, EntryItem};
+use crate::entry_names::{self, EntryItem, KnownName};
 use crate::gosi::{GosiRegime, terms_on};
 use crate::payslips::{CarriedLine, CarryReason, PayslipFacts};
 use crate::work_days::Employment;
@@ -250,6 +251,19 @@ pub struct RunEntry {
 pub struct RunEntryList {
     /// Oldest first.
     pub items: Vec<RunEntry>,
+    /// What to check for the lawfulness of deductions (T-0170): at most one per entry. They refuse nothing and
+    /// change no amount. Only in the list of an open run; otherwise empty. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub legal_warnings: Vec<EntryLegalWarning>,
+}
+
+impl RunEntryList {
+    fn of(items: Vec<RunEntry>) -> Self {
+        RunEntryList {
+            items,
+            legal_warnings: Vec::new(),
+        }
+    }
 }
 
 /// A new one-off entry.
@@ -486,20 +500,31 @@ pub(crate) async fn load(tx: &mut TenantTx, id: Uuid) -> Result<Option<PayrollRu
     Ok(run)
 }
 
-/// T-0218: a calculated run priced its overtime with another rule than the company has now: it asks
-/// for a new calculation. Runs already sent or approved are checked at the
-/// lock ([`crate::inputs`]); locked runs keep their figures.
+/// A calculated run asks for a new calculation when it priced its overtime with another rule than the
+/// company has now (T-0218), or when it was sent while one of its names was joined into another and is open
+/// again (T-0170). Runs already sent or approved are checked at the lock ([`crate::inputs`]); locked runs
+/// keep their figures.
 async fn flag_outdated(tx: &mut TenantTx, runs: &mut [PayrollRun]) -> Result<(), AppError> {
     let calculated: Vec<Uuid> = runs
         .iter()
         .filter(|run| run.status == RunStatus::Calculated && !run.needs_recalculation)
         .map(|run| run.id)
         .collect();
-    let outdated = crate::overtime::outdated(tx, &calculated).await?;
+    let outdated = outdated(tx, &calculated).await?;
     for run in runs {
         run.needs_recalculation |= outdated.contains(&run.id);
     }
     Ok(())
+}
+
+/// The runs among `calculated` that [`flag_outdated`] is about.
+pub(crate) async fn outdated(
+    tx: &mut TenantTx,
+    calculated: &[Uuid],
+) -> Result<HashSet<Uuid>, AppError> {
+    let mut found = crate::overtime::outdated(tx, calculated).await?;
+    found.extend(crate::name_join::runs_with_joined(tx, calculated).await?);
+    Ok(found)
 }
 
 /// The run's status, row-locked for the rest of the transaction (404 unknown).
@@ -552,7 +577,7 @@ const CHECK_ATTEMPTS: u8 = 3;
 /// 409 `run: PAYROLL_BUSY`: the data the pay depends on did not stand still.
 fn inputs_moving() -> AppError {
     conflict(
-        "Data this payroll run depends on is being changed right now. Nothing was done; try again in a moment.",
+        "The pay data of this company is being changed right now. Nothing was done; try again in a moment.",
         "run",
         loans::PAYROLL_BUSY,
     )
@@ -783,7 +808,7 @@ pub async fn add_entries(
             && stored_with_bulk_key(&mut tx, run_id, keys[0]).await? == stored.len()
         {
             count_files(&mut tx, &mut stored).await?;
-            return Ok(RunEntryList { items: stored });
+            return Ok(RunEntryList::of(stored));
         }
         if used || !stored.is_empty() {
             return Err(key_reused());
@@ -820,7 +845,7 @@ pub async fn add_entries(
     }
     mark_stale(&mut tx, &run).await?;
     tx.commit().await?;
-    Ok(RunEntryList { items })
+    Ok(RunEntryList::of(items))
 }
 
 /// The note as it is stored: trimmed, `None` when nothing is left.
@@ -1076,11 +1101,16 @@ pub async fn list_entries(
         .ok_or_else(AppError::not_found)?;
     let mut items = entries_of(&mut tx, run_id).await?;
     count_files(&mut tx, &mut items).await?;
+    let mut legal_warnings = Vec::new();
     if run.status.is_open() {
         use_current_names(&mut tx, items.iter_mut()).await?;
+        legal_warnings = company_names::legal_warnings(&mut tx, run_id, &items).await?;
     }
     tx.commit().await?;
-    Ok(RunEntryList { items })
+    Ok(RunEntryList {
+        items,
+        legal_warnings,
+    })
 }
 
 /// A change of one entry of an open run. Employee and kind stay: delete the entry and add another for
@@ -1380,8 +1410,9 @@ pub(crate) async fn entries_of(tx: &mut TenantTx, run_id: Uuid) -> Result<Vec<Ru
         .map_err(query_failed("decode payroll entry"))
 }
 
-/// T-0170: entries of an OPEN run take the name the company gives their code now. The copy in the entry
-/// stays as it was saved: it is what a run shows once it was sent for approval.
+/// T-0170: entries of an OPEN run take the name the company gives their code now; with a joined name, the
+/// name it was joined into. The copy in the entry stays as it was saved: it is what a run shows once it was
+/// sent for approval.
 pub(crate) async fn use_current_names(
     tx: &mut TenantTx,
     entries: impl Iterator<Item = &mut RunEntry>,
@@ -1390,15 +1421,17 @@ pub(crate) async fn use_current_names(
     if named.is_empty() {
         return Ok(());
     }
-    let names: HashMap<String, (String, Option<String>)> = entry_names::all_remembered(tx)
+    let names: HashMap<String, KnownName> = entry_names::all_remembered(tx)
         .await?
         .into_iter()
-        .map(|known| (known.name.0, (known.name.1, known.name.2)))
+        .map(|known| (known.name.0.clone(), known))
         .collect();
     for entry in &mut named {
-        if let Some((name_ar, name_en)) = names.get(&entry.code) {
-            entry.name_ar = Some(name_ar.clone());
-            entry.name_en.clone_from(name_en);
+        let known = names.get(&entry.code);
+        let joined = known.and_then(|known| names.get(known.joined_into.as_ref()?));
+        if let Some(KnownName { name, .. }) = joined.or(known) {
+            entry.name_ar = Some(name.1.clone());
+            entry.name_en.clone_from(&name.2);
         }
     }
     Ok(())
@@ -1470,6 +1503,7 @@ pub async fn calculate_run(
         .await?;
     caller.require(&mut tx, RUN_MANAGE).await?;
     reopen_returned(&mut tx, caller, meta, run_id).await?;
+    crate::name_join::follow(&mut tx, caller, meta, run_id).await?;
     let run = calculate_in(module, &mut tx, run_id).await?;
     audit::record(
         &mut tx,
@@ -1972,7 +2006,7 @@ async fn review_once(
     if run.needs_recalculation {
         return Err(entries_changed());
     }
-    let changes = crate::inputs::committed_changes(&mut tx).await?;
+    let mark = audit::trail::mark(&mut tx).await?;
     let changed = crate::inputs::changed_since_calculation(module, &mut tx, &run).await?;
     if !changed.is_empty() {
         mark_stale(&mut tx, &run).await?;
@@ -2057,7 +2091,7 @@ async fn review_once(
         .await?
         .ok_or_else(AppError::internal)?;
     // The last statement before the commit: a change that landed during the check was not read.
-    if crate::inputs::committed_changes(&mut tx).await? != changes {
+    if crate::inputs::pay_moved_since(&mut tx, &mark, &run).await? {
         tx.rollback().await?;
         return Ok(None);
     }
@@ -2111,7 +2145,7 @@ async fn lock_once(
     // inputs take no lock; the last look below finds what was saved meanwhile (T-0223).
     // A charge this run holds is locked first: a waiver waits, or was saved before the count (T-0154).
     custody::payroll::lock_held(&mut tx, run_id).await?;
-    let changes = crate::inputs::committed_changes(&mut tx).await?;
+    let mark = audit::trail::mark(&mut tx).await?;
     let refusal = if run.needs_recalculation {
         // T-0168: only a run approved before migration 0037 can be in this state.
         Some(entries_changed())
@@ -2205,7 +2239,7 @@ async fn lock_once(
         .await?
         .ok_or_else(AppError::internal)?;
     // The last statement before the commit: a change that landed during the check was not read.
-    if crate::inputs::committed_changes(&mut tx).await? != changes {
+    if crate::inputs::pay_moved_since(&mut tx, &mark, &run).await? {
         tx.rollback().await?;
         return Ok(None);
     }

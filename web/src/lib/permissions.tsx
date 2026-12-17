@@ -54,6 +54,8 @@ export const PERMISSION = {
   approvalsTypeManage: 'approvals.type.manage',
   approvalsSubmit: 'approvals.request.submit',
   approvalsSubmitOnBehalf: 'approvals.request.submit_on_behalf',
+  /** Every request about a person in reach: the list, the reminder (T-0206). */
+  approvalsRead: 'approvals.request.read',
   approvalsDelegateOwn: 'approvals.delegation.manage_own',
   // Leave (T-0118 contract).
   leaveRead: 'leave.request.read',

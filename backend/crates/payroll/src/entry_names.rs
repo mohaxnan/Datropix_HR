@@ -392,13 +392,17 @@ pub async fn suggest(
                     .is_some_and(|en| match_key(en).contains(&key))
         })
         .collect();
+    // A name is found by the names that were joined into it too (migration 0054).
     let remembered: Vec<Remembered> = sqlx::query_as(
-        "SELECT code, name_ar, name_en FROM payroll_entry_names \
-         WHERE tenant_id = $1 AND kind = $2 AND stopped_at IS NULL \
-           AND ($3 = '' OR position($3 IN match_key) > 0 OR position($3 IN match_key_en) > 0) \
-         ORDER BY (match_key = $3 OR match_key_en = $3) DESC, \
-                  (starts_with(match_key, $3) OR starts_with(match_key_en, $3)) DESC, \
-                  created_at DESC, id LIMIT $4",
+        "SELECT n.code, n.name_ar, n.name_en FROM payroll_entry_names n \
+         CROSS JOIN LATERAL ( \
+             SELECT bool_or(k.match_key = $3 OR k.match_key_en = $3) AS is_same, \
+                    bool_or(starts_with(k.match_key, $3) OR starts_with(k.match_key_en, $3)) AS starts, \
+                    bool_or(position($3 IN k.match_key) > 0 OR position($3 IN k.match_key_en) > 0) AS has \
+             FROM payroll_entry_names k \
+             WHERE k.tenant_id = n.tenant_id AND (k.code = n.code OR k.joined_into = n.code)) f \
+         WHERE n.tenant_id = $1 AND n.kind = $2 AND n.stopped_at IS NULL AND ($3 = '' OR f.has) \
+         ORDER BY f.is_same DESC, f.starts DESC, n.created_at DESC, n.id LIMIT $4",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(kind.db_value())
@@ -414,8 +418,9 @@ pub async fn suggest(
         listed_entry(other_kind, code)
     } else {
         sqlx::query_as(
-            "SELECT code, name_ar, name_en FROM payroll_entry_names \
-             WHERE tenant_id = $1 AND kind = $2 AND match_key = $3 AND stopped_at IS NULL",
+            "SELECT t.code, t.name_ar, t.name_en FROM payroll_entry_names n \
+             JOIN payroll_entry_names t ON t.tenant_id = n.tenant_id AND t.code = COALESCE(n.joined_into, n.code) \
+             WHERE n.tenant_id = $1 AND n.kind = $2 AND n.match_key = $3 AND t.stopped_at IS NULL",
         )
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(other_kind.db_value())
@@ -437,14 +442,16 @@ pub(crate) struct KnownName {
     pub kind: EntryKind,
     pub name: Remembered,
     pub stopped: bool,
+    /// The code of the name it was joined into; it is then stopped as well.
+    pub joined_into: Option<String>,
 }
 
 fn stopped(field: &str) -> AppError {
     invalid(field, "NAME_STOPPED")
 }
 
-/// The remembered name with this code, in the caller's transaction (its tenant only). 400 `code`
-/// NAME_STOPPED when the company stopped using it.
+/// The remembered name with this code, in the caller's transaction (its tenant only). The code of a joined
+/// name finds the name it was joined into. 400 `code` NAME_STOPPED when the company stopped using it.
 pub(crate) async fn find(
     tx: &mut TenantTx,
     kind: EntryKind,
@@ -463,8 +470,9 @@ pub(crate) async fn find_kept(
     code: &str,
 ) -> Result<Option<(Remembered, bool)>, AppError> {
     let found: Option<(String, String, Option<String>, bool)> = sqlx::query_as(
-        "SELECT code, name_ar, name_en, stopped_at IS NOT NULL FROM payroll_entry_names \
-         WHERE tenant_id = $1 AND kind = $2 AND code = $3",
+        "SELECT t.code, t.name_ar, t.name_en, t.stopped_at IS NOT NULL FROM payroll_entry_names n \
+         JOIN payroll_entry_names t ON t.tenant_id = n.tenant_id AND t.code = COALESCE(n.joined_into, n.code) \
+         WHERE n.tenant_id = $1 AND n.kind = $2 AND n.code = $3",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(kind.db_value())
@@ -477,8 +485,9 @@ pub(crate) async fn find_kept(
 
 /// Every remembered name with its kind, the newest first, in the caller's transaction.
 pub(crate) async fn all_remembered(tx: &mut TenantTx) -> Result<Vec<KnownName>, AppError> {
-    let rows: Vec<(String, String, String, Option<String>, bool)> = sqlx::query_as(
-        "SELECT kind, code, name_ar, name_en, stopped_at IS NOT NULL FROM payroll_entry_names \
+    type Row = (String, String, String, Option<String>, bool, Option<String>);
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT kind, code, name_ar, name_en, stopped_at IS NOT NULL, joined_into FROM payroll_entry_names \
          WHERE tenant_id = $1 ORDER BY created_at DESC, id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -487,11 +496,12 @@ pub(crate) async fn all_remembered(tx: &mut TenantTx) -> Result<Vec<KnownName>, 
     .map_err(query_failed("list entry names"))?;
     Ok(rows
         .into_iter()
-        .filter_map(|(kind, code, name_ar, name_en, stopped)| {
+        .filter_map(|(kind, code, name_ar, name_en, stopped, joined_into)| {
             EntryKind::from_db(&kind).map(|kind| KnownName {
                 kind,
                 name: (code, name_ar, name_en),
                 stopped,
+                joined_into,
             })
         })
         .collect())
@@ -499,8 +509,9 @@ pub(crate) async fn all_remembered(tx: &mut TenantTx) -> Result<Vec<KnownName>, 
 
 /// The remembered name for a typed one: the row with the same key, else a new row. One statement on
 /// the unique key, so two people who type the same new name at once get the same code. The first
-/// spelling stays; only a missing English name is filled in. A taken code is drawn again. 400 `name_ar`
-/// NAME_STOPPED when the company stopped using the name.
+/// spelling stays; only a missing English name is filled in. A taken code is drawn again. A name that was
+/// joined into another one gives the other one. 400 `name_ar` NAME_STOPPED when the company stopped using
+/// the name.
 pub(crate) async fn remember(
     tx: &mut TenantTx,
     kind: EntryKind,
@@ -516,13 +527,14 @@ pub(crate) async fn remember(
         .map_err(query_failed("savepoint"))?;
     let mut attempts_left = CODE_ATTEMPTS;
     loop {
-        let saved: Result<(String, String, Option<String>, bool), sqlx::Error> = sqlx::query_as(
+        type Saved = (String, String, Option<String>, bool, bool);
+        let saved: Result<Saved, sqlx::Error> = sqlx::query_as(
             "INSERT INTO payroll_entry_names AS n (tenant_id, kind, name_ar, name_en, match_key, match_key_en, \
              created_by_membership_id) VALUES ($1, $2, $3, $4, $5, $6, $7) \
              ON CONFLICT (tenant_id, kind, match_key) DO UPDATE SET \
                  name_en = COALESCE(n.name_en, EXCLUDED.name_en), \
                  match_key_en = CASE WHEN n.name_en IS NULL THEN EXCLUDED.match_key_en ELSE n.match_key_en END \
-             RETURNING n.code, n.name_ar, n.name_en, n.stopped_at IS NOT NULL",
+             RETURNING n.code, n.name_ar, n.name_en, n.stopped_at IS NOT NULL, n.joined_into IS NOT NULL",
         )
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(kind.db_value())
@@ -542,8 +554,15 @@ pub(crate) async fn remember(
                     .map_err(query_failed("rollback savepoint"))?;
             }
             saved => {
-                let (code, name_ar, name_en, is_stopped) =
+                let (code, name_ar, name_en, is_stopped, is_joined) =
                     saved.map_err(query_failed("remember entry name"))?;
+                let (name, is_stopped) = if is_joined {
+                    find_kept(tx, kind, &code)
+                        .await?
+                        .ok_or_else(AppError::internal)?
+                } else {
+                    ((code, name_ar, name_en), is_stopped)
+                };
                 if is_stopped {
                     return Err(stopped("name_ar"));
                 }
@@ -552,7 +571,7 @@ pub(crate) async fn remember(
                     .execute(&mut **tx)
                     .await
                     .map_err(query_failed("release savepoint"))?;
-                return Ok((code, name_ar, name_en));
+                return Ok(name);
             }
         }
     }

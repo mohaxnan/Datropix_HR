@@ -12,6 +12,9 @@
 - Never review my own work.
 
 ## 2. Current state of my area (true today)
+- **2026-12-17 PR #508 T-0210 s3 @ 663febaa: APPROVED, not merged** (goes via integration/0051-0054). Drafts: one
+  row-bound ciphertext, tenant-wide write only, expiry enforced in every read, finish under FOR UPDATE. Summary:
+  personal parts need personal.read, print audited (parts only). Backlog s508-1..7. Nothing run (no cargo).
 - **2026-12-16 PR #489 T-0224 @ cda12c21 (contains #481): APPROVED + merged** (local, --no-ff, noreply). CI images
   moved off Docker Hub to public.ecr.aws/docker/library, ghcr.io (publishers), mirror.gcr.io (frontend, now pinned).
   Every digest unchanged; I asked each registry's API anonymously (tag and pin → same sha256). Backlog s489-1..3.

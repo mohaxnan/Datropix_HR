@@ -51,7 +51,11 @@ contract block in `contracts/openapi.yaml`).
 - `overview`: what the people tables say on the first page of a file (T-0210; composed by `today::person`). It tells only WHETHER a number,
   IBAN or private value is there. A new required field of the file = a new `FileGap`.
 
+- `drafts` (T-0210, migration 0053): half-entered people, sealed as one JSON, deleted 30 days after the last save. Never read that table elsewhere.
+  A new field of `EmployeeInput` also belongs in `EmployeeDraftData`.
+
 ## Tests
+`tests/drafts_db.rs`: counted nowhere, finished all or nothing, ended, rights, another company.
 `tests/people_db.rs` (real PostgreSQL + test keyring): lifecycle, encryption at rest, search, history,
 contracts, documents expiry, cross-tenant 404, permissions, demo seed + paging.
 `tests/employee_file_db.rs` (T-0200): private data at rest and in the audit log, the separate right, another

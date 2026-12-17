@@ -410,6 +410,7 @@ struct Columns {
     short: Vec<i32>,
     accepted: Vec<i32>,
     refused: Vec<i32>,
+    absence: Vec<i32>,
 }
 
 fn clamp(minutes: i64, most: i64) -> i32 {
@@ -440,6 +441,8 @@ impl Columns {
             .push(clamp(value.overtime_accepted_minutes, DAY_MINUTES));
         self.refused
             .push(clamp(value.overtime_refused_minutes, DAY_MINUTES));
+        self.absence
+            .push(clamp(value.excused_minutes, WEEK_MINUTES));
         Ok(())
     }
 }
@@ -466,10 +469,11 @@ async fn insert_days(
     sqlx::query(
         "INSERT INTO time_sheet_days (tenant_id, version_id, employee_id, work_date, status, leave_type_code, \
          check_in_at, check_out_at, missing_punch, no_pattern, absence_excused, minutes_waived, worked_minutes, \
-         late_minutes, early_leave_minutes, short_minutes, overtime_accepted_minutes, overtime_refused_minutes) \
+         late_minutes, early_leave_minutes, short_minutes, overtime_accepted_minutes, overtime_refused_minutes, \
+         excused_minutes) \
          SELECT $1::uuid, $2::uuid, d.* FROM UNNEST($3::uuid[], $4::date[], $5::text[], $6::text[], $7::timestamptz[], \
          $8::timestamptz[], $9::bool[], $10::bool[], $11::bool[], $12::bool[], $13::int[], $14::int[], \
-         $15::int[], $16::int[], $17::int[], $18::int[]) AS d",
+         $15::int[], $16::int[], $17::int[], $18::int[], $19::int[]) AS d",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(version)
@@ -489,6 +493,7 @@ async fn insert_days(
     .bind(columns.short)
     .bind(columns.accepted)
     .bind(columns.refused)
+    .bind(columns.absence)
     .execute(&mut **tx)
     .await
     .map(|_| ())

@@ -226,6 +226,13 @@ pub const METADATA: &[PermissionMeta] = &[
         false,
         &["approvals.request.read"],
     ),
+    // T-0206: checked per subject; decides in another person's name.
+    m(
+        "approvals.request.act_for",
+        true,
+        true,
+        &["approvals.request.read"],
+    ),
     m(
         "approvals.delegation.manage_own",
         false,

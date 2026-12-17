@@ -676,6 +676,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/approvals/requests/{request_id}/decide-for": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["decideRequestFor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/approvals/requests/{request_id}/decision": {
         parameters: {
             query?: never;
@@ -686,6 +702,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["decideRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/requests/{request_id}/hand-over": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["handOverRequestStep"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2668,9 +2700,45 @@ export interface paths {
          *     404 unknown code. A rename shows at once in the entries of open runs; a CALCULATED run that uses the name
          *     gets `needs_recalculation`. Runs that were sent for approval and their payslips keep the old name. 400
          *     as for the name of a new entry (RESERVED_NAME, TOO_LONG, …); 409 `name_ar` NAME_TAKEN when the company
-         *     has this name already (also a stopped one), LISTED_NAME for the name of a listed type.
+         *     has this name already (also a stopped or joined one), LISTED_NAME for the name of a listed type. 409 `code`
+         *     NAME_JOINED: the name was joined into another one and cannot be changed. `legal_basis` and its note are a
+         *     record for HR: they change no amount, no limit and no run. 400 `legal_basis` NOT_ALLOWED (an ADDITION) or
+         *     REQUIRED (a note without it), `legal_basis_note` TOO_LONG.
          */
         patch: operations["updateCompanyEntryName"];
+        trace?: never;
+    };
+    "/v1/payroll/company-entry-names/{code}/join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Step 1 of joining two of the company's names that mean the same: what it would do now. Writes nothing.
+         *     `code` is the name that goes, `into` the name that stays. Entries of open runs take the name `into`
+         *     (`moves`); runs sent for approval, approved or locked keep the old name with their payslips, columns and
+         *     reports. No amount changes. Needs `payroll.run.manage`. 404 unknown `code`; 400 `into` NOT_FOUND, SAME_NAME
+         *     or OTHER_KIND (an addition and a deduction never become one); 409 `code` or `into` NAME_JOINED (joined
+         *     before) and `into` NAME_STOPPED (use that name again first). The name that goes may be a stopped one.
+         */
+        get: operations["previewCompanyEntryNameJoin"];
+        put?: never;
+        /**
+         * @description Step 2: joins the name `code` into the name `into`. It cannot be undone, so it wants the `check` of the
+         *     preview that was shown: 409 `check` CHANGED when the effect is another one by now (nothing is done; show the
+         *     preview again). Otherwise the refusals of the preview. Needs `payroll.run.manage`. The joined name stays in the
+         *     list with `joined_into` and `stopped_at` and cannot be changed any more. Typing it again, by hand or in an
+         *     Excel file, finds the name that stayed. CALCULATED runs whose entries moved get `needs_recalculation`. A run
+         *     that was sent before and is opened again (returned, or refused at the lock) gets it too, and its entries
+         *     follow with the calculation. The same join again answers 200 with `moved_entries` 0.
+         */
+        post: operations["joinCompanyEntryNames"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/v1/payroll/employees/{employee_id}/pay": {
@@ -2919,6 +2987,9 @@ export interface paths {
          * @description Step 2 of the entry file: what saving it would do, row by row. Writes nothing and keeps no copy of the
          *     file. The bytes of an `.xlsx`, at most 2 MiB and 1000 filled rows; the columns are found by their
          *     header, in any order; formulas are never calculated (the value saved in the file counts).
+         *     Overtime: the hours column takes 2:30, a time cell of Excel or whole hours; a decimal such as 2.5 or 2,5 is
+         *     refused (`overtime_hours` DECIMAL_HOURS), and so is a row with hours and minutes (`overtime_hours`
+         *     BOTH_FILLED). Files with the minutes column only stay valid.
          *     Needs `payroll.run.manage`. 404 unknown run; 409 `status` RUN_NOT_OPEN once the run was sent for approval.
          *     The whole file is refused with one `file` code: EMPTY_FILE (nothing filled in), NOT_XLSX (also an .xls
          *     or a file with a password), MISSING_COLUMNS (and the field of each one with MISSING_COLUMN),
@@ -2963,7 +3034,8 @@ export interface paths {
         /**
          * @description Step 1 of the entry file: the Excel template of this run, one row per employee with number and name; kind
          *     and name have a list to choose from, and any other name may be typed. Rows left empty are skipped, and a
-         *     row may be copied for a second entry of the same employee.
+         *     row may be copied for a second entry of the same employee. Overtime is typed in the hours column (2:30, or
+         *     4 for whole hours) or in the minutes column.
          *     Needs `payroll.run.manage`. 404 unknown run; 409 `status` RUN_NOT_OPEN once the run was sent for approval.
          */
         get: operations["downloadPayrollEntryTemplate"];
@@ -3145,6 +3217,60 @@ export interface paths {
         get: operations["listExpiringDocuments"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/employee-drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `people.employee.write` for the whole company. People whose entry was not finished. They are not employees and count nowhere. Everybody with this right sees the drafts of the whole company. */
+        get: operations["listEmployeeDrafts"];
+        put?: never;
+        /** @description Needs `people.employee.write` for the whole company. Saves a half-entered person, encrypted. Nothing is required and nothing is checked but the size (400 `data` TOO_LONG above 16 KB). 409 `drafts` LIMIT_REACHED at 100 open drafts. Audited with the names of the fields, without values. */
+        post: operations["createEmployeeDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/employee-drafts/{draft_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `people.employee.write` for the whole company. 404 for an unknown draft and for one that has ended. */
+        get: operations["getEmployeeDraft"];
+        /** @description Needs `people.employee.write` for the whole company. Full replace. 409 `version` DRAFT_CHANGED when somebody saved meanwhile. */
+        put: operations["updateEmployeeDraft"];
+        post?: never;
+        /** @description Needs `people.employee.write` for the whole company. Audited. */
+        delete: operations["deleteEmployeeDraft"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/employee-drafts/{draft_id}/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Needs `people.employee.write` for the whole company. Makes the employee, and his first contract when `contract` is filled in, and deletes the draft: all or nothing. 400 names every missing (REQUIRED) or wrong field; those of the contract begin with `contract.`. The other refusals are those of `createEmployee`. Audited. */
+        post: operations["finishEmployeeDraft"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3458,6 +3584,23 @@ export interface paths {
         put: operations["updateQualification"];
         post?: never;
         delete: operations["deleteQualification"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/employees/{employee_id}/summary/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Needs `people.employee.read` for the whole company; the parts HOME, EMERGENCY and DEPENDANTS also `people.personal.read`. Without the right to one chosen part the whole paper is refused (403). Pay and IBAN stand only in PAY, identity numbers only in IDENTITY_NUMBERS. Audited with the parts; opening private parts is audited as on the screen. */
+        post: operations["createEmployeeSummaryPdf"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -4645,7 +4788,8 @@ export interface paths {
          *     `payroll.overtime_day_hours` `EIGHT_OR_CONTRACT` (default) | `CONTRACT` (see OvertimeDayRule) ·
          *     `payroll.missing_punch_deduction` `UNSET` | `NONE` · `payroll.attendance_difference_recovery`
          *     `ONE_BY_ONE` | `OFF` · `time.sheet_open_exceptions` `WARN` | `STOP` · `time.sheet_close_day` `MONTH_END`
-         *     | `"20"`–`"28"` (text) · `approvals.remind_before_days` 0–14 (default 1; 0 = off) · `time.late_rounding_minutes` 0 | 5 | 10 | 15 · `security.session_idle_minutes` 5–60 (default 30) ·
+         *     | `"20"`–`"28"` (text) · `approvals.remind_before_days` 0–14 (default 1; 0 = off) · `time.late_rounding_minutes` 0 | 5 | 10 | 15 ·
+         *     `time.short_absence_month_minutes` 0–6000 (0 = no limit, default) · `time.short_absence_over_limit` `WARN` (default) | `STOP` · `security.session_idle_minutes` 5–60 (default 30) ·
          *     `security.session_absolute_minutes` 60–1440 (default 720) · `security.mfa_policy` `ADMINS` |
          *     `ALL_USERS` (OWNER and HR_ADMIN always need MFA) · `security.password_min_length` 12–128.
          *     Audited: one event per key whose value changes — `security_alert.setting.update` for
@@ -5427,6 +5571,97 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/time/short-absences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Hours away inside a work day (T-0207), newest work date first. */
+        get: operations["listShortAbsences"];
+        put?: never;
+        /**
+         * Ask to be away for some hours of one work day.
+         * @description For yourself: `time.correction.submit`; for another employee: `time.correction.submit_on_behalf` covering him.
+         *     Built-in request type `short_absence`, default path: the direct manager. Approved, the monthly sheet does not count
+         *     these hours as late, early leave or short hours; on a confirmed sheet that is a difference (cause SHORT_ABSENCE).
+         *     Payroll reads the sheet later (T-0149 part 3): until then an approval changes no pay. A day without any punch stays
+         *     an absence.
+         *     400 `work_date` TOO_FAR_AHEAD (more than 62 days) / NOT_A_WORK_DAY; `starts_at` OUTSIDE_WORK_DATE /
+         *     OUTSIDE_WORK_HOURS; `ends_at` BEFORE_START / OUTSIDE_WORK_DATE / WHOLE_DAY (ask for a leave); `reason`
+         *     INVALID_VALUE; `employee_id` NOT_LINKED. 409 `starts_at` OVERLAPS; `minutes` MONTHLY_LIMIT when the company stops
+         *     above its limit (settings `time.short_absence_month_minutes`, `time.short_absence_over_limit`).
+         */
+        post: operations["submitShortAbsence"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/short-absences/{short_absence_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description `time.attendance.read` covering the employee. 404 for an unknown id. */
+        get: operations["getShortAbsence"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/short-absences/{short_absence_id}/withdrawal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take an approved short absence back.
+         * @description Your own, before it begins: `time.correction.submit`. Anybody else's, at any time: `time.sheet.manage` covering him.
+         *     Its hours count again; on a confirmed sheet that is a difference. Sent again: the same answer. The approval itself
+         *     stays approved. He is told (SHORT_ABSENCE_WITHDRAWN) when somebody else did it.
+         *     403 `short_absence_id` OWN_RECORD for your own once it has begun; 409 `status` NOT_APPROVED (one that waits is
+         *     cancelled in its approval request); 400 `reason` INVALID_LENGTH.
+         */
+        post: operations["withdrawShortAbsence"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/short-absences/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What a short absence would do, before it is sent. Nothing is stored.
+         * @description The rights of `submitShortAbsence`. Without the two times only the day and the limit are answered.
+         *     400 `starts_at` / `ends_at` REQUIRED when only one of them is given; the format errors of `submitShortAbsence`.
+         */
+        get: operations["previewShortAbsence"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/today/absences": {
         parameters: {
             query?: never;
@@ -5964,6 +6199,11 @@ export interface components {
              * @description Minutes before the shift end, counted in full once beyond the grace.
              */
             early_leave_minutes: number;
+            /**
+             * Format: int64
+             * @description T-0207: how many of the late, early-leave and short minutes above an approved short absence covers; the monthly sheet does not count them. Always sent.
+             */
+            excused_minutes?: number | null;
             /** @description T-0144: exempt from punching on this day (status NOT_SCHEDULED, never judged). */
             exempt?: boolean | null;
             /**
@@ -6355,9 +6595,18 @@ export interface components {
              * @description Entries in all runs that carry it.
              */
             entry_count: number;
+            /**
+             * @description The code of the name that took this one over. Such a name is stopped for good: typing it finds the
+             *     other one, and only the runs that were sent or locked before still carry it. Null: not joined. Always sent.
+             */
+            joined_into?: string | null;
             kind: components["schemas"]["EntryKind"];
             /** @description The newest payroll month with such an entry (`YYYY-MM`). Null: none. */
             last_month: string | null;
+            /** @description DEDUCTION: what allows it, as HR recorded it. Null: not recorded (and for every ADDITION). Always sent. */
+            legal_basis?: null | components["schemas"]["DeductionBasis"];
+            /** @description HR's own words to the legal basis. Null: none. Always sent. */
+            legal_basis_note?: string | null;
             name_ar: string;
             /** @description Null: no English name, the Arabic one is shown. */
             name_en: string | null;
@@ -6369,6 +6618,16 @@ export interface components {
         };
         /** @description What changes; a field that is not sent stays as it is. */
         CompanyEntryNamePatch: {
+            /**
+             * @description What allows a deduction with this name; null removes it, with its note. An ADDITION has none
+             *     (`legal_basis` NOT_ALLOWED).
+             */
+            legal_basis?: null | components["schemas"]["DeductionBasis"];
+            /**
+             * @description Up to 500 characters, only with a legal basis (else `legal_basis` REQUIRED); an empty text removes
+             *     it. For HR only: never on a payslip.
+             */
+            legal_basis_note?: string | null;
             /** @description The new name, with the limits of `name_ar` of a new entry. */
             name_ar?: string | null;
             /** @description The new English name; an empty text removes it. */
@@ -6398,7 +6657,10 @@ export interface components {
         /** @description One employee in the comparison. */
         ComparisonItem: {
             change: components["schemas"]["ComparisonChange"];
-            /** @description The line codes whose amount differs, sorted. */
+            /**
+             * @description The line codes whose amount differs, sorted. A name that was joined into another one counts as that one, also
+             *     in a month that still carries it.
+             */
             changed_codes: string[];
             current_gross: components["schemas"]["Money"] | null;
             current_net: components["schemas"]["Money"] | null;
@@ -7005,6 +7267,17 @@ export interface components {
             /** @description Optional reason, 1–200 characters (kept in the employment history). */
             reason?: string | null;
         };
+        /** @description Decide the waiting step in the approver's place. */
+        DecideForInput: {
+            /**
+             * Format: int32
+             * @description The request's `activation` you saw; a different current value → 409.
+             */
+            activation: number;
+            decision: components["schemas"]["Decision"];
+            /** @description 10 to 500 characters. Everybody who may open the request reads it. */
+            reason: string;
+        };
         /**
          * @description A step decision.
          * @enum {string}
@@ -7020,6 +7293,15 @@ export interface components {
             comment?: string | null;
             decision: components["schemas"]["Decision"];
         };
+        /**
+         * @description What allows a deduction (Labor Law Art. 92), as HR recorded it. The system does not check it and calculates
+         *     nothing from it. WRITTEN_CONSENT: each employee agreed in writing (keep the paper on the entry).
+         *     EMPLOYER_LOAN: repayment of a loan from the employer. STATUTORY: social insurance and other contributions the
+         *     law asks for. SAVINGS_FUND, HOUSING_SCHEME: the employer's schemes. VIOLATION_OR_DAMAGE: a fine for a violation,
+         *     or the amount of damaged property. COURT_ORDER: a debt by court judgment.
+         * @enum {string}
+         */
+        DeductionBasis: "WRITTEN_CONSENT" | "EMPLOYER_LOAN" | "STATUTORY" | "SAVINGS_FUND" | "HOUSING_SCHEME" | "VIOLATION_OR_DAMAGE" | "COURT_ORDER";
         /**
          * @description Where the money of the penalty stands.
          * @enum {string}
@@ -7368,6 +7650,97 @@ export interface components {
             work_phone?: string | null;
             /** @description 1–6 digits; needs a work phone. */
             work_phone_extension?: string | null;
+        };
+        /** @description A draft with its content. */
+        EmployeeDraft: {
+            created_at: components["schemas"]["Timestamp"];
+            created_by: null | components["schemas"]["EmployeeRef"];
+            data: components["schemas"]["EmployeeDraftData"];
+            /** @description When it ends unless somebody saves it again (30 days after the last save). */
+            expires_at: components["schemas"]["Timestamp"];
+            /** Format: uuid */
+            id: string;
+            /** @description When it was last saved. */
+            updated_at: components["schemas"]["Timestamp"];
+            /** Format: int32 */
+            version: number;
+        };
+        /** @description The first contract of a half-entered person. Nothing is required before the person is finished. */
+        EmployeeDraftContract: {
+            basic_salary?: null | components["schemas"]["Money"];
+            contract_type?: null | components["schemas"]["ContractType"];
+            end_date?: null | components["schemas"]["CivilDate"];
+            housing_allowance?: null | components["schemas"]["Money"];
+            other_allowances?: null | components["schemas"]["Money"];
+            probation_end_date?: null | components["schemas"]["CivilDate"];
+            start_date?: null | components["schemas"]["CivilDate"];
+            /** Format: int32 */
+            weekly_hours?: number | null;
+        };
+        /** @description What is entered so far: the fields of a new employee and his first contract, all optional. They are stored as typed and checked when the person is finished. */
+        EmployeeDraftData: {
+            birth_date?: null | components["schemas"]["RecordedDate"];
+            contract?: null | components["schemas"]["EmployeeDraftContract"];
+            employee_code?: string | null;
+            family_name_ar?: string | null;
+            family_name_en?: string | null;
+            first_name_ar?: string | null;
+            first_name_en?: string | null;
+            gender?: null | components["schemas"]["Gender"];
+            hire_date?: null | components["schemas"]["CivilDate"];
+            iban?: string | null;
+            iqama_number?: string | null;
+            /** Format: uuid */
+            legal_entity_id?: string | null;
+            /** Format: uuid */
+            manager_id?: string | null;
+            mobile?: string | null;
+            national_id?: string | null;
+            nationality?: string | null;
+            /** Format: uuid */
+            org_unit_id?: string | null;
+            passport_number?: string | null;
+            /** Format: uuid */
+            position_id?: string | null;
+            second_name_ar?: string | null;
+            second_name_en?: string | null;
+            /** @description Where the form was left; the server only keeps it. */
+            step?: string | null;
+            third_name_ar?: string | null;
+            third_name_en?: string | null;
+        };
+        /** @description Makes the employee from the draft. */
+        EmployeeDraftFinish: {
+            /**
+             * Format: int32
+             * @description The version that was read; 409 `version` DRAFT_CHANGED when somebody saved meanwhile.
+             */
+            version: number;
+        };
+        /** @description A draft in the list: enough to recognise the person, no identity number and no pay. */
+        EmployeeDraftItem: {
+            created_by: null | components["schemas"]["EmployeeRef"];
+            employee_code: string | null;
+            expires_at: components["schemas"]["Timestamp"];
+            /** Format: uuid */
+            id: string;
+            /** @description First and family name as far as entered. */
+            name_ar: string | null;
+            name_en: string | null;
+            updated_at: components["schemas"]["Timestamp"];
+        };
+        /** @description The open drafts of the company, last saved first (at most 100). */
+        EmployeeDraftList: {
+            items: components["schemas"]["EmployeeDraftItem"][];
+        };
+        /** @description Full replace of a draft's content. */
+        EmployeeDraftUpdate: {
+            data: components["schemas"]["EmployeeDraftData"];
+            /**
+             * Format: int32
+             * @description The version the change is based on; 409 `version` DRAFT_CHANGED when somebody saved meanwhile.
+             */
+            version: number;
         };
         /** @description Home data of an employee; every part may be unknown (null). */
         EmployeeHome: {
@@ -7735,6 +8108,11 @@ export interface components {
             ready_additions: components["schemas"]["Money"];
             /** @description Sum of the READY deductions. */
             ready_deductions: components["schemas"]["Money"];
+            /**
+             * Format: int64
+             * @description Sum of the minutes of the READY overtime rows. Always sent.
+             */
+            ready_overtime_minutes?: number;
             /** Format: int64 */
             refused: number;
             /** @description In the order of the file. */
@@ -7759,9 +8137,12 @@ export interface components {
             /** @description The company does not know this name yet; saving the file remembers it. */
             new_name: boolean;
             note: string | null;
-            /** Format: int32 */
+            /**
+             * Format: int32
+             * @description From the hours column (`2:30` = 150) or the minutes column, whichever is filled.
+             */
             overtime_minutes: number | null;
-            /** @description Empty unless REFUSED. `field`: employee_code, kind, name, amount, overtime_minutes, note or row. */
+            /** @description Empty unless REFUSED. `field`: employee_code, kind, name, amount, overtime_hours, overtime_minutes, note or row. */
             problems: components["schemas"]["FieldError"][];
             /**
              * Format: int64
@@ -7789,6 +8170,19 @@ export interface components {
         };
         /** @enum {string} */
         EntryKind: "ADDITION" | "DEDUCTION" | "OVERTIME";
+        /** @description A hint about one entry. It refuses nothing and changes no amount. */
+        EntryLegalWarning: {
+            /**
+             * @description Above a limit: what is taken, of this entry (LOAN_ABOVE_TENTH) or of all the employee's entries under that
+             *     limit. Otherwise null. Always sent.
+             */
+            amount?: null | components["schemas"]["Money"];
+            /** Format: uuid */
+            entry_id: string;
+            gap: components["schemas"]["LegalGap"];
+            /** @description Above a limit: the most the law allows, from the last calculation of the run. Otherwise null. Always sent. */
+            limit?: null | components["schemas"]["Money"];
+        };
         /** @description A name an addition or a deduction can be saved with. */
         EntryName: {
             /** @description Send it as `code` of the entry. */
@@ -7800,6 +8194,56 @@ export interface components {
             /** @description Null: no English name, show the Arabic one. */
             name_en: string | null;
         };
+        EntryNameJoinInput: {
+            /** @description `check` of the preview that was shown. */
+            check: string;
+            /** @description `code` of the name that stays. */
+            into: string;
+        };
+        /** @description What joining `from` into `into` would do now. */
+        EntryNameJoinPreview: {
+            /** @description Send it back as `check` to join exactly this. */
+            check: string;
+            /** @description The name that goes: stopped for good, kept for the months that have it. */
+            from: components["schemas"]["CompanyEntryName"];
+            /** @description The name that stays, with its own legal basis: the one of `from` is not taken over. */
+            into: components["schemas"]["CompanyEntryName"];
+            /**
+             * Format: int64
+             * @description Entries of open runs: they take the name `into`.
+             */
+            moving_entries: number;
+            /** @description Every run with an entry of `from`, newest month first. */
+            runs: components["schemas"]["EntryNameJoinRun"][];
+            /**
+             * Format: int64
+             * @description Entries of runs sent for approval, approved or locked: they keep the name `from`.
+             */
+            staying_entries: number;
+        };
+        /** @description A run with entries of the name that goes. */
+        EntryNameJoinRun: {
+            /**
+             * Format: int64
+             * @description Employees of this run who have both names in it: the same item may have been entered twice. Both
+             *     entries stay, each with its amount.
+             */
+            employees_with_both: number;
+            /**
+             * Format: int64
+             * @description Entries of `from` in this run.
+             */
+            entry_count: number;
+            /** Format: uuid */
+            legal_entity_id: string;
+            /** @description `YYYY-MM`. */
+            month: string;
+            /** @description true: an open run, its entries take the other name; CALCULATED: it must be calculated again. */
+            moves: boolean;
+            /** Format: uuid */
+            run_id: string;
+            status: components["schemas"]["RunStatus"];
+        };
         EntryNameList: {
             /**
              * @description Of the asked kind: the listed types, then at most 50 remembered names (the same name first, then
@@ -7807,6 +8251,23 @@ export interface components {
              */
             items: components["schemas"]["EntryName"][];
             other_kind: components["schemas"]["EntryName"] | null;
+        };
+        /** @description What was joined. */
+        EntryNamesJoined: {
+            /** @description The name that went, with `joined_into`. */
+            from: components["schemas"]["CompanyEntryName"];
+            /** @description The name that stays. */
+            into: components["schemas"]["CompanyEntryName"];
+            /**
+             * Format: int64
+             * @description Entries that took the name `into` now; 0 when the names had been joined before.
+             */
+            moved_entries: number;
+            /**
+             * Format: int64
+             * @description Calculated runs among them: calculate them again.
+             */
+            runs_to_calculate: number;
         };
         /**
          * @description What happens to a row of the file. READY: it becomes an entry when the file is saved. REFUSED: it is not
@@ -8254,6 +8715,21 @@ export interface components {
             org_unit_id?: string | null;
             /** Format: uuid */
             run_id: string;
+        };
+        /** @description Give the waiting step to somebody else. */
+        HandOverInput: {
+            /**
+             * Format: int32
+             * @description The request's `activation` you saw; a different current value → 409.
+             */
+            activation: number;
+            /** @description 10 to 500 characters. Everybody who may open the request reads it. */
+            reason: string;
+            /**
+             * Format: uuid
+             * @description Who decides this step instead: an active member, not the approver himself and not you.
+             */
+            to_membership_id: string;
         };
         /**
          * @description LIST: one table for everybody. PER_EMPLOYEE: one page for each person with an amount to hand over (the
@@ -8870,6 +9346,18 @@ export interface components {
          * @enum {string}
          */
         LegalEntityStatus: "ACTIVE" | "INACTIVE";
+        /**
+         * @description What to check for the lawfulness of a deduction. Show it as a hint to check, never as an error.
+         *     BASIS_MISSING: no legal basis is recorded for the company's name. CONSENT_FILE_MISSING: the name needs the
+         *     employee's written consent, and the entry has no file that can be opened. LOAN_ABOVE_TENTH (basis
+         *     EMPLOYER_LOAN): this deduction is more than 10 % of the wage due; Labor Law Art. 92. COURT_DEBT_ABOVE_QUARTER
+         *     (basis COURT_ORDER): the employee's court debts of the month are more than a quarter of the wage due, unless the
+         *     judgment says otherwise; Art. 92. DAMAGE_ABOVE_FIVE_DAYS (basis VIOLATION_OR_DAMAGE, or the listed type
+         *     DAMAGE_OR_LOSS): together more than the wage of five days in the month; Art. 91. The last three need a payslip
+         *     of the last calculation to compare with.
+         * @enum {string}
+         */
+        LegalGap: "BASIS_MISSING" | "CONSENT_FILE_MISSING" | "LOAN_ABOVE_TENTH" | "COURT_DEBT_ABOVE_QUARTER" | "DAMAGE_ABOVE_FIVE_DAYS";
         /** @description An HR letter (the PDF itself: `GET /v1/letters/{id}/pdf`). */
         Letter: {
             addressee: string | null;
@@ -9398,6 +9886,11 @@ export interface components {
             decision: components["schemas"]["SheetDecisionCode"] | null;
             /** Format: int64 */
             early_leave_minutes: number;
+            /**
+             * Format: int64
+             * @description Late, early-leave and short minutes an approved short absence covers; not in the minutes above (T-0207). Always sent.
+             */
+            excused_minutes?: number;
             /** Format: int64 */
             late_minutes: number;
             /** Format: int64 */
@@ -9631,10 +10124,10 @@ export interface components {
          */
         NotificationEntityType: "APPROVAL_REQUEST" | "HR_LETTER" | "PAYSLIP" | "CUSTODY_ASSIGNMENT" | "VIOLATION" | "EMPLOYEE" | "IDENTITY_DOCUMENT" | "CONTRACT" | "SCHEDULE" | "TASK" | "LOAN" | "ATTENDANCE_SHEET" | "LEAVE_REQUEST" | "CUSTODY_REQUEST" | "CUSTODY_DAMAGE_CASE";
         /**
-         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED). Attendance sheet (T-0149, to the employee, `period` = the attendance month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan), ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his was added to a later salary; not sent before payroll reads the sheet). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an approved leave of his, `due_date` = its first day). Approvals (T-0206): APPROVAL_REMINDER (a request still waits for your decision: somebody reminded you, or the time limit is near; `due_date` = the limit or null, `pending_days` = days since it was sent). Custody (T-0154): CUSTODY_DISPUTED (to the custody officers: an employee reported a problem with a hand-over), CUSTODY_REQUEST_WAITING (to the custody officers: a request waits for the hand-over or the collection, `due_date` = the day wanted), CUSTODY_RETURN_DUE (to the employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to the custody officers), CUSTODY_REQUEST_CLOSED (to the employee: HR closed his approved request; the reason stands on it), CUSTODY_CHARGED (to the employee, `due_date` = the last day to object), CUSTODY_CHARGE_OBJECTED (to who may answer it), CUSTODY_CHARGE_DECIDED (to the employee, `decision` = ACCEPTED / REDUCED / REJECTED / WAIVED).
+         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED). Attendance sheet (T-0149, to the employee, `period` = the attendance month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan), ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his was added to a later salary; not sent before payroll reads the sheet). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an approved leave of his, `due_date` = its first day). Approvals (T-0206): APPROVAL_REMINDER (a request still waits for your decision: somebody reminded you, or the time limit is near; `due_date` = the limit or null, `pending_days` = days since it was sent), APPROVAL_STEP_TAKEN (a step that waited for you was given to somebody else or decided in your place; `decision` = HANDED_OVER / APPROVED / REJECTED / RETURNED). Custody (T-0154): CUSTODY_DISPUTED (to the custody officers: an employee reported a problem with a hand-over), CUSTODY_REQUEST_WAITING (to the custody officers: a request waits for the hand-over or the collection, `due_date` = the day wanted), CUSTODY_RETURN_DUE (to the employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to the custody officers), CUSTODY_REQUEST_CLOSED (to the employee: HR closed his approved request; the reason stands on it), CUSTODY_CHARGED (to the employee, `due_date` = the last day to object), CUSTODY_CHARGE_OBJECTED (to who may answer it), CUSTODY_CHARGE_DECIDED (to the employee, `decision` = ACCEPTED / REDUCED / REJECTED / WAIVED). Attendance (T-0207, to the employee): SHORT_ABSENCE_WITHDRAWN (HR took back an approved short absence of his, `due_date` = its day).
          * @enum {string}
          */
-        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_CHANGE_DECIDED" | "ATTENDANCE_OPEN_DAYS" | "ATTENDANCE_CONFIRMED" | "ATTENDANCE_DIFFERENCE_ADDED" | "LEAVE_CANCELLED" | "APPROVAL_REMINDER" | "CUSTODY_DISPUTED" | "CUSTODY_REQUEST_WAITING" | "CUSTODY_RETURN_DUE" | "CUSTODY_RETURN_OVERDUE" | "CUSTODY_CHARGED" | "CUSTODY_CHARGE_OBJECTED" | "CUSTODY_CHARGE_DECIDED" | "CUSTODY_REQUEST_CLOSED";
+        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_CHANGE_DECIDED" | "ATTENDANCE_OPEN_DAYS" | "ATTENDANCE_CONFIRMED" | "ATTENDANCE_DIFFERENCE_ADDED" | "LEAVE_CANCELLED" | "APPROVAL_REMINDER" | "APPROVAL_STEP_TAKEN" | "CUSTODY_DISPUTED" | "CUSTODY_REQUEST_WAITING" | "CUSTODY_RETURN_DUE" | "CUSTODY_RETURN_OVERDUE" | "CUSTODY_CHARGED" | "CUSTODY_CHARGE_OBJECTED" | "CUSTODY_CHARGE_DECIDED" | "CUSTODY_REQUEST_CLOSED" | "SHORT_ABSENCE_WITHDRAWN";
         /** @description The legal entity a notification is about, read live (T-0191). */
         NotificationLegalEntity: {
             /** Format: uuid */
@@ -10155,17 +10648,21 @@ export interface components {
             /** @description Monthly amount in halalas, > 0. */
             amount: components["schemas"]["Money"];
             /**
-             * @description `^[A-Z][A-Z0-9_]{0,30}$`, not a code that the contract or the calculation
-             *     writes itself (BASIC, ABSENCE, LATE, LOAN_INSTALLMENT, …) and not a `NAME_…` code: `code`
-             *     RESERVED_CODE.
+             * @description Leave it out: the server gives the code the company already uses for this `name_ar` (also in
+             *     another spelling), else a new one that no other name has. Sent: `^[A-Z][A-Z0-9_]{0,30}$`, not a
+             *     code that the contract or the calculation writes itself (BASIC, ABSENCE, LATE,
+             *     LOAN_INSTALLMENT, …) and not a `NAME_…` code: `code` RESERVED_CODE.
              */
-            code: string;
+            code?: string | null;
             effective_from: components["schemas"]["CivilDate"];
             effective_to?: components["schemas"]["CivilDate"] | null;
             /** @description 1–100 characters; not the name of a line that the calculation writes (RESERVED_NAME). */
             name_ar: string;
-            /** @description As `name_ar`. */
-            name_en: string;
+            /**
+             * @description As `name_ar`. Optional: without it the allowance gets the English name the company already gave
+             *     it, else the Arabic name is shown in English too.
+             */
+            name_en?: string | null;
         };
         /** @description The company's name of a pay component code. */
         PayComponentName: {
@@ -10742,6 +11239,12 @@ export interface components {
             date: components["schemas"]["CivilDate"];
             employee: components["schemas"]["EmployeeRef"];
         };
+        /** @description What to print. */
+        PersonSummaryInput: {
+            language?: null | components["schemas"]["PayslipLanguage"];
+            /** @description At least one, each once, in the order of the paper. 400 `parts` REQUIRED or DUPLICATE. */
+            parts: components["schemas"]["SummaryPart"][];
+        };
         /** @description One placeholder a template may use. */
         Placeholder: {
             description: string;
@@ -10972,6 +11475,13 @@ export interface components {
              *     of `approvals.request.read` covering the subject; null for anyone else and when there are none.
              */
             answers: Record<string, never> | null;
+            /**
+             * @description The step waits for a person or role that is not you, and `approvals.request.act_for` covers the subject: you
+             *     may give it to somebody else or decide it in his place (T-0206). The server may still refuse, with the reason.
+             *     In the history: DELEGATE with `reason` handed_over, or the decision with `reason` in_place; the absent
+             *     approver is `on_behalf_of`, the sentence that was typed is `comment`.
+             */
+            can_act_for?: boolean;
             /**
              * @description The waiting step is yours to decide now (`decideRequest`): it waits for you, for somebody whose delegate you
              *     are today, or for a role you hold that covers the subject (T-0206). False for every other reader.
@@ -11717,6 +12227,11 @@ export interface components {
         RunEntryList: {
             /** @description Oldest first. */
             items: components["schemas"]["RunEntry"][];
+            /**
+             * @description What to check for the lawfulness of deductions (T-0170): at most one per entry. They refuse nothing and
+             *     change no amount. Only in the list of an open run; otherwise empty. Always sent.
+             */
+            legal_warnings?: components["schemas"]["EntryLegalWarning"][];
         };
         /**
          * @description A change of one entry of an open run. Employee and kind stay: delete the entry and add another for
@@ -12142,6 +12657,11 @@ export interface components {
             check_out: components["schemas"]["Timestamp"] | null;
             /** Format: int64 */
             early_leave_minutes: number;
+            /**
+             * Format: int64
+             * @description Late, early-leave and short minutes an approved short absence covers; not in the minutes above (T-0207). Always sent.
+             */
+            excused_minutes?: number;
             /** Format: int64 */
             late_minutes: number;
             /** @description ON_LEAVE only. */
@@ -12270,10 +12790,10 @@ export interface components {
         /** @enum {string} */
         SheetDifferenceAction: "ADD" | "IGNORE" | "SETTLE_OUTSIDE";
         /**
-         * @description PUNCH, CORRECTION, LEAVE, HOLIDAY = a late fact; AFTER_CLOSE = a day (or a week that ended) after the closing day; EXCLUSION = a day of a person who was left out of the sheet; EMPLOYMENT = his hire date or the end of his service changed, so a day is now outside his service (`after.status` NOT_EMPLOYED) or inside it.
+         * @description PUNCH, CORRECTION, LEAVE, HOLIDAY = a late fact; AFTER_CLOSE = a day (or a week that ended) after the closing day; EXCLUSION = a day of a person who was left out of the sheet; EMPLOYMENT = his hire date or the end of his service changed, so a day is now outside his service (`after.status` NOT_EMPLOYED) or inside it; SHORT_ABSENCE = a short absence was approved or taken back (T-0207).
          * @enum {string}
          */
-        SheetDifferenceCause: "PUNCH" | "CORRECTION" | "LEAVE" | "HOLIDAY" | "AFTER_CLOSE" | "EXCLUSION" | "EMPLOYMENT";
+        SheetDifferenceCause: "PUNCH" | "CORRECTION" | "LEAVE" | "HOLIDAY" | "AFTER_CLOSE" | "EXCLUSION" | "EMPLOYMENT" | "SHORT_ABSENCE";
         /** @description Differences about people in reach. */
         SheetDifferenceCounts: {
             /**
@@ -12407,6 +12927,11 @@ export interface components {
             /** Format: int64 */
             early_leave_minutes: number;
             employee: components["schemas"]["EmployeeRef"];
+            /**
+             * Format: int64
+             * @description Late, early-leave and short minutes an approved short absence covers; not in the minutes above (T-0207). Always sent.
+             */
+            excused_minutes?: number;
             /** @description The facts the row shows; send it back with the decision. Opaque. */
             facts_key: string;
             group: components["schemas"]["SheetItemGroup"];
@@ -12422,6 +12947,8 @@ export interface components {
             own_record: boolean;
             /** Format: uuid */
             shift_id: string | null;
+            /** @description The short absences of the day that wait for approval or were approved (T-0207). Always sent. */
+            short_absences?: components["schemas"]["SheetShortAbsence"][];
             /** Format: int64 */
             short_minutes: number;
             state: components["schemas"]["SheetItemState"];
@@ -12559,6 +13086,17 @@ export interface components {
             /** @description 10–300 characters. */
             reason: string;
         };
+        /** @description A short absence on the day of a row. */
+        SheetShortAbsence: {
+            /** Format: uuid */
+            approval_request_id: string | null;
+            ends_at: components["schemas"]["Timestamp"];
+            /** Format: uuid */
+            id: string;
+            starts_at: components["schemas"]["Timestamp"];
+            /** @description PENDING or APPROVED. */
+            status: components["schemas"]["ShortAbsenceStatus"];
+        };
         /**
          * @description OPEN = days are computed live and may be decided; CONFIRMED = stored with a version.
          * @enum {string}
@@ -12608,6 +13146,11 @@ export interface components {
              * @description Absent days decided EXCUSED.
              */
             excused_days: number;
+            /**
+             * Format: int64
+             * @description Late, early-leave and short minutes an approved short absence covers; not in the minutes above (T-0207). Always sent.
+             */
+            excused_minutes: number;
             /**
              * Format: int64
              * @description Without the waived days; the same for early leave and short hours.
@@ -12730,6 +13273,126 @@ export interface components {
         ShiftList: {
             items: components["schemas"]["Shift"][];
         };
+        /** @description Hours away inside one work day. */
+        ShortAbsence: {
+            /**
+             * Format: uuid
+             * @description The approvals request (decide / cancel / history at `/v1/approvals/requests/{id}`).
+             */
+            approval_request_id: string | null;
+            created_at: components["schemas"]["Timestamp"];
+            decided_at: components["schemas"]["Timestamp"] | null;
+            /** Format: uuid */
+            employee_id: string;
+            ends_at: components["schemas"]["Timestamp"];
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: int64
+             * @description The company's monthly limit at that time; null = no limit.
+             */
+            limit_minutes: number | null;
+            /**
+             * Format: int64
+             * @description The scheduled minutes it covers, as counted when it was asked for.
+             */
+            minutes: number;
+            /**
+             * Format: int64
+             * @description The minutes asked for in that month with this one, when it was asked for.
+             */
+            month_minutes: number;
+            /** @description `month_minutes` is above the limit. */
+            over_limit: boolean;
+            reason: string;
+            /** Format: uuid */
+            requested_by_membership_id: string | null;
+            starts_at: components["schemas"]["Timestamp"];
+            status: components["schemas"]["ShortAbsenceStatus"];
+            /** @description WITHDRAWN only. */
+            withdrawal: components["schemas"]["ShortAbsenceWithdrawal"] | null;
+            work_date: components["schemas"]["CivilDate"];
+        };
+        /**
+         * @description What an approval does on that day. SHEET = the month is open, its sheet does not count the hours; LATER_DIFFERENCE = the sheet is confirmed, HR decides the difference in a later month; PAY_RUN_CLOSED = the pay run was sent and the month was never confirmed, nothing changes by itself.
+         * @enum {string}
+         */
+        ShortAbsenceEffect: "SHEET" | "LATER_DIFFERENCE" | "PAY_RUN_CLOSED";
+        /** @description A new short absence. */
+        ShortAbsenceInput: {
+            /**
+             * Format: uuid
+             * @description Omit for yourself (your user must be linked to an employee).
+             */
+            employee_id?: string | null;
+            ends_at: components["schemas"]["Timestamp"];
+            /** @description 1–500 characters. */
+            reason: string;
+            /** @description Its Saudi date is the work date or the next day (night shift); the same for `ends_at`. */
+            starts_at: components["schemas"]["Timestamp"];
+            /** @description The work day: past, or at most 62 days ahead. */
+            work_date: components["schemas"]["CivilDate"];
+        };
+        /** @description A page of short absences. */
+        ShortAbsencePage: {
+            items: components["schemas"]["ShortAbsence"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @description A work period of the day. */
+        ShortAbsencePeriod: {
+            ends_at: components["schemas"]["Timestamp"];
+            starts_at: components["schemas"]["Timestamp"];
+        };
+        /** @description The day, the company's limit, and whether the request would be accepted. */
+        ShortAbsencePreview: {
+            effect: components["schemas"]["ShortAbsenceEffect"];
+            /** Format: uuid */
+            employee_id: string;
+            /**
+             * Format: int64
+             * @description Null = no limit.
+             */
+            limit_minutes: number | null;
+            /**
+             * Format: int64
+             * @description The scheduled minutes the hours cover; null without hours, or when they cover none.
+             */
+            minutes: number | null;
+            /**
+             * Format: int64
+             * @description Minutes already approved or waiting in the month of the day, without this one.
+             */
+            month_minutes: number;
+            /** @description With this one the month is above the limit. */
+            over_limit: boolean;
+            /** @description The work periods of the day; one wide window when the pattern has no fixed times. Empty when it is no work day for him. */
+            periods: components["schemas"]["ShortAbsencePeriod"][];
+            /** @description Why sending it would be refused; null = it would be accepted. */
+            problem: components["schemas"]["ShortAbsenceProblem"] | null;
+            work_date: components["schemas"]["CivilDate"];
+        };
+        /**
+         * @description NOT_A_WORK_DAY = rest day, holiday, approved leave, no work pattern, exempt from punching or not employed; WHOLE_DAY = nothing of the day is left, ask for a leave; OVERLAPS = another one waits or is approved for a part of these hours; MONTHLY_LIMIT = above the limit, and the company stops there.
+         * @enum {string}
+         */
+        ShortAbsenceProblem: "NOT_A_WORK_DAY" | "OUTSIDE_WORK_HOURS" | "WHOLE_DAY" | "OVERLAPS" | "MONTHLY_LIMIT";
+        /**
+         * @description PENDING = in approval; CANCELLED = cancelled before it was decided; WITHDRAWN = approved, then taken back.
+         * @enum {string}
+         */
+        ShortAbsenceStatus: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED" | "WITHDRAWN";
+        /** @description Who took an approved short absence back, when and why. */
+        ShortAbsenceWithdrawal: {
+            reason: string;
+            withdrawn_at: components["schemas"]["Timestamp"];
+            /** Format: uuid */
+            withdrawn_by_membership_id: string;
+        };
+        /** @description Take an approved short absence back. */
+        ShortAbsenceWithdrawInput: {
+            /** @description 3–300 characters; the employee can read it. */
+            reason: string;
+        };
         /** @description Show the field only when an earlier SINGLE_CHOICE field has this option, or an earlier YES_NO field this value. */
         ShowIf: {
             field_key: string;
@@ -12814,6 +13477,11 @@ export interface components {
          * @enum {string}
          */
         SubmitMode: "SELF" | "ON_BEHALF" | "BOTH";
+        /**
+         * @description A part of the printed summary. HOME, EMERGENCY and DEPENDANTS need `people.personal.read`. `PERSONAL`: Names, nationality, gender, birth date, mobile. `IDENTITY_NUMBERS`: National ID, iqama and passport number. `JOB`: Company, unit, position, manager, work location, dates of service. `CONTACT`: Work e-mail and phone. `CONTRACT`: The contracts without pay. `PAY`: Salary and allowances of the latest contract, and the IBAN. `DOCUMENTS`: Identity documents with their dates, without numbers.
+         * @enum {string}
+         */
+        SummaryPart: "PERSONAL" | "IDENTITY_NUMBERS" | "JOB" | "CONTACT" | "CONTRACT" | "PAY" | "DOCUMENTS" | "QUALIFICATIONS" | "HOME" | "EMERGENCY" | "DEPENDANTS";
         SwitchRequest: {
             /**
              * Format: uuid
@@ -15706,6 +16374,41 @@ export interface operations {
             };
         };
     };
+    decideRequestFor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecideForInput"];
+            };
+        };
+        responses: {
+            /** @description The request after your decision in the approver's place; both names stand in its history. Needs `approvals.request.act_for`; 404 for an unknown request and for one out of your reach; 403 `member` OWN_REQUEST for a request you sent or that is about you. 400 `reason` LENGTH (10 to 500 characters; everybody who may open the request reads it). 409 `member` DECIDES_TWICE (approved another step of this round), LATER_STEP (a later step waits for that person alone), PREPARED_THE_RUN (prepared or calculated the payroll run); `assignee` SEVERAL_APPROVERS (the step waits for a role and another person in it can decide), WAITS_FOR_YOU; without a field: no longer waiting, or changed since you opened it. The absent approver is told (APPROVAL_STEP_TAKEN). Audited with both people and the reason. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalRequest"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     decideRequest: {
         parameters: {
             query?: never;
@@ -15722,6 +16425,41 @@ export interface operations {
         };
         responses: {
             /** @description The request after the decision. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalRequest"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    handOverRequestStep: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HandOverInput"];
+            };
+        };
+        responses: {
+            /** @description The step now waits for the person you named, with a new time limit; he is told. Needs `approvals.request.act_for`; 404 for an unknown request and for one out of your reach; 403 `member` OWN_REQUEST for a request you sent or that is about you. 400 `reason` LENGTH (10 to 500 characters; everybody who may open the request reads it); `to_membership_id` YOURSELF, SAME_PERSON, NOT_FOUND, CANNOT_DECIDE (he holds no role). 409 `member` OWN_REQUEST (he sent it or it is about him). 409 `member` DECIDES_TWICE (approved another step of this round), LATER_STEP (a later step waits for that person alone), PREPARED_THE_RUN (prepared or calculated the payroll run); `assignee` SEVERAL_APPROVERS (the step waits for a role and another person in it can decide), WAITS_FOR_YOU; without a field: no longer waiting, or changed since you opened it. The absent approver is told (APPROVAL_STEP_TAKEN). Audited with both people and the reason. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -20366,6 +21104,77 @@ export interface operations {
             };
         };
     };
+    previewCompanyEntryNameJoin: {
+        parameters: {
+            query: {
+                /** @description `code` of the name that stays. */
+                into: string;
+            };
+            header?: never;
+            path: {
+                /** @description `code` of the name. */
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What joining the two names would do now. Nothing is written. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntryNameJoinPreview"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    joinCompanyEntryNames: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `code` of the name. */
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EntryNameJoinInput"];
+            };
+        };
+        responses: {
+            /** @description The names are one. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntryNamesJoined"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     getEmployeePay: {
         parameters: {
             query?: never;
@@ -21448,6 +22257,198 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ExpiringDocumentPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listEmployeeDrafts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The people your company has not finished entering, last saved first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeDraftList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createEmployeeDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmployeeDraftData"];
+            };
+        };
+        responses: {
+            /** @description The saved draft. It is not an employee. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeDraft"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getEmployeeDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draft_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The draft with everything entered so far. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeDraft"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateEmployeeDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draft_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmployeeDraftUpdate"];
+            };
+        };
+        responses: {
+            /** @description The saved draft; its 30 days start again. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeDraft"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteEmployeeDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draft_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted for good. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    finishEmployeeDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draft_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmployeeDraftFinish"];
+            };
+        };
+        responses: {
+            /** @description The new employee; the draft is gone. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Employee"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -22562,6 +23563,41 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createEmployeeSummaryPdf: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PersonSummaryInput"];
+            };
+        };
+        responses: {
+            /** @description The chosen parts of the employee's file as an A4 PDF (attachment, not cached). Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": components["schemas"]["PdfDocument"];
+                };
             };
             /** @description Any error, in the standard error format. */
             default: {
@@ -27113,6 +28149,178 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Shift"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listShortAbsences: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description One employee (scope-checked). Omit: the whole company with a company-wide `time.attendance.read`, otherwise your own. */
+                employee_id?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                status?: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED" | "WITHDRAWN";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of short absences. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShortAbsencePage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    submitShortAbsence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShortAbsenceInput"];
+            };
+        };
+        responses: {
+            /** @description The short absence, PENDING in its approval chain. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShortAbsence"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getShortAbsence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                short_absence_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The short absence. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShortAbsence"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    withdrawShortAbsence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                short_absence_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShortAbsenceWithdrawInput"];
+            };
+        };
+        responses: {
+            /** @description The short absence, WITHDRAWN. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShortAbsence"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    previewShortAbsence: {
+        parameters: {
+            query: {
+                /** @description Omit for yourself. */
+                employee_id?: string;
+                ends_at?: components["schemas"]["Timestamp"];
+                /** @description Together with `ends_at`. */
+                starts_at?: components["schemas"]["Timestamp"];
+                work_date: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The work periods of the day, the company's limit, and whether the request would be accepted. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShortAbsencePreview"];
                 };
             };
             /** @description Any error, in the standard error format. */
