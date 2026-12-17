@@ -9,6 +9,7 @@ import {
   FingerprintIcon,
   CalendarClockIcon,
   CalendarDaysIcon,
+  FileSearchIcon,
   FileTextIcon,
   HomeIcon,
   InboxIcon,
@@ -153,6 +154,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { href: '/requests', labelKey: 'nav.approvals.mine', icon: FileTextIcon },
       { href: '/approvals', labelKey: 'nav.approvals.inbox', icon: InboxIcon },
+      { href: '/all-requests', labelKey: 'nav.approvals.all', icon: FileSearchIcon },
       { href: '/loans/mine', labelKey: 'nav.approvals.loans', icon: WalletIcon },
       { href: '/custody/mine', labelKey: 'nav.approvals.custody', icon: PackageCheckIcon },
       { href: '/letters/mine', labelKey: 'nav.approvals.letters', icon: FileBadgeIcon },

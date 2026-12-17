@@ -256,6 +256,21 @@ describe('/notifications', () => {
     expect(screen.getByText('طلب لـموظف تجريبي بانتظار قرارك.')).toBeInTheDocument();
   });
 
+  it('a reminder names the limit of the step when there is one, and opens the request (T-0206)', async () => {
+    const reminder = (n: number, params: Over['params']): Over => ({ id: notificationId(n), kind: 'APPROVAL_REMINDER', entity_type: 'APPROVAL_REQUEST', params });
+    const items = [
+      notification(reminder(1, { request_type_code: 'leave', due_date: '2026-12-20', pending_days: 3 })),
+      notification(reminder(2, { request_type_code: 'leave', pending_days: 0 })),
+      notification(reminder(3, { request_type_code: 'payroll_run', period: '2026-11' })),
+    ];
+    const { client } = mockApi(createNotificationsDb(items));
+    renderScreen(<NotificationsPage />, { client });
+    expect(await screen.findByText(/^تذكير: طلب الإجازة لـموظف تجريبي ما زال بانتظار قرارك\. موعد القرار .*20 ديسمبر 2026/)).toBeInTheDocument();
+    expect(screen.getByText('تذكير: طلب الإجازة لـموظف تجريبي ما زال بانتظار قرارك.')).toBeInTheDocument();
+    expect(screen.getByText('تذكير: مسير رواتب نوفمبر 2026 ما زال بانتظار قرارك.')).toBeInTheDocument();
+    expect(notificationHref(items[0]!)).toBe(`/requests/${items[0]!.entity_id}`);
+  });
+
   describe('payroll run (T-0191)', () => {
     const KINDS = ['APPROVAL_WAITING', 'REQUEST_APPROVED', 'REQUEST_REJECTED', 'APPROVAL_PENDING_LONG'] as const;
     const legal_entity = { id: 'le1', name_ar: 'شركة المثال للتجارة', name_en: 'Example Trading Co.' };

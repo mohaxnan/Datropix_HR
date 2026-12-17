@@ -1,4 +1,4 @@
-import type { ApiClient } from '@datropix/api-client';
+import type { ApiClient, paths } from '@datropix/api-client';
 import type {
   AfterApproval,
   Audience,
@@ -12,6 +12,9 @@ import type {
   ResubmitInput,
   SubmitInput,
 } from './approvalsTypes';
+
+/** What the list of all requests and its Excel file are asked with: the same filter (T-0206). */
+export type AllRequestsQuery = NonNullable<paths['/v1/approvals/all-requests/xlsx']['get']['parameters']['query']>;
 
 type Paging = { limit?: number; cursor?: string };
 
@@ -93,6 +96,18 @@ export const approvalsApi = {
     client.POST('/v1/approvals/requests/{request_id}/resubmit', { params: { path: { request_id: id } }, body }),
   decide: (client: ApiClient, id: string, body: DecisionInput) =>
     client.POST('/v1/approvals/requests/{request_id}/decision', { params: { path: { request_id: id } }, body }),
+
+  listAllRequests: (client: ApiClient, query: AllRequestsQuery, cursor?: string) =>
+    client.GET('/v1/approvals/all-requests', { params: { query: { ...query, ...paging({ limit: APPROVALS_PAGE_SIZE, cursor }) } } }),
+  exportAllRequests: (client: ApiClient, query: AllRequestsQuery) =>
+    client.GET('/v1/approvals/all-requests/xlsx', { params: { query }, parseAs: 'blob' }),
+  remind: (client: ApiClient, id: string) =>
+    client.POST('/v1/approvals/requests/{request_id}/remind', { params: { path: { request_id: id } } }),
+  requestPdf: (client: ApiClient, id: string, language: 'AR' | 'EN') =>
+    client.GET('/v1/approvals/requests/{request_id}/pdf', {
+      params: { path: { request_id: id }, query: { language } },
+      parseAs: 'blob',
+    }),
 
   listInbox: (client: ApiClient, query: Paging = {}) =>
     client.GET('/v1/approvals/inbox', { params: { query: paging({ limit: APPROVALS_PAGE_SIZE, ...query }) } }),

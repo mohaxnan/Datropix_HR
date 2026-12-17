@@ -3,6 +3,7 @@ import {
   BadgeCheckIcon,
   BanknoteIcon,
   BellIcon,
+  BellRingIcon,
   CalendarCheckIcon,
   CalendarClockIcon,
   FileBadgeIcon,
@@ -27,6 +28,7 @@ import { useNotificationsTranslation } from './useNotificationsTranslation';
 
 const KIND_ICONS: Record<string, LucideIcon> = {
   APPROVAL_WAITING: InboxIcon,
+  APPROVAL_REMINDER: BellRingIcon,
   REQUEST_APPROVED: BadgeCheckIcon,
   REQUEST_REJECTED: XCircleIcon,
   LETTER_READY: FileBadgeIcon,
