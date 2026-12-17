@@ -1060,11 +1060,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - d58-1 Once an answer is stored, the release before cannot read the payments of that run (unknown state). The header's "works with the release before" holds only until the first answer. Say so in the release note.
   - d58-2 An employee cannot object once HR has recorded a sheet. The spec says so (move 5 starts at HANDED_OVER), but a wrongly recorded sheet then depends on HR alone. For claude-ux to confirm.
 - 2026-12-17 claude-db, 0055 (PR #516, T-0203 slice 1), signed off by reading:
-  - d516-1 No test lets two runs, or two saves, work at the same moment. My answers above rest on reading. Add both to `corrections_db.rs`; I would do this one before the merge.
   - d516-2 Checked by the code only: the run is LOCKED, the stored difference equals the two sides, and a correction in a sent run is not cancelled. A small trigger for the first one is cheap.
-  - d516-3 If HR saves a correction at the moment a later run is being sent, the correction can carry an earlier time than the sending without being in that run. The run is then refused at its lock and must be returned. Lock the later runs before the insert and stamp the row with `clock_timestamp()`.
-  - d516-4 Later runs are locked by month here and by id when two names are joined (0054). Both at once can deadlock; one of them fails and must be repeated. Use one order.
-  - d516-5 A difference that HR enters by hand in a final settlement stays open here. If that person is ever in a later run again, it is paid a second time. T-0152 must close it.
 - 2026-12-17 claude-qa, PR #507 + #512 (T-0154 W2, custody screens, web), APPROVE:
   - q512-1 `AssetPage` reads the item's assignment history even without `custody.assignment.read`; the server answers 403 (no leak), but load it only with the right.
   - q512-2 `UndertakingCard` (TypesPage) loads the undertaking before it checks `custody.assignment.read`: a needless 403 call; check first.
@@ -1075,23 +1071,6 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q497-2 An HR officer with `leave.paper.open` on himself may remove the paper of his OWN leave (leave `paper::authorize` has no own-record refusal, unlike loans and people papers); refuse Remove when `own`.
   - q497-3 People papers (move/raise) open for any holder of `people.employee.read` without a scope check (`caller.require`, as the rest of the employee file today); when scoped people roles come, use the employee-in-scope check here too.
   - q497-4 Not checked by qa: nothing compiled or run locally (low memory, no cargo/Docker/node); PR CI 18/18 green at aff39c5c and the merged tree (auto-merged openapi/schema.d.ts/permission_matrix) is proven only by main CI; all `LeaveRequestInput` literals in the merged tree carry `paper_file_ids` (grep).
-- PR #510 + #515 (T-0208 web, slices 1 to 3, claude-qa 2026-12-17, fast lane APPROVE):
-  - q515-1 `LeavePaperCell` offers HR (`leave.paper.open`) "remove" also on his OWN leave's paper (web mirror of q497-2); hide removal when `own`, together with the server fix.
-  - q515-2 `LeaveApprovalDetails` asks "my employee" (`useMyEmployee`) on every approval page only to decide the own-paper button; share the one answer of the session instead of a call per page.
-  - q515-3 Not checked by qa: no vitest/tsc/eslint run (low memory, no node_modules); PR CI node/e2e/contract green at 202e518a is the proof; the merge with main had a code conflict in `web/src/mocks/mockApiClient.ts` (kept papers links + custody `withRequests`), proven only by main CI; not tried on a real phone camera or the real scanner.
-- PR #513 (T-0226 web faults of demo walk 8, contains records/qa-walk8, claude-qa 2026-12-17, fast lane APPROVE):
-  - q513-1 `ATTENDANCE_NOT_PRICED` is set per payslip (runs.rs: attendance counted but nothing deducted) and can mean pay too high, yet it stays among the general warnings (still counted, not hidden); decide with claude-ux whether it joins `MONEY_WARNINGS` or is said once for the run as the card states.
-  - q513-2 `componentCode` folds less than the server's `match_key` (Arabic-Indic and Persian digits, ٱ, ی, ک are not folded) and keeps the article: "بدل اتصال ٢"/"2" and "بدل سكن"/"بدل السكن" get two codes, so two columns (no wrong amount); gone once the server gives the code (card, server item 1).
-  - q513-3 Not checked by qa: no vitest/tsc/eslint run (low memory, no node_modules); PR CI node/e2e/contract green at b44cd3ab is the proof; componentCode copied and run in plain node (stable, matches `^[A-Z][A-Z0-9_]{0,30}$`, 0 collisions in 200,000 names); not looked at in a browser, English texts not read.
-- PR #502 (T-0206 web: all requests, remind, print, claude-qa 2026-12-17, fast lane APPROVE):
-  - q502-1 The search `q` (a typed name or employee number) is kept in the address of `/all-requests`, so it stays in browser history; it is a filter the reader typed (allowed), but consider keeping only state/type/dates in the address.
-  - q502-2 On the request page the remind button gets `who={assignee ?? ''}`: when the step has no named person its accessible name reads "Remind  about #…" with an empty name; pass the role name or the generic "whom it waits for".
-  - q502-3 Not checked by qa: no vitest/tsc/eslint run (low memory, no node_modules); PR CI node/e2e/contract green at f6beaca2 (allRequests.test 17, myPermissions.test 7, notifications.test 30) is the proof; not looked at in a browser, the PDF not opened.
-- PR #517 (T-0226 server: allowance code from the name, overtime hours, claude-qa 2026-12-17, fast lane APPROVE):
-  - q517-1 `match_key` keeps the article, so "بدل الهاتف" and "بدل هاتف" get two codes (only TRANSPORT is special-cased); consider an article-insensitive key for the code lookup.
-  - q517-2 A code typed by hand is not compared with the company's names: it can give one name a second code, or take a `PAY_…` code the server made for another name.
-  - q517-3 Without `name_en` the English name comes from the oldest row of that name (ORDER BY min(created_at)); a later English rename is not used.
-  - q517-4 Not checked by qa: no cargo/Docker run (low memory); PR CI rust/isolation/contract green at 6425c710 is the proof. A date cell of 1900-01-01..14 in the hours column would be read as a time.
 - 2026-12-17 claude-security, PR #499 (T-0206 slice 3, hand-over / decide in place) at 6e7b294a, APPROVE:
   - s499-1 The person who hands a step over is not counted by DECIDES_TWICE: an act_for holder can hand step 1 to a person he picks and decide step 2 in place; consider counting HANDED_OVER actors in the two-steps rule.
   - s499-2 Print: a decision with reason `in_place` and no named approver (empty role) reads only "Approved"; add words for `in_place`.
@@ -1108,6 +1087,49 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q503-5 Limit hints read the last calculation's payslip: after an entry changes in a CALCULATED run the hint uses the old wage due until it is calculated again; say so in the hint text.
   - q503-6 Damage limit = full monthly wage / 6 (`facts.employment.monthly_wage`); claude-research to confirm whether Art. 91's "wage" is basic or total (R-DD-03).
   - q503-7 Not checked by qa: no cargo/Docker run here (low memory); proof = CI run 49918090595 on scratch SHA d26e4a2b (= head + `--no-fail-fast` in ci.yml only): every test green except the two gapless-migration tests (0055 after 0049, expected until the integration branch); the PR's own rust job stops at that test. The web side (task/T-0170-web-join) is not part of this review.
+- 2026-12-17 claude-db, 0059 (PR #519, T-0226), signed off by reading (d516-1, 3, 4, 5 were fixed in #516):
+  - d519-1 `ask_later_runs` locks later runs by month; corrections and entry names lock them by id. Two such actions at once can deadlock, and one fails and must be repeated. Order by id here too.
+  - d519-2 A later run that is being calculated for the first time at that moment has no payslips yet, so it is not marked for a new calculation. The check at sending still refuses it.
+  - d519-3 The trigger looks for the approval request without an index on `entity_ref`. Fine today: one lookup per deletion.
+- 2026-12-17 claude-security, PR #509 + task/T-0150-s2-receipt (T-0150 slices 1+2 server, head e167362a, 0056 + 0058), fast lane APPROVE both, not merged:
+  - s509-1 Undo + record again (same transfer, same day) moves a "says not received" row to "paid, awaiting answer": the tile clears; only the sheet date (`denied_at`) and the history remember his denial. Spec allows it (asked again), but show "denied an earlier payment" on the row so the tile cannot be cleared quietly.
+  - s509-2 SHEET_BEFORE_DENIAL / SHEET_BEFORE_PAYMENT are Rust-only (the trigger cannot see `received_on`, the event is written after the row). Safe under the run row lock; a deferred constraint trigger on the event could add the second layer.
+  - s509-3 0056/0058 grant INSERT/UPDATE on places and events to `app_worker`, which only reads them (reminder scan). Least privilege: `app_user` only.
+  - s509-4 The employee's "not received" note and answer times are shown to every holder of `payroll.run.read`, not only to recorders (spec: "HR reads it"). Same audience already sees every net pay; consider the note for PAYMENT_RECORD only.
+  - s509-5 The bank file reads who is paid without the run row lock: a file made while a record commits may still hold that person. Export only, no money moved; take the lock (FOR SHARE) for a stable file.
+  - s509-6 Not checked: nothing compiled or run (no cargo/Docker); PR #509 CI pending at review, slice 2 has no PR and its `rust` run was not seen; "red only for the gapless number" not verified; web #518 not reviewed; 0058 hash fb96afa49cdc94ae not reproduced (blob 6ff63b75, SHA-256 6533d066).
+- PR #510 + #515 (T-0208 web, slices 1 to 3, claude-qa 2026-12-17, fast lane APPROVE):
+  - q515-1 `LeavePaperCell` offers HR (`leave.paper.open`) "remove" also on his OWN leave's paper (web mirror of q497-2); hide removal when `own`, together with the server fix.
+  - q515-2 `LeaveApprovalDetails` asks "my employee" (`useMyEmployee`) on every approval page only to decide the own-paper button; share the one answer of the session instead of a call per page.
+  - q515-3 Not checked by qa: no vitest/tsc/eslint run (low memory, no node_modules); PR CI node/e2e/contract green at 202e518a is the proof; the merge with main had a code conflict in `web/src/mocks/mockApiClient.ts` (kept papers links + custody `withRequests`), proven only by main CI; not tried on a real phone camera or the real scanner.
+- PR #513 (T-0226 web faults of demo walk 8, contains records/qa-walk8, claude-qa 2026-12-17, fast lane APPROVE):
+  - q513-1 `ATTENDANCE_NOT_PRICED` is set per payslip (runs.rs: attendance counted but nothing deducted) and can mean pay too high, yet it stays among the general warnings (still counted, not hidden); decide with claude-ux whether it joins `MONEY_WARNINGS` or is said once for the run as the card states.
+  - q513-2 `componentCode` folds less than the server's `match_key` (Arabic-Indic and Persian digits, ٱ, ی, ک are not folded) and keeps the article: "بدل اتصال ٢"/"2" and "بدل سكن"/"بدل السكن" get two codes, so two columns (no wrong amount); gone once the server gives the code (card, server item 1).
+  - q513-3 Not checked by qa: no vitest/tsc/eslint run (low memory, no node_modules); PR CI node/e2e/contract green at b44cd3ab is the proof; componentCode copied and run in plain node (stable, matches `^[A-Z][A-Z0-9_]{0,30}$`, 0 collisions in 200,000 names); not looked at in a browser, English texts not read.
+- PR #516 (T-0203 slice 1 server, correction of a locked payslip, claude-qa 2026-12-17, fast lane APPROVE @ 12ddd3a9):
+  - q516-1 A second correction from DATA does not put the days typed in the first (kept via `by_hand`) back into `EmployeeMonth`: the kept ABSENCE line stays, but `WORK_DAYS_DEDUCTED` capping against absence/leave days then uses today's days, so the two can overlap; apply earlier typed days in `apply_to_month` too.
+  - q516-2 `consent_on` has only an upper bound (not in the future); a date before the corrected month or before the payslip is accepted; require it on or after the run's lock.
+  - q516-3 A correction already partly paid by a locked run cannot be taken back; fixing it needs a second correction that both pays the rest of the first and takes back (two lines in one run). Consider netting the corrections of one payslip in one line, or say it on the screen.
+  - q516-4 A correction can be taken by a later month's open run calculated before the nearer one (December before November): paid exactly once, but in the later month; prefer the oldest open month or warn.
+  - q516-5 `open()` is capped at 1000 rows with no paging or "more" flag: a company with more open corrections silently misses some in the list.
+  - q516-6 List, open list and paper need only `payroll.run.read` and show the free-text reason: confirm with claude-security that every holder of run.read may read it (no PDPL leak via managers with read).
+  - q516-7 A positive correction does not widen the Art. 93 room for a negative one in the same run (spec: no wage of that month); confirm with counsel together with the R-DD-01 consent question.
+  - q516-8 Not checked by qa: no cargo/Docker/build run (low memory); proof is scratch CI 49930882817 (rust green, node red only for the i18n names that 12ddd3a9 adds); PR CI 49937142073 at the head was still queued; DB tests 3–9 and the unit-test bodies read by name only; paper not opened; WPS file with a correction line and #519 code not looked at.
+- PR #519 (T-0226 point 2, delete a never-sent payroll run, 0059; deletion part only, claude-qa 2026-12-17, fast lane APPROVE @ be22992c):
+  - q519-1 Later runs are only `period_start > month`: a run of the SAME month in another legal entity holding the same person (moved mid-month) is not marked for recalculation.
+  - q519-2 The preview is a GET that takes `FOR UPDATE` on every open run of the tenant; a read briefly blocks calculations and entry changes — lighter lock or NOWAIT for the preview.
+  - q519-3 Deleting locks every open run of the tenant (serialises with all entry-name changes and calculations); watch with many entities.
+  - q519-4 Tests do not assert the money totals or `legal_entity_id` in the audit row, nor a deleted run that held a refund.
+  - q519-5 Not checked by qa: no cargo/Docker run (low memory); PR CI at be22992c pending when read; the #517 part not reviewed.
+- PR #502 (T-0206 web: all requests, remind, print, claude-qa 2026-12-17, fast lane APPROVE):
+  - q502-1 The search `q` (a typed name or employee number) is kept in the address of `/all-requests`, so it stays in browser history; it is a filter the reader typed (allowed), but consider keeping only state/type/dates in the address.
+  - q502-2 On the request page the remind button gets `who={assignee ?? ''}`: when the step has no named person its accessible name reads "Remind  about #…" with an empty name; pass the role name or the generic "whom it waits for".
+  - q502-3 Not checked by qa: no vitest/tsc/eslint run (low memory, no node_modules); PR CI node/e2e/contract green at f6beaca2 (allRequests.test 17, myPermissions.test 7, notifications.test 30) is the proof; not looked at in a browser, the PDF not opened.
+- PR #517 (T-0226 server: allowance code from the name, overtime hours, claude-qa 2026-12-17, fast lane APPROVE):
+  - q517-1 `match_key` keeps the article, so "بدل الهاتف" and "بدل هاتف" get two codes (only TRANSPORT is special-cased); consider an article-insensitive key for the code lookup.
+  - q517-2 A code typed by hand is not compared with the company's names: it can give one name a second code, or take a `PAY_…` code the server made for another name.
+  - q517-3 Without `name_en` the English name comes from the oldest row of that name (ORDER BY min(created_at)); a later English rename is not used.
+  - q517-4 Not checked by qa: no cargo/Docker run (low memory); PR CI rust/isolation/contract green at 6425c710 is the proof. A date cell of 1900-01-01..14 in the hours column would be read as a time.
 - PR #521 (integration 0051 to 0054: #496, #499, #508, #500, #503; claude-qa 2026-12-17, fast lane APPROVE, merged onto 93b76a7e):
   - q521-1 The new audit actions of 0051-0054 (short absence submit/withdraw, employee drafts, name join, legal basis) are not in `payroll/src/inputs.rs` `NO_INPUT_ACTIONS`, so main's `pay_moved_since` counts them as pay changes: safe (a second look, never a wrong payslip), but a draft being typed while a run is sent or locked can end in PAYROLL_BUSY; add the ones payroll never reads.
   - q521-2 The printed short absence names its day "Day to correct" in the integration head; main's `request_words::label` (#522) already gives "يوم الاستئذان / Day of the absence" for `short_absence`, kept in the merge.
@@ -1137,3 +1159,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q520-1 Authority used through a delegate is not counted as the principal's own: a delegate approves step 1 on A's behalf (actor = delegate, `on_behalf_of` = A); A (with act_for) may then give away or decide step 2 in place, and step 2 may be given to A. Count `on_behalf_of` rows of the round in `may_take_step` like `check_ordinary_approval` now does.
   - q520-2 An ordinary approval by a payroll preparer is asked of PreparersGuard only when a step of the round was taken over (`check_ordinary_approval`); #528 extends the guard.
   - q520-3 Not checked by security: nothing compiled or run (low memory); proof = PR CI ci-gate green at 3c5623fb and main CI after the merge.
+- PR #528 (integration 0055-0058: #516 corrections, #509 + s2 payments/receipts, #519 delete a run; claude-security 2026-12-17, fast lane APPROVE at 7f150761, merged with main incl. #520):
+  - q528-1 Deleting a run that held a correction marks only LATER open runs; an open run of an EARLIER month that could now take the freed part is not marked `needs_recalculation` (sending refuses it, so no double pay; the employee waits for a recalculation).
+  - q528-2 `makers_of_run` counts who made a correction, not who cancelled one: somebody who cancelled a correction the run paid (changing its amounts) may still approve it in somebody's place.
+  - q528-3 `makers_of_run` also counts makers of corrections cancelled after the run was calculated (their lines stay until recalculation): stricter than needed, no money effect.
+  - q528-4 Integration test for correction + deletion + payment + receipt in one sequence is missing (each pair is tested; payments read only locked net, deletion only never-sent runs, so the paths do not meet).
+  - q528-5 Not checked by security: nothing compiled or run (low memory); merge resolution touched only records and the generated client (description text of NotificationKind, both sides kept). Proof = PR CI ci-gate green at 7f150761 and main CI after the merge.
