@@ -34,5 +34,5 @@ The employee has 15 working days to object, once; somebody else than the decider
   the rest as paid or waives it.
 
 Tables: `custody_assets`, `custody_assignments` (migration 0022), `custody_types`, `custody_undertakings`,
-`custody_requests` (migration 0049), `custody_damage_cases` (migration 0057). API: `/v1/custody/*`. Tests: `tests/`, `crates/payroll/tests/custody_damage_db.rs`, and the end-to-end test of 0022 in
+`custody_requests` (migration 0049), `custody_damage_cases` (migration 0059). API: `/v1/custody/*`. Tests: `tests/`, `crates/payroll/tests/custody_damage_db.rs`, and the end-to-end test of 0022 in
 `crates/discipline/tests/custody_discipline_db.rs`.

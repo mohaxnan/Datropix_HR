@@ -233,7 +233,18 @@ pub(crate) async fn changed_since_calculation(
     }
     // An error leaves the transaction to its caller, who drops it: that rolls everything back.
     // Boxed: the calculation is a large future inside the one that sends the run.
-    Box::pin(calculate_up_to(module, tx, run.id, counted_to)).await?;
+    // A run that was sent does not wait for a correction made after it (T-0203).
+    let sent_at = run.reviewed_at.filter(|_| !run.status.is_open());
+    let objections_on = crate::custody_damage::compared_on(&stored, module.today());
+    Box::pin(calculate_up_to(
+        module,
+        tx,
+        run.id,
+        counted_to,
+        sent_at,
+        Some(objections_on),
+    ))
+    .await?;
     let now = payslips_of(tx, run.id, None).await?;
     sqlx::query("ROLLBACK TO SAVEPOINT payroll_inputs")
         .execute(&mut **tx)
@@ -338,7 +349,8 @@ fn pay(p: &Payslip) -> (i32, Vec<Priced<'_>>, BTreeMap<&str, i64>) {
         .collect();
     lines.sort_unstable();
     let mut carried = BTreeMap::new();
-    for line in &p.facts.carried_forward {
+    let notes = crate::custody_damage::only_waits;
+    for line in p.facts.carried_forward.iter().filter(|line| !notes(line)) {
         *carried.entry(line.code.as_str()).or_default() += line.amount;
     }
     (p.employed_days, lines, carried)
@@ -374,7 +386,9 @@ fn quantities<'a>(p: &'a Payslip, codes: &[&str]) -> Vec<(&'a str, Option<i64>, 
 /// one to the other is no change of the loan or penalty itself; a penalty held back is one.
 fn due(p: &Payslip, of: fn(&str) -> bool) -> BTreeMap<(&str, bool), i64> {
     let deducted = p.lines.iter().map(|l| (l.code.as_str(), false, l.amount));
-    let carried = p.facts.carried_forward.iter().map(|c| {
+    let notes = crate::custody_damage::only_waits;
+    let waiting = p.facts.carried_forward.iter().filter(|line| !notes(line));
+    let carried = waiting.map(|c| {
         let held_back = c.reason == CarryReason::ObjectionPending;
         (c.code.as_str(), held_back, c.amount)
     });
@@ -385,7 +399,7 @@ fn due(p: &Payslip, of: fn(&str) -> bool) -> BTreeMap<(&str, bool), i64> {
     sums
 }
 
-fn is_penalty(code: &str) -> bool {
+pub(crate) fn is_penalty(code: &str) -> bool {
     code == PenaltyKind::Deduction.line_code()
         || code == PenaltyKind::Suspension.line_code()
         || code == discipline::payroll::REFUND_LINE
@@ -478,6 +492,7 @@ mod tests {
             },
             warnings: vec![],
             component_names: vec![],
+            payment: None,
         }
     }
 
@@ -604,9 +619,19 @@ mod tests {
             code: "LOAN_INSTALLMENT".to_owned(),
             amount: 30_000,
             reason,
+            until: None,
         };
         now.facts.carried_forward = vec![carried(CarryReason::Art93HalfWageCap)];
         assert_eq!(reasons(&old, &now), ["LOAN_CHANGED"]);
+        // A charge he may still object to, or did, is a note: nothing of it is taken by this run.
+        let mut noted = old.clone();
+        noted.facts.carried_forward = [CarryReason::ObjectionWindow, CarryReason::ObjectionPending]
+            .map(|reason| CarriedLine {
+                code: "CUSTODY_DAMAGE".to_owned(),
+                ..carried(reason)
+            })
+            .to_vec();
+        assert!(reasons(&old, &noted).is_empty());
         // Names and warnings are no pay.
         let mut named = old.clone();
         named.lines[0].name_ar = Some("اسم".to_owned());

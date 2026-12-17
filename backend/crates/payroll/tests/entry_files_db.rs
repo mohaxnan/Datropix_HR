@@ -552,6 +552,27 @@ async fn files_are_read_only_once_the_run_is_not_open() {
     assert_eq!(w.listed_count().await, 1);
 }
 
+/// T-0226: a deleted run takes the files of its entries with it; looking first changes nothing.
+#[tokio::test]
+async fn a_deleted_run_takes_the_files_of_its_entries_with_it() {
+    let w = world().await;
+    let entry = w.entry().await;
+    let file = w.clean_file(entry.id).await;
+    let seen = payroll::run_delete::preview(&w.module, &caller(&w.hr), w.run)
+        .await
+        .unwrap();
+    assert_eq!((seen.people, seen.entries, seen.files), (0, 1, 1));
+    assert_eq!(w.row(file).await, ("CLEAN".into(), false));
+    payroll::run_delete::delete(&w.module, &caller(&w.hr), &meta(), w.run)
+        .await
+        .unwrap();
+    let gone = w.files.get(&caller(&w.hr), file).await.unwrap_err();
+    assert_eq!(gone, AppError::not_found());
+    w.run_jobs().await;
+    assert_eq!(w.row(file).await, ("REMOVED".into(), true));
+    assert!(w.bytes_gone(file).await);
+}
+
 #[tokio::test]
 async fn a_deleted_entry_takes_its_files_with_it() {
     let w = world().await;

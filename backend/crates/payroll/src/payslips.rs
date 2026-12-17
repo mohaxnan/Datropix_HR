@@ -16,6 +16,7 @@ use uuid::Uuid;
 
 use crate::calc::{LineKind, PayLine};
 use crate::gosi::GosiRegime;
+use crate::payments::{self, PayslipPayment};
 use crate::payslip_pdf::{self, PayslipLanguage, PayslipPdf};
 use crate::runs::{PayrollRun, RunStatus, load};
 use crate::work_days::{Employment, WorkDays, work_days};
@@ -85,8 +86,12 @@ pub struct CarriedLine {
     /// Which cap: ART_70_MONTHLY_PENALTY_CAP (penalties ≤ 5 days' wage a month),
     /// ART_91_MONTHLY_DAMAGE_CAP (charges for custody items ≤ 5 days' wage a month, T-0154) or
     /// ART_93_HALF_WAGE_CAP (deductions, the GOSI employee share included, ≤ half the wage due);
-    /// OBJECTION_PENDING: a penalty held back while the employee's objection is open (T-0142).
+    /// OBJECTION_PENDING: a penalty held back while the employee's objection is open (T-0142);
+    /// OBJECTION_WINDOW: a charge for a custody item he may still object to until `until` (T-0154).
     pub reason: CarryReason,
+    /// OBJECTION_WINDOW: the last day to object. A calculation after it takes the charge.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<CivilDate>,
 }
 
 /// The legal cap that carried an amount forward.
@@ -108,6 +113,8 @@ pub enum CarryReason {
     Art91MonthlyDamageCap,
     /// Not a cap: the employee's objection to the penalty is still open (T-0142).
     ObjectionPending,
+    /// Not a cap: he may still object to the charge for a custody item (T-0154).
+    ObjectionWindow,
     /// Not a cap: a refund owed to an employee without a contract in this run; it stays owed and
     /// the next run that covers him pays it (T-0140).
     NoContract,
@@ -148,11 +155,17 @@ pub struct Payslip {
     /// pay, T-0182),
     /// DEDUCTED_DAYS_MAY_REPEAT (days taken off by hand have no date, and the month also has absence, unpaid
     /// leave or unpaid sick days: the same day may be deducted twice; the counts are in `work_days`, T-0216),
-    /// UNPAID_DAYS_OVER_EMPLOYMENT (those days together are more than `employed_days`, T-0216).
+    /// UNPAID_DAYS_OVER_EMPLOYMENT (those days together are more than `employed_days`, T-0216),
+    /// CUSTODY_CHARGE_WAITS (a charge for a custody item is not taken: the employee may still object until the
+    /// day in `facts.carried_forward`; a calculation after that day takes it, T-0154).
     pub warnings: Vec<String>,
     /// The company's names of the line codes that are this employee's own pay components or free names
     /// (the names the PDF prints). Filled when ONE payslip is read; always empty in the list of a run.
     pub component_names: Vec<PayComponentName>,
+    /// Whether this salary was paid, and when (T-0150). Sent when ONE payslip of a LOCKED run is read; left out
+    /// in the list of a run, and for a month locked before payments were recorded.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub payment: Option<PayslipPayment>,
 }
 
 /// The company's name of a pay component code.
@@ -184,8 +197,16 @@ async fn name_components(tx: &mut TenantTx, payslip: &mut Payslip) -> Result<(),
 /// The free names on the lines of `payslips` (T-0180), by code; the Arabic name stands in for a missing
 /// English one.
 pub(crate) fn free_names(payslips: &[Payslip]) -> BTreeMap<String, PayComponentName> {
+    free_names_of_lines(payslips.iter().flat_map(|p| &p.lines))
+}
+
+/// [`free_names`] of single lines. The name of a correction line carries its month (T-0203): it is the name of
+/// that line, not of its code.
+pub(crate) fn free_names_of_lines<'a>(
+    lines: impl Iterator<Item = &'a PayLine>,
+) -> BTreeMap<String, PayComponentName> {
     let mut names: BTreeMap<String, PayComponentName> = BTreeMap::new();
-    for line in payslips.iter().flat_map(|p| &p.lines) {
+    for line in lines.filter(|line| line.correction.is_none()) {
         let Some(name_ar) = &line.name_ar else {
             continue;
         };
@@ -230,6 +251,11 @@ pub struct PayslipEmployee {
     pub employee_id: Uuid,
     /// The employee number today.
     pub employee_code: String,
+    /// His name: the list of employees is read in pages, so a larger run must not depend on it.
+    #[serde(default)]
+    pub full_name_ar: String,
+    #[serde(default)]
+    pub full_name_en: String,
     /// The department (org unit); null when none is set.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub org_unit_name_ar: Option<String>,
@@ -253,6 +279,8 @@ impl From<people::payroll::PayrollRowFacts> for PayslipEmployee {
         PayslipEmployee {
             employee_id: facts.employee_id,
             employee_code: facts.employee_code,
+            full_name_ar: facts.full_name_ar,
+            full_name_en: facts.full_name_en,
             org_unit_name_ar,
             org_unit_name_en,
             job_title_ar,
@@ -351,6 +379,9 @@ pub async fn get(
         .next()
         .ok_or_else(AppError::not_found)?;
     name_components(&mut tx, &mut payslip).await?;
+    payslip.payment = payments::of_employee(&mut tx, payslip.employee_id, &[run_id])
+        .await?
+        .remove(&run_id);
     tx.commit().await?;
     Ok(payslip)
 }
@@ -439,6 +470,7 @@ fn to_payslip(row: &sqlx::postgres::PgRow) -> Result<Payslip, sqlx::Error> {
         work_days,
         warnings,
         component_names: Vec::new(),
+        payment: None,
     })
 }
 
@@ -461,6 +493,10 @@ pub struct MyPayslipItem {
     pub deduction_amount: Money,
     pub net_amount: Money,
     pub locked_at: Timestamp,
+    /// Whether this salary was paid, and when (T-0150). Left out for a month locked before payments were
+    /// recorded.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub payment: Option<PayslipPayment>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -516,12 +552,17 @@ pub async fn list_own(
     .fetch_all(&mut *tx)
     .await
     .map_err(query_failed("list own payslips"))?;
-    tx.commit().await?;
     let mut items = rows
         .iter()
         .map(to_my_item)
         .collect::<Result<Vec<_>, _>>()
         .map_err(query_failed("decode own payslip"))?;
+    let runs: Vec<Uuid> = items.iter().map(|item| item.run_id).collect();
+    let mut paid = payments::of_employee(&mut tx, employee, &runs).await?;
+    for item in &mut items {
+        item.payment = paid.remove(&item.run_id);
+    }
+    tx.commit().await?;
     let limit = usize::try_from(page.limit).unwrap_or(usize::MAX);
     let page = if items.len() > limit {
         items.truncate(limit);
@@ -563,12 +604,13 @@ fn to_my_item(row: &sqlx::postgres::PgRow) -> Result<MyPayslipItem, sqlx::Error>
         deduction_amount: Money::from_halalas(row.try_get("deduction_amount")?),
         net_amount: Money::from_halalas(row.try_get("net_amount")?),
         locked_at: Timestamp::from_datetime(locked_at),
+        payment: None,
     })
 }
 
 /// The caller's own payslip of a LOCKED run with its run, or 404 (unknown run, not locked, or no
 /// payslip of the caller in it — the same answer, so nothing leaks about other runs).
-async fn own_payslip(
+pub(crate) async fn own_payslip(
     tx: &mut TenantTx,
     caller: &Caller<'_>,
     run_id: Uuid,
@@ -600,6 +642,9 @@ pub async fn get_own(
         .await?;
     let (mut payslip, _) = own_payslip(&mut tx, caller, run_id).await?;
     name_components(&mut tx, &mut payslip).await?;
+    payslip.payment = payments::of_employee(&mut tx, payslip.employee_id, &[run_id])
+        .await?
+        .remove(&run_id);
     tx.commit().await?;
     Ok(payslip)
 }
@@ -1042,6 +1087,7 @@ mod tests {
             approved_at: None,
             locked_at: None,
             created_at: Timestamp::from_datetime(chrono::DateTime::UNIX_EPOCH),
+            payment: None,
         }
     }
 
@@ -1056,6 +1102,7 @@ mod tests {
             name_ar: None,
             name_en: None,
             overtime: None,
+            correction: None,
         }];
         if absence > 0 {
             lines.push(PayLine {
@@ -1068,6 +1115,7 @@ mod tests {
                 name_ar: None,
                 name_en: None,
                 overtime: None,
+                correction: None,
             });
         }
         Payslip {
@@ -1098,6 +1146,7 @@ mod tests {
             },
             warnings: vec![],
             component_names: vec![],
+            payment: None,
         }
     }
 

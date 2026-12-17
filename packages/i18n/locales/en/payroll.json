@@ -276,6 +276,8 @@
   "line": {
     "WORK_DAYS_ADDED": "Work days added",
     "WORK_DAYS_DEDUCTED": "Work days deducted",
+    "CORRECTION_ADDED": "Correction of an earlier payslip",
+    "CORRECTION_DEDUCTED": "Taken back: correction of an earlier payslip",
     "BASIC": "Basic salary",
     "HOUSING": "Housing allowance",
     "OTHER": "Other allowances",
@@ -399,6 +401,7 @@
     "DEDUCTIONS_OVER_HALF_WAGE": "Deductions exceed half the wage: installments or penalties are carried to next month (Art. 93).",
     "MANUAL_DEDUCTIONS_OVER_HALF_WAGE": "The deductions entered by hand in this run alone exceed half the wage. Review them; the system did not cut them.",
     "DEDUCTED_DAYS_MAY_REPEAT": "Days were deducted by hand for this employee, who also has absence or unpaid leave this month. Check that the same day is not deducted twice.",
+    "CUSTODY_CHARGE_WAITS": "A charge for a damaged or lost custody item is not deducted in this run: the employee may still object until the day shown with the carried amounts. The first calculation after that day deducts it.",
     "UNPAID_DAYS_OVER_EMPLOYMENT": "The days deducted by hand, absence and unpaid leave add up to more than the days this person was employed this month. Review the days deducted by hand.",
     "ATTENDANCE_NOT_PRICED": "Attendance recorded but not deducted. Early leave: {{early}} min. Short hours: {{short}} min. Days with a missing punch: {{missing}}. Review before approval.",
     "NO_ATTENDANCE_RECORDED": "Nobody in this run has a punch this month, so attendance was not used and nothing was deducted for it. If you have an attendance file, import it and calculate again.",

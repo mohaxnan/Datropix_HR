@@ -95,7 +95,8 @@ pub enum NotificationKind {
     /// (`due_date` = the limit, `pending_days` = days since it was sent, T-0206).
     ApprovalReminder,
     /// A step that waited for you was given to somebody else or decided in your place (`decision` =
-    /// HANDED_OVER / APPROVED / REJECTED / RETURNED; who and why stand on the request, T-0206).
+    /// HANDED_OVER / APPROVED / REJECTED / RETURNED, with `actor` and `given_to`; the reason stands on
+    /// the request, T-0206).
     ApprovalStepTaken,
     /// An employee reported a problem with a custody hand-over (never his text, T-0154).
     CustodyDisputed,
@@ -118,10 +119,20 @@ pub enum NotificationKind {
     CustodyRequestClosed,
     /// HR took back an approved short absence of yours (`due_date` = its day, T-0207).
     ShortAbsenceWithdrawn,
+    /// Your salary of `period` was recorded as paid: say whether it arrived (T-0150).
+    SalaryPaid,
+    /// You have not said yet whether that salary arrived (daily scan, once, T-0150).
+    SalaryReceiptReminder,
+    /// An employee says that his salary of `period` did not arrive (never his text, T-0150).
+    SalaryNotReceived,
+    /// HR recorded that you signed for your salary of `period`: say so when it did not arrive (T-0150).
+    SalarySheetRecorded,
+    /// The payment record of your salary of `period` was withdrawn (T-0150).
+    SalaryRecordUndone,
 }
 
 impl NotificationKind {
-    pub const ALL: [NotificationKind; 48] = [
+    pub const ALL: [NotificationKind; 53] = [
         NotificationKind::ApprovalWaiting,
         NotificationKind::RequestApproved,
         NotificationKind::RequestRejected,
@@ -170,6 +181,11 @@ impl NotificationKind {
         NotificationKind::CustodyChargeDecided,
         NotificationKind::CustodyRequestClosed,
         NotificationKind::ShortAbsenceWithdrawn,
+        NotificationKind::SalaryPaid,
+        NotificationKind::SalaryReceiptReminder,
+        NotificationKind::SalaryNotReceived,
+        NotificationKind::SalarySheetRecorded,
+        NotificationKind::SalaryRecordUndone,
     ];
 
     pub const fn db_value(self) -> &'static str {
@@ -222,6 +238,11 @@ impl NotificationKind {
             NotificationKind::CustodyChargeDecided => "CUSTODY_CHARGE_DECIDED",
             NotificationKind::CustodyRequestClosed => "CUSTODY_REQUEST_CLOSED",
             NotificationKind::ShortAbsenceWithdrawn => "SHORT_ABSENCE_WITHDRAWN",
+            NotificationKind::SalaryPaid => "SALARY_PAID",
+            NotificationKind::SalaryReceiptReminder => "SALARY_RECEIPT_REMINDER",
+            NotificationKind::SalaryNotReceived => "SALARY_NOT_RECEIVED",
+            NotificationKind::SalarySheetRecorded => "SALARY_SHEET_RECORDED",
+            NotificationKind::SalaryRecordUndone => "SALARY_RECORD_UNDONE",
         }
     }
 
@@ -332,11 +353,11 @@ pub struct NotificationParams {
     /// Scan alerts: the lead-days threshold reached (0 = the date has come).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub threshold_days: Option<i32>,
-    /// PAYSLIP_AVAILABLE, and the approval kinds of a `payroll_run`: the payroll month `YYYY-MM`;
+    /// PAYSLIP_AVAILABLE, SALARY_*, and the approval kinds of a `payroll_run`: the payroll month `YYYY-MM`;
     /// ATTENDANCE_*: the attendance month.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub period: Option<String>,
-    /// PAYSLIP_AVAILABLE: the payroll run of the payslip.
+    /// PAYSLIP_AVAILABLE, SALARY_*: the payroll run of the payslip.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub run_id: Option<Uuid>,
     /// APPROVAL_PENDING_LONG: the days-waiting threshold reached. CUSTODY_UNACKNOWLEDGED: the real
@@ -351,6 +372,13 @@ pub struct NotificationParams {
     /// notification's `legal_entity`, read live.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub legal_entity_id: Option<Uuid>,
+    /// APPROVAL_STEP_TAKEN: the employee who gave your step away or decided it; his name is the
+    /// notification's `actor`, read live (T-0206).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub actor_employee_id: Option<Uuid>,
+    /// APPROVAL_STEP_TAKEN: the employee who got the step; his name is the notification's `given_to`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub given_to_employee_id: Option<Uuid>,
 }
 
 impl NotificationParams {

@@ -66,7 +66,7 @@ const EVERYONE: &[DefaultRole] = &[
 ];
 
 /// Every permission this crate checks, with its default roles (OWNER holds every permission). The
-/// descriptions equal the catalog rows of migrations 0022, 0049 and 0057.
+/// descriptions equal the catalog rows of migrations 0022, 0049 and 0059.
 pub const PERMISSIONS: &[PermissionDef] = &[
     PermissionDef {
         permission: ASSET_READ,

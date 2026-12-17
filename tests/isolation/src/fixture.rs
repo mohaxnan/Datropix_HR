@@ -412,6 +412,35 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .fetch_one(&mut *tx)
     .await
     .expect("payroll run");
+    // T-0150: four locked months with a payslip of the employee. A payment needs one, and an INSERT fixture
+    // cannot lock a run: it takes the first month that is not paid yet. Their ids sort last, so whoever takes
+    // the first run of the tenant still gets the DRAFT one above.
+    for statement in [
+        "INSERT INTO payroll_runs (id, tenant_id, legal_entity_id, period_start, period_end) \
+         SELECT overlay(gen_random_uuid()::text PLACING 'ffffffff' FROM 1 FOR 8)::uuid, e.tenant_id, \
+         e.legal_entity_id, m::date, (m + interval '1 month - 1 day')::date FROM employees e, \
+         generate_series(TIMESTAMP '2025-01-01', TIMESTAMP '2025-04-01', interval '1 month') AS m \
+         WHERE e.tenant_id = $1 AND e.id = $2",
+        "INSERT INTO payroll_payslips (tenant_id, run_id, employee_id, employee_code, days_in_period, employed_days, \
+         gross_amount, deduction_amount, net_amount, employer_contribution, lines, facts) \
+         SELECT r.tenant_id, r.id, $2, 'QA1', 30, 30, 100, 0, 100, 0, '[]', '{}' FROM payroll_runs r \
+         WHERE r.tenant_id = $1 AND r.period_start < DATE '2026-01-01'",
+        "UPDATE payroll_runs SET status = 'CALCULATED', calculated_at = now() \
+         WHERE tenant_id = $1 AND period_start < DATE '2026-01-01'",
+        "UPDATE payroll_runs SET status = 'REVIEWED', reviewed_at = now() \
+         WHERE tenant_id = $1 AND period_start < DATE '2026-01-01'",
+        "UPDATE payroll_runs SET status = 'APPROVED', approved_at = now() \
+         WHERE tenant_id = $1 AND period_start < DATE '2026-01-01'",
+        "UPDATE payroll_runs SET status = 'LOCKED', locked_at = now() \
+         WHERE tenant_id = $1 AND period_start < DATE '2026-01-01'",
+    ] {
+        sqlx::query(statement)
+            .bind(id)
+            .bind(employee)
+            .execute(&mut *tx)
+            .await
+            .expect("locked payroll runs");
+    }
     let loan: Uuid = sqlx::query_scalar(
         "INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month) \
          VALUES ($1, $2, 'LOAN', 1000, 1, DATE '2027-01-01') RETURNING id",
