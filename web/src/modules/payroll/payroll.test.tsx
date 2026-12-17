@@ -14,7 +14,6 @@ import { PayrollRunPage } from './PayrollRunPage';
 import { PayrollRunsPage } from './PayrollRunsPage';
 import { PayslipPage } from './PayslipPage';
 import { PayTab } from './PayTab';
-import { componentCode } from './payrollModel';
 
 // Screen flows with many mocked calls: more than the 5 s default on a busy machine.
 vi.setConfig({ testTimeout: 20_000 });
@@ -495,14 +494,14 @@ describe('Pay tab', () => {
     await user.click(screen.getByRole('button', { name: 'Add allowance' }));
     const dialog = await screen.findByRole('dialog', { name: 'Add a monthly allowance' });
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
-    expect(within(dialog).getAllByText('This field is required.').length).toBeGreaterThanOrEqual(3);
+    expect(within(dialog).getAllByText('This field is required.')).toHaveLength(2); // Arabic name and amount
     await user.type(within(dialog).getByLabelText(/Name in Arabic/), 'بدل الاتصال');
     await user.type(within(dialog).getByLabelText(/Name in English/), 'Phone');
     expect(within(dialog).queryByLabelText(/Code/)).toBeNull();
     await user.type(within(dialog).getByLabelText(/Monthly amount in SAR/), '300');
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('The allowance was added.')).toBeInTheDocument();
-    expect(db.components.find((component) => component.employee_id === employee.id && component.name_en === 'Phone')).toMatchObject({ amount: 30000, code: componentCode('بدل الاتصال') });
+    expect(db.components.find((component) => component.employee_id === employee.id && component.name_en === 'Phone')).toMatchObject({ amount: 30000, name_ar: 'بدل الاتصال' });
 
     expect(await screen.findByRole('rowheader', { name: 'Phone' }, { timeout: 5000 })).toBeInTheDocument();
     await user.click(await screen.findByRole('button', { name: /Delete Phone/ }));

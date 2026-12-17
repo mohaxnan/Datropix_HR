@@ -155,6 +155,12 @@ pub const METADATA: &[PermissionMeta] = &[
         &["custody.assignment.read"],
     ),
     m("custody.request.submit", false, false, &[]),
+    m(
+        "custody.damage.manage",
+        true,
+        true,
+        &["custody.assignment.read"],
+    ),
     m("discipline.violation.read", true, false, &[]),
     m(
         "discipline.violation.record",

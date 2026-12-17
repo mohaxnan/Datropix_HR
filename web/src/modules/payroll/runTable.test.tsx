@@ -159,7 +159,7 @@ describe('the bar', () => {
     const { user } = api.show();
     await rowOf(api);
     await user.click(screen.getByRole('button', { name: 'الإضافات والحسميات والعمل الإضافي' }));
-    await user.click(await screen.findByRole('button', { name: /^حذف/ }));
+    await user.click(await screen.findByRole('button', { name: /^حذف (?!المسير)/ }));
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'حذف' }));
     expect(await screen.findByText('لم يُحسب بعد: بند محذوف واحد')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'الموظفون' }));

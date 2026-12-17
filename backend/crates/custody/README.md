@@ -20,8 +20,19 @@ objection, his own requests, the transfer, the return and what he still holds.
 - `demo` — synthetic demo catalog (local demo only).
 
 Lock order: assignment → asset → request. Reasons and notes never enter the audit, a log or a notification.
-Damage and what is charged for it: T-0154 B3.
+
+**Damage (T-0154 B3).** `damage` + `objections`: one case per assignment returned DAMAGED, LOST or incomplete. A person decides it
+with a reason (`custody.damage.manage`, HR administrators): no charge, or a charge up to the cost, from the salary or paid directly.
+The employee has 15 working days to object, once; somebody else than the decider answers. Nobody handles his own case.
+- `payroll`: what the payroll calculation calls. The first month (`deduct_month`) is fixed by the decision (the month after the last
+  day to object) or by the answer (its own month), so a calculation does not depend on the day it runs. At most five days' wage a
+  month inside what loans and penalties left of half the wage; the rest is carried; an open objection holds nothing.
+- A waiver, a payment or an answer after the calculation makes the run out of date: refused at sending and at the lock.
+- `exit`: when the end-of-service settlement is confirmed, its charged and waived items become SETTLED and the assets LOST.
+  The clearance PDF lists them; it is refused while an item is OPEN or a damage case is not closed.
+- The remainder of a charge at the end of service is not taken by the settlement: the last pay run takes its share, HR records
+  the rest as paid or waives it.
 
 Tables: `custody_assets`, `custody_assignments` (migration 0022), `custody_types`, `custody_undertakings`,
-`custody_requests` (migration 0049). API: `/v1/custody/*`. Tests: `tests/`, and the end-to-end test of 0022 in
+`custody_requests` (migration 0049), `custody_damage_cases` (migration 0059). API: `/v1/custody/*`. Tests: `tests/`, `crates/payroll/tests/custody_damage_db.rs`, and the end-to-end test of 0022 in
 `crates/discipline/tests/custody_discipline_db.rs`.

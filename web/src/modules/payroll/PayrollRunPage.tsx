@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import type { ApiClient } from '@datropix/api-client';
 import { Fragment, type ReactNode, useEffect, useRef, useState } from 'react';
-import { Link } from '@/app/router';
+import { Link, navigate } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, EmptyState, LoadingState, SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
@@ -31,6 +31,7 @@ import { useEmployeeDirectory, useMonthLabel } from '@/modules/time/timeUi';
 import { CarriedForwardNote } from './CarriedForward';
 import { CellEntriesDialog } from './CellEntriesDialog';
 import { AmountButton, AmountPanel, TotalPanel } from './AmountPanel';
+import { DeleteRunDialog, isDeletable, rememberDeleted, wasSent } from './DeleteRun';
 import { EmployeePayPanel } from './EmployeePayPanel';
 import { EditEntryButton, EditEntryDialog } from './EntryList';
 import { DeleteEntryDialog, EntryDialog } from './EntryDialog';
@@ -415,6 +416,7 @@ function RunActions({
   const [lockFailure, setLockFailure] = useState<ApiFailure | null>(null);
   const [confirmSend, setConfirmSend] = useState(false);
   const [sendFailure, setSendFailure] = useState<ApiFailure | null>(null);
+  const [deleting, setDeleting] = useState(false);
   /** Counts "send for approval" refused because entries changed (T-0168): each refusal takes the focus (T-0184). */
   const [sendRefused, setSendRefused] = useState(0);
   const refusedRef = useRef<HTMLDivElement>(null);
@@ -522,6 +524,13 @@ function RunActions({
     return false;
   }
 
+  /** It was sent, or calculated, elsewhere: show the run as it is now. */
+  async function deletionRefused() {
+    setDeleting(false);
+    const fresh = await callApi(() => payrollApi.getRun(client, run.id));
+    if (fresh.ok) onChanged(fresh.data, null);
+  }
+
   const mayManage = permissions.can(PERMISSION.payrollRunManage);
   const buttons = [
     actions.includes('calculate') && mayManage && calculateHere ? (
@@ -564,6 +573,12 @@ function RunActions({
         {bank.busy ? t('run.preparing') : t('run.wps')}
       </Button>
     ) : null,
+    mayManage && isDeletable(run) ? (
+      <Button key="delete" type="button" variant="outline" disabled={!!busy} onClick={() => setDeleting(true)}>
+        <Trash2Icon aria-hidden="true" />
+        {t('drop.button')}
+      </Button>
+    ) : null,
   ].filter(Boolean);
 
   return (
@@ -581,6 +596,7 @@ function RunActions({
       ) : null}
       {run.status === 'CALCULATED' && !outdated ? <p className="text-sm text-muted-foreground">{t('run.reviewHint')}</p> : null}
       {buttons.length > 0 ? <div className="flex flex-wrap gap-2">{buttons}</div> : null}
+      {mayManage && isOpenRun(run) && wasSent(run) ? <p className="text-sm text-muted-foreground">{t('drop.whyNot')}</p> : null}
       {run.status === 'LOCKED' && run.payment ? (
         <p className="text-sm text-muted-foreground">
           {t(run.payment.state === 'NOT_TRACKED' ? 'payments.notTracked' : run.payment.state === 'DONE' ? 'payments.dueEmpty' : 'payments.runInfo')}
@@ -605,6 +621,18 @@ function RunActions({
       <CalculateFailure failure={calculateFailure} />
       {bank.failure ? <SaveFailureMessage failure={bank.failure} /> : null}
       {bank.file ? <BankFileResult file={bank.file} /> : null}
+      {deleting ? (
+        <DeleteRunDialog
+          run={run}
+          onClose={() => setDeleting(false)}
+          onDeleted={() => {
+            rememberDeleted(run);
+            // Back must not lead to a run that is gone.
+            navigate(PAYROLL_PATHS.runs, { replace: true });
+          }}
+          onRefused={() => void deletionRefused()}
+        />
+      ) : null}
       {confirmSend ? (
         <FormDialog
           title={t('send.title')}

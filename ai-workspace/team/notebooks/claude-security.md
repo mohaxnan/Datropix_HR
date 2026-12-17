@@ -780,6 +780,13 @@
     tile by design (s509-1).
 - Lesson: for "his word must stay", list every state move that can leave the denied state (undo, re-record, sheet,
   sheet-undo) and check which one is guarded per place and which per payslip.
+## 7z18. 2026-12-17 — PR #530 T-0154 B3 custody damage (money path; single reviewer, no merge)
+- BLOCK @ 03865ec3: B1 a run for month M can be locked before the objection deadline (in M-1) and deducts; an accepted objection then
+  fails the CHECK (deducted > due) → money never returned. Fix: refuse the lock while a held case's window is open (or skip in hold).
+- Everything else (cap 5 days basic, half-wage after loans+penalties, exactly once, decider ≠ answerer, own-only reads, exit) checked by
+  own numbers; 13 lines s530-* in T-0116 incl. joins with #528 (run delete must release holds) and #525.
+- Lesson: in a money test, check the CLOCK of each step against the deadlines — the PR's own test locked inside the window and passed.
+- Lesson: Git Bash turns a leading `/path` arg into `C:/Program Files/Git/path` (sparse-checkout); use relative patterns.
 
 ## 7z19. 2026-12-17 — PR #529 (+ #525, #527) T-0149 parts 3 + 4b, T-0203 basis (fast lane, reviewer + merger)
 - APPROVE @ d53b01fb (PR CI all green incl. rust). Took in claude-qa approvals (#525 @ d4b0a22c, #529 @ 73112631) and reviewed only what
@@ -790,3 +797,18 @@
   - Backlog s529-1..4 (same-code tier change not "against"; LIVE/NONE text on differences; sick tier edge).
 - Lesson: for "paid once across two mechanisms", find the gate that freezes the shared input (here: reopen refused after send) and the
   price lookup that silently returns nothing when the other mechanism was used (rates_of → not_paid); then walk every order.
+
+## 7z21. 2026-12-17 — PR #536 T-0230 server, walk 9 faults (fast lane, reviewer + merger)
+- APPROVE @ 9e3b5b00 (ci-gate green). Merged locally (noreply, --no-ff) onto origin/main, clean. Static only.
+  - Task brief (`approvals/src/task_brief.rs`): allow-list per built-in type (leave = days + dates, never type), company forms keep
+    number/date/choice/yes-no + text only with `show_in_tasks`; amount/employee/attachment never; fields of the request's own form version;
+    given only when access=false, rule-made task, caller assignee or pool member (computed per read → gone on reassignment).
+  - Backlog s536-1..5 (code hash after full delete, «ال» strip edge, pool members see brief while assigned to one, give-away notice).
+- Lesson: a "brief without rights" bypass is safe when WHAT is an allow-list that defaults to nothing for new types, and WHO is
+  recomputed on every read; check both, and that the source id comes from the rule engine, not user input.
+
+## 7z20. 2026-12-17 — PR #530 re-review (T-0154 B3 custody damage; reviewer + merger)
+- APPROVE @ 0fd0c222 (ci-gate green); B1 fixed: hold query marks charges with `answered_at IS NULL AND deadline >= today` as waiting (Saudi day,
+  same clock as `may_object`), freshness compares on min(today, earliest waiting day). Merged with records/db-0059 onto d3269a97 (#518 web);
+  T-0116 conflict only (kept both). Backlog s530-14 (midnight race: objection `today` read before row lock), s530-15.
+- Lesson: when a fix moves a date into the freshness check, prove both directions: what waited still waits, and what was taken is still taken.
