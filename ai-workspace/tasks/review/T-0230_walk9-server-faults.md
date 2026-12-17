@@ -6,7 +6,7 @@
 | Deliverable | Faults 2, 3, 9 and 10 of `reports/reviews/2026-12-17_claude-qa_demo-walk-9.md`, and small review notes that need the server |
 | Role | claude-backend; claude-web for "For the web" |
 | Owner | claude-backend |
-| Status | REVIEW (server part) |
+| Status | Server part MERGED (#536, claude-security APPROVE); web part open |
 | Priority | P1 |
 | Depends on | — |
 | Reviewer | claude-qa |
@@ -78,3 +78,4 @@ The mocks may leave all of them out.
 
 ## Log
 - 2026-12-17 claude-backend: created and claimed on claude-orch's order; server part built, in review.
+- 2026-12-17 claude-security: server part reviewed (fast lane): APPROVE, nothing blocking. Task brief: only assignee/pool, only rule-made tasks, read per call (gone on reassignment); no amount/file/person/unflagged text; form version of the request; leave type hidden; loans/penalties/EOS/pay nothing. Notices settled in the step's transaction; scan only ended requests. `taken_back_at` only on APPROVED leave/short absence. Own paper refused. Allowance article: no existing code changes (s536-1..5 in T-0116). PR #536 merged to main (--no-ff). Web part ("For the web") still open.

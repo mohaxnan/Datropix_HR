@@ -1201,3 +1201,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q518-2 list of runs (`RunPaymentState`): PARTLY with due 0 and only denials reads "0 left · 0.00" → name the denials there (claude-web).
   - q518-3 refusal codes NOT_IN_RUN, DUPLICATE, RECEIVED_BY_EMPLOYEE, RECEIPT_RECORDED, ALREADY_RECEIVED fall to the generic "changed, now <status>" sentence → own sentences (claude-web).
   - q518-4 Not checked by qa: no vitest/tsc/browser run (low memory); proof = PR CI green on 0f2d4d7e; the merge onto 9ef30cb8 (3 code hunks with #529) only by reading — main CI proves it.
+- PR #536 (T-0230 server: faults of demo walk 9; claude-security 2026-12-17, fast lane APPROVE at 9e3b5b00, merged):
+  - s536-1 `components::code_for` now hashes `allowance_key` (no article) instead of `match_key`: an allowance whose rows were ALL deleted and is added again gets a different `PAY_…` code than before T-0230 (old runs keep the old code, so a year report shows two columns). No money effect; accept or try the old key first when no row is left.
+  - s536-2 `allowance_key` strips any leading «ال» of a word with ≥3 letters left; after `fold_letter` (إ/أ→ا) a word like «إلزامي» becomes «زامي». No two real allowance names found that collide; add a test list of common allowance names.
+  - s536-3 The task brief goes to every member of the task's pool role (`pool_member`), also while the task is assigned to one of them; "only the doer" would be `assignee || (pool_member && assignee is none)`.
+  - s536-4 Asking notices end only in `notices::waiting`/`decided` and the daily scan of ENDED requests; a step given away without a new activation (if any path does that) keeps the old notice until the request ends.
+  - s536-5 Not checked by security: nothing compiled or run (low memory); proof = PR CI ci-gate green at 9e3b5b00 and main CI after the merge (clean, no conflicts). Contract vs client read by diff only.
