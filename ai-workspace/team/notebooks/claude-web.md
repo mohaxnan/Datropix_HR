@@ -1001,6 +1001,13 @@
 - Mock: `paymentsMock.ts`; `trackRun` = followed, `paidByColleague` = somebody else was faster. The mock user is the first employee.
 - `python - <<'E'` with nothing in it opens a prompt that never ends.
 
+## 64. 2026-12-17 — T-0150 web slice 2: did the salary arrive? (IN REVIEW, branch `task/T-0150-s2-web`)
+- `me/SalaryAnswer.tsx` = status and answer of one salary, used on the payslips and the home page; `answersFor(payment)` = which answers are open.
+- `payments/paymentSteps.ts`: the four steps `record`, `undo`, `receipt`, `receiptUndo` are also the keys of their words (`payments.<step>.doneOne`).
+- `usePaymentSave`, `Refusals`, `People`, `useTitle` are exported from `PaymentDialogs`: a new step of slices 3 to 5 is a dialog on top of them.
+- `Objections.tsx` stands above the tiles. `ReceiptFact` = one sentence about the receipt of a row.
+- Mock: `employeeAnswers(db, run, slip, answer, note)`, `db.withoutLogin`; my own payslips are another mock (`meHandlers`), the two are not connected.
+
 ## 63. 2026-12-17 — T-0230 web: faults of demo walk 9 (IN REVIEW, branch `task/T-0230-web`, holds #536)
 - A table an employee meets on a phone: `className="stack-table …"` on the table, `data-label` on each cell that needs its column (globals.css). No second list to keep in step.
 - `shownMonth(state)` decides the step now; `nextAction` and `nextKey` take its result. A step that is not `required` and is the attendance becomes `APART`.
@@ -1017,3 +1024,13 @@
 - Mock: `mocks/custodyDamageMock.ts` (`addCase`, `decideCase`); `db.damage.decidedByMe` refuses the decider's answer.
 - `node_modules` came from `web-t0207` (merged). After moving them the five links in `node_modules/@datropix` must be made again: they point to the old worktree.
 - A full `tsc` took 7 minutes tonight: run it in the background.
+
+## 65. 2026-12-17 — T-0229 web: payroll keeps to the law (IN REVIEW, branch `task/T-0229-web`)
+- `payroll/sending/`: `sendingModel.ts` (rules), `SendingStops` (`useSendingStops`: `refuse(at)` takes the focus to the list), `MoveEntryDialog` (two steps, later
+  month first), `ConsentDialogs`, `WaitingDifferences`, `CourtDecisions`.
+- A new reason that stops a run: `PayrollSendingStopCode`, its words in `payroll:stops`, and `payMonth.reason` / `short`.
+- `RecordPaymentDialog` takes `methods`; without it, it asks the server. There is no list of methods in the web any more.
+- `DATE_KEYS` in `settingsModel.ts`: a text setting that is a day.
+- Mock: `mocks/sendingStopsMock.ts`, `db.law` (decisions, consents, ended), `db.cashExempt`, leave `db.asksPaper`.
+- `node_modules` came from `web-t0208` (merged).
+- An empty heredoc to `python -` hangs, also with arguments: I did it twice. Never type `python -`.

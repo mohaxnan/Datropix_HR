@@ -1,5 +1,5 @@
 import { http, HttpResponse, type RequestHandler } from 'msw';
-import type { MyPayslipItem, MySummary } from '@/modules/me/meTypes';
+import type { MyPayslipItem, SalaryAnswerInput, MySummary } from '@/modules/me/meTypes';
 import type { CustodyDb } from './custodyHandlers';
 import {
   type DisciplineDb,
@@ -59,7 +59,7 @@ export function syntheticPayslips(today: string, count = 3): MyPayslipItem[] {
       ...(i === 0
         ? { payment: { status: 'DUE' as const, paid_on: null, method: null } }
         : i === 1
-          ? { payment: { status: 'HANDED_OVER' as const, paid_on: lastDay(month), method: 'BANK_TRANSFER' as const } }
+          ? { payment: { status: 'HANDED_OVER' as const, paid_on: lastDay(month), method: 'BANK_TRANSFER' as const, receipt_via: null, can_answer: true, version: 1 } }
           : {}),
     };
   });
@@ -169,6 +169,29 @@ export function createMeHandlers(db: MeDb): RequestHandler[] {
   return [
     http.get('*/v1/me/summary', () => HttpResponse.json(summaryOf(db))),
     http.get('*/v1/me/payslips', ({ request }) => HttpResponse.json(page(db.employeeId ? db.payslips : [], new URL(request.url)))),
+    http.get('*/v1/me/payslips/:runId', ({ params }) => {
+      const slip = db.payslips.find((item) => item.run_id === params.runId);
+      return slip && db.employeeId ? HttpResponse.json(slip) : notFound();
+    }),
+    // As `receipts.rs` answer_own: the same answer again changes nothing; his own "received" is final.
+    http.post('*/v1/me/payslips/:runId/receipt', async ({ params, request }) => {
+      const payment = db.payslips.find((item) => item.run_id === params.runId)?.payment;
+      if (!payment || !db.employeeId) return notFound();
+      const { answer, note, expected_version } = (await request.json()) as SalaryAnswerInput;
+      const refused = (status: number, field: string, code: string) =>
+        HttpResponse.json({ error: { code: status === 409 ? 'CONFLICT' : 'VALIDATION_FAILED', message: 'mock', request_id: null, details: [{ field, code }] } }, { status });
+      if (note && answer === 'RECEIVED') return refused(400, 'note', 'NOT_ALLOWED');
+      if (payment.status !== answer) {
+        if (!payment.can_answer || payment.version !== expected_version) return refused(409, 'expected_version', 'STALE');
+        Object.assign(payment, {
+          status: answer,
+          receipt_via: answer === 'RECEIVED' ? 'EMPLOYEE' : null,
+          can_answer: answer !== 'RECEIVED',
+          version: (payment.version ?? 0) + 1,
+        });
+      }
+      return HttpResponse.json(payment);
+    }),
     http.get('*/v1/me/payslips/:runId/pdf', ({ params }) => {
       const slip = db.payslips.find((item) => item.run_id === params.runId);
       if (!slip || !db.employeeId) {

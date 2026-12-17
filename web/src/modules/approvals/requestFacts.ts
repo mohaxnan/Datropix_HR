@@ -107,6 +107,8 @@ export const FACT_LABELS = [
   'gross_total',
   'deduction_total',
   'net_total',
+  'above_half_count',
+  'above_half_total',
   'letter_type',
   'language',
   'leave_type_code',
@@ -184,6 +186,8 @@ const SPECS: Record<string, readonly FactSpec[]> = {
     { key: 'gross_total', label: 'gross_total', read: money },
     { key: 'deduction_total', label: 'deduction_total', read: money },
     { key: 'net_total', label: 'net_total', read: money, line: true, lineLabel: true },
+    { key: 'above_half_count', label: 'above_half_count', read: count },
+    { key: 'above_half_total', label: 'above_half_total', read: money },
   ],
   letter: [
     { key: 'letter_type', label: 'letter_type', read: names('letterType'), line: true },

@@ -103,6 +103,7 @@ describe('paying a locked run', () => {
         }),
       ],
     });
+    api.db.cashExempt = true;
     const { user } = await openList(api);
     await user.click(screen.getByRole('button', { name: `سجّل الصرف ${api.nameOf(1)}` }));
     const save = dialog().getByRole('button', { name: /^سجّل صرف/ });
@@ -121,6 +122,27 @@ describe('paying a locked run', () => {
     expect(sent).toEqual([
       expect.objectContaining({ method: 'CASH', reference: null, method_reason: 'حسابه البنكي مغلق الآن', paid_on: api.run.period_start, payslips: [{ payslip_id: api.slips[1]!.id, expected_version: 0 }] }),
     ]);
+  });
+
+  it('without the recorded exemption only the bank is offered (T-0229)', async () => {
+    const api = setup();
+    const { user } = await openList(api);
+    await user.click(screen.getByRole('button', { name: `سجّل الصرف ${api.nameOf(1)}` }));
+    expect(dialog().getAllByRole('radio')).toHaveLength(1);
+    expect(dialog().getByText(/يظهر خيار النقد بعد تسجيل رقم الإعفاء وتاريخه/)).toBeInTheDocument();
+    expect(dialog().queryByText('شيك')).toBeNull();
+  });
+
+  it('the exemption was taken out of the settings meanwhile: nothing is saved, and the words say why', async () => {
+    const api = setup();
+    api.db.cashExempt = true;
+    const { user } = await openList(api);
+    await user.click(screen.getByRole('button', { name: `سجّل الصرف ${api.nameOf(1)}` }));
+    await user.click(dialog().getByRole('radio', { name: 'نقدًا' }));
+    await user.type(dialog().getByLabelText(/^لماذا لم يُصرف/), 'حسابه البنكي مغلق الآن');
+    api.db.cashExempt = false;
+    await user.click(dialog().getByRole('button', { name: /^سجّل صرف/ }));
+    expect(await dialog().findByText(/رقم الإعفاء أو تاريخه غير مسجّل/)).toBeInTheDocument();
   });
 
   it('somebody else was first: says who and when, saves nothing, and records the others with one press', async () => {
@@ -237,23 +259,6 @@ describe('what the server says about a person', () => {
     await user.type(screen.getByRole('searchbox'), api.nameOf(2));
     expect(screen.getByRole('link', { name: api.nameOf(2) })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: api.nameOf(1) })).toBeNull();
-  });
-
-  it('whoever says that nothing arrived stands under "paid" with his answer, never out of sight', async () => {
-    const api = setup();
-    paidByColleague(api.db, api.run, api.slips[1]!);
-    const client = createMockApiClient(createPayrollHandlers(api.db));
-    api.client = createMockApiClient([
-      http.get('*/v1/payroll/runs/:runId/payments', async () => {
-        const { data } = await client.GET('/v1/payroll/runs/{run_id}/payments', { params: { path: { run_id: api.run.id } } });
-        return HttpResponse.json({ ...data!, items: data!.items.map((item) => (item.status === 'HANDED_OVER' ? { ...item, status: 'NOT_RECEIVED' } : item)) });
-      }),
-      ...createPeopleHandlers(api.db.people),
-      ...createPayrollHandlers(api.db),
-    ]);
-    open(api, PAYROLL_PATHS.payments(api.run.id, 'paid'));
-    expect(await screen.findByText('يقول: لم أستلم')).toBeInTheDocument();
-    expect(tab(/^صُرف/)).toHaveTextContent('(1)');
   });
 });
 

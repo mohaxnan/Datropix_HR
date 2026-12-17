@@ -316,10 +316,23 @@ describe('section page (spec 08 §2.2)', () => {
   });
 
   it('a section without keys of its own explains it and shows its lists', async () => {
-    const { client } = api();
+    const { client } = api({}, allSettings().filter(({ group }) => group !== 'PAYROLL'));
     renderScreen(<SettingsSectionPage def={def('payroll')} />, { client, locale: 'en' });
     expect(await screen.findByText(/no settings of its own yet/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'GOSI rates' })).toHaveAttribute('href', '/admin/settings/pay-components');
+  });
+
+  it('the exemption from paying through a bank: a number and a day, empty until they are recorded (T-0229)', async () => {
+    const { client, requests } = api();
+    const { user } = renderScreen(<SettingsSectionPage def={def('payroll')} />, { client, locale: 'en' });
+    await user.type(await screen.findByLabelText('Number of the exemption from paying wages through a bank'), 'M-1');
+    fireEvent.change(screen.getByLabelText('Date of the exemption'), { target: { value: '2026-12-01' } });
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await user.click(await screen.findByRole('button', { name: 'Save 2 changes' }));
+    await screen.findByText('Settings saved.');
+    expect(requests.find((r) => r.method === 'PATCH')?.body).toEqual({
+      changes: [{ key: 'payroll.cash_exemption_reference', value: 'M-1' }, { key: 'payroll.cash_exemption_date', value: '2026-12-01' }],
+    });
   });
 
   describe('the overtime hour (T-0218)', () => {

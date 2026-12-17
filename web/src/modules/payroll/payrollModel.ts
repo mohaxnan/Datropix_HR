@@ -239,7 +239,7 @@ export function carriedTotal(lines: readonly CarriedLine[]): number {
 
 /** The distinct reasons behind the carried lines, in a stable order: the legal caps first. */
 export function carryReasons(lines: readonly CarriedLine[]): CarryReason[] {
-  const order: CarryReason[] = ['ART_70_MONTHLY_PENALTY_CAP', 'ART_91_MONTHLY_DAMAGE_CAP', 'ART_93_HALF_WAGE_CAP', 'OBJECTION_WINDOW', 'OBJECTION_PENDING', 'NO_CONTRACT'];
+  const order: CarryReason[] = ['ART_70_MONTHLY_PENALTY_CAP', 'ART_91_MONTHLY_DAMAGE_CAP', 'ART_93_HALF_WAGE_CAP', 'CONSENT_MISSING', 'OBJECTION_WINDOW', 'OBJECTION_PENDING', 'NO_CONTRACT'];
   return order.filter((reason) => lines.some((line) => line.reason === reason));
 }
 
@@ -364,9 +364,14 @@ export interface EntryValues {
   days: string;
   hours: string;
   note: string;
+  /** Only asked for money overpaid in an earlier month (T-0229); '' = not recorded yet. */
+  consent_on: string;
 }
 
-export const EMPTY_ENTRY: EntryValues = { employee_id: '', kind: 'ADDITION', code: '', name: '', name_en: '', unit: 'AMOUNT', amount: '', days: '', hours: '', note: '' };
+/** "Overpaid in an earlier month": taking it back needs the employee's written consent. */
+export const PRIOR_OVERPAYMENT = 'PRIOR_OVERPAYMENT';
+
+export const EMPTY_ENTRY: EntryValues = { employee_id: '', kind: 'ADDITION', code: '', name: '', name_en: '', unit: 'AMOUNT', amount: '', days: '', hours: '', note: '', consent_on: '' };
 
 export type EntryErrors = Partial<Record<keyof EntryValues, string>>;
 
@@ -418,6 +423,7 @@ export function validateEntry(values: EntryValues): { errors: EntryErrors; body?
       amount,
       overtime_minutes: minutes,
       note: note || null,
+      ...(code === PRIOR_OVERPAYMENT && values.consent_on ? { consent_on: values.consent_on } : {}),
     },
   };
 }
@@ -502,6 +508,7 @@ export function entryServerErrors(details: ReadonlyArray<{ field: string; code: 
   if (details.some((detail) => detail.field === 'note' && detail.code === 'REQUIRED')) out.note = 'entries.error.otherNote';
   if (overtime_minutes) out.hours = 'entries.error.hours';
   if (days) out.days = 'entries.error.days';
+  if (details.some((detail) => detail.field === 'consent_on' && detail.code === 'IN_THE_FUTURE')) out.consent_on = 'consent.future';
   return out;
 }
 
