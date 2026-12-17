@@ -513,6 +513,12 @@ struct PayrollIds {
     /// LOCKED (2026-06), not corrected; the `check` of [`correction_draft`] on its payslip.
     locked: Uuid,
     correction_check: &'static str,
+    /// T-0150: LOCKED (2026-04), nobody paid, and the payslip of the fixture employee in it.
+    unpaid: Uuid,
+    unpaid_payslip: Uuid,
+    /// LOCKED (2026-03), the employee's payment recorded.
+    paid: Uuid,
+    paid_payslip: Uuid,
 }
 
 /// T-0203: a bonus that was forgotten, beside what was paid.
@@ -1298,8 +1304,7 @@ fn roster_cases(fixture: &Fixture) -> Vec<Case> {
 
 /// T-0121: `/v1/payroll/*`. Company-wide (scope ALL): reads `payroll.run.read` (owner, hr_admin,
 /// hr_officer); every write `payroll.run.manage` / `.lock` / `.export` / `payroll.component.manage`
-/// (owner, hr_admin). Order matters: the entry is deleted before the draft is calculated, the
-/// approved run is exported before it is locked.
+/// (owner, hr_admin). Order matters: the entry is deleted before the draft is calculated.
 fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
     let employee = fixture.employee_id;
     let entity = fixture.legal_entity_id;
@@ -1315,6 +1320,10 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
         correction,
         locked,
         correction_check,
+        unpaid,
+        unpaid_payslip,
+        paid,
+        paid_payslip,
     } = fixture.payroll;
     let name = |digits: u64| format!("NAME_{digits:016X}");
     let case = |method, template, uri: String, body, allowed| Case {
@@ -1556,9 +1565,45 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
         case(
             "POST",
             "/v1/payroll/runs/{run_id}/wps-file",
-            format!("/v1/payroll/runs/{approved}/wps-file"),
-            None,
+            format!("/v1/payroll/runs/{unpaid}/wps-file"),
+            Some(json!({"employee_ids": [employee]})),
             ADMINS,
+        ),
+        // T-0150: who was paid from a locked run.
+        case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/payments",
+            format!("/v1/payroll/runs/{unpaid}/payments"),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/payroll/runs/{run_id}/payments/record",
+            format!("/v1/payroll/runs/{unpaid}/payments/record"),
+            Some(json!({
+                "payslips": [{"payslip_id": unpaid_payslip, "expected_version": 0}],
+                "paid_on": "2026-04-28", "method": "BANK_TRANSFER", "reference": "TRX-1",
+                "idempotency_key": Uuid::now_v7()
+            })),
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/payroll/runs/{run_id}/payments/undo",
+            format!("/v1/payroll/runs/{paid}/payments/undo"),
+            Some(json!({
+                "payslips": [{"payslip_id": paid_payslip, "expected_version": 1}],
+                "reason": "Synthetic reason", "idempotency_key": Uuid::now_v7()
+            })),
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/payslips/{payslip_id}/payment-history",
+            format!("/v1/payroll/payslips/{paid_payslip}/payment-history"),
+            None,
+            HR,
         ),
         case(
             "POST",
@@ -1762,6 +1807,59 @@ async fn payroll_ids(
     )
     .await
     .unwrap();
+    // T-0150: two locked months, the payment of the second one recorded.
+    let mut locked = Vec::new();
+    for month in ["2026-04", "2026-03"] {
+        let id = payroll::runs::create(&module, &as_owner, &meta, &run(month))
+            .await
+            .unwrap()
+            .id;
+        payroll::runs::calculate_run(&module, &as_owner, &meta, id)
+            .await
+            .unwrap();
+        payroll::runs::review(&module, &as_owner, &meta, id)
+            .await
+            .unwrap();
+        let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+        sqlx::query(
+            "UPDATE payroll_runs SET status = 'APPROVED', approved_at = now() WHERE id = $1",
+        )
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        payroll::runs::lock(&module, &as_owner, &meta, id)
+            .await
+            .unwrap();
+        let payslip = payroll::payslips::get(&module, &as_owner, id, employee_id)
+            .await
+            .unwrap();
+        locked.push((id, payslip.id));
+    }
+    let [(unpaid, unpaid_payslip), (paid, paid_payslip)] = locked[..] else {
+        panic!("two locked runs");
+    };
+    payroll::payments::record(
+        &module,
+        &as_owner,
+        &meta,
+        paid,
+        &payroll::payments::SalaryPaymentInput {
+            payslips: vec![payroll::payments::SalaryPaymentTarget {
+                payslip_id: paid_payslip,
+                expected_version: 0,
+            }],
+            paid_on: kernel::CivilDate::from_ymd(2026, 3, 30).unwrap(),
+            method: loans::loans::PayoutMethod::BankTransfer,
+            reference: Some("TRX-1".into()),
+            method_reason: None,
+            note: None,
+            idempotency_key: Uuid::now_v7(),
+        },
+    )
+    .await
+    .unwrap();
     let component = payroll::components::create(
         &module,
         &as_owner,
@@ -1791,6 +1889,10 @@ async fn payroll_ids(
         correction: correction.id,
         locked: closed[1],
         correction_check: Box::leak(shown.check.into_boxed_str()),
+        unpaid,
+        unpaid_payslip,
+        paid,
+        paid_payslip,
     }
 }
 
@@ -4143,6 +4245,10 @@ fn the_matrix_lists_every_documented_operation() {
             correction: Uuid::nil(),
             locked: Uuid::nil(),
             correction_check: "",
+            unpaid: Uuid::nil(),
+            unpaid_payslip: Uuid::nil(),
+            paid: Uuid::nil(),
+            paid_payslip: Uuid::nil(),
         },
         eos: EosIds {
             loan: Uuid::nil(),

@@ -744,6 +744,7 @@ mod tests {
                 approved_at: None,
                 locked_at: (status == RunStatus::Locked).then(|| Timestamp::from_datetime(locked)),
                 created_at: Timestamp::from_datetime(chrono::DateTime::UNIX_EPOCH),
+                payment: None,
             },
             entity_ar: "شركة المثال للتجارة".to_owned(),
             entity_en: "Example Trading Co".to_owned(),

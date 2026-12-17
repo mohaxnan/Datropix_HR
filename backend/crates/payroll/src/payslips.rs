@@ -16,6 +16,7 @@ use uuid::Uuid;
 
 use crate::calc::{LineKind, PayLine};
 use crate::gosi::GosiRegime;
+use crate::payments::{self, PayslipPayment};
 use crate::payslip_pdf::{self, PayslipLanguage, PayslipPdf};
 use crate::runs::{PayrollRun, RunStatus, load};
 use crate::work_days::{Employment, WorkDays, work_days};
@@ -149,6 +150,10 @@ pub struct Payslip {
     /// The company's names of the line codes that are this employee's own pay components or free names
     /// (the names the PDF prints). Filled when ONE payslip is read; always empty in the list of a run.
     pub component_names: Vec<PayComponentName>,
+    /// Whether this salary was paid, and when (T-0150). Sent when ONE payslip of a LOCKED run is read; left out
+    /// in the list of a run, and for a month locked before payments were recorded.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub payment: Option<PayslipPayment>,
 }
 
 /// The company's name of a pay component code.
@@ -234,6 +239,11 @@ pub struct PayslipEmployee {
     pub employee_id: Uuid,
     /// The employee number today.
     pub employee_code: String,
+    /// His name: the list of employees is read in pages, so a larger run must not depend on it.
+    #[serde(default)]
+    pub full_name_ar: String,
+    #[serde(default)]
+    pub full_name_en: String,
     /// The department (org unit); null when none is set.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub org_unit_name_ar: Option<String>,
@@ -257,6 +267,8 @@ impl From<people::payroll::PayrollRowFacts> for PayslipEmployee {
         PayslipEmployee {
             employee_id: facts.employee_id,
             employee_code: facts.employee_code,
+            full_name_ar: facts.full_name_ar,
+            full_name_en: facts.full_name_en,
             org_unit_name_ar,
             org_unit_name_en,
             job_title_ar,
@@ -355,6 +367,9 @@ pub async fn get(
         .next()
         .ok_or_else(AppError::not_found)?;
     name_components(&mut tx, &mut payslip).await?;
+    payslip.payment = payments::of_employee(&mut tx, payslip.employee_id, &[run_id])
+        .await?
+        .remove(&run_id);
     tx.commit().await?;
     Ok(payslip)
 }
@@ -443,6 +458,7 @@ fn to_payslip(row: &sqlx::postgres::PgRow) -> Result<Payslip, sqlx::Error> {
         work_days,
         warnings,
         component_names: Vec::new(),
+        payment: None,
     })
 }
 
@@ -465,6 +481,10 @@ pub struct MyPayslipItem {
     pub deduction_amount: Money,
     pub net_amount: Money,
     pub locked_at: Timestamp,
+    /// Whether this salary was paid, and when (T-0150). Left out for a month locked before payments were
+    /// recorded.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub payment: Option<PayslipPayment>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -520,12 +540,17 @@ pub async fn list_own(
     .fetch_all(&mut *tx)
     .await
     .map_err(query_failed("list own payslips"))?;
-    tx.commit().await?;
     let mut items = rows
         .iter()
         .map(to_my_item)
         .collect::<Result<Vec<_>, _>>()
         .map_err(query_failed("decode own payslip"))?;
+    let runs: Vec<Uuid> = items.iter().map(|item| item.run_id).collect();
+    let mut paid = payments::of_employee(&mut tx, employee, &runs).await?;
+    for item in &mut items {
+        item.payment = paid.remove(&item.run_id);
+    }
+    tx.commit().await?;
     let limit = usize::try_from(page.limit).unwrap_or(usize::MAX);
     let page = if items.len() > limit {
         items.truncate(limit);
@@ -567,6 +592,7 @@ fn to_my_item(row: &sqlx::postgres::PgRow) -> Result<MyPayslipItem, sqlx::Error>
         deduction_amount: Money::from_halalas(row.try_get("deduction_amount")?),
         net_amount: Money::from_halalas(row.try_get("net_amount")?),
         locked_at: Timestamp::from_datetime(locked_at),
+        payment: None,
     })
 }
 
@@ -604,6 +630,9 @@ pub async fn get_own(
         .await?;
     let (mut payslip, _) = own_payslip(&mut tx, caller, run_id).await?;
     name_components(&mut tx, &mut payslip).await?;
+    payslip.payment = payments::of_employee(&mut tx, payslip.employee_id, &[run_id])
+        .await?
+        .remove(&run_id);
     tx.commit().await?;
     Ok(payslip)
 }
@@ -1038,6 +1067,7 @@ mod tests {
             approved_at: None,
             locked_at: None,
             created_at: Timestamp::from_datetime(chrono::DateTime::UNIX_EPOCH),
+            payment: None,
         }
     }
 
@@ -1096,6 +1126,7 @@ mod tests {
             },
             warnings: vec![],
             component_names: vec![],
+            payment: None,
         }
     }
 

@@ -73,6 +73,20 @@ one entry per person with all reasons, what each does (`STOPS` / `CHANGES`) and 
 locked, each with the people it waits for. Reads only. ATTENDANCE and REQUESTS do not hold the run (`required` false): payroll does not
 read the confirmed sheet yet (T-0149 part 3).
 
+## Who was paid (src/payments.rs, T-0150 slice 1, migration 0056)
+`GET /v1/payroll/runs/{id}/payments` (`payroll.run.read`), `POST …/payments/record`, `POST …/payments/undo` (`payroll.run.manage`, one
+constant `PAYMENT_RECORD`), `GET /v1/payroll/payslips/{payslip_id}/payment-history`. Spec: `ai-workspace/specs/ux/16-pay-the-month.md`.
+- It records payments that a person made. Nothing here sends money, and nothing writes into a run or a payslip.
+- One payslip of a LOCKED run with net above zero = one whole amount. No open row in `payroll_salary_places` = still due, so nobody can be
+  forgotten. Every step is a row in `payroll_payment_events`; its `seq` is the `version` a change must send back.
+- `moves()` is the one table of allowed moves: the server checks it and `allowed_actions` shows it. A new status starts there, then in the
+  CHECKs and the trigger of the database.
+- Every change locks the run's row first, is all or nothing (1–500 people) and takes an `idempotency_key`. Nobody records his own salary.
+- `summarize()` is the only place that adds up: the page passes its rows, the run and the list of runs pass the same rows grouped.
+- The lock marks the run (`payments_tracked`, set by a database trigger). Runs locked before 0056 are NOT_TRACKED: no row, no sum, no action.
+- The bank file (`wps.rs`) needs a LOCKED run and leaves out whoever has an open place (`ALREADY_PAID`); it takes chosen people.
+- The employee sees status, date and method (`PayslipPayment`), never the reference, the reason, the note or who recorded it.
+
 ## Work days (src/work_days.rs, T-0198d, migration 0043)
 Every payslip answers `work_days`: days of the month, days paid, days not paid with the reason and the amount each reason took
 (`JOINED`, `LEFT`, `ABSENCE`, `UNPAID_LEAVE`, `SICK_LEAVE` per tier, `NO_CONTRACT`), and the days HR added or took off. It is READ

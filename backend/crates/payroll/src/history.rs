@@ -1,7 +1,7 @@
 //! The pay history of one employee (card T-0168): his payroll months of a calendar year — the
 //! one-off entries and the totals of his stored payslip — with the sum of the LOCKED months. Read
 //! only: the figures are the stored payslips', nothing is calculated again. It shows what payroll
-//! calculated, never that anything was paid (the payment is outside the system).
+//! calculated; that a month was paid is what HR recorded (T-0150, [`crate::payments`]).
 
 use access::Caller;
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
@@ -12,6 +12,7 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::entry_files::count_files;
+use crate::payments::{self, PayslipPayment};
 use crate::runs::{RunEntry, RunStatus, entries_of_employee, outdated, use_current_names};
 use crate::{Payroll, RUN_READ, invalid, query_failed};
 
@@ -53,6 +54,10 @@ pub struct PayHistoryMonth {
     pub payslip: Option<PayHistoryPayslip>,
     /// This employee's one-off entries of the run, oldest first.
     pub entries: Vec<RunEntry>,
+    /// Whether this salary was paid, and when (T-0150). Sent for a LOCKED month with a payslip, except one locked
+    /// before payments were recorded.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub payment: Option<PayslipPayment>,
 }
 
 /// The totals of a stored payslip.
@@ -114,6 +119,10 @@ pub async fn pay_history(
         month.needs_recalculation |= to_calculate.contains(&month.run_id);
     }
     let runs: Vec<Uuid> = months.iter().map(|m| m.run_id).collect();
+    let mut paid = payments::of_employee(&mut tx, employee_id, &runs).await?;
+    for month in &mut months {
+        month.payment = paid.remove(&month.run_id);
+    }
     let mut entries = entries_of_employee(&mut tx, &runs, employee_id).await?;
     count_files(&mut tx, &mut entries).await?;
     let open: Vec<Uuid> = months
@@ -220,6 +229,7 @@ fn to_month(row: &sqlx::postgres::PgRow) -> Result<PayHistoryMonth, sqlx::Error>
         locked_at: locked_at.map(Timestamp::from_datetime),
         payslip,
         entries: Vec::new(),
+        payment: None,
     })
 }
 
@@ -263,6 +273,7 @@ mod tests {
                 warnings: vec![],
             }),
             entries: vec![],
+            payment: None,
         }
     }
 

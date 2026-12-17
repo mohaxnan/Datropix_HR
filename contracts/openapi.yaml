@@ -7408,6 +7408,31 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/payslips/{payslip_id}/payment-history:
+    get:
+      tags:
+        - payroll
+      operationId: getPayslipPaymentHistory
+      parameters:
+        - name: payslip_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "The payment of one payslip now, and every step so far, the newest first. Needs payroll.run.read. 404 unknown payslip; 409 `status` RUN_NOT_LOCKED / NOT_TRACKED."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SalaryPaymentHistory"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/runs:
     get:
       tags:
@@ -7906,6 +7931,93 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/payments:
+    get:
+      tags:
+        - payroll
+      operationId: listRunPayments
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "Who was paid and who is still due in a LOCKED run, everybody in one answer, with the sums of these rows. Needs payroll.run.read. 404 unknown run; 409 `status` RUN_NOT_LOCKED. A run locked before payments were recorded answers `summary.state` NOT_TRACKED and nobody."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunPayments"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/payments/record:
+    post:
+      tags:
+        - payroll
+      operationId: recordRunPayments
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SalaryPaymentInput"
+        required: true
+      responses:
+        "200":
+          description: "Records that these people were paid, each his whole net pay: the changed rows and the new sums of the run. All of them or nobody. The system sends no money. Needs payroll.run.manage; nobody records his own salary. 404 unknown run; 409 `status` RUN_NOT_LOCKED / NOT_TRACKED; the other refusals are in SalaryPaymentInput. Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunPayments"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/payments/undo:
+    post:
+      tags:
+        - payroll
+      operationId: undoRunPayments
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SalaryPaymentUndoInput"
+        required: true
+      responses:
+        "200":
+          description: "Takes recorded payments back, with a reason: the changed rows, due again, and the new sums of the run. All of them or none. Needs payroll.run.manage; nobody undoes the payment of his own salary. Refusals as for recording. Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunPayments"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/runs/{run_id}/payslips:
     get:
       tags:
@@ -8190,9 +8302,16 @@ paths:
           schema:
             type: string
             format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: "#/components/schemas/WpsFileInput"
+                - type: "null"
       responses:
         "200":
-          description: "The WPS bank file of an APPROVED or LOCKED run (export only: never sent anywhere; contains IBANs and identity numbers)."
+          description: "The WPS bank file of a LOCKED run, for everyone (no body) or for chosen people (export only: never sent anywhere; contains IBANs and identity numbers). Whoever is recorded as paid is left out, with the reason ALREADY_PAID in `skipped`. 409 `status` RUN_NOT_LOCKED before the lock."
           content:
             application/json:
               schema:
@@ -22960,6 +23079,11 @@ components:
         needs_recalculation:
           type: boolean
           description: As on the run.
+        payment:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/PayslipPayment"
+          description: "Whether this salary was paid, and when (T-0150). Sent for a LOCKED month with a payslip, except one locked before payments were recorded."
         payslip:
           oneOf:
             - $ref: "#/components/schemas/PayHistoryPayslip"
@@ -23396,6 +23520,11 @@ components:
             calculated again. False is no promise: the inputs are checked when the run is sent and locked (T-0217).
         net_total:
           $ref: "#/components/schemas/Money"
+        payment:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/RunPaymentSummary"
+          description: "Who was paid and who is still due (T-0150). Sent for a LOCKED run only."
         period_end:
           $ref: "#/components/schemas/CivilDate"
         period_start:
@@ -23501,6 +23630,11 @@ components:
         net_amount:
           $ref: "#/components/schemas/Money"
           description: "gross − deductions (may be negative: warning NET_NEGATIVE)."
+        payment:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/PayslipPayment"
+          description: "Whether this salary was paid, and when (T-0150). Sent when ONE payslip of a LOCKED run is read; left out in the list of a run, and for a month locked before payments were recorded."
         run_id:
           type: string
           format: uuid
@@ -23996,6 +24130,11 @@ components:
         employee_code:
           type: string
           description: The employee number today.
+        full_name_ar:
+          type: string
+          description: "His name: the list of employees is read in pages, so a larger run must not depend on it."
+        full_name_en:
+          type: string
         employee_id:
           type: string
           format: uuid
@@ -24542,11 +24681,351 @@ components:
         - LOCKED
     SkipReason:
       type: string
-      description: Why an employee is left out of the file.
+      description: "Why an employee is left out of the file. ALREADY_PAID: his payment is already recorded (T-0150)."
       enum:
         - NET_NOT_POSITIVE
         - NO_IBAN
         - NO_ID_NUMBER
+        - ALREADY_PAID
+    WpsFileInput:
+      type: object
+      description: "Whom the bank file is for."
+      properties:
+        employee_ids:
+          type:
+            - array
+            - "null"
+          items:
+            type: string
+            format: uuid
+          description: "Employees of the run; omit for everyone. 400 `employee_ids` REQUIRED (an empty list); `employee_ids[n]` NOT_IN_RUN."
+      additionalProperties: false
+    SalaryPaymentStatus:
+      type: string
+      description: "Where the net pay of one locked payslip is. Derived by the server. NOTHING_TO_PAY: The net pay is zero or below. DUE: Not paid yet. HANDED_OVER: HR recorded that the money was given or sent."
+      enum:
+        - NOTHING_TO_PAY
+        - DUE
+        - HANDED_OVER
+    SalaryPaymentAction:
+      type: string
+      description: "What the caller may do with one amount now."
+      enum:
+        - RECORD
+        - UNDO
+    RunPaymentState:
+      type: string
+      description: "How far the payment of a locked run is. Calculated, never set by hand. NOT_TRACKED: Locked before payments were recorded in the system: no record, and nothing can be recorded. NOT_STARTED: Nobody is paid yet. PARTLY: Some are paid, somebody is still due. DONE: Nobody is due."
+      enum:
+        - NOT_TRACKED
+        - NOT_STARTED
+        - PARTLY
+        - DONE
+    RunPaymentSum:
+      type: object
+      description: "People and the sum of their amounts."
+      required:
+        - people
+        - amount
+      properties:
+        people:
+          type: integer
+          format: int64
+        amount:
+          $ref: "#/components/schemas/Money"
+    RunPaymentSummary:
+      type: object
+      description: "The payment of a whole run. Always `to_pay` = `due` + `paid`, and the run's `net_total` = `to_pay` + `below_zero`. All zero when `state` is NOT_TRACKED."
+      required:
+        - state
+        - to_pay
+        - due
+        - paid
+        - below_zero
+      properties:
+        state:
+          $ref: "#/components/schemas/RunPaymentState"
+        to_pay:
+          $ref: "#/components/schemas/RunPaymentSum"
+          description: "Everybody with a net pay above zero."
+        due:
+          $ref: "#/components/schemas/RunPaymentSum"
+          description: "Not paid yet."
+        paid:
+          $ref: "#/components/schemas/RunPaymentSum"
+        below_zero:
+          $ref: "#/components/schemas/RunPaymentSum"
+          description: "Net pay below zero: nothing is paid, and the system never deducts it later by itself. The amount is the negative sum."
+    SalaryPayment:
+      type: object
+      description: "A recorded payment. For HR only: the employee sees PayslipPayment."
+      required:
+        - paid_on
+        - method
+        - reference
+        - method_reason
+        - note
+        - recorded_at
+        - recorded_by_membership_id
+        - recorded_by
+      properties:
+        paid_on:
+          $ref: "#/components/schemas/CivilDate"
+        method:
+          $ref: "#/components/schemas/PayoutMethod"
+        reference:
+          type:
+            - string
+            - "null"
+          description: "The transfer or cheque number."
+        method_reason:
+          type:
+            - string
+            - "null"
+          description: "Why it was not paid through a bank."
+        note:
+          type:
+            - string
+            - "null"
+        recorded_at:
+          $ref: "#/components/schemas/Timestamp"
+        recorded_by_membership_id:
+          type: string
+          format: uuid
+        recorded_by:
+          oneOf:
+            - $ref: "#/components/schemas/EmployeeRef"
+            - type: "null"
+          description: "The person behind it; null for a user without an employee record."
+    RunPaymentItem:
+      type: object
+      description: "One person of a run and where his net pay is."
+      required:
+        - payslip_id
+        - employee
+        - amount
+        - status
+        - version
+        - due_since
+        - payment
+        - allowed_actions
+        - is_own
+      properties:
+        payslip_id:
+          type: string
+          format: uuid
+        employee:
+          $ref: "#/components/schemas/PayslipEmployee"
+          description: "As in the payslip list of the run."
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: "The whole net pay of the locked payslip. Never split or changed."
+        status:
+          $ref: "#/components/schemas/SalaryPaymentStatus"
+        version:
+          type: integer
+          format: int32
+          description: "Send it back as `expected_version`. 0 = nothing was ever recorded; grows with every change."
+        due_since:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+          description: "DUE only: since when, that is since the lock or since the last undo."
+        payment:
+          oneOf:
+            - $ref: "#/components/schemas/SalaryPayment"
+            - type: "null"
+          description: "HANDED_OVER only."
+        allowed_actions:
+          type: array
+          items:
+            $ref: "#/components/schemas/SalaryPaymentAction"
+          description: "What the caller may do now; empty for a reader, for his own salary and when there is nothing to do."
+        is_own:
+          type: boolean
+          description: "The caller's own salary: somebody else records it."
+    RunPayments:
+      type: object
+      description: "The payments of a run."
+      required:
+        - run_id
+        - month
+        - summary
+        - items
+      properties:
+        run_id:
+          type: string
+          format: uuid
+        month:
+          type: string
+          description: "`YYYY-MM`."
+        summary:
+          $ref: "#/components/schemas/RunPaymentSummary"
+          description: "Always of the whole run: the sums of the rows of the full list."
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunPaymentItem"
+          description: "By employee code. The full list: everybody in the run, not in pages. After a change: the changed people. Empty when `summary.state` is NOT_TRACKED."
+    PayslipPayment:
+      type: object
+      description: "What the owner of a payslip may know about its payment (also shown to HR beside the payslip)."
+      required:
+        - status
+        - paid_on
+        - method
+      properties:
+        status:
+          $ref: "#/components/schemas/SalaryPaymentStatus"
+        paid_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+          description: "HANDED_OVER only."
+        method:
+          oneOf:
+            - $ref: "#/components/schemas/PayoutMethod"
+            - type: "null"
+          description: "HANDED_OVER only."
+    SalaryPaymentEventKind:
+      type: string
+      enum:
+        - RECORDED
+        - UNDONE
+    SalaryPaymentEvent:
+      type: object
+      description: "One step in the payment of a payslip."
+      required:
+        - kind
+        - at
+        - by_membership_id
+        - by
+        - reason
+        - payment
+      properties:
+        kind:
+          $ref: "#/components/schemas/SalaryPaymentEventKind"
+        at:
+          $ref: "#/components/schemas/Timestamp"
+        by_membership_id:
+          type: string
+          format: uuid
+        by:
+          oneOf:
+            - $ref: "#/components/schemas/EmployeeRef"
+            - type: "null"
+          description: "Null for a user without an employee record."
+        reason:
+          type:
+            - string
+            - "null"
+          description: "UNDONE: why."
+        payment:
+          $ref: "#/components/schemas/SalaryPayment"
+          description: "The payment that was recorded, or that was undone."
+    SalaryPaymentHistory:
+      type: object
+      description: "The payment of one payslip with everything that happened to it."
+      required:
+        - run_id
+        - month
+        - locked_at
+        - item
+        - events
+      properties:
+        run_id:
+          type: string
+          format: uuid
+        month:
+          type: string
+          description: "`YYYY-MM`."
+        locked_at:
+          $ref: "#/components/schemas/Timestamp"
+          description: "The amount became payable here."
+        item:
+          $ref: "#/components/schemas/RunPaymentItem"
+          description: "Now, as in the list of the run."
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/SalaryPaymentEvent"
+          description: "Newest first."
+    SalaryPaymentTarget:
+      type: object
+      description: "One amount of a change, as the caller saw it."
+      required:
+        - payslip_id
+        - expected_version
+      properties:
+        payslip_id:
+          type: string
+          format: uuid
+          description: "A payslip of this run."
+        expected_version:
+          type: integer
+          format: int32
+          description: "`version` of the row on the screen."
+      additionalProperties: false
+    SalaryPaymentInput:
+      type: object
+      description: "One payment, or the same payment for several people: one date, one method, one reference. The money was given or sent BEFORE this is saved; the system sends nothing. Refusals name the person as `payslips[n]`, and then nothing is stored: 400 OWN_SALARY, NOT_IN_RUN, DUPLICATE; 409 ALREADY_PAID, NOTHING_TO_PAY, STALE (the row changed since it was read). 400 `payslips` REQUIRED (an empty list) or TOO_MANY."
+      required:
+        - payslips
+        - paid_on
+        - method
+        - idempotency_key
+      properties:
+        payslips:
+          type: array
+          items:
+            $ref: "#/components/schemas/SalaryPaymentTarget"
+          description: "1–500 people."
+        paid_on:
+          $ref: "#/components/schemas/CivilDate"
+          description: "From the first day of the salary month (DATE_BEFORE_MONTH) to today in Saudi Arabia (FUTURE_DATE)."
+        method:
+          $ref: "#/components/schemas/PayoutMethod"
+        reference:
+          type:
+            - string
+            - "null"
+          description: "The transfer or cheque number, up to 60 characters (TOO_LONG). Required unless CASH (REFERENCE_REQUIRED). The bank's batch number is enough for everybody."
+        method_reason:
+          type:
+            - string
+            - "null"
+          description: "Why not through a bank, 10–300 characters (LENGTH). Required for CASH and CHEQUE (METHOD_REASON_REQUIRED), refused for BANK_TRANSFER (NOT_ALLOWED). HR only."
+        note:
+          type:
+            - string
+            - "null"
+          description: "Up to 300 characters (TOO_LONG). HR only."
+        idempotency_key:
+          type: string
+          format: uuid
+          description: "A UUID made once per opened form and sent again with every retry: the payment is stored once, and a repeat answers with the rows as they are now. With other content: 409 `idempotency_key` KEY_REUSED."
+      additionalProperties: false
+    SalaryPaymentUndoInput:
+      type: object
+      description: "Takes recorded payments back: the amounts are due again and the history keeps both steps. It brings no money back. Refusals as in SalaryPaymentInput; 409 STALE also when nothing is recorded any more."
+      required:
+        - payslips
+        - reason
+        - idempotency_key
+      properties:
+        payslips:
+          type: array
+          items:
+            $ref: "#/components/schemas/SalaryPaymentTarget"
+          description: "1–500 people."
+        reason:
+          type: string
+          description: "10–300 characters (LENGTH). HR only."
+        idempotency_key:
+          type: string
+          format: uuid
+          description: "As in SalaryPaymentInput."
+      additionalProperties: false
     WpsFile:
       type: object
       description: "The generated file (personal data: IBANs + identity numbers)."
@@ -28119,6 +28598,11 @@ components:
           description: "`YYYY-MM`."
         net_amount:
           $ref: "#/components/schemas/Money"
+        payment:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/PayslipPayment"
+          description: "Whether this salary was paid, and when (T-0150). Left out for a month locked before payments were recorded."
         payslip_id:
           type: string
           format: uuid

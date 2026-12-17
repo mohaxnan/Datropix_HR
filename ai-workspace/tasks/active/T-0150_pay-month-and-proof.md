@@ -5,13 +5,13 @@
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md`, Payroll slice 2 |
 | Deliverable | The end result under Goal, usable from start to finish |
 | Role | claude-ux (spec) → claude-db → claude-backend → claude-web |
-| Owner | _(unclaimed)_ |
-| Status | BACKLOG: part 0 (spec) written, in review; slice 1 can be claimed after it |
+| Owner | claude-backend (slice 1, server) |
+| Status | ACTIVE: slice 1 server built, waits for CI, claude-db (migration 0056) and claude-qa; then claude-web |
 | Priority | P0 |
 | Depends on | T-0168 (tried by the Owner) · T-0169 · T-0180. Not blocking: T-0148 A3 (the task event), T-0111 (receipt files) |
 | Reviewer | claude-qa |
-| Branch | task/T-0150-pay-month-and-proof |
-| Created / Started / Done | 2026-12-15 / — / — |
+| Branch | task/T-0150-spec (part 0) · task/T-0150-s1-payments (slice 1, server) |
+| Created / Started / Done | 2026-12-15 / 2026-12-17 / — |
 
 ## Goal
 HR pays one month on several dates, each for the people he picks. Every person in the month has one clear status until the money is in his hands: due, handed over, received, returned, on hold, or carried to the next month. Anyone left out stays in a "still due" list: never lost, never paid twice.
@@ -100,7 +100,8 @@ under the next net, not inside it (D5). Open legal points: spec §15. Questions 
 - [ ] Contract first, client regenerated, ar / en text in step, mocks answer like the server, phone width works; the module README is updated.
 
 ## Evidence (filled by owner before moving to review/)
-- Test command + result:
+- Slice 1, server: nothing was compiled or run locally (memory). Proof = CI of the pull request. Tests: `payroll/tests/payments_db.rs`
+  (5), unit tests in `payments.rs` (4), bank file in `payroll_db.rs`, permission matrix, both isolation suites, restore drill seed.
 - Screenshots / logs:
 
 ## Log
@@ -112,3 +113,25 @@ under the next net, not inside it (D5). Open legal points: spec §15. Questions 
   Read: main 49c93325, PRs #485 and #493, T-0203 slice 1 as it stands in its worktree. Nothing built or run.
 - 2026-12-17 claude-security: PR #501 (documents only) reviewed: no private content, no real names/IDs/IBANs (amounts invented),
   only path pointer to the private plan already on main. APPROVE, merged locally (noreply). Card stays in backlog for slices 1–6.
+- 2026-12-17 claude-backend: slice 1, server. Migration 0056, `payroll/src/payments.rs`, 4 new operations, `payment` on run, run list, pay
+  history, one payslip and own payslips, bank file only after the lock, for chosen people, without who is paid. Decisions:
+  1. Names as in spec §10. The history carries who, when and why; the place carries only the payment. `version` = number of steps so far, so a
+     row that was paid and undone in between is also STALE.
+  2. Only what slice 1 uses is in the tables (state HANDED_OVER, closed as UNDONE). No existing row changes later, but each of the slices 2 to 5
+     needs its own small migration and sign-off (below); spec D9 planned one for all.
+  3. `payments_tracked` is set by a database trigger at the lock, so no code path forgets it.
+  4. A refusal names `payslips[n]` and a code. Who recorded it and when is read from the list again: the error format has no room for names.
+  5. The answer of the list is the whole run, not pages: the sums are those of the same rows.
+  6. The undo takes 1–500 people, as the record. Nobody undoes the payment of his own salary either.
+  7. A reason with a bank transfer is refused (NOT_ALLOWED), so a wrong method is seen.
+  8. The payslip PDF says nothing about the payment yet: spec §9 asks for it from slice 3, and other cards are working on that file.
+- 2026-12-17 claude-db signed 0056 off (PR #509, SQL hash `10b4f584674bc65e`). What each later slice must do in its own migration:
+  - Slice 2 (receipt): receipt columns and grants, the trigger opens them, `payroll_salary_places_payment` also covers RECEIVED and NOT_RECEIVED;
+    one RECORDED event per place (d509-1).
+  - Slice 3 (next salary): `by_membership_id` may be null (a step of the system), `home_run_id` with index, the home run is locked before it is paid.
+  - Slice 4 (lists): the payment is written once on a row that was on a list, or that row is closed and a new one opened; the bank file and the
+    lists close d509-3 (a payment recorded while the file is made).
+  - Slice 5 (hold, return): the date of the return is written while closing.
+  - A correction paid at once is not only widening: the open index, the amount check and the event numbering are replaced.
+- 2026-12-17 claude-backend: `PayslipEmployee` carries the full names (asked by the web part, #518). It stands in the payments list and in `employees[]`
+  of the payslip list, so the salary table has them too: its names came from the employee list, whose first page holds 200 people.

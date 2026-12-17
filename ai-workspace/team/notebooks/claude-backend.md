@@ -22,6 +22,12 @@
   calculation, for everybody or one person. A new `PayLine` field needs every test literal (`payroll`, `reports`).
   LESSONS: the OpenAPI schema names of all crates share one space (`CorrectionStatus` was taken by attendance): prefix them; what runs have taken
   is read from their payslips after the row lock, in a second statement, because the first one keeps its old snapshot.
+- 2026-12-17 T-0150 slice 1, who was paid (branch task/T-0150-s1-payments, worktree `.claude/worktrees/be-t0150`, migration 0056): `payroll/src/payments.rs`.
+  One open row in `payroll_salary_places` per paid payslip, none = still due; `payroll_payment_events` = history and version. Next slices: widen
+  `moves()`, the CHECKs and the trigger `payroll_salary_places_check`. Not compiled locally.
+  LESSONS: a fixture that needs a LOCKED run cannot make it in one INSERT: the isolation suite seeds four locked months whose ids sort last,
+  because `some_id` and the probes take the first run; a trigger that looks a parent up must let an unknown one pass, so that the foreign
+  key or RLS answers (23503 / 42501); the contract text can be made from the Rust types with a small script.
 - 2026-12-16 IN REVIEW T-0206 slice 1, all requests of the company, server (branch task/T-0206-all-requests-of-the-company-s1, worktree
   `.claude/worktrees/be-t0206`, no migration): `approvals/src/overview.rs` + `reports/src/all_requests.rs`. Slice 2 = branch `…-s2`, on top of it:
   `approvals/src/remind.rs` (press + daily scan), `reports/src/request_print.rs` (PDF), setting `approvals.remind_before_days`; no migration.

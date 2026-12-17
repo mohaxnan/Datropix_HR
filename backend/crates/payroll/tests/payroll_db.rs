@@ -1,7 +1,7 @@
 //! T-0121 payroll against a real PostgreSQL (TestDb): pay components + a recurring component, a
 //! November run of one legal entity with attendance (absence, late), approved unpaid leave (leave
 //! module), overtime and one-off entries, GOSI per regime, the exact payslip amounts, the comparison
-//! with October, review → approvals (owner) → worker job → APPROVED, the WPS file, the manual lock,
+//! with October, review → approvals (owner) → worker job → APPROVED, the manual lock, the WPS file,
 //! database-level immutability, permissions and tenant isolation. Synthetic data only.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -32,7 +32,7 @@ use payroll::runs::{
     EntryKind, PayrollRunInput, RunEntry, RunEntryInput, RunEntryUpdate, RunStatus,
 };
 use payroll::work_days::UnpaidReason;
-use payroll::wps::SkipReason;
+use payroll::wps::{SkipReason, WpsFileInput};
 use secrets::{ColumnRef, FieldRef, Keyring, LocalKek};
 use uuid::Uuid;
 
@@ -556,8 +556,9 @@ async fn a_month_runs_from_draft_to_locked_with_exact_amounts() {
         .unwrap_err();
     assert_eq!(error.code, ErrorCode::Forbidden);
 
-    // The bank file needs an approved run.
-    let error = payroll::wps::export(module, &hr, &meta(), run.id)
+    // The bank file needs a locked run.
+    let everyone = WpsFileInput::default();
+    let error = payroll::wps::export(module, &hr, &meta(), run.id, &everyone)
         .await
         .unwrap_err();
     assert_eq!(error.code, ErrorCode::Conflict);
@@ -641,8 +642,20 @@ async fn a_month_runs_from_draft_to_locked_with_exact_amounts() {
     assert!(approved.approved_at.is_some());
     drain(&w).await;
 
+    // The bank file waits for the lock (T-0150).
+    let error = payroll::wps::export(module, &hr, &meta(), run.id, &everyone)
+        .await
+        .unwrap_err();
+    assert_eq!(error.details[0].code, "RUN_NOT_LOCKED");
+
+    // The manual lock; a locked run never changes again.
+    let locked = payroll::runs::lock(module, &hr, &meta(), run.id)
+        .await
+        .unwrap();
+    assert_eq!(locked.status, RunStatus::Locked);
+
     // The WPS file: the Saudi is paid, the expat has no IBAN, no-contract has no pay.
-    let file = payroll::wps::export(module, &hr, &meta(), run.id)
+    let file = payroll::wps::export(module, &hr, &meta(), run.id, &everyone)
         .await
         .unwrap();
     assert_eq!(file.record_count, 1);
@@ -662,11 +675,6 @@ async fn a_month_runs_from_draft_to_locked_with_exact_amounts() {
     assert!(skipped.contains(&(w.expat, SkipReason::NoIban)));
     assert!(skipped.contains(&(w.no_contract, SkipReason::NetNotPositive)));
 
-    // The manual lock; a locked run never changes again.
-    let locked = payroll::runs::lock(module, &hr, &meta(), run.id)
-        .await
-        .unwrap();
-    assert_eq!(locked.status, RunStatus::Locked);
     let error = payroll::runs::lock(module, &hr, &meta(), run.id)
         .await
         .unwrap_err();
@@ -4988,6 +4996,8 @@ async fn the_payslip_list_says_who_the_people_are() {
     };
     let saudi = of(w.saudi);
     assert_eq!(saudi.employee_code, "SAU01");
+    assert_eq!(saudi.full_name_ar, "موظف تجريبي");
+    assert_eq!(saudi.full_name_en, "Synthetic Employee");
     assert_eq!(saudi.org_unit_name_ar.as_deref(), Some("المالية"));
     assert_eq!(saudi.org_unit_name_en.as_deref(), Some("Finance"));
     assert_eq!(saudi.job_title_ar.as_deref(), Some("محاسب"));
@@ -5666,7 +5676,11 @@ async fn a_run_is_not_sent_when_anything_changed_its_pay() {
     approve(&w, run).await;
     lock(&w, run).await;
     set_basic_salary(&w, w.saudi, 2_000_000).await;
-    assert_eq!(payslip_of(&w, run, w.saudi).await, checked);
+    let mut locked = payslip_of(&w, run, w.saudi).await;
+    // The lock adds one thing beside the payslip: the salary is now due (T-0150).
+    let payment = locked.payment.take().unwrap();
+    assert_eq!(payment.status, payroll::payments::SalaryPaymentStatus::Due);
+    assert_eq!(locked, checked);
     assert_eq!(state(&w, run).await, (RunStatus::Locked, false));
     w.db.drop_database().await;
 }

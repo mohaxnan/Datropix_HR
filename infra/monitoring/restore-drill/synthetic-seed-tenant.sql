@@ -456,4 +456,30 @@ FROM time_sheet_days WHERE tenant_id = :'tenant'::uuid;
 INSERT INTO time_sheet_events (tenant_id, sheet_id, kind, version_id, actor_membership_id)
 SELECT tenant_id, sheet_id, 'CONFIRMED', id, confirmed_by_membership_id
 FROM time_sheet_versions WHERE tenant_id = :'tenant'::uuid;
+-- T-0150 (migration 0056): a locked month; every payment is recorded, then the first one is undone.
+INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end)
+SELECT tenant_id, id, DATE '2026-01-01', DATE '2026-01-31' FROM legal_entities WHERE tenant_id = :'tenant'::uuid;
+INSERT INTO payroll_payslips (tenant_id, run_id, employee_id, employee_code, days_in_period, employed_days, gross_amount,
+                              deduction_amount, net_amount, employer_contribution, lines, facts)
+SELECT e.tenant_id, r.id, e.id, e.employee_code, 31, 31, 500000, 0, 500000, 0, '[]',
+       '{"absent_days": 0, "late_minutes": 0, "unpaid_leave_days": 0, "overtime_minutes": 0, "attendance_computed_to": null}'
+FROM employees AS e JOIN payroll_runs AS r ON r.tenant_id = e.tenant_id AND r.legal_entity_id = e.legal_entity_id
+WHERE e.tenant_id = :'tenant'::uuid AND r.period_start = DATE '2026-01-01';
+UPDATE payroll_runs SET status = 'CALCULATED', calculated_at = now() WHERE tenant_id = :'tenant'::uuid AND period_start = DATE '2026-01-01';
+UPDATE payroll_runs SET status = 'REVIEWED', reviewed_at = now() WHERE tenant_id = :'tenant'::uuid AND period_start = DATE '2026-01-01';
+UPDATE payroll_runs SET status = 'APPROVED', approved_at = now() WHERE tenant_id = :'tenant'::uuid AND period_start = DATE '2026-01-01';
+UPDATE payroll_runs SET status = 'LOCKED', locked_at = now() WHERE tenant_id = :'tenant'::uuid AND period_start = DATE '2026-01-01';
+INSERT INTO payroll_salary_places (tenant_id, run_id, employee_id, amount, state, paid_on, method, reference)
+SELECT p.tenant_id, p.run_id, p.employee_id, p.net_amount, 'HANDED_OVER', DATE '2026-01-28', 'BANK_TRANSFER', 'TRX-1'
+FROM payroll_payslips AS p JOIN payroll_runs AS r ON r.tenant_id = p.tenant_id AND r.id = p.run_id
+WHERE p.tenant_id = :'tenant'::uuid AND r.payments_tracked;
+INSERT INTO payroll_payment_events (tenant_id, place_id, run_id, employee_id, seq, kind, by_membership_id)
+SELECT s.tenant_id, s.id, s.run_id, s.employee_id, 1, 'RECORDED',
+       (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = s.tenant_id ORDER BY m.id LIMIT 1)
+FROM payroll_salary_places AS s WHERE s.tenant_id = :'tenant'::uuid;
+INSERT INTO payroll_payment_events (tenant_id, place_id, run_id, employee_id, seq, kind, reason, by_membership_id)
+SELECT tenant_id, place_id, run_id, employee_id, 2, 'UNDONE', 'Synthetic reason', by_membership_id
+FROM payroll_payment_events WHERE tenant_id = :'tenant'::uuid ORDER BY place_id LIMIT 1;
+UPDATE payroll_salary_places SET closed_at = now(), closed_as = 'UNDONE'
+WHERE tenant_id = :'tenant'::uuid AND id IN (SELECT place_id FROM payroll_payment_events WHERE kind = 'UNDONE');
 COMMIT;
