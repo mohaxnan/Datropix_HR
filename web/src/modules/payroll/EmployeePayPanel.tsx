@@ -4,12 +4,13 @@ import { Dialog, DialogDescription, DialogTitle, DrawerContent } from '@/compone
 import { InlineMessage } from '@/components/ui/field';
 import { PEOPLE_PATHS } from '@/modules/people/paths';
 import { useMonthLabel } from '@/modules/time/timeUi';
+import { AttendanceFacts } from './AttendanceFacts';
 import { CarriedForwardSection } from './CarriedForward';
 import { EntryList, type EntryListProps } from './EntryList';
 import { entriesOfLine, lineSource } from './lineSource';
 import { OvertimeRow } from './OvertimeExplanation';
 import { PAYROLL_PATHS } from './paths';
-import { carriedOf, formatHours, linesOfKind, notPricedOf } from './payrollModel';
+import { carriedOf, formatHours, linesOfKind, warningText } from './payrollModel';
 import { ENTRY_KINDS, type EntryKind, type PayLine, type Payslip, type RunEntry } from './payrollTypes';
 import { Sar } from './payrollUi';
 import { AddEntryButton } from './RunTableEntries';
@@ -54,6 +55,7 @@ export function EmployeePayPanel({
   const mine = items.filter((entry) => entry.employee_id === employeeId);
   const calculated = mine.filter((entry) => !isNew(entry));
   const pending = mine.some(isNew) || ENTRY_KINDS.some((kind) => changes.of(employeeId, kind));
+  const fromSheet = payslip?.facts.attendance?.overtime_minutes ?? 0;
   const link = 'text-sm text-primary underline-offset-4 hover:underline';
 
   return (
@@ -98,11 +100,12 @@ export function EmployeePayPanel({
                   <Sar halalas={payslip.net_amount} unit />
                 </span>
               </div>
-              <Lines title={t('payslip.earnings')} lines={linesOfKind(payslip.lines, 'EARNING')} total={payslip.gross_amount} entries={calculated} lineLabel={lineLabel} />
+              <Lines title={t('payslip.earnings')} lines={linesOfKind(payslip.lines, 'EARNING')} facts={payslip.facts} total={payslip.gross_amount} entries={calculated} lineLabel={lineLabel} />
               <Lines title={t('payslip.deductions')} lines={linesOfKind(payslip.lines, 'DEDUCTION')} total={payslip.deduction_amount} entries={calculated} lineLabel={lineLabel} />
             </>
           ) : null}
           <Section title={t('panel.entered')}>
+            {fromSheet > 0 ? <p className="mb-2 text-sm">{t('runAttendance.inPanel', { h: t('payslip.hours', { h: formatHours(fromSheet) }) })}</p> : null}
             {mine.length === 0 ? <p className="text-sm text-muted-foreground">{t('panel.nothingEntered')}</p> : null}
             {mine.some((entry) => entry.kind === 'OVERTIME') ? <p className="text-sm text-muted-foreground">{t('cell.overtimeRate')}</p> : null}
             <EntryList {...list} items={items} entries={mine} kinds onEmptied={() => bodyRef.current?.focus()} />
@@ -115,12 +118,17 @@ export function EmployeePayPanel({
             ) : null}
           </Section>
           {payslip?.work_days ? <WorkDaysSection days={payslip.work_days} /> : null}
+          {payslip?.facts.attendance ? (
+            <Section title={t('fact.title')}>
+              <AttendanceFacts payslip={payslip} />
+            </Section>
+          ) : null}
           {payslip ? <CarriedForwardSection lines={carriedOf(payslip)} /> : null}
           {payslip && payslip.warnings.length > 0 ? (
             <Section title={t('payslip.warnings')}>
               <ul className="list-disc ps-5 text-sm text-warning-fg">
                 {payslip.warnings.map((warning) => (
-                  <li key={warning}>{t(`warning.${warning}`, { defaultValue: warning, ...notPricedOf(payslip) })}</li>
+                  <li key={warning}>{warningText(t, payslip, warning)}</li>
                 ))}
               </ul>
             </Section>
@@ -145,12 +153,15 @@ export function Section({ title, children }: { title: string; children: ReactNod
 export function Lines({
   title,
   lines,
+  facts,
   total,
   entries,
   lineLabel,
 }: {
   title: string;
   lines: PayLine[];
+  /** Those of the payslip: they say whether overtime came from the attendance sheet. */
+  facts?: Payslip['facts'];
   total: number;
   entries: readonly RunEntry[];
   lineLabel: (line: PayLine) => string;
@@ -190,7 +201,7 @@ export function Lines({
                 <th scope="row" className="py-2 text-start font-normal wrap-anywhere">
                   {lineLabel(line)}{' '}
                   <span className="block text-xs text-muted-foreground">
-                    {[t(`panel.source.${lineSource(line, entries)}`), quantity(line), line.rate_bp === null ? null : t('payslip.rate', { rate: (line.rate_bp / 100).toFixed(2) })]
+                    {[t(`panel.source.${lineSource(line, entries, facts)}`), quantity(line), line.rate_bp === null ? null : t('payslip.rate', { rate: (line.rate_bp / 100).toFixed(2) })]
                       .filter(Boolean)
                       .join(' · ')}
                   </span>{' '}

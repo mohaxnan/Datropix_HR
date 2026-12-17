@@ -17,6 +17,7 @@ import { createPayrollDb, createPayrollHandlers, linkPayrollApprovals } from './
 import { createPeopleHandlers, linkDecisionPapers } from './peopleHandlers';
 import { createReportsDb, createReportsHandlers } from './reportsHandlers';
 import { createScheduleDb, createScheduleHandlers } from './scheduleHandlers';
+import { createAttendanceMock } from './runAttendanceMock';
 import { createSettingsHandlers } from './settingsHandlers';
 import { createSheetDb, createSheetHandlers } from './sheetHandlers';
 import { createTaskRulesDb, createTaskRulesHandlers } from './taskRulesMock';
@@ -72,6 +73,18 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   linkTaskRules(taskRules, tasks, approvals);
   const leave = createLeaveDb({ employees: people.employees, approvals, files, opensPapers: true });
   leave.types.find((type) => type.code === 'SICK')!.paper_after_days = 1;
+  const sheets = createSheetDb(time, { owner: true, seed: true });
+  // As a company that never touched the setting: the run follows the sheet that is confirmed on its own page.
+  payroll.attendance = createAttendanceMock({
+    source: 'CONFIRMED_SHEET',
+    sheet: ({ legal_entity_id: entity, month }) => {
+      const confirmed = sheets.records.get(`${entity}|${month}`)?.confirmed?.sheet;
+      const by = people.employees.find(({ id }) => id === confirmed?.confirmed_by?.id) ?? null;
+      return confirmed ? { version_no: confirmed.version_no ?? 1, confirmed_at: confirmed.confirmed_at!, confirmed_by: by, without_effect: confirmed.without_effect } : null;
+    },
+    overtime: new Map(people.employees.slice(1, 4).map(({ id }) => [id, 120])),
+    sourceBefore: 'LIVE',
+  });
   const handlers: RequestHandler[] = [
     http.get('*/health', () => HttpResponse.json({ status: 'OK', version: 'mock' })),
     http.get('*/v1/auth/session', () =>
@@ -98,7 +111,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     ...createLeaveHandlers(leave),
     ...createScheduleHandlers(createScheduleDb({ people })),
     ...createTimeHandlers(time),
-    ...createSheetHandlers(createSheetDb(time, { owner: true, seed: true })),
+    ...createSheetHandlers(sheets),
     ...createTodayHandlers(),
     ...createPayrollHandlers(payroll),
     ...createLoansHandlers(loans),

@@ -414,7 +414,7 @@ function Sheet({ sheetKey, entityName, onConfirmed }: { sheetKey: SheetKey; enti
             onClose={() => setConfirming(false)}
             onDone={() => {
               setConfirming(false);
-              setMessage({ tone: 'success', text: t('confirm.done', { month: monthLabel(month) }) });
+              setMessage({ tone: 'success', text: `${t('confirm.done', { month: monthLabel(month) })} ${t(`confirm.next.${value.sheet.policy.attendance_source}`)}` });
               changed('confirm');
               // Keeps this month on screen: without a month in the link the page moves on to the next one.
               navigate(TIME_PATHS.sheet(entity, month), { replace: true });
@@ -461,15 +461,17 @@ function SheetBody({ stale, onRefresh }: { stale: boolean; onRefresh: () => void
     );
   }
   const noPunches = isWithoutPunches(sheet);
+  const source = sheet.policy.attendance_source;
+  const paySent = isPaySent(sheet.pay_run_state);
   return (
     <div className="flex flex-col gap-6">
       <SheetHead />
       <Steps />
       {isConfirmed ? <ConfirmedNote /> : null}
       <InlineMessage tone="info">
-        <p>{t('payTruth')}</p>
-        {/* Until part 3: what the pay run does not take from here, HR has to do there. */}
-        {manages ? <p className="mt-1">{t('payMeanwhile')}</p> : null}
+        {/* A run that was sent keeps the way it was calculated, whatever the company chose since. */}
+        <p>{t(`pay.truth.${paySent ? 'SENT' : source}`)}</p>
+        {manages && !paySent ? <p className="mt-1">{t(`pay.do.${source}`)}</p> : null}
         {manages && permissions.can(PERMISSION.payrollRunRead) ? (
           <Link href={PAYROLL_PATHS.runs} className="mt-1 inline-block font-medium underline underline-offset-4">
             {t('payLink')}
@@ -609,16 +611,17 @@ function SheetHead() {
   );
 }
 
-/** ①②③ — where the month stands. Payroll does not read the sheet yet: the third step says so. */
+/** ①②③ — where the month stands. The third step says so when the company takes attendance from elsewhere. */
 function Steps() {
   const { t } = useSheetTranslation();
   const { sheet } = useSheet();
-  const current = sheet.status === 'CONFIRMED' ? 2 : sheet.counts.open_items === 0 && sheet.computed_to !== null ? 1 : 0;
+  const current = sheet.status === 'CONFIRMED' ? (isPaySent(sheet.pay_run_state) ? 3 : 2) : sheet.counts.open_items === 0 && sheet.computed_to !== null ? 1 : 0;
   return (
     <ol aria-label={t('steps.label')} className="flex flex-col gap-2 text-sm sm:flex-row sm:gap-6">
       {(['review', 'confirm', 'payroll'] as const).map((step, index) => {
-        const isCurrent = index === current && step !== 'payroll';
-        const state = step === 'payroll' ? 'later' : index < current ? 'done' : isCurrent ? 'current' : 'next';
+        const apart = step === 'payroll' && sheet.policy.attendance_source !== 'CONFIRMED_SHEET';
+        const isCurrent = index === current && !apart;
+        const state = apart ? 'apart' : index < current ? 'done' : isCurrent ? 'current' : 'next';
         return (
           <li key={step} aria-current={isCurrent ? 'step' : undefined} className={cn('flex items-center gap-2', !isCurrent && 'text-muted-foreground')}>
             <span

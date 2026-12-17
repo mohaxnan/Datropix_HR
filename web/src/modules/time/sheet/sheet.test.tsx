@@ -29,25 +29,25 @@ afterEach(() => {
 });
 
 describe('the page', () => {
-  it('says in plain words that no decision and no confirmation changes any pay yet', async () => {
+  it('says in plain words that the pay run takes its numbers from here', async () => {
     const setup = setUp();
     setup.drop(1, DAYS[2]!);
     await open(setup);
     expect(screen.getByRole('heading', { level: 1, name: 'Monthly attendance sheet' })).toBeInTheDocument();
-    expect(screen.getByText(/do not change any pay now\. A payroll run .* does not read the confirmed sheet yet\./)).toBeInTheDocument();
+    expect(screen.getByText(/^The pay run takes its attendance numbers from this sheet once it is confirmed: an excused absence is not deducted/)).toBeInTheDocument();
     const steps = within(screen.getByRole('list', { name: 'Steps of the month' })).getAllByRole('listitem');
     expect(steps.map((step) => step.textContent)).toEqual([
       expect.stringContaining('Current step'),
       expect.stringContaining('Next step'),
-      expect.stringContaining('Calculate payroll from the sheet Not available yet'),
+      expect.stringContaining('Calculate payroll from the sheet Next step'),
     ]);
     expect(screen.getAllByText('1 row needs a decision')).toHaveLength(1);
     expect(screen.getByText('4 employees')).toBeInTheDocument();
   });
 
-  it('tells HR what to do in the pay run meanwhile, and a manager only that no pay changes', async () => {
+  it('tells HR not to enter accepted overtime again, and a manager only where pay comes from', async () => {
     const first = await open(setUp());
-    expect(screen.getByText(/^Until it does: add the overtime you accept to the pay run yourself\. An absence you excuse is still deducted/)).toBeInTheDocument();
+    expect(screen.getByText(/^Do not enter overtime you accept here in the pay run too/)).toBeInTheDocument();
     // HR of attendance without access to payroll gets no link that would refuse him.
     expect(screen.queryByRole('link', { name: 'Open the payroll runs' })).not.toBeInTheDocument();
     first.unmount();
@@ -55,8 +55,28 @@ describe('the page', () => {
     expect(screen.getByRole('link', { name: 'Open the payroll runs' })).toHaveAttribute('href', '/payroll/runs');
     second.unmount();
     await open(setUp(), { permissions: MANAGER });
-    expect(screen.getByText(/do not change any pay now/)).toBeInTheDocument();
-    expect(screen.queryByText(/^Until it does/)).not.toBeInTheDocument();
+    expect(screen.getByText(/^The pay run takes its attendance numbers from this sheet/)).toBeInTheDocument();
+    expect(screen.queryByText(/^Do not enter overtime/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['LIVE', /attendance as it is at calculation time, so it does not take its numbers from this sheet/, /An absence you excuse is still deducted there/],
+    ['NONE', /attendance does not affect pay, so your decisions here change no pay/, /^Add overtime you want to pay to the pay run yourself/],
+  ] as const)('a company that chose %s reads that the sheet changes no pay, and what to enter itself (T-0149)', async (source, truth, todo) => {
+    const setup = setUp();
+    setup.sheet.policy.attendance_source = source;
+    await open(setup);
+    expect(screen.getByText(truth)).toBeInTheDocument();
+    expect(screen.getByText(todo)).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Steps of the month' })).toHaveTextContent('The run does not take attendance from the sheet');
+  });
+
+  it('a run that was sent: the page does not claim which numbers it used', async () => {
+    const setup = setUp();
+    setup.sheet.payRuns.set(`${ENTITY}|${MONTH}`, 'LOCKED');
+    await open(setup);
+    expect(screen.getByText(/was already sent, so nothing on this sheet changes its numbers/)).toBeInTheDocument();
+    expect(screen.queryByText(/^Do not enter overtime/)).not.toBeInTheDocument();
   });
 
   it('reads in Arabic', async () => {
@@ -282,7 +302,7 @@ describe('several rows at once', () => {
     await user.click(within(screen.getByRole('group', { name: 'Actions on the selected rows' })).getByRole('button', { name: 'Confirm absence' }));
     const dialog = await screen.findByRole('dialog', { name: 'Confirm absence: 3 rows' });
     expect(within(dialog).getByText('Confirm absence: 3 days, 3 employees.')).toBeInTheDocument();
-    expect(within(dialog).getByText('This does not change any pay now.')).toBeInTheDocument();
+    expect(within(dialog).getByText('The pay run takes its attendance numbers from this sheet once it is confirmed.')).toBeInTheDocument();
 
     // One of them punches outside the allowed time meanwhile: his day is another one now.
     setup.punch(2, DAYS[3]!, '12:00', 'IN');
@@ -382,7 +402,8 @@ describe('all employees and the side panel', () => {
     expect(await within(panel).findByRole('button', { name: /^Confirm absence: / })).toBeInTheDocument();
     await user.click(await within(panel).findByRole('button', { name: 'Leave out of the sheet' }));
     const dialog = await screen.findByRole('dialog', { name: `Leave ${setup.name(1)} out of the sheet` });
-    expect(within(dialog).getByText(/It does not change any pay now\./)).toBeInTheDocument();
+    expect(within(dialog).getByText(/^The salary is paid with no effect from attendance/)).toBeInTheDocument();
+    expect(within(dialog).queryByText(/changes no pay/)).toBeNull();
     await user.type(within(dialog).getByLabelText(/Reason/), 'File is late');
     await user.click(within(dialog).getByRole('button', { name: 'Leave out of the sheet' }));
     expect(await within(panel).findByText('Left out of the sheet. Reason: File is late')).toBeInTheDocument();

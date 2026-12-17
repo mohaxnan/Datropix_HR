@@ -1,0 +1,358 @@
+import { todayCivilDate } from '@datropix/date-utils';
+import { screen, waitFor, within } from '@testing-library/react';
+import { http, HttpResponse, type RequestHandler } from 'msw';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { PERMISSION, grantedPermissions } from '@/lib/permissions';
+import { createMockApiClient } from '@/mocks/mockApiClient';
+import { approveRun, createPayrollDb, createPayrollHandlers } from '@/mocks/payrollHandlers';
+import { createPeopleDb } from '@/mocks/peopleData';
+import { createPeopleHandlers } from '@/mocks/peopleHandlers';
+import { type ConfirmedSheet, createAttendanceMock } from '@/mocks/runAttendanceMock';
+import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
+import { renderScreen } from '@/test/fakeApi';
+import { lineSource } from './lineSource';
+import { PayrollRunPage } from './PayrollRunPage';
+import { PayslipPage } from './PayslipPage';
+import { payrollApi } from './payrollApi';
+import { notPricedOf } from './payrollModel';
+import type { PayLine, Payslip } from './payrollTypes';
+
+// Payroll takes attendance from the confirmed sheet (T-0149 part 4b).
+vi.setConfig({ testTimeout: 30_000 });
+
+const READ = [PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunLock, PERMISSION.timeAttendanceRead];
+const ALL = grantedPermissions([...READ, PERMISSION.payrollRunManage]);
+const MONTH = monthOf(todayCivilDate());
+
+async function setup({ calculated = true, extra = [] }: { calculated?: boolean; extra?: RequestHandler[] } = {}) {
+  const people = createPeopleDb({ count: 8 });
+  const db = createPayrollDb({ people });
+  const run = db.runs.find((candidate) => candidate.month === MONTH)!;
+  const paid = people.employees.filter((employee) => employee.legal_entity_id === run.legal_entity_id && employee.status === 'ACTIVE');
+  const [first, second] = paid as [(typeof paid)[number], (typeof paid)[number]];
+  let sheet: ConfirmedSheet | null = null;
+  db.attendance = createAttendanceMock({ source: 'CONFIRMED_SHEET', sheet: () => sheet, overtime: new Map([[first.id, 120]]) });
+  const sent: string[] = [];
+  const note = http.post('*/v1/payroll/runs/:runId/review', ({ request }) => void sent.push(new URL(request.url).search));
+  const client = createMockApiClient([...extra, note, ...createPeopleHandlers(people), ...createPayrollHandlers(db)]);
+  const api = {
+    db, run, client, first, second, sent,
+    confirm: (n = 1) => {
+      sheet = { version_no: n, confirmed_at: '2026-12-02T08:00:00Z', confirmed_by: second };
+    },
+    reopen: () => {
+      sheet = null;
+    },
+    calculate: () => payrollApi.calculate(client, run.id),
+    overtime: (minutes = 120) => payrollApi.addEntry(client, run.id, { employee_id: first.id, kind: 'OVERTIME', overtime_minutes: minutes }),
+    slip: () => db.payslips.get(run.id)!.find((slip) => slip.employee_id === first.id)!,
+    show: (permissions = ALL, locale: 'ar' | 'en' = 'en') => renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions, locale }),
+  };
+  if (calculated) await api.calculate();
+  return api;
+}
+
+type Shown = ReturnType<Awaited<ReturnType<typeof setup>>['show']>;
+
+const block = () => screen.findByRole('region', { name: 'Attendance in this run' });
+async function send(user: Shown['user']) {
+  await user.click(await screen.findByRole('button', { name: /^Reviewed.*send for approval$/ }));
+  await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Yes, send for approval' }));
+}
+const sar = (halalas: number) => (halalas / 100).toLocaleString('en-US', { minimumFractionDigits: 2 });
+
+beforeEach(() => window.history.replaceState(null, '', '/'));
+
+describe('where the run takes attendance from', () => {
+  it('an open sheet: a trial, with the way to the sheet and the overtime it pays by itself', async () => {
+    const api = await setup();
+    api.show();
+    const region = await block();
+    expect(await within(region).findByText(/attendance sheet is not confirmed\. You can calculate as a trial/)).toBeInTheDocument();
+    expect(within(region).getByRole('link', { name: 'Open the attendance sheet' })).toHaveAttribute(
+      'href',
+      `/time/sheet?entity=${api.run.legal_entity_id}&month=${MONTH}`,
+    );
+    expect(within(region).getByText('Overtime from the sheet for 1 employee')).toBeInTheDocument();
+    expect(within(region).getByText(/From the sheet: 2:00 h/)).toBeInTheDocument();
+    expect(within(region).queryByText(/both are paid/)).toBeNull();
+  });
+
+  it('a confirmed sheet: by whom, when and which version; who is left out and what an earlier month adds', async () => {
+    const api = await setup({ calculated: false });
+    api.confirm(3);
+    api.db.attendance.leftOut.add(api.second.id);
+    api.db.attendance.differences.set(api.first.id, [{ month: shiftMonth(MONTH, -1), amount: 20_000 }]);
+    await api.calculate();
+    api.show();
+    const region = await block();
+    expect(await within(region).findByText(/^Attendance numbers come from the confirmed/)).toBeInTheDocument();
+    expect(within(region).getByText(new RegExp(`^Confirmed by ${api.second.full_name_en} on .* · version 3$`))).toBeInTheDocument();
+    expect(within(region).getByText('1 employee is left out of the sheet and paid with no effect from attendance')).toBeInTheDocument();
+    expect(within(region).getByText('1 attendance difference from an earlier month').closest('details')).toHaveTextContent('+200.00');
+  });
+
+  it.each([
+    ['LIVE', /uses attendance as it is at calculation time/],
+    ['NONE', /attendance does not affect pay: no absence/],
+  ] as const)('the source %s says so, without a sheet', async (source, words) => {
+    const api = await setup({ calculated: false });
+    api.db.attendance.source = source;
+    await api.calculate();
+    api.show();
+    const region = await block();
+    expect(await within(region).findByText(words)).toBeInTheDocument();
+    expect(within(region).queryByRole('link', { name: 'Open the attendance sheet' })).toBeNull();
+  });
+
+  it('who may not open the sheet reads who confirms it', async () => {
+    const api = await setup();
+    api.show(grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage]));
+    expect(await within(await block()).findByText('Somebody with access to the attendance sheets confirms it.')).toBeInTheDocument();
+  });
+
+  it('not readable: the rest of the page works, and it can be tried again', async () => {
+    let fails = true;
+    const api = await setup({
+      extra: [http.get('*/v1/payroll/runs/:runId/attendance', () => (fails ? HttpResponse.json({}, { status: 500 }) : undefined))],
+    });
+    const { user } = api.show();
+    const region = await block();
+    expect(await within(region).findByText(/can't be shown\. The rest of the page works/)).toBeInTheDocument();
+    expect(await screen.findByRole('table', { name: 'Employee pay in this run (SAR)' })).toBeInTheDocument();
+    fails = false;
+    await user.click(within(region).getByRole('button', { name: 'Try again' }));
+    expect(await within(region).findByText(/attendance sheet is not confirmed/)).toBeInTheDocument();
+  });
+
+  it('explains the three choices with one example, and what to do before the first run', async () => {
+    const api = await setup();
+    api.db.attendance.sourceBefore = 'LIVE';
+    await api.calculate();
+    api.show();
+    const region = await block();
+    const table = await within(region).findByRole('table', { name: 'What the same employee is paid with each choice', hidden: true });
+    expect(within(table).getAllByRole('row', { hidden: true }).map((row) => row.lastElementChild?.textContent)).toEqual(['Paid', '6,070.83', '5,800.00', '6,000.00']);
+    expect(within(region).getByText('What changed for a company that already runs payroll here?')).toBeInTheDocument();
+    expect(await screen.findByText(/takes attendance from another place than the last locked run did/)).toBeInTheDocument();
+  });
+});
+
+describe('sending', () => {
+  it('an open sheet: refused with what to do, in its order, without asking first', async () => {
+    const api = await setup();
+    const { user } = api.show();
+    await within(await block()).findByText(/attendance sheet is not confirmed/);
+    await user.click(screen.getByRole('button', { name: /^Reviewed.*send for approval$/ }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveFocus();
+    expect(alert).toHaveTextContent("The run was not sent for approval.");
+    expect(within(alert).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      'Confirm the attendance sheet.',
+      'Recalculate the run to take the confirmed numbers.',
+      'Check the numbers, then send the run for approval.',
+    ]);
+    expect(within(alert).getByRole('link', { name: 'Open the attendance sheet' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(api.sent).toEqual([]);
+  });
+
+  it('confirmed meanwhile: calculate again right there, see what changed, then it is sent', async () => {
+    const api = await setup();
+    const { user } = api.show();
+    await within(await block()).findByText(/attendance sheet is not confirmed/);
+    api.confirm();
+    api.db.attendance.overtime.set(api.first.id, 60);
+    const before = api.slip().net_amount;
+    await user.click(screen.getByRole('button', { name: /^Reviewed.*send for approval$/ }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('The attendance sheet, or where the company takes attendance from, changed after the last calculation.');
+    await user.click(within(alert).getByRole('button', { name: 'Recalculate' }));
+    expect(await screen.findByText(/^Recalculated\. Check what changed/)).toBeInTheDocument();
+    expect(api.slip().net_amount).toBeLessThan(before);
+    expect(await within(await block()).findByText(/^Attendance numbers come from the confirmed/)).toBeInTheDocument();
+    await send(user);
+    expect(await screen.findByText('The run was sent for approval.')).toBeInTheDocument();
+    expect(api.run.status).toBe('REVIEWED');
+  });
+
+  it('the server refuses although the page did not know: the same words, and the dialog is gone', async () => {
+    const api = await setup({ calculated: false });
+    api.confirm();
+    await api.calculate();
+    const { user } = api.show();
+    await within(await block()).findByText(/^Attendance numbers come from the confirmed/);
+    api.reopen();
+    await send(user);
+    const alert = await screen.findByRole('alert');
+    await waitFor(() => expect(alert).toHaveTextContent('Confirm the attendance sheet.'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(api.run.status).toBe('CALCULATED');
+  });
+
+  it('overtime on the sheet and by hand: the first button leads to the entries', async () => {
+    const api = await setup({ calculated: false });
+    api.confirm();
+    await api.overtime();
+    await api.calculate();
+    const { user } = api.show();
+    expect(await within(await block()).findByText(/both are paid/)).toBeInTheDocument();
+    await send(user);
+    const dialog = await screen.findByRole('dialog', { name: 'The run was not sent: something may be paid twice' });
+    expect(await within(dialog).findByText(new RegExp(api.first.full_name_en))).toBeInTheDocument();
+    expect(within(dialog).getByText('Overtime from the attendance sheet: 2:00 h')).toBeInTheDocument();
+    expect(within(dialog).getByText('Overtime entered by hand: 2:00 h')).toBeInTheDocument();
+    const paid = api.slip().lines.find((line) => line.code === 'OVERTIME')!.amount;
+    expect(within(dialog).getByText(/^Paid now for all the overtime/)).toHaveTextContent(sar(paid));
+    const buttons = within(dialog).getAllByRole('button').map((button) => button.textContent || button.getAttribute('aria-label'));
+    expect(buttons.slice(0, 2)).toEqual(['Review the entries by hand', 'Both are right']);
+    await user.click(within(dialog).getByRole('button', { name: 'Review the entries by hand' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(await screen.findByRole('region', { name: 'Additions, deductions and overtime' })).toBeInTheDocument();
+    expect(api.run.status).toBe('CALCULATED');
+  });
+
+  it('"both are right" is a second step with the names and amounts; only then it is sent with accept_repeats', async () => {
+    const api = await setup({ calculated: false });
+    api.confirm();
+    await api.overtime();
+    await api.calculate();
+    const { user } = api.show();
+    await send(user);
+    await user.click(await screen.findByRole('button', { name: 'Both are right' }));
+    const sure = await screen.findByRole('dialog', { name: 'Pay both and send the run?' });
+    expect(within(sure).getByText(new RegExp(api.first.full_name_en))).toBeInTheDocument();
+    expect(api.sent).toEqual(['']);
+    await user.click(within(sure).getByRole('button', { name: 'Back' }));
+    await user.click(await screen.findByRole('button', { name: 'Both are right' }));
+    await user.click(await screen.findByRole('button', { name: 'Yes, pay both and send for approval' }));
+    expect(await screen.findByText('The run was sent for approval.')).toBeInTheDocument();
+    expect(api.sent).toEqual(['', '?accept_repeats=true']);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('days added by hand beside a difference that pays a day back: both with their amounts', async () => {
+    const api = await setup({ calculated: false });
+    api.confirm();
+    api.db.attendance.overtime.clear();
+    api.db.attendance.differences.set(api.first.id, [{ month: shiftMonth(MONTH, -1), amount: 20_000 }]);
+    await payrollApi.addEntry(api.client, api.run.id, { employee_id: api.first.id, kind: 'ADDITION', days: 1, note: 'Forgotten day' });
+    await api.calculate();
+    const { user } = api.show();
+    await send(user);
+    const dialog = await screen.findByRole('dialog', { name: /something may be paid twice/ });
+    const added = api.slip().lines.find((line) => line.code === 'WORK_DAYS_ADDED')!.amount;
+    expect(await within(dialog).findByText(/^Days added by hand \(1 day\)/)).toHaveTextContent(sar(added));
+    expect(within(dialog).getByText(/^Attendance difference/)).toHaveTextContent('+200.00');
+  });
+
+  it('the amounts cannot be read: nothing can be accepted unseen', async () => {
+    let fails = false;
+    const api = await setup({
+      calculated: false,
+      extra: [http.get('*/v1/payroll/runs/:runId/payslips', () => (fails ? HttpResponse.json({}, { status: 500 }) : undefined))],
+    });
+    api.confirm();
+    await api.overtime();
+    await api.calculate();
+    const { user } = api.show();
+    await within(await block()).findByText(/both are paid/);
+    await screen.findByRole('table', { name: 'Employee pay in this run (SAR)' });
+    fails = true;
+    await send(user);
+    const dialog = await screen.findByRole('dialog', { name: /something may be paid twice/ });
+    expect(await within(dialog).findByText(/can't be shown, so the run can't be sent now/)).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Both are right' })).toBeNull();
+    fails = false;
+    await user.click(within(dialog).getByRole('button', { name: 'Try again' }));
+    expect(await within(dialog).findByRole('button', { name: 'Both are right' })).toBeInTheDocument();
+  });
+});
+
+describe('locking', () => {
+  it('the sheet changed after sending: the run is back at Calculated, and the words say why', async () => {
+    const api = await setup({ calculated: false });
+    api.confirm();
+    await api.calculate();
+    approveRun(api.db, api.run.id);
+    const { user } = api.show();
+    api.confirm(2);
+    await user.click(await screen.findByRole('button', { name: 'Lock run' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Yes, lock the run' }));
+    const alert = await screen.findByRole('alert');
+    await waitFor(() => expect(alert).toHaveTextContent('The attendance sheet, or where the company takes attendance from, changed'));
+    expect(within(alert).getByRole('button', { name: 'Recalculate' })).toBeInTheDocument();
+    expect(api.run.status).toBe('CALCULATED');
+  });
+});
+
+describe('adding overtime', () => {
+  it('warns before saving when the sheet already pays overtime of this employee', async () => {
+    const api = await setup();
+    const { user } = api.show();
+    const buttons = await screen.findAllByRole('button', { name: new RegExp(`^Add: Hours .*${api.first.full_name_en}`) });
+    await user.click(buttons.find((button) => button.dataset.add === 'OVERTIME')!);
+    expect(await within(await screen.findByRole('dialog')).findByText(/has overtime accepted on the attendance sheet \(2:00 h\)/)).toBeInTheDocument();
+  });
+
+  it('for somebody without it: only the hint; from live attendance: nothing', async () => {
+    const api = await setup();
+    const open = async (user: Shown['user']) => {
+      const buttons = await screen.findAllByRole('button', { name: new RegExp(`^Add: Hours .*${api.second.full_name_en}`) });
+      await user.click(buttons.find((button) => button.dataset.add === 'OVERTIME')!);
+      return screen.findByRole('dialog');
+    };
+    const shown = api.show();
+    expect(await within(await open(shown.user)).findByText(/^Overtime accepted on the attendance sheet is paid by itself/)).toBeInTheDocument();
+    shown.unmount();
+    api.db.attendance.source = 'LIVE';
+    await api.calculate();
+    const dialog = await open(api.show().user);
+    await within(dialog).findByLabelText(/hours/i);
+    expect(within(dialog).queryByText(/attendance sheet/)).toBeNull();
+  });
+});
+
+describe('the payslip', () => {
+  it('names the lines, where the attendance came from and what changed no pay', async () => {
+    const api = await setup({ calculated: false });
+    api.confirm();
+    api.db.attendance.differences.set(api.first.id, [{ month: '2026-10', amount: 0 }]);
+    await api.calculate();
+    const slip = api.slip();
+    Object.assign(slip.facts, { early_leave_minutes: 40, short_minutes: 60, missing_punch_days: 2 });
+    Object.assign(slip.facts.attendance!, { excused_days: 1, overtime_waiting_minutes: 90, not_priced: ['MISSING_PUNCH', 'OVERTIME'] });
+    slip.warnings = ['ATTENDANCE_NOT_PRICED'];
+    slip.lines.push(
+      { code: 'EARLY_LEAVE', kind: 'DEDUCTION', amount: 1_667, quantity: 40, unit: 'MINUTES', rate_bp: null },
+      { code: 'SHORT_HOURS', kind: 'DEDUCTION', amount: 2_500, quantity: 60, unit: 'MINUTES', rate_bp: null },
+    );
+    renderScreen(<PayslipPage runId={api.run.id} employeeId={api.first.id} />, { client: api.client, permissions: ALL, locale: 'en' });
+    const deductions = await screen.findByRole('table', { name: 'Deductions' });
+    expect(within(deductions).getByRole('row', { name: /^Early leave.*16\.67/ })).toBeInTheDocument();
+    expect(within(deductions).getByRole('row', { name: /^Short hours.*25\.00/ })).toBeInTheDocument();
+    expect(screen.getByText('Attendance comes from the confirmed sheet.')).toBeInTheDocument();
+    expect(screen.getByText(/^Of these, from the attendance sheet/)).toHaveTextContent('2:00');
+    expect(screen.getByText(/attendance difference of .* does not change the amount/)).toBeInTheDocument();
+    // What was deducted is not repeated as "changed no pay".
+    expect(screen.getByText(/^Some attendance changed no pay\./)).toHaveTextContent(
+      'Some attendance changed no pay. Days with a missing punch: 2 · Overtime not paid: 1:30 h. Review it before approval.',
+    );
+  });
+
+  it('a payslip from before says nothing about a sheet', () => {
+    const facts = { absent_days: 0, late_minutes: 0, unpaid_leave_days: 0, overtime_minutes: 0, attendance_computed_to: null, early_leave_minutes: 5 } as Payslip['facts'];
+    expect(notPricedOf({ facts })).toEqual({ early: 5, short: 0, missing: 0, overtime: 0 });
+  });
+
+  it('every line names its place', async () => {
+    const api = await setup();
+    const line = (code: string, name_ar?: string) => ({ code, kind: 'EARNING', name_ar }) as PayLine;
+    const { facts } = api.slip();
+    expect(lineSource(line('OVERTIME'), [], facts)).toBe('sheet');
+    expect(lineSource(line('OVERTIME'), [], { ...facts, overtime_minutes: 60 })).toBe('sheetAndEntered');
+    expect(lineSource(line('OVERTIME'), [])).toBe('entered');
+    expect(lineSource(line('ATTENDANCE_DIFFERENCE_2026_11', 'فرق حضور نوفمبر 2026'), [], facts)).toBe('difference');
+    expect(lineSource(line('EARLY_LEAVE'), [])).toBe('attendance');
+  });
+});

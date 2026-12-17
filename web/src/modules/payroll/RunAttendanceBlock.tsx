@@ -1,0 +1,199 @@
+import { CircleCheckIcon, InfoIcon, TriangleAlertIcon } from 'lucide-react';
+import { type ReactNode, useId } from 'react';
+import { Link } from '@/app/router';
+import { Button } from '@/components/ui/button';
+import { InlineMessage } from '@/components/ui/field';
+import { useDateFormatters } from '@/lib/date';
+import { PERMISSION, usePermissions } from '@/lib/permissions';
+import { usePick } from '@/modules/approvals/approvalsUi';
+import { TIME_PATHS } from '@/modules/time/paths';
+import { useMonthLabel } from '@/modules/time/timeUi';
+import { AttendanceSourceHelp } from './AttendanceSourceHelp';
+import { isOpenRun } from './entryMonth';
+import { formatHours } from './payrollModel';
+import type { PayrollRun, RunAttendance } from './payrollTypes';
+import { Sar, useLegalEntities } from './payrollUi';
+import type { LoadedRunAttendance } from './runAttendance';
+import { usePayrollTranslation } from './usePayrollTranslation';
+
+type Employee = RunAttendance['left_out'][number];
+
+const LOOK = {
+  OPEN: { tone: 'warning', icon: TriangleAlertIcon },
+  CHANGED: { tone: 'warning', icon: TriangleAlertIcon },
+  READY: { tone: 'success', icon: CircleCheckIcon },
+  USED: { tone: 'success', icon: CircleCheckIcon },
+  LIVE: { tone: 'info', icon: InfoIcon },
+  NONE: { tone: 'info', icon: InfoIcon },
+} as const;
+
+/** Where the run takes attendance from, whether its sheet is confirmed, and what the sheet pays by itself (spec ux/15 §9). */
+export function RunAttendanceBlock({ run, attendance: { state, refresh } }: { run: PayrollRun; attendance: LoadedRunAttendance }) {
+  const { t } = usePayrollTranslation();
+  const id = useId();
+  return (
+    <section aria-labelledby={id} className="mb-6 flex flex-col gap-2">
+      <h2 id={id} className="text-sm font-semibold">
+        {t('runAttendance.title')}
+      </h2>
+      {state.status === 'loading' ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          {t('runAttendance.loading')}
+        </p>
+      ) : state.status === 'failed' ? (
+        <InlineMessage tone="warning" role="status">
+          <p>{t('runAttendance.failed')}</p>
+          <Button type="button" size="sm" variant="outline" className="mt-2 max-sm:h-11" onClick={() => void refresh()}>
+            {t('approval.retry')}
+          </Button>
+        </InlineMessage>
+      ) : (
+        <Known run={run} attendance={state.data} />
+      )}
+    </section>
+  );
+}
+
+function Known({ run, attendance }: { run: PayrollRun; attendance: RunAttendance }) {
+  const { t } = usePayrollTranslation();
+  const pick = usePick();
+  const dates = useDateFormatters();
+  const monthLabel = useMonthLabel();
+  const mayReadSettings = usePermissions().can(PERMISSION.settingsRead);
+  const { source, state, sheets, overtime, left_out: leftOut, differences } = attendance;
+  const { tone, icon: Icon } = LOOK[state];
+  const sentence =
+    state === 'CHANGED' && source !== 'CONFIRMED_SHEET' ? 'SOURCE_CHANGED' : state === 'LIVE' && !isOpenRun(run) ? 'KEPT_LIVE' : state;
+  return (
+    <>
+      <InlineMessage tone={tone} role="status">
+        <div className="flex items-start gap-2">
+          <Icon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          <div className="flex min-w-0 flex-col items-start gap-1">
+            <p className="font-medium">{t(`runAttendance.state.${sentence}`, { month: monthLabel(run.month) })}</p>
+            {sheets.map((sheet) =>
+              sheet.confirmed_at ? (
+                <p key={sheet.legal_entity_id}>
+                  {t(sheet.confirmed_by ? 'runAttendance.confirmedBy' : 'runAttendance.confirmedAt', {
+                    name: sheet.confirmed_by ? pick(sheet.confirmed_by.full_name_ar, sheet.confirmed_by.full_name_en) : '',
+                    date: dates.instant(sheet.confirmed_at),
+                    n: sheet.version_no ?? 1,
+                  })}
+                  {sheet.without_effect ? ` ${t('runAttendance.withoutEffect')}` : null}
+                </p>
+              ) : null,
+            )}
+            {sheets.length > 0 ? <SheetLinks run={run} attendance={attendance} openOnly={state === 'OPEN'} /> : null}
+          </div>
+        </div>
+      </InlineMessage>
+      <SheetOvertime attendance={attendance} open={overtime.some(({ entered_minutes: entered }) => entered > 0)} />
+      {leftOut.length > 0 ? (
+        <Fold title={t('runAttendance.leftOut', { count: leftOut.length })}>
+          <ul className="flex flex-col gap-1">
+            {leftOut.map((employee) => (
+              <li key={employee.id}>
+                <Person employee={employee} />
+              </li>
+            ))}
+          </ul>
+        </Fold>
+      ) : null}
+      {differences.length > 0 ? (
+        <Fold title={t('runAttendance.differences', { count: differences.length })}>
+          <ul className="flex flex-col divide-y divide-border">
+            {differences.map(({ employee, month, amount }) => (
+              <li key={`${employee.id}|${month}`} className="flex flex-wrap justify-between gap-x-4 py-1.5">
+                <span>
+                  <Person employee={employee} />{' '}
+                  <span className="text-muted-foreground">{t('runAttendance.difference', { month: monthLabel(month) })}</span>
+                </span>
+                <Sar halalas={amount} signed unit />
+              </li>
+            ))}
+          </ul>
+        </Fold>
+      ) : null}
+      <Fold title={t('runAttendance.help')}>
+        <AttendanceSourceHelp />
+        {mayReadSettings ? (
+          <p className="mt-2">
+            <Link href="/admin/settings/attendance?focus=payroll.attendance_source" className="inline-flex min-h-11 items-center font-medium text-primary underline-offset-4 hover:underline sm:min-h-0">
+              {t('source.setting')}
+            </Link>
+          </p>
+        ) : null}
+      </Fold>
+    </>
+  );
+}
+
+/** The way to the sheet of the run: to each one when somebody moved between legal entities in the month. */
+export function SheetLinks({ run, attendance, openOnly }: { run: PayrollRun; attendance: RunAttendance | null; openOnly: boolean }) {
+  const { t } = usePayrollTranslation();
+  const entities = useLegalEntities();
+  const mayOpen = usePermissions().can(PERMISSION.timeAttendanceRead);
+  if (!mayOpen) return openOnly ? <p>{t('runAttendance.who')}</p> : null;
+  const known = (attendance?.sheets ?? []).filter((sheet) => !openOnly || sheet.status === 'OPEN').map((sheet) => sheet.legal_entity_id);
+  const wanted = known.length > 0 ? known : [run.legal_entity_id];
+  return (
+    <p className="flex flex-wrap gap-x-4">
+      {wanted.map((entity) => (
+        <Link
+          key={entity}
+          href={TIME_PATHS.sheet(entity, run.month)}
+          className="inline-flex min-h-11 items-center font-medium underline underline-offset-4 sm:min-h-0"
+        >
+          {wanted.length > 1 ? t('runAttendance.openSheetOf', { entity: entities.name(entity) }) : t('runAttendance.openSheet')}
+        </Link>
+      ))}
+    </p>
+  );
+}
+
+/** Overtime the sheet pays by itself, read only, with what was entered by hand beside it (D9). */
+export function SheetOvertime({ attendance, open }: { attendance: RunAttendance; open: boolean }) {
+  const { t } = usePayrollTranslation();
+  const { overtime } = attendance;
+  if (overtime.length === 0) return null;
+  return (
+    <Fold title={t('runAttendance.overtime', { count: overtime.length })} open={open}>
+      <p className="mb-2 text-muted-foreground">{t('runAttendance.overtimeNote')}</p>
+      <ul className="flex flex-col divide-y divide-border">
+        {overtime.map(({ employee, accepted_minutes: accepted, entered_minutes: entered }) => (
+          <li key={employee.id} className="flex flex-wrap justify-between gap-x-4 py-1.5">
+            <Person employee={employee} />
+            <span>
+              {t('runAttendance.accepted', { h: t('payslip.hours', { h: formatHours(accepted) }) })}
+              {entered > 0 ? (
+                <span className="font-semibold text-warning-fg">
+                  {' · '}
+                  {t('runAttendance.entered', { h: t('payslip.hours', { h: formatHours(entered) }) })} ({t('runAttendance.both')})
+                </span>
+              ) : null}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </Fold>
+  );
+}
+
+function Person({ employee }: { employee: Employee }) {
+  const pick = usePick();
+  return (
+    <span className="font-medium">
+      {pick(employee.full_name_ar, employee.full_name_en)}{' '}
+      <bdi dir="ltr" className="font-mono text-xs font-normal text-muted-foreground">{employee.employee_code}</bdi>
+    </span>
+  );
+}
+
+function Fold({ title, open, children }: { title: string; open?: boolean; children: ReactNode }) {
+  return (
+    <details open={open} className="rounded-input border border-border px-4 text-sm">
+      <summary className="cursor-pointer rounded-input py-2.5 font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring">{title}</summary>
+      <div className="pb-3">{children}</div>
+    </details>
+  );
+}

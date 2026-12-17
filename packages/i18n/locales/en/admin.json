@@ -218,15 +218,15 @@
       },
       "payroll_attendance_source": {
         "label": "Where does payroll take attendance from?",
-        "desc": "Payroll does not follow this yet: a run uses attendance as it is at calculation time, even when the monthly attendance sheet is confirmed."
+        "desc": "Decides where every run takes absence, lateness and overtime from. The default is the confirmed sheet: only what you reviewed and confirmed enters the pay."
       },
       "payroll_early_leave_deduction": {
         "label": "Early leave deduction",
-        "desc": "\"Not set\" deducts nothing and keeps the reminder on the attendance sheet. Payroll does not apply this yet."
+        "desc": "\"Not set\" deducts nothing and keeps the reminder on the attendance sheet. It is deducted only when payroll takes attendance from the confirmed sheet."
       },
       "payroll_short_hours_deduction": {
         "label": "Short hours deduction",
-        "desc": "\"Not set\" deducts nothing and keeps the reminder on the attendance sheet. Payroll does not apply this yet."
+        "desc": "\"Not set\" deducts nothing and keeps the reminder on the attendance sheet. It is deducted only when payroll takes attendance from the confirmed sheet."
       },
       "payroll_missing_punch_deduction": {
         "label": "Missing punch deduction",
@@ -234,7 +234,7 @@
       },
       "payroll_attendance_difference_recovery": {
         "label": "Is an attendance difference recovered from a later salary?",
-        "desc": "For differences against the employee after a sheet is confirmed. When it is off, such a difference cannot be recorded for a later salary. Payroll does not read recorded differences yet."
+        "desc": "For differences against the employee after a sheet is confirmed. With \"No\", such a difference cannot be added to a later salary. Differences in the employee's favour can be added either way."
       },
       "time_sheet_open_exceptions": {
         "label": "When exceptions are left undecided",
@@ -454,6 +454,11 @@
       "save_one": "Save {{count}} change",
       "save_other": "Save {{count}} changes",
       "security": "Security changes apply to new sessions and raise a security alert."
+    },
+    "attendance_source": {
+      "runs": "Effect of the change: a calculated run that was not sent must be calculated again. A run that was sent, approved or locked does not change.",
+      "confirm": "From now on no run can be sent for approval before the attendance sheet of its month is confirmed.",
+      "loading": "Reading the example…"
     }
   },
   "audit": {

@@ -26,7 +26,7 @@ use audit::RequestMeta;
 use chrono::{NaiveDate, TimeZone, Utc};
 use jobs::{Registry as JobRegistry, Retry, Worker, WorkerConfig};
 use kernel::{AppError, CivilDate, ErrorCode, Timestamp};
-use tenancy::settings;
+use tenancy::settings::{self, SheetAttendanceSource, SheetDeductionRule};
 use uuid::Uuid;
 
 use sheet_world::*;
@@ -81,6 +81,18 @@ fn split<T: std::fmt::Debug>(one: Result<T, AppError>, two: Result<T, AppError>)
 }
 
 // --- confirm --------------------------------------------------------------------------------------
+
+#[tokio::test]
+async fn a_confirmed_sheet_says_where_payroll_takes_attendance_from_now() {
+    let w = confirmed().await;
+    set(&w, settings::ATTENDANCE_SOURCE, "LIVE".into()).await;
+    set(&w, settings::EARLY_LEAVE_DEDUCTION, "MINUTE_RATE".into()).await;
+    let policy = header(&w, &w.hr).await.policy;
+    assert_eq!(policy.attendance_source, SheetAttendanceSource::Live);
+    // What the minutes cost stays as it was confirmed.
+    assert_eq!(policy.early_leave_deduction, SheetDeductionRule::Unset);
+    w.db.drop_database().await;
+}
 
 #[tokio::test]
 async fn a_sheet_is_confirmed_once_everything_is_decided() {

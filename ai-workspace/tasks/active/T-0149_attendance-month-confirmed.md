@@ -10,7 +10,7 @@
 | Priority | P0 |
 | Depends on | T-0144 (DONE). Part 3 (the payroll gate) waits until T-0150 is merged: same crate |
 | Reviewer | claude-qa |
-| Branch | task/T-0149-attendance-month (part 1, #407) · task/T-0149-sheet-backend (part 2a, #410) · task/T-0149-sheet-web (part 4a, joins #410) · task/T-0149-confirm-web (confirming in the web, stacked on #415 and #412) · task/T-0149-s3-payroll (part 3, after #521) |
+| Branch | task/T-0149-attendance-month (part 1, #407) · task/T-0149-sheet-backend (part 2a, #410) · task/T-0149-sheet-web (part 4a, joins #410) · task/T-0149-confirm-web (confirming in the web, stacked on #415 and #412) · task/T-0149-s3-payroll (part 3, after #521) · task/T-0149-4b-web (part 4b, joins #525) |
 | Created / Started / Done | 2026-12-15 / 2026-12-15 / — |
 
 ## Goal
@@ -139,6 +139,28 @@ notice. Still to do: the block, the question before `accept_repeats`, the warnin
 - #516 (correction of a locked payslip): `months_of` must read attendance with `Basis::of(run, stored, …)`. Read live, a correction would contain
   the change that a sheet difference settles too, and the employee would get it twice.
 
+## Part 4b: the web of part 3 (claude-web, 2026-12-17)
+**Goes out together with part 3 (#525), never alone and never after it.**
+- Run page: block «الحضور في هذا المسير»: source and state, who confirmed which version, way to the sheet, overtime from the sheet beside the entered one,
+  people left out, differences of earlier months, the explanation of the choices. The overtime list stands above the entries too.
+- Sending and locking: ATTENDANCE_NOT_CONFIRMED = three steps in their order with the link; ATTENDANCE_CHANGED = the recalculation with who and by how much
+  (the panel of T-0217); MAY_PAY_TWICE = names and amounts, first button to the entries, then «الاثنان صحيحان» opens a second step that sends `accept_repeats`.
+- Setting: the three choices on one example, the upgrade with the figures of the table above, the effect on existing runs before saving.
+- Entry form: warns with the hours the sheet already pays, for one employee and for a group; otherwise one line of advice.
+- Payslip, employee panel, salary table: new lines, their source, facts, warnings. Month check: the new reasons, and the upgrade text under its note.
+- Sheet page, its dialogs, differences, settings, employee's month: every text that said payroll does not read the sheet is gone.
+
+Decisions:
+- W19 The words of the sheet page follow `policy.attendance_source`. A company that chose LIVE or NONE reads that the sheet changes no pay.
+  For this the server sends the choice of now, also on a confirmed sheet (repair in `sheet/read.rs`, test in `sheet_confirm_db.rs`); the other policy values stay as confirmed.
+- W20 A run that was sent: the sheet page does not say which numbers it used, because runs from before the upgrade used live attendance. It points to the run page.
+- W21 An excused absence is called «غياب بعذر» everywhere. What it costs depends on the source and is said once per page, not in the button.
+- W22 The employee's month says nothing about where pay comes from: he is not told the company's choice. A difference reads «سُجّل لراتب … إن نتج عنه مبلغ ظهر في قسيمة ذلك الراتب».
+- W23 "Both are right" is not offered when the names or amounts could not be read.
+- W24 An open sheet is asked for again before the page refuses by itself: it may have been confirmed in another tab.
+- W25 Overtime warning in a run that was never calculated: only the advice, without hours. The server knows the hours after the first calculation.
+- **Left open:** the notice on the home page (spec §2); the row of the sheet still says «يُحسم: n دقيقة» for early leave and short hours with LIVE (the same lines are in #524).
+
 ## Evidence (filled by owner before moving to review/)
 - Test command + result:
 - Screenshots / logs:
@@ -173,6 +195,7 @@ notice. Still to do: the block, the question before `accept_repeats`, the warnin
   at 1280 px, the sheet at 375 px: no sideways scroll, no console error. **Not done:** no run against the real server, no e2e, no full web
   suite, no screen reader, no dark theme, English only in unit tests; largest list tried is 90 people in jsdom, no speed measured.
 
+- Part 4b (claude-web, branch `task/T-0149-4b-web`): EVIDENCE4B
 - Confirming in the web (claude-web, branch `task/T-0149-confirm-web`, draft PR #422): CI at 33f3aa4f: node, e2e, contract, isolation green; `rust` red, as on #415, at the gapless-number test of the migrations until #412 is merged. be23984f: vitest, one worker: sheet and notifications 118 passed, other time pages and app shell 70 passed, i18n 32 passed; typecheck, lint and build with the bundle budget clean. Each action and each 403 or 409 of confirm, reopen and decide has a test, against the mock (the 400s for length and format are stopped by the form and not tested as server answers). Looked at once in headless Edge, mock mode, Arabic, 1280 and 375 px, before 1a2c2a44 was merged: no sideways scroll. Not tried: the real server, real PDF and Excel.
   After the review of 84996114 (q422-1 to 6), with #415 at 37f980df and main at 8c4727da merged: vitest time, notifications and reports 224 passed, i18n 32 passed; typecheck, build with the bundle budget, and lint of the changed folders clean.
   With main at 3c374910 (#415 in it): the sheet's calls are the same as at 37f980df. vitest, one file at a time: sheet, schedule, time, notifications and app shell 185 passed, i18n 32 passed; typecheck clean. First-time look in headless Edge, mock mode, Arabic, 1280 and 375 px, on main a6f9d81c: found W17 and W18, both fixed.
@@ -279,3 +302,4 @@ notice. Still to do: the block, the question before `accept_repeats`, the warnin
   q422-1..4 in T-0116 (diff label «بعذر بلا حسم», Link with #, no focus on route change). Reading + CI; no browser. Card stays active (part 3).
 - 2026-12-17 claude-backend: part 3, server, built on `task/T-0149-s3-payroll` (on top of #521, which holds the short absence facts). Decisions P1 to P11,
   the upgrade with numbers and the contract for 4b stand above. B20 settled by P8. No migration.
+- 2026-12-17 claude-web: part 4b built on `task/T-0149-4b-web`, on top of #525. Decisions W19 to W25 stand above.

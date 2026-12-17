@@ -1,5 +1,5 @@
 import type { TFunction } from 'i18next';
-import { type ReactNode, useId } from 'react';
+import { type ReactNode, Suspense, lazy, useId } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input, Select } from '@/components/ui/field';
 import { cn } from '@/lib/utils';
@@ -8,6 +8,7 @@ import { OvertimeDayHelp } from './OvertimeDayHelp';
 import { RamadanRanges, ramadanHijriYear } from './RamadanRanges';
 import {
   CHOICES,
+  ATTENDANCE_SOURCE_KEY,
   OVERTIME_DAY_KEY,
   RAMADAN_KEY,
   type SettingView,
@@ -26,6 +27,9 @@ export function integerInput(text: string): number | string {
 }
 
 type Translate = TFunction<'admin'>;
+
+// With the payroll texts: read only where this setting is shown.
+const AttendanceSourceHelp = lazy(() => import('@/modules/payroll/AttendanceSourceHelp').then((m) => ({ default: m.AttendanceSourceHelp })));
 
 /** A setting value as words, in the active language (for "Default: …" and read-only values). */
 export function formatSettingValue(t: Translate, key: string, value: unknown): string {
@@ -137,6 +141,11 @@ export function SettingControl({
       ) : null}
       {control}
       {setting.key === OVERTIME_DAY_KEY ? <OvertimeDayHelp value={value} /> : null}
+      {setting.key === ATTENDANCE_SOURCE_KEY ? (
+        <Suspense fallback={<p className="text-sm text-muted-foreground">{t('settings.attendance_source.loading')}</p>}>
+          <AttendanceSourceHelp />
+        </Suspense>
+      ) : null}
       <div className="flex flex-wrap items-center gap-3">
         {meta}
         {!isDefault && !readOnly ? (

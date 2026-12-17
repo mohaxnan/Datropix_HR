@@ -906,3 +906,12 @@
 - A panel that opens another one: call the next from `onCloseAutoFocus` (`Frame` in `AmountPanel`), so that the focus has a way back.
 - Run the `*.test.ts` model files too before a push: #505 failed on one that I had not run.
 - `timeout ... node script.mjs` prints nothing and returns 0 in this shell: start node directly.
+
+## 59. 2026-12-17 — T-0149 part 4b: payroll uses the confirmed sheet (IN REVIEW, branch `task/T-0149-4b-web`, joins #525)
+- `payroll/runAttendance.ts` = the read of `…/attendance`, the refusals of sending and locking, what is paid beside each other. `RunAttendanceBlock` = the block;
+  `PaidTwiceDialog` = the second step before `accept_repeats`; `AttendanceFacts` = where one payslip took attendance from.
+- `AttendanceSourceHelp` (texts in `payroll`) is shown on the setting (lazy, so the settings do not load the payroll texts), the run and the month check. Its figures are fixed: change them only with the table in the card.
+- `warningText(t, payslip, code)` is the one way to say a warning of a payslip: ATTENDANCE_NOT_PRICED names only what `facts.attendance.not_priced` lists.
+- `LateChanges.refused.sheet` = refused because the sheet changed; nobody is named then, the comparison after the recalculation names them.
+- Words of the sheet page follow `sheet.policy.attendance_source` (`pay.truth`, `pay.do`, `pay.note`). Never write there that something changes pay without asking the source.
+- Mock: `db.attendance` (`runAttendanceMock.ts`). LIVE in tests unless they set it; the demo is CONFIRMED_SHEET and follows the sheet mock.

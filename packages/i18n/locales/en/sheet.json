@@ -30,14 +30,13 @@
   "steps": {
     "label": "Steps of the month",
     "current": "Current step",
-    "later": "Not available yet",
     "review": "Settle the exceptions",
     "confirm": "Confirm the sheet",
     "payroll": "Calculate payroll from the sheet",
     "done": "Done",
-    "next": "Next step"
+    "next": "Next step",
+    "apart": "The run does not take attendance from the sheet"
   },
-  "payNote": "This does not change any pay now.",
   "unit": {
     "minutes_one": "{{count}} minute",
     "minutes_other": "{{count}} minutes",
@@ -155,7 +154,7 @@
     "CONFIRM_ABSENCE": "Confirm absence",
     "COMPLETE_TIME": "Add the missing time",
     "RECORD_LEAVE": "Record leave for this person",
-    "EXCUSE": "Excused, still deducted unless a leave is recorded",
+    "EXCUSE": "Excuse the absence",
     "KEEP": "Keep the day as it is",
     "ACCEPT": "Accept the hours",
     "ACCEPT_PART": "Accept part",
@@ -174,7 +173,7 @@
   },
   "decision": {
     "CONFIRMED": "Absence confirmed",
-    "EXCUSED": "Excused, still deducted unless a leave is recorded",
+    "EXCUSED": "Excused absence",
     "KEPT": "Day kept as it is",
     "ACCEPTED": "Accepted {{minutes}}",
     "REFUSED": "Hours refused",
@@ -341,12 +340,10 @@
   "exclude": {
     "title": "Leave {{name}} out of the sheet",
     "note": "The salary is paid with no effect from attendance. Once the days are settled, the difference appears.",
-    "when": "This applies once payroll uses the confirmed sheet. It does not change any pay now.",
+    "when": "The company chose that a pay run does not take attendance from the sheet, so this changes no pay now.",
     "band": "Left out of the sheet. Reason: {{reason}}",
     "by": "Left out by {{name}} on {{date}}"
   },
-  "payTruth": "Your decisions and confirming the sheet do not change any pay now. A payroll run uses attendance as it is at calculation time and does not read the confirmed sheet yet.",
-  "payMeanwhile": "Until it does: add the overtime you accept to the pay run yourself. An absence you excuse is still deducted there, unless you record a leave or complete the time.",
   "payLink": "Open the payroll runs",
   "confirm": {
     "button": "Confirm the sheet",
@@ -389,7 +386,7 @@
     "alreadyTitle": "The {{month}} sheet is already confirmed",
     "alreadyBy": "Confirmed by {{name}} on {{date}}. Nothing new was saved.",
     "alreadyAt": "Confirmed on {{date}}. Nothing new was saved.",
-    "done": "The {{month}} sheet is confirmed. No pay has changed.",
+    "done": "The {{month}} sheet is confirmed.",
     "withoutEffect": "Confirm the sheet without punches",
     "withoutEffectNote": "There are no punches in this month. The sheet is saved with no absence, late arrival or overtime for anyone.",
     "withoutEffectReason": "Why it is confirmed without punches",
@@ -411,6 +408,11 @@
     "refused": {
       "HAS_PUNCHES": "Punches have arrived for this month, so it cannot be confirmed without effect. Review its days, then confirm it with its numbers.",
       "PAYROLL_BUSY": "The pay run of this month is being processed. Wait a moment, then try again."
+    },
+    "next": {
+      "CONFIRMED_SHEET": "Calculate the pay run of the month now, or recalculate it if it was calculated before.",
+      "LIVE": "Confirming changes no pay: the run uses attendance as it is at calculation time.",
+      "NONE": "Confirming changes no pay: attendance does not affect pay."
     }
   },
   "confirmed": {
@@ -441,7 +443,7 @@
     "reason": "Why you reopen it",
     "reasonLength": "Write 10 to 300 characters.",
     "reasonHint": "10 to 300 characters. The reason is shown in the sheet history.",
-    "CALCULATED": "This month has a calculated pay run. Check it after you change the sheet.",
+    "CALCULATED": "This month has a pay run calculated from this sheet. Once the sheet is reopened, the run cannot be sent for approval until you confirm the sheet and recalculate it.",
     "waiting_one": "{{count}} waiting difference is closed, because its day counts in the sheet again.",
     "waiting_other": "{{count}} waiting differences are closed, because their days count in the sheet again.",
     "done": "The {{month}} sheet is open again. Confirm it once you have made your changes.",
@@ -457,7 +459,8 @@
       "DIFFERENCE_SETTLED": "A difference of this sheet was already settled, so reopening it would count the effect twice. Any new change appears as a difference that you decide for a later salary.",
       "PAYROLL_BUSY": "The pay run of this month is being processed. Wait a moment, then try again.",
       "OUT_OF_REACH": "To reopen it, your access must cover every employee on the sheet."
-    }
+    },
+    "apart": "This month has a calculated pay run. Check it after you change the sheet."
   },
   "history": {
     "empty": "This sheet has not been confirmed or reopened yet.",
@@ -495,10 +498,10 @@
       "VOID": "Closed by the system"
     },
     "voidNote": "The day went back to what it was, or its sheet was reopened.",
-    "addedTo": "Recorded for the {{month}} salary. Recording it does not change any salary now.",
+    "addedTo": "Recorded for the {{month}} salary. If it is worth an amount, the payslip of that salary shows it.",
     "against": "Against the employee",
     "againstNote": "This difference is a deduction from the employee's salary. Check its legal basis and that the employee was told before you record it.",
-    "excused": "excused, still deducted unless a leave is recorded",
+    "excused": "excused",
     "waived": "minutes waived",
     "missing": "missing punch",
     "accepted": "accepted overtime {{value}}",
@@ -512,7 +515,7 @@
     "noTarget": "No later month has an open sheet whose pay run was not sent. Wait for the sheet of the next month, or choose one of the other two options.",
     "own": "This is your own day. A colleague with access or the account owner decides it.",
     "help": {
-      "ADD": "The difference is recorded on the {{month}} sheet. Payroll does not read that sheet yet, so no pay changes now and the employee gets no notice.",
+      "ADD": "The difference enters the {{month}} pay run when it is calculated, priced with the wage of the month it happened in. The employee gets a notice when that run is locked. If the earlier month was not paid from its confirmed sheet, nothing is paid or taken for the difference, and the run tells you to settle it by hand.",
       "IGNORE": "What was confirmed stays as it is, and the difference is not recorded for any salary.",
       "SETTLE_OUTSIDE": "Choose this when the difference was settled with the employee in another way, for example for someone who left."
     },
@@ -523,7 +526,7 @@
     "reasonHint": "The employee may see this reason.",
     "reasonPart": "Write why not all minutes are accepted.",
     "saved": {
-      "ADD": "The difference is recorded for the {{month}} salary: {{subject}}. No pay changes now.",
+      "ADD": "The difference is recorded for the {{month}} salary: {{subject}}. It enters when the run is calculated.",
       "IGNORE": "The difference is not counted: {{subject}}",
       "SETTLE_OUTSIDE": "Saved as settled outside payroll: {{subject}}"
     },
@@ -545,7 +548,6 @@
     "open": "This month's sheet is not confirmed yet. Check your days and ask for corrections now.",
     "confirmed": "This month's sheet was confirmed on {{date}}.",
     "withoutEffect": "The month was confirmed with no effect from attendance, because it has no punches.",
-    "pay": "Confirming the sheet does not change your pay now. Payroll does not take its numbers from it yet.",
     "live": "The calendar below shows your attendance as it is now. It may differ from the confirmed numbers if a day changed after the confirmation.",
     "leftOut": "HR left you out of this month's sheet, so your days do not count on it yet. Reason: {{reason}}",
     "needs": "Days to check",
@@ -559,5 +561,23 @@
     "late": "This month's sheet is confirmed. If your request is approved, the difference is reviewed for a later salary.",
     "failed": "The state of your sheet could not be shown. The rest of the page works.",
     "retry": "Try again"
+  },
+  "pay": {
+    "truth": {
+      "CONFIRMED_SHEET": "The pay run takes its attendance numbers from this sheet once it is confirmed: an excused absence is not deducted, and accepted overtime is paid by itself.",
+      "LIVE": "The company chose that a pay run uses attendance as it is at calculation time, so it does not take its numbers from this sheet.",
+      "NONE": "The company chose that attendance does not affect pay, so your decisions here change no pay.",
+      "SENT": "The pay run of this month was already sent, so nothing on this sheet changes its numbers. The page of the run says where it took attendance from."
+    },
+    "do": {
+      "CONFIRMED_SHEET": "Do not enter overtime you accept here in the pay run too, or it is paid twice.",
+      "LIVE": "Add the overtime you accept to the pay run yourself. An absence you excuse is still deducted there, unless you record a leave or complete the time.",
+      "NONE": "Add overtime you want to pay to the pay run yourself."
+    },
+    "note": {
+      "CONFIRMED_SHEET": "The pay run takes its attendance numbers from this sheet once it is confirmed.",
+      "LIVE": "This changes no pay: the company chose that a pay run uses attendance as it is at calculation time.",
+      "NONE": "This changes no pay: the company chose that attendance does not affect pay."
+    }
   }
 }

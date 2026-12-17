@@ -79,7 +79,7 @@
     "openWarnings_other": "{{count}} employees in this run have warnings. Check the marked employees before sending it.",
     "keptWarnings_one": "1 employee in this run has warnings and is marked in the run's table.",
     "keptWarnings_other": "{{count}} employees in this run have warnings and are marked in the run's table.",
-    "notPriced": "Attendance recorded but not deducted. Employees: {{employees}}. Early leave: {{early}} min. Short hours: {{short}} min. Days with a missing punch: {{missing}}. Review before sending the run for approval.",
+    "notPriced": "Some attendance changed no pay. Employees: {{employees}}. {{items}}. Review it before sending the run for approval.",
     "sections": "Run sections",
     "tab": {
       "employees": "Employees",
@@ -106,7 +106,13 @@
     "description": "After sending, the run and its items can't be edited or recalculated unless the request is rejected, returned for changes or cancelled.",
     "confirm": "Yes, send for approval",
     "refusedTitle": "The run was not sent for approval.",
-    "refused": "Something that affects pay changed after the last calculation, so its numbers are out of date. Press “Recalculate”, check the numbers, then send it again."
+    "refused": "Something that affects pay changed after the last calculation, so its numbers are out of date. Press “Recalculate”, check the numbers, then send it again.",
+    "sheetOpen": "The {{month}} attendance sheet is not confirmed yet, so the numbers of this run are only a trial. To send it:",
+    "sheetStep": {
+      "confirm": "Confirm the attendance sheet.",
+      "calculate": "Recalculate the run to take the confirmed numbers.",
+      "send": "Check the numbers, then send the run for approval."
+    }
   },
   "late": {
     "refused_one": "The pay of 1 employee changed after the last calculation:",
@@ -138,7 +144,8 @@
       "GOSI_CHANGED": "GOSI contribution changed",
       "PAY_CHANGED": "something else that affects pay changed, such as a company setting",
       "none": "net changed with the recalculation"
-    }
+    },
+    "refusedSheet": "The attendance sheet, or where the company takes attendance from, changed after the last calculation. The numbers of this run are out of date."
   },
   "returned": {
     "title": "The approver returned this run for changes.",
@@ -389,7 +396,22 @@
     "late": "Late minutes",
     "unpaid": "Unpaid leave days",
     "overtime": "Overtime hours",
-    "computedTo": "Attendance computed up to {{date}}."
+    "computedTo": "Attendance computed up to {{date}}.",
+    "title": "Attendance",
+    "source": {
+      "CONFIRMED_SHEET": "Attendance comes from the confirmed sheet.",
+      "OPEN": "Attendance comes from a sheet that is not confirmed yet, so the numbers are a trial.",
+      "LIVE": "Attendance as it was when the run was calculated.",
+      "NONE": "By company setting, attendance does not affect pay."
+    },
+    "leftOut": "The attendance sheet does not count this employee's days, so attendance has no effect on the pay.",
+    "excusedDays": "Excused absence, not deducted (days)",
+    "excusedMinutes": "Minutes covered by a short absence",
+    "early": "Early leave (minutes)",
+    "short": "Short hours (minutes)",
+    "fromSheet": "Of these, from the attendance sheet",
+    "waiting": "Overtime not paid (hours)",
+    "noAmount": "The attendance difference of {{month}} is in this salary and does not change the amount."
   },
   "warning": {
     "NO_IBAN": "No IBAN: the employee won't be in the WPS file.",
@@ -400,7 +422,7 @@
     "MANUAL_DEDUCTIONS_OVER_HALF_WAGE": "The deductions entered by hand in this run alone exceed half the wage. Review them; the system did not cut them.",
     "DEDUCTED_DAYS_MAY_REPEAT": "Days were deducted by hand for this employee, who also has absence or unpaid leave this month. Check that the same day is not deducted twice.",
     "UNPAID_DAYS_OVER_EMPLOYMENT": "The days deducted by hand, absence and unpaid leave add up to more than the days this person was employed this month. Review the days deducted by hand.",
-    "ATTENDANCE_NOT_PRICED": "Attendance recorded but not deducted. Early leave: {{early}} min. Short hours: {{short}} min. Days with a missing punch: {{missing}}. Review before approval.",
+    "ATTENDANCE_NOT_PRICED": "Some attendance changed no pay. {{items}}. Review it before approval.",
     "NO_ATTENDANCE_RECORDED": "Nobody in this run has a punch this month, so attendance was not used and nothing was deducted for it. If you have an attendance file, import it and calculate again.",
     "ATTENDANCE_PARTIAL": "The month is not over: attendance is counted up to yesterday only. Calculate again after the month ends.",
     "ATTENDANCE_NOT_CONFIRMED": "The attendance sheet of this month is not confirmed yet, so these numbers are a trial. Confirm the sheet, then calculate again before you send the run.",
@@ -584,7 +606,7 @@
     "title": "{{month}} items from an Excel file",
     "about": "Choose the file to see what will happen to every row. Nothing is saved until you press the save button.",
     "step1": "Download the template and fill it in",
-    "step1Text": "It has a row for every employee in the run. Fill in the type, item name and amount for those who have an item this month (for overtime, only the time in minutes: two and a half hours = 150), and leave the other rows as they are. For a second item, copy the employee's row.",
+    "step1Text": "It has a row for every employee in the run. Fill in the type, item name and amount for those who have an item this month (for overtime, only the time in minutes: two and a half hours = 150), and leave the other rows as they are. For a second item, copy the employee's row. If your run takes attendance from the confirmed sheet, leave out overtime accepted there: it is paid by itself.",
     "template": "Download the template",
     "templateDone": "Template downloaded. Fill it in, save it in Excel, then choose it here.",
     "step2": "Choose the filled-in file",
@@ -851,7 +873,10 @@
       "loan": "From loans",
       "penalty": "From violations and penalties",
       "gosi": "Social insurance",
-      "entered": "Entered this month"
+      "entered": "Entered this month",
+      "sheet": "From the attendance sheet",
+      "sheetAndEntered": "From the attendance sheet, and entered this month",
+      "difference": "Difference from the attendance sheet of an earlier month"
     }
   },
   "money": {
@@ -864,7 +889,10 @@
       "NO_CONTRACT": "No contract in force",
       "DEDUCTED_DAYS_MAY_REPEAT": "The same day may be deducted twice",
       "UNPAID_DAYS_OVER_EMPLOYMENT": "More days deducted than employed",
-      "MANUAL_DEDUCTIONS_OVER_HALF_WAGE": "Deductions by hand exceed half the wage"
+      "MANUAL_DEDUCTIONS_OVER_HALF_WAGE": "Deductions by hand exceed half the wage",
+      "OVERTIME_TWICE": "The same overtime may be paid twice",
+      "ADDED_DAYS_MAY_REPEAT": "The same day may be paid twice",
+      "ATTENDANCE_DIFFERENCE_NOT_PAID": "An attendance difference is not settled"
     }
   },
   "workDays": {
@@ -1030,13 +1058,17 @@
       "CORRECTION_WAITING": "An attendance correction is not decided yet, and the decision can change the salary.",
       "LOAN_NOT_PAID_OUT": "A loan installment is due, but the loan isn't recorded as paid out, so nothing will be deducted. Record the payment on the loan's page.",
       "LOAN_CHANGE_WAITING": "A change to the loan is not decided yet, and the decision can change the installment.",
-      "ATTENDANCE_NOT_PRICED": "The attendance has early leave, short hours or a missing punch that were not deducted. Review the attendance.",
+      "ATTENDANCE_NOT_PRICED": "The attendance has early leave, short hours, a missing punch or overtime that changed no pay. Review the attendance.",
       "PENALTIES_OVER_MONTHLY_CAP": "The penalties exceed five days' wage, so the rest is carried to next month (Art. 70).",
       "DEDUCTIONS_OVER_HALF_WAGE": "The deductions exceed half the wage, so installments or penalties are carried to next month (Art. 93).",
       "MANUAL_DEDUCTIONS_OVER_HALF_WAGE": "The deductions entered by hand alone exceed half the wage, and the system did not reduce them. Review them.",
       "DEDUCTED_DAYS_MAY_REPEAT": "Days were deducted by hand, and there is absence or unpaid leave in the same month. Check that no day is deducted twice.",
       "UNPAID_DAYS_OVER_EMPLOYMENT": "Days deducted by hand, absence and unpaid leave add up to more than the days employed this month. Review the days deducted by hand.",
-      "OTHER": "The calculation of this salary has a warning that needs a look. Open the place named here and review it."
+      "OTHER": "The calculation of this salary has a warning that needs a look. Open the place named here and review it.",
+      "ATTENDANCE_LEFT_OUT": "The attendance sheet does not count this employee's days, so the salary is paid with no effect from attendance. Review the days on the sheet.",
+      "OVERTIME_TWICE": "There is overtime accepted on the attendance sheet and overtime entered by hand in the run, and both are paid. Delete the entry if it is for the same hours.",
+      "ADDED_DAYS_MAY_REPEAT": "Days were added by hand, and an attendance difference in this salary pays a day back. Check that the same day is not paid twice.",
+      "ATTENDANCE_DIFFERENCE_NOT_PAID": "An attendance difference was added to this salary, but its month was not paid from the attendance sheet, so nothing is paid or taken for it. Settle it by hand."
     },
     "short": {
       "NO_CONTRACT": "No contract",
@@ -1050,13 +1082,17 @@
       "CORRECTION_WAITING": "Attendance correction not decided",
       "LOAN_NOT_PAID_OUT": "Loan payment not recorded",
       "LOAN_CHANGE_WAITING": "Loan change not decided",
-      "ATTENDANCE_NOT_PRICED": "Attendance not deducted",
+      "ATTENDANCE_NOT_PRICED": "Attendance that changed no pay",
       "PENALTIES_OVER_MONTHLY_CAP": "Penalties above the monthly limit",
       "DEDUCTIONS_OVER_HALF_WAGE": "Deductions above half the wage",
       "MANUAL_DEDUCTIONS_OVER_HALF_WAGE": "Deductions by hand above half the wage",
       "DEDUCTED_DAYS_MAY_REPEAT": "Days perhaps deducted twice",
       "UNPAID_DAYS_OVER_EMPLOYMENT": "More days deducted than employed",
-      "OTHER": "Another warning"
+      "OTHER": "Another warning",
+      "ATTENDANCE_LEFT_OUT": "Left out of the attendance sheet",
+      "OVERTIME_TWICE": "Overtime perhaps paid twice",
+      "ADDED_DAYS_MAY_REPEAT": "Days perhaps paid twice",
+      "ATTENDANCE_DIFFERENCE_NOT_PAID": "Attendance difference not settled"
     },
     "days": "{{from}} to {{until}}",
     "onlyChanges": "This doesn't stop the salary, but its amount may change.",
@@ -1153,5 +1189,111 @@
     "whole": "Open the whole pay",
     "people_one": "1 employee",
     "people_other": "{{count}} employees"
+  },
+  "runAttendance": {
+    "title": "Attendance in this run",
+    "loading": "Reading where this run takes attendance from…",
+    "failed": "Where this run takes attendance from can't be shown. The rest of the page works.",
+    "state": {
+      "LIVE": "This run uses attendance as it is at calculation time, without a confirmed sheet. The company chose this in the settings.",
+      "NONE": "By company setting, attendance does not affect pay: no absence, no lateness and no overtime from attendance.",
+      "OPEN": "The {{month}} attendance sheet is not confirmed. You can calculate as a trial, but the run cannot be sent for approval until the sheet is confirmed.",
+      "READY": "The {{month}} attendance sheet is confirmed. Calculate the run to take its attendance numbers.",
+      "USED": "Attendance numbers come from the confirmed {{month}} sheet.",
+      "CHANGED": "The attendance sheet, or where the company takes attendance from, changed after this run was calculated. Recalculate to use the new numbers.",
+      "SOURCE_CHANGED": "The company changed where payroll takes attendance from after this run was calculated. Recalculate to use the new numbers.",
+      "KEPT_LIVE": "This run used attendance as it was at calculation time, without a confirmed sheet."
+    },
+    "confirmedBy": "Confirmed by {{name}} on {{date}} · version {{n}}",
+    "confirmedAt": "Confirmed on {{date}} · version {{n}}",
+    "withoutEffect": "The month was confirmed without any punch, so attendance changes no pay.",
+    "openSheet": "Open the attendance sheet",
+    "openSheetOf": "Open the attendance sheet of {{entity}}",
+    "who": "Somebody with access to the attendance sheets confirms it.",
+    "leftOut_one": "1 employee is left out of the sheet and paid with no effect from attendance",
+    "leftOut_other": "{{count}} employees are left out of the sheet and paid with no effect from attendance",
+    "overtime_one": "Overtime from the sheet for 1 employee",
+    "overtime_other": "Overtime from the sheet for {{count}} employees",
+    "overtimeNote": "It is paid by itself, so do not enter it in the run. Read only here; it is changed on the attendance sheet.",
+    "accepted": "From the sheet: {{h}}",
+    "entered": "Entered by hand: {{h}}",
+    "both": "both are paid",
+    "differences_one": "1 attendance difference from an earlier month",
+    "differences_other": "{{count}} attendance differences from earlier months",
+    "difference": "Attendance difference, {{month}}",
+    "help": "How does attendance affect pay?",
+    "inPanel": "Overtime from the attendance sheet: {{h}}. It is paid by itself and is changed on the sheet, not here.",
+    "hint": "Overtime accepted on the attendance sheet is paid by itself. Enter only what is not on the sheet.",
+    "warnOne": "This employee has overtime accepted on the attendance sheet ({{h}}), and it is paid by itself. What you enter here is paid on top of it.",
+    "warnMany": "These employees have overtime accepted on the attendance sheet, and it is paid by itself: {{names}}. What you enter here is paid on top of it."
+  },
+  "twice": {
+    "title": "The run was not sent: something may be paid twice",
+    "body_one": "The pay of 1 employee has an entry by hand beside what the attendance sheet pays by itself:",
+    "body_other": "The pay of {{count}} employees has an entry by hand beside what the attendance sheet pays by itself:",
+    "fix": "If the entry is for the same hours or days, delete it, recalculate and send the run again.",
+    "overtimeSheet": "Overtime from the attendance sheet: {{h}}",
+    "overtimeEntered": "Overtime entered by hand: {{h}}",
+    "overtimeSum": "Paid now for all the overtime:",
+    "daysEntered": "Days added by hand ({{days}}):",
+    "review": "Review the entries by hand",
+    "both": "Both are right",
+    "sureTitle": "Pay both and send the run?",
+    "sure_one": "Both amounts stay in the pay of this employee, and the audit log records that you sent the run with both as right:",
+    "sure_other": "Both amounts stay in the pay of these {{count}} employees, and the audit log records that you sent the run with both as right:",
+    "back": "Back",
+    "send": "Yes, pay both and send for approval",
+    "reading": "Reading the amounts…",
+    "unread": "The names and amounts can't be shown, so the run can't be sent now. Try again, or review the entries by hand."
+  },
+  "notPriced": {
+    "EARLY_LEAVE": "Early leave: {{n}} min",
+    "SHORT_HOURS": "Short hours: {{n}} min",
+    "MISSING_PUNCH": "Days with a missing punch: {{n}}",
+    "OVERTIME": "Overtime not paid: {{n}} h"
+  },
+  "source": {
+    "example": "One example for the three choices: an employee is paid SAR 6,000 (basic 5,000 and housing 1,000) and works 8 hours a day. One absence was excused by HR on the attendance sheet, and two hours of overtime were accepted there too. Social insurance is left out.",
+    "caption": "What the same employee is paid with each choice",
+    "choice": "Choice",
+    "absence": "The day of absence",
+    "overtime": "The two hours of overtime",
+    "pay": "Paid",
+    "name": {
+      "CONFIRMED_SHEET": "The confirmed sheet only",
+      "LIVE": "Attendance at calculation time",
+      "NONE": "Attendance does not affect pay"
+    },
+    "absenceOf": {
+      "CONFIRMED_SHEET": "Not deducted",
+      "LIVE": "200.00 deducted",
+      "NONE": "Not deducted"
+    },
+    "overtimeOf": {
+      "CONFIRMED_SHEET": "Paid by itself: 70.83",
+      "LIVE": "Nothing until you enter it in the run",
+      "NONE": "Nothing until you enter it in the run"
+    },
+    "meaning": {
+      "CONFIRMED_SHEET": "You review the month on the attendance sheet and confirm it, and the run takes its numbers from there. The run cannot be sent for approval before the sheet is confirmed.",
+      "LIVE": "The run takes attendance as it is at the moment of calculation. What you decide on the sheet does not enter the pay, and you enter overtime in the run yourself.",
+      "NONE": "No absence, lateness or overtime from attendance. What you want to pay or deduct, you enter in the run yourself."
+    },
+    "upgrade": {
+      "title": "What changed for a company that already runs payroll here?",
+      "intro": "A run used to take attendance as it was at calculation time. Unless you choose otherwise, it now takes it from the confirmed attendance sheet. Before your first run:",
+      "confirm": "Confirm the sheet of the month, then calculate the run. A run that was calculated before and not sent must be calculated again.",
+      "entries": "Delete overtime you entered by hand that is also accepted on the sheet, or it is paid twice. When you send the run, the system stops and names the employees.",
+      "excused": "An absence excused on the sheet is no longer deducted. An approved short absence is not deducted with any choice.",
+      "minutes": "If you chose to deduct early leave or short hours, the deduction appears for the first time in the first run from a confirmed sheet.",
+      "sent": "A run that was sent, approved or locked does not change, and it can still be locked as it is.",
+      "keep": "To stay with the old way, choose \"Attendance at calculation time\" under \"Attendance rules\" in the settings.",
+      "example": "The same employee, where the company deducts lateness, who also came an hour late with an approved short absence, and whose two hours of overtime were entered in the run by hand:",
+      "was": "Before the change",
+      "doubled": "From the confirmed sheet, with the entry still there (sending is stopped)",
+      "now": "From the confirmed sheet, after the entry was deleted",
+      "live": "With \"Attendance at calculation time\""
+    },
+    "setting": "Open this setting"
   }
 }

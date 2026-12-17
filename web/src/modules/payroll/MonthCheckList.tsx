@@ -8,6 +8,7 @@ import type { ApiFailure } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
 import { usePermissions } from '@/lib/permissions';
 import { usePick } from '@/modules/approvals/approvalsUi';
+import { AttendanceSourceHelp } from './AttendanceSourceHelp';
 import { type CheckPerson, type CheckReason, type MonthCheck, WAITING, fixOf, groupsOf, isMonthNote, isSent, reasonChoices, reasonKey } from './monthModel';
 import { leaveForRow } from './returnToRow';
 import { type Checked, isPayrollBusy } from './useMonthCheck';
@@ -88,7 +89,15 @@ function Found({ check, wanted, onWanted }: { check: MonthCheck; wanted: string;
     <>
       {check.month_notes.filter(isMonthNote).map((note) => (
         <InlineMessage key={note} tone="info" className="mb-3">
-          {t(`payMonth.note.${note}`)}
+          <p>{t(`payMonth.note.${note}`)}</p>
+          {note === 'ATTENDANCE_SOURCE_CHANGED' ? (
+            <details className="mt-2">
+              <summary className="cursor-pointer rounded-input py-1 font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring">{t('source.upgrade.title')}</summary>
+              <div className="mt-2 rounded-input bg-card p-3 text-card-foreground">
+                <AttendanceSourceHelp upgradeOpen />
+              </div>
+            </details>
+          ) : null}
         </InlineMessage>
       ))}
       {isSent(check) ? <InlineMessage tone="info" className="mb-3">{t('payMonth.check.sent')}</InlineMessage> : null}

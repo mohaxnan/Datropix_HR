@@ -167,6 +167,8 @@ export const CHOICES: Readonly<Record<string, Choice>> = {
 
 /** The hours of a day when the overtime hour is priced (T-0218). */
 export const OVERTIME_DAY_KEY = 'payroll.overtime_day_hours';
+/** Where payroll takes attendance from (T-0149). */
+export const ATTENDANCE_SOURCE_KEY = 'payroll.attendance_source';
 
 /** Deductions from pay: choosing MINUTE_RATE asks to check the legal basis first (spec ux/15 §8). */
 export const DEDUCTION_KEYS: ReadonlySet<string> = new Set([
