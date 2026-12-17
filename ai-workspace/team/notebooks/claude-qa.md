@@ -1357,3 +1357,5 @@
 - 2026-12-17: fast lane #524 (T-0207 web slice 1, short absence) @ b64d4425 → APPROVE, merged locally (noreply); q524-1..4; card log +
   BOARD row. Lesson: for "the figures are the server's", check the web's arithmetic against the server's own comparison (`over` is
   strict `>`, `month_minutes` is "without this one" in the preview but "with this one" in the request facts) — same name, two meanings.
+- 2026-12-17: #531 (open law points, documents) @ 0e251a51 + a68e3316 → APPROVE, merged locally (noreply). Lesson: the Bureau of Experts page prints
+  the amended text of an article first and the ORIGINAL text under it (Arts. 37, 55, 90): quote the amended one, and compare with the ministry PDF.
