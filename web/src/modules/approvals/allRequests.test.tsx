@@ -95,6 +95,16 @@ describe('where is my request? (T-0206)', () => {
     expect(returned.getByText('ليعدّل الطلب ويعيد إرساله')).toBeInTheDocument();
   });
 
+  it('a leave taken back after the approval says so, not "approved" (T-0230)', async () => {
+    const { client, mine } = mockApi();
+    Object.assign(mine, { status: 'APPROVED', current_step: null, taken_back_at: '2026-12-10T08:00:00Z' });
+    const view = renderScreen(withSession(<Pages />), { client });
+    const row = within(await rowOf(mine.id));
+    expect(row.getByText('ملغى بعد الاعتماد')).toBeInTheDocument();
+    expect(row.queryByText('معتمد')).toBeNull();
+    view.unmount();
+  });
+
   it('a payroll run is about nobody: the sender is named as the sender', async () => {
     const { client, db } = mockApi();
     const run = db.requests.find((request) => request.requester_membership_id === MOCK_ME)!;

@@ -153,6 +153,22 @@ describe('Task page (spec 11 §3)', () => {
     expect(screen.queryByText('5,000.00 ر.س')).not.toBeInTheDocument();
   });
 
+  it('says what a hidden request is about when the server tells whoever does the task (T-0230)', async () => {
+    window.history.replaceState(null, '', `/tasks/${LOAN_TASK}`);
+    const { client } = mockApi([], (db) => {
+      db.hiddenRecords.add('7b000000-0000-4000-8000-000000000001');
+      db.briefs.set('7b000000-0000-4000-8000-000000000001', {
+        title_ar: 'طلب معدات',
+        title_en: 'Equipment request',
+        lines: [{ label_ar: 'ما المطلوب؟', label_en: 'What is needed?', value_ar: 'حامل شاشة', value_en: 'حامل شاشة' }],
+      });
+    });
+    renderScreen(<TaskRoutePage />, { client, permissions: HR });
+    expect(await screen.findByText('طلب معدات')).toBeInTheDocument();
+    expect(screen.getByText('ما المطلوب؟').nextElementSibling).toHaveTextContent('حامل شاشة');
+    expect(screen.queryByText(/السجل المرتبط خارج صلاحياتك/)).toBeNull();
+  });
+
   it('closing without proof needs a reason of 10+ characters', async () => {
     window.history.replaceState(null, '', `/tasks/${LOAN_TASK}`);
     const { client, seen } = mockApi();

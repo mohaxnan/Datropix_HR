@@ -182,13 +182,16 @@ export function useAssigneeText() {
   };
 }
 
+/** The code of a company's own request type is not a number anybody knows (T-0230). */
+const knownNumber = (number?: string | null) => (number && !/^c_[0-9a-f]+$/i.test(number) ? number : null);
+
 /** Source chip text: «سلفة» + the record number when known. */
 export function SourceText({ source, number }: { source: TaskSource; number?: string | null }) {
   const { t } = useTasksTranslation();
   return (
     <span className="inline-flex flex-wrap items-center gap-1 text-sm">
       {t(`source.${source}`)}
-      {number ? <Ltr>{number}</Ltr> : null}
+      {knownNumber(number) ? <Ltr>{knownNumber(number)}</Ltr> : null}
     </span>
   );
 }
@@ -196,7 +199,7 @@ export function SourceText({ source, number }: { source: TaskSource; number?: st
 export function useRecordName() {
   const { t } = useTasksTranslation();
   return (type: TaskRecordType, number?: string | null): string =>
-    number ? t('record.named', { type: t(`record.${type}`), number }) : t(`record.${type}`);
+    knownNumber(number) ? t('record.named', { type: t(`record.${type}`), number }) : t(`record.${type}`);
 }
 
 export { useIsWide } from '@/lib/useIsWide';

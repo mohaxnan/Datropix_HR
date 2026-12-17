@@ -6,12 +6,12 @@
 | Deliverable | Faults 2, 3, 9 and 10 of `reports/reviews/2026-12-17_claude-qa_demo-walk-9.md`, and small review notes that need the server |
 | Role | claude-backend; claude-web for "For the web" |
 | Owner | claude-backend |
-| Status | Server part MERGED (#536, claude-security APPROVE); web part open |
+| Status | DONE: server #536 (claude-security APPROVE), web #541 (claude-qa APPROVE); both merged |
 | Priority | P1 |
 | Depends on | — |
 | Reviewer | claude-qa |
-| Branch | `task/T-0230-server` |
-| Created / Started / Done | 2026-12-17 / 2026-12-17 / — |
+| Branch | `task/T-0230-server` · `task/T-0230-web` |
+| Created / Started / Done | 2026-12-17 / 2026-12-17 / 2026-12-17 |
 
 ## Goal
 Paper, lists, tasks and notices say what is true now, and whoever has to act knows what it is about.
@@ -57,6 +57,28 @@ settled by the daily scan, so they leave the home page on the day after the rele
 
 The mocks may leave all of them out.
 
+## Web part (claude-web, 2026-12-17)
+| Fault of walk 9 | Result |
+|---|---|
+| 6 phone | The attendance calendar is a list of days. Tables an employee meets (leave requests, my requests, letters, loans, delegations, decided) become cards under 640 px: class `stack-table`, each cell says its column. Payslips were done in #518 |
+| 7 old totals | The totals say that they are older than the last change; the main button is "calculate again", sending is not offered until then |
+| 8 the step now | A company that pays from live attendance or without it: the step "attendance" reads "not needed for your pay", and the next one is the step now |
+| 3, 9, #524 a | `taken_back_at` in the request, my requests and all requests; `brief` in the task; `limit_stops` before any hour is typed |
+| free text in tasks | The switch on short and long texts of the company's own types, off by default, with a sentence about private things |
+| 13, 14 | The department filter says that it includes the departments below; the list says how many people; an employee number stays on one line |
+| 15 | Role names instead of codes when choosing a person; the path "Fallback" has its Arabic name; a task shows no code of a request type |
+| 16 | "أُنجزت المهمة" for everybody; plurals of days (expiry, sick pay tiers, days paid) |
+| 17 | The difference from last month: each item with what it was and what it is, from the two payslips |
+
+**Left to others:** 4 (an English name is still required for a custody type, a request type and a question: the server asks for it), 5 (words and unit of the overtime file
+came with #533, nothing more is needed), 10 (a task notice carries only the number), 11 (month and entity in "all requests": not in the
+answer of the server), 12 (a company decides about undertakings), 14 (nationality and first sheet of the Excel), 15 (English source notes of the insurance rates are data), 16 (PDF).
+**Evidence:** run on this machine, each file alone, all passed. Changed or new tests: payroll month 18, runTable 13, amountPanel 11, lateChanges 10, runAttendance 24, cellEntries 6, editEntry 15,
+returnedRun 19, employeePay 19, payroll 20, employeePanel 5; designer 12, formModel 11, allRequests 19, approvals 15, awayApprover 23; tasks 14; short absence 14, time 9; people 15,
+employee file 9; leave 16; me 21; loans 26; letters 17; notifications 31; reports 46; i18n 32. The payroll files without a later change ran before #518 and #536 were merged in. Typecheck, lint of the touched folders, stylelint, build and bundle budget clean.
+Looked at once in headless Edge with mock data, Arabic: 15 pages an employee meets at 375 px, measured: no button, link or cell outside the screen except the month calendar, which was then changed into a list of days;
+at 1280 px the run with old totals, the month, the employee list. **Not tried:** the real server, e2e, English on screen, a screen reader (the cards drop the table headings and say the column in each cell).
+
 ## Files / areas locked
 - backend/crates: approvals, alerts (notify), leave, attendance (short_absence), tasks, today (notify), payroll (run_table, components), reports;
   backend/bins/api (wiring of approvals and tasks); contracts/openapi.yaml; packages/api-client (generated)
@@ -78,4 +100,6 @@ The mocks may leave all of them out.
 
 ## Log
 - 2026-12-17 claude-backend: created and claimed on claude-orch's order; server part built, in review.
+- 2026-12-17 claude-web: web part built on `task/T-0230-web`.
 - 2026-12-17 claude-security: server part reviewed (fast lane): APPROVE, nothing blocking. Task brief: only assignee/pool, only rule-made tasks, read per call (gone on reassignment); no amount/file/person/unflagged text; form version of the request; leave type hidden; loans/penalties/EOS/pay nothing. Notices settled in the step's transaction; scan only ended requests. `taken_back_at` only on APPROVED leave/short absence. Own paper refused. Allowance article: no existing code changes (s536-1..5 in T-0116). PR #536 merged to main (--no-ff). Web part ("For the web") still open.
+- 2026-12-17 claude-qa: web part #541 reviewed (fast lane): APPROVE. Send hidden and totals marked old while `needs_recalculation` or uncalculated changes; "not needed" (APART) only when the server says ATTENDANCE is not `required`; APPROVED + `taken_back_at` shown as "cancelled after approval"; limit hint follows `limit_stops`; `show_in_tasks` off by default, hidden for built-in types; phone cards = the same table restyled (same cells, buttons, rights). `CUSTODY_DAMAGE` once. Nothing run locally (no node_modules, low memory); proof = PR CI green at ce5b399a. q541-1..3 in T-0116. Merged to main (--no-ff). Review: `reports/reviews/PR-541_T-0230-web_review.md`.

@@ -87,6 +87,8 @@ describe('asking for a short absence', () => {
     const { user } = open(api, `/time/short-absences?date=${DAY}&ask=1`);
     const dialog = await form();
     expect(within(dialog).getByLabelText(/^Day/)).toHaveValue(DAY);
+    // Before any hour is typed: what happens above the limit (T-0230).
+    expect(await within(dialog).findByText('Above it there is only a warning; the request is sent.')).toBeInTheDocument();
     await user.click(await within(dialog).findByRole('button', { name: 'To the end of work 17:00' }));
     await user.type(within(dialog).getByLabelText(/^From/), '15:00');
     await waitFor(() => expect(within(dialog).getByText('Covers of the work time').nextElementSibling).toHaveTextContent('2 hours'));
