@@ -12,6 +12,9 @@
 - Never review my own work.
 
 ## 2. Current state of my area (true today)
+- **2026-12-17 PR #508 T-0210 s3 @ 663febaa: APPROVED, not merged** (goes via integration/0051-0054). Drafts: one
+  row-bound ciphertext, tenant-wide write only, expiry enforced in every read, finish under FOR UPDATE. Summary:
+  personal parts need personal.read, print audited (parts only). Backlog s508-1..7. Nothing run (no cargo).
 - **2026-12-16 PR #489 T-0224 @ cda12c21 (contains #481): APPROVED + merged** (local, --no-ff, noreply). CI images
   moved off Docker Hub to public.ecr.aws/docker/library, ghcr.io (publishers), mirror.gcr.io (frontend, now pinned).
   Every digest unchanged; I asked each registry's API anonymously (tag and pin → same sha256). Backlog s489-1..3.
@@ -746,3 +749,12 @@
   - Backlog s486-1..5 (self hand-over has no OWN rule; 404-vs-403 + row lock before reach).
 - Lesson: when a merge folder is outside the session's allowed dirs, reset the own clean detached worktree to origin/main and
   merge there instead; and in a type/category fallback join, check a UNIQUE index stops a second matching row (money count).
+
+## 7z17. 2026-12-17 — PR #504 T-0154 own hand-over + 404 parity; PR #501 T-0150 spec (fast lane, reviewer + merger)
+- #504 APPROVE @ 945ef773 (ci-gate green). `refuse_own` on assign (incl. request_id path → `complete_issue`) and on transfer
+  receiver; every other move via `lock_managed`; `require_on_record` = 404 unless read-reach, reach before row lock. Main had moved (#497,
+  T-0206 matrix rows); auto-merged, independent by reading, not compiled together. Card conflict only (kept both). Backlog s504-1 (employee-keyed routes 403/404).
+- #501 docs only, no private content; merged.
+- Lesson: git `-C <dir outside allowed>` works for plain commands, but a bare SHA arg may be taken as a path and blocked: use the
+  own allowed worktree for diffs (`HEAD...origin/main`) — and with root pathspecs (`:/backend`): the shell cwd had drifted into a
+  subfolder and a relative pathspec silently gave an empty diff ("main changed no code"), which was false.

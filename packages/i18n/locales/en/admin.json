@@ -260,6 +260,10 @@
         "label": "Days before reminding approvers",
         "desc": "Approvers are reminded when a request has waited this many days (1–90)."
       },
+      "approvals_remind_before_days": {
+        "label": "Days to remind an approver before the decision is due",
+        "desc": "One automatic reminder goes to whoever the request waits for, this many days before the time limit of the step (1–14). Enter 0 to turn it off. Steps without a time limit are not affected."
+      },
       "alerts_disabled_kinds": {
         "label": "Alerts turned off",
         "desc": "Alert types the company does not send."
@@ -351,7 +355,6 @@
         "STOP": "Stop the confirmation"
       },
       "close_day": {
-        "MONTH_END": "End of the month",
         "20": "Day 20",
         "21": "Day 21",
         "22": "Day 22",
@@ -360,7 +363,8 @@
         "25": "Day 25",
         "26": "Day 26",
         "27": "Day 27",
-        "28": "Day 28"
+        "28": "Day 28",
+        "MONTH_END": "End of the month"
       },
       "late_rounding": {
         "0": "No rounding",
@@ -643,7 +647,8 @@
       "role_compare": "Compare two roles",
       "alert_schedule": "Alert days and alert types",
       "work_locations": "Work locations",
-      "special_cases": "Special cases"
+      "special_cases": "Special cases",
+      "custody_types": "Custody types and undertaking"
     },
     "syn": {
       "COMPANY": "company profile, logo, commercial registration, unified number, establishment, الشركة، الشعار، السجل التجاري، الرقم الموحد، المنشأة",
@@ -680,7 +685,8 @@
       "alert_schedule": "expiry alerts, iqama, contract end, انتهاء الإقامة، انتهاء العقد، مواعيد التنبيه",
       "work_locations": "branches, sites, offices, الفروع، المواقع، مقر العمل",
       "special_cases": "special cases, punch exempt, ramadan reduced hours, حالات خاصة، معفى من البصمة، دوام رمضان المخفض، الساعات المخفضة",
-      "TASK_RULES": "مهام، قواعد المهام، سير العمل، أتمتة، ماذا يحدث بعد الاعتماد، متابعة، tasks, rules, workflow, automation, after approval, follow-up"
+      "TASK_RULES": "مهام، قواعد المهام، سير العمل، أتمتة، ماذا يحدث بعد الاعتماد، متابعة، tasks, rules, workflow, automation, after approval, follow-up",
+      "custody_types": "custody types, undertaking, accessories, أنواع العهد، نص التعهد، ملحقات"
     },
     "key_syn": {
       "work_weekend_days": "weekend, days off, rest days, الويكند، العطلة الأسبوعية، الإجازة الأسبوعية، أيام الراحة",
@@ -705,6 +711,7 @@
       "alerts_lead_days": "expiry, iqama, reminder days, انتهاء، الإقامة، أيام التذكير",
       "alerts_custody_ack_days": "custody, acknowledgement, العهدة، الاستلام",
       "alerts_approval_pending_days": "pending, waiting, approvals, الطلبات المعلقة، التأخر في الموافقة",
+      "approvals_remind_before_days": "automatic reminder, approver, due, تذكير تلقائي، المعتمد، قبل الموعد",
       "alerts_disabled_kinds": "turn off alerts, إيقاف التنبيهات",
       "today_show_birthdays": "birthday, birthdays, أعياد الميلاد، الميلاد",
       "discipline_statement_window_days": "statement, defence, الإفادة، مهلة الرد، الدفاع",

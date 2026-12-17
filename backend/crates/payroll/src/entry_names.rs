@@ -392,7 +392,7 @@ pub async fn suggest(
                     .is_some_and(|en| match_key(en).contains(&key))
         })
         .collect();
-    // A name is found by the names that were joined into it too (migration 0055).
+    // A name is found by the names that were joined into it too (migration 0054).
     let remembered: Vec<Remembered> = sqlx::query_as(
         "SELECT n.code, n.name_ar, n.name_en FROM payroll_entry_names n \
          CROSS JOIN LATERAL ( \

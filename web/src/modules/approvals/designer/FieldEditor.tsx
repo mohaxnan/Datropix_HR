@@ -29,6 +29,7 @@ export function FieldEditor({
   field,
   fieldType,
   earlier,
+  filesElsewhere = 0,
   usedIn,
   onClose,
   onSave,
@@ -36,6 +37,8 @@ export function FieldEditor({
   field: FormField | null;
   fieldType: FieldType;
   earlier: readonly FormField[];
+  /** How many files the other file fields of the form may take (T-0208). */
+  filesElsewhere?: number;
   /** Paths whose condition uses this field: its type can't change and its options keep their codes. */
   usedIn: readonly string[];
   onClose: () => void;
@@ -58,7 +61,7 @@ export function FieldEditor({
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    const result = validateFieldDraft(draft, earlier);
+    const result = validateFieldDraft(draft, earlier, filesElsewhere);
     setErrors(result.errors);
     if (!result.field) {
       requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
@@ -246,6 +249,15 @@ export function FieldEditor({
                 </Select>
               )}
             </Field>
+          ) : null}
+
+          {type === 'ATTACHMENT' ? (
+            <>
+              <Field label={t('rd.field.max_files')} hint={t('rd.field.max_files_hint')} error={err('max_files')}>
+                {(control) => <Input {...control} name="max_files" inputMode="numeric" dir="ltr" value={draft.max_files} onChange={(e) => set('max_files', e.target.value)} />}
+              </Field>
+              <InlineMessage tone="info">{t('rd.field.files_seen_by')}</InlineMessage>
+            </>
           ) : null}
 
           {type === 'EMPLOYEE' ? (

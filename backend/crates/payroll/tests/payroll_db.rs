@@ -372,9 +372,9 @@ async fn a_month_runs_from_draft_to_locked_with_exact_amounts() {
         &meta(),
         w.saudi,
         &PayComponentInput {
-            code: "TRANSPORT".into(),
+            code: Some("TRANSPORT".into()),
             name_ar: "بدل نقل".into(),
-            name_en: "Transport".into(),
+            name_en: Some("Transport".into()),
             amount: Money::from_halalas(60_000),
             effective_from: CivilDate::from_ymd(2026, 1, 1).unwrap(),
             effective_to: None,
@@ -1836,6 +1836,65 @@ async fn pay_history_lists_the_months_and_counts_the_locked_ones() {
     w.db.drop_database().await;
 }
 
+/// T-0226: HR types a name and an amount. The same name is the same allowance for everybody, another
+/// name is another one, and without an English name the Arabic one stands in for it.
+#[tokio::test]
+async fn an_allowance_needs_no_code_and_no_english_name() {
+    let w = world().await;
+    let add = async |employee: Uuid, name_ar: &str, name_en: Option<&str>| {
+        payroll::components::create(
+            &w.module,
+            &caller(&w.hr),
+            &meta(),
+            employee,
+            &PayComponentInput {
+                code: None,
+                name_ar: name_ar.into(),
+                name_en: name_en.map(str::to_owned),
+                amount: Money::from_halalas(10_000),
+                effective_from: CivilDate::from_ymd(2026, 1, 1).unwrap(),
+                effective_to: None,
+            },
+        )
+        .await
+        .unwrap()
+    };
+    let tools = add(w.saudi, "بدل عدة", None).await;
+    assert_eq!(tools.name_en, "بدل عدة");
+    let phone = add(w.saudi, "بدل الهاتف", Some("Phone allowance")).await;
+    assert_ne!(phone.code, tools.code);
+    let same = add(w.expat, "بدل  الهاتف", Some("  ")).await;
+    assert_eq!(
+        (same.code.as_str(), same.name_en.as_str()),
+        (phone.code.as_str(), "Phone allowance")
+    );
+    // Two people at the same moment: two names, two codes.
+    let (first, second) = tokio::join!(
+        add(w.saudi, "بدل سكن إضافي", None),
+        add(w.expat, "بدل ملابس", None)
+    );
+    assert_ne!(first.code, second.code);
+
+    // The calculation takes it like any other fixed part of the pay: whole for a whole month, and by the
+    // days of the employment for the expat, who was hired on 16 November (15 of 30 days), as his basic.
+    let run = calculated_for(&w, w.entity, "2026-11").await;
+    let whole = payslip_of(&w, run, w.saudi).await;
+    assert_eq!(
+        (whole.employed_days, amount(&whole, &phone.code)),
+        (30, Some(10_000))
+    );
+    let half = payslip_of(&w, run, w.expat).await;
+    assert_eq!(
+        (
+            half.employed_days,
+            amount(&half, "BASIC"),
+            amount(&half, &phone.code)
+        ),
+        (15, Some(300_000), Some(5_000))
+    );
+    w.db.drop_database().await;
+}
+
 /// One payslip carries the company's names of its component codes; the list does not. A report
 /// gets one name per code: the newest one.
 #[tokio::test]
@@ -1854,9 +1913,9 @@ async fn component_names_come_with_one_payslip_and_for_a_report() {
             &meta(),
             employee,
             &PayComponentInput {
-                code: code.into(),
+                code: Some(code.into()),
                 name_ar: name_ar.into(),
-                name_en: name_en.into(),
+                name_en: Some(name_en.into()),
                 amount: Money::from_halalas(10_000),
                 effective_from: CivilDate::from_ymd(from, 1, 1).unwrap(),
                 effective_to: None,
@@ -3164,9 +3223,9 @@ async fn calculated_lines_cannot_be_entered_by_hand() {
             &meta(),
             w.saudi,
             &PayComponentInput {
-                code: code.into(),
+                code: Some(code.into()),
                 name_ar: name_ar.into(),
-                name_en: name_en.into(),
+                name_en: Some(name_en.into()),
                 amount: Money::from_halalas(10_000),
                 effective_from: CivilDate::from_ymd(2026, 1, 1).unwrap(),
                 effective_to: None,
@@ -3864,7 +3923,7 @@ async fn the_names_belong_to_one_company_and_to_those_who_run_payroll() {
         .await
         .unwrap();
         assert_eq!(found, (writes, writes, false, false), "{role}");
-        // 0055: so are the link of a joined name and the legal basis; none of them is inserted.
+        // 0054: so are the link of a joined name and the legal basis; none of them is inserted.
         for column in ["joined_into", "legal_basis", "legal_basis_note"] {
             let found: (bool, bool) = sqlx::query_as(
                 "SELECT has_column_privilege($1, 'payroll_entry_names', $2, 'UPDATE'), \
@@ -4239,7 +4298,7 @@ async fn what_cannot_be_joined_is_refused() {
         .unwrap_err();
     assert_eq!(stranger.code, ErrorCode::NotFound);
 
-    // 0055: the database keeps the links one step deep, inside one kind, and for good.
+    // 0054: the database keeps the links one step deep, inside one kind, and for good.
     for (statement, code, into) in [
         (
             "UPDATE payroll_entry_names SET joined_into = $2, stopped_at = now() WHERE code = $1",
@@ -4656,6 +4715,171 @@ async fn the_payslips_of_a_run_print_in_one_file_for_everyone_or_a_selection() {
             (1, false, vec![w.expat]),
         ]
     );
+    w.db.drop_database().await;
+}
+
+// --- T-0201: the salary table as Excel -------------------------------------------------------------
+
+async fn table_file(
+    w: &World,
+    who: &Principal,
+    run: Uuid,
+    employee_ids: Vec<Uuid>,
+    columns: serde_json::Value,
+) -> Result<Vec<Vec<calamine::Data>>, kernel::AppError> {
+    use calamine::Reader;
+
+    let calculated_at = payroll::runs::get(&w.module, &caller(&w.hr), run)
+        .await?
+        .calculated_at
+        .unwrap();
+    let input = serde_json::from_value(serde_json::json!({
+        "calculated_at": calculated_at, "employee_ids": employee_ids, "columns": columns, "language": "EN",
+    }))
+    .unwrap();
+    let file = payroll::run_table::xlsx(&w.module, &caller(who), &meta(), run, &input).await?;
+    let mut book: calamine::Xlsx<_> =
+        calamine::Xlsx::new(std::io::Cursor::new(file.bytes)).unwrap();
+    Ok(book
+        .worksheet_range("Payroll")
+        .unwrap()
+        .rows()
+        .map(<[calamine::Data]>::to_vec)
+        .collect())
+}
+
+/// The salary table of the screen as a file: the people and columns asked for in their order, every amount a
+/// number to the halala, the total of those people, one audit row; anything outside the run refuses it.
+#[tokio::test]
+async fn the_salary_table_downloads_as_it_was_asked_for() {
+    use calamine::Data;
+
+    let w = world().await;
+    let run = calculated_for(&w, w.entity, "2026-11").await;
+    add(
+        &w,
+        run,
+        &named(w.saudi, EntryKind::Deduction, "=1+1", 12_345),
+    )
+    .await;
+    calculate(&w, run).await;
+    let slips = payroll::payslips::list(
+        &w.module,
+        &caller(&w.hr),
+        run,
+        &PageRequest::new(None, None).unwrap(),
+    )
+    .await
+    .unwrap()
+    .items;
+    let of = |id: Uuid| slips.iter().find(|slip| slip.employee_id == id).unwrap();
+    let code = of(w.saudi)
+        .lines
+        .iter()
+        .find(|line| line.name_ar.is_some())
+        .unwrap()
+        .code
+        .clone();
+    let columns = serde_json::json!([
+        { "column": "NET" },
+        { "column": "NATIONALITY" },
+        { "column": "ITEM", "code": code, "kind": "DEDUCTION" },
+        { "column": "DIFFERENCE" },
+    ]);
+    let rows = table_file(&w, &w.officer, run, vec![w.expat, w.saudi], columns.clone())
+        .await
+        .unwrap();
+    let riyals = |halalas: i64| Data::Float(halalas as f64 / 100.0);
+    let (expat, saudi) = (
+        of(w.expat).net_amount.halalas(),
+        of(w.saudi).net_amount.halalas(),
+    );
+    let head = rows
+        .iter()
+        .position(|row| row[0] == Data::String("Employee number".to_owned()))
+        .unwrap();
+    // Above the head: whom the file covers, and that the run is not approved.
+    let above = format!("{:?}", &rows[..head]);
+    assert!(above.contains(&format!("2 of {} in the run", slips.len())));
+    assert!(above.contains("not approved yet"));
+    assert_eq!(
+        rows[head][4],
+        Data::String("Of deductions: =1+1".to_owned())
+    );
+    assert_eq!(rows[head + 1][0], Data::String("EGY01".to_owned()));
+    assert_eq!(rows[head + 1][2], riyals(expat));
+    assert_eq!(rows[head + 1][3], Data::String("Egypt".to_owned()));
+    assert_eq!(rows[head + 1][4], Data::Empty);
+    assert_eq!(rows[head + 2][0], Data::String("SAU01".to_owned()));
+    assert_eq!(rows[head + 2][2], riyals(saudi));
+    assert_eq!(rows[head + 2][4], Data::Float(123.45));
+    // No run in October: nothing to compare with.
+    assert_eq!(rows[head + 2][5], Data::Empty);
+    assert_eq!(rows[head + 3][0], Data::String("Total".to_owned()));
+    assert_eq!(rows[head + 3][2], riyals(expat + saudi));
+    assert_eq!(rows[head + 3][4], Data::Float(123.45));
+    assert_eq!(rows.len(), head + 4);
+
+    let refused = |people: Vec<Uuid>, columns: serde_json::Value| {
+        let w = &w;
+        async move {
+            refusal_of(
+                table_file(w, &w.hr, run, people, columns)
+                    .await
+                    .unwrap_err(),
+            )
+            .1
+        }
+    };
+    let none = || serde_json::json!([]);
+    assert_eq!(
+        refused(vec![w.saudi, Uuid::now_v7()], none()).await,
+        [detail("employee_ids[1]", "NOT_IN_RUN")]
+    );
+    assert_eq!(
+        refused(vec![], none()).await,
+        [detail("employee_ids", "OUT_OF_RANGE")]
+    );
+    let unknown = serde_json::json!([{ "column": "ITEM", "code": "NO_SUCH", "kind": "EARNING" }]);
+    assert_eq!(
+        refused(vec![w.saudi], unknown).await,
+        [detail("columns[0]", "NOT_IN_RUN")]
+    );
+    let error = table_file(&w, &w.staff, run, vec![w.saudi], none())
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+
+    // A table read before another calculation.
+    let old = payroll::run_table::RunTableInput {
+        calculated_at: kernel::Timestamp::from_datetime(Utc.timestamp_opt(0, 0).unwrap()),
+        employee_ids: vec![w.saudi],
+        columns: Vec::new(),
+        language: None,
+    };
+    let error = payroll::run_table::xlsx(&w.module, &caller(&w.hr), &meta(), run, &old)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        refusal_of(error),
+        (ErrorCode::Conflict, vec![detail("calculated_at", "STALE")])
+    );
+
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let audits: Vec<serde_json::Value> = sqlx::query_scalar(
+        "SELECT after_data FROM audit_events WHERE action = 'payroll.run.download_table' AND entity_id = $1",
+    )
+    .bind(run)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    assert_eq!(audits.len(), 1, "only the file that was made");
+    assert_eq!(
+        audits[0]["employee_ids"],
+        serde_json::json!([w.expat, w.saudi])
+    );
+    assert_eq!(audits[0]["columns"], columns);
     w.db.drop_database().await;
 }
 
@@ -5589,9 +5813,9 @@ async fn a_run_is_not_sent_when_anything_changed_its_pay() {
         &meta(),
         w.saudi,
         &PayComponentInput {
-            code: "TRANSPORT".into(),
+            code: Some("TRANSPORT".into()),
             name_ar: "بدل نقل".into(),
-            name_en: "Transport".into(),
+            name_en: Some("Transport".into()),
             amount: Money::from_halalas(40_000),
             effective_from: CivilDate::from_ymd(2026, 11, 1).unwrap(),
             effective_to: None,
@@ -5920,6 +6144,82 @@ async fn an_approved_leave_is_taken_back_until_its_month_is_locked() {
     w.db.drop_database().await;
 }
 
+/// T-0206: the owner is away. Whoever opened, calculated or sent the run, or touched an entry of it,
+/// neither approves it in his place nor gets the step; somebody who had no hand in it does.
+#[tokio::test]
+async fn whoever_prepared_a_run_never_approves_it_in_a_place() {
+    use approvals::stand_in::{DecideForInput, HandOverInput, decide_for, hand_over};
+
+    let w = world().await;
+    let admin = || {
+        member_with_role(
+            w.db.migrator(),
+            w.db.app_user(),
+            w.tenant,
+            DefaultRole::HrAdmin,
+        )
+    };
+    let (other, helper) = (admin().await, admin().await);
+    let engine = w
+        .module
+        .attendance
+        .approvals
+        .clone()
+        .with_stand_in_guard(Arc::new(payroll::stand_in::PreparersGuard));
+
+    let run = calculated(&w, "2026-11").await;
+    // The helper wrote an entry and took it out again: nothing of it is left but the log.
+    let gone = payroll::runs::add_entry(
+        &w.module,
+        &caller(&helper),
+        &meta(),
+        run,
+        &entry(w.saudi, EntryKind::Addition, "BONUS", 10_000, 0),
+    )
+    .await
+    .unwrap();
+    payroll::runs::delete_entry(&w.module, &caller(&helper), &meta(), run, gone.id)
+        .await
+        .unwrap();
+    calculate(&w, run).await;
+    let sent = payroll::runs::review(&w.module, &caller(&w.hr), &meta(), run)
+        .await
+        .unwrap();
+    let id = sent.approval_request_id.unwrap();
+    let activation = approvals::requests::get(&engine, &caller(&w.owner), id)
+        .await
+        .unwrap()
+        .request
+        .activation;
+    let reason = "Synthetic: the owner is travelling";
+    let decision = DecideForInput {
+        decision: Decision::Approve,
+        activation,
+        reason: reason.into(),
+    };
+    let refused = decide_for(&engine, &caller(&helper), &meta(), id, &decision)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.details[0].code, "PREPARED_THE_RUN");
+    for (to, code) in [(&helper, "PREPARED_THE_RUN"), (&w.hr, "OWN_REQUEST")] {
+        let input = HandOverInput {
+            to_membership_id: to.membership_id,
+            activation,
+            reason: reason.into(),
+        };
+        let refused = hand_over(&engine, &caller(&other), &meta(), id, &input)
+            .await
+            .unwrap_err();
+        assert_eq!(refused.details[0].code, code);
+    }
+    decide_for(&engine, &caller(&other), &meta(), id, &decision)
+        .await
+        .unwrap();
+    drain(&w).await;
+    assert_eq!(state(&w, run).await.0, RunStatus::Approved);
+    w.db.drop_database().await;
+}
+
 // --- T-0223: a change saved while the run is checked -----------------------------------------------
 
 /// Waits until a session of this database stands in front of a lock.
@@ -6039,9 +6339,9 @@ async fn a_change_saved_while_the_run_is_checked_is_not_missed() {
     let locking = payroll::runs::lock(&w.module, &hr, &meta, run);
     let later = async {
         let transport = PayComponentInput {
-            code: "TRANSPORT".into(),
+            code: Some("TRANSPORT".into()),
             name_ar: "بدل نقل".into(),
-            name_en: "Transport".into(),
+            name_en: Some("Transport".into()),
             amount: Money::from_halalas(40_000),
             effective_from: CivilDate::from_ymd(2027, 1, 1).unwrap(),
             effective_to: None,
@@ -6053,5 +6353,79 @@ async fn a_change_saved_while_the_run_is_checked_is_not_missed() {
     let locked = while_checked(&w, run, locking, later).await.unwrap();
     assert_eq!(locked.status, RunStatus::Locked);
     assert_eq!(basic(run).await, Some(1_200_000));
+    w.db.drop_database().await;
+}
+
+/// At every attempt to send a run something is saved between its check and its last look: the trigger
+/// stands in for colleagues and devices that never stop. Its audit row is `action` with `after`.
+async fn save_at_every_try(w: &World, action: &str, after: serde_json::Value) {
+    let mut tx = w.db.migrator().begin().await.unwrap();
+    sqlx::raw_sql(
+        "CREATE TABLE IF NOT EXISTS test_saved (action text, after_data jsonb); \
+         DELETE FROM test_saved; \
+         GRANT SELECT ON test_saved TO app_user; \
+         CREATE OR REPLACE FUNCTION test_save() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN \
+           INSERT INTO audit_events (tenant_id, actor_kind, action, entity_type, after_data) \
+           SELECT NEW.tenant_id, 'SYSTEM', action, 'synthetic', after_data FROM test_saved; \
+           RETURN NULL; END $$; \
+         CREATE OR REPLACE TRIGGER test_save AFTER UPDATE ON payroll_runs FOR EACH ROW \
+           WHEN (NEW.status = 'REVIEWED' AND OLD.status = 'CALCULATED') EXECUTE FUNCTION test_save();",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO test_saved (action, after_data) VALUES ($1, $2)")
+        .bind(action)
+        .bind(after)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// T-0223: contracts that change at every try end in PAYROLL_BUSY with nothing done. A device that
+/// records the new month all the time, or an edited address, does not hold the run up.
+#[tokio::test]
+async fn only_changes_of_the_pay_hold_a_run_up() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let run = calculated_for(&w, w.entity, "2026-11").await;
+    let punch_at = |at: DateTime<Utc>| {
+        serde_json::json!({
+            "employee_id": w.saudi, "punched_at": kernel::Timestamp::from_datetime(at), "direction": "IN",
+        })
+    };
+    let november = Utc.with_ymd_and_hms(2026, 11, 24, 5, 0, 0).unwrap();
+    for (action, after) in [
+        ("people.contract.update", serde_json::json!({})),
+        ("time.punch.create", punch_at(november)),
+    ] {
+        save_at_every_try(&w, action, after).await;
+        let error = payroll::runs::review(&w.module, &hr, &meta(), run)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            refusal_of(error),
+            (ErrorCode::Conflict, vec![detail("run", "PAYROLL_BUSY")]),
+            "{action}"
+        );
+        assert_eq!(state(&w, run).await, (RunStatus::Calculated, false));
+        let kept = payroll::runs::get(&w.module, &hr, run).await.unwrap();
+        assert_eq!(kept.approval_request_id, None, "nothing was sent");
+    }
+
+    // October: nobody had punched at all, and a punch of today is none of October.
+    let october = calculated_for(&w, w.entity, "2026-10").await;
+    let today = Utc.with_ymd_and_hms(2026, 12, 11, 5, 0, 0).unwrap();
+    for (run, action, after) in [
+        (run, "people.personal.update", serde_json::json!({})),
+        (october, "time.punch.create", punch_at(today)),
+    ] {
+        save_at_every_try(&w, action, after).await;
+        let sent = payroll::runs::review(&w.module, &hr, &meta(), run)
+            .await
+            .unwrap();
+        assert_eq!(sent.status, RunStatus::Reviewed, "{action}");
+    }
     w.db.drop_database().await;
 }

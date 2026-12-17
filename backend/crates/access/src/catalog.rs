@@ -103,6 +103,8 @@ pub const METADATA: &[PermissionMeta] = &[
         &["leave.request.read"],
     ),
     m("leave.type.manage", false, true, &["leave.request.read"]),
+    // T-0208: the paper can be a medical one; checked per employee.
+    m("leave.paper.open", true, true, &["leave.request.read"]),
     m("payroll.run.read", false, true, &[]),
     m("payroll.run.manage", false, true, &["payroll.run.read"]),
     m("payroll.run.lock", false, true, &["payroll.run.read"]),
@@ -216,6 +218,13 @@ pub const METADATA: &[PermissionMeta] = &[
         "approvals.request.cancel_any",
         true,
         false,
+        &["approvals.request.read"],
+    ),
+    // T-0206: checked per subject; decides in another person's name.
+    m(
+        "approvals.request.act_for",
+        true,
+        true,
         &["approvals.request.read"],
     ),
     m(

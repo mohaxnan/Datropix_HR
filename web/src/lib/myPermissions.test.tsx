@@ -75,9 +75,16 @@ describe('menu shows a page only to those who may open it (own effective permiss
     expect(screen.queryByRole('link', { name: 'مسيرات الرواتب' })).not.toBeInTheDocument();
     expect(screen.queryByText('إدارة الشركة')).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'الإعدادات' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'كل الطلبات' })).not.toBeInTheDocument();
     // Own screens and the inbox need nothing.
     expect(screen.getByRole('link', { name: 'صلاحياتي' })).toBeInTheDocument();
     expect(requests.some((request) => request.path.includes('/effective-permissions'))).toBe(false);
+  });
+
+  it('lists «كل الطلبات» for who may read requests, beside the inbox and never marked with it (T-0206)', async () => {
+    renderNav(() => jsonResponse(200, effective(['approvals.type.read', 'approvals.request.read'])));
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'الموظفون' })).not.toBeInTheDocument());
+    expect(screen.getByRole('link', { name: 'كل الطلبات' })).toHaveAttribute('href', '/all-requests');
   });
 
   it('keeps every item when the permissions cannot be read (the server still decides)', async () => {

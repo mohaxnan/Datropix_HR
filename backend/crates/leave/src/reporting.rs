@@ -22,6 +22,19 @@ pub struct BalanceType {
     pub name_en: String,
 }
 
+/// The names of every leave type in force on `on` (a printed request, T-0206).
+pub async fn type_names(tx: &mut TenantTx, on: NaiveDate) -> Result<Vec<BalanceType>, AppError> {
+    let types = current_versions(tx, on).await?;
+    Ok(types
+        .into_iter()
+        .map(|t| BalanceType {
+            code: t.code,
+            name_ar: t.name_ar,
+            name_en: t.name_en,
+        })
+        .collect())
+}
+
 /// The balances of every type with a balance rule (ACCRUAL, SICK_TIERS) on `as_of`, per employee,
 /// with the types in code order. The balance rules are those of `GET /v1/leave/balances`.
 pub async fn balances(

@@ -105,6 +105,7 @@ impl SheetDay {
             overtime_accepted_minutes: if by_pattern { self.overtime_minutes } else { 0 },
             overtime_refused_minutes: 0,
             overtime_waiting_minutes: if by_pattern { 0 } else { self.overtime_minutes },
+            excused_minutes: self.excused_minutes,
         }
     }
 
@@ -194,6 +195,7 @@ mod tests {
             overtime_minutes: 0,
             overtime_accepted_by_pattern: false,
             over_cap_minutes: 0,
+            excused_minutes: 0,
         }
     }
 

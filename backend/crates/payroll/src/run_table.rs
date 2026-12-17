@@ -1,0 +1,902 @@
+//! The salary table of a run as an Excel workbook (card T-0201): the people and the columns on the
+//! screen, in their order, with the total of those people.
+//!
+//! The browser names people and columns, nothing else. Everything written comes from the database: the
+//! stored payslips (nothing is calculated again), names, department and the like as recorded today. A
+//! person who is not in the run or a column the run does not have refuses the whole file, and so does a
+//! table that was read before another calculation (`calculated_at`): the file never differs from the
+//! screen without saying so.
+//!
+//! Money stays integer halalas until the cell and is written as a number; every text goes through
+//! `write_string`, so a name that starts with `=` stays a name.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+
+use access::Caller;
+use audit::{Action, Actor, AuditEvent, RequestMeta};
+use kernel::{AppError, EmployeeRef, Timestamp};
+use people::payroll::PayrollRowFacts;
+use rust_xlsxwriter::{Format, FormatAlign, Workbook, Worksheet, XlsxError};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use uuid::Uuid;
+
+use crate::calc::{LineKind, PayLine};
+use crate::payslip_pdf::{PayslipLanguage, month_name};
+use crate::payslips::{Payslip, free_names, payslips_of, previous_run_id};
+use crate::reporting::printed_names;
+use crate::runs::{PayrollRun, RunStatus, load};
+use crate::{Payroll, RUN_READ, conflict, field_error, invalid};
+
+/// The salary table of a run was downloaded: how many people and whose, which columns; no amounts.
+pub const TABLE_DOWNLOADED: Action = Action::new("payroll.run.download_table");
+/// Most people in one file.
+pub const MAX_PEOPLE: usize = 2_000;
+/// Most columns beside the employee.
+pub const MAX_COLUMNS: usize = 200;
+
+/// A column of the salary table. The employee (number and name) always comes first and is not named.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum RunTableColumnName {
+    Department,
+    JobTitle,
+    Nationality,
+    PaymentMethod,
+    /// Days paid.
+    WorkDays,
+    Basic,
+    /// Every earning but the basic wage and overtime.
+    Allowances,
+    Overtime,
+    /// Every deduction but the GOSI share.
+    Deductions,
+    /// The employee's GOSI share.
+    Gosi,
+    Net,
+    /// Net of this month less the net of the previous month.
+    Difference,
+    /// One item of the run: `code` and `kind`, as in `RunColumn`.
+    Item,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct RunTableColumn {
+    pub column: RunTableColumnName,
+    /// Only with ITEM: the line code.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+    /// Only with ITEM: EARNING or DEDUCTION.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kind: Option<LineKind>,
+}
+
+/// The table to download (card T-0201). Nothing is written when anything is refused: 409 `calculated_at` STALE
+/// (the run was calculated again since the table was read); 400 `employee_ids` OUT_OF_RANGE, `employee_ids[n]`
+/// NOT_IN_RUN / DUPLICATE, `columns` OUT_OF_RANGE, `columns[n]` NOT_IN_RUN (no such item in the run) / NOT_ALLOWED
+/// (ITEM without `code` and `kind`, of kind EMPLOYER, or either of them with another column) / DUPLICATE.
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct RunTableInput {
+    /// `calculated_at` of the run whose payslips the table shows.
+    pub calculated_at: Timestamp,
+    /// 1–2,000 employees of the run, in the order of the rows.
+    pub employee_ids: Vec<Uuid>,
+    /// At most 200, in their order; may be empty.
+    pub columns: Vec<RunTableColumn>,
+    /// Default AR.
+    pub language: Option<PayslipLanguage>,
+}
+
+/// The workbook.
+#[derive(Debug, Clone)]
+pub struct RunTableFile {
+    pub file_name: String,
+    pub bytes: Vec<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Cell {
+    Text(String),
+    /// Halalas, shown in riyals with two decimals.
+    Money(i64),
+    Int(i64),
+    Empty,
+}
+
+/// Everything the workbook shows, without a database behind it.
+#[derive(Debug, Clone)]
+struct Table {
+    ar: bool,
+    /// Above the header: what the file is, whom it covers, what may still change.
+    notes: Vec<String>,
+    headers: Vec<(String, f64)>,
+    rows: Vec<Vec<Cell>>,
+    total: Vec<Cell>,
+}
+
+/// What the cells are read from.
+struct Source<'a> {
+    month: &'a str,
+    ar: bool,
+    names: &'a HashMap<Uuid, EmployeeRef>,
+    facts: &'a HashMap<Uuid, PayrollRowFacts>,
+    /// The net of each employee in the previous month's run; `None` = there is no such run.
+    previous: Option<&'a HashMap<Uuid, i64>>,
+}
+
+/// Needs `payroll.run.read` (company-wide), as the table itself. 404 unknown run; 409 `status`
+/// NOT_CALCULATED; else see [`RunTableInput`]. Audited with the employees' ids, once the file is made.
+pub async fn xlsx(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    run_id: Uuid,
+    input: &RunTableInput,
+) -> Result<RunTableFile, AppError> {
+    let language = input.language.unwrap_or_default();
+    let ar = language == PayslipLanguage::Ar;
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, RUN_READ).await?;
+    if input.employee_ids.is_empty() || input.employee_ids.len() > MAX_PEOPLE {
+        return Err(invalid("employee_ids", "OUT_OF_RANGE"));
+    }
+    if input.columns.len() > MAX_COLUMNS {
+        return Err(invalid("columns", "OUT_OF_RANGE"));
+    }
+    let run = load(&mut tx, run_id)
+        .await?
+        .ok_or_else(AppError::not_found)?;
+    let Some(calculated_at) = run.calculated_at else {
+        return Err(conflict(
+            "The run has no payslips yet: calculate it first.",
+            "status",
+            "NOT_CALCULATED",
+        ));
+    };
+    // As written on the wire: milliseconds.
+    if calculated_at.to_string() != input.calculated_at.to_string() {
+        return Err(conflict(
+            "The run was calculated again since the table was read.",
+            "calculated_at",
+            "STALE",
+        ));
+    }
+    let payslips = payslips_of(&mut tx, run_id, None).await?;
+    let shown = chosen(&payslips, &input.employee_ids)?;
+    check_columns(&payslips, &input.columns)?;
+
+    let codes: BTreeSet<String> = input
+        .columns
+        .iter()
+        .filter_map(|column| column.code.clone())
+        .collect();
+    let codes: Vec<String> = codes.into_iter().collect();
+    let items: BTreeMap<String, String> = printed_names(&mut tx, &codes, &free_names(&payslips))
+        .await?
+        .into_iter()
+        .map(|name| (name.code, if ar { name.name_ar } else { name.name_en }))
+        .collect();
+    let names = module
+        .attendance
+        .approvals
+        .org
+        .names(&mut tx, &input.employee_ids)
+        .await?;
+    let facts: HashMap<Uuid, PayrollRowFacts> =
+        people::payroll::row_facts(&mut tx, &input.employee_ids)
+            .await?
+            .into_iter()
+            .map(|facts| (facts.employee_id, facts))
+            .collect();
+    let compares = input
+        .columns
+        .iter()
+        .any(|column| column.column == RunTableColumnName::Difference);
+    let mut previous: Option<HashMap<Uuid, i64>> = None;
+    if compares && let Some(id) = previous_run_id(&mut tx, &run).await? {
+        let before = payslips_of(&mut tx, id, None).await?;
+        previous = Some(
+            before
+                .iter()
+                .map(|slip| (slip.employee_id, slip.net_amount.halalas()))
+                .collect(),
+        );
+    }
+    let entity = tenancy::legal_entities::names(&mut tx)
+        .await?
+        .into_iter()
+        .find(|(id, _, _)| *id == run.legal_entity_id)
+        .map(|(_, name_ar, name_en)| if ar { name_ar } else { name_en })
+        .ok_or_else(AppError::internal)?;
+    // No connection is held while the file is made.
+    tx.commit().await?;
+
+    let source = Source {
+        month: &run.month,
+        ar,
+        names: &names,
+        facts: &facts,
+        previous: previous.as_ref(),
+    };
+    let table = Table {
+        ar,
+        notes: notes(&run, &entity, shown.len(), payslips.len(), language),
+        headers: headers(&input.columns, &items, ar),
+        total: total(&shown, &input.columns, ar),
+        rows: shown
+            .iter()
+            .map(|slip| row(slip, &input.columns, &source))
+            .collect(),
+    };
+    // The library error text names no cell value.
+    let bytes = tokio::task::spawn_blocking(move || build(&table).map_err(|e| e.to_string()))
+        .await
+        .map_err(|_| AppError::internal())?
+        .map_err(|error| {
+            tracing::error!(error = %error, "salary table rendering failed");
+            AppError::internal()
+        })?;
+
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    audit::record(
+        &mut tx,
+        &Actor::from_principal(&caller.principal),
+        meta,
+        AuditEvent {
+            action: TABLE_DOWNLOADED,
+            entity_type: "payroll_run",
+            entity_id: Some(run.id),
+            before: None,
+            after: Some(json!({
+                "language": language, "employee_count": input.employee_ids.len(),
+                "employee_ids": input.employee_ids, "columns": input.columns,
+            })),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(RunTableFile {
+        file_name: format!("payroll-{}-{}.xlsx", run.month, input.employee_ids.len()),
+        bytes,
+    })
+}
+
+/// The payslips of the people asked for, in the order asked for.
+fn chosen<'a>(payslips: &'a [Payslip], ids: &[Uuid]) -> Result<Vec<&'a Payslip>, AppError> {
+    let in_run: HashMap<Uuid, &Payslip> = payslips
+        .iter()
+        .map(|slip| (slip.employee_id, slip))
+        .collect();
+    let mut seen: HashSet<Uuid> = HashSet::new();
+    let mut found = Vec::with_capacity(ids.len());
+    let mut problems = Vec::new();
+    for (index, id) in ids.iter().enumerate() {
+        match in_run.get(id) {
+            None => problems.push(field_error(format!("employee_ids[{index}]"), "NOT_IN_RUN")),
+            Some(_) if !seen.insert(*id) => {
+                problems.push(field_error(format!("employee_ids[{index}]"), "DUPLICATE"));
+            }
+            Some(slip) => found.push(*slip),
+        }
+    }
+    if problems.is_empty() {
+        Ok(found)
+    } else {
+        Err(AppError::validation(problems))
+    }
+}
+
+fn check_columns(payslips: &[Payslip], columns: &[RunTableColumn]) -> Result<(), AppError> {
+    let items: HashSet<(LineKind, &str)> = payslips
+        .iter()
+        .flat_map(|slip| &slip.lines)
+        .map(|line| (line.kind, line.code.as_str()))
+        .collect();
+    let mut seen: HashSet<&RunTableColumn> = HashSet::new();
+    let mut problems = Vec::new();
+    for (index, column) in columns.iter().enumerate() {
+        let is_item = column.column == RunTableColumnName::Item;
+        let code = match (is_item, &column.code, column.kind) {
+            (false, None, None) => None,
+            (true, Some(_), Some(LineKind::Employer)) => Some("NOT_ALLOWED"),
+            (true, Some(code), Some(kind)) if items.contains(&(kind, code.as_str())) => None,
+            (true, Some(_), Some(_)) => Some("NOT_IN_RUN"),
+            _ => Some("NOT_ALLOWED"),
+        };
+        let code = code.or_else(|| (!seen.insert(column)).then_some("DUPLICATE"));
+        if let Some(code) = code {
+            problems.push(field_error(format!("columns[{index}]"), code));
+        }
+    }
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(AppError::validation(problems))
+    }
+}
+
+/// The line is counted in this column (the same rule as web `payrollModel.payslipColumns`).
+fn counts_in(line: &PayLine, column: &RunTableColumn) -> bool {
+    let code = line.code.as_str();
+    let earning = line.kind == LineKind::Earning;
+    let deduction = line.kind == LineKind::Deduction;
+    match column.column {
+        RunTableColumnName::Basic => earning && code == "BASIC",
+        RunTableColumnName::Overtime => earning && code == "OVERTIME",
+        RunTableColumnName::Allowances => earning && code != "BASIC" && code != "OVERTIME",
+        RunTableColumnName::Gosi => deduction && code == "GOSI_EMPLOYEE",
+        RunTableColumnName::Deductions => deduction && code != "GOSI_EMPLOYEE",
+        RunTableColumnName::Item => {
+            column.kind == Some(line.kind) && column.code.as_deref() == Some(code)
+        }
+        _ => false,
+    }
+}
+
+/// The amount of a money column; `None`: not a sum of lines, or an item this person does not have.
+fn amount(slip: &Payslip, column: &RunTableColumn) -> Option<i64> {
+    match column.column {
+        RunTableColumnName::Net => Some(slip.net_amount.halalas()),
+        RunTableColumnName::Basic
+        | RunTableColumnName::Allowances
+        | RunTableColumnName::Overtime
+        | RunTableColumnName::Deductions
+        | RunTableColumnName::Gosi => Some(sum_of(slip, column)),
+        RunTableColumnName::Item => slip
+            .lines
+            .iter()
+            .any(|line| counts_in(line, column))
+            .then(|| sum_of(slip, column)),
+        _ => None,
+    }
+}
+
+fn sum_of(slip: &Payslip, column: &RunTableColumn) -> i64 {
+    slip.lines
+        .iter()
+        .filter(|line| counts_in(line, column))
+        .map(|line| line.amount)
+        .sum()
+}
+
+fn row(slip: &Payslip, columns: &[RunTableColumn], source: &Source<'_>) -> Vec<Cell> {
+    let word = |ar: &str, en: &str| {
+        let text = if source.ar { ar } else { en };
+        text.to_owned()
+    };
+    let pick = |pair: &(String, String)| word(&pair.0, &pair.1);
+    let text = |value: Option<String>| value.map_or(Cell::Empty, Cell::Text);
+    let facts = source.facts.get(&slip.employee_id);
+    let name = source
+        .names
+        .get(&slip.employee_id)
+        .map(|person| word(&person.full_name_ar, &person.full_name_en));
+    let mut cells = vec![Cell::Text(slip.employee_code.clone()), text(name)];
+    for column in columns {
+        cells.push(match column.column {
+            RunTableColumnName::Department => {
+                text(facts.and_then(|f| f.org_unit.as_ref()).map(pick))
+            }
+            RunTableColumnName::JobTitle => {
+                text(facts.and_then(|f| f.job_title.as_ref()).map(pick))
+            }
+            RunTableColumnName::Nationality => {
+                text(facts.map(|f| people::countries::country_name(&f.nationality, source.ar)))
+            }
+            RunTableColumnName::PaymentMethod => text(facts.map(|f| {
+                if f.has_iban {
+                    word("تحويل بنكي", "Bank transfer")
+                } else {
+                    word("لا حساب بنكي مسجل", "No bank account on file")
+                }
+            })),
+            RunTableColumnName::WorkDays => Cell::Int(slip.work_days.days_paid),
+            RunTableColumnName::Difference => difference(slip, facts, source),
+            _ => amount(slip, column).map_or(Cell::Empty, Cell::Money),
+        });
+    }
+    cells
+}
+
+/// As on the screen: nothing to compare with → empty; not in the previous run → a word, no number.
+fn difference(slip: &Payslip, facts: Option<&PayrollRowFacts>, source: &Source<'_>) -> Cell {
+    let Some(previous) = source.previous else {
+        return Cell::Empty;
+    };
+    if let Some(before) = previous.get(&slip.employee_id) {
+        return Cell::Money(slip.net_amount.halalas() - before);
+    }
+    let joined = facts.is_some_and(|f| f.hire_date.format("%Y-%m").to_string() == source.month);
+    let (ar, en) = if joined {
+        ("جديد هذا الشهر", "New this month")
+    } else {
+        ("ليس في مسير الشهر السابق", "Not in last month's run")
+    };
+    let text = if source.ar { ar } else { en };
+    Cell::Text(text.to_owned())
+}
+
+/// The last row: sums of the rows above it, in halalas, for the columns of money only.
+fn total(shown: &[&Payslip], columns: &[RunTableColumn], ar: bool) -> Vec<Cell> {
+    let label = if ar { "الإجمالي" } else { "Total" };
+    let mut cells = vec![Cell::Text(label.to_owned()), Cell::Empty];
+    cells.extend(columns.iter().map(|column| match column.column {
+        RunTableColumnName::Department
+        | RunTableColumnName::JobTitle
+        | RunTableColumnName::Nationality
+        | RunTableColumnName::PaymentMethod
+        | RunTableColumnName::WorkDays
+        | RunTableColumnName::Difference => Cell::Empty,
+        _ => Cell::Money(shown.iter().filter_map(|slip| amount(slip, column)).sum()),
+    }));
+    cells
+}
+
+/// The heads of the screen (`packages/i18n` payroll `col.*` and `facts.*`), with their widths.
+fn headers(
+    columns: &[RunTableColumn],
+    items: &BTreeMap<String, String>,
+    ar: bool,
+) -> Vec<(String, f64)> {
+    let pick = |ar_text: &str, en_text: &str| {
+        let text = if ar { ar_text } else { en_text };
+        text.to_owned()
+    };
+    let mut headers = vec![
+        (pick("الرقم الوظيفي", "Employee number"), 16.0),
+        (pick("الموظف", "Employee"), 30.0),
+    ];
+    let mut seen: HashMap<String, usize> = HashMap::new();
+    for column in columns {
+        let (text, width) = match column.column {
+            RunTableColumnName::Department => (pick("القسم", "Department"), 24.0),
+            RunTableColumnName::JobTitle => (pick("المسمى الوظيفي", "Job title"), 24.0),
+            RunTableColumnName::Nationality => (pick("الجنسية", "Nationality"), 18.0),
+            RunTableColumnName::PaymentMethod => (pick("طريقة الدفع", "Payment method"), 20.0),
+            RunTableColumnName::WorkDays => (pick("الأيام المدفوعة", "Days paid"), 12.0),
+            RunTableColumnName::Basic => (pick("الأساسي", "Basic"), 14.0),
+            RunTableColumnName::Allowances => {
+                (pick("البدلات والإضافات", "Allowances and additions"), 18.0)
+            }
+            RunTableColumnName::Overtime => (pick("العمل الإضافي", "Overtime"), 14.0),
+            RunTableColumnName::Deductions => (pick("الحسميات", "Deductions"), 14.0),
+            RunTableColumnName::Gosi => (
+                pick("التأمينات (حصة الموظف)", "GOSI (employee share)"),
+                18.0,
+            ),
+            RunTableColumnName::Net => (pick("الصافي", "Net"), 14.0),
+            RunTableColumnName::Difference => (
+                pick("الفرق عن الشهر السابق", "Change from last month"),
+                20.0,
+            ),
+            RunTableColumnName::Item => {
+                let of = match column.kind {
+                    Some(LineKind::Deduction) => pick("من الحسميات:", "Of deductions:"),
+                    _ => pick("من البدلات والإضافات:", "Of allowances and additions:"),
+                };
+                let code = column.code.as_deref().unwrap_or_default();
+                let name = items.get(code).map_or(code, String::as_str);
+                (format!("{of} {name}"), 20.0)
+            }
+        };
+        // Two items may carry one name: the second is «name (2)», so that nobody reads them as one.
+        let times = seen.entry(text.clone()).or_default();
+        *times += 1;
+        let text = if *times == 1 {
+            text
+        } else {
+            format!("{text} ({times})")
+        };
+        headers.push((text, width));
+    }
+    headers
+}
+
+fn notes(
+    run: &PayrollRun,
+    entity: &str,
+    shown: usize,
+    all: usize,
+    language: PayslipLanguage,
+) -> Vec<String> {
+    let ar = language == PayslipLanguage::Ar;
+    let pick = |ar_text: String, en_text: String| if ar { ar_text } else { en_text };
+    let month = month_name(&run.month, language);
+    let mut notes = vec![
+        pick(
+            format!("رواتب {month} · {entity} · المبالغ بالريال السعودي"),
+            format!("Payroll {month} · {entity} · amounts in SAR"),
+        ),
+        if shown == all {
+            pick(
+                format!("كل موظفي المسير ({all})"),
+                format!("Everyone in the run ({all})"),
+            )
+        } else {
+            pick(
+                format!("{shown} من {all} في المسير، والإجمالي لهم فقط"),
+                format!("{shown} of {all} in the run; the total is theirs only"),
+            )
+        },
+    ];
+    if run.needs_recalculation {
+        notes.push(pick(
+            "تغيّر شيء بعد الحساب: المبالغ من آخر حساب للمسير.".to_owned(),
+            "Something changed after the calculation: the amounts are those of the last one."
+                .to_owned(),
+        ));
+    }
+    if !matches!(run.status, RunStatus::Approved | RunStatus::Locked) {
+        notes.push(pick(
+            "المسير لم يُعتمد بعد، وقد تتغير المبالغ.".to_owned(),
+            "The run is not approved yet, so the amounts may change.".to_owned(),
+        ));
+    }
+    notes
+}
+
+// --- the workbook -----------------------------------------------------------------------------------
+
+fn build(table: &Table) -> Result<Vec<u8>, XlsxError> {
+    let bold = Format::new().set_bold();
+    let head = Format::new()
+        .set_bold()
+        .set_text_wrap()
+        .set_align(FormatAlign::Center);
+    let money = Format::new().set_num_format("#,##0.00");
+    let total_money = Format::new().set_bold().set_num_format("#,##0.00");
+    let mut workbook = Workbook::new();
+    let sheet = workbook.add_worksheet();
+    sheet.set_name(if table.ar {
+        "الرواتب"
+    } else {
+        "Payroll"
+    })?;
+    sheet.set_right_to_left(table.ar);
+    for (index, note) in table.notes.iter().enumerate() {
+        sheet.write_string_with_format(row_num(index)?, 0, note, &bold)?;
+    }
+    let header = row_num(table.notes.len())?;
+    for (index, (text, width)) in table.headers.iter().enumerate() {
+        let col = col_num(index)?;
+        sheet.write_string_with_format(header, col, text, &head)?;
+        sheet.set_column_width(col, *width)?;
+    }
+    sheet.set_freeze_panes(header + 1, 2)?;
+    for (index, cells) in table.rows.iter().enumerate() {
+        write_row(sheet, header + row_num(index + 1)?, cells, None, &money)?;
+    }
+    let last = header + row_num(table.rows.len())?;
+    if !table.rows.is_empty() {
+        sheet.autofilter(header, 0, last, col_num(table.headers.len() - 1)?)?;
+    }
+    // Under the rows the filter sorts, so that it stays last.
+    write_row(sheet, last + 1, &table.total, Some(&bold), &total_money)?;
+    workbook.save_to_buffer()
+}
+
+fn write_row(
+    sheet: &mut Worksheet,
+    line: u32,
+    cells: &[Cell],
+    plain: Option<&Format>,
+    money: &Format,
+) -> Result<(), XlsxError> {
+    for (index, cell) in cells.iter().enumerate() {
+        let col = col_num(index)?;
+        match cell {
+            // Never `write()`: a generic write could turn "=…" into a formula.
+            Cell::Text(text) => match plain {
+                Some(format) => sheet.write_string_with_format(line, col, text, format)?,
+                None => sheet.write_string(line, col, text)?,
+            },
+            Cell::Money(halalas) => {
+                sheet.write_number_with_format(line, col, *halalas as f64 / 100.0, money)?
+            }
+            Cell::Int(value) => sheet.write_number(line, col, *value as f64)?,
+            Cell::Empty => continue,
+        };
+    }
+    Ok(())
+}
+
+fn col_num(index: usize) -> Result<u16, XlsxError> {
+    u16::try_from(index).map_err(|_| XlsxError::RowColumnLimitError)
+}
+
+fn row_num(index: usize) -> Result<u32, XlsxError> {
+    u32::try_from(index).map_err(|_| XlsxError::RowColumnLimitError)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Cursor, Read};
+
+    use kernel::Money;
+
+    use super::*;
+    use crate::payslips::PayslipFacts;
+
+    fn line(code: &str, kind: LineKind, amount: i64) -> PayLine {
+        PayLine {
+            code: code.to_owned(),
+            kind,
+            amount,
+            quantity: None,
+            unit: None,
+            rate_bp: None,
+            name_ar: None,
+            name_en: None,
+            overtime: None,
+        }
+    }
+
+    fn slip(n: u128, lines: Vec<PayLine>) -> Payslip {
+        let of = |kind| -> i64 {
+            lines
+                .iter()
+                .filter(|line| line.kind == kind)
+                .map(|line| line.amount)
+                .sum()
+        };
+        let (gross, deductions) = (of(LineKind::Earning), of(LineKind::Deduction));
+        Payslip {
+            work_days: crate::work_days::work_days(30, 30, true, &[], None),
+            id: Uuid::from_u128(100 + n),
+            run_id: Uuid::nil(),
+            employee_id: Uuid::from_u128(n),
+            employee_code: format!("E{n}"),
+            gosi_regime: None,
+            days_in_period: 30,
+            employed_days: 30,
+            gross_amount: Money::from_halalas(gross),
+            deduction_amount: Money::from_halalas(deductions),
+            net_amount: Money::from_halalas(gross - deductions),
+            employer_contribution: Money::from_halalas(of(LineKind::Employer)),
+            lines,
+            facts: PayslipFacts {
+                employment: None,
+                absent_days: 0,
+                late_minutes: 0,
+                unpaid_leave_days: 0,
+                early_leave_minutes: 0,
+                short_minutes: 0,
+                missing_punch_days: 0,
+                overtime_minutes: 0,
+                attendance_computed_to: None,
+                carried_forward: Vec::new(),
+            },
+            warnings: Vec::new(),
+            component_names: Vec::new(),
+        }
+    }
+
+    fn slips() -> Vec<Payslip> {
+        use LineKind::{Deduction, Earning, Employer};
+        vec![
+            slip(
+                1,
+                vec![
+                    line("BASIC", Earning, 1_000_001),
+                    line("HOUSING", Earning, 250_000),
+                    line("BONUS", Earning, 10),
+                    line("OVERTIME", Earning, 7_934),
+                    line("GOSI_EMPLOYEE", Deduction, 121_875),
+                    line("LATE", Deduction, 33),
+                    line("LATE", Deduction, 34),
+                    line("GOSI_EMPLOYER", Employer, 146_875),
+                ],
+            ),
+            slip(2, vec![line("BASIC", Earning, 600_000)]),
+        ]
+    }
+
+    fn column(column: RunTableColumnName) -> RunTableColumn {
+        RunTableColumn {
+            column,
+            code: None,
+            kind: None,
+        }
+    }
+
+    fn item(code: &str, kind: LineKind) -> RunTableColumn {
+        RunTableColumn {
+            column: RunTableColumnName::Item,
+            code: Some(code.to_owned()),
+            kind: Some(kind),
+        }
+    }
+
+    fn refusal(error: AppError) -> Vec<(String, String)> {
+        error
+            .details
+            .into_iter()
+            .map(|detail| (detail.field, detail.code))
+            .collect()
+    }
+
+    #[test]
+    fn the_amounts_of_a_row_and_the_total_are_exact() {
+        let slips = slips();
+        let shown: Vec<&Payslip> = slips.iter().collect();
+        let columns = [
+            column(RunTableColumnName::Net),
+            column(RunTableColumnName::Basic),
+            column(RunTableColumnName::Allowances),
+            column(RunTableColumnName::Overtime),
+            column(RunTableColumnName::Deductions),
+            item("LATE", LineKind::Deduction),
+            column(RunTableColumnName::Gosi),
+            column(RunTableColumnName::WorkDays),
+            column(RunTableColumnName::Difference),
+        ];
+        let names = HashMap::from([(
+            Uuid::from_u128(1),
+            EmployeeRef {
+                id: Uuid::from_u128(1),
+                employee_code: "E1".to_owned(),
+                full_name_ar: "=سارة".to_owned(),
+                full_name_en: "Sara".to_owned(),
+            },
+        )]);
+        let facts = HashMap::new();
+        let previous = HashMap::from([(Uuid::from_u128(1), 1_136_002_i64)]);
+        let source = Source {
+            month: "2026-11",
+            ar: true,
+            names: &names,
+            facts: &facts,
+            previous: Some(&previous),
+        };
+        assert_eq!(
+            row(&slips[0], &columns, &source),
+            [
+                Cell::Text("E1".to_owned()),
+                Cell::Text("=سارة".to_owned()),
+                Cell::Money(1_136_003),
+                Cell::Money(1_000_001),
+                Cell::Money(250_010),
+                Cell::Money(7_934),
+                Cell::Money(67),
+                Cell::Money(67),
+                Cell::Money(121_875),
+                Cell::Int(30),
+                Cell::Money(1),
+            ]
+        );
+        let second = row(&slips[1], &columns, &source);
+        assert_eq!(second[7], Cell::Empty, "he has no such item");
+        assert_eq!(
+            second[10],
+            Cell::Text("ليس في مسير الشهر السابق".to_owned())
+        );
+        let sums = total(&shown, &columns, true);
+        assert_eq!(sums[2], Cell::Money(1_736_003));
+        assert_eq!(sums[3], Cell::Money(1_600_001));
+        assert_eq!(sums[7], Cell::Money(67));
+        assert_eq!(sums[9..], [Cell::Empty, Cell::Empty]);
+        // Only those shown.
+        assert_eq!(total(&shown[1..], &columns, true)[2], Cell::Money(600_000));
+    }
+
+    #[test]
+    fn people_and_columns_outside_the_run_are_refused() {
+        let slips = slips();
+        let (one, two, other) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(9));
+        let order: Vec<Uuid> = chosen(&slips, &[two, one])
+            .unwrap()
+            .iter()
+            .map(|slip| slip.employee_id)
+            .collect();
+        assert_eq!(order, [two, one]);
+        assert_eq!(
+            refusal(chosen(&slips, &[one, other, one]).unwrap_err()),
+            [
+                ("employee_ids[1]".to_owned(), "NOT_IN_RUN".to_owned()),
+                ("employee_ids[2]".to_owned(), "DUPLICATE".to_owned()),
+            ]
+        );
+        let mut half = item("LATE", LineKind::Deduction);
+        half.kind = None;
+        let columns = [
+            column(RunTableColumnName::Net),
+            item("LATE", LineKind::Deduction),
+            item("LATE", LineKind::Earning),
+            item("GOSI_EMPLOYER", LineKind::Employer),
+            half,
+            column(RunTableColumnName::Net),
+        ];
+        let codes: Vec<String> = refusal(check_columns(&slips, &columns).unwrap_err())
+            .into_iter()
+            .map(|(field, code)| format!("{field} {code}"))
+            .collect();
+        assert_eq!(
+            codes,
+            [
+                "columns[2] NOT_IN_RUN",
+                "columns[3] NOT_ALLOWED",
+                "columns[4] NOT_ALLOWED",
+                "columns[5] DUPLICATE",
+            ]
+        );
+        assert!(check_columns(&slips, &columns[..2]).is_ok());
+    }
+
+    #[test]
+    fn two_items_of_one_name_stay_two() {
+        let items = BTreeMap::from([
+            ("A".to_owned(), "بدل".to_owned()),
+            ("B".to_owned(), "بدل".to_owned()),
+        ]);
+        let columns = [
+            item("A", LineKind::Earning),
+            item("B", LineKind::Earning),
+            item("A", LineKind::Deduction),
+        ];
+        let texts: Vec<String> = headers(&columns, &items, true)
+            .into_iter()
+            .skip(2)
+            .map(|(text, _)| text)
+            .collect();
+        assert_eq!(
+            texts,
+            [
+                "من البدلات والإضافات: بدل",
+                "من البدلات والإضافات: بدل (2)",
+                "من الحسميات: بدل",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_workbook_has_numbers_and_no_formula() {
+        let table = Table {
+            ar: true,
+            notes: vec!["=ملاحظة".to_owned(), "ب".to_owned()],
+            headers: vec![("الرقم".to_owned(), 10.0), ("الصافي".to_owned(), 10.0)],
+            rows: vec![
+                vec![Cell::Text("=1+1".to_owned()), Cell::Money(1_234_567)],
+                vec![Cell::Text("@SUM(A1)".to_owned()), Cell::Money(-1)],
+            ],
+            total: vec![Cell::Text("الإجمالي".to_owned()), Cell::Money(1_234_566)],
+        };
+        let bytes = build(&table).unwrap();
+        let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+        let mut part = |name: &str| {
+            let mut text = String::new();
+            archive
+                .by_name(name)
+                .unwrap()
+                .read_to_string(&mut text)
+                .unwrap();
+            text
+        };
+        let sheet = part("xl/worksheets/sheet1.xml");
+        assert!(!sheet.contains("<f>"), "no formula cell may be written");
+        assert!(sheet.contains("rightToLeft=\"1\""));
+        for value in ["<v>12345.67</v>", "<v>-0.01</v>", "<v>12345.66</v>"] {
+            assert!(sheet.contains(value), "{value} missing");
+        }
+        // Two notes, the header in row 3, two people, then the total outside the filter.
+        assert!(sheet.contains("<autoFilter ref=\"A3:B5\"/>"));
+        assert!(sheet.contains("<c r=\"B6\""));
+        let strings = part("xl/sharedStrings.xml");
+        for text in ["=ملاحظة", "=1+1", "@SUM(A1)"] {
+            assert!(
+                strings.contains(&format!("<t>{text}</t>")),
+                "{text} missing"
+            );
+        }
+    }
+}

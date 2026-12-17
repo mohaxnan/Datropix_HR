@@ -11,6 +11,7 @@ use axum::extract::State;
 use axum::http::{HeaderValue, header};
 use axum::response::{IntoResponse, Response};
 use kernel::{CivilDate, SystemClock};
+use people::employees::{EmployeeFilter, EmployeeStatus};
 use reports::attendance::AttendanceReport;
 use reports::discipline::DisciplineReport;
 use reports::documents::ExpiringDocumentsReport;
@@ -20,6 +21,7 @@ use reports::headcount::HeadcountReport;
 use reports::leave::LeaveReport;
 use reports::loans::LoansReport;
 use reports::payroll::PayrollReport;
+use reports::person_summary::PersonSummaryInput;
 use reports::{ReportCatalog, ReportFile, ReportFilter, Reports, XLSX_CONTENT_TYPE};
 use serde::Deserialize;
 use utoipa::openapi::RefOr;
@@ -29,9 +31,10 @@ use uuid::Uuid;
 
 use crate::auth::{Authenticated, Meta};
 use crate::error::{ApiError, ErrorResponse};
-use crate::extract::{ApiJson, ApiQuery};
+use crate::extract::{ApiJson, ApiPath, ApiQuery};
 use crate::routes::AppState;
 use crate::routes::letters::PdfDocument;
+use crate::routes::people::EmployeePath;
 
 fn caller(state: &AppState, principal: access::Principal) -> Caller<'_> {
     Caller {
@@ -94,6 +97,28 @@ fn download(
         bytes,
     )
         .into_response())
+}
+
+/// The filters of the employee list (the same as `listEmployees`) and the columns of the file.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct EmployeeExportQuery {
+    pub q: Option<String>,
+    pub legal_entity_id: Option<Uuid>,
+    pub org_unit_id: Option<Uuid>,
+    #[param(inline)]
+    pub status: Option<EmployeeStatus>,
+    pub position_id: Option<Uuid>,
+    pub manager_id: Option<Uuid>,
+    pub work_location_id: Option<Uuid>,
+    pub nationality: Option<String>,
+    #[param(value_type = Option<String>, format = Date)]
+    pub contract_end_from: Option<CivilDate>,
+    #[param(value_type = Option<String>, format = Date)]
+    pub contract_end_to: Option<CivilDate>,
+    /// Column codes separated by commas, in the order of the file.
+    pub columns: Option<String>,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -308,6 +333,67 @@ pub async fn get_headcount_report(
     Ok(ApiJson(
         reports::headcount::get(&module(&state), &caller, &query.into()).await?,
     ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/people/employees/{employee_id}/summary/pdf",
+    tag = "people",
+    operation_id = "createEmployeeSummaryPdf",
+    params(EmployeePath),
+    request_body = PersonSummaryInput,
+    responses(
+        (status = 200, description = "The chosen parts of the employee's file as an A4 PDF (attachment, not cached). Audited.", content_type = "application/pdf", body = PdfDocument),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn create_employee_summary_pdf(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<EmployeePath>,
+    ApiJson(input): ApiJson<PersonSummaryInput>,
+) -> Result<Response, ApiError> {
+    let caller = caller(&state, principal);
+    let ctx = crate::routes::people::ctx(&state, &caller);
+    let file = reports::person_summary::pdf(&module(&state), &ctx, &meta, path.employee_id, &input)
+        .await?;
+    attachment(file, "application/pdf")
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/people/employees/xlsx",
+    tag = "people",
+    operation_id = "exportEmployees",
+    params(EmployeeExportQuery),
+    responses(
+        (status = 200, description = "The filtered employee list as an Excel workbook (attachment, not cached). Audited.", content_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", body = XlsxWorkbook),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn export_employees(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiQuery(query): ApiQuery<EmployeeExportQuery>,
+) -> Result<Response, ApiError> {
+    let columns = reports::employee_list::parse_columns(query.columns.as_deref())?;
+    let filter = EmployeeFilter {
+        q: query.q,
+        legal_entity_id: query.legal_entity_id,
+        org_unit_id: query.org_unit_id,
+        status: query.status,
+        position_id: query.position_id,
+        manager_id: query.manager_id,
+        work_location_id: query.work_location_id,
+        nationality: query.nationality,
+        contract_end_from: query.contract_end_from,
+        contract_end_to: query.contract_end_to,
+    };
+    let caller = caller(&state, principal);
+    let ctx = crate::routes::people::ctx(&state, &caller);
+    xlsx(reports::employee_list::export(&module(&state), &ctx, &meta, &filter, &columns).await?)
 }
 
 #[utoipa::path(

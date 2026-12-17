@@ -13,6 +13,7 @@ import type {
   Member,
   RequestType,
   RequestTypeInput,
+  RequestOverviewItem,
   RequestTypeUpdate,
   RoleView,
   StepSpec,
@@ -20,6 +21,7 @@ import type {
 } from '@/modules/approvals/approvalsTypes';
 import { asApiObject } from '@/modules/approvals/approvalsTypes';
 import type { MockHead } from './departmentHeads';
+import { type FilesDb, takeFiles } from './filesHandlers';
 import {
   FieldIssue,
   type TypeForms,
@@ -121,6 +123,12 @@ export interface ApprovalsDb {
   now: () => Date;
   /** Who answers a «department head» step (the people mock knows). Unset = nobody, like a company without heads. */
   departmentHead?: (subjectRef: string, requester: string) => MockHead | null;
+  /** Whether `approvals.request.read` of the reader covers this request (T-0206). Unset = all of them. */
+  reach?: (request: MockRequest) => boolean;
+  /** When a request was last reminded about, by its id. */
+  reminded?: Record<string, string>;
+  /** The file store, for requests with file fields (T-0208). */
+  files?: FilesDb;
   /** Runs after a request is approved, rejected, returned or cancelled: the module moves its own record (like the server's events). */
   onClosed?: (request: MockRequest) => void;
 }
@@ -445,6 +453,33 @@ export function seedOnBehalf(db: ApprovalsDb, { loan, letter }: { loan: SeedLoan
   };
 }
 
+/** Connects the file store; the files of a sent request change only with its answers. */
+export function linkRequestFiles(db: ApprovalsDb, files: FilesDb) {
+  db.files = files;
+  files.modules.approval_request = (_id, action) => (action === 'open' || action === 'check' ? null : { status: 403 });
+}
+
+/** Puts a file field on a published company type (demo, tests). */
+export function seedFileField(db: ApprovalsDb, code: string, field: Partial<FormField> = {}): FormField {
+  const type = db.types.find((candidate) => candidate.code === code)!;
+  const form = latestPublished(db.forms[type.id])!;
+  const added: FormField = { key: 'f90', field_type: 'ATTACHMENT', label_ar: 'المستند المؤيد', label_en: 'Supporting paper', required: true, max_files: 2, ...field };
+  form.fields = [...form.fields, added];
+  return added;
+}
+
+/** The files named in the answers go with the request; 400 on the field of one that cannot. */
+function takeAnswerFiles(db: ApprovalsDb, requestId: string, fields: readonly FormField[], answers: Record<string, unknown> | null) {
+  if (!db.files) return;
+  const named = fields
+    .filter((field) => field.field_type === 'ATTACHMENT')
+    .flatMap((field) => ((answers?.[field.key!] ?? []) as string[]).map((id) => ({ key: field.key!, id })));
+  const refused = takeFiles(db.files, 'approval_request', requestId, named.map(({ id }) => id));
+  if (refused.length > 0) {
+    throw new MockError(400, 'VALIDATION_FAILED', refused.map(({ id, code }) => ({ field: `answers.${named.find((one) => one.id === id)!.key}`, code })));
+  }
+}
+
 function submit(db: ApprovalsDb, requester: string, input: SubmitInput, at: string) {
   const type = db.types.find((candidate) => candidate.code === input.request_type_code);
   if (!type || !type.enabled || type.lifecycle !== 'PUBLISHED') {
@@ -492,6 +527,7 @@ function submit(db: ApprovalsDb, requester: string, input: SubmitInput, at: stri
     decided_at: null,
     steps: chain.steps.map((step) => ({ ...step })),
   };
+  takeAnswerFiles(db, request.id, request.form_fields ?? [], answers);
   addHistory(db, request, 'SUBMIT', requester, at);
   activate(db, request, 1, at);
   db.requests.push(request);
@@ -537,6 +573,97 @@ function summary(request: ApprovalsDb['requests'][number]): ApprovalRequest {
   delete copy.answers;
   delete copy.form_fields;
   return copy as ApprovalRequest;
+}
+
+/** Saudi days (UTC+3), like the server's. */
+const saudiDay = (instant: string) => new Date(Date.parse(instant) + 3 * 3_600_000).toISOString().slice(0, 10);
+
+/** When it was last reminded about, and whether the reader may press «remind» now. */
+function reminderOf(db: ApprovalsDb, request: MockRequest) {
+  const last = db.reminded?.[request.id] ?? null;
+  const today = saudiDay(db.now().toISOString());
+  const can_remind =
+    request.status === 'IN_APPROVAL' &&
+    (db.reach?.(request) ?? true) &&
+    request.assignee_membership_id !== db.me &&
+    (!last || saudiDay(last) !== today);
+  return { last_reminded_at: last, can_remind };
+}
+
+/** Is the waiting step the reader's: assigned to him, delegated to him today, or to a role he holds? Never the requester's or the subject's. */
+function canDecide(db: ApprovalsDb, request: MockRequest): boolean {
+  const me = mockPersonOf(db.me);
+  if (request.status !== 'IN_APPROVAL' || request.requester_membership_id === db.me) return false;
+  if (request.subject_ref === db.me || (me && request.subject?.id === me.id)) return false;
+  const assigned = request.assignee_membership_id;
+  if (assigned === db.me) return true;
+  const today = saudiDay(db.now().toISOString());
+  if (assigned) {
+    return db.delegations.some(
+      (one) =>
+        one.from_membership_id === assigned &&
+        one.to_membership_id === db.me &&
+        !one.revoked_at &&
+        (!one.request_type_id || one.request_type_id === request.request_type_id) &&
+        one.starts_on <= today &&
+        today <= one.ends_on,
+    );
+  }
+  const roles = db.members.find((one) => one.membership_id === db.me)?.roles ?? [];
+  return roles.some((one) => one.role_code === request.assignee_role_code);
+}
+
+/** The requests in reach that fit the query, newest first: the rows of the list and of the Excel file. */
+export function overviewRows(db: ApprovalsDb, url: URL): RequestOverviewItem[] {
+  const ask = (name: string) => url.searchParams.get(name);
+  const q = ask('q')?.trim().toLowerCase();
+  const now = db.now().toISOString();
+  const from = ask('from');
+  const to = ask('to');
+  if (from && to && from > to) throw new MockError(400, 'VALIDATION_FAILED', [{ field: 'from', code: 'AFTER_TO' }]);
+  const late = (request: MockRequest) => request.status === 'IN_APPROVAL' && !!request.step_due_at && request.step_due_at < now;
+  return db.requests
+    .filter((request) => db.reach?.(request) ?? true)
+    .filter((request) => {
+      const person = request.subject;
+      const named = [person?.full_name_ar, person?.full_name_en, person?.employee_code].some((text) => text?.toLowerCase().includes(q ?? ''));
+      return (
+        (!q || named) &&
+        (!ask('request_type_code') || request.request_type_code === ask('request_type_code')) &&
+        (!ask('status') || request.status === ask('status')) &&
+        (ask('overdue') !== 'true' || late(request)) &&
+        (!from || saudiDay(request.submitted_at) >= from) &&
+        (!to || saudiDay(request.submitted_at) <= to)
+      );
+    })
+    .sort((a, b) => b.submitted_at.localeCompare(a.submitted_at))
+    .map((request) => {
+      const type = db.types.find((candidate) => candidate.id === request.request_type_id);
+      const role = db.roles.find((candidate) => candidate.code === request.assignee_role_code);
+      const waits = request.status === 'IN_APPROVAL';
+      return {
+        id: request.id,
+        request_type_code: request.request_type_code,
+        request_type_name_ar: type?.name_ar ?? request.request_type_code,
+        request_type_name_en: type?.name_en ?? request.request_type_code,
+        subject: request.request_type_code === 'payroll_run' ? null : request.subject,
+        requester: request.requester,
+        status: request.status,
+        submitted_at: request.submitted_at,
+        decided_at: request.decided_at,
+        current_step: request.current_step,
+        step_count: request.steps.length,
+        assignee: request.assignee,
+        assignee_membership_id: request.assignee_membership_id,
+        assignee_role_code: request.assignee_role_code,
+        assignee_role_name_ar: role?.name_ar ?? null,
+        assignee_role_name_en: role?.name_en ?? null,
+        waiting_since: waits ? (db.history.findLast((entry) => entry.request_id === request.id)?.occurred_at ?? request.submitted_at) : null,
+        step_due_at: request.step_due_at,
+        overdue: late(request),
+        ...reminderOf(db, request),
+      };
+    });
 }
 
 /** Runs a handler body, turning a thrown `MockError` into the contract error response. */
@@ -1019,6 +1146,44 @@ export function createApprovalsHandlers(db: ApprovalsDb = createApprovalsDb()): 
         return HttpResponse.json(summary(created), { status: 201 });
       }),
     ),
+    // --- all requests, reminder, print (T-0206) ---
+    http.get('*/v1/approvals/all-requests', ({ request }) =>
+      guard(() => {
+        const url = new URL(request.url);
+        const rows = overviewRows(db, url);
+        return HttpResponse.json({ ...page(rows, url), total: rows.length });
+      }),
+    ),
+    http.get('*/v1/approvals/all-requests/xlsx', ({ request }) =>
+      guard(() => {
+        overviewRows(db, new URL(request.url));
+        return new HttpResponse(new Blob(['PK'], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+      }),
+    ),
+    http.post('*/v1/approvals/requests/:id/remind', ({ params }) =>
+      guard(() => {
+        const target = find(params.id);
+        if (!(db.reach?.(target) ?? true)) throw new MockError(404, 'NOT_FOUND');
+        if (target.status !== 'IN_APPROVAL') throw new MockError(409, 'CONFLICT', [{ field: 'status', code: 'NOT_WAITING' }]);
+        const last = db.reminded?.[target.id];
+        if (last && saudiDay(last) === saudiDay(at())) throw new MockError(409, 'CONFLICT', [{ field: 'reminder', code: 'ALREADY_SENT_TODAY' }]);
+        const role = target.assignee_role_code;
+        const told = role
+          ? db.members.filter((m) => m.membership_id !== db.me && m.roles.some((one) => one.role_code === role)).length
+          : target.assignee_membership_id === db.me
+            ? 0
+            : 1;
+        if (told === 0) throw new MockError(409, 'CONFLICT', [{ field: 'assignee', code: 'NOBODY_TO_REMIND' }]);
+        db.reminded = { ...db.reminded, [target.id]: at() };
+        return HttpResponse.json({ request_id: target.id, sent_at: at(), recipient_count: told });
+      }),
+    ),
+    http.get('*/v1/approvals/requests/:id/pdf', ({ params }) =>
+      guard(() => {
+        find(params.id);
+        return new HttpResponse(new Blob(['%PDF-1.7'], { type: 'application/pdf' }));
+      }),
+    ),
     http.get('*/v1/approvals/requests/:id', ({ params }) =>
       guard(() => {
         const request = find(params.id);
@@ -1029,6 +1194,9 @@ export function createApprovalsHandlers(db: ApprovalsDb = createApprovalsDb()): 
           form_version: request.form_version,
           answers: request.answers ? asApiObject(request.answers) : null,
           form_fields: request.form_fields ?? [],
+          facts_withheld: false,
+          can_decide: canDecide(db, request),
+          ...reminderOf(db, request),
         });
       }),
     ),
@@ -1077,6 +1245,7 @@ export function createApprovalsHandlers(db: ApprovalsDb = createApprovalsDb()): 
           const day = at().slice(0, 10);
           const errors = answerErrors(target.form_fields, body.answers, day);
           if (errors.length > 0) throw new MockError(422, 'VALIDATION_FAILED', errors);
+          takeAnswerFiles(db, target.id, target.form_fields, body.answers);
           target.answers = body.answers;
           const kept = fromRecord ? Object.entries(target.facts as Record<string, unknown>).filter(([key]) => !/^f\d+$/.test(key)) : [];
           target.facts = asApiObject({ ...Object.fromEntries(kept), ...factsFromAnswers(target.form_fields, body.answers, day) });

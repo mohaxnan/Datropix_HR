@@ -5,10 +5,15 @@
 //! - [`config`] — request types and chains (priority + safe [`condition`] + ordered [`chain`] steps);
 //! - [`requests`] — submit (chain selected, steps snapshotted), decide (APPROVE / REJECT / RETURN),
 //!   cancel, resubmit after RETURN, the inbox and the append-only history per request / per actor;
+//! - [`overview`] — every request the reader may see, with whom it waits for (T-0206);
+//! - [`remind`] — telling the approver again, by a press or before the time limit (T-0206);
+//! - [`stand_in`] — the approver is away: give his step to somebody else or decide it in his place
+//!   (T-0206);
 //! - [`delegations`] — "Y may decide for X between two civil dates";
 //! - [`timeout`] — the `approvals.step.timeout` job (ESCALATE / AUTO_SKIP / DELEGATE / AUTO_APPROVE);
 //! - [`designer`], [`form`], [`audience`] — the request designer (T-0147): form versions with
-//!   server-validated answers, who may submit, publish, the picker and the dry-run.
+//!   server-validated answers, who may submit, publish, the picker and the dry-run;
+//! - [`request_files`] — who opens the files of a request's file fields (T-0208).
 //!
 //! Effects leave through the outbox in the deciding transaction (`request.approved`,
 //! `request.rejected`, `request.cancelled`), so the owning module applies them exactly when the
@@ -30,8 +35,12 @@ pub mod money;
 mod names;
 mod notices;
 pub mod org;
+pub mod overview;
+pub mod remind;
+pub mod request_files;
 pub mod request_names;
 pub mod requests;
+pub mod stand_in;
 mod templates;
 pub mod timeout;
 
@@ -62,6 +71,8 @@ pub const REQUEST_SUBMIT_ON_BEHALF: Permission =
 pub const REQUEST_READ: Permission = Permission::new("approvals.request.read");
 /// Cancel another person's request.
 pub const REQUEST_CANCEL_ANY: Permission = Permission::new("approvals.request.cancel_any");
+/// Give the waiting step of a request to somebody else, or decide it in the approver's place (T-0206).
+pub const REQUEST_ACT_FOR: Permission = Permission::new("approvals.request.act_for");
 /// Delegate one's own approvals.
 pub const DELEGATION_MANAGE_OWN: Permission = Permission::new("approvals.delegation.manage_own");
 /// Create and revoke delegations for anyone.
@@ -105,6 +116,12 @@ pub const PERMISSIONS: &[PermissionDef] = &[
     PermissionDef {
         permission: REQUEST_CANCEL_ANY,
         description: "Cancel another person's request",
+        roles: &[DefaultRole::HrAdmin],
+    },
+    PermissionDef {
+        permission: REQUEST_ACT_FOR,
+        description: "Give a waiting approval step to another person or decide it in the approver's place",
+        // He can already delegate anybody's approvals (DELEGATION_MANAGE), so nothing new opens to him.
         roles: &[DefaultRole::HrAdmin],
     },
     PermissionDef {
@@ -172,6 +189,28 @@ pub trait DecideGuard: Send + Sync {
     fn check<'a>(&'a self, tx: &'a mut TenantTx, attempt: DecideAttempt<'a>) -> GuardFuture<'a>;
 }
 
+/// Somebody the path does not name is about to take a step over (T-0206): ids and codes only.
+#[derive(Debug, Clone, Copy)]
+pub struct StandInAttempt<'a> {
+    pub request_type_code: &'a str,
+    /// The record the request is about (e.g. the payroll run).
+    pub entity_ref: Option<Uuid>,
+    /// Who would decide.
+    pub membership_id: Uuid,
+}
+
+/// A rule of the module that owns a request type about who may take a step over ([`stand_in`]): asked
+/// when a step is given away, decided in the approver's place, and approved by whoever was given it.
+/// A 409 with field `member` refuses him.
+pub trait StandInGuard: Send + Sync {
+    /// The one type it speaks for.
+    fn request_type_code(&self) -> &'static str;
+    fn check<'a>(&'a self, tx: &'a mut TenantTx, attempt: StandInAttempt<'a>) -> GuardFuture<'a>;
+}
+
+/// Types whose steps nobody takes over on an engine without their module's [`StandInGuard`].
+const NEED_STAND_IN_GUARD: &[&str] = &["payroll_run"];
+
 /// The engine: database, org directory, clock and the owning modules' cancel and decide guards.
 /// Cheap to clone.
 #[derive(Clone)]
@@ -181,6 +220,7 @@ pub struct Approvals {
     pub clock: Arc<dyn Clock>,
     pub cancel_guards: Vec<Arc<dyn CancelGuard>>,
     pub decide_guards: Vec<Arc<dyn DecideGuard>>,
+    pub stand_in_guards: Vec<Arc<dyn StandInGuard>>,
 }
 
 impl Approvals {
@@ -191,6 +231,7 @@ impl Approvals {
             clock,
             cancel_guards: Vec::new(),
             decide_guards: Vec::new(),
+            stand_in_guards: Vec::new(),
         }
     }
 
@@ -205,6 +246,36 @@ impl Approvals {
     pub fn with_decide_guard(mut self, guard: Arc<dyn DecideGuard>) -> Self {
         self.decide_guards.push(guard);
         self
+    }
+
+    /// Adds a module's stand-in guard (wired by the composition root, like the others).
+    pub fn with_stand_in_guard(mut self, guard: Arc<dyn StandInGuard>) -> Self {
+        self.stand_in_guards.push(guard);
+        self
+    }
+
+    /// Asks the guards of the request's type; the first refusal wins. A type that needs a guard and has
+    /// none is refused: a forgotten wiring never opens payroll.
+    pub(crate) async fn check_stand_in(
+        &self,
+        tx: &mut TenantTx,
+        attempt: StandInAttempt<'_>,
+    ) -> Result<(), AppError> {
+        let mut asked = false;
+        for guard in &self.stand_in_guards {
+            if guard.request_type_code() == attempt.request_type_code {
+                asked = true;
+                guard.check(tx, attempt).await?;
+            }
+        }
+        if !asked && NEED_STAND_IN_GUARD.contains(&attempt.request_type_code) {
+            return Err(stand_in::refused(
+                "member",
+                "NOT_ALLOWED",
+                "A step of this request cannot be taken over.",
+            ));
+        }
+        Ok(())
     }
 
     /// Runs every decide guard in the deciding transaction; the first refusal wins.
@@ -234,6 +305,11 @@ impl Approvals {
 /// The civil date in Saudi Arabia at `instant`.
 pub fn saudi_date(instant: DateTime<Utc>) -> NaiveDate {
     (instant + SAUDI_OFFSET).date_naive()
+}
+
+/// The instant a Saudi civil day begins.
+pub(crate) fn day_start(day: NaiveDate) -> DateTime<Utc> {
+    day.and_time(chrono::NaiveTime::MIN).and_utc() - SAUDI_OFFSET
 }
 
 /// Logs a failed statement by SQLSTATE only (never values) and maps it to the API error.
@@ -282,6 +358,12 @@ mod tests {
         let after = Utc.with_ymd_and_hms(2026, 12, 11, 21, 0, 0).unwrap();
         assert_eq!(saudi_date(before).to_string(), "2026-12-11");
         assert_eq!(saudi_date(after).to_string(), "2026-12-12");
+    }
+
+    #[test]
+    fn a_day_begins_at_saudi_midnight() {
+        let day = NaiveDate::from_ymd_opt(2026, 12, 16).unwrap();
+        assert_eq!(day_start(day).to_rfc3339(), "2026-12-15T21:00:00+00:00");
     }
 
     #[test]

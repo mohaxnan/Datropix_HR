@@ -1,4 +1,4 @@
--- 0055 — T-0170 part 3: two of the company's names that mean the same are joined, and a deduction name says what allows it.
+-- 0054 — T-0170 part 3: two of the company's names that mean the same are joined, and a deduction name says what allows it.
 --
 -- (1) payroll_entry_names + joined_into: the line code of the name that took this one over. A joined name stays as a row: runs that
 --     were sent or locked carry its code, and typing it again finds the other name. It is always a stopped name too, so the
@@ -13,7 +13,7 @@
 -- Entries of open runs take the other code through the UPDATE right of 0043; the triggers of 0020 refuse it for every other run.
 -- Additive: no table, no permission, no row is written. The code of the release before keeps working on this schema; using a
 -- joined name again is then refused by the CHECK below.
--- Written by claude-backend (card T-0170; 0055 given by claude-orch), claude-db sign-off pending.
+-- Written by claude-backend (card T-0170; 0054 given by claude-orch, 0055 before the merge), claude-db sign-off 2026-12-17 (SQL hash c9caca245f5a9135).
 
 ALTER TABLE payroll_entry_names
     ADD COLUMN joined_into text,

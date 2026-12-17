@@ -82,7 +82,7 @@ async fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let files = files::Files::new(database.clone(), api::file_owners(), backend);
+    let files = files::Files::new(database.clone(), api::file_owners(&database), backend);
     let router = api::build_app_with_files(
         database.clone(),
         identity,

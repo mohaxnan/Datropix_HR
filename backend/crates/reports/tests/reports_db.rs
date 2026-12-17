@@ -1258,3 +1258,306 @@ async fn the_payroll_report_names_its_components() {
         assert!(!text.contains(code), "{code} is a raw code");
     }
 }
+
+/// T-0210: the download of the employee list holds exactly the people and the columns of the screen.
+#[tokio::test]
+async fn the_employee_list_downloads_the_filtered_people_and_the_chosen_columns() {
+    use people::employees::{EmployeeFilter, EmployeeStatus, EmployeeSummary};
+    use reports::employee_list::{self, EmployeeColumn, parse_columns};
+
+    let db = TestDb::create().await;
+    let c = company(&db).await;
+    let module = reports_module(&db);
+    let mut tx = db.app_user().begin_tenant(&c.tenant).await.unwrap();
+    let t = *c.tenant.tenant_id.as_uuid();
+    let location: Uuid = sqlx::query_scalar(
+        "INSERT INTO work_locations (tenant_id, name_ar, name_en) VALUES ($1, 'الفرع', 'Branch') RETURNING id",
+    )
+    .bind(t)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE employees SET work_location_id = $2 WHERE tenant_id = $1 AND id = $3")
+        .bind(t)
+        .bind(location)
+        .bind(c.staff)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    // A renewed contract: only the latest one counts for the filter and the column.
+    sqlx::query(
+        "INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, end_date, weekly_hours, \
+         basic_salary) VALUES ($1, $2, 'FIXED', DATE '2026-01-01', DATE '2027-03-31', 48, 900000)",
+    )
+    .bind(t)
+    .bind(c.staff)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    let who = caller(&c.hr);
+    let ctx = people::Ctx {
+        database: db.app_user(),
+        keyring: None,
+        caller: &who,
+    };
+    let page = kernel::PageRequest::new(None, None).unwrap();
+    let codes = |people: &[EmployeeSummary]| -> Vec<String> {
+        people.iter().map(|p| p.employee_code.clone()).collect()
+    };
+    let all = people::employees::list(&ctx, &EmployeeFilter::default(), &page)
+        .await
+        .unwrap()
+        .items;
+    let staff = all.iter().find(|p| p.id == c.staff).unwrap();
+    assert_eq!(staff.manager_name_en.as_deref(), Some("Synthetic Employee"));
+    assert_eq!(staff.work_location_name_en.as_deref(), Some("Branch"));
+    assert_eq!(staff.contract_end_date, Some(date(2027, 3, 31)));
+    let former = all.iter().find(|p| p.employee_code == "FORMER").unwrap();
+    assert_eq!(
+        (&former.manager_name_ar, former.contract_type),
+        (&None, None)
+    );
+
+    // Every filter finds the same people on the screen and in the file.
+    let columns = parse_columns(Some("CONTRACT_END,EMPLOYEE_CODE,MANAGER")).unwrap();
+    let filters = [
+        (
+            EmployeeFilter {
+                manager_id: staff.manager_id,
+                ..Default::default()
+            },
+            vec!["STAFF"],
+        ),
+        (
+            EmployeeFilter {
+                work_location_id: Some(location),
+                ..Default::default()
+            },
+            vec!["STAFF"],
+        ),
+        (
+            EmployeeFilter {
+                nationality: Some("SAU".into()),
+                status: Some(EmployeeStatus::Active),
+                ..Default::default()
+            },
+            vec!["MGR", "NEWBIE"],
+        ),
+        (
+            EmployeeFilter {
+                contract_end_from: Some(date(2027, 3, 31)),
+                contract_end_to: Some(date(2027, 3, 31)),
+                ..Default::default()
+            },
+            vec!["STAFF"],
+        ),
+        (
+            EmployeeFilter {
+                position_id: Some(Uuid::now_v7()),
+                ..Default::default()
+            },
+            vec![],
+        ),
+    ];
+    for (filter, expected) in &filters {
+        let shown = people::employees::list(&ctx, filter, &page).await.unwrap();
+        assert_eq!(codes(&shown.items), *expected);
+        let file = employee_list::export(&module, &ctx, &meta(), filter, &columns)
+            .await
+            .unwrap();
+        assert_eq!(file.row_count, expected.len());
+        let written: Vec<String> = column_values(&file, 2, 'B')
+            .into_iter()
+            .skip(1)
+            .map(|(_, code)| code)
+            .collect();
+        assert_eq!(written, *expected);
+    }
+
+    // The chosen order, real dates, and nothing beside the chosen columns.
+    let file = employee_list::export(&module, &ctx, &meta(), &filters[0].0, &columns)
+        .await
+        .unwrap();
+    let contract_end = column_values(&file, 2, 'A');
+    assert_eq!(contract_end[0].1, "نهاية العقد");
+    assert_eq!(contract_end[1].1, serial(date(2027, 3, 31)));
+    assert!(column_values(&file, 2, 'D').is_empty());
+    assert_eq!(info(&file, "عدد الموظفين").as_deref(), Some("1"));
+    let every = employee_list::export(
+        &module,
+        &ctx,
+        &meta(),
+        &EmployeeFilter::default(),
+        EmployeeColumn::ALL,
+    )
+    .await
+    .unwrap();
+    assert_eq!(every.row_count, 4);
+    for col in 'A'..='P' {
+        let values = column_values(&every, 2, col);
+        assert!(
+            values.iter().all(|(_, v)| v != "9000" && v != "900000"),
+            "pay in column {col}"
+        );
+    }
+
+    // Dates the wrong way round are refused, and so is a reader without the right to the list.
+    let reversed = EmployeeFilter {
+        contract_end_from: Some(date(2027, 2, 1)),
+        contract_end_to: Some(date(2027, 1, 1)),
+        ..Default::default()
+    };
+    let (code, field, detail) =
+        refusal(employee_list::export(&module, &ctx, &meta(), &reversed, &columns).await);
+    assert_eq!(
+        (code, field.as_str(), detail.as_str()),
+        (ErrorCode::ValidationFailed, "contract_end_from", "AFTER_TO")
+    );
+    let manager = caller(&c.manager);
+    let narrow = people::Ctx {
+        caller: &manager,
+        ..ctx
+    };
+    let refused = employee_list::export(
+        &module,
+        &narrow,
+        &meta(),
+        &EmployeeFilter::default(),
+        &columns,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Forbidden);
+
+    // Every file is in the audit log, the refused ones are not.
+    assert_eq!(export_count(&db, &c.tenant).await, 7);
+
+    // Another company finds nobody with this company's ids.
+    let other = company(&db).await;
+    let other_hr = caller(&other.hr);
+    let elsewhere = people::Ctx {
+        caller: &other_hr,
+        ..ctx
+    };
+    let empty = employee_list::export(&module, &elsewhere, &meta(), &filters[1].0, &columns)
+        .await
+        .unwrap();
+    assert_eq!(empty.row_count, 0);
+}
+
+/// T-0210: the printed summary follows the reader's rights and is audited; opening private data is
+/// audited as on the screen.
+#[tokio::test]
+async fn a_printed_summary_needs_the_right_to_every_part_and_is_audited() {
+    use access::{AccessControl, Grants, GrantsFuture, Permission};
+    use reports::person_summary::{self, PersonSummaryInput, SummaryPart};
+
+    /// The right to the file, without the one to private data.
+    struct FileOnly;
+    impl AccessControl for FileOnly {
+        fn grants<'a>(
+            &'a self,
+            _tx: &'a mut db::TenantTx,
+            _principal: &'a Principal,
+            permission: Permission,
+        ) -> GrantsFuture<'a> {
+            let allowed = permission == people::EMPLOYEE_READ;
+            Box::pin(async move {
+                Ok(if allowed {
+                    Grants::new([DataScope::All])
+                } else {
+                    Grants::none()
+                })
+            })
+        }
+    }
+
+    let db = TestDb::create().await;
+    let c = company(&db).await;
+    let module = reports_module(&db);
+    let keyring = secrets::Keyring::new(Arc::new(secrets::LocalKek::for_tests(7)));
+    let hr = caller(&c.hr);
+    let ctx = people::Ctx {
+        database: db.app_user(),
+        keyring: Some(&keyring),
+        caller: &hr,
+    };
+    let choose = |parts: &[SummaryPart]| PersonSummaryInput {
+        parts: parts.to_vec(),
+        language: None,
+    };
+    let all = [
+        SummaryPart::Personal,
+        SummaryPart::IdentityNumbers,
+        SummaryPart::Job,
+        SummaryPart::Contact,
+        SummaryPart::Contract,
+        SummaryPart::Pay,
+        SummaryPart::Documents,
+        SummaryPart::Qualifications,
+        SummaryPart::Home,
+        SummaryPart::Emergency,
+        SummaryPart::Dependants,
+    ];
+    let file = person_summary::pdf(&module, &ctx, &meta(), c.staff, &choose(&all))
+        .await
+        .unwrap();
+    assert!(file.bytes.starts_with(b"%PDF-"));
+    assert_eq!(file.file_name, "employee-STAFF.pdf");
+
+    // Without the right to private data: the open parts print, one private part refuses the paper.
+    let narrow = Caller {
+        principal: c.hr,
+        access: &FileOnly,
+    };
+    let narrow = people::Ctx {
+        caller: &narrow,
+        ..ctx
+    };
+    let open = choose(&[SummaryPart::Job, SummaryPart::Contract]);
+    person_summary::pdf(&module, &narrow, &meta(), c.staff, &open)
+        .await
+        .unwrap();
+    let private = choose(&[SummaryPart::Job, SummaryPart::Home]);
+    let refused = person_summary::pdf(&module, &narrow, &meta(), c.staff, &private)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Forbidden);
+    let manager = caller(&c.manager);
+    let reader = people::Ctx {
+        caller: &manager,
+        ..ctx
+    };
+    let refused = person_summary::pdf(&module, &reader, &meta(), c.staff, &open)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Forbidden);
+    let unknown = person_summary::pdf(&module, &ctx, &meta(), Uuid::now_v7(), &open)
+        .await
+        .unwrap_err();
+    assert_eq!(unknown.code, ErrorCode::NotFound);
+
+    let mut tx = db.app_user().begin_tenant(&c.tenant).await.unwrap();
+    let log: Vec<(String, String)> = sqlx::query_as(
+        "SELECT action, after_data::text FROM audit_events WHERE tenant_id = $1 AND entity_id = $2 \
+         AND action IN ('people.employee.print', 'people.personal.view') ORDER BY occurred_at, id",
+    )
+    .bind(c.tenant.tenant_id.as_uuid())
+    .bind(c.staff)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let views = log.iter().filter(|(a, _)| a == "people.personal.view");
+    assert_eq!(views.count(), 3);
+    let prints: Vec<&String> = log
+        .iter()
+        .filter(|(a, _)| a == "people.employee.print")
+        .map(|(_, after)| after)
+        .collect();
+    assert_eq!(prints.len(), 2);
+    assert!(prints[0].contains("DEPENDANTS") && prints[0].contains("PAY"));
+    assert!(prints[1].contains("JOB") && !prints[1].contains("HOME"));
+}

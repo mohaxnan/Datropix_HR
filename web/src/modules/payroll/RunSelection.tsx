@@ -48,8 +48,8 @@ export function PickBox({
   );
 }
 
-/** "all" = the whole run; "chosen" = the ticked employees. Each shows its answer beside its own button. */
-export type PrintScope = 'all' | 'chosen';
+/** "all" = the whole run; "shown" = those a filter leaves in the table; "chosen" = the ticked employees. Each shows its answer beside its own button. */
+export type PrintScope = 'all' | 'shown' | 'chosen';
 type PrintProblem = { text: string; names?: string } | { failure: ApiFailure };
 
 /**

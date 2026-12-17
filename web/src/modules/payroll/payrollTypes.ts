@@ -127,6 +127,9 @@ export type EntryNamesJoined = Schemas['EntryNamesJoined'];
 /** The items of a run with their printed names, one per code and kind (T-0180). */
 export type RunColumn = Schemas['RunColumn'];
 export type RunColumns = Schemas['RunColumns'];
+/** The salary table to download: people and columns by name, never an amount (T-0201). */
+export type RunTableInput = Schemas['RunTableInput'];
+export type RunTableColumn = Schemas['RunTableColumn'];
 
 export type LineKind = 'EARNING' | 'DEDUCTION' | 'EMPLOYER';
 export type LineUnit = 'DAYS' | 'MINUTES';

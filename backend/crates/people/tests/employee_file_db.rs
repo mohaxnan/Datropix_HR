@@ -14,9 +14,11 @@ use audit::RequestMeta;
 use chrono::{Days, NaiveDate};
 use db::TenantTx;
 use db::testing::TestDb;
-use kernel::{AppError, CivilDate, ErrorCode, PageRequest, TenantContext};
+use files::{FileAction, FileOwner};
+use kernel::{AppError, CivilDate, ErrorCode, Money, PageRequest, TenantContext};
 use people::Ctx;
 use people::contact::{self, EmployeeContactInput};
+use people::contracts::{self, ContractInput, ContractType};
 use people::dependants::{self, DependantInput, DependantPurpose, DependantRelationship};
 use people::emergency::{self, EmergencyContactInput, EmergencyRelationship};
 use people::employees::{self, Employee, EmployeeInput};
@@ -26,6 +28,7 @@ use people::employment_changes::{
 };
 use people::events::{self, EmploymentEventType};
 use people::home::{self, EmployeeHomeInput, HomeCountryAddress, NationalAddress};
+use people::papers::{CHANGE_PAPER, ChangePapers, EVENT_PAPER, EventPapers};
 use people::positions::{self, PositionInput};
 use people::qualifications::{self, QualificationInput, QualificationLevel};
 use people::service_dates::NothingFollows;
@@ -1099,4 +1102,192 @@ async fn a_change_names_its_values_for_those_who_may_see_them() {
         assert!(text.contains("after") && !text.contains("name"), "{text}");
     }
     db.drop_database().await;
+}
+
+/// The answers of the files module's question for: open, check again, add, remove.
+async fn paper_rights(
+    db: &TestDb,
+    owner: &dyn FileOwner,
+    who: Principal,
+    access: &dyn AccessControl,
+    record: Uuid,
+) -> [Result<(), ErrorCode>; 4] {
+    let caller = Caller {
+        principal: who,
+        access,
+    };
+    let mut answers = [Ok(()); 4];
+    for (answer, action) in answers.iter_mut().zip([
+        FileAction::Open,
+        FileAction::CheckAgain,
+        FileAction::Attach,
+        FileAction::Remove,
+    ]) {
+        let mut tx = db.app_user().begin_tenant(&who.tenant).await.unwrap();
+        *answer = owner
+            .authorize(&mut tx, &caller, record, action)
+            .await
+            .map_err(|error| error.code);
+    }
+    answers
+}
+
+/// T-0208: the paper of a move and of a raise has the rights of the employee file, is closed with a
+/// move that was cancelled, and is never put on one's own record.
+#[tokio::test]
+async fn the_paper_of_a_decision_follows_the_employee_file() {
+    let db = TestDb::create().await;
+    let company = Company::new(&db).await;
+    let other = Company::new(&db).await;
+    let staff = member_with_role(
+        db.migrator(),
+        db.app_user(),
+        company.tenant,
+        DefaultRole::Employee,
+    )
+    .await;
+    let employee = company.employee(&db, "E-1").await;
+    let keyring = keyring();
+    let meta = meta();
+    let day = today(&db).await;
+    context!(ctx, db, keyring, company.hr, &ACCESS);
+    let unit = [to(EmploymentField::OrgUnit, Some(company.unit))];
+    let moved = employment_changes::create(&ctx, &meta, employee, &moving(day, &unit))
+        .await
+        .unwrap();
+    assert_eq!((moved.file_count, moved.unusable_file_count), (0, 0));
+
+    let (yes, no, nothing) = (Ok(()), Err(ErrorCode::Forbidden), Err(ErrorCode::NotFound));
+    let rights = |who, access, id| paper_rights(&db, &ChangePapers, who, access, id);
+    assert_eq!(rights(company.hr, &ACCESS, moved.id).await, [yes; 4]);
+    for (who, access) in [
+        (staff, &ACCESS as &dyn AccessControl),
+        (other.hr, &ACCESS as &dyn AccessControl),
+        // He may change employees, but does not see them.
+        (company.hr, &WriteOnly as &dyn AccessControl),
+    ] {
+        assert_eq!(rights(who, access, moved.id).await, [nothing; 4]);
+    }
+
+    // A raise: the save names its line in the history, and the paper belongs to that line.
+    let input = |basic| ContractInput {
+        contract_type: ContractType::Indefinite,
+        start_date: CivilDate::from_naive(day),
+        end_date: None,
+        probation_end_date: None,
+        weekly_hours: 48,
+        basic_salary: Money::from_halalas(basic),
+        housing_allowance: Money::from_halalas(0),
+        other_allowances: Money::from_halalas(0),
+    };
+    let contract = contracts::create(&ctx, &meta, employee, &input(500_000))
+        .await
+        .unwrap();
+    let raised = contracts::update(&ctx, &meta, employee, contract.id, &input(600_000))
+        .await
+        .unwrap();
+    let line = raised.history_event_id.unwrap();
+    assert_ne!(contract.history_event_id, Some(line));
+    let again = contracts::update(&ctx, &meta, employee, contract.id, &input(600_000))
+        .await
+        .unwrap();
+    assert_eq!(again.history_event_id, None, "nothing changed");
+    let event_rights = |id| paper_rights(&db, &EventPapers, company.hr, &ACCESS, id);
+    assert_eq!(event_rights(line).await, [yes; 4]);
+    assert_eq!(event_rights(moved.id).await, [nothing; 4]);
+
+    // The history shows the papers of both, and says where they are.
+    for (owner_type, record) in [(CHANGE_PAPER, moved.id), (EVENT_PAPER, line)] {
+        let mut tx = db.app_user().begin_tenant(&company.tenant).await.unwrap();
+        sqlx::query(
+            "INSERT INTO files (tenant_id, owner_type, owner_id, file_name, content_type, size_bytes, sha256, \
+             uploaded_by_membership_id) VALUES ($1, $2, $3, 'synthetic-decision.pdf', 'application/pdf', 10, \
+             sha256('synthetic'::bytea), $4)",
+        )
+        .bind(company.tenant.tenant_id.as_uuid())
+        .bind(owner_type)
+        .bind(record)
+        .bind(company.hr.membership_id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        company
+            .sql(
+                &db,
+                "UPDATE files SET status = 'QUARANTINED', uploaded_at = now() WHERE tenant_id = $1 AND owner_id = $2",
+                record,
+            )
+            .await;
+    }
+    let history = events::list(&ctx, employee).await.unwrap().items;
+    let shown = |kind| {
+        let line = history.iter().find(|one| one.event_type == kind).unwrap();
+        (line.employment_change_id, line.file_count)
+    };
+    assert_eq!(shown(EmploymentEventType::Transfer), (Some(moved.id), 1));
+    assert_eq!(shown(EmploymentEventType::SalaryChange), (None, 1));
+    assert_eq!(shown(EmploymentEventType::ContractChange), (None, 0));
+    // The line of a move has no papers of its own.
+    let transfer = history
+        .iter()
+        .find(|one| one.event_type == EmploymentEventType::Transfer)
+        .unwrap();
+    assert_eq!(event_rights(transfer.id).await, [nothing; 4]);
+    let listed = employment_changes::list(&ctx, employee).await.unwrap();
+    assert_eq!(listed.items[0].file_count, 1);
+
+    // Cancelled: what is there stays readable, nothing is added or removed.
+    let none = [to(EmploymentField::OrgUnit, None)];
+    let waiting = employment_changes::create(&ctx, &meta, employee, &moving(after(day, 5), &none))
+        .await
+        .unwrap();
+    assert_eq!(rights(company.hr, &ACCESS, waiting.id).await, [yes; 4]);
+    employment_changes::cancel(&ctx, &meta, employee, waiting.id)
+        .await
+        .unwrap();
+    let closed = Err(ErrorCode::Conflict);
+    assert_eq!(
+        rights(company.hr, &ACCESS, waiting.id).await,
+        [yes, yes, closed, closed]
+    );
+
+    // Not on his own record, as the change itself.
+    let mut tx = db.app_user().begin_tenant(&company.tenant).await.unwrap();
+    people::directory::seed_user_link(&mut tx, employee, company.hr.membership_id)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(
+        rights(company.hr, &ACCESS, moved.id).await,
+        [yes, yes, closed, closed]
+    );
+    assert_eq!(event_rights(line).await, [yes, yes, closed, closed]);
+    // Without the right to change employees he only opens.
+    assert_eq!(
+        rights(company.hr, &ReadOnly, moved.id).await,
+        [yes, yes, no, no]
+    );
+    db.drop_database().await;
+}
+
+/// May view employees, may not change them.
+struct ReadOnly;
+
+impl AccessControl for ReadOnly {
+    fn grants<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _principal: &'a Principal,
+        permission: Permission,
+    ) -> GrantsFuture<'a> {
+        let allowed = permission == people::EMPLOYEE_READ;
+        Box::pin(async move {
+            Ok(if allowed {
+                Grants::new([DataScope::All])
+            } else {
+                Grants::none()
+            })
+        })
+    }
 }

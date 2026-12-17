@@ -1,4 +1,4 @@
-//! The company's own addition and deduction names, put in order (card T-0170, migrations 0044 and 0055):
+//! The company's own addition and deduction names, put in order (card T-0170, migrations 0044 and 0054):
 //! rename, stop, use again, and for a deduction what allows it. A name is never deleted and never changes
 //! its line code. Joining two names is in [`crate::name_join`].
 //!

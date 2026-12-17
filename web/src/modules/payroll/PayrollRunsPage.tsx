@@ -13,13 +13,12 @@ import { FormDialog, LoadMore, TableRegion } from '@/modules/approvals/approvals
 import { usePaged } from '@/modules/approvals/usePaged';
 import { monthOf } from '@/modules/leave/leaveModel';
 import { useMonthLabel } from '@/modules/time/timeUi';
-import { PAYROLL_PATHS, readRunsQuery } from './paths';
+import { MonthCard } from './MonthCard';
+import { PAYROLL_PATHS, isMonth, readRunsQuery } from './paths';
 import { payrollApi } from './payrollApi';
 import type { PayrollRun } from './payrollTypes';
 import { PhoneNet, RunStatusBadge, Sar, moneyClasses, tdClasses, thClasses, useLegalEntities } from './payrollUi';
 import { usePayrollTranslation } from './usePayrollTranslation';
-
-const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 /** `/payroll/runs` — the monthly runs per legal entity, newest first; "New run" for one entity + month. */
 export function PayrollRunsPage() {
@@ -27,13 +26,14 @@ export function PayrollRunsPage() {
   const client = useApiClient();
   const permissions = usePermissions();
   const search = useLocationSearch();
-  const { entity } = readRunsQuery(search);
+  const { entity, newMonth } = readRunsQuery(search);
+  const today = useTodayCivilDate();
+  const mayManage = permissions.can(PERMISSION.payrollRunManage);
   const entities = useLegalEntities();
   const monthLabel = useMonthLabel();
   const [month, setMonth] = useState('');
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState(mayManage && newMonth !== null);
   const list = usePaged((cursor) => payrollApi.listRuns(client, { legal_entity_id: entity ?? undefined, cursor }), [client, entity]);
-  const mayManage = permissions.can(PERMISSION.payrollRunManage);
 
   const shown = list.items.filter((run) => !month || run.month === month);
   const caption = t('runs.caption');
@@ -52,6 +52,12 @@ export function PayrollRunsPage() {
           ) : null
         }
       />
+      {permissions.can(PERMISSION.payrollRunRead) ? (
+        <MonthCard
+          month={monthOf(today)}
+          entities={entities.list.filter(({ id }) => !entity || id === entity).map(({ id }) => ({ id, name: entities.name(id) }))}
+        />
+      ) : null}
       <div className="mb-4 grid gap-4 sm:grid-cols-2 lg:max-w-2xl">
         <Field label={t('runs.entity')}>
           {(control) => (
@@ -148,8 +154,14 @@ export function PayrollRunsPage() {
       {creating ? (
         <NewRunDialog
           entities={entities.list.map((item) => ({ id: item.id, name: entities.name(item.id) }))}
-          defaultEntity={entity ?? entities.list[0]?.id ?? ''}
-          onClose={() => setCreating(false)}
+          // With several entities HR chooses: a run of the wrong one cannot be deleted (walk 8).
+          defaultEntity={entity ?? (entities.list.length === 1 ? entities.list[0]!.id : '')}
+          defaultMonth={newMonth}
+          onClose={() => {
+            setCreating(false);
+            // The link asked for it once; a reload must not open it again.
+            if (newMonth) navigate(entity ? `${PAYROLL_PATHS.runs}?entity=${entity}` : PAYROLL_PATHS.runs, { replace: true });
+          }}
           onCreated={(run) => navigate(PAYROLL_PATHS.run(run.id))}
         />
       ) : null}
@@ -160,11 +172,14 @@ export function PayrollRunsPage() {
 function NewRunDialog({
   entities,
   defaultEntity,
+  defaultMonth,
   onClose,
   onCreated,
 }: {
   entities: ReadonlyArray<{ id: string; name: string }>;
   defaultEntity: string;
+  /** Null: this month. */
+  defaultMonth: string | null;
   onClose: () => void;
   onCreated: (run: PayrollRun) => void;
 }) {
@@ -172,7 +187,7 @@ function NewRunDialog({
   const client = useApiClient();
   const today = useTodayCivilDate();
   const [entityId, setEntityId] = useState(defaultEntity);
-  const [month, setMonth] = useState(() => monthOf(today));
+  const [month, setMonth] = useState(() => defaultMonth ?? monthOf(today));
   const [errors, setErrors] = useState<{ entity?: string; month?: string }>({});
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
@@ -180,7 +195,7 @@ function NewRunDialog({
   async function submit() {
     const next: typeof errors = {};
     if (!entityId) next.entity = 'form.required';
-    if (!MONTH.test(month)) next.month = 'form.required';
+    if (!isMonth(month)) next.month = 'form.required';
     else if (month > monthOf(today)) next.month = 'runs.error.future';
     setErrors(next);
     if (Object.keys(next).length > 0) return true;

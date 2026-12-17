@@ -39,6 +39,8 @@ access = { workspace = true, features = ["test-util"] }
 # The end-to-end test runs a payroll month with loan deductions (attendance for the module).
 attendance = { workspace = true }
 db = { workspace = true, features = ["test-util"] }
+# Who opens the papers of a loan (T-0208).
+files = { workspace = true }
 kernel = { workspace = true, features = ["test-util"] }
 payroll = { workspace = true }
 tokio = { workspace = true }

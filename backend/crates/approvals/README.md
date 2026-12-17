@@ -29,6 +29,28 @@ How a request flows:
    same transaction; the owning module (payload `module`, `entity_ref`) applies the effect. A return publishes
    `request.returned`; only payroll subscribes to it.
 
+**All requests** (`overview`, T-0206): every request the reader may see, with whom it waits for and since when. Reach =
+`approvals.request.read` on the person the request is about, asked per person with the rule of `requests::get`; rows, total,
+search and the Excel file (`reports::all_requests`) share one condition. Rows carry no facts. On the request itself the
+amounts of payroll, end of service, loans and penalties need the module's read right when the reader is no party
+(`money::pay_facts`): a new amount in a built-in type must be listed there, a unit test fails otherwise.
+
+**Reminder** (`remind`, T-0206): APPROVAL_REMINDER to whoever may decide now, by a press (`approvals.request.read` in reach) or by
+the daily scan (`today::notify`) `approvals.remind_before_days` before the limit of the step, once per approver. At most one a Saudi
+day for a request; the notices already written are the record, there is no table or column for it.
+
+**The approver is away** (`stand_in`, T-0206): `hand_over` gives the waiting step to another person, `decide_for` decides it in the
+approver's place, both with a reason and the right `approvals.request.act_for` (owner, HR admin). Never on one's own request, never a
+second step of the same round for one person (checked when the step is taken and again when he approves), and the owning module may
+refuse (`StandInGuard`; payroll: whoever prepared the run; without its guard a payroll step cannot be taken over). A role step only
+while one person alone could decide it. History: `reason` = handed_over / in_place, the absent one = `on_behalf_of`.
+
+**Files in a form** (T-0208): a company-defined type can have ATTACHMENT fields (required or not, `max_files`). The person
+sends the files first as `unsent` (crate `files`) and answers with their ids; submit and resubmit take them over in the
+same transaction (`request_files`). Who sees the answers opens the files. Files change only with the answers of a returned
+request, and stay with a request that was refused or withdrawn. Built-in types take no file field: their module decides
+who opens its papers.
+
 People come through the `org::OrgDirectory` port (this crate may not call `people`). Until the people module exists,
 `MembershipDirectory` is used: a subject is a membership, nobody has a manager → manager steps go to HR_ADMIN.
 

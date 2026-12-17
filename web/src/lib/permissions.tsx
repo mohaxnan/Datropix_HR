@@ -54,12 +54,16 @@ export const PERMISSION = {
   approvalsTypeManage: 'approvals.type.manage',
   approvalsSubmit: 'approvals.request.submit',
   approvalsSubmitOnBehalf: 'approvals.request.submit_on_behalf',
+  /** Every request about a person in reach: the list, the reminder (T-0206). */
+  approvalsRead: 'approvals.request.read',
   approvalsDelegateOwn: 'approvals.delegation.manage_own',
   // Leave (T-0118 contract).
   leaveRead: 'leave.request.read',
   leaveSubmit: 'leave.request.submit',
   leaveSubmitOnBehalf: 'leave.request.submit_on_behalf',
   leaveManage: 'leave.type.manage',
+  /** Name and content of the papers of leave requests, often medical (T-0208). A manager does not hold it. */
+  leavePaperOpen: 'leave.paper.open',
   // Time & attendance (T-0120 contract).
   timeAttendanceRead: 'time.attendance.read',
   timePunchManage: 'time.punch.manage',
@@ -98,6 +102,8 @@ export const PERMISSION = {
   custodyAssetManage: 'custody.asset.manage',
   custodyAssignmentRead: 'custody.assignment.read',
   custodyAssignmentManage: 'custody.assignment.manage',
+  /** Ask for an item, or to give one back, for oneself (T-0154). */
+  custodyRequestSubmit: 'custody.request.submit',
   disciplineRead: 'discipline.violation.read',
   disciplineRecord: 'discipline.violation.record',
   disciplineRuleManage: 'discipline.rule.manage',

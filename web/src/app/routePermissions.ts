@@ -18,9 +18,14 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, readonly string[]>> = {
   '/people/work-locations': [PERMISSION.employeeRead],
   '/people/expiring-documents': [PERMISSION.employeeRead],
   '/custody/assets': [PERMISSION.custodyAssetRead],
+  '/custody/assignments': [PERMISSION.custodyAssignmentManage],
+  '/custody/types': [PERMISSION.custodyAssetManage],
+  '/custody/requests': [PERMISSION.custodyAssignmentManage],
   '/discipline/violations': [PERMISSION.disciplineRead],
   '/discipline/objections': [PERMISSION.disciplineObjectionDecide],
   '/letters/manage': [PERMISSION.lettersRevoke, PERMISSION.lettersRequestOnBehalf],
+  // Requests
+  '/all-requests': [PERMISSION.approvalsRead],
   // Leave
   '/leave/calendar': [PERMISSION.leaveRead],
   '/leave/balances': [PERMISSION.leaveRead],
@@ -29,6 +34,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, readonly string[]>> = {
   '/time/punches': [PERMISSION.timePunchManage],
   '/time/sheet': [PERMISSION.timeAttendanceRead],
   // Payroll
+  '/payroll/month': [PERMISSION.payrollRunRead],
   '/payroll/runs': [PERMISSION.payrollRunRead],
   '/payroll/names': [PERMISSION.payrollRunManage],
   '/loans/manage': [PERMISSION.loansManage, PERMISSION.loansDisburse, PERMISSION.loansRequestOnBehalf],

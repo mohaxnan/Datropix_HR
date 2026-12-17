@@ -52,6 +52,13 @@ export const KNOWN_KINDS = [
   'LOAN_CHANGE_DECIDED',
   // T-0221: HR took back an approved leave of his (its first day only; the reason stays on the leave).
   'LEAVE_CANCELLED',
+  // T-0206: somebody reminded the approver, or the time limit of his step is near.
+  'APPROVAL_REMINDER',
+  // T-0154 custody: objections and requests to the custody officers, the expected return to the holder.
+  'CUSTODY_DISPUTED',
+  'CUSTODY_REQUEST_WAITING',
+  'CUSTODY_RETURN_DUE',
+  'CUSTODY_RETURN_OVERDUE',
 ] as const satisfies ReadonlyArray<Notification['kind']>;
 
 /** The profile tab a notification opens (`?tab=` of `/people/employees/<id>`). */
@@ -82,8 +89,13 @@ export function notificationHref(n: Notification, { managesCustody = false }: { 
     case 'PAYSLIP':
       return ME_PATHS.payslips;
     case 'CUSTODY_ASSIGNMENT':
+      if (n.kind === 'CUSTODY_DISPUTED') return employeeId ? profile(employeeId, 'custody') : null;
+      // To HR and to the direct manager, who has no custody screen of his team.
+      if (n.kind === 'CUSTODY_RETURN_OVERDUE') return managesCustody && employeeId ? profile(employeeId, 'custody') : null;
       if (managesCustody && employeeId && n.kind === 'CUSTODY_UNACKNOWLEDGED') return profile(employeeId, 'custody');
       return CUSTODY_PATHS.mine;
+    case 'CUSTODY_REQUEST':
+      return CUSTODY_PATHS.requests;
     case 'VIOLATION':
       // T-0142: the charge and the objection answer go to the employee (his own case page); a new or
       // unanswered objection to the deciders (the case, at its objection section).
@@ -130,7 +142,7 @@ export interface SentenceParts {
 
 const waitingSince = (n: Notification) => ({ key: 'since' as const, count: Math.max(0, n.params.pending_days ?? 0) });
 
-const APPROVAL_KINDS: ReadonlyArray<string> = ['APPROVAL_WAITING', 'REQUEST_APPROVED', 'REQUEST_REJECTED', 'APPROVAL_PENDING_LONG'];
+const APPROVAL_KINDS: ReadonlyArray<string> = ['APPROVAL_WAITING', 'APPROVAL_REMINDER', 'REQUEST_APPROVED', 'REQUEST_REJECTED', 'APPROVAL_PENDING_LONG'];
 
 /** A payroll run's approval is about a month and a legal entity, never about a person (T-0191). */
 export function isPayrollRun(n: Notification): boolean {
@@ -154,6 +166,10 @@ export function payrollRunKey(n: Notification): string {
  */
 export function sentenceKey(n: Notification): { key: string; counted?: { key: 'within' | 'since'; count: number } } {
   const p = n.params;
+  if (n.kind === 'APPROVAL_REMINDER') {
+    // A step without a time limit has no date to name.
+    return { key: `${isPayrollRun(n) ? 'payrollRun' : 'kind'}.APPROVAL_REMINDER${p.due_date ? '_DUE' : ''}` };
+  }
   if (isPayrollRun(n)) {
     const key = `payrollRun.${n.kind}`;
     return n.kind === 'APPROVAL_PENDING_LONG' ? { key, counted: waitingSince(n) } : { key };
@@ -189,6 +205,10 @@ export function sentenceKey(n: Notification): { key: string; counted?: { key: 'w
     case 'LOAN_CARRIED':
     case 'LOAN_COMPLETED':
     case 'LEAVE_CANCELLED':
+    case 'CUSTODY_DISPUTED':
+    case 'CUSTODY_REQUEST_WAITING':
+    case 'CUSTODY_RETURN_DUE':
+    case 'CUSTODY_RETURN_OVERDUE':
       return { key: `kind.${n.kind}` };
     case 'LOAN_CHANGE_DECIDED':
       // Approved but not carried out, also when HR closed an early payment nobody paid: the reason stands on the loan.

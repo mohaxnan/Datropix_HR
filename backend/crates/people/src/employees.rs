@@ -19,6 +19,7 @@ use crate::common::{
     is_country, is_iqama, is_mobile, is_national_id, is_passport, is_saudi_iban, like_pattern,
     page_of, present, query_failed, recorded, today, trimmed, write_failed,
 };
+use crate::contracts::ContractType;
 use crate::crypto::{self, IBAN, IQAMA, NATIONAL_ID, PASSPORT, Sealed};
 use crate::employment_changes::{EmploymentPlacement, placement_of};
 use crate::events::{self, EmploymentEventType, FieldChange, change};
@@ -204,7 +205,8 @@ pub struct Employee {
     pub updated_at: Timestamp,
 }
 
-/// An employee as listed (no identity numbers, no IBAN), with display names of unit and position.
+/// An employee as listed (no identity numbers, no IBAN, no pay), with the display names of where he is
+/// placed and the dates of his latest contract. The last fields are always sent (T-0210).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct EmployeeSummary {
@@ -233,6 +235,16 @@ pub struct EmployeeSummary {
     pub position_title_en: Option<String>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub manager_id: Option<Uuid>,
+    pub manager_name_ar: Option<String>,
+    pub manager_name_en: Option<String>,
+    pub work_location_id: Option<Uuid>,
+    pub work_location_name_ar: Option<String>,
+    pub work_location_name_en: Option<String>,
+    pub work_email: Option<String>,
+    /// Of the latest contract; null without one.
+    pub contract_type: Option<ContractType>,
+    /// The end of the latest contract; null for an open-ended one or without a contract.
+    pub contract_end_date: Option<CivilDate>,
 }
 
 /// A page of employees, by employee code.
@@ -252,6 +264,37 @@ pub struct EmployeeFilter {
     /// The unit and every unit below it.
     pub org_unit_id: Option<Uuid>,
     pub status: Option<EmployeeStatus>,
+    pub position_id: Option<Uuid>,
+    /// Who reports directly to this employee.
+    pub manager_id: Option<Uuid>,
+    pub work_location_id: Option<Uuid>,
+    /// ISO 3166-1 alpha-3.
+    pub nationality: Option<String>,
+    /// The latest contract ends on or after this day.
+    pub contract_end_from: Option<CivilDate>,
+    /// The latest contract ends on or before this day.
+    pub contract_end_to: Option<CivilDate>,
+}
+
+impl EmployeeFilter {
+    /// The trimmed search text, `None` when it is empty; 400 for a filter that cannot be.
+    fn checked(&self) -> Result<Option<&str>, AppError> {
+        let q = self.q.as_deref().map(str::trim).filter(|q| !q.is_empty());
+        let mut check = Check::default();
+        if q.is_some_and(|q| q.chars().count() > 100) {
+            check.fail("q", "INVALID_VALUE");
+        }
+        if self.nationality.as_deref().is_some_and(|n| !is_country(n)) {
+            check.fail("nationality", "INVALID_FORMAT");
+        }
+        if let (Some(from), Some(to)) = (self.contract_end_from, self.contract_end_to)
+            && from > to
+        {
+            check.fail("contract_end_from", "AFTER_TO");
+        }
+        check.finish()?;
+        Ok(q)
+    }
 }
 
 /// Body of deactivate.
@@ -272,33 +315,64 @@ pub async fn list(
     page: &PageRequest,
 ) -> Result<EmployeePage, AppError> {
     let after = page.cursor.as_deref().map(decode_cursor).transpose()?;
-    let q = filter.q.as_deref().map(str::trim).filter(|q| !q.is_empty());
-    if q.is_some_and(|q| q.chars().count() > 100) {
-        let mut check = Check::default();
-        check.fail("q", "INVALID_VALUE");
-        check.finish()?;
-    }
+    filter.checked()?;
     let mut tx = ctx
         .database
         .begin_tenant(&ctx.caller.principal.tenant)
         .await?;
     ctx.caller.require(&mut tx, EMPLOYEE_READ).await?;
+    let items = matching(
+        &mut tx,
+        ctx.keyring,
+        filter,
+        after,
+        i64::from(page.limit) + 1,
+    )
+    .await?;
+    tx.commit().await?;
+    let (items, page) = page_of(items, page.limit, |last| {
+        encode_cursor(&last.employee_code, last.id)
+    })?;
+    Ok(EmployeePage { items, page })
+}
+
+/// The employees `filter` finds, by employee code, after the (code, id) of `after`, at most `limit`.
+/// The one query of the list and of its download, so that both hold the same people. No permission
+/// check: the caller has checked `people.employee.read` for the whole company.
+pub async fn matching(
+    tx: &mut TenantTx,
+    keyring: Option<&Keyring>,
+    filter: &EmployeeFilter,
+    after: Option<(String, Uuid)>,
+    limit: i64,
+) -> Result<Vec<EmployeeSummary>, AppError> {
+    let q = filter.checked()?;
     let mut indexes: Vec<Vec<u8>> = Vec::new();
-    if let (Some(q), Some(keyring)) = (q, ctx.keyring)
+    if let (Some(q), Some(keyring)) = (q, keyring)
         && (is_national_id(q) || is_iqama(q))
     {
-        indexes.extend(NATIONAL_ID.candidates(keyring, &mut tx, q).await?);
-        indexes.extend(IQAMA.candidates(keyring, &mut tx, q).await?);
+        indexes.extend(NATIONAL_ID.candidates(keyring, tx, q).await?);
+        indexes.extend(IQAMA.candidates(keyring, tx, q).await?);
     }
     let rows = sqlx::query(
         "SELECT e.id, e.employee_code, e.first_name_ar, e.second_name_ar, e.third_name_ar, e.family_name_ar, \
            e.first_name_en, e.second_name_en, e.third_name_en, e.family_name_en, e.status, e.nationality, \
            e.gender, e.hire_date, e.end_date, e.legal_entity_id, e.org_unit_id, e.position_id, e.manager_id, \
            u.name_ar AS org_unit_name_ar, u.name_en AS org_unit_name_en, \
-           p.title_ar AS position_title_ar, p.title_en AS position_title_en \
+           p.title_ar AS position_title_ar, p.title_en AS position_title_en, \
+           concat_ws(' ', m.first_name_ar, m.second_name_ar, m.third_name_ar, m.family_name_ar) AS manager_name_ar, \
+           concat_ws(' ', m.first_name_en, m.second_name_en, m.third_name_en, m.family_name_en) AS manager_name_en, \
+           e.work_location_id, w.name_ar AS work_location_name_ar, w.name_en AS work_location_name_en, \
+           e.work_email, c.contract_type, c.end_date AS contract_end_date \
          FROM employees e \
          LEFT JOIN org_units u ON u.tenant_id = e.tenant_id AND u.id = e.org_unit_id \
          LEFT JOIN positions p ON p.tenant_id = e.tenant_id AND p.id = e.position_id \
+         LEFT JOIN employees m ON m.tenant_id = e.tenant_id AND m.id = e.manager_id \
+         LEFT JOIN work_locations w ON w.tenant_id = e.tenant_id AND w.id = e.work_location_id \
+         LEFT JOIN LATERAL ( \
+           SELECT contract_type, end_date FROM contracts \
+           WHERE tenant_id = e.tenant_id AND employee_id = e.id \
+           ORDER BY start_date DESC, id DESC LIMIT 1) c ON true \
          WHERE e.tenant_id = $1 \
            AND ($2::text IS NULL \
                 OR concat_ws(' ', e.first_name_ar, e.second_name_ar, e.third_name_ar, e.family_name_ar) ILIKE $2 \
@@ -314,6 +388,11 @@ pub async fn list(
                 SELECT id FROM sub)) \
            AND ($6::text IS NULL OR e.status = $6) \
            AND ($7::text IS NULL OR (e.employee_code, e.id) > ($7, $8)) \
+           AND ($10::uuid IS NULL OR e.position_id = $10) \
+           AND ($11::uuid IS NULL OR e.manager_id = $11) \
+           AND ($12::uuid IS NULL OR e.work_location_id = $12) \
+           AND ($13::text IS NULL OR e.nationality = $13) \
+           AND ($14::date IS NULL OR c.end_date >= $14) AND ($15::date IS NULL OR c.end_date <= $15) \
          ORDER BY e.employee_code, e.id LIMIT $9",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -324,20 +403,20 @@ pub async fn list(
     .bind(filter.status.map(EmployeeStatus::db_value))
     .bind(after.as_ref().map(|(code, _)| code.clone()))
     .bind(after.as_ref().map(|(_, id)| *id))
-    .bind(i64::from(page.limit) + 1)
-    .fetch_all(&mut *tx)
+    .bind(limit)
+    .bind(filter.position_id)
+    .bind(filter.manager_id)
+    .bind(filter.work_location_id)
+    .bind(filter.nationality.as_deref())
+    .bind(filter.contract_end_from.map(|day| day.as_naive()))
+    .bind(filter.contract_end_to.map(|day| day.as_naive()))
+    .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("list employees"))?;
-    tx.commit().await?;
-    let items = rows
-        .iter()
+    rows.iter()
         .map(to_summary)
         .collect::<Result<Vec<_>, _>>()
-        .map_err(query_failed("read employee"))?;
-    let (items, page) = page_of(items, page.limit, |last| {
-        encode_cursor(&last.employee_code, last.id)
-    })?;
-    Ok(EmployeePage { items, page })
+        .map_err(query_failed("read employee"))
 }
 
 /// Needs `people.employee.read`. 404 when not one of the company's employees.
@@ -365,11 +444,24 @@ pub async fn create(
         .begin_tenant(&ctx.caller.principal.tenant)
         .await?;
     ctx.caller.require(&mut tx, EMPLOYEE_WRITE).await?;
+    let employee = create_in(&mut tx, ctx, meta, input).await?;
+    tx.commit().await?;
+    Ok(employee)
+}
+
+/// [`create`] in the caller's transaction, after his check of `people.employee.write` (also used to
+/// finish a draft, T-0210).
+pub(crate) async fn create_in(
+    tx: &mut TenantTx,
+    ctx: &Ctx<'_>,
+    meta: &RequestMeta,
+    input: &EmployeeInput,
+) -> Result<Employee, AppError> {
     refuse_moves(input, &at_creation(input))?;
     let input = validate(input)?;
-    let employee = insert(&mut tx, ctx.keyring, &input).await?;
+    let employee = insert(tx, ctx.keyring, &input).await?;
     events::append(
-        &mut tx,
+        tx,
         employee.id,
         EmploymentEventType::Hire,
         input.hire_date,
@@ -377,7 +469,7 @@ pub async fn create(
     )
     .await?;
     record(
-        &mut tx,
+        tx,
         ctx,
         meta,
         EMPLOYEE_CREATE,
@@ -386,7 +478,6 @@ pub async fn create(
         Some(snapshot(&employee, &[])),
     )
     .await?;
-    tx.commit().await?;
     Ok(employee)
 }
 
@@ -720,7 +811,7 @@ fn refuse_moves(input: &EmployeeInput, now: &EmploymentPlacement) -> Result<(), 
     })
 }
 
-fn validate(input: &EmployeeInput) -> Result<Validated, AppError> {
+pub(crate) fn validate(input: &EmployeeInput) -> Result<Validated, AppError> {
     let mut check = Check::default();
     let (birth_date, birth_date_hijri) = date_parts(input.birth_date.as_ref());
     let hire_date = input.hire_date.as_naive();
@@ -974,6 +1065,13 @@ fn to_summary(row: &sqlx::postgres::PgRow) -> Result<EmployeeSummary, sqlx::Erro
     let gender: String = row.try_get("gender")?;
     let hire_date: NaiveDate = row.try_get("hire_date")?;
     let end_date: Option<NaiveDate> = row.try_get("end_date")?;
+    let contract_type: Option<String> = row.try_get("contract_type")?;
+    let contract_end_date: Option<NaiveDate> = row.try_get("contract_end_date")?;
+    let manager_id: Option<Uuid> = row.try_get("manager_id")?;
+    let manager_name = |column: &str| -> Result<Option<String>, sqlx::Error> {
+        let name: String = row.try_get(column)?;
+        Ok(manager_id.map(|_| name))
+    };
     Ok(EmployeeSummary {
         id: row.try_get("id")?,
         employee_code: row.try_get("employee_code")?,
@@ -1001,7 +1099,15 @@ fn to_summary(row: &sqlx::postgres::PgRow) -> Result<EmployeeSummary, sqlx::Erro
         position_id: row.try_get("position_id")?,
         position_title_ar: row.try_get("position_title_ar")?,
         position_title_en: row.try_get("position_title_en")?,
-        manager_id: row.try_get("manager_id")?,
+        manager_id,
+        manager_name_ar: manager_name("manager_name_ar")?,
+        manager_name_en: manager_name("manager_name_en")?,
+        work_location_id: row.try_get("work_location_id")?,
+        work_location_name_ar: row.try_get("work_location_name_ar")?,
+        work_location_name_en: row.try_get("work_location_name_en")?,
+        work_email: row.try_get("work_email")?,
+        contract_type: contract_type.as_deref().map(ContractType::from_db),
+        contract_end_date: contract_end_date.map(CivilDate::from_naive),
     })
 }
 

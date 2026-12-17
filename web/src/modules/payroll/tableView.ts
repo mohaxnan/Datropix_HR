@@ -38,24 +38,6 @@ export function offeredColumns(facts: readonly RowFact[], items: Record<'allowan
   ];
 }
 
-/** Shows a column at its standard place among the others, or hides it. */
-export function withColumn(columns: readonly ColumnId[], id: ColumnId, on: boolean, offered: readonly ColumnId[]): ColumnId[] {
-  const rest = columns.filter((one) => one !== id);
-  if (!on) return rest;
-  const after = rest.findIndex((one) => offered.indexOf(one) > offered.indexOf(id));
-  return after < 0 ? [...rest, id] : [...rest.slice(0, after), id, ...rest.slice(after)];
-}
-
-/** Moves a column one place; a remembered column that this run does not have is jumped over. */
-export function movedColumn(columns: readonly ColumnId[], id: ColumnId, step: 1 | -1, offered: readonly ColumnId[]): ColumnId[] {
-  const visible = columns.filter((one) => offered.includes(one));
-  const neighbour = visible[visible.indexOf(id) + step];
-  if (!visible.includes(id) || !neighbour) return [...columns];
-  const rest = columns.filter((one) => one !== id);
-  rest.splice(rest.indexOf(neighbour) + (step === 1 ? 1 : 0), 0, id);
-  return rest;
-}
-
 // --- sorting ---------------------------------------------------------------------------------------
 
 /** Words start at the first letter, amounts at the largest. */
@@ -150,13 +132,13 @@ export function validFilters(filters: Filters, options: Record<FilterFact, reado
 /** Before T-0201 one choice for everybody who used the browser. */
 const OLD_KEY = 'datropix.payroll.run-columns';
 /** `who` is the membership: one person in one company. */
-export const viewKey = (who: string | undefined) => `datropix.payroll.table.${who ?? 'local'}`;
+export const viewKey = (who: string) => `datropix.payroll.table.${who}`;
 
-/** The view this person left in this browser. Only column ids are stored, no names and no amounts. Storage may be blocked. */
+/** The view this person left in this browser; nothing is remembered for nobody in particular. Only column ids are stored, no names and no amounts. Storage may be blocked. */
 export function loadView(who: string | undefined): TableView {
   try {
     window.localStorage.removeItem(OLD_KEY);
-    const stored = JSON.parse(window.localStorage.getItem(viewKey(who)) ?? 'null') as { columns?: unknown; sort?: Partial<Sort> | null } | null;
+    const stored = JSON.parse((who && window.localStorage.getItem(viewKey(who))) || 'null') as { columns?: unknown; sort?: Partial<Sort> | null } | null;
     if (!Array.isArray(stored?.columns)) return DEFAULT_VIEW;
     const by = stored.sort?.by;
     return {
@@ -169,6 +151,7 @@ export function loadView(who: string | undefined): TableView {
 }
 
 export function saveView(who: string | undefined, view: TableView): void {
+  if (!who) return;
   try {
     window.localStorage.setItem(viewKey(who), JSON.stringify({ columns: view.columns.filter(isColumn), sort: view.sort }));
   } catch {

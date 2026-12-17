@@ -108,7 +108,7 @@ Decisions, part 2:
 - D12 Renaming to a name the company has already is refused (NAME_TAKEN): joining two names is a step of its own, not built.
 - D13 0044 also sets the default of `payroll_run_entries.created_at` to clock_timestamp(), so a file's entries keep its order.
 
-## Server part 3 (claude-backend, 2026-12-17, migration 0055): join two names, legal basis of a deduction
+## Server part 3 (claude-backend, 2026-12-17, migration 0054): join two names, legal basis of a deduction
 Answers points 1 and 2 of `reports/issues/2026-12-16_2350_company-names-server-gaps.md` (on PR #491). Point 3 (another kind) stays out,
 point 4 was not asked for.
 - D14 Joining goes one way, inside one kind, into a name in use, and cannot be undone: afterwards nothing tells which entry had which name.
@@ -180,7 +180,7 @@ test of main that PR #481 repairs. Looked at in Edge with the mock at 1280 and 3
 Web part 1: `web/src/modules/payroll/entryFile.test.tsx` (16 tests: every step, every refusal, closed run, lost answer, changed run), looked at
 in Edge with the mock at 1280 and 375 px in Arabic. Not tested: the real server, and a file made by Excel itself.
 
-Server part 3 (branch task/T-0170-names-join-basis, migration 0055): NOT compiled and NOT run locally (low memory); formatted with rustfmt,
+Server part 3 (branch task/T-0170-names-join-basis, migration 0054): NOT compiled and NOT run locally (low memory); formatted with rustfmt,
 contract lint and client generation run, contract tool tests 21 of 21. CI is the first compile; the gapless-number test is red until
 0049 to 0054 are on main. New tests: `payroll_db.rs` (`joining_two_names_reaches_open_runs_only`, `a_join_does_not_hold_up_an_approved_run`,
 `what_cannot_be_joined_is_refused`, `a_join_and_a_new_entry_at_once_both_hold`, `a_deduction_name_says_what_allows_it`),
@@ -259,4 +259,7 @@ Server part 2 (PR #448, migration 0044):
   (it says the first try *may* have saved, the last saved nothing = true); `begin`/`choose` reset it; no message claims a save that did not
   happen. Only text and one state type changed; no money, rights or data path touched. Not run locally: vitest, build, browser (low memory).
   Backlog q494-1. Card stays active.
+- 2026-12-17 claude-qa: integration PR #521 reviewed: APPROVE (fast lane); server part 3 (#500, join two names + legal basis, migration
+  0054, SQL hash c9caca245f5a9135 as signed) and the limit hints (#503) merged to main locally (noreply). Merge conflict in
+  `payroll/src/payslips.rs` kept both: main's `previous_run_id` and the joined-name rewrite of the comparison. Card stays active.
 - 2026-12-17 claude-web: web part 3 built on branch task/T-0170-web-join (on the server of #500 and #503); decisions W12 to W17 above.

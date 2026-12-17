@@ -1,4 +1,4 @@
-//! Two of the company's names that mean the same become one (card T-0170, migration 0055): a look at the
+//! Two of the company's names that mean the same become one (card T-0170, migration 0054): a look at the
 //! effect first ([`preview`]), then [`join`].
 //!
 //! - **Entries of open runs** take the line code and the name of the other one. A CALCULATED run among them

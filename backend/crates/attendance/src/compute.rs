@@ -13,6 +13,9 @@
 //! - late = minutes after the period start: beyond the late grace counted IN FULL (PERIOD_START,
 //!   the T-0120 rule) or only beyond it (AFTER_GRACE); early leave = minutes before the period end
 //!   beyond the early-leave grace, in full — T-0120 D4, T-0144 D3;
+//! - hours of an approved short absence ([`Away`], T-0207) are taken out first: the minutes he was late
+//!   or left early outside them are judged with the same grace, a check-in is not too late when the
+//!   absence reached up to it, and missing hours shrink by the hours he was really away;
 //! - unpaid breaks are not work time (R-WH-06); a period without a check-out is INCOMPLETE
 //!   (missing punch, no worked minutes) or counted UNTIL_END;
 //! - OPEN: no lateness; DAILY = missing minutes against the required hours (`short_minutes`);
@@ -535,6 +538,42 @@ pub enum DayStatus {
     NotEmployed,
 }
 
+/// The hours of one approved short absence (T-0207). Those of one day never overlap.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Away {
+    pub from: DateTime<Utc>,
+    pub to: DateTime<Utc>,
+}
+
+impl Away {
+    /// The minutes inside `from..to`.
+    pub fn minutes_in(&self, from: DateTime<Utc>, to: DateTime<Utc>) -> i64 {
+        (self.to.min(to) - self.from.max(from)).num_minutes().max(0)
+    }
+}
+
+/// The minutes of `from..to` that no approved absence covers (negative when `to` is before `from`).
+fn uncovered(from: DateTime<Utc>, to: DateTime<Utc>, away: &[Away]) -> i64 {
+    let covered: i64 = away.iter().map(|a| a.minutes_in(from, to)).sum();
+    (to - from).num_minutes() - covered
+}
+
+/// The minutes he was approved to be away and was not at work.
+pub fn away_minutes(
+    away: &[Away],
+    check_in: Option<DateTime<Utc>>,
+    check_out: Option<DateTime<Utc>>,
+) -> i64 {
+    away.iter()
+        .map(|a| {
+            let worked = check_in
+                .zip(check_out)
+                .map_or(0, |(start, end)| a.minutes_in(start, end));
+            (a.to - a.from).num_minutes() - worked
+        })
+        .sum()
+}
+
 /// What is known about one employee on one day.
 #[derive(Debug, Clone)]
 pub struct DayFacts<'a> {
@@ -548,6 +587,8 @@ pub struct DayFacts<'a> {
     /// The punches inside the day's window, oldest first.
     pub punches: &'a [Punch],
     pub correction: Option<Correction>,
+    /// The approved short absences of the day; none = the day as payroll reads it today.
+    pub away: &'a [Away],
 }
 
 /// One computed day.
@@ -572,6 +613,9 @@ pub struct DayResult {
     /// Work above the daily cap.
     pub over_cap_minutes: i64,
     pub exempt: bool,
+    /// Late, early-leave and missing minutes that [`DayFacts::away`] covers; the fields above are
+    /// without them.
+    pub excused_minutes: i64,
 }
 
 impl DayResult {
@@ -590,6 +634,7 @@ impl DayResult {
             unapproved_overtime_minutes: 0,
             over_cap_minutes: 0,
             exempt: false,
+            excused_minutes: 0,
         }
     }
 }
@@ -734,13 +779,15 @@ fn open_day(facts: &DayFacts<'_>, open: &OpenRule, whole: DayResult) -> DayResul
             ..whole
         };
     }
-    let _ = facts;
     let mut result = whole;
     result.missing_punch = result.check_in.is_none() || result.check_out.is_none();
     // T-0149 F5: with one punch the worked time is unknown; the day waits for the missing time and is
     // not short as well.
     if open.mode == OpenMode::Daily && !result.missing_punch {
-        result.short_minutes = (open.required_minutes - result.worked_minutes).max(0);
+        let short = (open.required_minutes - result.worked_minutes).max(0);
+        let away = away_minutes(facts.away, result.check_in, result.check_out);
+        result.short_minutes = (short - away).max(0);
+        result.excused_minutes = short - result.short_minutes;
     }
     result
 }
@@ -755,6 +802,9 @@ struct PeriodOutcome {
     worked: i64,
     missing_punch: bool,
     missed: bool,
+    /// Minutes of a missed period, and what an approved absence covers of them and of late / early.
+    short: i64,
+    excused: i64,
 }
 
 fn fixed_day(
@@ -790,7 +840,7 @@ fn fixed_day(
             .collect();
         let mut picked = pick(&own);
         if let (Some(at), Some(limit)) = (picked.0, tolerance.check_in_closes_after)
-            && at > start + Duration::minutes(limit)
+            && at > back_from(start, facts.away) + Duration::minutes(limit)
         {
             // Too late to be a check-in: the period is missed unless corrected.
             picked = (None, None);
@@ -807,6 +857,10 @@ fn fixed_day(
         };
         if check_in.is_none() && check_out.is_none() {
             outcome.missed = true;
+            let net = period.net_minutes();
+            let covered: i64 = facts.away.iter().map(|a| a.minutes_in(start, end)).sum();
+            outcome.short = (net - covered).max(0);
+            outcome.excused = net - outcome.short;
             outcomes.push(outcome);
             continue;
         }
@@ -818,19 +872,24 @@ fn fixed_day(
             outcome.check_out = check_out;
         }
         if let Some(at) = check_in {
-            let late = (at - start).num_minutes();
-            if late > tolerance.late_grace_minutes {
-                outcome.late = match tolerance.late_counts_from {
-                    LateCountsFrom::PeriodStart => late,
-                    LateCountsFrom::AfterGrace => late - tolerance.late_grace_minutes,
-                };
-            }
+            let counted = |late: i64| match tolerance.late_counts_from {
+                _ if late <= tolerance.late_grace_minutes => 0,
+                LateCountsFrom::PeriodStart => late,
+                LateCountsFrom::AfterGrace => late - tolerance.late_grace_minutes,
+            };
+            outcome.late = counted(uncovered(start, at, facts.away));
+            outcome.excused += counted(uncovered(start, at, &[])) - outcome.late;
         }
         if let Some(at) = check_out {
-            let early = (end - at).num_minutes();
-            if early > tolerance.early_leave_grace_minutes {
-                outcome.early = early;
-            }
+            let counted = |early: i64| {
+                if early > tolerance.early_leave_grace_minutes {
+                    early
+                } else {
+                    0
+                }
+            };
+            outcome.early = counted(uncovered(at, end, facts.away));
+            outcome.excused += counted(uncovered(at, end, &[])) - outcome.early;
         }
         outcome.worked = (span_minutes(check_in, check_out) - period.unpaid_break_minutes).max(0);
         outcome.missing_punch = check_in.is_none() || check_out.is_none();
@@ -852,13 +911,18 @@ fn fixed_day(
     result.early_leave_minutes = outcomes.iter().map(|o| o.early).sum();
     result.worked_minutes = outcomes.iter().map(|o| o.worked).sum();
     result.missing_punch = outcomes.iter().any(|o| o.missing_punch);
-    result.short_minutes = outcomes
-        .iter()
-        .zip(periods)
-        .filter(|(o, _)| o.missed)
-        .map(|(_, p)| p.net_minutes())
-        .sum();
+    result.short_minutes = outcomes.iter().map(|o| o.short).sum();
+    result.excused_minutes = outcomes.iter().map(|o| o.excused).sum();
     result
+}
+
+/// When he was expected: the start of the period, or the end of the approved absence that covers it.
+fn back_from(start: DateTime<Utc>, away: &[Away]) -> DateTime<Utc> {
+    let mut expected = start;
+    while let Some(next) = away.iter().find(|a| a.from <= expected && expected < a.to) {
+        expected = next.to;
+    }
+    expected
 }
 
 /// Totals over a range of days.
@@ -963,6 +1027,7 @@ mod tests {
             plan: Some(plan),
             punches,
             correction: None,
+            away: &[],
         }
     }
 
@@ -1477,6 +1542,89 @@ mod tests {
         assert_eq!(result.short_minutes, 0);
         let weekly = open_rule(OpenMode::Weekly, 2400);
         assert_eq!(run(&weekly, d, &[]).status, DayStatus::NotScheduled);
+    }
+
+    /// T-0207: what an approved absence covers is taken out, and only that.
+    #[test]
+    fn approved_hours_are_not_late_early_or_short() {
+        use PunchDirection::{In, Out};
+        let d = sunday();
+        let away = |from: (u32, u32), to: (u32, u32)| Away {
+            from: at(d, from.0, from.1),
+            to: at(d, to.0, to.1),
+        };
+        let judge = |rule: &ShiftRule, punches: &[Punch], away: &[Away]| {
+            let plan = rule.plan(d, false);
+            let result = compute_day(&DayFacts {
+                away,
+                ..facts(&plan, punches)
+            });
+            (
+                result.late_minutes,
+                result.early_leave_minutes,
+                result.short_minutes,
+                result.excused_minutes,
+            )
+        };
+        let shift = day_shift();
+        let morning = [away((8, 0), (10, 0))];
+        let came = |h, m| [punch(d, h, m, In), punch(d, 17, 0, Out)];
+        assert_eq!(judge(&shift, &came(10, 0), &[]), (120, 0, 0, 0));
+        assert_eq!(judge(&shift, &came(10, 0), &morning), (0, 0, 0, 120));
+        // Back earlier than approved: less was used. Inside the grace after it: not late.
+        assert_eq!(judge(&shift, &came(9, 0), &morning), (0, 0, 0, 60));
+        assert_eq!(judge(&shift, &came(10, 10), &morning), (0, 0, 0, 130));
+        // Later than approved: the rest counts.
+        assert_eq!(judge(&shift, &came(10, 40), &morning), (40, 0, 0, 120));
+        // Another part of the day covers no lateness.
+        let noon = [away((12, 0), (14, 0))];
+        assert_eq!(judge(&shift, &came(10, 0), &noon), (120, 0, 0, 0));
+        assert_eq!(judge(&shift, &came(8, 0), &noon), (0, 0, 0, 0));
+        // Two on one day: late and early.
+        let both = [morning[0], away((15, 0), (17, 0))];
+        let short_day = [punch(d, 10, 0, In), punch(d, 14, 30, Out)];
+        assert_eq!(judge(&shift, &short_day, &both), (0, 30, 0, 240));
+        // He did not come at all: an absence, whatever was approved.
+        let plan = shift.plan(d, false);
+        let nobody = compute_day(&DayFacts {
+            away: &morning,
+            ..facts(&plan, &[])
+        });
+        assert_eq!(
+            (nobody.status, nobody.excused_minutes),
+            (DayStatus::Absent, 0)
+        );
+        // Too late to be a check-in, unless the approved hours reached up to it.
+        let mut strict = day_shift();
+        strict.tolerance.check_in_closes_after = Some(60);
+        let plan = strict.plan(d, false);
+        let late = came(10, 30);
+        let status = |away: &[Away]| {
+            compute_day(&DayFacts {
+                away,
+                ..facts(&plan, &late)
+            })
+            .status
+        };
+        assert_eq!(status(&[]), DayStatus::Absent);
+        assert_eq!(status(&morning), DayStatus::Present);
+        // A missed period of two, and hours without fixed times.
+        let split = fixed(
+            vec![period(8, 0, 12, 0), period(13, 0, 17, 0)],
+            spec_tolerance(),
+        );
+        let evening = [punch(d, 13, 0, In), punch(d, 17, 0, Out)];
+        assert_eq!(judge(&split, &evening, &[]), (0, 0, 240, 0));
+        assert_eq!(judge(&split, &evening, &morning), (0, 0, 120, 120));
+        let open = open_rule(OpenMode::Daily, 480);
+        let six_hours = [punch(d, 10, 0, In), punch(d, 16, 0, Out)];
+        assert_eq!(judge(&open, &six_hours, &[]), (0, 0, 120, 0));
+        assert_eq!(judge(&open, &six_hours, &morning), (0, 0, 0, 120));
+        // Approved from 8 to 11, at work from 10: two hours away, not three.
+        let long = [away((8, 0), (11, 0))];
+        assert_eq!(judge(&open, &six_hours[..], &long), (0, 0, 0, 120));
+        let five_hours = [punch(d, 10, 0, In), punch(d, 15, 0, Out)];
+        assert_eq!(judge(&open, &five_hours, &long), (0, 0, 60, 120));
     }
 
     #[test]

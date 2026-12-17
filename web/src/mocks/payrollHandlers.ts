@@ -21,10 +21,12 @@ import type {
   RunEntriesInput,
   RunEntryInput,
   RunEntryUpdate,
+  RunTableInput,
   UnpaidDays,
   WpsFile,
 } from '@/modules/payroll/payrollTypes';
 import { createEntryFileHandlers } from './entryFileHandlers';
+import { type MonthMock, createPayrollMonthHandlers } from './payrollMonthHandlers';
 import { type MockEntryName, companyNameHandlers, legalWarnings } from './companyNameHandlers';
 import { listedName, matchKey, nameRefusal, printedName } from './entryNames';
 import { asApiObject } from '@/modules/approvals/approvalsTypes';
@@ -69,6 +71,8 @@ export interface PayrollDb {
   seq: number;
   /** The approvals mock the runs are sent to ({@link linkPayrollApprovals}); unset = a made-up request id. */
   approvals?: ApprovalsDb;
+  /** What the check before the month finds beside the payslips (`payrollMonthHandlers`, T-0202). */
+  month?: MonthMock;
 }
 
 function newRun(db: PayrollDb, legalEntityId: string, month: string): PayrollRun {
@@ -161,7 +165,7 @@ export function createPayrollDb({
   return db;
 }
 
-function contractOf(db: PayrollDb, employeeId: string) {
+export function contractOf(db: PayrollDb, employeeId: string) {
   const contracts = db.people.contracts.get(employeeId) ?? [];
   return contracts[contracts.length - 1] ?? null;
 }
@@ -176,7 +180,7 @@ function componentsIn(db: PayrollDb, employeeId: string, from: string, to: strin
 const round = (value: number) => Math.round(value);
 
 /** Who the run pays: active employees of its legal entity (simplified). */
-function paidIn(db: PayrollDb, run: PayrollRun) {
+export function paidIn(db: PayrollDb, run: PayrollRun) {
   return db.people.employees.filter((employee) => employee.legal_entity_id === run.legal_entity_id && employee.status === 'ACTIVE');
 }
 
@@ -232,7 +236,7 @@ function payHistory(db: PayrollDb, employeeId: string, wanted: number | null): P
   };
 }
 
-function calculate(db: PayrollDb, run: PayrollRun) {
+export function calculate(db: PayrollDb, run: PayrollRun) {
   const slips: Payslip[] = [];
   const employees = paidIn(db, run);
   for (const employee of employees) {
@@ -311,6 +315,7 @@ function calculate(db: PayrollDb, run: PayrollRun) {
     const manual = entries.reduce((sum, entry) => sum + (entry.kind === 'DEDUCTION' ? (entry.amount ?? 0) : 0), 0);
     if (!db.attendanceRecorded) warnings.push('NO_ATTENDANCE_RECORDED');
     if (manual > gross / 2) warnings.push('MANUAL_DEDUCTIONS_OVER_HALF_WAGE');
+    if (byHand.DEDUCTION.days > 0 && unpaid.some(({ reason }) => reason === 'ABSENCE' || reason === 'UNPAID_LEAVE')) warnings.push('DEDUCTED_DAYS_MAY_REPEAT');
     if (carried.some((line) => line.reason === 'ART_70_MONTHLY_PENALTY_CAP')) warnings.push('PENALTIES_OVER_MONTHLY_CAP');
     if (carried.some((line) => line.reason === 'ART_93_HALF_WAGE_CAP')) warnings.push('DEDUCTIONS_OVER_HALF_WAGE');
     slips.push({
@@ -675,6 +680,7 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
 
   return [
     ...createEntryFileHandlers(db, { paidIn, addEntry }),
+    ...createPayrollMonthHandlers(db),
     http.get('*/v1/payroll/employees/:employeeId/pay', ({ params }) => {
       const id = String(params.employeeId);
       if (!db.people.employees.some((employee) => employee.id === id)) return error(404, 'NOT_FOUND');
@@ -837,6 +843,23 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       if (!findRun(String(params.runId))) return error(404, 'NOT_FOUND');
       const page = paged(db.payslips.get(String(params.runId)) ?? [], new URL(request.url), (slip) => slip.employee_code);
       return HttpResponse.json({ ...page, employees: page.items.map((slip) => rowFacts(db, slip)) });
+    }),
+    http.post('*/v1/payroll/runs/:runId/table/xlsx', async ({ params, request }) => {
+      const run = findRun(String(params.runId));
+      if (!run) return error(404, 'NOT_FOUND');
+      const slips = db.payslips.get(run.id) ?? [];
+      const { calculated_at, employee_ids, columns } = (await request.json()) as RunTableInput;
+      if (!run.calculated_at) return error(409, 'CONFLICT', [{ field: 'status', code: 'NOT_CALCULATED' }]);
+      if (calculated_at !== run.calculated_at) return error(409, 'CONFLICT', [{ field: 'calculated_at', code: 'STALE' }]);
+      if (employee_ids.length === 0 || employee_ids.length > 2000) return error(400, 'VALIDATION_FAILED', [{ field: 'employee_ids', code: 'OUT_OF_RANGE' }]);
+      const items = new Set(slips.flatMap((slip) => slip.lines.map(({ kind, code }) => `${kind}:${code}`)));
+      const refused = [
+        ...notAmong(employee_ids, slips.map((slip) => slip.employee_id)),
+        ...columns.flatMap(({ column, kind, code }, n) => (column === 'ITEM' && !items.has(`${kind}:${code}`) ? [{ field: `columns[${n}]`, code: 'NOT_IN_RUN' }] : [])),
+      ];
+      if (refused.length > 0) return error(400, 'VALIDATION_FAILED', refused);
+      const type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+      return new HttpResponse(new Blob(['PK-mock'], { type }), { headers: { 'Content-Type': type } });
     }),
     http.post('*/v1/payroll/runs/:runId/payslips/pdf', async ({ params, request }) => {
       const run = findRun(String(params.runId));

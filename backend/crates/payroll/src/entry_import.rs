@@ -55,10 +55,10 @@ const KINDS: [(EntryKind, &str, &[&str]); 3] = [
     ),
     (
         EntryKind::Overtime,
-        "وقت إضافي",
+        "عمل إضافي",
         &[
+            "وقت إضافي",
             "الوقت الإضافي",
-            "عمل إضافي",
             "العمل الإضافي",
             "ساعات إضافية",
             "overtime",
@@ -112,6 +112,7 @@ pub struct EntryFileRow {
     /// Null for overtime and when the cell is not an amount.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub amount: Option<Money>,
+    /// From the hours column (`2:30` = 150) or the minutes column, whichever is filled.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub overtime_minutes: Option<i32>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
@@ -119,7 +120,8 @@ pub struct EntryFileRow {
     /// The run already holds an entry of this employee with this name, with another amount or note: show
     /// it as a warning. The row is saved as one more entry; nothing is replaced.
     pub same_name_in_run: bool,
-    /// Empty unless REFUSED. `field`: employee_code, kind, name, amount, overtime_minutes, note or row.
+    /// Empty unless REFUSED. `field`: employee_code, kind, name, amount,
+    /// overtime_hours, overtime_minutes, note or row.
     pub problems: Vec<FieldError>,
 }
 
@@ -705,7 +707,18 @@ fn judge_row(staff: &Staff, names: &Names, row: &SheetRow) -> (EntryFileRow, Opt
         refuse("kind", "INVALID_VALUE");
     }
 
-    let (amount_cell, minutes_cell) = (row.cell(Column::Amount), row.cell(Column::Minutes));
+    let (amount_cell, hours_cell, minutes_cell) = (
+        row.cell(Column::Amount),
+        row.cell(Column::Hours),
+        row.cell(Column::Minutes),
+    );
+    // Both columns filled is refused below, so neither of them is shown as the time.
+    let both = !hours_cell.is_empty() && !minutes_cell.is_empty();
+    let (time, time_field) = if hours_cell.is_empty() {
+        (minutes_cell.whole(), "overtime_minutes")
+    } else {
+        (hours_cell.hours(), "overtime_hours")
+    };
     let mut shown = EntryFileRow {
         row: i64::from(row.line),
         status: EntryRowStatus::Ready,
@@ -718,9 +731,9 @@ fn judge_row(staff: &Staff, names: &Names, row: &SheetRow) -> (EntryFileRow, Opt
         name_en: None,
         new_name: false,
         amount: amount_cell.halalas().ok().map(Money::from_halalas),
-        overtime_minutes: minutes_cell
-            .whole()
+        overtime_minutes: time
             .ok()
+            .filter(|_| !both)
             .and_then(|minutes| i32::try_from(minutes).ok()),
         note: (!note.is_empty()).then(|| note.clone()),
         same_name_in_run: false,
@@ -730,18 +743,24 @@ fn judge_row(staff: &Staff, names: &Names, row: &SheetRow) -> (EntryFileRow, Opt
     let mut entry = None;
     if let Some(kind) = kind {
         let overtime = kind == EntryKind::Overtime;
-        let (value_cell, value_field, other_cell, other_field) = if overtime {
-            (minutes_cell, "overtime_minutes", amount_cell, "amount")
+        let (value, value_field) = if overtime {
+            if !amount_cell.is_empty() {
+                refuse("amount", "NOT_ALLOWED");
+            }
+            if both {
+                refuse("overtime_hours", "BOTH_FILLED");
+            }
+            (time, time_field)
         } else {
-            (amount_cell, "amount", minutes_cell, "overtime_minutes")
-        };
-        if !other_cell.is_empty() {
-            refuse(other_field, "NOT_ALLOWED");
-        }
-        let value = if overtime {
-            value_cell.whole()
-        } else {
-            value_cell.halalas()
+            for (cell, field) in [
+                (hours_cell, "overtime_hours"),
+                (minutes_cell, "overtime_minutes"),
+            ] {
+                if !cell.is_empty() {
+                    refuse(field, "NOT_ALLOWED");
+                }
+            }
+            (amount_cell.halalas(), "amount")
         };
         // A value that cannot be read is reported here; 1 stands in so that the rest is checked too.
         let value = value.unwrap_or_else(|code| {
@@ -767,6 +786,7 @@ fn judge_row(staff: &Staff, names: &Names, row: &SheetRow) -> (EntryFileRow, Opt
                 for problem in found {
                     let field = match problem.field.as_str() {
                         "name_ar" | "name_en" | "code" => "name",
+                        "overtime_minutes" => value_field,
                         field => field,
                     };
                     refuse(field, &problem.code);
@@ -872,7 +892,12 @@ mod tests {
     fn row(line: u32, [code, kind, name, amount, minutes, note]: [&str; 6]) -> SheetRow {
         SheetRow {
             line,
-            cells: [code, "", kind, name, amount, minutes, note].map(Cell::text),
+            // Here the time is typed in the hours column when it holds a ':' or a '.'.
+            cells: if minutes.contains([':', '.']) {
+                [code, "", kind, name, amount, minutes, "", note].map(Cell::text)
+            } else {
+                [code, "", kind, name, amount, "", minutes, note].map(Cell::text)
+            },
         }
     }
 
@@ -936,8 +961,28 @@ mod tests {
                 "overtime_minutes:OUT_OF_RANGE",
             ),
             (
-                ["1001", "وقت إضافي", "", "", "1.5", ""],
+                ["1001", "وقت إضافي", "", "", "ساعة", ""],
                 "overtime_minutes:INVALID_VALUE",
+            ),
+            (
+                ["1001", "عمل إضافي", "", "", "2.5", ""],
+                "overtime_hours:DECIMAL_HOURS",
+            ),
+            (
+                ["1001", "عمل إضافي", "", "", "2:75", ""],
+                "overtime_hours:INVALID_VALUE",
+            ),
+            (
+                ["1001", "عمل إضافي", "", "", "0:00", ""],
+                "overtime_hours:OUT_OF_RANGE",
+            ),
+            (
+                ["1001", "عمل إضافي", "", "", "333:21", ""],
+                "overtime_hours:OUT_OF_RANGE",
+            ),
+            (
+                ["1001", "حسم", "x", "5", "2:30", ""],
+                "overtime_hours:NOT_ALLOWED",
             ),
         ] {
             let rows = judged(&[cells]);
@@ -986,6 +1031,28 @@ mod tests {
                 .map(|r| (r.input.amount, r.input.overtime_minutes)),
             Some((None, Some(90)))
         );
+    }
+
+    /// T-0226: 2:30 and 150 are the same entry; both columns in one row are refused.
+    #[test]
+    fn overtime_is_typed_in_hours_or_in_minutes() {
+        let rows = judged(&[
+            ["1001", "عمل إضافي", "", "", "2:30", ""],
+            ["1002", "وقت إضافي", "", "", "150", ""],
+            ["1001", "عمل إضافي", "", "", "150", ""],
+        ]);
+        for row in &rows[..2] {
+            assert_eq!(problems(row), "");
+            assert_eq!(row.shown.overtime_minutes, Some(150));
+        }
+        assert_eq!(problems(&rows[2]), "row:REPEATED_IN_FILE");
+        let both = SheetRow {
+            line: 2,
+            cells: ["1001", "", "عمل إضافي", "", "", "2:30", "150", ""].map(Cell::text),
+        };
+        let rows = judge_rows(&staff(), &names(), &Stored::new(&[]), vec![both]);
+        assert_eq!(problems(&rows[0]), "overtime_hours:BOTH_FILLED");
+        assert_eq!(rows[0].shown.overtime_minutes, None);
     }
 
     #[test]

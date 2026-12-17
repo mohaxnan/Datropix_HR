@@ -12,6 +12,7 @@ import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
+import { useMyEmployee } from '@/modules/time/timeUi';
 import { ContractDialog, useMoney } from './ContractDialog';
 import { DocumentDialog } from './DocumentDialog';
 import { ContactLine } from './file/ContactLine';
@@ -21,6 +22,7 @@ import { FileOverview, type FileSection } from './file/FileOverview';
 import { PrivateParts } from './file/PrivateParts';
 import { QualificationsTab } from './file/QualificationsTab';
 import { FormDialog } from './FormDialog';
+import { DecisionPapers, papersOfSavedContract } from './job/DecisionPapers';
 import { jobApi } from './job/jobApi';
 import { JobTab } from './job/JobTab';
 import { HistoryTab } from './job/HistoryTab';
@@ -65,13 +67,12 @@ function masked(value: string | null) {
 export function EmployeeProfilePage({ id }: { id: string }) {
   const { t } = usePeopleTranslation();
   const client = useApiClient();
+  const me = useMyEmployee();
   const { can } = usePermissions();
   const dates = useDateFormatters();
   const { pick, other, otherLang } = useBilingual();
   const { state, reload, setData } = useApiLoad(() => peopleApi.getEmployee(client, id), [client, id]);
   const contact = useApiLoad(() => fileApi.getContact(client, id), [client, id]);
-  const job = useApiLoad(() => jobApi.listChanges(client, id), [client, id]);
-  const qualifications = useApiLoad(() => fileApi.listQualifications(client, id), [client, id]);
   // `?tab=documents` etc. opens that tab (links from notifications); anything else → the summary.
   const search = useLocationSearch();
   const [tab, setTab] = useState<Tab>(() => initialTab(search));
@@ -110,6 +111,8 @@ export function EmployeeProfilePage({ id }: { id: string }) {
   const employee = state.data;
   const name = pick(employee.full_name_ar, employee.full_name_en);
   const mayWrite = can(PERMISSION.employeeWrite);
+  // Nobody adds or removes papers in his own file; the server refuses it too.
+  const mayChangePapers = mayWrite && !(me.state.status === 'ready' && me.state.data.employee_id === id);
   const actions = mayWrite ? (
     <>
       <Button asChild variant="outline">
@@ -165,13 +168,9 @@ export function EmployeeProfilePage({ id }: { id: string }) {
         </Tabs.List>
         <Tabs.Content value="overview" className={cn('rounded-card', focusRingClasses)}>
           <FileOverview
-            employee={employee}
+            employeeId={employee.id}
             mayWrite={mayWrite}
-            contact={contact.state}
-            job={job.state}
-            qualifications={qualifications.state}
             onOpen={openSection}
-            onAddContact={() => setEditingContact(true)}
           />
         </Tabs.Content>
         <Tabs.Content value="personal" className={cn('flex flex-col gap-8 rounded-card', focusRingClasses)}>
@@ -179,21 +178,16 @@ export function EmployeeProfilePage({ id }: { id: string }) {
           <PrivateParts employeeId={employee.id} />
         </Tabs.Content>
         <Tabs.Content value="job" className={cn('rounded-card', focusRingClasses)}>
-          <JobTab employee={employee} mayWrite={mayWrite} state={job.state} reload={job.reload} />
+          <LoadedJobTab employee={employee} mayWrite={mayWrite} mayChangePapers={mayChangePapers} />
         </Tabs.Content>
         <Tabs.Content value="qualifications" className={cn('rounded-card', focusRingClasses)}>
-          <QualificationsTab
-            employeeId={employee.id}
-            mayWrite={mayWrite}
-            state={qualifications.state}
-            reload={qualifications.reload}
-          />
+          <LoadedQualificationsTab employeeId={employee.id} mayWrite={mayWrite} />
         </Tabs.Content>
         <Tabs.Content value="documents" className={cn('rounded-card', focusRingClasses)}>
           <DocumentsTab employeeId={employee.id} mayWrite={mayWrite} />
         </Tabs.Content>
         <Tabs.Content value="contract" className={cn('rounded-card', focusRingClasses)}>
-          <ContractTab employee={employee} mayWrite={mayWrite} />
+          <ContractTab employee={employee} mayWrite={mayWrite} mayChangePapers={mayChangePapers} />
         </Tabs.Content>
         <Tabs.Content value="pay" className={cn('rounded-card', focusRingClasses)}>
           <Suspense fallback={<LoadingState lines={4} />}>
@@ -211,7 +205,7 @@ export function EmployeeProfilePage({ id }: { id: string }) {
           </Suspense>
         </Tabs.Content>
         <Tabs.Content value="history" className={cn('rounded-card', focusRingClasses)}>
-          <HistoryTab employeeId={employee.id} />
+          <HistoryTab employeeId={employee.id} mayChangePapers={mayChangePapers} />
         </Tabs.Content>
       </Tabs.Root>
       {editingContact && contact.state.status === 'ready' ? (
@@ -239,6 +233,18 @@ export function EmployeeProfilePage({ id }: { id: string }) {
       ) : null}
     </>
   );
+}
+
+function LoadedJobTab(props: { employee: Employee; mayWrite: boolean; mayChangePapers: boolean }) {
+  const client = useApiClient();
+  const changes = useApiLoad(() => jobApi.listChanges(client, props.employee.id), [client, props.employee.id]);
+  return <JobTab {...props} state={changes.state} reload={changes.reload} />;
+}
+
+function LoadedQualificationsTab(props: { employeeId: string; mayWrite: boolean }) {
+  const client = useApiClient();
+  const qualifications = useApiLoad(() => fileApi.listQualifications(client, props.employeeId), [client, props.employeeId]);
+  return <QualificationsTab {...props} state={qualifications.state} reload={qualifications.reload} />;
 }
 
 function DeactivateDialog({
@@ -511,7 +517,7 @@ function DeleteDocumentDialog({
   );
 }
 
-function ContractTab({ employee, mayWrite }: { employee: Employee; mayWrite: boolean }) {
+function ContractTab({ employee, mayWrite, mayChangePapers }: { employee: Employee; mayWrite: boolean; mayChangePapers: boolean }) {
   const { t } = usePeopleTranslation();
   const client = useApiClient();
   const dates = useDateFormatters();
@@ -520,6 +526,8 @@ function ContractTab({ employee, mayWrite }: { employee: Employee; mayWrite: boo
   const { state, reload } = useApiLoad(() => peopleApi.listContracts(client, employeeId), [client, employeeId]);
   const [editing, setEditing] = useState<{ contract: Contract | null } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  /** The history line the last save wrote: the paper of the decision belongs to it (T-0208). */
+  const [decided, setDecided] = useState<string | null>(null);
 
   const dialog = editing ? (
     <ContractDialog
@@ -527,25 +535,34 @@ function ContractTab({ employee, mayWrite }: { employee: Employee; mayWrite: boo
       contract={editing.contract}
       defaultStart={employee.hire_date}
       onClose={() => setEditing(null)}
-      onSaved={() => {
+      onSaved={(saved) => {
         setNotice(t(editing.contract ? 'contractForm.updated' : 'contractForm.created'));
+        setDecided(saved.history_event_id ?? null);
         setEditing(null);
         reload();
       }}
     />
   ) : null;
   const toolbar = (
-    <TabToolbar
-      notice={notice}
-      action={
-        mayWrite ? (
-          <Button variant="outline" onClick={() => setEditing({ contract: null })}>
-            <PlusIcon aria-hidden="true" />
-            {t('contractForm.add')}
-          </Button>
-        ) : null
-      }
-    />
+    <>
+      <TabToolbar
+        notice={notice}
+        action={
+          mayWrite ? (
+            <Button variant="outline" onClick={() => setEditing({ contract: null })}>
+              <PlusIcon aria-hidden="true" />
+              {t('contractForm.add')}
+            </Button>
+          ) : null
+        }
+      />
+      {decided && mayChangePapers ? (
+        <InlineMessage tone="info" className="mb-4 flex flex-col gap-2">
+          <p>{t('decision.afterContract')}</p>
+          <DecisionPapers papers={papersOfSavedContract(decided)} mayChange of={t('decision.contract')} onClosed={() => setDecided(null)} />
+        </InlineMessage>
+      ) : null}
+    </>
   );
 
   if (state.status === 'loading') return <LoadingState lines={3} />;

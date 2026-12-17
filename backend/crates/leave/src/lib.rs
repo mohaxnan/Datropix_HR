@@ -7,6 +7,7 @@
 //!   [`ensure_setup`]);
 //! - [`balances`] — per employee: accrued / adjustments / used / pending / available;
 //! - [`requests`] — submit (the leave row and its approval request in ONE transaction), read, list;
+//! - [`paper`] — the paper of a request, and who may open it (T-0208);
 //! - [`calendar`] — holidays and approved leave for the attendance module (its port, T-0120);
 //! - [`decision`] — the worker job that applies an approval decision (status; the balance on
 //!   APPROVED), subscribed to the approvals outbox events;
@@ -25,6 +26,7 @@ pub mod decision;
 pub mod demo;
 pub mod holidays;
 pub mod law;
+pub mod paper;
 pub mod payroll;
 pub mod reporting;
 pub mod requests;
@@ -49,6 +51,9 @@ pub const REQUEST_SUBMIT: Permission = Permission::new("leave.request.submit");
 pub const REQUEST_SUBMIT_ON_BEHALF: Permission = Permission::new("leave.request.submit_on_behalf");
 /// Manage leave types, public holidays and balance adjustments.
 pub const LEAVE_MANAGE: Permission = Permission::new("leave.type.manage");
+/// Open the paper of a leave request (T-0208). Apart from [`LEAVE_READ`], which a manager has too: he
+/// sees only that a paper is there ([`paper`]).
+pub const PAPER_OPEN: Permission = Permission::new("leave.paper.open");
 
 const EVERYONE: &[DefaultRole] = &[
     DefaultRole::HrAdmin,
@@ -58,7 +63,7 @@ const EVERYONE: &[DefaultRole] = &[
 ];
 
 /// Every permission this crate checks, with its default roles (OWNER holds every permission). The
-/// descriptions equal the catalog rows of migration 0017.
+/// descriptions equal the catalog rows of migrations 0017 and 0050.
 pub const PERMISSIONS: &[PermissionDef] = &[
     PermissionDef {
         permission: LEAVE_READ,
@@ -79,6 +84,11 @@ pub const PERMISSIONS: &[PermissionDef] = &[
         permission: LEAVE_MANAGE,
         description: "Manage leave types, public holidays and balance adjustments",
         roles: &[DefaultRole::HrAdmin],
+    },
+    PermissionDef {
+        permission: PAPER_OPEN,
+        description: "Open the paper of a leave request of people in scope",
+        roles: &[DefaultRole::HrAdmin, DefaultRole::HrOfficer],
     },
 ];
 

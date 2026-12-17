@@ -28,6 +28,7 @@
       "jobChanges": "Moves and changes",
       "expiring": "Expiring documents",
       "custody": "Custody",
+      "custodyRequests": "Custody requests",
       "discipline": "Violations and penalties",
       "letters": "Employee letters"
     },
@@ -35,6 +36,7 @@
       "group": "Requests",
       "mine": "My requests",
       "inbox": "Approvals",
+      "all": "All requests",
       "types": "Request types",
       "loans": "My loans",
       "custody": "My custody",
@@ -59,6 +61,7 @@
     },
     "payroll": {
       "group": "Payroll",
+      "month": "Payroll month",
       "runs": "Payroll runs",
       "names": "Addition and deduction names",
       "loans": "Loans",
@@ -144,5 +147,18 @@
   "chosenEmployee": {
     "notAllowed": "You don't have permission to submit this request on behalf of an employee.",
     "failed": "The chosen employee's name couldn't be loaded, so the request was not opened."
+  },
+  "columns": {
+    "title": "Columns",
+    "hint": "Choose what the table shows and move a column with its arrows. Your choice is kept for you in this browser.",
+    "reset": "Back to the standard table",
+    "isReset": "The standard table is back.",
+    "shown": "Shown columns in their order",
+    "hidden": "Hidden columns",
+    "earlier": "Move {{name}} earlier",
+    "later": "Move {{name}} later",
+    "movedTo": "{{name}}: column {{n}} of {{of}}",
+    "shownNow": "Column {{name}} is shown",
+    "hiddenNow": "Column {{name}} is hidden"
   }
 }

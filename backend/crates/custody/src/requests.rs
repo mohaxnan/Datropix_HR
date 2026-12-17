@@ -25,7 +25,7 @@ use crate::assignments::{AssignmentStatus, cursor_after, decode_cursor};
 use crate::{
     APPROVAL_TYPE_CODE, ASSIGNMENT_MANAGE, ASSIGNMENT_READ, Custody, REQUEST_DECIDED_EVENT,
     REQUEST_SUBMIT, assignments, clean_text, conflict, ensure_setup, field_error, invalid, notices,
-    query_failed, require_on_employee, types,
+    own_employee, query_failed, require_on_employee, require_on_record, types,
 };
 
 pub const REQUEST_CREATED: Action = Action::new("custody.request.create");
@@ -412,12 +412,12 @@ pub async fn cancel(
     if caller.grants(&mut tx, REQUEST_SUBMIT).await.is_err() {
         caller.grants(&mut tx, ASSIGNMENT_MANAGE).await?;
     }
-    let current = lock(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
-    let own =
-        people::directory::employee_of_membership(&mut tx, caller.principal.membership_id).await?;
-    if own != Some(current.employee_id) {
-        require_on_employee(&mut tx, caller, ASSIGNMENT_MANAGE, current.employee_id).await?;
+    // The employee of a request never changes: his reach is checked before the row is held.
+    let found = load(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
+    if own_employee(&mut tx, caller).await? != Some(found.employee_id) {
+        require_on_record(&mut tx, caller, ASSIGNMENT_MANAGE, found.employee_id).await?;
     }
+    let current = lock(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
     if current.status != CustodyRequestStatus::Approved {
         return Err(conflict(
             "Only a request that waits for the hand-over or the collection is cancelled here; a pending one is \
@@ -576,7 +576,7 @@ macro_rules! request_select {
     };
 }
 
-/// Needs `custody.assignment.read` on the request's employee. 404 unknown.
+/// Needs `custody.assignment.read` on the request's employee. 404 unknown or out of reach.
 pub async fn get(
     module: &Custody,
     caller: &Caller<'_>,
@@ -588,7 +588,7 @@ pub async fn get(
         .await?;
     caller.grants(&mut tx, ASSIGNMENT_READ).await?;
     let found = load(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
-    require_on_employee(&mut tx, caller, ASSIGNMENT_READ, found.employee_id).await?;
+    require_on_record(&mut tx, caller, ASSIGNMENT_READ, found.employee_id).await?;
     tx.commit().await?;
     Ok(found)
 }

@@ -110,6 +110,7 @@ pub async fn of_employee(
         plan: plan.as_ref(),
         punches: &punches,
         correction: corrections.get(&(employee_id, today)).copied(),
+        away: &[],
     });
     let shift = plan
         .as_ref()
@@ -199,6 +200,7 @@ mod tests {
             plan: Some(&plan),
             punches,
             correction: None,
+            away: &[],
         });
         status_of(&result, punches, Some(at(17)), at(hour))
     }
