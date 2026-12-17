@@ -190,6 +190,10 @@ fn company_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(approvals::list_all_requests))
         .routes(routes!(approvals::export_all_requests))
         .routes(routes!(approvals::get_request))
+        .routes(routes!(approvals::remind_request))
+        .routes(routes!(approvals::hand_over_request_step))
+        .routes(routes!(approvals::decide_request_for))
+        .routes(routes!(approvals::download_request_pdf))
         .routes(routes!(approvals::decide_request))
         .routes(routes!(approvals::cancel_request))
         .routes(routes!(approvals::resubmit_request))
@@ -290,6 +294,16 @@ fn people_file_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState
         ))
         .routes(routes!(people_file::cancel_employment_change))
         .routes(routes!(people_file::list_employment_changes))
+        .routes(routes!(
+            people_file::list_employee_drafts,
+            people_file::create_employee_draft
+        ))
+        .routes(routes!(
+            people_file::get_employee_draft,
+            people_file::update_employee_draft,
+            people_file::delete_employee_draft
+        ))
+        .routes(routes!(people_file::finish_employee_draft))
 }
 
 fn time_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
@@ -370,6 +384,10 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(payroll::suggest_payroll_entry_names))
         .routes(routes!(payroll::list_company_entry_names))
         .routes(routes!(payroll::update_company_entry_name))
+        .routes(routes!(
+            payroll::preview_company_entry_name_join,
+            payroll::join_company_entry_names
+        ))
         .routes(routes!(payroll::list_gosi_rates, payroll::create_gosi_rate))
         .routes(routes!(
             payroll::list_payroll_runs,
@@ -398,6 +416,7 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(payroll::get_payslip))
         .routes(routes!(payroll::download_payslip_pdf))
         .routes(routes!(payroll::create_payslips_pdf))
+        .routes(routes!(payroll::create_payroll_run_table))
         .routes(routes!(payroll::get_payroll_run_columns))
         .routes(routes!(payroll::get_payroll_comparison))
         .routes(routes!(payroll::export_wps_file))
@@ -548,6 +567,7 @@ fn workplace_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> 
 fn report_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
     router
         .routes(routes!(reports::export_employees))
+        .routes(routes!(reports::create_employee_summary_pdf))
         .routes(routes!(reports::list_reports))
         .routes(routes!(reports::get_headcount_report))
         .routes(routes!(reports::export_headcount_report))

@@ -239,7 +239,8 @@ export function FormTab({ context }: { context: DesignerContext }) {
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start">
-            {FIELD_TYPES.map((fieldType) => (
+            {/* No file field on a built-in type: everyone who sees the answers would open it (T-0208). */}
+            {FIELD_TYPES.filter((fieldType) => fieldType !== 'ATTACHMENT' || !isBuiltIn(type)).map((fieldType) => (
               <DropdownMenuItem key={fieldType} onSelect={() => setEditing({ index: null, type: fieldType })}>
                 {typeLabel(fieldType)}
               </DropdownMenuItem>
@@ -290,6 +291,7 @@ export function FormTab({ context }: { context: DesignerContext }) {
           field={editingField}
           fieldType={editing.type}
           earlier={fields.slice(0, editing.index ?? fields.length)}
+          filesElsewhere={fields.reduce((sum, field, i) => sum + (i !== editing.index && field.field_type === 'ATTACHMENT' ? (field.max_files ?? 1) : 0), 0)}
           usedIn={editingField?.key ? chainsUsingField(chains, editingField.key) : []}
           onClose={() => setEditing(null)}
           onSave={(field) => {

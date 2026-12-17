@@ -8,6 +8,7 @@ import { peopleApi } from '../peopleApi';
 import type { EmploymentEvent } from '../peopleTypes';
 import { usePeopleTranslation } from '../usePeopleTranslation';
 import { MovedFields } from './ChangeCard';
+import { DecisionPapers, papersOfEvent } from './DecisionPapers';
 import { JOB_FIELDS } from './jobForm';
 import { useJobNames } from './useJobNames';
 
@@ -22,7 +23,7 @@ function moved(event: EmploymentEvent) {
 }
 
 /** What happened in his job, from which day, and why when it was said. */
-export function HistoryTab({ employeeId }: { employeeId: string }) {
+export function HistoryTab({ employeeId, mayChangePapers }: { employeeId: string; mayChangePapers: boolean }) {
   const { t } = usePeopleTranslation();
   const client = useApiClient();
   const dates = useDateFormatters();
@@ -44,6 +45,7 @@ export function HistoryTab({ employeeId }: { employeeId: string }) {
     <ol aria-label={t('profile.history.caption')} className="flex flex-col gap-4 border-s-2 border-border ps-4">
       {events.map((event) => {
         const changes = moved(event);
+        const papers = papersOfEvent(event);
         return (
           <li key={event.id} className="flex flex-col gap-1">
             <span className="text-sm font-medium">{t(`eventType.${event.event_type}`)}</span>
@@ -53,6 +55,14 @@ export function HistoryTab({ employeeId }: { employeeId: string }) {
               <span className="text-sm">
                 <span className="text-muted-foreground">{t('job.reason')}:</span> <bdi>{event.reason}</bdi>
               </span>
+            ) : null}
+            {papers ? (
+              <DecisionPapers
+                papers={papers}
+                mayChange={mayChangePapers}
+                of={t('decision.dated', { what: t(`eventType.${event.event_type}`), date: dates.civil(event.effective_date) })}
+                onClosed={reload}
+              />
             ) : null}
           </li>
         );

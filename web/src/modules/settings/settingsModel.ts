@@ -191,6 +191,8 @@ export const RANGES: Readonly<Record<string, { min: number; max: number }>> = {
   'time.short_absence_month_minutes': { min: 0, max: 6000 },
   'alerts.custody_ack_days': { min: 1, max: 90 },
   'alerts.approval_pending_days': { min: 1, max: 90 },
+  // 0 = no automatic reminder (T-0206).
+  'approvals.remind_before_days': { min: 0, max: 14 },
   'discipline.statement_window_days': { min: 1, max: 30 },
 };
 

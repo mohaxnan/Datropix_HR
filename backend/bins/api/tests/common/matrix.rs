@@ -134,3 +134,19 @@ pub async fn check(
         assert_eq!(json_body(response).await["error"]["code"], "FORBIDDEN");
     }
 }
+
+/// The caller holds the right for other people: a record out of his reach answers like an unknown one.
+pub async fn check_hidden(database: &db::Database, who: &str, principal: Principal, case: &Case) {
+    let response = send(
+        app_as(database.clone(), principal),
+        request(case.method, &case.uri, case.body.as_ref()),
+    )
+    .await;
+    assert_eq!(
+        response.status(),
+        StatusCode::NOT_FOUND,
+        "{who} must not see {} {}",
+        case.method,
+        case.uri
+    );
+}

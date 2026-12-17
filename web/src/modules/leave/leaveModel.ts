@@ -8,6 +8,7 @@ import {
   isExistingHijriDate,
   parseCivilDate,
 } from '@datropix/date-utils';
+import { type HeldFile, unsentIds, unsentProblem } from '@/components/attachments';
 import { toLatinDigits } from '@/lib/digits';
 import type {
   BalanceRule,
@@ -191,7 +192,7 @@ export function validateLeaveForm(values: LeaveFormValues): Errors<LeaveFormFiel
   return errors;
 }
 
-export function toLeaveRequestInput(values: LeaveFormValues, employeeId?: string | null): LeaveRequestInput {
+export function toLeaveRequestInput(values: LeaveFormValues, employeeId?: string | null, paperIds: readonly string[] = []): LeaveRequestInput {
   const range = formRange(values)!;
   const note = values.note.trim();
   return {
@@ -200,8 +201,45 @@ export function toLeaveRequestInput(values: LeaveFormValues, employeeId?: string
     end_date: range.end,
     note: note || null,
     ...(employeeId ? { employee_id: employeeId } : {}),
+    ...(paperIds.length > 0 ? { paper_file_ids: [...paperIds] } : {}),
   };
 }
+
+// --- the paper of a request (T-0208) ---------------------------------------------------------------
+
+/** Files one request can hold. */
+export const PAPER_FILES_MAX = 10;
+
+/** Must a paper come with a request of so many counted days? `after` is the type's rule (none = never). */
+export function paperRequired(after: number | null | undefined, days: number | null): boolean {
+  return typeof after === 'number' && (after === 0 || (days !== null && days > after));
+}
+
+/** Why the request cannot go with these files now; null = it can. */
+export function paperError(files: readonly HeldFile[], required: boolean): string | null {
+  const problem = unsentProblem(files);
+  if (problem) return `leave:paper.error.${problem}`;
+  if (unsentIds(files).length > PAPER_FILES_MAX) return 'leave:paper.error.over_limit';
+  return required && unsentIds(files).length === 0 ? 'leave:paper.error.required' : null;
+}
+
+const PAPER_REFUSALS: Readonly<Record<string, string>> = {
+  REQUIRED: 'leave:paper.error.required',
+  TOO_MANY: 'leave:paper.error.over_limit',
+  NOT_FOUND: 'leave:paper.error.gone',
+  NOT_UPLOADED: 'leave:paper.error.not_uploaded',
+  HARMFUL: 'leave:paper.error.unusable',
+  CHECK_FAILED: 'leave:paper.error.unusable',
+};
+
+/** The server's word about the paper (`paper_file_ids`, `paper_file_ids[0]`); null when it said nothing of it. */
+export function paperRefusal(details: ReadonlyArray<{ field: string; code: string }>): string | null {
+  const found = details.find(({ field }) => /^paper_file_ids(\[\d+\])?$/.test(field));
+  return found ? (PAPER_REFUSALS[found.code] ?? INVALID) : null;
+}
+
+/** Papers may still be added (and removed by HR) while the request waits or after it was approved. */
+export const paperOpen = (request: Pick<LeaveRequest, 'status'>) => request.status === 'PENDING' || request.status === 'APPROVED';
 
 /** Server `details` → `{ field: message key }` for the fields a form shows (others are ignored). */
 export function serverFieldErrors<F extends string>(
@@ -345,11 +383,14 @@ export interface TypeVersionValues {
   once_per_employment: boolean;
   min_service_days: string;
   gender: '' | 'MALE' | 'FEMALE';
+  /** When a paper must come with a request (T-0208): for more than `paper_days` days, always, or never. */
+  paper_rule: 'NEVER' | 'ALWAYS' | 'AFTER';
+  paper_days: string;
   /** SICK_TIERS only: kept as they are (editing tiers is not offered in v1). */
   pay_tiers: PayTier[] | null;
 }
 
-export type TypeVersionField = Exclude<keyof TypeVersionValues, 'enabled' | 'once_per_employment' | 'pay_tiers'>;
+export type TypeVersionField = Exclude<keyof TypeVersionValues, 'enabled' | 'once_per_employment' | 'paper_rule' | 'pay_tiers'>;
 
 const text = (value: number | null | undefined) => (value === null || value === undefined ? '' : String(value));
 
@@ -371,6 +412,8 @@ export function typeToVersionValues(type: LeaveType, today: string): TypeVersion
     once_per_employment: type.once_per_employment,
     min_service_days: String(type.min_service_days),
     gender: type.gender === 'MALE' || type.gender === 'FEMALE' ? type.gender : '',
+    paper_rule: typeof type.paper_after_days !== 'number' ? 'NEVER' : type.paper_after_days === 0 ? 'ALWAYS' : 'AFTER',
+    paper_days: type.paper_after_days ? String(type.paper_after_days) : '',
     pay_tiers: type.pay_tiers ?? null,
   };
 }
@@ -396,6 +439,11 @@ export function validateTypeVersion(values: TypeVersionValues): Errors<TypeVersi
   const max = optionalInt(values.max_days);
   if (min !== null && max !== null && !Number.isNaN(min) && !Number.isNaN(max) && min > max) {
     errors.min_days = 'leave:error.GREATER_THAN_MAX';
+  }
+  if (values.paper_rule === 'AFTER') {
+    const days = optionalInt(values.paper_days);
+    if (days === null) errors.paper_days = REQUIRED;
+    else if (Number.isNaN(days) || days < 1 || days > 366) errors.paper_days = 'leave:types.paperRange';
   }
   const service = optionalInt(values.min_service_days);
   if (service === null) errors.min_service_days = REQUIRED;
@@ -425,5 +473,7 @@ export function toTypeVersionInput(values: TypeVersionValues): LeaveTypeVersionI
     once_per_employment: values.once_per_employment,
     min_service_days: optionalInt(values.min_service_days) ?? 0,
     gender: values.gender || null,
+    // Always said: a version without it has no rule, also when the one before had.
+    paper_after_days: values.paper_rule === 'NEVER' ? null : values.paper_rule === 'ALWAYS' ? 0 : optionalInt(values.paper_days),
   };
 }

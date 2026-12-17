@@ -1,6 +1,6 @@
 //! T-0206: the list of all requests through the real people directory on PostgreSQL (TestDb, RLS). A
 //! reader learns of a request only when he may open it: not by the rows, the total, the search or the
-//! Excel file. Synthetic data only.
+//! Excel file. And the reminder and the paper of one request. Synthetic data only.
 //!
 //! Two legal entities. ALI (first) reports to MIDDLE, who has no user, who reports to TOP. BASMA
 //! (second) reports to TOP.
@@ -15,12 +15,17 @@ use access::{Caller, DataScope, DefaultRole, Principal, Registry, RoleAccess};
 use approvals::Approvals;
 use approvals::chain::{OnTimeout, StepActor, StepSpec};
 use approvals::config::{ChainInput, RequestTypeInput, SubmitMode};
+use approvals::delegations::DelegationInput;
 use approvals::overview::{self, OverviewFilter, RequestOverviewPage};
-use approvals::requests::{self, Decision, DecisionInput, RequestStatus, SubmitInput};
+use approvals::requests::{
+    self, ApprovalRequest, Decision, DecisionInput, RequestStatus, SubmitInput,
+};
+use approvals::stand_in::{self, DecideForInput, HandOverInput};
 use audit::RequestMeta;
 use chrono::{TimeDelta, Utc};
 use db::testing::TestDb;
 use kernel::{AppError, CivilDate, ErrorCode, FakeClock, PageRequest, TenantContext};
+use payroll::payslip_pdf::PayslipLanguage;
 use people::directory::PeopleDirectory;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -224,6 +229,114 @@ impl World {
         found.items.into_iter().map(|item| item.id).collect()
     }
 
+    async fn approve(&self, by: Principal, id: Uuid) {
+        let engine = self.engine();
+        let opened = requests::get(&engine, &caller(by), id).await.unwrap();
+        let input = DecisionInput {
+            decision: Decision::Approve,
+            activation: opened.request.activation,
+            comment: None,
+        };
+        requests::decide(&engine, &caller(by), &meta(), id, &input)
+            .await
+            .unwrap();
+    }
+
+    async fn remind(&self, by: Principal, id: Uuid) -> Result<i64, AppError> {
+        approvals::remind::remind(&self.engine(), &caller(by), &meta(), id)
+            .await
+            .map(|sent| sent.recipient_count)
+    }
+
+    /// The daily scan: (requests, notices).
+    async fn remind_before_limit(&self, days: u16) -> (usize, u64) {
+        let mut tx = self
+            .db
+            .app_worker()
+            .begin_tenant(&self.tenant)
+            .await
+            .unwrap();
+        let now = self.engine().clock.now();
+        let done = approvals::remind::before_limit(&mut tx, &PeopleDirectory, now, days)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        (done.requests, done.notices)
+    }
+
+    /// How many reminders `who` has.
+    async fn reminders_of(&self, who: Principal) -> i64 {
+        let mut tx = self.db.app_user().begin_tenant(&self.tenant).await.unwrap();
+        sqlx::query_scalar(
+            "SELECT count(*) FROM notifications WHERE tenant_id = $1 AND recipient_membership_id = $2 \
+               AND kind = 'APPROVAL_REMINDER'",
+        )
+        .bind(self.tenant.tenant_id.as_uuid())
+        .bind(who.membership_id)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap()
+    }
+
+    async fn hand_over(
+        &self,
+        by: Principal,
+        id: Uuid,
+        to: Principal,
+    ) -> Result<ApprovalRequest, AppError> {
+        let input = HandOverInput {
+            to_membership_id: to.membership_id,
+            activation: self.activation(id).await,
+            reason: AWAY.into(),
+        };
+        stand_in::hand_over(&self.engine(), &caller(by), &meta(), id, &input).await
+    }
+
+    async fn approve_for(&self, by: Principal, id: Uuid) -> Result<ApprovalRequest, AppError> {
+        let input = DecideForInput {
+            decision: Decision::Approve,
+            activation: self.activation(id).await,
+            reason: AWAY.into(),
+        };
+        stand_in::decide_for(&self.engine(), &caller(by), &meta(), id, &input).await
+    }
+
+    async fn activation(&self, id: Uuid) -> i32 {
+        let opened = requests::get(&self.engine(), &caller(self.owner), id)
+            .await
+            .unwrap();
+        opened.request.activation
+    }
+
+    /// The `decision` of every "your step was taken over" notice of `who`, oldest first.
+    async fn taken_from(&self, who: Principal) -> Vec<String> {
+        let mut tx = self.db.app_user().begin_tenant(&self.tenant).await.unwrap();
+        sqlx::query_scalar(
+            "SELECT params ->> 'decision' FROM notifications WHERE tenant_id = $1 \
+               AND recipient_membership_id = $2 AND kind = 'APPROVAL_STEP_TAKEN' ORDER BY created_at, id",
+        )
+        .bind(self.tenant.tenant_id.as_uuid())
+        .bind(who.membership_id)
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap()
+    }
+
+    /// (action, who did it, what was written) of the steps taken over on request `id`.
+    async fn taken_over_in_the_log(&self, id: Uuid) -> Vec<(String, Uuid, Value)> {
+        let mut tx = self.db.app_user().begin_tenant(&self.tenant).await.unwrap();
+        sqlx::query_as(
+            "SELECT action, actor_membership_id, after_data FROM audit_events WHERE tenant_id = $1 \
+               AND entity_id = $2 AND action IN ('approvals.request.hand_over', 'approvals.request.decide_for') \
+             ORDER BY occurred_at, id",
+        )
+        .bind(self.tenant.tenant_id.as_uuid())
+        .bind(id)
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap()
+    }
+
     async fn exports(&self) -> Vec<Value> {
         let mut tx = self.db.app_user().begin_tenant(&self.tenant).await.unwrap();
         sqlx::query_scalar(
@@ -280,6 +393,17 @@ async fn employee(
     }
     tx.commit().await.unwrap();
     id
+}
+
+/// A reason somebody would type.
+const AWAY: &str = "Synthetic: away this week";
+
+/// The first field code of a refusal.
+fn code_of<T>(refused: Result<T, AppError>) -> String {
+    let Err(error) = refused else {
+        return "accepted".to_owned();
+    };
+    error.details[0].code.clone()
 }
 
 fn role_step(code: &str) -> StepSpec {
@@ -417,6 +541,37 @@ async fn a_row_says_whom_it_waits_for_and_since_when() {
     assert!(first.step_due_at.is_some() && !first.overdue);
     let since_first = first.waiting_since.unwrap();
 
+    // The approver may decide, and whoever he delegated to for today; HR and the sender only read.
+    let may_decide = |reader: Principal| {
+        let engine = &engine;
+        async move {
+            requests::get(engine, &caller(reader), id)
+                .await
+                .unwrap()
+                .can_decide
+        }
+    };
+    assert!(may_decide(w.owner).await);
+    for reader in [w.hr_all, w.admin, w.ali] {
+        assert!(!may_decide(reader).await);
+    }
+    let today = CivilDate::from_naive(approvals::saudi_date(Utc::now()));
+    approvals::delegations::create(
+        &engine,
+        &caller(w.owner),
+        &meta(),
+        &DelegationInput {
+            from_membership_id: None,
+            to_membership_id: w.hr_all.membership_id,
+            request_type_id: None,
+            starts_on: today,
+            ends_on: today,
+        },
+    )
+    .await
+    .unwrap();
+    assert!(may_decide(w.hr_all).await);
+
     // Past the limit of two days.
     let late = OverviewFilter {
         overdue: true,
@@ -427,21 +582,11 @@ async fn a_row_says_whom_it_waits_for_and_since_when() {
     assert!(only(w.list(w.hr_all, &late).await.unwrap()).overdue);
 
     // The next step waits for a role, from now on.
-    let opened = requests::get(&engine, &caller(w.owner), id).await.unwrap();
-    requests::decide(
-        &engine,
-        &caller(w.owner),
-        &meta(),
-        id,
-        &DecisionInput {
-            decision: Decision::Approve,
-            activation: opened.request.activation,
-            comment: None,
-        },
-    )
-    .await
-    .unwrap();
+    w.approve(w.owner, id).await;
     let second = only(w.list(w.hr_all, &all).await.unwrap());
+    // The step moved on to the role of the HR admin.
+    assert!(may_decide(w.admin).await);
+    assert!(!may_decide(w.owner).await);
     assert_eq!(second.current_step, Some(2));
     assert_eq!(second.assignee_membership_id, None);
     assert_eq!(second.assignee_role_code.as_deref(), Some("hr_admin"));
@@ -537,6 +682,26 @@ async fn amounts_need_the_right_of_their_module() {
         detail.request.facts,
         json!({"month": "2026-11", "employee_count": 3})
     );
+    // The paper says what the screen says, for whoever may open the request and for nobody else.
+    for language in [PayslipLanguage::Ar, PayslipLanguage::En] {
+        for id in [payroll, loan] {
+            let paper =
+                reports::request_print::pdf(&engine, &caller(w.hr_first), &meta(), id, language)
+                    .await
+                    .unwrap();
+            assert!(paper.bytes.starts_with(b"%PDF"));
+        }
+    }
+    let refused = reports::request_print::pdf(
+        &engine,
+        &caller(w.basma),
+        &meta(),
+        payroll,
+        PayslipLanguage::Ar,
+    )
+    .await;
+    assert_eq!(refused.unwrap_err().code, ErrorCode::Forbidden);
+
     // Loans are read per person: his right covers ALI.
     let detail = requests::get(&engine, &caller(w.hr_first), loan)
         .await
@@ -555,5 +720,251 @@ async fn amounts_need_the_right_of_their_module() {
             (false, &run)
         );
     }
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn one_reminder_a_day_goes_to_whoever_may_decide() {
+    let w = World::new().await;
+    let id = w.send(w.ali, "leave", json!({"days": 2})).await;
+    let of_basma = w.send(w.basma, "leave", json!({"days": 2})).await;
+    let conflict = |refused: Result<i64, AppError>| {
+        let error = refused.unwrap_err();
+        assert_eq!(error.code, ErrorCode::Conflict);
+        error.details[0].code.clone()
+    };
+    let shown = || async {
+        let found = w
+            .list(w.hr_first, &OverviewFilter::default())
+            .await
+            .unwrap();
+        (
+            found.items[0].can_remind,
+            found.items[0].last_reminded_at.is_some(),
+        )
+    };
+    assert_eq!(shown().await, (true, false));
+
+    // Without the right; out of reach, which answers like a request that does not exist.
+    let refused = w.remind(w.ali, id).await.unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Forbidden);
+    for unknown in [of_basma, Uuid::now_v7()] {
+        let refused = w.remind(w.hr_first, unknown).await.unwrap_err();
+        assert_eq!(refused.code, ErrorCode::NotFound);
+    }
+    // The approver does not remind himself.
+    assert_eq!(conflict(w.remind(w.owner, id).await), "NOBODY_TO_REMIND");
+    assert_eq!(w.reminders_of(w.owner).await, 0);
+
+    // Once today, whoever presses.
+    assert_eq!(w.remind(w.hr_first, id).await.unwrap(), 1);
+    assert_eq!(w.reminders_of(w.owner).await, 1);
+    assert_eq!(conflict(w.remind(w.hr_all, id).await), "ALREADY_SENT_TODAY");
+    assert_eq!(shown().await, (false, true));
+    let detail = requests::get(&w.engine(), &caller(w.ali), id)
+        .await
+        .unwrap();
+    assert!(detail.last_reminded_at.is_some() && !detail.can_remind);
+    w.clock.advance(TimeDelta::days(1));
+    assert_eq!(w.remind(w.hr_all, id).await.unwrap(), 1);
+    assert_eq!(w.reminders_of(w.owner).await, 2);
+
+    // The next step waits for a role: its members are told, the first approver is not.
+    w.approve(w.owner, id).await;
+    w.clock.advance(TimeDelta::days(1));
+    assert_eq!(w.remind(w.hr_all, id).await.unwrap(), 1);
+    assert_eq!(w.reminders_of(w.admin).await, 1);
+    assert_eq!(w.reminders_of(w.owner).await, 2);
+    w.approve(w.admin, id).await;
+    assert_eq!(conflict(w.remind(w.hr_all, id).await), "NOT_WAITING");
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn the_scan_reminds_before_the_limit_once() {
+    let w = World::new().await;
+    // Two days to decide.
+    w.send(w.ali, "leave", json!({"days": 2})).await;
+    // No limit: never by itself.
+    w.send(w.ali, "loan", json!({"kind": "LOAN"})).await;
+    // Not on the day it reached the approver.
+    assert_eq!(w.remind_before_limit(14).await, (0, 0));
+    w.clock.advance(TimeDelta::days(1));
+    assert_eq!(w.remind_before_limit(0).await, (0, 0));
+    assert_eq!(w.remind_before_limit(1).await, (1, 1));
+    // Not again for the same approver.
+    assert_eq!(w.remind_before_limit(1).await, (0, 0));
+    assert_eq!(w.reminders_of(w.owner).await, 1);
+
+    // After the limit the step's own rule takes over.
+    w.send(w.basma, "leave", json!({"days": 2})).await;
+    w.clock.advance(TimeDelta::days(3));
+    assert_eq!(w.remind_before_limit(14).await, (0, 0));
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn the_step_of_an_absent_approver_is_taken_over() {
+    let w = World::new().await;
+    let id = w.send(w.ali, "leave", json!({"days": 2})).await;
+
+    // The right is its own: reading all requests is not enough. Another company knows nothing.
+    let refused = w.hand_over(w.hr_all, id, w.basma).await.unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Forbidden);
+    let other = tenant_with_roles(w.db.migrator(), w.db.app_user(), &REGISTRY).await;
+    let stranger = member_with_role(
+        w.db.migrator(),
+        w.db.app_user(),
+        other,
+        DefaultRole::HrAdmin,
+    )
+    .await;
+    let refused = w.approve_for(stranger, id).await.unwrap_err();
+    assert_eq!(refused.code, ErrorCode::NotFound);
+
+    // Not to the requester, to the approver himself, to oneself, to nobody; not without a reason.
+    for (to, code) in [
+        (w.ali, "OWN_REQUEST"),
+        (w.owner, "SAME_PERSON"),
+        (w.admin, "YOURSELF"),
+        (stranger, "NOT_FOUND"),
+    ] {
+        assert_eq!(code_of(w.hand_over(w.admin, id, to).await), code);
+    }
+    let mut input = HandOverInput {
+        to_membership_id: w.basma.membership_id,
+        activation: w.activation(id).await,
+        reason: "away".into(),
+    };
+    let admin = caller(w.admin);
+    let engine = w.engine();
+    assert_eq!(
+        code_of(stand_in::hand_over(&engine, &admin, &meta(), id, &input).await),
+        "LENGTH"
+    );
+    // What he saw is no longer true.
+    input.reason = AWAY.into();
+    input.activation += 1;
+    let refused = stand_in::hand_over(&engine, &admin, &meta(), id, &input)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Conflict);
+    assert!(w.taken_from(w.owner).await.is_empty());
+
+    // Given to BASMA: she decides, the first approver no longer does, and he was told.
+    let given = w.hand_over(w.admin, id, w.basma).await.unwrap();
+    assert_eq!(given.assignee_membership_id, Some(w.basma.membership_id));
+    assert_eq!(given.current_step, Some(1));
+    assert_eq!(w.taken_from(w.owner).await, ["HANDED_OVER"]);
+    let input = DecisionInput {
+        decision: Decision::Approve,
+        activation: given.activation,
+        comment: None,
+    };
+    let refused = requests::decide(&engine, &caller(w.owner), &meta(), id, &input)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Forbidden);
+    w.approve(w.basma, id).await;
+
+    // The second step waits for a role that only the HR admin holds: the owner decides in his place.
+    let done = w.approve_for(w.owner, id).await.unwrap();
+    assert_eq!(done.status, RequestStatus::Approved);
+    assert_eq!(w.taken_from(w.admin).await, ["APPROVED"]);
+
+    // Both names and the reason stay, on the request and in the log.
+    let history = requests::get(&engine, &caller(w.ali), id)
+        .await
+        .unwrap()
+        .history;
+    let lines: Vec<_> = history
+        .iter()
+        .filter_map(|line| {
+            Some((
+                line.reason.as_deref()?,
+                line.actor_membership_id?,
+                line.on_behalf_of_membership_id?,
+                line.comment.as_deref()?,
+            ))
+        })
+        .collect();
+    let (admin, owner) = (w.admin.membership_id, w.owner.membership_id);
+    assert_eq!(
+        lines,
+        [
+            ("handed_over", admin, owner, AWAY),
+            ("in_place", owner, admin, AWAY)
+        ]
+    );
+    let log = w.taken_over_in_the_log(id).await;
+    assert_eq!(log.len(), 2);
+    assert_eq!(
+        (log[0].0.as_str(), log[0].1),
+        ("approvals.request.hand_over", admin)
+    );
+    assert_eq!(log[0].2["from_membership_id"], json!(owner));
+    assert_eq!(log[0].2["to_membership_id"], json!(w.basma.membership_id));
+    assert_eq!(log[0].2["reason"], AWAY);
+    assert_eq!(
+        (log[1].0.as_str(), log[1].1),
+        ("approvals.request.decide_for", owner)
+    );
+    assert_eq!(log[1].2["on_behalf_of_membership_id"], json!(admin));
+    assert_eq!(log[1].2["reason"], AWAY);
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn nobody_decides_two_steps_by_taking_one_over() {
+    let w = World::new().await;
+    // On his own request nobody acts for the approver.
+    let own = w.send(w.admin, "leave", json!({"days": 1})).await;
+    assert_eq!(code_of(w.approve_for(w.admin, own).await), "OWN_REQUEST");
+    assert_eq!(
+        code_of(w.hand_over(w.admin, own, w.basma).await),
+        "OWN_REQUEST"
+    );
+
+    // The second step waits for the HR admin alone, so he does not take the first.
+    let id = w.send(w.ali, "leave", json!({"days": 2})).await;
+    assert_eq!(code_of(w.approve_for(w.admin, id).await), "LATER_STEP");
+    // The owner decided the first step, so he does not take the second.
+    w.approve(w.owner, id).await;
+    assert_eq!(code_of(w.approve_for(w.owner, id).await), "DECIDES_TWICE");
+    assert_eq!(
+        code_of(w.hand_over(w.admin, id, w.basma).await),
+        "WAITS_FOR_YOU"
+    );
+
+    // With a second HR admin the first may take step 1 over; then step 2 is for the other one, also in
+    // the ordinary way, and nobody needs to take it over.
+    let second = member_with_role(
+        w.db.migrator(),
+        w.db.app_user(),
+        w.tenant,
+        DefaultRole::HrAdmin,
+    )
+    .await;
+    let id = w.send(w.ali, "leave", json!({"days": 3})).await;
+    let given = w.approve_for(w.admin, id).await.unwrap();
+    assert_eq!(given.current_step, Some(2));
+    assert_eq!(
+        code_of(w.approve_for(w.owner, id).await),
+        "SEVERAL_APPROVERS"
+    );
+    let input = DecisionInput {
+        decision: Decision::Approve,
+        activation: given.activation,
+        comment: None,
+    };
+    let again = requests::decide(&w.engine(), &caller(w.admin), &meta(), id, &input).await;
+    assert_eq!(code_of(again), "DECIDES_TWICE");
+    w.approve(second, id).await;
+
+    // A payroll step is never taken over on an engine that does not know who prepared the run.
+    let run = w
+        .send(w.ali, "payroll_run", json!({"month": "2026-11"}))
+        .await;
+    assert_eq!(code_of(w.approve_for(w.admin, run).await), "NOT_ALLOWED");
     w.db.drop_database().await;
 }

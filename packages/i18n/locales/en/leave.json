@@ -82,6 +82,35 @@
     "submitted": "Your leave request was sent for approval.",
     "submittedFor": "The leave request for {{name}} was sent for approval."
   },
+  "paper": {
+    "field": "Paper (such as a medical one)",
+    "needed": "This request is not taken without a paper. Attach a file, or take a photo of it with your phone.",
+    "optional": "Optional. You can also add it later.",
+    "addOptional": "Attach a paper (optional)",
+    "audienceMine": "Only you and HR can open it. Your manager sees that a paper is attached, not its name or content.",
+    "audienceOf": "Only {{name}} and HR can open it. The manager sees that a paper is attached, not its name or content.",
+    "audience": "Only the employee and HR can open it. The manager sees that a paper is attached, not its name or content.",
+    "addOnly": "You can add a paper. If you attached a wrong one, ask HR to remove it.",
+    "hrRemoves": "You can add a paper, or remove one that was attached by mistake; the removal is recorded.",
+    "closed": "This request is closed, so its papers no longer change.",
+    "title": "Papers of {{name}}",
+    "of": "{{type}} from {{from}}",
+    "show": "Show paper",
+    "add": "Add a paper",
+    "state": {
+      "ATTACHED": "Paper attached",
+      "BEING_CHECKED": "Paper attached, being checked",
+      "UNUSABLE": "The attached paper cannot be opened"
+    },
+    "error": {
+      "required": "Attach the paper. This request is not taken without it.",
+      "uploading": "Wait until the paper is uploaded, then send the request.",
+      "not_uploaded": "The paper was not fully uploaded. Upload it again or remove it, then send the request.",
+      "unusable": "A file in the list is harmful or could not be checked. Remove it or check it again, then send the request.",
+      "gone": "One of the files is no longer there. Attach it again.",
+      "over_limit": "10 files at most. Remove one."
+    }
+  },
   "dayCount": {
     "WORKING": "Counts working days only (no weekends or public holidays)",
     "CALENDAR": "Counts every calendar day"
@@ -215,6 +244,14 @@
     "max": "at most {{n}} days",
     "once": "once per employment",
     "service": "after {{n}} days of service",
+    "paperAfter": "a paper is needed for more than {{n}} days",
+    "paperAlways": "a paper is always needed",
+    "paperRule": {
+      "NEVER": "Not needed",
+      "AFTER": "Needed for more than a number of days",
+      "ALWAYS": "Always needed"
+    },
+    "paperRange": "Type a number from 1 to 366.",
     "gender": {
       "MALE": "men only",
       "FEMALE": "women only",
@@ -241,12 +278,15 @@
       "max_days": "Maximum per request (days)",
       "min_service_days": "Minimum service (days)",
       "gender": "For",
+      "paper_rule": "Paper with the request (such as a medical one)",
+      "paper_days": "Needed when the counted days are more than",
       "once": "Once per employment",
       "enabled": "Enabled"
     },
     "hint": {
       "effective_from": "Today or a later date.",
-      "pay": "100 = full pay, 0 = unpaid."
+      "pay": "100 = full pay, 0 = unpaid.",
+      "paper": "The request is not taken without it, also when HR sends it for the employee."
     },
     "tiersKept": "The sick leave tiers stay as they are in this version.",
     "wholeNumber": "Type a whole number.",

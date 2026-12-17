@@ -816,6 +816,20 @@
 - A `TableRegion` as a direct child of a flex column is squeezed: wrap it in `shrink-0`. `DrawerContent` has no padding of its own.
 - `node_modules` was moved from `web-t0184` (merged) to `web-t0221`.
 
+## 55. 2026-12-17 — T-0206 web: all requests, remind, print (IN REVIEW, branch `task/T-0206-web`, on the server of #483 and #490)
+- `/all-requests`: `AllRequestsPage` (right, count, Excel), `AllRequestsFilters`, `AllRequestsTable`; the pure parts are in `allRequests.ts`.
+  Not under `/requests` or `/approvals`: the menu marks a parent path as current too.
+- Without the right: `NotFoundPage`, also on a 403, and no title before the first answer. Copy this where a page itself must stay unknown.
+- `RemindControl` serves the list and the request page. Draw it for every waiting request, also without a button: its answer lives inside it and
+  would go away with it. `rememberOpened` / `listOfOpened` / `takeOpened`: the way back with filters and row, in memory only.
+- `RequestFactsList withheld`: amounts left out for this reader are said, never "no details".
+- `APPROVAL_REMINDER` has two sentences, with and without a date. A count of 0 has no plural form in English: give it its own key (`sinceToday`).
+- Mock: `db.reach` (what the reader covers), `db.reminded`. The mock's today is 11 December 2026.
+- `node_modules` came from `web-t0221` (merged). The links in `node_modules/@datropix` are absolute: after a move point them to the new
+  worktree, or the app runs the old packages and strings.
+- Vite refuses a second dev server of the same project; a command moved to the background keeps the first one alive until it ends.
+- Approve, return and reject stand on the request page only with `can_decide` of the server; who may decide is never worked out in the web.
+- Next: slice 3 (decide for an absent approver).
 ## 51. 2026-12-16 — T-0170 web part 2: the company's names (IN REVIEW, branch `task/T-0170-web-names`)
 - `/payroll/names` = `EntryNamesPage.tsx`. The server only renames, stops and uses again: no join, no legal basis, no other kind (issue of 2350).
 - `useEntryNames` puts the company's names first and reads again when the window is visible again (the page opens in a new window).
@@ -850,6 +864,24 @@
 - Mock: `FilesDb.scannerDown = false` lets a file with `unclear` in its name pass when it is checked again.
 - A worktree takes over `node_modules` of a merged one by `mv`, but its links `node_modules/@datropix/*` are absolute junctions: point them at the new worktree.
 
+## 52. 2026-12-17 — T-0208 web: papers on requests and leave (IN REVIEW, branch `task/T-0208-web`, on the server of #488 and #497)
+- `Attachments` as a form field: `required`, `help`, `error`, `max`, `onFilesChange`. Files before their record: `noUnsentFiles()`, `unsentProblem`,
+  `unsentIds` (`components/attachments/unsentFiles.ts`). `onFilesChange` speaks again after every remount: compare before you clear an error.
+- `noUnsentFiles()` makes a new random id: call it once (state), never while rendering, or the control starts over each time.
+- `removal`: `server` (default), `none` (may only add), or a function (the form removes when it is sent). `only` shows some files of a record.
+- `AttachmentsDialog` is the dialog for the files of a saved record. Use it instead of writing another one.
+- `FileAnswer` is the file field of a request form; `sampleFiles` where nothing may be uploaded. `serverAnswerErrors` needs the fields to
+  tell a file's refusal from another one.
+- A translation key must not end in `_many`, `_one` or `_other` unless it is a plural form.
+- Mock: `takeFiles`, `db.modules[ownerType]`, `seedFileField`, `createLeaveDb({ files, opensPapers })`. In the demo, sick leave of more than one day needs a paper.
+- `node_modules` came from `web-t0171` (merged).
+
+## 53. 2026-12-17 — T-0208 web slice 3: papers of loans, moves and raises (IN REVIEW, branch `task/T-0208-web-s3`, on the web of slices 1 and 2)
+- `RecordPapers` (components/attachments) = the count of a record's papers and the way to them. Give it `file_count`, `unusable_file_count`, who may
+  open, add and remove, and read the record again in `onClosed`.
+- `DecisionPapers`: `papersOfEvent` leads a history line of a move to the papers of the move; a raise has them at its own line.
+- `useMyEmployee` asks the server each time it is used: once per page or list, never in a row.
+- Mock: `fileCounts`, `linkLoanPapers`, `linkDecisionPapers`. Saving a contract in the mock now writes its history line.
 ## 54. 2026-12-17 — T-0210 web: first page of a file, employee list (IN REVIEW, branch `task/T-0210-web`, on #492 and #493)
 - `people/file/FirstPage.tsx` shows one answer (`/overview`) in parts; `overviewModel.ts` has `mergeOverview` (a later failure never takes away what is shown).
 - `components/common/ColumnPanel.tsx` + `lib/columnOrder.ts` are shared by the salary table and the employee list. Its words are in `common.json` `columns`.
@@ -858,7 +890,38 @@
 - The job changes and the qualifications now load with their tab. Mock: `employeeOverviewMock.ts` (`overviewOf` for tests).
 - A date field sends 0002, 0020, … while the year is typed: check before asking the server.
 
-## 55. 2026-12-17 — T-0207 web: short absence (IN REVIEW, branch `task/T-0207-web`, on #496)
+## 55. 2026-12-17 — T-0154 W2a web: what people do with custody (IN REVIEW, branch `task/T-0154w2a-custody-people`)
+- `stateOf(asset)` and `stageOf(assignment)` (custodyModel), never `status`: it reads maintenance and lost as RETIRED.
+- `CustodyForm` + `useSave` (CustodyForm.tsx): a refusal of `REFUSALS` (`field.code`) replaces the form by a sentence; `onClose(true)` means "read the list again".
+- `AssignmentCard` is the phone form of `AssignmentsTable`, and the only form on `/custody/mine`.
+- Receivers come from `useReceivers` (MovementDialogs): never the officer himself.
+- Mock `custodyHandlers.ts`: `meEmployeeId` decides OWN_CUSTODY; `withRequests` for the demo. A request for an item stays PENDING: no approval is played.
+- A command longer than about 32,000 characters does not reach the shell here: write files with the Write tool.
+
+## 56. 2026-12-17 — T-0154 W2b web: what HR keeps in order (IN REVIEW, branch `task/T-0154w2b-custody-order`, on W2a)
+- `useAssignmentSteps(reload)` and `useAssetSteps(reload)` give `actions`, `dialogs`, `notice`: a new list of custody needs nothing else. A new step goes there.
+- `CustodyTabs` links the four HR pages; a page gives its own path as `current`.
+- The type of an asset is sent only when it changed: the server keeps an archived type only if it is not named.
+- `AssignmentsTable` with `holder` = several employees, with `hideAsset` = one item.
+
+## 57. 2026-12-17 — T-0226 web faults of demo walk 8 (MERGED via PR #513, branch `task/T-0226-walk8-web`)
+- `MoneyWarnings.tsx` holds the list of warnings that can mean a wrong amount. A new warning of the server is general until it is added there.
+- `componentCode(name)` makes the code of an allowance; its result is stored, so the function must never change (a test fixes one value).
+- `paidDaysText` replaced `paidDays`: sums like "31 + 1" read wrongly from the right, write them in words.
+- Waits for the server: English name optional, delete a run, overtime in hours in Excel, words of the PDF (card).
+
+## 58. 2026-12-17 — T-0201 slice 2: the parts of an amount, the table as Excel (MERGED via PR #514, branch `task/T-0201-s2`)
+- `amountParts.ts` = which payslip lines an amount is made of (`linesOf`, the same rule as `payslipColumns` and the server's `counts_in`) and the
+  columns for the file. `AmountPanel.tsx` = the panel of one amount and of a total. `RunTableActions.tsx` = count, download, the two prints.
+- Every amount in the table goes through `amountOf(...)` in `PayrollRunPage`; tests that list the buttons of a row leave out `[data-amount]`.
+- The file: `payroll/src/run_table.rs`. The browser sends ids, columns and `calculated_at` of the table on screen; 409 STALE reads the run again.
+- The table is remembered only for a signed-in membership: a test of it mocks `useOptionalSession`.
+- The country names of the server are generated from the web's list (`people/src/countries.rs`).
+- A panel that opens another one: call the next from `onCloseAutoFocus` (`Frame` in `AmountPanel`), so that the focus has a way back.
+- Run the `*.test.ts` model files too before a push: #505 failed on one that I had not run.
+- `timeout ... node script.mjs` prints nothing and returns 0 in this shell: start node directly.
+
+## 59. 2026-12-17 — T-0207 web: short absence (IN REVIEW, branch `task/T-0207-web`, on #496)
 - `time/shortAbsenceModel.ts` = the rules without React. `hoursOf` turns typed times into instants: the next day only where that day's work crosses midnight.
 - Page `/time/short-absences` (`?employee=&date=&ask=1`), form `ShortAbsenceDialog` (two previews: the day, then the hours), approver card
   `ShortAbsenceApprovalDetails` (numbers from the request's facts; reason, punches and other requests from the record).

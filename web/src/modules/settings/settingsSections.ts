@@ -215,7 +215,7 @@ export const SECTIONS: readonly SectionDef[] = [
     groups: [],
     changeCode: 'custody.asset.manage',
     readCodes: ['custody.asset.read', 'custody.asset.manage'],
-    links: [],
+    links: [{ id: 'custody_types', href: '/custody/types' }],
   },
   {
     section: 'ROLES',
@@ -355,6 +355,7 @@ export const AFFECTS: Readonly<Record<string, string>> = {
   'alerts.lead_days': 'alerts',
   'alerts.custody_ack_days': 'alerts',
   'alerts.approval_pending_days': 'alerts',
+  'approvals.remind_before_days': 'alerts',
   'alerts.disabled_kinds': 'alerts',
   'today.show_birthdays': 'today',
   'discipline.statement_window_days': 'statement_window',

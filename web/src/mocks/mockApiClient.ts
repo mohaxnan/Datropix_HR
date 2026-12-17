@@ -1,6 +1,6 @@
 import { type ApiClient, createApiClient } from '@datropix/api-client';
 import { getResponse, http, HttpResponse, type RequestHandler } from 'msw';
-import { createApprovalsDb, createApprovalsHandlers, seedOnBehalf } from './approvalsHandlers';
+import { createApprovalsDb, createApprovalsHandlers, linkRequestFiles, seedFileField, seedOnBehalf } from './approvalsHandlers';
 import { seedCompanyNames } from './companyNameHandlers';
 import { createCustodyDb, createCustodyHandlers } from './custodyHandlers';
 import { departmentHeadFor } from './departmentHeads';
@@ -9,12 +9,12 @@ import { createEosDb, createEosHandlers } from './eosHandlers';
 import { createFilesDb, createFilesHandlers } from './filesHandlers';
 import { createLeaveDb, createLeaveHandlers } from './leaveHandlers';
 import { createLettersDb, createLettersHandlers } from './lettersHandlers';
-import { createLoansDb, createLoansHandlers } from './loansHandlers';
+import { createLoansDb, createLoansHandlers, linkLoanPapers } from './loansHandlers';
 import { createMeDb, createMeHandlers } from './meHandlers';
 import { createNotificationsDb, createNotificationsHandlers } from './notificationsHandlers';
 import { createPeopleDb } from './peopleData';
 import { createPayrollDb, createPayrollHandlers, linkPayrollApprovals } from './payrollHandlers';
-import { createPeopleHandlers } from './peopleHandlers';
+import { createPeopleHandlers, linkDecisionPapers } from './peopleHandlers';
 import { createReportsDb, createReportsHandlers } from './reportsHandlers';
 import { createScheduleDb, createScheduleHandlers } from './scheduleHandlers';
 import { createSettingsHandlers } from './settingsHandlers';
@@ -53,11 +53,15 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   const people = createPeopleDb();
   const approvals = createApprovalsDb();
   const files = createFilesDb();
+  linkRequestFiles(approvals, files);
+  seedFileField(approvals, 'c_seed0001');
   const payroll = createPayrollDb({ people, files });
   linkPayrollApprovals(payroll, approvals);
   seedCompanyNames(payroll);
   const loans = createLoansDb({ people });
-  const custody = createCustodyDb({ people });
+  linkLoanPapers(loans, files);
+  linkDecisionPapers(people, files);
+  const custody = createCustodyDb({ people, withRequests: true });
   const discipline = createDisciplineDb({ people });
   const letters = createLettersDb({ people });
   seedOnBehalf(approvals, { loan: loans.loans[0]!, letter: letters.letters[1]! });
@@ -68,6 +72,8 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   seedAnswerTasks(tasks);
   const taskRules = createTaskRulesDb();
   linkTaskRules(taskRules, tasks, approvals);
+  const leave = createLeaveDb({ employees: people.employees, approvals, files, opensPapers: true });
+  leave.types.find((type) => type.code === 'SICK')!.paper_after_days = 1;
   const sheet = createSheetDb(time, { owner: true, seed: true });
   time.short.effect = (date) => ([...sheet.records].some(([key, record]) => record.confirmed && key.endsWith(`|${date.slice(0, 7)}`)) ? 'LATER_DIFFERENCE' : 'SHEET');
   const handlers: RequestHandler[] = [
@@ -93,7 +99,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     ),
     ...createPeopleHandlers(people),
     ...createApprovalsHandlers(approvals),
-    ...createLeaveHandlers(createLeaveDb({ employees: people.employees, approvals })),
+    ...createLeaveHandlers(leave),
     ...createScheduleHandlers(createScheduleDb({ people })),
     ...createTimeHandlers(time),
     ...createSheetHandlers(sheet),

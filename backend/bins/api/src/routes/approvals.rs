@@ -18,10 +18,12 @@ use approvals::designer::{
     RequestForm, RequestFormInput,
 };
 use approvals::overview::{OverviewFilter, RequestOverviewPage};
+use approvals::remind::RequestReminder;
 use approvals::requests::{
     ApprovalRequest, CancelInput, DecisionInput, HistoryPage, RequestDetail, RequestPage,
     RequestStatus, ResubmitInput, SubmitRequest,
 };
+use approvals::stand_in::{DecideForInput, HandOverInput};
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::Response;
@@ -35,7 +37,9 @@ use crate::auth::{Authenticated, Meta};
 use crate::error::{ApiError, ErrorResponse};
 use crate::extract::{ApiJson, ApiPath, ApiQuery};
 use crate::routes::AppState;
-use crate::routes::reports::{XlsxWorkbook, xlsx_attachment};
+use crate::routes::letters::PdfDocument;
+use crate::routes::me::PdfQuery;
+use crate::routes::reports::{XlsxWorkbook, attachment, xlsx_attachment};
 use crate::routes::tenancy::PageQuery;
 
 fn caller(state: &AppState, principal: access::Principal) -> Caller<'_> {
@@ -61,6 +65,7 @@ pub(crate) fn engine(state: &AppState) -> Approvals {
     decide_guards()
         .into_iter()
         .fold(engine, Approvals::with_decide_guard)
+        .with_stand_in_guard(Arc::new(payroll::stand_in::PreparersGuard))
 }
 
 /// The modules' decide guards of the generic engine.
@@ -830,6 +835,122 @@ pub async fn get_request(
         approvals::requests::get(&engine(&state), &caller(&state, principal), path.request_id)
             .await?;
     Ok(ApiJson(detail))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/approvals/requests/{request_id}/remind",
+    tag = "approvals",
+    operation_id = "remindRequestApprover",
+    params(RequestPath),
+    responses(
+        (status = 200, description = "Whoever the request waits for was told again (APPROVAL_REMINDER). Needs `approvals.request.read`; 404 for an unknown request and for one out of your reach. At most once a day (Saudi time) for a request, whoever presses, the automatic reminder included: 409 `reminder` ALREADY_SENT_TODAY. 409 `status` NOT_WAITING; `assignee` NOBODY_TO_REMIND (nobody, or only you). Audited.", body = RequestReminder),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn remind_request(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<RequestPath>,
+) -> Result<ApiJson<RequestReminder>, ApiError> {
+    let sent = approvals::remind::remind(
+        &engine(&state),
+        &caller(&state, principal),
+        &meta,
+        path.request_id,
+    )
+    .await?;
+    Ok(ApiJson(sent))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/approvals/requests/{request_id}/hand-over",
+    tag = "approvals",
+    operation_id = "handOverRequestStep",
+    params(RequestPath),
+    request_body = HandOverInput,
+    responses(
+        (status = 200, description = "The step now waits for the person you named, with a new time limit; he is told. Needs `approvals.request.act_for`; 404 for an unknown request and for one out of your reach; 403 `member` OWN_REQUEST for a request you sent or that is about you. 400 `reason` LENGTH (10 to 500 characters; everybody who may open the request reads it); `to_membership_id` YOURSELF, SAME_PERSON, NOT_FOUND, CANNOT_DECIDE (he holds no role). 409 `member` OWN_REQUEST (he sent it or it is about him). 409 `member` DECIDES_TWICE (approved another step of this round), LATER_STEP (a later step waits for that person alone), PREPARED_THE_RUN (prepared or calculated the payroll run); `assignee` SEVERAL_APPROVERS (the step waits for a role and another person in it can decide), WAITS_FOR_YOU; without a field: no longer waiting, or changed since you opened it. The absent approver is told (APPROVAL_STEP_TAKEN). Audited with both people and the reason.", body = ApprovalRequest),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn hand_over_request_step(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<RequestPath>,
+    ApiJson(input): ApiJson<HandOverInput>,
+) -> Result<ApiJson<ApprovalRequest>, ApiError> {
+    let request = approvals::stand_in::hand_over(
+        &engine(&state),
+        &caller(&state, principal),
+        &meta,
+        path.request_id,
+        &input,
+    )
+    .await?;
+    Ok(ApiJson(request))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/approvals/requests/{request_id}/decide-for",
+    tag = "approvals",
+    operation_id = "decideRequestFor",
+    params(RequestPath),
+    request_body = DecideForInput,
+    responses(
+        (status = 200, description = "The request after your decision in the approver's place; both names stand in its history. Needs `approvals.request.act_for`; 404 for an unknown request and for one out of your reach; 403 `member` OWN_REQUEST for a request you sent or that is about you. 400 `reason` LENGTH (10 to 500 characters; everybody who may open the request reads it). 409 `member` DECIDES_TWICE (approved another step of this round), LATER_STEP (a later step waits for that person alone), PREPARED_THE_RUN (prepared or calculated the payroll run); `assignee` SEVERAL_APPROVERS (the step waits for a role and another person in it can decide), WAITS_FOR_YOU; without a field: no longer waiting, or changed since you opened it. The absent approver is told (APPROVAL_STEP_TAKEN). Audited with both people and the reason.", body = ApprovalRequest),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn decide_request_for(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<RequestPath>,
+    ApiJson(input): ApiJson<DecideForInput>,
+) -> Result<ApiJson<ApprovalRequest>, ApiError> {
+    let request = approvals::stand_in::decide_for(
+        &engine(&state),
+        &caller(&state, principal),
+        &meta,
+        path.request_id,
+        &input,
+    )
+    .await?;
+    Ok(ApiJson(request))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/approvals/requests/{request_id}/pdf",
+    tag = "approvals",
+    operation_id = "downloadRequestPdf",
+    params(RequestPath, PdfQuery),
+    responses(
+        (status = 200, description = "One request with its details and decisions as an A4 PDF (Arabic or English; attachment, not cached), for whoever may open it and with what he sees there. 400 `request_id` TOO_LONG when the file would be too large. Audited.", content_type = "application/pdf", body = PdfDocument),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn download_request_pdf(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<RequestPath>,
+    ApiQuery(query): ApiQuery<PdfQuery>,
+) -> Result<Response, ApiError> {
+    let file = reports::request_print::pdf(
+        &engine(&state),
+        &caller(&state, principal),
+        &meta,
+        path.request_id,
+        query.language.unwrap_or_default(),
+    )
+    .await?;
+    attachment(file, "application/pdf")
 }
 
 #[utoipa::path(

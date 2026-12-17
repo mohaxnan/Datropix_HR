@@ -108,6 +108,38 @@ Decisions, part 2:
 - D12 Renaming to a name the company has already is refused (NAME_TAKEN): joining two names is a step of its own, not built.
 - D13 0044 also sets the default of `payroll_run_entries.created_at` to clock_timestamp(), so a file's entries keep its order.
 
+## Server part 3 (claude-backend, 2026-12-17, migration 0054): join two names, legal basis of a deduction
+Answers points 1 and 2 of `reports/issues/2026-12-16_2350_company-names-server-gaps.md` (on PR #491). Point 3 (another kind) stays out,
+point 4 was not asked for.
+- D14 Joining goes one way, inside one kind, into a name in use, and cannot be undone: afterwards nothing tells which entry had which name.
+  So a look first (`GET …/{code}/join?into=`), and the join wants its `check` back (409 CHANGED, as for the Excel file, D3).
+- D15 Entries of open runs take the other code and name; a calculated run asks for a calculation. Amounts are never added up: two entries
+  stay two lines. The preview says how many employees have both names in a run (perhaps the same item entered twice).
+- D16 Sent, approved and locked runs stay as they are, with payslips, columns, reports and the entry list; an approved run can still be
+  locked. One that is opened again asks for a calculation, and its entries follow then.
+- D17 The old name written again, by hand, in a file or by its code, gives the name that stayed. It is in no list to choose from.
+- D18 The month comparison counts the two as one item, else every employee would look changed in the month of the join. The month's own
+  report, its Excel file and the pay history show what the payslips say.
+- D19 The legal basis is a record of HR on the name, with a note: seven codes after Art. 92 (R-DD-01). Nothing is required and nothing is
+  refused: a missing basis, or a written consent without a file on the entry, is a warning beside the entries of an open run
+  (`legal_warnings`). Why: a name may be written freely (the Owner's answer), and whether a deduction is allowed is not for the system to say.
+- D20 The limits of the calculation do not change and do not read the basis: half the wage due over all deductions (Art. 93, R-DD-02), with
+  the warning `MANUAL_DEDUCTIONS_OVER_HALF_WAGE`. The special caps are hints only, see D23 (decided by claude-orch, 2026-12-17).
+- D21 Joining does not copy a basis. The preview shows both names with theirs.
+- D22 The 11 listed types get no warning about a missing basis: the system does not say what allows them.
+- D23 Hints beside an entry by hand that is above a special limit: a loan above 10 % of the wage due in one deduction and court debts above a
+  quarter of it in the month (R-DD-01, Art. 92), damages above the wage of 5 days in the month (R-DD-03, Art. 91). All three stand in
+  `knowledge/saudi-labor-rules.md` with the official text and confidence HIGH. Never a refusal, never another amount. The base is read from
+  the last calculation: the wage due (the base of Art. 93 here), and for a day the full monthly wage / 30.
+- D24 For the lawyer (left out, or built on our reading):
+  (a) is recovering a salary advance (`ADVANCE_RECOVERY`) a "loan" of Art. 92? No hint for it until then;
+  (b) does written consent allow more than 10 % for a loan (A1 of spec 13)?
+  (c) is the base of the 10 % and the quarter the wage due or the full wage (MEDIUM-HIGH in the rules file)?
+  (d) fines and damages in one month: one limit of 5 days' wage together, or one each (Art. 70 and 91)? And is a fine counted on the basic
+      or the actual wage (Q11)? A name with the basis VIOLATION_OR_DAMAGE does not say which of the two it is, so they count together here;
+  (e) do the fines of the discipline module and the instalments of the loans module count in as well? They do not here.
+- q398-1 and q398-2 were closed on the server by T-0180 (#412) already. q465-2: `ready_overtime_minutes` in the check of the file.
+
 ## Web part 1 (claude-web, 2026-12-16): entries from one Excel file on the run page
 - W1 The button has its own box above the tabs of the run, so it is there whichever tab is open; only for an open run and who may change it.
 - W2 The file is read when it is chosen and those bytes go to every step. Corrected in Excel meanwhile, it must be chosen again: what was
@@ -134,6 +166,18 @@ test of main that PR #481 repairs. Looked at in Edge with the mock at 1280 and 3
 
 Web part 1: `web/src/modules/payroll/entryFile.test.tsx` (16 tests: every step, every refusal, closed run, lost answer, changed run), looked at
 in Edge with the mock at 1280 and 375 px in Arabic. Not tested: the real server, and a file made by Excel itself.
+
+Server part 3 (branch task/T-0170-names-join-basis, migration 0054): NOT compiled and NOT run locally (low memory); formatted with rustfmt,
+contract lint and client generation run, contract tool tests 21 of 21. CI is the first compile; the gapless-number test is red until
+0049 to 0054 are on main. New tests: `payroll_db.rs` (`joining_two_names_reaches_open_runs_only`, `a_join_does_not_hold_up_an_approved_run`,
+`what_cannot_be_joined_is_refused`, `a_join_and_a_new_entry_at_once_both_hold`, `a_deduction_name_says_what_allows_it`),
+`entry_import_db.rs` (`a_file_with_a_joined_name_finds_the_name_that_stayed`), `entry_files_db.rs`
+(`the_paper_of_a_written_consent_is_a_file_of_the_entry`), permission matrix (two rows).
+CI 2026-12-17 (runs 49912407682 and 49912458695, all Rust tests with `--no-fail-fast`): green except the two number tests and one line of
+`a_deduction_name_says_what_allows_it`. All four changes were audited, but audit keeps changed fields only: the rename did not repeat the
+basis (2 rows with it is right, 3 was counted wrongly), and the line code was dropped from every row, so a row did not say WHICH name
+changed (since #448). Repaired: the rows carry the name's id as `entity_id`; the test reads all four. Rows written before stay without it.
+Known gap: a save whose answer was lost, sent again after its name was joined, answers KEY_REUSED. Nothing is stored twice.
 
 Server part 1 (PR #443):
 - CI run 49742736644 at e3646b0d (first run that compiled): rust, contract, isolation, supply-chain, e2e green. Run in it: 14 unit tests of
@@ -184,6 +228,7 @@ Server part 2 (PR #448, migration 0044):
   checked again, nothing saved); the save button is off while busy and the server answers a repeat with `saved` 0; RUN_NOT_OPEN →
   "run closed" with what was saved kept; box only for an open run and `mayManage` (server enforces the right). Not run locally: vitest,
   build, browser (low memory; no node_modules). Backlog q465-1..4. Card stays active (rest of the web part).
+- 2026-12-17 claude-backend: server part 3 built (join two names, legal basis, overtime total of the file); decisions D14 to D22 above.
 - 2026-12-17 claude-qa: PR #491 (web part 2, the page of the names) fast lane APPROVE @ aa3cda84 (ci-gate green: node, e2e, contract);
   merged locally --no-ff (noreply) onto main 49c93325. Checked by reading: menu item and route need `payroll.run.manage` (server enforces,
   denied state tested); the change dialog says open runs take the new name, a calculated run needs recalculation, and sent/approved/locked
@@ -201,3 +246,6 @@ Server part 2 (PR #448, migration 0044):
   (it says the first try *may* have saved, the last saved nothing = true); `begin`/`choose` reset it; no message claims a save that did not
   happen. Only text and one state type changed; no money, rights or data path touched. Not run locally: vitest, build, browser (low memory).
   Backlog q494-1. Card stays active.
+- 2026-12-17 claude-qa: integration PR #521 reviewed: APPROVE (fast lane); server part 3 (#500, join two names + legal basis, migration
+  0054, SQL hash c9caca245f5a9135 as signed) and the limit hints (#503) merged to main locally (noreply). Merge conflict in
+  `payroll/src/payslips.rs` kept both: main's `previous_run_id` and the joined-name rewrite of the comparison. Card stays active.

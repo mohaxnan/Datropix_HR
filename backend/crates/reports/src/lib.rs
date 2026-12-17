@@ -17,9 +17,10 @@
 //!
 //! The salary handover sheet of a payroll run ([`handover`], T-0168) follows the same rules; it is a
 //! PDF to print or an Excel workbook, never JSON. The files of the monthly attendance sheet
-//! ([`month_sheet`], T-0149) and the list of the company's requests ([`all_requests`], T-0206) carry
-//! the permission and the audit event of their module. The download of the employee list
-//! ([`employee_list`], T-0210) carries the list's permission and the export's audit event.
+//! ([`month_sheet`], T-0149), the list of the company's requests ([`all_requests`]) and one request on paper
+//! ([`request_print`], both T-0206) carry the permission and the audit event of their module. The download
+//! of the employee list ([`employee_list`], T-0210) carries the list's permission and the export's audit
+//! event. The printed summary of one person's file is [`person_summary`] (T-0210).
 
 pub mod all_requests;
 pub mod attendance;
@@ -33,6 +34,9 @@ pub mod leave;
 pub mod loans;
 pub mod month_sheet;
 pub mod payroll;
+pub mod person_summary;
+pub mod request_print;
+mod request_words;
 pub mod xlsx;
 
 use std::collections::BTreeMap;

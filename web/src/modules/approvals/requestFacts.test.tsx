@@ -84,6 +84,15 @@ const BUILT_IN: Array<{ code: string; facts: Record<string, unknown>; shown: Arr
     line: 'سداد مبكر · 2,500.00 ر.س',
   },
   {
+    code: 'custody_request',
+    facts: { kind: 'ISSUE', category: 'LAPTOP' },
+    shown: [
+      ['الطلب', 'طلب عهدة'],
+      ['الفئة', 'حاسب محمول'],
+    ],
+    line: 'حاسب محمول',
+  },
+  {
     code: 'discipline_penalty',
     facts: { violation_code: 'late_over_60', occurrence: 2, penalty_kind: 'DEDUCTION', deduction_amount: 25_050 },
     shown: [

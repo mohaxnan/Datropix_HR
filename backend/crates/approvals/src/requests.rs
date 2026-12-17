@@ -28,6 +28,8 @@ pub const REQUEST_SUBMITTED: Action = Action::new("approvals.request.submit");
 pub const REQUEST_DECIDED: Action = Action::new("approvals.request.decide");
 pub const REQUEST_CANCELLED_ACTION: Action = Action::new("approvals.request.cancel");
 pub const REQUEST_RESUBMITTED: Action = Action::new("approvals.request.resubmit");
+/// A request taken away on paper.
+pub const REQUEST_PRINTED: Action = Action::new("approvals.request.print");
 const ENTITY_TYPE: &str = "approval_request";
 const MAX_COMMENT: usize = 2000;
 
@@ -338,6 +340,22 @@ pub struct RequestDetail {
     /// right to see pay, loans or penalties (T-0206).
     #[serde(default)]
     pub facts_withheld: bool,
+    /// The waiting step is yours to decide now: it waits for you, for somebody whose delegate you are
+    /// today, or for a role you hold that covers the subject (T-0206). False for every other reader.
+    #[serde(default)]
+    pub can_decide: bool,
+    /// When the approver was last reminded; null = never (T-0206).
+    #[serde(default)]
+    pub last_reminded_at: Option<Timestamp>,
+    /// You may remind him now (`POST …/remind`): `approvals.request.read` covers the subject, the request
+    /// waits for somebody else and no reminder went out today.
+    #[serde(default)]
+    pub can_remind: bool,
+    /// The step waits for a person or role that is not you, and `approvals.request.act_for` covers the
+    /// subject: you may give it to somebody else or decide it in his place (T-0206). The server may still
+    /// refuse, with the reason.
+    #[serde(default)]
+    pub can_act_for: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -735,17 +753,10 @@ pub async fn decide(
             "This request changed since you opened it. Reload it.",
         ));
     }
-    engine
-        .check_decide(
-            &mut tx,
-            crate::DecideAttempt {
-                request_type_code: &request.type_code,
-                module: request.module.as_deref(),
-                entity_ref: request.entity_ref,
-                decision: input.decision,
-            },
-        )
-        .await?;
+    if input.decision == Decision::Approve {
+        let me = caller.principal.membership_id;
+        crate::stand_in::check_ordinary_approval(engine, &mut tx, &request, me).await?;
+    }
     let event = match input.decision {
         Decision::Approve => HistoryEvent::Approve,
         Decision::Reject => HistoryEvent::Reject,
@@ -760,12 +771,7 @@ pub async fn decide(
         comment,
     );
     row.on_behalf_of = on_behalf_of;
-    engine::insert_history(&mut tx, row).await?;
-    match input.decision {
-        Decision::Approve => engine::advance(engine, &mut tx, &request, now).await?,
-        Decision::Reject => engine::finish(&mut tx, &request, RequestStatus::Rejected, now).await?,
-        Decision::Return => engine::finish(&mut tx, &request, RequestStatus::Returned, now).await?,
-    }
+    conclude(engine, &mut tx, &request, input.decision, row).await?;
     record(
         &mut tx,
         caller,
@@ -784,6 +790,35 @@ pub async fn decide(
     let view = named(engine, &mut tx, &after).await?;
     tx.commit().await?;
     Ok(view)
+}
+
+/// Carries a decision out, after the decider's authority was checked: the owning modules' guards, the
+/// history `row`, then the next step or the end of the round.
+pub(crate) async fn conclude(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    request: &RequestRow,
+    decision: Decision,
+    row: History,
+) -> Result<(), AppError> {
+    engine
+        .check_decide(
+            tx,
+            crate::DecideAttempt {
+                request_type_code: &request.type_code,
+                module: request.module.as_deref(),
+                entity_ref: request.entity_ref,
+                decision,
+            },
+        )
+        .await?;
+    engine::insert_history(tx, row).await?;
+    let now = engine.now();
+    match decision {
+        Decision::Approve => engine::advance(engine, tx, request, now).await,
+        Decision::Reject => engine::finish(tx, request, RequestStatus::Rejected, now).await,
+        Decision::Return => engine::finish(tx, request, RequestStatus::Returned, now).await,
+    }
 }
 
 /// The requester cancels an IN_APPROVAL or RETURNED request; HR with
@@ -1051,12 +1086,13 @@ pub async fn get(
     let sees_answers = sees_answers(engine, &mut tx, caller, &request).await?;
     // A party to the request sees its amounts; anyone else needs the module's right (T-0206).
     let me = caller.principal.membership_id;
+    let can_decide = authority(engine, &mut tx, &request, &caller.principal, engine.now())
+        .await?
+        .is_some();
     let involved = request.requester == me
         || request.subject_membership == Some(me)
-        || acted_on(&mut tx, id, me).await?
-        || authority(engine, &mut tx, &request, &caller.principal, engine.now())
-            .await?
-            .is_some();
+        || can_decide
+        || acted_on(&mut tx, id, me).await?;
     let (answers, form_fields) = match request.form_version {
         Some(version) => {
             let fields =
@@ -1087,6 +1123,33 @@ pub async fn get(
     } else {
         withhold_pay(engine, &mut tx, caller, &request, &mut view).await?
     };
+    let last_reminded = crate::remind::last_sent(&mut tx, &[id]).await?.remove(&id);
+    let may_try = request.status == RequestStatus::InApproval
+        && request.requester != me
+        && request.subject_membership != Some(me)
+        && view.assignee_membership_id != Some(me);
+    let can_act_for = may_try && {
+        let target = subject_target(engine, &mut tx, &request).await?;
+        caller
+            .access
+            .grants(&mut tx, &caller.principal, crate::REQUEST_ACT_FOR)
+            .await?
+            .covers(&caller.principal, &target)
+    };
+    let can_remind = crate::remind::may_remind(
+        request.status == RequestStatus::InApproval,
+        view.assignee_membership_id,
+        last_reminded,
+        me,
+        saudi_date(engine.now()),
+    ) && {
+        let target = subject_target(engine, &mut tx, &request).await?;
+        caller
+            .access
+            .grants(&mut tx, &caller.principal, REQUEST_READ)
+            .await?
+            .covers(&caller.principal, &target)
+    };
     crate::names::fill(
         engine,
         &mut tx,
@@ -1103,6 +1166,10 @@ pub async fn get(
         answers,
         form_fields,
         facts_withheld,
+        can_decide,
+        last_reminded_at: last_reminded.map(Timestamp::from),
+        can_remind,
+        can_act_for,
     })
 }
 
@@ -1135,6 +1202,30 @@ async fn withhold_pay(
     let withheld = pay.take_from(&mut facts);
     view.facts = Value::Object(facts);
     Ok(withheld)
+}
+
+/// The audit event of a printed request (T-0206), for the caller who just read it with [`get`].
+pub async fn record_print(
+    engine: &Approvals,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    id: Uuid,
+) -> Result<(), AppError> {
+    let mut tx = engine
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    record(
+        &mut tx,
+        caller,
+        meta,
+        REQUEST_PRINTED,
+        id,
+        json!({"format": "PDF"}),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(())
 }
 
 /// Does the caller see what the form of this request was answered with, and open its files? The
@@ -1618,7 +1709,7 @@ async fn acted_on(tx: &mut TenantTx, request_id: Uuid, member: Uuid) -> Result<b
     .map_err(query_failed("check history actor"))
 }
 
-async fn subject_target(
+pub(crate) async fn subject_target(
     engine: &Approvals,
     tx: &mut TenantTx,
     request: &RequestRow,
@@ -1868,7 +1959,7 @@ pub(crate) fn to_api(request: &RequestRow) -> ApprovalRequest {
 }
 
 /// [`to_api`] with the names filled (the caller may see the request).
-async fn named(
+pub(crate) async fn named(
     engine: &Approvals,
     tx: &mut TenantTx,
     request: &RequestRow,

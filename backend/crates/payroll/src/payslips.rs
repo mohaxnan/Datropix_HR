@@ -833,7 +833,8 @@ pub struct ComparisonItem {
     pub previous_gross: Option<Money>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub current_gross: Option<Money>,
-    /// The line codes whose amount differs, sorted.
+    /// The line codes whose amount differs, sorted. A name that was joined into another one counts as that
+    /// one, also in a month that still carries it.
     pub changed_codes: Vec<String>,
 }
 
@@ -872,20 +873,23 @@ pub async fn comparison(
         .await?
         .ok_or_else(AppError::not_found)?;
     let previous_start = previous_month(run.period_start.as_naive());
-    let previous_id: Option<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM payroll_runs WHERE tenant_id = $1 AND legal_entity_id = $2 AND period_start = $3",
-    )
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(run.legal_entity_id)
-    .bind(previous_start)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(query_failed("find previous run"))?;
-    let current = payslips_of(&mut tx, run_id, None).await?;
-    let previous = match previous_id {
+    let previous_id = previous_run_id(&mut tx, &run).await?;
+    let mut current = payslips_of(&mut tx, run_id, None).await?;
+    let mut previous = match previous_id {
         Some(id) => payslips_of(&mut tx, id, None).await?,
         None => Vec::new(),
     };
+    // A name that was joined into another one after one of the months was locked is no difference (T-0170).
+    let joined = crate::name_join::joined_codes(&mut tx).await?;
+    for line in previous
+        .iter_mut()
+        .chain(&mut current)
+        .flat_map(|payslip| &mut payslip.lines)
+    {
+        if let Some(code) = joined.get(&line.code) {
+            line.code.clone_from(code);
+        }
+    }
     let mut result = compare(&run, previous_id, previous_start, &previous, &current);
     let codes: BTreeSet<String> = result
         .items
@@ -899,6 +903,22 @@ pub async fn comparison(
     result.names = crate::reporting::printed_names(&mut tx, &codes, &free).await?;
     tx.commit().await?;
     Ok(result)
+}
+
+/// The run of the same legal entity in the month before `run`.
+pub(crate) async fn previous_run_id(
+    tx: &mut TenantTx,
+    run: &PayrollRun,
+) -> Result<Option<Uuid>, AppError> {
+    sqlx::query_scalar(
+        "SELECT id FROM payroll_runs WHERE tenant_id = $1 AND legal_entity_id = $2 AND period_start = $3",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run.legal_entity_id)
+    .bind(previous_month(run.period_start.as_naive()))
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("find previous run"))
 }
 
 fn previous_month(start: NaiveDate) -> NaiveDate {

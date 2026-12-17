@@ -9,6 +9,7 @@
 //!   calculated, mark them DEDUCTED when the run is locked;
 //! - [`settlement`] — what the end-of-service module calls: the outstanding balance of an
 //!   employee and settling it when the settlement is confirmed;
+//! - [`paper`] — the signed paper of a loan, and who may open it (T-0208);
 //! - [`demo`] — synthetic demo data (local demo only);
 //! - [`policy`] — the company loan policy (card T-0154, spec 13 §9): eligibility lines, preview;
 //! - [`lifecycle`] — after approval (T-0154): record the payment made outside the system,
@@ -31,6 +32,7 @@ pub mod lifecycle;
 #[allow(clippy::module_inception)]
 pub mod loans;
 mod notices;
+pub mod paper;
 pub mod payroll;
 pub mod policy;
 pub mod reporting;

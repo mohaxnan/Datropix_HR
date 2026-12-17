@@ -53,6 +53,7 @@ function defaults(): SettingView[] {
     row('alerts.lead_days', 'ALERTS', 'INTEGER_LIST', [60, 30, 7]),
     row('alerts.custody_ack_days', 'ALERTS', 'INTEGER', 3),
     row('alerts.approval_pending_days', 'ALERTS', 'INTEGER', 3),
+    row('approvals.remind_before_days', 'ALERTS', 'INTEGER', 1),
     row('alerts.disabled_kinds', 'ALERTS', 'STRING_LIST', []),
     row('discipline.statement_window_days', 'DISCIPLINE', 'INTEGER', 5),
     row('setup.checklist_hidden', 'SETUP', 'BOOLEAN', false),

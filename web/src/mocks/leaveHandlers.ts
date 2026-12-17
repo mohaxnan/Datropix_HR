@@ -14,6 +14,7 @@ import type {
   LeaveTypeVersionInput,
 } from '@/modules/leave/leaveTypes';
 import { LEAVE_APPROVAL_TYPE_CODE } from '@/modules/leave/leaveTypes';
+import { type FilesDb, takeFiles } from './filesHandlers';
 import type { Employee } from '@/modules/people/peopleTypes';
 import { type ApprovalsDb, MOCK_COLLEAGUE, MOCK_ME, MOCK_TYPE_DEFAULTS, assignMock, submitMockRequest } from './approvalsHandlers';
 import { createPeopleDb, employeeId } from './peopleData';
@@ -39,6 +40,10 @@ export interface LeaveDb {
   requests: LeaveRequest[];
   adjustments: Array<{ employee_id: string; leave_type_code: string; days_x100: number }>;
   approvals?: ApprovalsDb;
+  /** The file store, for the papers of requests (T-0208). */
+  files?: FilesDb;
+  /** The signed-in user holds `leave.paper.open`. */
+  opensPapers: boolean;
   /** T-0221: the pay runs of the company (a leave names those with a day of it). */
   payRuns: LeavePayRun[];
   /** Payroll processes a run right now: the cancelling answers 409 PAYROLL_BUSY. */
@@ -103,9 +108,19 @@ export function createLeaveDb({
   employees = createPeopleDb().employees,
   me = employeeId(0),
   approvals,
+  files,
+  opensPapers = false,
   today = todayCivilDate(),
   withRequests = true,
-}: { employees?: Employee[]; me?: string | null; approvals?: ApprovalsDb; today?: string; withRequests?: boolean } = {}): LeaveDb {
+}: {
+  employees?: Employee[];
+  me?: string | null;
+  approvals?: ApprovalsDb;
+  files?: FilesDb;
+  opensPapers?: boolean;
+  today?: string;
+  withRequests?: boolean;
+} = {}): LeaveDb {
   const db: LeaveDb = {
     employees,
     me,
@@ -121,12 +136,15 @@ export function createLeaveDb({
     requests: [],
     adjustments: [],
     approvals,
+    files,
+    opensPapers,
     payRuns: [],
     payrollBusy: false,
     uncounted: new Set(),
     today,
     seq: 0,
   };
+  if (files) linkPapers(db, files);
   if (approvals && !approvals.types.some((t) => t.code === LEAVE_APPROVAL_TYPE_CODE)) {
     const typeId = uuid('10000000', 99);
     approvals.types.push({
@@ -294,6 +312,31 @@ function mustBeCounted(db: LeaveDb, request: LeaveRequest) {
   if (findType(db, request.leave_type_code).balance_rule === 'ACCRUAL' && db.uncounted.has(request.id)) throw conflict('balance', 'DAYS_NOT_COUNTED');
 }
 
+const PAPER_OWNER = 'leave_request_paper';
+
+/** What everyone who sees the request is told of its paper; left out without one. */
+function withPaper(db: LeaveDb, request: LeaveRequest): LeaveRequest {
+  const states = (db.files?.files ?? [])
+    .filter(({ record }) => record.owner_type === PAPER_OWNER && record.owner_id === request.id)
+    .map(({ record }) => record.status);
+  const has = (...some: string[]) => states.some((state) => some.includes(state));
+  const paper = has('QUARANTINED') ? 'BEING_CHECKED' : has('CLEAN') ? 'ATTACHED' : has('INFECTED', 'SCAN_FAILED') ? 'UNUSABLE' : null;
+  return paper ? { ...request, paper } : request;
+}
+
+/** Who opens, adds and removes papers: the employee only adds, HR also removes, a manager gets 403. */
+function linkPapers(db: LeaveDb, files: FilesDb) {
+  files.modules[PAPER_OWNER] = (ownerId, action) => {
+    const request = db.requests.find((one) => one.id === ownerId);
+    if (!request) return { status: 404 };
+    if (request.employee_id !== db.me && !db.opensPapers) return { status: 403 };
+    if (action === 'open' || action === 'check') return null;
+    if (action === 'remove' && !db.opensPapers) return { status: 403 };
+    syncStatus(db, request);
+    return request.status === 'PENDING' || request.status === 'APPROVED' ? null : { status: 409, field: 'leave_request_id', code: 'REQUEST_CLOSED' };
+  };
+}
+
 function create(db: LeaveDb, employee: string, input: LeaveRequestInput, requester: string, check = true): LeaveRequest {
   const person = db.employees.find((e) => e.id === employee);
   if (!person) throw new MockError(404, 'NOT_FOUND');
@@ -317,8 +360,15 @@ function create(db: LeaveDb, employee: string, input: LeaveRequestInput, request
       if (balance && count.days * 100 > balance.available_x100) throw invalid('leave_type_code', 'INSUFFICIENT_BALANCE');
     }
   }
+  const papers = input.paper_file_ids ?? [];
+  const after = leaveType.paper_after_days;
+  if (check && typeof after === 'number' && count.days > after && papers.length === 0) throw invalid('paper_file_ids', 'REQUIRED');
   db.seq += 1;
   const id = uuid('70000000', db.seq);
+  if (db.files && papers.length > 0) {
+    const refused = takeFiles(db.files, PAPER_OWNER, id, papers);
+    if (refused.length > 0) throw invalid(`paper_file_ids[${papers.indexOf(refused[0]!.id)}]`, refused[0]!.code);
+  }
   let approvalId: string | null = null;
   if (db.approvals) {
     const approval = submitMockRequest(
@@ -402,6 +452,7 @@ export function createLeaveHandlers(db: LeaveDb = createLeaveDb()): RequestHandl
           min_days: body.min_days ?? null,
           max_days: body.max_days ?? null,
           gender: body.gender ?? null,
+          paper_after_days: body.paper_after_days ?? null,
         };
         db.types.push(created);
         return HttpResponse.json(created, { status: 201 });
@@ -431,7 +482,14 @@ export function createLeaveHandlers(db: LeaveDb = createLeaveDb()): RequestHandl
         const start = url.searchParams.get('start_date') ?? '';
         const end = url.searchParams.get('end_date') ?? '';
         if (end < start) throw invalid('end_date', 'BEFORE_START_DATE');
-        return HttpResponse.json({ leave_type_code: leaveType.code, day_count: leaveType.day_count, ...countDays(db, leaveType, start, end) });
+        const counted = countDays(db, leaveType, start, end);
+        const after = leaveType.paper_after_days;
+        return HttpResponse.json({
+          leave_type_code: leaveType.code,
+          day_count: leaveType.day_count,
+          ...counted,
+          paper_required: typeof after === 'number' && counted.days > after,
+        });
       }),
     ),
     http.get('*/v1/leave/requests', ({ request }) => {
@@ -445,13 +503,13 @@ export function createLeaveHandlers(db: LeaveDb = createLeaveDb()): RequestHandl
       const limit = Math.min(Number(url.searchParams.get('limit') ?? 50) || 50, 200);
       const offset = Number(url.searchParams.get('cursor') ?? 0) || 0;
       const has_more = offset + limit < items.length;
-      return HttpResponse.json({ items: items.slice(offset, offset + limit), page: { has_more, next_cursor: has_more ? String(offset + limit) : null } });
+      return HttpResponse.json({ items: items.slice(offset, offset + limit).map((r) => withPaper(db, r)), page: { has_more, next_cursor: has_more ? String(offset + limit) : null } });
     }),
     http.get('*/v1/leave/requests/:id', ({ params }) => {
       const found = db.requests.find((r) => r.id === params.id);
       if (!found) return errorBody(404, 'NOT_FOUND');
       syncStatus(db, found);
-      return HttpResponse.json(found);
+      return HttpResponse.json(withPaper(db, found));
     }),
     http.get('*/v1/leave/requests/:id/cancellation', ({ params }) =>
       guard(() => {
@@ -499,7 +557,7 @@ export function createLeaveHandlers(db: LeaveDb = createLeaveDb()): RequestHandl
         const body = (await request.json()) as LeaveRequestInput;
         const target = body.employee_id ?? db.me;
         if (!target) throw invalid('employee_id', 'NOT_LINKED');
-        return HttpResponse.json(create(db, target, body, MOCK_ME), { status: 201 });
+        return HttpResponse.json(withPaper(db, create(db, target, body, MOCK_ME)), { status: 201 });
       }),
     ),
     http.get('*/v1/leave/holidays', ({ request }) => {

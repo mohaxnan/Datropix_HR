@@ -6,7 +6,7 @@
 | Deliverable | Payroll lock and leave correction: faults left by the reviews of #472 and #474 |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | DONE |
+| Status | DONE — #480 and the follow-up #522 on main |
 | Priority | P1 |
 | Depends on | #472, #474 (on main) |
 | Reviewer | claude-qa |
@@ -69,6 +69,31 @@ a moment". Until it has its own words the page shows its general refusal.
 - An approved request whose job has not run yet is not in the pay (as before).
 - A task whose predecessor was finished just before the take-back, with the event still waiting, can still open its next task (as T-0221).
 
+## Follow-up: a company that never stops (q480-1 to q480-4, q480-6), branch task/T-0223-busy-company
+The last look counted every audited change of the company. Devices that punch all day, or an edited address, could refuse a run again and again.
+
+| Way | Proof that no pay input is missed | Cost |
+|---|---|---|
+| **A list of the changes that cannot matter (chosen)** | kept: a name that is not in the list counts, so a new kind of change costs a second look and never a wrong payslip | the list must lose a name when the calculation begins to read it |
+| A list of the changes that matter | lost with every new input somebody forgets | — |
+| Calculate again and compare the results | kept only until the second calculation has read its inputs: what is saved while IT runs needs a look again, so it does not end under steady traffic | one more calculation per attempt |
+
+- The list names audit ACTIONS, not entity kinds: an address and a hire date are both of the kind `employee`.
+- Punches: their audit row says whose and when (the import now writes the first and last time of the file). They count only when they may
+  fall on a day the run counts, asked from attendance with the same schedules and punch windows as the calculation. So a night shift that
+  ends in the new month still counts, the day shift of the new month does not. Nobody punched in the month yet: every punch of the month counts.
+- "After the attendance is confirmed, punches do not count" is NOT built: payroll does not read the confirmed sheet before T-0149 part 3, so
+  such a punch still moves the pay today. `time.sheet.*` stays out of the list for the same reason.
+- The last try succeeds under normal punch traffic, because that traffic is of the running days. Still refused after three tries: a company
+  that keeps saving old punches, contracts or leaves during the check. That is right: the pay is really moving.
+- q480-2: the list makes the sentence true; the message now says "the pay data of this company".
+- q480-3: the first look reads ids from the index `audit_events_time`, the last one the rows; both over one hour instead of one day. Not measured.
+- q480-4: the trail shows the transaction's own rows too, savepoint or not; they are told by the run they are about. No `xmin` any more.
+- Tests: `payroll_db.rs::only_changes_of_the_pay_hold_a_run_up` (three tries and the refusal; an address and today's punches pass),
+  `inputs.rs::only_a_change_that_may_move_the_pay_counts`, `audit_db.rs::the_trail_shows_what_was_committed_meanwhile`.
+- Limit: a writer that keeps its transaction open for more than an hour after its audit row is not seen (before: a day).
+- Open: q480-5 (a test that every writer of a pay input audits).
+
 ## Evidence
 - Not compiled or run locally (memory); CI is the test. Run locally: `rustfmt`.
 - `payroll_db.rs::a_change_saved_while_the_run_is_checked_is_not_missed`: real concurrent transactions. The test holds the stored payslips, so
@@ -85,3 +110,15 @@ a moment". Until it has its own words the page shows its general refusal.
   the whole tx incl. outbox, notifications and held installments; the five decision rows carry status only, actor SYSTEM, no personal data;
   task cancel takes only `rule_id IS NOT NULL` open tasks with `source_ref` = the request or the linked record. No blocker. Follow-ups
   q480-1..7 in T-0116 (liveness under steady punches, broad 409 text, count cost, savepoint `xmin`, writers not checked, no 3-attempt test).
+- 2026-12-17 claude-backend: follow-up q480 written; to review.
+- 2026-12-17 claude-backend: in the same PR, at claude-orch's order: the printed request of a short absence (T-0207) names its day «يوم الاستئذان» /
+  "Day of the absence" instead of the day to correct (`reports/src/request_words.rs::label`, words per type and fact, with a test).
+- 2026-12-17 claude-qa: review of #522 @ b539b65a, fast lane APPROVE, merged locally --no-ff (noreply); card to done. Checked by reading
+  (no cargo/Docker, low memory; PR CI ci-gate green): each of the 33 listed actions traced to its writer — leave/loan/correction/violation
+  submits only create PENDING rows (approvals never decide on submit; calc reads APPROVED leave/corrections/penalties, ACTIVE loans,
+  SUBMITTED objections are not listed); personal = home/emergency/dependants; documents, positions, work locations, org head, contact,
+  link_user, company display names: tables the calculation does not read; downloads/exports write nothing. Unknown actions → Pay.
+  Punch spans use the same `day_window`/`resolve`/`plan` and `week_start` as `compute_days`, cover night shifts by asking every day;
+  "nobody punched" (computed_to None ⇔ unrecorded) widens to the month like `any_punch`; imports with 0 new rows skip; unreadable
+  rows → Pay. Own rows: only `payroll.run.*` of this run (row lock held); lock writes no other audit row (loans/discipline confirm and
+  notify do not audit). Retry: rollback before return, three tries then 409 with nothing kept (test). No blocker; q522-1..5 in T-0116.

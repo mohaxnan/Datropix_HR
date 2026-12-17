@@ -221,6 +221,9 @@ FROM employees e
 JOIN work_locations l ON l.tenant_id = e.tenant_id
 CROSS JOIN (SELECT id FROM user_memberships WHERE tenant_id = :'tenant'::uuid ORDER BY id LIMIT 1) AS m
 WHERE e.tenant_id = :'tenant'::uuid;
+-- T-0210 (migration 0053): one half-entered person (the content is ciphertext, left empty here).
+INSERT INTO employee_drafts (tenant_id, created_by_membership_id)
+SELECT tenant_id, id FROM user_memberships WHERE tenant_id = :'tenant'::uuid ORDER BY id LIMIT 1;
 -- T-0118 leave (migration 0017): one type, two holidays, a balance and one approved request per employee.
 INSERT INTO leave_types (tenant_id, code, effective_from, name_ar, name_en, balance_rule, day_count,
                          annual_days, annual_days_after, threshold_years)

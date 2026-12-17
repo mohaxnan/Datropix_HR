@@ -12,15 +12,54 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-17 IN REVIEW T-0223 follow-up (branch task/T-0223-busy-company, worktree `.claude/worktrees/T-0223b`, no migration): the look before a
+  payroll run is sent or locked counts only what may move its pay (`payroll/src/inputs.rs`: `NO_INPUT_ACTIONS`, `pay_moved_since`).
+  RULE: whoever makes the calculation read something new takes its audit action out of that list (T-0149 part 3: `time.sheet.*` is not in it).
+- 2026-12-17 IN REVIEW T-0226 server, points 1, 3, 4 (branch task/T-0226-server, worktree `.claude/worktrees/t0226s`; the card is on the web branch, PR #513).
+  `components::code_for` gives an allowance its code: the one the company uses for that name, else `PAY_` + hash of the name (the same after a deletion).
+  `entry_import/workbook.rs` has a Hours column (`Cell::Time` = whole minutes). Not compiled locally. Point 2 (delete a run) follows with migration 0059.
+  LESSONS: check the GRANTs before promising "no migration" (0020 gives no DELETE on `payroll_runs`); Excel turns a typed 2.5 into a date in some
+  languages, so a column for hours is a text column.
+- 2026-12-17 Branch `integration/0051-0054` (worktree `.claude/worktrees/int-0051`): #496, #499, #508, #500 and #503 joined; #500's
+  migration 0055 became 0054.
+  LESSONS: a counted array (`TENANT_TABLES`, `SETTINGS`, `NotificationKind::ALL`) merges to a wrong number without a conflict when both
+  sides raised it to the same value: count the elements of every `[T; N]` after each merge; a new request type needs its facts in
+  `reports/src/request_words.rs` since the printed request (T-0206).
+- 2026-12-16 IN REVIEW T-0206 slice 1, all requests of the company, server (branch task/T-0206-all-requests-of-the-company-s1, worktree
+  `.claude/worktrees/be-t0206`, no migration): `approvals/src/overview.rs` + `reports/src/all_requests.rs`. Slice 2 = branch `…-s2`, on top of it:
+  `approvals/src/remind.rs` (press + daily scan), `reports/src/request_print.rs` (PDF), setting `approvals.remind_before_days`; no migration.
+  Slice 3 = branch `…-s3`, on top of s2, migration 0052 (one permission row): `approvals/src/stand_in.rs`, `payroll/src/stand_in.rs` (the
+  guard, wired in bins/api; without it a payroll step cannot be taken over), `audit::actors`.
+  LESSONS: `people::insights::scope_of` (TEAM) goes past a manager without a user, `Grants::covers` on a `Subject` does not: a list that must
+  equal "may open" asks `covers` per person (`OrgDirectory::subjects`); a waiting step began at the last history row of the request.
 - 2026-12-16 IN REVIEW T-0207 slice 1, server (branch task/T-0207-short-absence-server, worktree `.claude/worktrees/T-0207`, migration 0051):
   short absences, `attendance/src/short_absence.rs`. Approved hours live in `ComputedDay::with_absence`; only the sheet reads them. `result` is what
   payroll reads: do not mix them before T-0149 part 3. The decision comes through the job of the corrections.
   LESSONS: a new built-in request type needs entries in `approvals::money`, `request_names`, `approvals_db.rs`, `money_types.rs`,
   `ops/builtin_request_facts.sql` and one request in the permission matrix fixture; a new cause or notice kind also in the contract;
   a new company setting is listed by name twice in `tenancy_db.rs`.
+- 2026-12-17 IN REVIEW T-0210 server of slice 3 (branch …-s3 on top of s2, worktree `.claude/worktrees/t0210-s3`, migration 0053): `people::drafts` (one sealed
+  JSON per row, `version`, ends after 30 days, job `people.employee_drafts.clean`) and `reports::person_summary` (PDF of chosen parts).
+  `employees::create_in` and `contracts::create_in` = create inside the caller's transaction.
+  LESSONS: a new tenant table needs an entry in `db/tests/common` (length + seed), `tests/isolation` registry (table + each foreign key) and the
+  restore drill seed; a very long shell command is refused on Windows: write the script with the Write tool; `python -` and `cat >>` wait forever.
 - 2026-12-16 IN REVIEW T-0210 server of slice 2, the employee list (branch …-s2 on top of s1, worktree `.claude/worktrees/t0210-s2`):
   `people::employees::matching` is the ONE query of the list and of its Excel file (`reports::employee_list`). A new column = the field in
   `EmployeeSummary` + a line in `columns!`. The chosen view lives in the browser, like the payroll run's columns.
+- 2026-12-17 IN REVIEW T-0170 server part 3 (branch task/T-0170-names-join-basis, worktree `.claude/worktrees/T-0170-join`, migration 0054):
+  `payroll/src/name_join.rs` joins two of the company's names (preview, then join with its `check`); `company_names.rs` keeps the legal basis
+  of a deduction, a record with warnings only. Not compiled locally. Any new reader of `payroll_entry_names` by code or typed name must follow
+  `joined_into` (`find_kept`, `remember`, `by_typed_name`, `use_current_names` do).
+  `legal_limits.rs` (PR on top, branch task/T-0170-limit-hints): hints above the special limits of Art. 91 and 92, never a refusal.
+  LESSONS: an audit row keeps changed fields only, so a record is named by `entity_id`, never by a field that stays the same (`code`);
+  a run that was sent during such a change and comes back is found by reading (`runs::outdated`), not by a flag somebody must set;
+  the isolation suite wants an INSERT probe as both roles for every FK between tenant tables, so a link nobody may insert is a trigger;
+  the permission matrix takes 2xx only: for a call with a fingerprint use the repeat that answers 200.
+- 2026-12-16 IN REVIEW T-0208 server: slice 1 (PR #484, `task/T-0208-s1-form-files`) and slice 2 on top of it (`task/T-0208-s2-leave-paper`), worktree
+  `.claude/worktrees/be-t0208`, migration 0050 for both. A file sent before its record is `files::UNSENT`; the module takes it over with
+  `files::lifecycle::set_of_record` in its own transaction; the 24-hour sweep removes what nobody took. Slice 3
+  (`task/T-0208-s3-loan-and-decision-papers`, on top, no migration): `loans::paper`, `people::papers`. Not compiled locally.
+  LESSON: a right on a paper narrower than its record = own `owner_type` + own permission, and the record's answer carries a state, never a name.
 - 2026-12-16 IN REVIEW T-0210 server of slice 1, the first page of a person's file (branch task/T-0210-employee-first-page-and-list-s1, worktree
   `.claude/worktrees/t0210-s1`): `today::person::overview` joins `people::overview`, `attendance::now`, `leave::absences`,
   `approvals::requests::open_about` and, through the port `PersonTasks`, `tasks::tasks::open_about`. Each part has its own transaction and
@@ -47,10 +86,6 @@
 - 2026-12-17 IN REVIEW T-0218 payslip PDF (branch task/T-0218-pdf, worktree `.claude/worktrees/t0218pdf`): the overtime line explains itself in the
   words of the screen (PR #495). `payslip_pdf::explained` reads the stored `PayLine.overtime` only; the words live twice (i18n and here): change both.
   A figure inside an Arabic sentence goes through `ltr()`. Not compiled locally; the PDF was not seen. Run `the_longest_file_fits` once.
-- 2026-12-16 IN REVIEW T-0206 slice 1, all requests of the company, server (branch task/T-0206-all-requests-of-the-company-s1, worktree
-  `.claude/worktrees/be-t0206`, no migration): `approvals/src/overview.rs` + `reports/src/all_requests.rs`. Slice 2 (remind, print) = branch `…-s2`.
-  LESSONS: `people::insights::scope_of` (TEAM) goes past a manager without a user, `Grants::covers` on a `Subject` does not: a list that must
-  equal "may open" asks `covers` per person (`OrgDirectory::subjects`); a waiting step began at the last history row of the request.
 - 2026-12-16 IN REVIEW T-0222 server part (branch task/T-0222-server, worktree `.claude/worktrees/t0222s`; the card is on the web branch, PR #476):
   payslip PDF with the day words of the screen, `RunEntry.unusable_file_count`, `POST /v1/files/{file_id}/check` (`Files::check_again`: only from
   SCAN_FAILED, right of attaching; 0040 already allowed the step back, so no migration). Not compiled locally.

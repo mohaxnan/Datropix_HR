@@ -21,6 +21,7 @@ const BUILT_IN = [
   ['letter', 'letters'],
   ['loan', 'loans'],
   ['loan_change', 'loans'],
+  ['custody_request', 'custody'],
   ['payroll_run', 'payroll'],
   ['eos_settlement', 'eos'],
   ['discipline_penalty', 'discipline'],
@@ -61,6 +62,7 @@ describe('built-in requests start from their module (T-0188)', () => {
     expect(screen.getByRole('link', { name: /^Type short_absence/ })).toHaveAttribute('href', '/time/short-absences?ask=1');
     expect(screen.getByRole('link', { name: /^Type letter/ })).toHaveAttribute('href', '/letters/mine');
     expect(screen.getByRole('link', { name: /^Type loan$/ })).toHaveAttribute('href', '/loans/mine');
+    expect(screen.getByRole('link', { name: /^Type custody_request/ })).toHaveAttribute('href', '/custody/mine');
     for (const code of ['payroll_run', 'eos_settlement', 'discipline_penalty', 'loan_change']) {
       expect(screen.queryByText(`Type ${code}`)).not.toBeInTheDocument();
     }
@@ -76,6 +78,7 @@ describe('built-in requests start from their module (T-0188)', () => {
     ['short_absence', '/time/short-absences'],
     ['letter', '/letters/mine'],
     ['loan', '/loans/mine'],
+    ['custody_request', '/custody/mine'],
   ])('a direct link to %s leads to its own screen', async (code, screenPath) => {
     open(setup(), `/requests/new/${code}`);
     await waitFor(() => expect(window.location.pathname).toBe(screenPath));

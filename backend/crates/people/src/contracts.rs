@@ -93,6 +93,10 @@ pub struct Contract {
     pub other_allowances: Money,
     /// basic + housing + other.
     pub total_salary: Money,
+    /// The line this save wrote into the employment history: the paper of the decision belongs to it
+    /// (`/v1/files`, owner type `employment_event_paper`). Left out when nothing changed, and in lists.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub history_event_id: Option<Uuid>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
@@ -143,11 +147,25 @@ pub async fn create(
         .begin_tenant(&ctx.caller.principal.tenant)
         .await?;
     ctx.caller.require(&mut tx, EMPLOYEE_WRITE).await?;
+    let contract = create_in(&mut tx, ctx, meta, employee_id, input).await?;
+    tx.commit().await?;
+    Ok(contract)
+}
+
+/// [`create`] in the caller's transaction, after his check of `people.employee.write` (also used to
+/// finish a draft, T-0210).
+pub(crate) async fn create_in(
+    tx: &mut TenantTx,
+    ctx: &Ctx<'_>,
+    meta: &RequestMeta,
+    employee_id: Uuid,
+    input: &ContractInput,
+) -> Result<Contract, AppError> {
     validate(input)?;
-    ensure_exists(&mut tx, employee_id).await?;
-    let contract = insert(&mut tx, employee_id, input).await?;
+    ensure_exists(tx, employee_id).await?;
+    let contract = insert(tx, employee_id, input).await?;
     record(
-        &mut tx,
+        tx,
         ctx,
         meta,
         CONTRACT_CREATE,
@@ -156,7 +174,6 @@ pub async fn create(
         Some(snapshot(&contract)),
     )
     .await?;
-    tx.commit().await?;
     Ok(contract)
 }
 
@@ -184,8 +201,8 @@ pub(crate) async fn insert(
     .fetch_one(&mut **tx)
     .await
     .map_err(write_failed("create contract", &[]))?;
-    let contract = to_contract(&row).map_err(query_failed("read contract"))?;
-    events::append(
+    let mut contract = to_contract(&row).map_err(query_failed("read contract"))?;
+    let line = events::append(
         tx,
         employee_id,
         EmploymentEventType::ContractChange,
@@ -193,6 +210,7 @@ pub(crate) async fn insert(
         &pay_changes(None, &contract),
     )
     .await?;
+    contract.history_event_id = Some(line);
     Ok(contract)
 }
 
@@ -232,7 +250,7 @@ pub async fn update(
     .fetch_one(&mut *tx)
     .await
     .map_err(write_failed("update contract", &[]))?;
-    let after = to_contract(&row).map_err(query_failed("read contract"))?;
+    let mut after = to_contract(&row).map_err(query_failed("read contract"))?;
     if snapshot(&before) != snapshot(&after) {
         let effective = today(&mut tx).await?;
         let pay = pay_changes(Some(&before), &after);
@@ -244,7 +262,8 @@ pub async fn update(
         } else {
             (EmploymentEventType::SalaryChange, pay)
         };
-        events::append(&mut tx, employee_id, kind, effective, &changes).await?;
+        let line = events::append(&mut tx, employee_id, kind, effective, &changes).await?;
+        after.history_event_id = Some(line);
         record(
             &mut tx,
             ctx,
@@ -417,6 +436,7 @@ fn to_contract(row: &sqlx::postgres::PgRow) -> Result<Contract, sqlx::Error> {
         other_allowances: other,
         total_salary: total(basic, housing, other)
             .ok_or_else(|| sqlx::Error::Decode("salary total overflows".into()))?,
+        history_event_id: None,
         created_at: Timestamp::from(created_at),
         updated_at: Timestamp::from(updated_at),
     })

@@ -229,6 +229,42 @@ pub fn parse_month(month: &str) -> Option<(NaiveDate, NaiveDate)> {
     Some((first, next.pred_opt()?))
 }
 
+/// The instants whose punches may belong to a day of `from..=to`, start inclusive, end exclusive, per
+/// employee: the same schedules, days and punch windows as [`compute`] reads (T-0223).
+pub async fn punch_spans(
+    tx: &mut TenantTx,
+    employees: &[EmployeeFacts],
+    from: NaiveDate,
+    to: NaiveDate,
+) -> Result<HashMap<Uuid, (DateTime<Utc>, DateTime<Utc>)>, AppError> {
+    let book = load_book(tx).await?;
+    let units = unit_chains(tx, employees).await?;
+    let read_from = week_start(from);
+    let mut spans = HashMap::new();
+    for employee in employees {
+        let chain = units.get(&employee.id).map_or(&[][..], Vec::as_slice);
+        let window = |date: NaiveDate| {
+            let resolved = book.resolve(employee.id, chain, date, false);
+            let plan = book.plan(&resolved, date, book.ramadan(employee.id, date));
+            day_window(plan.as_ref(), date)
+        };
+        // A night shift may reach past the window of the day after it, so every day is asked.
+        let days = read_from.iter_days().take_while(|date| *date <= to);
+        let span = days
+            .map(window)
+            .reduce(|(a, b), (c, d)| (a.min(c), b.max(d)));
+        if let Some(span) = span {
+            spans.insert(employee.id, span);
+        }
+    }
+    Ok(spans)
+}
+
+/// The local days `from..=to` as instants, the end exclusive.
+pub fn days_span(from: NaiveDate, to: NaiveDate) -> (DateTime<Utc>, DateTime<Utc>) {
+    crate::punches::local_range(from, to)
+}
+
 fn yesterday(module: &Attendance) -> NaiveDate {
     let today = module.today();
     today.pred_opt().unwrap_or(today)

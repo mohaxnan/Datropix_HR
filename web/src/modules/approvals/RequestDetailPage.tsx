@@ -13,6 +13,7 @@ import { CorrectionApprovalDetails, isCorrectionApproval } from '@/modules/time/
 import { ShortAbsenceApprovalDetails, isShortAbsenceApproval } from '@/modules/time/ShortAbsenceApprovalDetails';
 import { RequestTasks } from '@/modules/tasks/RequestTasks';
 import { PayrollApprovalDetails, isPayrollApproval } from '@/modules/payroll/PayrollApprovalDetails';
+import { listOfOpened } from './allRequests';
 import { shortRef } from './approvalsForms';
 import { approvalsApi } from './approvalsApi';
 import type { ApprovalRequest, Decision, HistoryEntry, RequestDetail, StepSpec } from './approvalsTypes';
@@ -33,6 +34,8 @@ import {
 import { roleOfStep } from './historyPeople';
 import { APPROVALS_PATHS } from './paths';
 import { AnswersSection } from './designer/AnswersSection';
+import { PrintRequest } from './PrintRequest';
+import { RemindControl, type ReminderState } from './RemindControl';
 import { CancelDialog, DecisionDialog, ResubmitDialog } from './RequestDialogs';
 import { useIsAboutMe } from './forWhom';
 import { isBuiltInType, isSentFromRecord } from './requestFacts';
@@ -64,7 +67,9 @@ export function RequestDetailPage({ id }: { id: string }) {
   const pick = usePick();
   const me = useMyMembershipId();
   const person = usePersonLabel();
-  const { state, reload } = useApiLoad(() => approvalsApi.getRequest(client, id), [client, id]);
+  const { state, reload, setData } = useApiLoad(() => approvalsApi.getRequest(client, id), [client, id]);
+  // Opened from the list of all requests: the way back keeps its filters (T-0206).
+  const [fromAll] = useState(() => listOfOpened(id));
   const types = useApiLoad(() => approvalsApi.listRequestTypes(client), [client]);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -93,9 +98,9 @@ export function RequestDetailPage({ id }: { id: string }) {
 
   return (
     <>
-      <Link href={APPROVALS_PATHS.myRequests} className="mb-2 inline-flex items-center gap-1 text-sm text-primary underline-offset-4 hover:underline">
+      <Link href={fromAll ?? APPROVALS_PATHS.myRequests} className="mb-2 inline-flex items-center gap-1 text-sm text-primary underline-offset-4 hover:underline">
         <ArrowRightIcon className="size-4 ltr:rotate-180" aria-hidden="true" />
-        {t('detail.back')}
+        {t(fromAll ? 'detail.backToAll' : 'detail.back')}
       </Link>
       <PageHeader
         title={`${typeName} · ${number}`}
@@ -104,7 +109,12 @@ export function RequestDetailPage({ id }: { id: string }) {
             ? t('detail.statusLine', { current: request.current_step, total })
             : undefined
         }
-        actions={<StatusBadge status={request.status} />}
+        actions={
+          <>
+            <StatusBadge status={request.status} />
+            <PrintRequest id={request.id} />
+          </>
+        }
       />
       <Notice text={notice} />
       {isLeaveApproval(request) && request.entity_ref ? <LeaveApprovalDetails leaveRequestId={request.entity_ref} employee={request.subject} /> : null}
@@ -122,21 +132,23 @@ export function RequestDetailPage({ id }: { id: string }) {
         fields={state.data.form_fields}
         answers={state.data.answers as Record<string, unknown> | null}
         version={state.data.form_version}
+        requestId={request.id}
       />
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <DetailsSection
           request={request}
           typeName={typeName}
+          withheld={state.data.facts_withheld === true}
           // A form's answers are shown above and its facts are copies of them; the payroll run and the short absence have their own cards.
           showFacts={!isPayrollApproval(request) && !isShortAbsenceApproval(request) && (isBuiltInType(request.request_type_code) || state.data.form_fields.length === 0)}
         />
-        <PathSection detail={state.data} />
+        <PathSection detail={state.data} onReminder={(next) => setData({ ...state.data, ...next })} onStale={reload} />
       </div>
       {(request.status === 'APPROVED' || request.status === 'CANCELLED') && types.state.status !== 'loading' ? (
         <RequestTasks request={request} module={type?.module ?? null} />
       ) : null}
       <HistorySection detail={state.data} className="mt-6" />
-      <Actions request={request} mine={mine} canCancel={type?.requester_can_cancel !== false} canEdit={hasSomethingToEdit(request, type)} onDialog={setDialog} />
+      <Actions request={request} mine={mine} canDecide={state.data.can_decide === true} canCancel={type?.requester_can_cancel !== false} canEdit={hasSomethingToEdit(request, type)} onDialog={setDialog} />
       {dialog?.kind === 'decide' ? (
         <DecisionDialog
           request={request}
@@ -165,7 +177,18 @@ export function RequestDetailPage({ id }: { id: string }) {
   );
 }
 
-function DetailsSection({ request, typeName, showFacts }: { request: ApprovalRequest; typeName: string; showFacts: boolean }) {
+function DetailsSection({
+  request,
+  typeName,
+  showFacts,
+  withheld,
+}: {
+  request: ApprovalRequest;
+  typeName: string;
+  showFacts: boolean;
+  /** Amounts were left out for this reader. */
+  withheld: boolean;
+}) {
   const { t } = useApprovalsTranslation();
   const dates = useDateFormatters();
   const member = useMemberLabel();
@@ -192,14 +215,22 @@ function DetailsSection({ request, typeName, showFacts }: { request: ApprovalReq
       {showFacts ? (
         <>
           <h3 className="mt-6 mb-2 text-sm font-semibold">{t('submit.facts')}</h3>
-          <RequestFactsList request={request} />
+          <RequestFactsList request={request} withheld={withheld} />
         </>
       ) : null}
     </Section>
   );
 }
 
-function PathSection({ detail }: { detail: RequestDetail }) {
+function PathSection({
+  detail,
+  onReminder,
+  onStale,
+}: {
+  detail: RequestDetail;
+  onReminder: (next: ReminderState) => void;
+  onStale: () => void;
+}) {
   const { t } = useApprovalsTranslation();
   const dates = useDateFormatters();
   const member = useMemberLabel();
@@ -254,6 +285,9 @@ function PathSection({ detail }: { detail: RequestDetail }) {
                     {request.step_due_at ? <span>{t('detail.stepDue', { date: dates.instant(request.step_due_at) })}</span> : null}
                     {isOverdue(request.step_due_at) ? <OverdueBadge /> : null}
                   </div>
+                ) : null}
+                {s === 'current' ? (
+                  <RemindControl id={request.id} who={assignee ?? ''} reminder={detail} onChange={onReminder} onStale={onStale} />
                 ) : null}
               </div>
             </li>
@@ -320,12 +354,15 @@ function HistorySection({ detail, className }: { detail: RequestDetail; classNam
 function Actions({
   request,
   mine,
+  canDecide,
   canCancel,
   canEdit,
   onDialog,
 }: {
   request: ApprovalRequest;
   mine: boolean;
+  /** The step is his to decide now: assigned to him, delegated to him, or to a role he holds. The server says so. */
+  canDecide: boolean;
   /** The type lets the requester cancel (T-0147 `requester_can_cancel`). */
   canCancel: boolean;
   /** Something can be changed before sending again (T-0186). */
@@ -336,10 +373,10 @@ function Actions({
   const aboutMe = useIsAboutMe(request);
   const open = request.status === 'IN_APPROVAL' || request.status === 'RETURNED';
   if (!open) return null;
-  // The server checks who may decide (step actor, role pool, delegation); the requester and the employee it is about never can.
-  const mayDecide = request.status === 'IN_APPROVAL' && !mine && !aboutMe;
+  // Everybody else reads the request: the path above says whom it waits for.
+  const mayDecide = request.status === 'IN_APPROVAL' && canDecide;
   return (
-    <div className="mt-6 flex flex-wrap items-center gap-2">
+    <div className="mt-6 flex flex-wrap items-center gap-2 empty:hidden">
       {aboutMe && request.status === 'IN_APPROVAL' ? <p className="text-sm text-muted-foreground">{t('detail.aboutYou')}</p> : null}
       {mayDecide ? (
         <div role="group" aria-label={t('detail.yourDecision')} className="flex flex-wrap gap-2">

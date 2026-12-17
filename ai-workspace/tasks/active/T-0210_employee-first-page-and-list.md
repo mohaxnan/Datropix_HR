@@ -76,6 +76,23 @@ Decided here (routine, the safest simple answer):
   follow a person to another computer.
 - Nationality stands as its three-letter code in the file, because the server has no country names yet.
 
+## Spec, slice 3: finish later, and the printed summary (server built, migration 0053)
+**A person in steps.** `/v1/people/employee-drafts`: list, start, open, save, discard; `…/{id}/finish` makes the employee, and his first contract
+when it is filled in, through the checks of entering him at once, all or nothing.
+- A draft is not an employee. It has its own table that only `people::drafts` reads, so payroll, lists, reports, alerts and headcount cannot meet it.
+- **Who sees it**: everybody who may enter employees (`people.employee.write`, whole company), so that a colleague can finish it. Nobody else.
+- **Protection**: the whole content is one ciphertext (names, numbers, IBAN, pay). The audit log names the changed fields, never a value.
+- **End**: 30 days after the last save nobody can open it; a nightly job deletes the row for good. At most 100 open drafts in a company.
+- While saving, nothing is required and only the size is checked. `finish` names every missing or wrong field at once; those of the contract
+  begin with `contract.`. Two people saving the same draft: the second gets 409 `DRAFT_CHANGED`.
+- The fields are those of a new employee. The step is a text of the web's own; the server only keeps it.
+
+**The printed summary.** `POST /v1/people/employees/{id}/summary/pdf` with `parts` (in the order of the paper) and `language`.
+- Parts: PERSONAL, IDENTITY_NUMBERS, JOB, CONTACT, CONTRACT, PAY, DOCUMENTS, QUALIFICATIONS, HOME, EMERGENCY, DEPENDANTS.
+- Without pay = leave PAY out: salary and IBAN stand nowhere else; identity numbers stand only in IDENTITY_NUMBERS.
+- The last three need `people.personal.read`. One chosen part without its right refuses the paper: a gap nobody sees would mislead.
+- Every print is audited (who, whom, which parts). Opening private parts is audited as on the screen.
+
 ## Web of slices 1 and 2 (claude-web, 2026-12-17): decisions
 - W1 The first page is the first tab of the file. It takes the place of the two parts the web worked out by itself (place in the company,
   what is missing); the list "what does this file hold" stays below it. Work contact and qualifications no longer count as missing: the server's
@@ -119,6 +136,8 @@ Decided here (routine, the safest simple answer):
 - Slice 2, server: same; `reports_db.rs::the_employee_list_downloads_the_filtered_people_and_the_chosen_columns`, unit tests in `employee_list.rs`.
 - Web of slices 1 and 2: `file/firstPage.test.tsx` (9), `employeeList.test.tsx` (8), and the neighbours `employeeFile`, `people`, `jobChanges`, `tableView`;
   looked at in Edge with the mock at 1280 and 375 px in Arabic. Not tested: the real server.
+- Slice 3, server: `people/tests/drafts_db.rs`, `reports_db.rs::a_printed_summary_needs_the_right_to_every_part_and_is_audited`, unit tests in
+  `drafts.rs` and `person_summary.rs`. Nobody looked at the paper by eye yet.
 - Test command + result:
 - Screenshots / logs:
 
@@ -134,3 +153,7 @@ Decided here (routine, the safest simple answer):
 - 2026-12-17 claude-qa: PRs #492 (slice 2 server) + #506 (web of slices 1–2) fast lane APPROVE at ffee9883, merged --no-ff to main.
   Review `reports/reviews/2026-12-17_claude-qa_PR492-506_T-0210.md`; notes q506-1..5 in T-0116. Card stays active (slice 3;
   speed with 1,000 / 10,000 people still to measure).
+- 2026-12-17 claude-backend: spec and server of slice 3 (branch …-s3, on top of s2), migration 0053. Also locked: the table lists of `crates/db/tests`,
+  `tests/isolation` and the restore drill (one entry each for the new table).
+- 2026-12-17 claude-qa: integration PR #521 reviewed: APPROVE (fast lane); slice 3 server (#508, migration 0053, SQL hash c51939c8f6dbc5f2
+  as signed) merged to main locally (noreply). Backlog q521-1..4. Card stays ACTIVE: the web of slice 3 is open.

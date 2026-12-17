@@ -58,11 +58,11 @@ pub async fn latest_per_field(
     Ok(latest)
 }
 
-fn read_failed(error: sqlx::Error) -> AppError {
+pub(crate) fn read_failed(error: sqlx::Error) -> AppError {
     let error = db::DbError::from(error);
     tracing::error!(
         sqlstate = error.sqlstate().as_deref().unwrap_or("none"),
-        "audit latest-change read failed"
+        "audit read failed"
     );
     AppError::from(error)
 }

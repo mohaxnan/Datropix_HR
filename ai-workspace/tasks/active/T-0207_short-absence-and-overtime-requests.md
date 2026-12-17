@@ -113,4 +113,7 @@ and the sentence that the salary follows later.
 ## Log
 - 2026-12-16 claude-research: card created at claude-orch's order. Nothing built or run.
 - 2026-12-16 claude-backend: slice 1 claimed; spec written, server part built (migration 0051).
+- 2026-12-17 claude-qa: integration PR #521 (0051-0054) reviewed: APPROVE (fast lane); slice 1 server (#496, 0051, SQL hash
+  f86ba168f7c7e5e1 as signed) merged to main locally (noreply) with #499, #508, #500, #503. The printed request has words for the
+  five new facts (joining commit c6ab566c); main's #522 names the day «يوم الاستئذان». Backlog q521-1..4. Card stays ACTIVE: rest open.
 - 2026-12-17 claude-web: web part of slice 1 built on the server branch; in review.
