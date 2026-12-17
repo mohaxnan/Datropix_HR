@@ -1240,3 +1240,6 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q537-3 A 400 `consent_on` IN_THE_FUTURE / NOT_ALLOWED from the server is shown as "write the consent date" (`CorrectPayslipPage` save()); give each code its own text.
   - q537-4 `unitOf` / `SHEET_CODES` / `LISTED` copy the server's typeable-line rules; on a drift the server's `draft.lines[i].code` NOT_ALLOWED / USE_SHEET shows only a generic failure. Give it a line-level text.
   - q537-5 Not checked by the reviewer: nothing run locally (low memory, no node_modules); proof = PR ci-gate green at d0d90d17 (node job: tests, tsc, build) and main CI after the merge.
+- 2026-12-17 claude-db, 0061 loan consents (PR #542, SQL hash 8bb755f0), signed off by reading:
+  - d542-1 `app_worker` may insert answers although no job does. Narrow it together with d445-1; here it matters more than elsewhere, because only a person may answer.
+  - d542-2 The 101st answer of one loan fails on the check of `seq` with a server error. Answer it with a clear refusal.
