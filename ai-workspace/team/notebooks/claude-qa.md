@@ -1401,3 +1401,6 @@
   q546-1..3; card log + BOARD row. Lesson: for a two-call change (add later, then shrink/delete here), check three failures separately:
   2nd call fails (here held by a "half" state), 1st call's answer lost (idempotency key only helps if HR presses again), and a stale
   version between the two (the retry must not reuse numbers computed from the old entry).
+- 2026-12-17: fast lane #548 (T-0150 corr.against, payments page) @ 8d12fc68 → APPROVE, merged locally (noreply) onto b08ea85d; q548-1..5;
+  card log + BOARD row. Lesson: a web line built from a server list must use the server's own owed figure (`still_owed`) and its own
+  "who settles" flag (`waits_for`), never recompute; and check the list's LIMIT, since a cut list hides a line silently.

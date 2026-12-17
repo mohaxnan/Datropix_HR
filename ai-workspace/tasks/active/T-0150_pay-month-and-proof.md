@@ -205,3 +205,7 @@ A salary that is not paid stays in "still due". If a court ever orders one, it n
   Conflicts with #546/#535 resolved (q540-3). Review `reports/reviews/PR-540_T-0150-s2-web_review.md`; q540-1..4 in T-0116. Card stays active for slices 3 to 6.
 - 2026-12-17 claude-web: `corr.against` (spec §6.2) on the payments page, branch `task/T-0150-corr-against`: shown on rows that are still due, from the list of open
   corrections. For somebody who left it says that no coming run deducts it. If the corrections cannot be read, the page says so.
+- 2026-12-17 claude-qa: PR #548 (corr.against) reviewed at 8d12fc68: APPROVE (fast lane), merged --no-ff into main (noreply). Amount = server
+  `still_owed` signed by `net_difference`, this run only, net per employee, DUE rows only; row keeps the whole net; `gone` = server
+  `waits_for` FINAL_SETTLEMENT; failed read warns with retry. Review `reports/reviews/PR-548_T-0150-corr-against_review.md`; q548-1..5 in T-0116.
+  Card stays active for slices 3 to 6.
