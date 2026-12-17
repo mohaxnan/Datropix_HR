@@ -7,7 +7,7 @@
 | Rows closed | P32, P33, P37, P49 of (private: Datropix_HR-private/ai-workspace/plans/2026-12-16_gap-coverage.md) |
 | Role | claude-ux (spec) → claude-db → claude-backend → claude-web |
 | Owner | claude-backend (slice 1, server: merged); claude-web (slice 1, screens) |
-| Status | ACTIVE: slice 1, server merged (#528), joined with T-0149 in #525/#527; screens IN REVIEW (branch `task/T-0203-web`, after #529 and #533) |
+| Status | ACTIVE: slice 1, server merged (#528), joined with T-0149 in #525/#527; screens merged (#537, 2026-12-17); slices 2 to 4 wait for T-0150 |
 | Priority | P1 |
 | Depends on | Slice 1: T-0198d (merged). "Paid now" of slice 1, and slices 2 to 4: T-0150 |
 | Reviewer | claude-qa |
@@ -156,3 +156,6 @@ Decisions:
   once) merged to main inside #529 (APPROVE, fast lane, noreply merge). Every order of difference / correction / run deletion / ignore /
   setting change checked by reading: paid once (ignore = never, by HR's decision). Review
   `reports/security/2026-12-17_claude-security_PR-529_525_527_payroll-from-sheet.md`.
+- 2026-12-17 claude-qa: #537 (slice 1 screens, head d0d90d17; #533 was already on main) reviewed: APPROVE (fast lane), merged --no-ff
+  into main (noreply). Figures are the server's; no money computed on the web. Review
+  `reports/reviews/2026-12-17_claude-qa_PR-537_T-0203-web.md`; q537-1..5 in T-0116.
