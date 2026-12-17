@@ -172,6 +172,7 @@ fn request(
         start_date: CivilDate::from_naive(start),
         end_date: CivilDate::from_naive(end),
         note: None,
+        paper_file_ids: Vec::new(),
     }
 }
 

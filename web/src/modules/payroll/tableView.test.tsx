@@ -32,6 +32,13 @@ import {
 // The run's table as each person wants it (T-0201): filters, columns, their order, sorting.
 vi.setConfig({ testTimeout: 30_000 });
 
+/** The table is remembered per membership: somebody is signed in. */
+vi.mock('@/modules/auth/session', async (original) => ({
+  ...(await original<typeof import('@/modules/auth/session')>()),
+  useOptionalSession: () => ({ state: { status: 'signed-in', session: { membership_id: 'member-1' } } }),
+}));
+
+const ME = 'member-1';
 const HR = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage]);
 
 function setWidth(wide: boolean) {
@@ -161,14 +168,14 @@ describe('columns', () => {
   });
 
   it('a remembered item this run does not have is left out with a note, and stays remembered', async () => {
-    saveView(undefined, { columns: ['net', 'DEDUCTION:TRAFFIC_FINE'], sort: { by: 'DEDUCTION:TRAFFIC_FINE', down: true } });
+    saveView(ME, { columns: ['net', 'DEDUCTION:TRAFFIC_FINE'], sort: { by: 'DEDUCTION:TRAFFIC_FINE', down: true } });
     const page = await setup();
     const { user } = await page.open();
     expect(page.heads()).toHaveLength(2);
     expect(screen.getByText(/^عمود واحد من اختيارك لا يظهر/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'الأعمدة' }));
     await user.click(screen.getByRole('checkbox', { name: 'الأساسي' }));
-    expect(loadView(undefined).columns).toEqual(['basic', 'net', 'DEDUCTION:TRAFFIC_FINE']);
+    expect(loadView(ME).columns).toEqual(['basic', 'net', 'DEDUCTION:TRAFFIC_FINE']);
   });
 
   it('each person has his own view; only column ids are stored, and broken storage gives the standard table', () => {
@@ -176,6 +183,11 @@ describe('columns', () => {
     expect(window.localStorage.getItem(viewKey('a'))).toBe('{"columns":["net","EARNING:HOUSING"],"sort":{"by":"net","down":true}}');
     expect(loadView('a')).toEqual({ columns: ['net', 'EARNING:HOUSING'], sort: { by: 'net', down: true } });
     expect(loadView('b')).toEqual(DEFAULT_VIEW);
+    // Nobody signed in: nothing is written, so nothing is shared (q493-2).
+    const before = window.localStorage.length;
+    saveView(undefined, { columns: ['net'], sort: null });
+    expect(window.localStorage).toHaveLength(before);
+    expect(loadView(undefined)).toEqual(DEFAULT_VIEW);
     window.localStorage.setItem(viewKey('a'), '{"columns":["net","net","x y",5],"sort":{"by":"nothing"}}');
     expect(loadView('a')).toEqual({ columns: ['net'], sort: null });
     window.localStorage.setItem(viewKey('a'), '{');

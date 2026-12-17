@@ -15,6 +15,7 @@
 mod common;
 pub mod contact;
 pub mod contracts;
+pub mod countries;
 mod crypto;
 pub mod demo;
 pub mod dependants;
@@ -31,6 +32,7 @@ pub mod insights;
 pub mod letters;
 pub mod org_units;
 pub mod overview;
+pub mod papers;
 pub mod payroll;
 mod personal;
 pub mod positions;

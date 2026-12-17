@@ -11,6 +11,7 @@
 //!   in [`decision`]) → LOCKED (a manual human click). One-off entries live on the run;
 //! - [`entry_files`] — who may attach, open and remove the files of an entry (T-0111 F3);
 //! - [`company_names`] — the company's own entry names: rename, stop, use again (T-0170);
+//! - [`run_table`] — the salary table of a run as an Excel workbook: the people and columns on the screen (T-0201);
 //! - [`entry_import`] — the entries of an open run from one Excel file: template, check, save, refused
 //!   rows (T-0170);
 //! - [`entry_names`] — what an entry is called: a listed type or a free name the company remembers,
@@ -50,6 +51,7 @@ mod overtime;
 pub mod payslip_pdf;
 pub mod payslips;
 pub mod reporting;
+pub mod run_table;
 pub mod runs;
 pub mod time_locks;
 pub mod work_days;

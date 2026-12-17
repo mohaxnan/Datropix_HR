@@ -150,6 +150,10 @@ export function answerErrors(fields: readonly FormField[], answers: Record<strin
       case 'MULTI_CHOICE':
         if (!Array.isArray(value) || value.some((code) => !field.options?.some((option) => option.code === code))) add(key, 'INVALID_VALUE');
         break;
+      case 'ATTACHMENT':
+        if (!Array.isArray(value)) add(key, 'INVALID_VALUE');
+        else if (value.length > (field.max_files ?? 1)) add(key, 'OUT_OF_RANGE');
+        break;
       case 'YES_NO':
         if (typeof value !== 'boolean') add(key, 'INVALID_VALUE');
         break;

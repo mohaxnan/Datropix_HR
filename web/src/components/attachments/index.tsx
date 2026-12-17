@@ -8,6 +8,7 @@ import { InlineMessage } from '@/components/ui/field';
 import type { AttachmentsProps } from './AttachmentControl';
 
 export type { AttachmentsProps, AttachmentsSummary } from './AttachmentControl';
+export { type HeldFile, UNSENT_OWNER_TYPE, type UnsentFiles, noUnsentFiles, unsentIds, unsentProblem } from './unsentFiles';
 
 const loadControl = () => import('./AttachmentControl');
 

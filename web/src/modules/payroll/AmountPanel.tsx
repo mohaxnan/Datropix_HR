@@ -1,0 +1,242 @@
+import { type ReactNode, useRef, useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogDescription, DialogTitle, DrawerContent } from '@/components/ui/dialog';
+import { InlineMessage } from '@/components/ui/field';
+import { useMonthLabel } from '@/modules/time/timeUi';
+import { itemSums, linesOf } from './amountParts';
+import { CarriedForwardSection } from './CarriedForward';
+import { Lines, Section } from './EmployeePayPanel';
+import { carriedOf, itemKey, linesOfKind } from './payrollModel';
+import type { ComparisonItem, PayLine, PayrollRun, Payslip, RunComparison, RunEntry } from './payrollTypes';
+import { Sar } from './payrollUi';
+import { usePayrollTranslation } from './usePayrollTranslation';
+import { WorkDaysSection } from './WorkDays';
+
+/** An amount of the table as the button that opens its parts. Nothing is in a zero, so it stays a figure. */
+export function AmountButton({ halalas, signed, about, onOpen }: { halalas: number; signed?: boolean; /** Column and person. */ about: string; onOpen: () => void }) {
+  if (halalas === 0) return <Sar halalas={0} />;
+  return (
+    <button
+      type="button"
+      data-amount
+      aria-haspopup="dialog"
+      className="cursor-pointer rounded-input underline decoration-dotted underline-offset-4 outline-none hover:decoration-solid focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
+      onClick={onOpen}
+    >
+      <Sar halalas={halalas} signed={signed} /> <span className="sr-only">({about})</span>
+    </button>
+  );
+}
+
+/** The frame of both panels: beside the table, and the focus goes back to the amount. */
+function Frame({ title, description, onClose, children }: { title: string; description: ReactNode; onClose: () => void; children: (leaveFor: (next: () => void) => void) => ReactNode }) {
+  const { t } = usePayrollTranslation();
+  const [opener] = useState(() => document.activeElement);
+  const next = useRef<(() => void) | null>(null);
+  return (
+    <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
+      <DrawerContent
+        closeLabel={t('panel.close')}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+          // The next panel opens from the amount too, so that its focus has a way back.
+          next.current?.();
+        }}
+      >
+        <div className="flex flex-col gap-1 border-b border-border px-4 py-4 sm:px-6">
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
+        </div>
+        <div className="flex min-h-0 grow flex-col gap-6 overflow-y-auto px-4 py-4 sm:px-6">
+          {children((then) => {
+            next.current = then;
+            onClose();
+          })}
+        </div>
+      </DrawerContent>
+    </Dialog>
+  );
+}
+
+function Net({ label, halalas }: { label: string; halalas: number }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-card bg-muted p-4">
+      <span className="font-semibold">{label}</span>
+      <span className="text-xl font-bold">
+        <Sar halalas={halalas} unit />
+      </span>
+    </div>
+  );
+}
+
+/** What one amount of one employee is made of (T-0201): the lines of his payslip, each with its days, hours, rate and source. */
+export function AmountPanel({
+  run,
+  payslip,
+  name,
+  column,
+  columnLabel,
+  entries,
+  pending,
+  lineLabel,
+  diff,
+  comparison,
+  onWhole,
+  onClose,
+}: {
+  run: PayrollRun;
+  payslip: Payslip;
+  name: string;
+  column: string;
+  columnLabel: string;
+  /** His entries that are in the numbers. */
+  entries: readonly RunEntry[];
+  /** Something was entered or changed after the calculation. */
+  pending: boolean;
+  lineLabel: (line: PayLine) => string;
+  diff: ComparisonItem | undefined;
+  comparison: RunComparison | null;
+  /** Opens everything about his pay. */
+  onWhole: () => void;
+  onClose: () => void;
+}) {
+  const { t } = usePayrollTranslation();
+  const monthLabel = useMonthLabel();
+  const lines = linesOf(payslip.lines, column);
+  const parts = { entries, lineLabel };
+  const changed = (diff?.changed_codes ?? []).map((code) => {
+    const printed = comparison?.names?.find((one) => one.code === code);
+    return lineLabel({ code, name_ar: printed?.name_ar, name_en: printed?.name_en } as PayLine);
+  });
+  return (
+    <Frame
+      title={t('amount.title', { column: columnLabel, name })}
+      description={
+        <>
+          <bdi dir="ltr" className="font-mono">{payslip.employee_code}</bdi> · {t('panel.month', { month: monthLabel(run.month) })}
+        </>
+      }
+      onClose={onClose}
+    >
+      {(leaveFor) => (
+        <>
+          {pending ? <InlineMessage tone="warning">{t('amount.pending')}</InlineMessage> : null}
+          {column === 'net' ? (
+            <>
+              <Net label={t('payslip.net')} halalas={payslip.net_amount} />
+              <p className="text-sm text-muted-foreground">{t('amount.netIs')}</p>
+              <Lines {...parts} title={t('payslip.earnings')} lines={linesOfKind(payslip.lines, 'EARNING')} total={payslip.gross_amount} />
+              <Lines {...parts} title={t('payslip.deductions')} lines={linesOfKind(payslip.lines, 'DEDUCTION')} total={payslip.deduction_amount} />
+            </>
+          ) : column === 'diff' ? (
+            <>
+              <dl className="flex flex-col gap-2 text-sm">
+                {[
+                  { label: t('amount.now', { month: monthLabel(run.month) }), halalas: diff?.current_net ?? 0 },
+                  { label: t('amount.before', { month: comparison ? monthLabel(comparison.previous_month) : '' }), halalas: diff?.previous_net ?? 0 },
+                ].map(({ label, halalas }) => (
+                  <div key={label} className="flex justify-between gap-4 border-b border-border pb-2">
+                    <dt>{label}</dt>
+                    <dd><Sar halalas={halalas} /></dd>
+                  </div>
+                ))}
+                <div className="flex justify-between gap-4 font-semibold">
+                  <dt>{columnLabel}</dt>
+                  <dd><Sar halalas={diff?.net_difference ?? 0} signed unit /></dd>
+                </div>
+              </dl>
+              {changed.length > 0 ? (
+                <Section title={t('amount.changed')}>
+                  <ul className="list-disc ps-5 text-sm">{changed.map((label, index) => <li key={`${label}-${index}`}>{label}</li>)}</ul>
+                </Section>
+              ) : null}
+            </>
+          ) : (
+            <Lines {...parts} title={columnLabel} lines={lines} total={lines.reduce((sum, line) => sum + line.amount, 0)} />
+          )}
+          {column === 'basic' && payslip.work_days ? <WorkDaysSection days={payslip.work_days} /> : null}
+          {column === 'deductions' || column === 'net' ? <CarriedForwardSection lines={carriedOf(payslip)} /> : null}
+          <div>
+            <Button type="button" variant="outline" className="max-md:h-11" onClick={() => leaveFor(onWhole)}>
+              {t('amount.whole')}
+            </Button>
+          </div>
+        </>
+      )}
+    </Frame>
+  );
+}
+
+/** What a total of the last row is made of: its items over the people shown, with how many have each. */
+export function TotalPanel({
+  run,
+  payslips,
+  column,
+  columnLabel,
+  lineLabel,
+  onClose,
+}: {
+  run: PayrollRun;
+  /** The people shown. */
+  payslips: readonly Payslip[];
+  column: string;
+  columnLabel: string;
+  lineLabel: (line: PayLine) => string;
+  onClose: () => void;
+}) {
+  const { t } = usePayrollTranslation();
+  const monthLabel = useMonthLabel();
+  const sums = (title: string, pick: (lines: readonly PayLine[]) => PayLine[]) => {
+    const items = itemSums(payslips, pick);
+    return (
+      <Section title={title}>
+        <table className="w-full text-sm">
+          <caption className="sr-only">{title}</caption>
+          <thead className="sr-only">
+            <tr>
+              <th scope="col">{t('payslip.item')}</th>
+              <th scope="col">{t('payslip.amount')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.map(({ line, people, amount }) => (
+              <tr key={itemKey(line)} className="border-b border-border">
+                <th scope="row" className="py-2 text-start font-normal wrap-anywhere">
+                  {lineLabel(line)} <span className="block text-xs text-muted-foreground">{t('amount.people', { count: people })}</span>
+                </th>
+                <td className="py-2 text-end align-top"><Sar halalas={amount} /></td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot className="font-semibold">
+            <tr>
+              <th scope="row" className="py-2 text-start">{t('payslip.total')}</th>
+              <td className="py-2 text-end"><Sar halalas={items.reduce((sum, item) => sum + item.amount, 0)} unit /></td>
+            </tr>
+          </tfoot>
+        </table>
+      </Section>
+    );
+  };
+  return (
+    <Frame
+      title={t('amount.totalTitle', { column: columnLabel })}
+      description={`${t('amount.people', { count: payslips.length })} · ${t('panel.month', { month: monthLabel(run.month) })}`}
+      onClose={onClose}
+    >
+      {() =>
+        column === 'net' ? (
+          <>
+            <Net label={t('payslip.net')} halalas={payslips.reduce((sum, payslip) => sum + payslip.net_amount, 0)} />
+            <p className="text-sm text-muted-foreground">{t('amount.netIs')}</p>
+            {sums(t('payslip.earnings'), (lines) => linesOfKind(lines, 'EARNING'))}
+            {sums(t('payslip.deductions'), (lines) => linesOfKind(lines, 'DEDUCTION'))}
+          </>
+        ) : (
+          sums(columnLabel, (lines) => linesOf(lines, column))
+        )
+      }
+    </Frame>
+  );
+}

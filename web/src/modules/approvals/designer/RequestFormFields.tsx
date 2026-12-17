@@ -5,10 +5,12 @@ import { useVisibleEmployees } from '@/modules/people/employeeDirectory';
 import type { FormField } from '../approvalsTypes';
 import { usePersonLabel, usePick } from '../approvalsUi';
 import { useApprovalsTranslation } from '../useApprovalsTranslation';
+import { FileAnswer, FileAnswerSample } from './FileAnswer';
 import {
   type AnswerErrors,
   type AnswerValue,
   type DateRangeValue,
+  type FilesValue,
   type FormValues,
   dateBounds,
   isVisible,
@@ -28,6 +30,8 @@ export function RequestFormFields({
   onChange,
   idPrefix = 'answer',
   readOnly = false,
+  sampleFiles = readOnly,
+  requestId,
 }: {
   fields: readonly FormField[];
   values: FormValues;
@@ -37,6 +41,10 @@ export function RequestFormFields({
   idPrefix?: string;
   /** Preview only: inputs work but nothing is sent. */
   readOnly?: boolean;
+  /** File fields only say what they are: nothing is uploaded from here. */
+  sampleFiles?: boolean;
+  /** A returned request being corrected: its files are listed too. */
+  requestId?: string;
 }) {
   const { t } = useApprovalsTranslation();
   const pick = usePick();
@@ -68,6 +76,8 @@ export function RequestFormFields({
           name={`${idPrefix}-${field.key}`}
           onChange={(value) => onChange(field.key!, value)}
           readOnly={readOnly}
+          sampleFiles={sampleFiles}
+          requestId={requestId}
         />
       ))}
     </div>
@@ -82,6 +92,8 @@ function AnswerInput({
   name,
   onChange,
   readOnly,
+  sampleFiles,
+  requestId,
 }: {
   field: FormField;
   value: AnswerValue;
@@ -90,6 +102,8 @@ function AnswerInput({
   name: string;
   onChange: (value: AnswerValue) => void;
   readOnly: boolean;
+  sampleFiles: boolean;
+  requestId?: string;
 }) {
   const { t } = useApprovalsTranslation();
   const pick = usePick();
@@ -237,6 +251,9 @@ function AnswerInput({
           ))}
         </ChoiceGroup>
       );
+    case 'ATTACHMENT':
+      if (sampleFiles) return <FileAnswerSample field={field} />;
+      return <FileAnswer field={field} value={value as FilesValue} error={error} requestId={requestId} onChange={onChange} />;
     case 'EMPLOYEE':
       return <EmployeeInput label={label} help={help} error={error} required={required} name={name} value={textValue} onChange={onChange} />;
     default:
