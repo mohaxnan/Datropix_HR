@@ -382,6 +382,7 @@ describe('carried to next month (T-0125)', () => {
     });
     expect(carriedTotal(carried)).toBe(75_000);
     expect(carryReasons(carried)).toEqual(['ART_70_MONTHLY_PENALTY_CAP', 'ART_93_HALF_WAGE_CAP']);
+    expect(carryReasons([{ code: 'ATTENDANCE_DIFFERENCE_2026_11', amount: 1, reason: 'CONSENT_MISSING' }])).toEqual(['CONSENT_MISSING']);
     // Every reason of the contract is explained (T-0154 B3).
     const damage = (['OBJECTION_PENDING', 'NO_CONTRACT', 'OBJECTION_WINDOW', 'ART_91_MONTHLY_DAMAGE_CAP'] as const).map((reason) => ({ code: 'CUSTODY_DAMAGE', amount: 1, reason }));
     expect(carryReasons(damage)).toEqual(['ART_91_MONTHLY_DAMAGE_CAP', 'OBJECTION_WINDOW', 'OBJECTION_PENDING', 'NO_CONTRACT']);

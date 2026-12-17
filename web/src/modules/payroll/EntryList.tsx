@@ -4,6 +4,8 @@ import { Button } from '@/components/ui/button';
 import { DeleteEntryDialog, EntryDialog } from './EntryDialog';
 import { EntryFilesButton, EntryFilesDialog } from './EntryFiles';
 import { LegalHint } from './LegalHints';
+import { useDateFormatters } from '@/lib/date';
+import { PRIOR_OVERPAYMENT } from './payrollModel';
 import type { PayrollRun, RunEntry } from './payrollTypes';
 import { CorrectedNote, EntryValue, useLineLabel } from './payrollUi';
 import { usePayrollTranslation } from './usePayrollTranslation';
@@ -87,6 +89,7 @@ export interface EntryListProps {
 export function EntryList({ run, items, entries, isNew, editable, kinds = false, onEdited, onDeleted, onEmptied, onFilesClosed, onRefused, onStale }: EntryListProps) {
   const { t } = usePayrollTranslation();
   const lineLabel = useLineLabel();
+  const dates = useDateFormatters();
   const [removing, setRemoving] = useState<RunEntry | null>(null);
   const [editing, setEditing] = useState<RunEntry | null>(null);
   const [filesOf, setFilesOf] = useState<RunEntry | null>(null);
@@ -105,6 +108,11 @@ export function EntryList({ run, items, entries, isNew, editable, kinds = false,
               {entry.note ? (
                 <p className="text-muted-foreground wrap-anywhere">
                   {t('col.note')}: {entry.note}
+                </p>
+              ) : null}
+              {entry.code === PRIOR_OVERPAYMENT && entry.kind === 'DEDUCTION' ? (
+                <p className={entry.consent_on ? 'text-muted-foreground' : 'text-warning-fg'}>
+                  {entry.consent_on ? t('consent.given', { date: dates.civil(entry.consent_on) }) : t('consent.none')}
                 </p>
               ) : null}
               {isNew(entry) ? <p className="text-xs text-warning-fg">{t('row.uncalculated')}</p> : <CorrectedNote entry={entry} stale={run.needs_recalculation} />}

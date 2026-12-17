@@ -14,6 +14,7 @@ import { PAYROLL_PATHS } from './paths';
 import { payrollApi } from './payrollApi';
 import type { PayrollRun } from './payrollTypes';
 import { Sar, useLegalEntities } from './payrollUi';
+import { AllowedByCourt } from './sending/AllowedByCourt';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
 /** True for an approvals request that a payroll run created ("send for approval"). */
@@ -35,6 +36,8 @@ function submittedFacts(request: ApprovalRequest) {
     gross: value('gross_total', 'money')?.halalas ?? null,
     deductions: value('deduction_total', 'money')?.halalas ?? null,
     net: value('net_total', 'money')?.halalas ?? null,
+    aboveHalf: value('above_half_count', 'count')?.n ?? null,
+    aboveHalfTotal: value('above_half_total', 'money')?.halalas ?? null,
   };
 }
 
@@ -143,6 +146,7 @@ function WithRun({ runId, request, facts, complete }: { runId: string; request: 
           {t('approval.notInRequest')}
         </InlineMessage>
       ) : null}
+      {asSent ? <CourtNames runId={run.id} wanted={!!facts.aboveHalf} /> : null}
       {asSent && run.warning_count > 0 ? (
         <InlineMessage tone="warning" className="mt-4">
           {t('run.keptWarnings', { count: run.warning_count })}
@@ -157,6 +161,23 @@ function WithRun({ runId, request, facts, complete }: { runId: string; request: 
         </Link>
       </p>
     </>
+  );
+}
+
+/** Who they are: the request only counts them. */
+function CourtNames({ runId, wanted }: { runId: string; wanted: boolean }) {
+  const { t } = usePayrollTranslation();
+  const client = useApiClient();
+  const { state, reload } = useApiLoad(() => payrollApi.sendingStops(client, runId), [client, runId]);
+  if (state.status === 'ready') return <AllowedByCourt items={state.data.allowed_by_court ?? []} />;
+  if (state.status === 'loading' || !wanted) return null;
+  return (
+    <InlineMessage tone="warning" role="alert" className="mt-4">
+      <p>{t('allowed.failed')}</p>
+      <Button type="button" size="sm" variant="outline" className="mt-2" onClick={reload}>
+        {t('approval.retry')}
+      </Button>
+    </InlineMessage>
   );
 }
 
@@ -176,6 +197,8 @@ function Figures({ facts, run, entity: fromRun }: { facts: Facts; run: FromRun |
     ...(employees !== null ? [{ label: t('totals.employees'), value: <span className="tabular-nums">{employees}</span> }] : []),
     ...(gross !== null ? [{ label: t('totals.gross'), value: <Sar halalas={gross} unit /> }] : []),
     ...(deductions !== null ? [{ label: t('totals.deductions'), value: <Sar halalas={deductions} unit /> }] : []),
+    ...(facts.aboveHalf ? [{ label: t('allowed.count'), value: <span className="tabular-nums">{facts.aboveHalf}</span>, strong: true }] : []),
+    ...(facts.aboveHalfTotal ? [{ label: t('allowed.total'), value: <Sar halalas={facts.aboveHalfTotal} unit /> }] : []),
     ...(net !== null ? [{ label: t('totals.net'), value: <Sar halalas={net} unit />, strong: true }] : []),
   ];
   return (

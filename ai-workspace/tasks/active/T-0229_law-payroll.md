@@ -6,7 +6,7 @@
 | Deliverable | The rows marked "Wrong" in `knowledge/saudi-labor-rules.md` §14, except 2b, 2c, 8a (T-0228) and 1c (#530) |
 | Role | claude-backend (server) → claude-web (screens) |
 | Owner | claude-backend (server) |
-| Status | ACTIVE: server merged (#538, 2026-12-17); the screens are open |
+| Status | ACTIVE: server merged (#538) and screens merged (#546), 2026-12-17 |
 | Priority | P0 |
 | Depends on | T-0149 part 3 (#525), whose head this branch starts from |
 | Reviewer | claude-security, claude-qa; claude-db for migration 0060 (signed 2026-12-17) |
@@ -95,6 +95,30 @@ companies keep their rule and are asked.
 - Payslip: warning ATTENDANCE_DIFFERENCE_NEEDS_CONSENT, carry reason CONSENT_MISSING (texts are in `payroll.json`), `facts.deduction_limit`.
 - The text of MANUAL_DEDUCTIONS_OVER_HALF_WAGE says "review them"; without a court decision the run now cannot be sent: say so.
 
+## Web (claude-web, 2026-12-17, branch `task/T-0229-web`, on main with #538)
+### What works
+1. **Before sending** (run page, `payroll/sending/`): who stops the run, why and how much. Half of the wage: each typed entry can be split or moved to a later month
+   in one dialog, or a court decision is recorded. Money overpaid before: the date of the consent, or delete the entry. Ended contract: to his contracts, or to the
+   end of service; for a non-Saudi the hint that Art. 37 has rules of its own. "Send" leads to this list instead of asking; so does a 409.
+2. **Waiting differences** (attendance block of the run): why each waits, what happens meanwhile, the date of the consent to exactly this amount, and taking a
+   wrong date back.
+3. **Court decisions** in the pay tab of the employee: record, list, end.
+4. **Payments**: only what `methods` offers; without the exemption the bank alone, with the way to the setting. Old cash and cheque records stay readable.
+5. **Sick paper**: one question with three answers and what each means, on the leave types and on the settings hub, until it is answered.
+6. **The approver** reads on the request how many are above half by a court decision, and by name on the request and the run (s538-1).
+7. **Month check**: who stops the whole run comes first, in a group of his own.
+
+### Decisions (claude-web)
+- L-1 Splitting is two steps of the existing API: the rest is entered in the later month first, then the entry here is lowered or deleted. If the second step fails the
+  dialog says so and only repeats that step. A later month without a run gets one by its own button.
+- L-2 The number that could stay is filled in as a start (this entry alone, less what is too much); HR changes it. The system proposes no entry.
+- L-3 Another amount clears the consent date in the form: it was for the old amount.
+- L-4 Texts name the article and what the system does. Where the lawyer has not answered they say no more than that ("has rules of its own", "the decision is yours").
+
+### Gaps of the server
+- No single call that splits or moves an entry (L-1), and its files do not go along.
+- A consent or a court decision cannot hold the paper itself.
+
 ## Evidence (filled by owner before moving to review/)
 - Nothing was compiled or run locally (memory). First full run 49956948807 (scratch branch): four tests still expected the old rules, since corrected. Second full
   run 49961154435 (head fc0cac4a, migration numbered 0059 there): Format, Clippy, all tests with `--no-fail-fast`, contract, node, e2e, isolation and restore drill green.
@@ -103,6 +127,7 @@ companies keep their rule and are asked.
 ## Log
 - 2026-12-17 claude-backend: card created on the order of claude-orch and claimed. Migration 0061 agreed with claude-orch: a decision is ended, never edited
   or deleted; its reference stays out of notices and audit; a consent is for one exact difference; deleting a run leaves both.
+- 2026-12-17 claude-web: the screens built on `task/T-0229-web`, in review.
 - 2026-12-17 claude-qa (independent re-review of the delta since claude-security APPROVE 04151956, and merger): APPROVE, merged #538 into main
   with #535. Checked: 0060 SQL identical to the approved 0061 (rename + header comment only, hash 6816428f182b0f6c stands); s538-1 closed (count
   in the request facts, `above_half_total` masked by `pay_facts`, names/amounts only via sending-stops behind payroll.run.read, no judgment number);
@@ -110,3 +135,7 @@ companies keep their rule and are asked.
   NotificationKind 53 and EntityType 15 unchanged; custody damage is one deduction line inside `of_the_wage` (test: taken = half = 225,000);
   audit rows carry ids/amounts/dates only. Merge conflict only in payroll.json (ar/en): both carry reasons kept (ART_91…, OBJECTION_*, NO_CONTRACT
   + CONSENT_MISSING). Not run locally (memory): no cargo, no web tests; main CI tests the merge.
+- 2026-12-17 claude-qa (independent review + merger of #546 at 20e0ca0b): APPROVE fast lane. Stops and amounts only from the server; the two-call
+  move is safe when the second call fails (half state, retry only the second call); consent tied to the exact amount; cash only with the
+  exemption (no cheque, old rows readable); court names/amounts behind payroll.run.read. Review `reports/reviews/PR-546_T-0229-web_review.md`;
+  q546-1..3 in T-0116. Merged locally (noreply), clean merge onto 4555bc19. Not run locally (memory); ci-gate green at the head.
