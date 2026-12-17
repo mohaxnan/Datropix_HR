@@ -484,6 +484,7 @@
       "AFTER_CLOSE": "A day after the sheet closed",
       "EXCLUSION": "Was left out of the sheet",
       "SHORT_ABSENCE": "A short absence was approved or taken back",
+      "OVERTIME_REQUEST": "An overtime request was approved or taken back",
       "other": "The day changed after the confirmation",
       "EMPLOYMENT": "The hire date or the end of service changed"
     },

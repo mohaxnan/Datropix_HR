@@ -51,6 +51,7 @@ const KIND_ICONS: Record<string, LucideIcon> = {
   ATTENDANCE_CONFIRMED: CalendarCheckIcon,
   ATTENDANCE_DIFFERENCE_ADDED: CalendarClockIcon,
   SHORT_ABSENCE_WITHDRAWN: CalendarClockIcon,
+  OVERTIME_REQUEST_WITHDRAWN: CalendarClockIcon,
 };
 
 /** The kind's icon (a bell for a kind this build does not know). */

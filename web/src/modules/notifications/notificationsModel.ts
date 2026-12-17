@@ -54,6 +54,8 @@ export const KNOWN_KINDS = [
   'LEAVE_CANCELLED',
   // T-0207: HR took back an approved short absence of his (its day only; the reason stands on the request).
   'SHORT_ABSENCE_WITHDRAWN',
+  // The same of an approved overtime request.
+  'OVERTIME_REQUEST_WITHDRAWN',
   // T-0206: somebody reminded the approver, or the time limit of his step is near.
   'APPROVAL_REMINDER',
   // T-0206: his step was given to somebody else or decided in his place; the reason stands on the request.
@@ -219,6 +221,7 @@ export function sentenceKey(n: Notification): { key: string; counted?: { key: 'w
     case 'LOAN_COMPLETED':
     case 'LEAVE_CANCELLED':
     case 'SHORT_ABSENCE_WITHDRAWN':
+    case 'OVERTIME_REQUEST_WITHDRAWN':
     case 'CUSTODY_DISPUTED':
     case 'CUSTODY_REQUEST_WAITING':
     case 'CUSTODY_RETURN_DUE':

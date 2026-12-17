@@ -110,6 +110,21 @@ HR for that day, and payroll goes on reading accepted minutes only. So there is 
 - No new limit: the yearly sum and the daily cap already stand on the row (R-WH-09).
 - Typed and sheet overtime together stay as T-0149 P4 has them: a typed number has no day, so only a person can say whether it is the same hour.
 
+### For claude-web (slice 2)
+| Call | For |
+|---|---|
+| `GET /v1/time/overtime-requests/preview?work_date&minutes&employee_id` | while the form is filled: `worked_minutes` (null = the day is not over), `min_minutes`, `counted_without_request`, `problem`, `effect` |
+| `POST /v1/time/overtime-requests` `{employee_id?, work_date, minutes, reason}` | send. Refusals: the names of `problem`, as 400 (`work_date`, `minutes`), ALREADY_ASKED as 409 |
+| `GET /v1/time/overtime-requests`, `GET …/{id}` | my requests, the approver's view |
+| `POST …/{id}/withdrawal` `{reason}` | take an approved one back |
+| month sheet rows | `overtime_requests` (PENDING, APPROVED, REJECTED) on every row; `overtime.requested_minutes`, `overtime.offered_minutes` |
+| differences | cause OVERTIME_REQUEST; `after.overtime_requested_minutes` beside `overtime_waiting_minutes` |
+Request facts: `work_date`, `minutes`, `worked_minutes` (only when the day was over).
+- **"Accept" must send `offered_minutes`**, also when many rows are accepted at once. `minutes` without a reason is refused (REASON_REQUIRED) where
+  fewer were approved. On a difference the proposal is the smaller of the two numbers, or the waiting one without a request.
+- Still missing on the web: the page, `TYPE_SCREENS.overtime_request` (until then the request picker leads to the attendance page), words for the facts, the mocks.
+- Say on the form: the approval is not the payment; with `effect` ENTERED_BY_HAND HR still has to enter it.
+
 ## Files / areas locked
 - Hot spots, one card at a time: backend/migrations/<next, reserved by orch>, contracts/openapi.yaml, packages/api-client/src/**
 - backend/crates/attendance/**, backend/crates/approvals/src/templates.rs (two types), web/src/modules/time/**, web/src/modules/approvals/ownScreen.ts, mocks and i18n files
@@ -142,6 +157,11 @@ HR for that day, and payroll goes on reading accepted minutes only. So there is 
   registry with four FK probes, the check of built-in request facts. Not tested: a week of an hours-per-week pattern with an approved absence;
   a night shift; the PDF and Excel of the sheet do not show the covered minutes.
 
+- Slice 2, server: nothing compiled or run locally (memory); CI is the test. `rustfmt` read every changed file; the client was generated.
+  Tests: `attendance/tests/overtime_request_db.rs` (4), `payroll/tests/overtime_request_pay_db.rs` (2: one hour from request, sheet and entry;
+  approved after the salary), unit tests in `overtime_request.rs`, `sheet/days.rs`, `sheet/value.rs`, `sheet/write.rs`, permission matrix, isolation
+  registry with four FK probes. Not tested: a holiday or rest day with a request from end to end, a night shift, the PDF and Excel of the
+  sheet (they do not show the request), two legal entities in one month.
 - Slice 1, web: see the daily report 2026-12-17_0330_claude-web_T-0207.md for what was run.
 
 ## Log

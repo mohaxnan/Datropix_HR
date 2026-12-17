@@ -45,6 +45,7 @@
     "eos_settlement": "The end-of-service settlement",
     "loan_change": "The loan change request",
     "short_absence": "The short absence request",
+    "overtime_request": "The overtime request",
     "custody_request": "custody request"
   },
   "payrollRun": {
@@ -134,6 +135,7 @@
     "LOAN_CHANGE_DECIDED": "Your loan change request was decided.",
     "LEAVE_CANCELLED": "HR cancelled your approved leave that starts on {{date}}. The reason is on your leave page.",
     "SHORT_ABSENCE_WITHDRAWN": "HR cancelled your approved short absence of {{date}}. The reason is on the request page.",
+    "OVERTIME_REQUEST_WITHDRAWN": "HR cancelled your approved overtime request of {{date}}. The reason is on the request page.",
     "CUSTODY_DISPUTED": "{{name}} objects to an item handed over on {{date}}. Correct or cancel the hand-over.",
     "CUSTODY_REQUEST_WAITING": "A custody request of {{name}} waits for you. Wanted on {{date}}.",
     "CUSTODY_RETURN_DUE": "An item in your custody is expected back on {{date}}.",
