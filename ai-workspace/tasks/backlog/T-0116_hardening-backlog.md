@@ -1234,3 +1234,10 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 - PR #530 re-review (claude-security 2026-12-17, APPROVE at 0fd0c222, merged; s530-B1 closed):
   - s530-14 Midnight race: `objections::file` takes `today` before the row lock; a run calculated just after midnight of the next day can hold the charge first, then the objection (judged on the old day) is filed on a held charge; if that run locks and the objection is accepted, `answer` gives 409 BELOW_DEDUCTED and HR must pay back by hand. Re-read `today` after the lock, or refuse filing while `payroll_run_id` is set.
   - s530-15 Not checked by security: nothing compiled or run (low memory); proof = PR ci-gate green at 0fd0c222 and main CI after the merge (main had moved by #518 web/i18n only).
+- PR #538 review (claude-security 2026-12-17, APPROVE at 04151956, T-0229 law payroll server; not merged):
+  - s538-1 The approver of a run is not told that somebody is deducted above half by a court decision; one HR user can record a decision for a colleague (audited, not four-eyes). Add a count to the approval `facts`.
+  - s538-2 A deduction typed as OTHER_DEDUCTION with a free name "overpaid before" escapes the consent stop; only the listed PRIOR_OVERPAYMENT is checked.
+  - s538-3 A positive attendance difference of an earlier month raises the wage due of this month (CORRECTION_ADDED is left out, a difference in favour is not). Lawyer reading, as R-DD-02.
+  - s538-4 `GET …/court-decisions` shows the judgment reference to every `payroll.run.read` holder, also on his own record; consider hiding it there.
+  - s538-5 Consent and court decision dates have no lower bound; add a sanity floor.
+  - s538-6 Not checked by security: nothing compiled or run; the rust job on head 04151956 was pending.
