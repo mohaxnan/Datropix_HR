@@ -1196,3 +1196,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - s529-3 q525-1 fix keeps the sheet share of a sick day taken back after the confirmation, while the other sick days of the month are tiered by the leave module as it is now (without that day): a day near a tier edge can be counted once at the old tier (sheet) and the next day at the new one. Difference HR settles makes it right; check with a 30/31-day edge test.
   - s529-4 Not checked by security: nothing compiled or run (low memory); merge onto main read by hunk (main brought only T-0227 web: PayrollRunPage, monthModel, payrollModel, settings files auto-merged, read whole); PR CI on d53b01fb all green incl. rust (run 49954995699); main CI runs on the push.
   - q529-6 Not checked by qa: no vitest/tsc/cargo/browser run (low memory); proof = PR CI on 73112631 (node, e2e, contract, isolation green; `rust` still running, not seen).
+- 2026-12-17 claude-qa (PR #518 T-0150 slice 1 web, APPROVE, merged):
+  - q518-1 `summary.not_received` is never shown: tiles show due + paid only, so with a denial due + paid ≠ to pay, and the "paid" tile is smaller than the "paid" tab (its rows include NOT_RECEIVED) → a third figure "said nothing arrived" (claude-web).
+  - q518-2 list of runs (`RunPaymentState`): PARTLY with due 0 and only denials reads "0 left · 0.00" → name the denials there (claude-web).
+  - q518-3 refusal codes NOT_IN_RUN, DUPLICATE, RECEIVED_BY_EMPLOYEE, RECEIPT_RECORDED, ALREADY_RECEIVED fall to the generic "changed, now <status>" sentence → own sentences (claude-web).
+  - q518-4 Not checked by qa: no vitest/tsc/browser run (low memory); proof = PR CI green on 0f2d4d7e; the merge onto 9ef30cb8 (3 code hunks with #529) only by reading — main CI proves it.

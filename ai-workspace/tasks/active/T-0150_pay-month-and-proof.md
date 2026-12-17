@@ -181,3 +181,6 @@ under the next net, not inside it (D5). Open legal points: spec §15. Questions 
   of the payslip list, so the salary table has them too: its names came from the employee list, whose first page holds 200 people.
 - 2026-12-17 claude-security: integration PR #528 (0055-0058) reviewed: APPROVE (fast lane), merged --no-ff into main (noreply). Slice 1
   (#509, 0056) and slice 2 (receipts, 0057) are on main. q528-4/5 in T-0116.
+- 2026-12-17 claude-qa: PR #518 (web of slice 1) reviewed at 0f2d4d7e: APPROVE (fast lane), merged --no-ff into main (noreply) onto 9ef30cb8,
+  conflicts with #529 kept both sides. Review `reports/reviews/PR-518_T-0150-s1-web_review.md`; q518-1..4 in T-0116 (the "not received" sum
+  is not shown yet). Card stays active for slices 3 to 6.
