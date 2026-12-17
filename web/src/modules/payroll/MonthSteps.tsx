@@ -5,17 +5,17 @@ import { useDateFormatters } from '@/lib/date';
 import { usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { usePick } from '@/modules/approvals/approvalsUi';
-import { type MonthState, type MonthStep, nextAction, nextKey } from './monthModel';
+import { type MonthState, type ShownStep, nextAction, nextKey, shownMonth } from './monthModel';
 import { PAYROLL_PATHS } from './paths';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
-const ICONS = { DONE: CheckIcon, NOW: CircleDotIcon, LATER: CircleDashedIcon, PASSED: MinusIcon } as const;
+const ICONS = { DONE: CheckIcon, NOW: CircleDotIcon, LATER: CircleDashedIcon, PASSED: MinusIcon, APART: MinusIcon } as const;
 
 /** Whom a step waits for, as a sentence; null when the server cannot know it yet. */
 function useWaitsFor() {
   const { t } = usePayrollTranslation();
   const pick = usePick();
-  return (step: MonthStep): string | null => {
+  return (step: ShownStep): string | null => {
     const { waits_for_count: all, waits_for: named } = step;
     if (step.waits_for_you) return all > 1 ? t('payMonth.waits.youAndOthers', { n: all - 1 }) : t('payMonth.waits.you');
     if (all === 0) return step.state === 'NOW' ? t('payMonth.waits.nobody') : null;
@@ -26,7 +26,8 @@ function useWaitsFor() {
 }
 
 /** Where the month stands: the one thing to do now with its button, and all six steps (T-0202 slice 2). Nothing here acts by itself. */
-export function MonthSteps({ state, onShowWaiting }: { state: MonthState; onShowWaiting: () => void }) {
+export function MonthSteps({ state: month, onShowWaiting }: { state: MonthState; onShowWaiting: () => void }) {
+  const state = shownMonth(month);
   const { t } = usePayrollTranslation();
   const dates = useDateFormatters();
   const waitsFor = useWaitsFor();

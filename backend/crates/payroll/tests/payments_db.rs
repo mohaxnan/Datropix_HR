@@ -183,6 +183,7 @@ async fn calculated(w: &World, month: &str) -> Uuid {
         days: None,
         note: Some(REASON.into()),
         idempotency_key: None,
+        consent_on: None,
     };
     payroll::runs::add_entry(&w.module, &hr, &meta(), run, &entry)
         .await
@@ -196,9 +197,25 @@ async fn calculated(w: &World, month: &str) -> Uuid {
 async fn locked(w: &World, month: &str) -> Uuid {
     let run = calculated(w, month).await;
     let hr = caller(&w.hr);
-    payroll::runs::review(&w.module, &hr, &meta(), run)
+    // Sent by the release before T-0229: since then nobody can be deducted more than he earns, but such months
+    // are still approved, locked and paid.
+    let mut tx = w.db.migrator().begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+        .bind(w.tenant.tenant_id.as_uuid().to_string())
+        .execute(&mut *tx)
         .await
         .unwrap();
+    for statement in [
+        "UPDATE payroll_payslips SET facts = facts - 'deduction_limit' WHERE run_id = $1",
+        "UPDATE payroll_runs SET status = 'REVIEWED', reviewed_at = now() WHERE id = $1",
+    ] {
+        sqlx::query(statement)
+            .bind(run)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
     // Approved as the decision job does it.
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     sqlx::query("UPDATE payroll_runs SET status = 'APPROVED', approved_at = now() WHERE id = $1")
@@ -216,6 +233,66 @@ async fn locked(w: &World, month: &str) -> Uuid {
 
 async fn page(w: &World, who: &Principal, run: Uuid) -> RunPayments {
     payments::list(&w.module, &caller(who), run).await.unwrap()
+}
+
+/// The company recorded the exemption from paying wages through a bank (T-0229).
+async fn exempt(w: &World) {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    for (key, value) in [
+        ("payroll.cash_exemption_reference", "\"SYN-1\""),
+        ("payroll.cash_exemption_date", "\"2026-01-01\""),
+    ] {
+        sqlx::query(
+            "INSERT INTO tenant_settings (tenant_id, key, value_type, value) VALUES ($1, $2, 'string', $3::jsonb)",
+        )
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(key)
+        .bind(value)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    tx.commit().await.unwrap();
+}
+
+/// T-0229: a salary goes through the bank. Cash needs the recorded exemption, a cheque is not offered.
+#[tokio::test]
+async fn cash_needs_an_exemption_and_a_cheque_is_not_offered() {
+    let w = world().await;
+    let run = locked(&w, "2026-10").await;
+    let start = page(&w, &w.hr, run).await;
+    assert_eq!(start.methods, [PayoutMethod::BankTransfer]);
+    let cash = SalaryPaymentInput {
+        method: PayoutMethod::Cash,
+        reference: None,
+        method_reason: Some(REASON.into()),
+        ..transfer(targets(&start, &[E1]))
+    };
+    let cheque = SalaryPaymentInput {
+        method: PayoutMethod::Cheque,
+        method_reason: Some(REASON.into()),
+        ..transfer(targets(&start, &[E1]))
+    };
+    let code = |error: AppError| {
+        assert_eq!(error.code, ErrorCode::ValidationFailed);
+        assert_eq!(error.details[0].field, "method");
+        error.details[0].code.clone()
+    };
+    let refused = record(&w, &w.hr, run, &cash).await.unwrap_err();
+    assert_eq!(code(refused), "CASH_NOT_EXEMPT");
+    let refused = record(&w, &w.hr, run, &cheque).await.unwrap_err();
+    assert_eq!(code(refused), "NOT_OFFERED");
+    assert_eq!(page(&w, &w.hr, run).await, start, "nothing was stored");
+
+    exempt(&w).await;
+    let paid = record(&w, &w.hr, run, &cash).await.unwrap();
+    assert_eq!(
+        paid.methods,
+        [PayoutMethod::BankTransfer, PayoutMethod::Cash]
+    );
+    let refused = record(&w, &w.hr, run, &cheque).await.unwrap_err();
+    assert_eq!(code(refused), "NOT_OFFERED");
+    w.db.drop_database().await;
 }
 
 fn day(year: i32, month: u32, day: u32) -> CivilDate {
@@ -463,7 +540,8 @@ async fn a_month_is_paid_in_two_parts_and_a_wrong_record_is_undone() {
     let late = record(&w, &w.hr, run, &first).await.unwrap();
     assert_eq!(late.items[0].status, Due);
 
-    // Paid alone, in cash; the salary of HR by somebody else.
+    // Paid alone, in cash, with the exemption the company recorded; the salary of HR by somebody else.
+    exempt(&w).await;
     let cash = SalaryPaymentInput {
         method: PayoutMethod::Cash,
         reference: None,

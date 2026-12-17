@@ -320,6 +320,10 @@ async fn faults_are_named_before_any_run_and_the_calculation_agrees() {
     let ended = reason(&before, "CONTRACT_ENDED");
     assert_eq!(ended.until, day(8, 31));
     assert_eq!(ended.place, PayrollCheckPlace::Contract);
+    // T-0229: the run cannot be sent before it is repaired, so he is named first. He is a Saudi.
+    assert!(ended.blocks_sending && !ended.article_37);
+    assert_eq!(before.items[0].employee.employee_code, "E3");
+    assert!(!reason(&before, "NO_CONTRACT").blocks_sending);
     let ends = reason(&before, "CONTRACT_ENDS_IN_MONTH");
     assert_eq!(ends.until, day(11, 15));
     assert_eq!(ends.effect, PayrollCheckEffect::Changes);
@@ -347,6 +351,7 @@ async fn faults_are_named_before_any_run_and_the_calculation_agrees() {
         days: None,
         note: Some("synthetic".into()),
         idempotency_key: None,
+        consent_on: None,
     };
     payroll::runs::add_entry(
         &w.module,
@@ -360,7 +365,7 @@ async fn faults_are_named_before_any_run_and_the_calculation_agrees() {
     let ahead = check(&w).await;
     assert_eq!(
         codes(&ahead)["E1"],
-        ["NET_NEGATIVE", "MANUAL_DEDUCTIONS_OVER_HALF_WAGE"]
+        ["MANUAL_DEDUCTIONS_OVER_HALF_WAGE", "NET_NEGATIVE"]
     );
     let stored = payroll::payslips::get(&w.module, &caller(&w.hr), run, w.people["E1"])
         .await
@@ -551,6 +556,8 @@ async fn the_month_names_its_next_step_and_whom_it_waits_for() {
     let step = next(&w, &w.hr).await;
     assert_eq!(step.step, PayrollMonthStepCode::Calculate);
     assert_eq!((named(&step), step.waits_for_count), (vec!["HR01"], 2));
+    // T-0229: HR recorded that the contract of E3 goes on; without it the run is not sent.
+    contract(&w, "E3", None).await;
     let run = new_run(&w).await;
     calculate(&w, run).await;
     assert_eq!(next(&w, &w.hr).await.step, PayrollMonthStepCode::Send);

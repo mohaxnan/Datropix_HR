@@ -49,7 +49,7 @@ macro_rules! sheet_version_cte {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 99] = [
+pub const TENANT_TABLES: [TenantTable; 101] = [
     // T-0113 approvals: parents (type, request) are created in the same statement; codes derive
     // from the user id so the fixture can run once per runtime role in the same tenant.
     TenantTable {
@@ -358,6 +358,22 @@ pub const TENANT_TABLES: [TenantTable; 99] = [
         name: "payroll_pay_components",
         insert: "INSERT INTO payroll_pay_components (tenant_id, employee_id, code, name_ar, name_en, amount, effective_from) \
                  SELECT $1, id, 'FIXTURE', 'بدل', 'Fixture', 100, DATE '2026-01-01' FROM employees LIMIT 1",
+    },
+    // T-0229: one decision in force per employee, so each brings its own.
+    TenantTable {
+        name: "payroll_court_decisions",
+        insert: "WITH e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+                 family_name_en, nationality, gender, hire_date, legal_entity_id) \
+                 SELECT $1, 'cd_' || left(md5($2::text), 10), 'أ', 'ب', 'Fixture', 'Employee', 'SAU', 'MALE', \
+                 DATE '2020-01-01', id FROM legal_entities LIMIT 1 RETURNING tenant_id, id) \
+                 INSERT INTO payroll_court_decisions (tenant_id, employee_id, reference, decided_on, share_bp, \
+                 created_by_membership_id) SELECT tenant_id, id, 'SYN-1', DATE '2026-01-01', 6000, $3 FROM e",
+    },
+    TenantTable {
+        name: "payroll_difference_consents",
+        insert: "INSERT INTO payroll_difference_consents (tenant_id, employee_id, month, amount, difference_ids, consent_on, \
+                 created_by_membership_id) SELECT $1, id, DATE '2026-01-01', -100, ARRAY[$2::uuid], DATE '2026-02-01', $3 \
+                 FROM employees LIMIT 1",
     },
     // T-0203: the corrected payslip and its run are created in the same statement.
     TenantTable {
@@ -1007,6 +1023,13 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          net_difference, employer_difference, reason, created_by_membership_id) \
          SELECT tenant_id, run_id, employee_id, 1, '[]', '[]', 100, 0, 'Synthetic reason', $3 \
          FROM payroll_payslips WHERE tenant_id = $1 LIMIT 1",
+        // T-0229: a court decision about his deductions, and his consent to an attendance difference.
+        "INSERT INTO payroll_court_decisions (tenant_id, employee_id, reference, decided_on, share_bp, \
+         created_by_membership_id) SELECT $1, id, 'SYN-1', DATE '2026-01-01', 6000, $3 FROM employees \
+         WHERE tenant_id = $1 LIMIT 1",
+        "INSERT INTO payroll_difference_consents (tenant_id, employee_id, month, amount, difference_ids, consent_on, \
+         created_by_membership_id) SELECT $1, id, DATE '2026-01-01', -100, ARRAY[gen_random_uuid()], \
+         DATE '2026-02-01', $3 FROM employees WHERE tenant_id = $1 LIMIT 1",
         // T-0122 loans + end of service: a loan with its installment held by the run, the rules, a draft.
         "INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month, \
          requested_by_membership_id) SELECT $1, id, 'LOAN', 120000, 1, DATE '2026-03-01', $3 FROM employees WHERE tenant_id = $1",

@@ -13,7 +13,7 @@ import { EmployeeFormPage } from '@/modules/people/EmployeeFormPage';
 import { renderScreen } from '@/test/fakeApi';
 import { MonthPage } from './MonthPage';
 import { PayrollRunsPage } from './PayrollRunsPage';
-import { type CheckPerson, type MonthState, REASON_CODES, fixOf, groupsOf, nextAction, nextKey, reasonChoices, reasonKey } from './monthModel';
+import { type CheckPerson, type MonthState, REASON_CODES, fixOf, groupsOf, nextAction, nextKey, shownMonth, reasonChoices, reasonKey } from './monthModel';
 import { readMonthQuery, readRunsQuery } from './paths';
 import { payrollApi } from './payrollApi';
 
@@ -141,17 +141,41 @@ describe('the list', () => {
 });
 
 describe('the steps', () => {
-  it('attendance first, with whom it waits for and the way to the sheet; payroll may go on without it', async () => {
+  it('a company that pays from the confirmed sheet: attendance first, with whom it waits for and the way to the sheet', async () => {
     const api = setup();
+    api.db.attendance.source = 'CONFIRMED_SHEET';
     api.db.month!.waitsFor = api.paid.slice(0, 2);
     api.show();
     expect(await screen.findByText('أكّدوا كشف حضور الشهر')).toBeInTheDocument();
     expect(screen.getAllByText(`تنتظر أحد هؤلاء: ${api.paid[0]!.full_name_ar}، ${api.paid[1]!.full_name_ar}.`).length).toBeGreaterThan(0);
     expect(screen.getByRole('link', { name: 'افتح كشف الحضور' })).toHaveAttribute('href', `/time/sheet?entity=${api.run.legal_entity_id}&month=${api.run.month}`);
-    expect(screen.getByText(/يمكن إكمال الرواتب دون هذه الخطوة/)).toBeInTheDocument();
+    expect(screen.queryByText(/يمكن إكمال الرواتب دون هذه الخطوة/)).toBeNull();
     const steps = within(screen.getByRole('list', { name: 'خطوات الشهر' })).getAllByRole('listitem');
     expect(steps).toHaveLength(6);
     expect(steps.filter((step) => step.getAttribute('aria-current') === 'step')).toHaveLength(1);
+  });
+
+  it.each(['LIVE', 'NONE'] as const)('a company that pays without the sheet (%s): the next thing is what its pay needs (T-0230)', async (source) => {
+    const api = setup();
+    api.db.attendance.source = source;
+    api.show();
+    expect(await screen.findByText('احسب المسير')).toBeInTheDocument();
+    expect(screen.queryByText('أكّدوا كشف حضور الشهر')).toBeNull();
+    const steps = within(screen.getByRole('list', { name: 'خطوات الشهر' })).getAllByRole('listitem');
+    expect(steps[0]).toHaveTextContent('لا يحتاجه راتب شركتكم');
+    expect(steps.filter((step) => step.getAttribute('aria-current') === 'step').map((step) => step.textContent)).toEqual([expect.stringContaining('حساب المسير')]);
+  });
+
+  it('without a sheet a request that waits still comes first', () => {
+    const steps = [
+      { step: 'ATTENDANCE', state: 'NOW', required: false },
+      { step: 'REQUESTS', state: 'LATER', required: false },
+      { step: 'CALCULATE', state: 'LATER', required: true },
+    ];
+    const shown = shownMonth({ next_step: 'ATTENDANCE', steps } as unknown as MonthState);
+    expect([shown.next_step, ...shown.steps.map(({ state }) => state)]).toEqual(['REQUESTS', 'APART', 'NOW', 'LATER']);
+    const needed = { next_step: 'ATTENDANCE', steps: steps.map((step) => ({ ...step, required: true })) } as unknown as MonthState;
+    expect(shownMonth(needed)).toBe(needed);
   });
 
   it('requests that wait for others are shown in the list of this page', async () => {

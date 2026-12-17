@@ -10,6 +10,10 @@ export const CUSTODY_PATHS = {
   types: '/custody/types',
   /** HR: what employees asked for, in every status. */
   requests: '/custody/requests',
+  /** HR: damaged, lost and incomplete items, and what was decided. */
+  damageCases: '/custody/damage-cases',
+  /** One case: the employee and who may decide it open the same address. */
+  damageCase: (id: string) => `/custody/damage-cases/${encodeURIComponent(id)}`,
   /** The signed-in employee's custody. */
   mine: '/custody/mine',
 } as const;

@@ -11,7 +11,7 @@ use access::{Caller, DefaultRole, Principal, Registry, RoleAccess};
 use audit::RequestMeta;
 use chrono::{TimeZone, Utc};
 use db::testing::TestDb;
-use kernel::{AppError, CivilDate, ErrorCode, FakeClock, PageRequest, TenantContext};
+use kernel::{AppError, CivilDate, ErrorCode, FakeClock, Money, PageRequest, TenantContext};
 use loans::loans::PayoutMethod;
 use payroll::Payroll;
 use payroll::carry::{self, SalaryCarryInput, SalaryCarryStepKind};
@@ -21,7 +21,7 @@ use payroll::payments::{
 };
 use payroll::payslips::Payslip;
 use payroll::receipts::{self, SalaryAnswer, SalaryAnswerInput};
-use payroll::runs::{PayrollRun, PayrollRunInput, RunStatus};
+use payroll::runs::{EntryKind, PayrollRun, PayrollRunInput, RunEntryInput, RunStatus};
 use payroll::wps::{SkipReason, WpsFileInput};
 use uuid::Uuid;
 
@@ -797,6 +797,108 @@ async fn two_at_once_put_it_in_one_place() {
     for employee in w.people {
         assert!(open_places(&w, october, employee).await <= 1);
     }
+    w.db.drop_database().await;
+}
+
+/// T-0229: an older salary is wage like any other: through the bank, in cash only with the recorded exemption. And it is
+/// not wage of the later month: half of the wage due is the same with and without it.
+#[tokio::test]
+async fn a_carried_salary_goes_through_the_bank_and_lifts_no_limit() {
+    let w = world().await;
+    let october = locked(&w, "2026-10").await;
+    let november = draft(&w, "2026-11").await;
+    let typed = async |halalas: i64| {
+        let entry = RunEntryInput {
+            employee_id: w.people[E1],
+            kind: EntryKind::Deduction,
+            code: None,
+            name_ar: None,
+            name_en: None,
+            amount: Some(Money::from_halalas(halalas)),
+            overtime_minutes: None,
+            days: None,
+            note: Some(REASON.into()),
+            idempotency_key: None,
+            consent_on: None,
+        };
+        payroll::runs::add_entry(&w.module, &caller(&w.hr), &meta(), november, &entry)
+            .await
+            .unwrap()
+            .id
+    };
+    // Half of his wage, and social insurance on top: above the half by itself, with room if October counted.
+    let too_much = typed(300_000).await;
+    calculate(&w, november).await;
+    let limit = async || slips(&w, november).await.remove(E1).facts.deduction_limit;
+    let before = limit().await.unwrap();
+    assert_eq!((before.wage_due, before.half), (600_000, 300_000));
+    let start = page(&w, october).await;
+    put(&w, &w.hr, october, &[&start.items[E1]]).await.unwrap();
+    calculate(&w, november).await;
+    assert_eq!(limit().await, Some(before));
+    let result = payroll::runs::review(&w.module, &caller(&w.hr), &meta(), november).await;
+    assert_eq!(
+        refused(result),
+        conflict("run SENDING_STOPPED, employee:E1 DEDUCTIONS_OVER_HALF")
+    );
+    let row = page(&w, october).await.items.remove(E1);
+    assert!(
+        !row.carried.unwrap().fixed,
+        "not tied to a run that was not sent"
+    );
+
+    payroll::runs::delete_entry(&w.module, &caller(&w.hr), &meta(), november, too_much)
+        .await
+        .unwrap();
+    typed(200_000).await;
+    calculate(&w, november).await;
+    send(&w, november).await;
+    approve_and_lock(&w, november).await;
+    let there = page(&w, november).await;
+    assert_eq!(there.methods, [PayoutMethod::BankTransfer]);
+    let cash = SalaryPaymentInput {
+        method: PayoutMethod::Cash,
+        reference: None,
+        method_reason: Some(REASON.into()),
+        ..transfer(&[&there.earlier[0]])
+    };
+    let cheque = SalaryPaymentInput {
+        method: PayoutMethod::Cheque,
+        reference: Some("17".into()),
+        ..cash.clone()
+    };
+    let record = async |input: &SalaryPaymentInput| {
+        payments::record(&w.module, &caller(&w.hr), &meta(), november, input).await
+    };
+    let invalid = |details: &str| (ErrorCode::ValidationFailed, details.to_owned());
+    assert_eq!(
+        refused(record(&cash).await),
+        invalid("method CASH_NOT_EXEMPT")
+    );
+    assert_eq!(
+        refused(record(&cheque).await),
+        invalid("method NOT_OFFERED")
+    );
+    assert_eq!(page(&w, november).await, there, "nothing was stored");
+
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    for (key, value) in [
+        ("payroll.cash_exemption_reference", "\"SYN-1\""),
+        ("payroll.cash_exemption_date", "\"2026-01-01\""),
+    ] {
+        sqlx::query(
+            "INSERT INTO tenant_settings (tenant_id, key, value_type, value) VALUES ($1, $2, 'string', $3::jsonb)",
+        )
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(key)
+        .bind(value)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let paid = record(&cash).await.unwrap();
+    assert_eq!(paid.earlier[0].status, SalaryPaymentStatus::HandedOver);
     w.db.drop_database().await;
 }
 

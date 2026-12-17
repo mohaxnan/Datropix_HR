@@ -125,7 +125,8 @@
     "PAYROLL_RUN": "مسير الرواتب",
     "EOS_SETTLEMENT": "تسوية نهاية الخدمة",
     "IDENTITY_DOCUMENT": "الوثيقة",
-    "EMPLOYEE": "ملف الموظف"
+    "EMPLOYEE": "ملف الموظف",
+    "brief_note": "هذا ما تحتاجه من الطلب لمهمتك. الطلب نفسه خارج صلاحياتك."
   },
   "proof_state": {
     "DISBURSED": "مصروفة",

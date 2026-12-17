@@ -195,7 +195,7 @@ Build order and what can run side by side: `phases/ROADMAP_CORE_HR.md`.
 | T-0157 | Company-set policy values: overtime, day divisor, loan limits, probation, late rounding (list in T-0146w card) | claude-backend | — | ⬜ split: T-0170, T-0149, T-0211, T-0206 | P0 | T-0146 |
 | T-0155 | Release build, prebuilt Windows bundle, latency report | claude-devops | claude-devops | ✅ (#391) | P1 | T-0138 |
 | T-0148 | Tasks module (spec 11): A1 + A2 + W1 on main; A3 and the rules screen of W2 are built inside T-0199, the templates page in T-0209 | claude-backend + claude-web | claude-backend | 🔵 (#389, #390); W2 rules screens merged (#449) | P0 | — |
-| T-0154 | Loans + custody lifecycle (spec 13): B1, B2, W1, W2, B3 server on main (0062 objection period next); area 6 | claude-backend + claude-web | claude-backend | 🔵 (#392) (#432) (#486) (#507) (#512) (#504) (#530) | P0 | — |
+| T-0154 | Loans + custody lifecycle (spec 13): B1, B2, W1, W2, B3 server + W3 web on main (0062 objection period next); area 6 | claude-backend + claude-web | claude-backend | 🔵 (#392) (#432) (#486) (#507) (#512) (#504) (#530) (#535) | P0 | — |
 | T-0158 | Settings follow-up | claude-web | claude-web | ✅ (#384) | P1 | T-0146w |
 | T-0159 | Employee's own area (spec 12); roadmap, area 4 | claude-web | — | ⬜ | P0 | — |
 | T-0160 | No automatic approval of money requests | claude-backend | claude-backend | ✅ (#388) | P0 | — |
@@ -273,3 +273,5 @@ Build order and what can run side by side: `phases/ROADMAP_CORE_HR.md`.
 | T-0223 | Pay changed during the lock; tasks of a leave taken back | claude-backend | claude-backend | ✅ done 2026-12-17: merged #480 + follow-up #522 (only pay changes hold a run; short-absence print words), claude-qa APPROVE (q480, q522 in T-0116); web words for PAYROLL_BUSY open | P1 | #472, #474 |
 | T-0226 | Web faults of demo walk 8 (warnings that can mean wrong pay, allowance without a code, new run, added days in words) | claude-web; claude-backend for the server part | claude-web | ✅ done 2026-12-17: web #513 + #533 (delete a never-sent run on screen; claude-qa APPROVE, merged), server #517 + #528 | P1 | — |
 | T-0227 | Small web leftovers of the reviews (step given away, browser Back, buttons without a right) | claude-web | claude-web | ✅ done 2026-12-17: merged #532, claude-qa APPROVE (q532-1..4 in T-0116) | P2 | #520 |
+| T-0230 | Faults of demo walk 9 (taken back, task brief, phone tables, old totals, next step) | claude-backend → claude-web | claude-web | ✅ done 2026-12-17: server #536 (claude-security APPROVE), web #541 (claude-qa APPROVE, merged) | P1 | — |
+| T-0229 | Payroll keeps to the labor law (half of the wage, court decisions, written consent, cash exemption) | claude-backend → claude-web | claude-backend | 🔵 server merged #538 (claude-security APPROVE, claude-qa re-review APPROVE, claude-db 0060 signed); screens open | P0 | T-0149 |

@@ -84,7 +84,7 @@ export function MyRequestsPage() {
             />
           ) : (
             <TableRegion label={t('requests.caption')}>
-              <table className="w-full text-sm">
+              <table className="stack-table w-full text-sm">
                 <caption className="sr-only">{t('requests.caption')}</caption>
                 <thead className="bg-muted text-muted-foreground">
                   <tr>
@@ -110,14 +110,14 @@ export function MyRequestsPage() {
                           </Link>
                           <SentForLine request={request} />
                         </th>
-                        <td className={tdClasses}>
+                        <td data-label={t('requests.col.number')} className={tdClasses}>
                           <Ltr>{number}</Ltr>
                         </td>
-                        <td className={tdClasses}>{dates.instant(request.submitted_at)}</td>
-                        <td className={tdClasses}>
-                          <StatusBadge status={request.status} />
+                        <td data-label={t('requests.col.date')} className={tdClasses}>{dates.instant(request.submitted_at)}</td>
+                        <td data-label={t('requests.col.status')} className={tdClasses}>
+                          <StatusBadge status={request.status} takenBack={request.taken_back_at} />
                         </td>
-                        <td className={tdClasses}>
+                        <td data-label={t('requests.col.currentStep')} className={tdClasses}>
                           {request.status === 'RETURNED' && !isSentFromRecord(request.request_type_code) ? (
                             <Button
                               type="button"

@@ -543,6 +543,8 @@ struct PayrollIds {
     /// LOCKED (2026-03), the employee's payment recorded.
     paid: Uuid,
     paid_payslip: Uuid,
+    /// T-0229: a court decision of somebody else, to end.
+    court_decision: Uuid,
 }
 
 /// T-0203: a bonus that was forgotten, beside what was paid.
@@ -1349,6 +1351,7 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
         unpaid_payslip,
         paid,
         paid_payslip,
+        court_decision,
     } = fixture.payroll;
     let name = |digits: u64| format!("NAME_{digits:016X}");
     let case = |method, template, uri: String, body, allowed| Case {
@@ -1419,6 +1422,44 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             "/v1/payroll/runs",
             "/v1/payroll/runs".into(),
             Some(json!({"legal_entity_id": entity, "month": "2026-07"})),
+            ADMINS,
+        ),
+        // T-0229: what stops the sending, the consent (null = none, so nothing changes), court decisions.
+        case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/sending-stops",
+            format!("/v1/payroll/runs/{calculated}/sending-stops"),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/payroll/runs/{run_id}/attendance-differences/consent",
+            format!("/v1/payroll/runs/{calculated}/attendance-differences/consent"),
+            Some(json!({
+                "employee_id": employee, "month": "2026-08", "amount": -100, "consent_on": null
+            })),
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/employees/{employee_id}/court-decisions",
+            format!("/v1/payroll/employees/{employee}/court-decisions"),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/payroll/employees/{employee_id}/court-decisions",
+            format!("/v1/payroll/employees/{employee}/court-decisions"),
+            Some(json!({"reference": "SYN-2", "decided_on": "2026-01-01", "share_bp": 6000})),
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/payroll/court-decisions/{decision_id}/end",
+            format!("/v1/payroll/court-decisions/{court_decision}/end"),
+            None,
             ADMINS,
         ),
         // T-0202: nobody has a run in 2026-03, so the check also calculates one and keeps nothing.
@@ -1809,6 +1850,7 @@ async fn payroll_ids(
             overtime_minutes: None,
             note: None,
             idempotency_key: None,
+            consent_on: None,
         };
         let entry = payroll::runs::add_entry(&module, &as_owner, &meta, draft.id, &input)
             .await
@@ -1967,6 +2009,54 @@ async fn payroll_ids(
     )
     .await
     .unwrap();
+    // T-0229: an attendance difference that waits for a consent, as the calculation stores it (the pay of the run
+    // does not change), and a court decision of another employee.
+    let mut tx = db.migrator().begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+        .bind(tenant.tenant_id.as_uuid().to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let waiting = json!([{ "reason": "CONSENT_MISSING", "difference": {
+        "month": "2026-08", "sheet_id": Uuid::now_v7(), "amount": -100, "difference_ids": [Uuid::now_v7()]
+    } }]);
+    let marked = sqlx::query(
+        "UPDATE payroll_payslips SET facts = jsonb_set(facts, '{attendance,waiting}', $3) \
+         WHERE run_id = $1 AND employee_id = $2",
+    )
+    .bind(runs[0].0)
+    .bind(employee_id)
+    .bind(waiting)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(marked.rows_affected(), 1);
+    tx.commit().await.unwrap();
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    let other: Uuid = sqlx::query_scalar(
+        "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+         family_name_en, nationality, gender, hire_date, legal_entity_id) \
+         VALUES ($1, 'COURT1', 'موظف', 'تجريبي', 'Synthetic', 'Employee', 'SAU', 'MALE', '2027-01-01', $2) \
+         RETURNING id",
+    )
+    .bind(tenant.tenant_id.as_uuid())
+    .bind(entity)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let decision = payroll::deduction_limit::CourtDecisionInput {
+        reference: "SYN-1".into(),
+        decided_on: kernel::CivilDate::from_ymd(2026, 1, 1).unwrap(),
+        month_amount: None,
+        share_bp: Some(6_000),
+    };
+    let court_decision = payroll::deduction_limit::create_court_decision(
+        &module, &as_owner, &meta, other, &decision,
+    )
+    .await
+    .unwrap()
+    .id;
     let component = payroll::components::create(
         &module,
         &as_owner,
@@ -2001,6 +2091,7 @@ async fn payroll_ids(
         unpaid_payslip,
         paid,
         paid_payslip,
+        court_decision,
     }
 }
 
@@ -4504,6 +4595,7 @@ fn the_matrix_lists_every_documented_operation() {
             unpaid_payslip: Uuid::nil(),
             paid: Uuid::nil(),
             paid_payslip: Uuid::nil(),
+            court_decision: Uuid::nil(),
         },
         eos: EosIds {
             loan: Uuid::nil(),
