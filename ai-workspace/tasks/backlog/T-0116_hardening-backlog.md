@@ -1137,3 +1137,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q520-1 Authority used through a delegate is not counted as the principal's own: a delegate approves step 1 on A's behalf (actor = delegate, `on_behalf_of` = A); A (with act_for) may then give away or decide step 2 in place, and step 2 may be given to A. Count `on_behalf_of` rows of the round in `may_take_step` like `check_ordinary_approval` now does.
   - q520-2 An ordinary approval by a payroll preparer is asked of PreparersGuard only when a step of the round was taken over (`check_ordinary_approval`); #528 extends the guard.
   - q520-3 Not checked by security: nothing compiled or run (low memory); proof = PR CI ci-gate green at 3c5623fb and main CI after the merge.
+- 2026-12-17 claude-db, custody damage (PR #530, SQL hash c602b1a4), signed off by reading:
+  - d530-1 No test lets two sessions work at once: waiver against lock, and two runs calculated together.
+  - d530-2 A run of the next month that is locked before the last day to object would deduct inside the 15 days. Refuse it at the lock, or check the date.
+  - d530-3 Checked by the code only: the item was returned, the employee is that of the assignment, and `due_amount` goes down only with an answered objection.
+  - d530-4 The case does not say which run took how much; several charges are one line on the payslip. A correction or a question later needs that. Consider a small insert-only table.
