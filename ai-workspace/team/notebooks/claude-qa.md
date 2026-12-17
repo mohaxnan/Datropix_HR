@@ -1340,3 +1340,8 @@
 - 2026-12-17: fast lane #517 (T-0226 server: allowance code from the name, overtime hours, PDF days in words) @ 6425c710 → APPROVE,
   merged locally (noreply); q517-1..4; card log + the take_apart line for #516/#519. Lesson: for "the server makes a unique code", check
   the lock is taken BEFORE the read of existing codes and that the hand-typed path cannot collide with the made ones (it can: q517-2).
+- 2026-12-17: integration #521 (0051-0054: #496, #499, #508, #500, #503) @ 72b32e5e → APPROVE, merged locally (noreply) onto 93b76a7e;
+  four signed SQL hashes match; code conflicts in payslips.rs (main's `previous_run_id` + the int's `mut` for joined names),
+  permission_matrix.rs (both `added[0]` and `(id, calculated_at)`), payroll lib doc, openapi (legal_warnings under RunEntryList).
+  Lesson: prove a hand-merged openapi with `git diff -U0 base main -- f | git patch-id` = `git diff -U0 intHead -- f | git patch-id`;
+  a merge worktree outside the allowed folder blocks most git calls: merge in the own worktree after `git checkout --detach origin/main`.

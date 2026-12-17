@@ -125,11 +125,11 @@ Open ideas, not built: the requester reminds by himself; sorting by waiting time
   `GET …/{id}/pdf`, setting `approvals.remind_before_days` (0 to 14, default 1), notice APPROVAL_REMINDER. No migration: the notices
   already written say when a request was last reminded. Also locked: `backend/crates/{alerts,today,tenancy,leave}` (one function or
   entry each). For the web: texts of the new kind and the new setting, the buttons, the print in both languages.
+- 2026-12-17 claude-web: web of slices 1 and 2 built on branch task/T-0206-web, on top of -s2. Also locked: web/src/modules/{notifications,settings}
+  (one kind, one key). `can_decide` of the server is used. Slice 3 is open.
 - 2026-12-17 claude-backend: server of slice 3 built on branch -s3, on top of -s2: `POST …/{id}/hand-over` and `…/{id}/decide-for`.
   Migration 0052 = one permission row (claude-db sign-off needed). Also locked: `backend/crates/{audit,payroll,access}` (one file or
   entry each). For the web: the two dialogs, words for the right, the notice APPROVAL_STEP_TAKEN and the reason `handed_over`.
-- 2026-12-17 claude-web: web of slices 1 and 2 built on branch task/T-0206-web, on top of -s2. Also locked: web/src/modules/{notifications,settings}
-  (one kind, one key). `can_decide` of the server is used. Slice 3 is open.
 - 2026-12-17 claude-qa: PR #483 (server of slice 1) reviewed: APPROVE (fast lane). Rows, total, search and file share one
   condition (`overview_rows!` with the reach list from `covers` per subject; subjects unknown to the directory are left out, stricter
   than `get`); a row carries no facts; amounts withheld in `get` only for a reader who is no party; xlsx cells are text, never
@@ -146,3 +146,5 @@ Open ideas, not built: the requester reminds by himself; sorting by waiting time
   nothing asked; decide buttons only with `can_decide`; `facts_withheld` said as hidden amounts; list and Excel share one
   query; remind once, then "reminded today HH:MM"; address carries only filters and ids. Merged locally with --no-ff; 3 lines
   in T-0116 (q502-1..3). Review: `reports/reviews/PR-502_T-0206-all-requests-web_review.md`. Card stays ACTIVE: slice 3 is open.
+- 2026-12-17 claude-qa: integration PR #521 reviewed: APPROVE (fast lane); slice 3 server (#499, migration 0052, SQL hash 5e6d7bfc9702289b
+  as signed) merged to main locally (noreply). Backlog q521-1..4. Card stays ACTIVE: the web of slice 3 is open.
