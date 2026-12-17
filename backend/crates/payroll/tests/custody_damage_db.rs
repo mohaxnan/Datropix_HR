@@ -43,7 +43,7 @@ use payroll::corrections::{
     PayslipCorrectionStart,
 };
 use payroll::payslips::Payslip;
-use payroll::runs::{PayrollRunInput, RunStatus};
+use payroll::runs::{EntryKind, PayrollRunInput, RunEntryInput, RunStatus};
 use uuid::Uuid;
 
 static ACCESS: RoleAccess = RoleAccess;
@@ -768,6 +768,66 @@ async fn a_charge_and_a_correction_stay_together_within_half_the_wage() {
     assert_eq!(amount(&payslip, CODE), Some(75_000));
     assert_eq!(amount(&payslip, "CORRECTION_DEDUCTED"), Some(150_000));
     assert_eq!(payslip.deduction_amount.halalas(), 225_000);
+}
+
+/// T-0229: what HR typed is never cut, then the charge, and the correction gets what is left of the half: the
+/// payslip stands at exactly half of the wage due, and the run can be sent.
+#[tokio::test]
+async fn a_typed_deduction_a_charge_and_a_correction_fill_half_the_wage_and_no_more() {
+    let w = world().await;
+    let case = open(&w, "LT-1").await;
+    charge(&w, case.id, CustodyRecovery::Payroll).await;
+    let december = run_for(&w, "2026-12").await;
+    approve(&w, december).await;
+    lock(&w, december).await.unwrap();
+    let hr = caller(&w.hr);
+    let draft = absence(20);
+    let shown = corrections::preview(&w.payroll, &hr, december, w.employee, &draft)
+        .await
+        .unwrap();
+    let input = PayslipCorrectionInput {
+        draft,
+        check: shown.check,
+        reason: "Synthetic reason".into(),
+        consent_on: CivilDate::from_ymd(2027, 1, 20),
+    };
+    corrections::create(&w.payroll, &hr, &meta(), december, w.employee, &input)
+        .await
+        .unwrap();
+    let january = run_for(&w, "2027-01").await;
+    let typed = RunEntryInput {
+        employee_id: w.employee,
+        kind: EntryKind::Deduction,
+        code: Some("TRAFFIC_FINE".into()),
+        name_ar: None,
+        name_en: None,
+        amount: Some(sar(1_000)),
+        overtime_minutes: None,
+        days: None,
+        note: None,
+        idempotency_key: None,
+        consent_on: None,
+    };
+    payroll::runs::add_entry(&w.payroll, &hr, &meta(), january, &typed)
+        .await
+        .unwrap();
+    calculate(&w, january).await;
+    let payslip = slip(&w, january).await;
+    assert_eq!(amount(&payslip, "TRAFFIC_FINE"), Some(100_000));
+    assert_eq!(amount(&payslip, CODE), Some(75_000));
+    assert_eq!(amount(&payslip, "CORRECTION_DEDUCTED"), Some(50_000));
+    let limit = payslip.facts.deduction_limit.unwrap();
+    assert_eq!((limit.half, limit.taken), (225_000, 225_000));
+    let waits = payslip.facts.carried_forward.iter();
+    let waits = waits.filter(|line| line.code == "CORRECTION_DEDUCTED");
+    assert_eq!(waits.map(|line| line.amount).sum::<i64>(), 250_000);
+    let stops = payroll::sending::of_run(&w.payroll, &hr, january)
+        .await
+        .unwrap();
+    assert!(stops.items.is_empty());
+    payroll::runs::review(&w.payroll, &hr, &meta(), january)
+        .await
+        .unwrap();
 }
 
 /// J3: a run that holds a charge is deleted; the later run with him asks for a calculation and takes it.

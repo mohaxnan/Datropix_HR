@@ -777,7 +777,10 @@ async fn sick_leave_follows_the_tiers_and_rejection_releases_the_days() {
         &w.leave,
         &caller(&w.staff),
         &RequestMeta::default(),
-        &input(None, "sick", date(2026, 12, 13), date(2026, 12, 22)),
+        &leave::requests::LeaveRequestInput {
+            paper_file_ids: vec![unsent_paper(&w, &w.staff, true).await],
+            ..input(None, "sick", date(2026, 12, 13), date(2026, 12, 22))
+        },
     )
     .await
     .unwrap();
@@ -1335,7 +1338,9 @@ async fn a_medical_paper_is_required_and_its_manager_sees_only_that_it_is_there(
         .into_iter()
         .find(|one| one.code == "sick")
         .unwrap();
-    assert_eq!(sick.paper_after_days, None);
+    // T-0229: a company that starts now asks for the paper of every sick leave, and nobody has to be asked.
+    assert_eq!(sick.paper_after_days, Some(0));
+    assert!(!sick.paper_choice_open);
     let version = |paper_after_days| leave::types::LeaveTypeVersionInput {
         effective_from: date(2026, 12, 1),
         name_ar: sick.name_ar.clone(),
@@ -1561,7 +1566,10 @@ async fn sick_days_count_in_the_year_of_the_first_sick_leave() {
         &w.leave,
         &caller(&w.staff),
         &RequestMeta::default(),
-        &input(None, "sick", date(2027, 1, 5), date(2027, 1, 14)),
+        &LeaveRequestInput {
+            paper_file_ids: vec![unsent_paper(&w, &w.staff, true).await],
+            ..input(None, "sick", date(2027, 1, 5), date(2027, 1, 14))
+        },
     )
     .await
     .unwrap();

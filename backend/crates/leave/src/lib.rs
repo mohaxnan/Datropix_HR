@@ -190,8 +190,8 @@ pub async fn ensure_setup(tx: &mut TenantTx) -> Result<(), AppError> {
         sqlx::query(
             "INSERT INTO leave_types (tenant_id, code, effective_from, name_ar, name_en, balance_rule, day_count, \
              annual_days, annual_days_after, threshold_years, pay_tiers, pay_bp, min_days, max_days, \
-             once_per_employment, min_service_days, gender) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) ON CONFLICT DO NOTHING",
+             once_per_employment, min_service_days, gender, paper_after_days) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) ON CONFLICT DO NOTHING",
         )
         .bind(tenant)
         .bind(default.code)
@@ -210,6 +210,8 @@ pub async fn ensure_setup(tx: &mut TenantTx) -> Result<(), AppError> {
         .bind(default.once_per_employment)
         .bind(default.min_service_days)
         .bind(default.gender)
+        // Every sick leave is proved by a paper (Art. 117, T-0229). Only a company that starts now gets it by itself.
+        .bind((default.balance_rule == law::BalanceRule::SickTiers).then_some(0i32))
         .execute(&mut **tx)
         .await
         .map_err(query_failed("seed leave type"))?;
