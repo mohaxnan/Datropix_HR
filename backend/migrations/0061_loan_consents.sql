@@ -1,4 +1,4 @@
--- 0060 — T-0228: the employee's own answer to a loan that takes more of his wage than the limit (Labour Law Art. 92).
+-- 0061 — T-0228: the employee's own answer to a loan that takes more of his wage than the limit (Labour Law Art. 92).
 --
 -- One new table, nothing else: works with the code of the release before it, no row is written. `loans.consent_at`
 -- stays what it was, the tick on a request he sent himself.
@@ -7,7 +7,7 @@
 -- That the answer comes from the employee's own account is checked by the server (`loans::consent_answer`), as for
 -- every "own loan" rule; the row says which account gave it.
 --
--- Written by claude-backend (card T-0228; 0060 given by claude-orch), claude-db sign-off.
+-- Written by claude-backend (card T-0228; 0061 given by claude-orch; 0060 = T-0229), claude-db sign-off.
 
 CREATE TABLE loan_consents (
     id                          uuid        PRIMARY KEY DEFAULT gen_random_uuid(),

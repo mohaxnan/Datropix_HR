@@ -59,7 +59,7 @@ consent. HR sees what is already wrong; the system repairs nothing by itself.
 - End of service reads no sick tiers (it uses annual leave only): nothing to change there.
 - The first part has no migration.
 
-## Second part: the employee answers in the app (branch task/T-0228-consent-in-app, migration 0060, claude-db signs)
+## Second part: the employee answers in the app (branch task/T-0228-consent-in-app, migration 0061, claude-db signs)
 - A loan HR requested, or one that already runs: the employee answers yes or no from his own account. Nobody can do it for him, also not the owner.
 - He sees and sends back: the amount, the installment, his wage, all his running loans of the heaviest month and their share. Changed figures: look again.
 - Once: the same answer again changes nothing, the other answer is refused while the figures are the same.
@@ -87,7 +87,7 @@ consent. HR sees what is already wrong; the system repairs nothing by itself.
 - q534-2: approvals, payouts and changes of one employee's loans go one after the other (a lock on the employee), and a loan approved a moment ago counts
   before the job has made it ACTIVE. Test with two sessions.
 - q534-5: the texts said that a locked payslip can only have paid too little. Almost always: see point 1.
-- The others stay in T-0116. q534-3 is closed by the second part (0060).
+- The others stay in T-0116. q534-3 is closed by the second part (0061).
 
 ## Acceptance criteria
 - [x] TC-SL-03 and TC-SL-05; a leave over the turn of a year; a leave taken back; two imported leaves over the same day

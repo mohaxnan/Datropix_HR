@@ -312,7 +312,7 @@ FROM loans AS l WHERE l.tenant_id = :'tenant'::uuid;
 INSERT INTO loan_disbursement_corrections (tenant_id, loan_id, seq, paid_on, method, reason, corrected_by_membership_id)
 SELECT l.tenant_id, l.id, 1, DATE '2026-03-19', 'CASH', 'Synthetic reason', (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = l.tenant_id ORDER BY m.id LIMIT 1)
 FROM loans AS l WHERE l.tenant_id = :'tenant'::uuid;
--- T-0228 (migration 0060): the employee's answer about each loan.
+-- T-0228 (migration 0061): the employee's answer about each loan.
 INSERT INTO loan_consents (tenant_id, loan_id, seq, answer, principal, installment, month, together, monthly_wage, share_bp, limit_bp, loans, answered_by_membership_id)
 SELECT l.tenant_id, l.id, 1, 'AGREED', l.principal, 100000, DATE '2026-03-01', 100000, 500000, 2000, 1000, '[]', (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = l.tenant_id ORDER BY m.id LIMIT 1)
 FROM loans AS l WHERE l.tenant_id = :'tenant'::uuid;

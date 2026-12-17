@@ -3117,7 +3117,7 @@ fn reply(question: &LoanConsentQuestion, answer: LoanConsentAnswerKind) -> LoanC
     }
 }
 
-/// T-0228 (0060): a loan HR requested is answered by the employee himself, once, with the figures he saw.
+/// T-0228 (0061): a loan HR requested is answered by the employee himself, once, with the figures he saw.
 #[tokio::test]
 async fn the_employee_answers_for_himself_about_a_loan_hr_requested() {
     use LoanConsentAnswerKind::{Agreed, Refused};

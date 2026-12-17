@@ -1,5 +1,5 @@
 //! The employee answers for himself when a loan needs his consent ([`crate::consent`]) and has none: a loan
-//! HR requested for him, or one that already runs (T-0228, migration 0060).
+//! HR requested for him, or one that already runs (T-0228, migration 0061).
 //!
 //! - He answers once, yes or no, from his own account; nobody can do it for him, whatever his role.
 //! - He sends back the figures he saw. When they are no longer true he is refused (STALE) and looks again.

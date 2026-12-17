@@ -12,7 +12,7 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
-- 2026-12-17 T-0228 second part (branch task/T-0228-consent-in-app on top of #534, migration 0060): `loans/src/consent_answer.rs`, table `loan_consents`
+- 2026-12-17 T-0228 second part (branch task/T-0228-consent-in-app on top of #534, migration 0061): `loans/src/consent_answer.rs`, table `loan_consents`
   (insert-only). `consent::OpenLoan::consent` decides what still holds for the figures of today. Two more notice kinds.
 - 2026-12-17 IN REVIEW T-0228 (branch task/T-0228-sick-year-loan-consent, worktree `.claude/worktrees/be-t0228`, no migration, not compiled locally):
   sick year of Art. 117 (`leave/src/tiers.rs` is the only reader, `law::tier_days`), `payroll/src/sick_review.rs` = list of underpaid locked payslips,
