@@ -153,6 +153,27 @@ pub async fn contract_terms_on(
     Ok(row)
 }
 
+/// The monthly contract wage (basic + housing + other) of many employees on `on`, as [`contract_terms_on`]
+/// reads it for one; an employee without a contract that day is missing (T-0228).
+pub async fn monthly_wages_on(
+    tx: &mut TenantTx,
+    employee_ids: &[Uuid],
+    on: NaiveDate,
+) -> Result<std::collections::HashMap<Uuid, i64>, AppError> {
+    let rows: Vec<(Uuid, i64)> = sqlx::query_as(
+        "SELECT DISTINCT ON (employee_id) employee_id, basic_salary + housing_allowance + other_allowances \
+         FROM contracts WHERE tenant_id = $1 AND employee_id = ANY($2) AND start_date <= $3 \
+           AND (end_date IS NULL OR end_date >= $3) ORDER BY employee_id, start_date DESC, created_at DESC",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee_ids)
+    .bind(on)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read contract wages"))?;
+    Ok(rows.into_iter().collect())
+}
+
 /// Every ACTIVE employee of the tenant, oldest hire first (demo seed, batch jobs).
 pub async fn active_employees(tx: &mut TenantTx) -> Result<Vec<EmployeeFacts>, AppError> {
     let rows = sqlx::query(

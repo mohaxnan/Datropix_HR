@@ -181,5 +181,9 @@
       "required": "Write the text before sending.",
       "tooLong": "The text is too long."
     }
+  },
+  "loans": {
+    "unknown": "We could not check whether a loan of yours waits for your answer.",
+    "check": "Check again"
   }
 }

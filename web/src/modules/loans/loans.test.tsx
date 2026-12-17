@@ -49,6 +49,8 @@ describe('My loans', () => {
     expect(within(dialog).getByText(/7 installments from/)).toBeInTheDocument();
     expect(within(dialog).getByText('428.57')).toBeInTheDocument();
     expect(within(dialog).getByText('428.58')).toBeInTheDocument(); // the last one takes the remainder
+    // Above the limit together with his running loan: he may send it without the tick too.
+    await within(dialog).findByRole('checkbox');
     await user.click(within(dialog).getByRole('button', { name: 'Send request' }));
     await waitFor(() => expect(db.loans).toHaveLength(5));
     const created = db.loans[4]!;
@@ -63,6 +65,7 @@ describe('My loans', () => {
     const dialog = await screen.findByRole('dialog', { name: 'طلب سلفة' });
     await user.selectOptions(within(dialog).getByLabelText(/^النوع/), 'ADVANCE');
     await user.type(within(dialog).getByLabelText(/المبلغ بالريال/), '١٥٠٠');
+    await within(dialog).findByRole('checkbox');
     await user.click(within(dialog).getByRole('button', { name: 'أرسل الطلب' }));
     await waitFor(() => expect(db.loans).toHaveLength(5));
     expect(db.loans[4]).toMatchObject({ kind: 'ADVANCE', principal: 150_000, installment_count: 1 });
@@ -165,6 +168,7 @@ describe('HR loans list', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Request a loan' });
     await user.type(within(dialog).getByLabelText(/Amount in SAR/), '3000');
     await user.type(within(dialog).getByLabelText(/Number of monthly installments/), '3');
+    await within(dialog).findByRole('checkbox');
     await user.click(within(dialog).getByRole('button', { name: 'Send request' }));
     expect(
       await within(dialog).findByText("This month's payroll is already approved or locked, so no installment can be placed in it. Choose a later month."),

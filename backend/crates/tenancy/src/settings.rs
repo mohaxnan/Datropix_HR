@@ -246,8 +246,8 @@ pub const LOANS_MIN_SERVICE_MONTHS: &str = "loans.min_service_months";
 pub const LOANS_MIN_SERVICE_MONTHS_RANGE: (i64, i64) = (0, 120);
 /// No new loan while one is awaiting approval, awaiting payout or repaying (default off).
 pub const LOANS_ONE_ACTIVE: &str = "loans.one_active";
-/// Largest instalment as a percentage of the monthly wage; a warning only (Art. 92 «to confirm»,
-/// spec 13 A1). Default 10.
+/// Share of the monthly wage all loans of an employee may take in a month without his consent, in percent.
+/// Above 10 it changes nothing: Art. 92 asks for the consent from there on (T-0228). Default 10.
 pub const LOANS_MAX_INSTALLMENT_PCT: &str = "loans.max_installment_pct";
 pub const LOANS_MAX_INSTALLMENT_PCT_RANGE: (i64, i64) = (1, 100);
 /// No loan during probation (default off).
@@ -915,7 +915,7 @@ pub struct LoanPolicy {
     pub max_installments: i32,
     pub min_service_months: i32,
     pub one_active: bool,
-    /// Warning only.
+    /// The consent is needed above it, and above 10 in any case (`loans::consent`).
     pub max_installment_pct: i64,
     pub block_on_probation: bool,
     pub max_postpones_per_year: i32,

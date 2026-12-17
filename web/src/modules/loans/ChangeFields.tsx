@@ -1,6 +1,7 @@
 import { useId } from 'react';
+import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input } from '@/components/ui/field';
-import { REASON_MAX, freeInstallments } from './loansModel';
+import { CONSENT_MISSING, REASON_MAX, freeInstallments } from './loansModel';
 import { Money, useMonthLabel } from './loansUi';
 import type { Loan } from './loanTypes';
 import { useLoansTranslation } from './useLoansTranslation';
@@ -100,11 +101,16 @@ export function InstallmentPicker({
 }
 
 /** The sentence of a refusal (`useLoanSave`), said at once. */
-export function Refused({ text }: { text: string | null }) {
+export function Refused({ text, onPapers }: { text: string | null; /** The way to the signed paper, when it is the consent that is missing. */ onPapers?: () => void }) {
   const { t } = useLoansTranslation();
   return text ? (
-    <InlineMessage tone="warning" role="alert">
-      {t(text)}
+    <InlineMessage tone="warning" role="alert" className="flex flex-wrap items-center gap-3">
+      <span className="flex-1 basis-48">{t(text)}</span>
+      {text === CONSENT_MISSING && onPapers ? (
+        <Button type="button" size="sm" variant="outline" onClick={onPapers}>
+          {t('consent.toPapers')}
+        </Button>
+      ) : null}
     </InlineMessage>
   ) : null;
 }

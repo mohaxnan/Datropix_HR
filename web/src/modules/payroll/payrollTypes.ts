@@ -10,6 +10,9 @@ import type { Schemas } from '@datropix/api-client';
 export type RunStatus = 'DRAFT' | 'CALCULATED' | 'REVIEWED' | 'APPROVED' | 'LOCKED';
 export const RUN_STATUSES: readonly RunStatus[] = ['DRAFT', 'CALCULATED', 'REVIEWED', 'APPROVED', 'LOCKED'];
 
+/** A locked payslip that took too much for a sick leave (T-0228). */
+export type UnderpaidSickLeave = Schemas['UnderpaidSickLeave'];
+
 export interface PageInfo {
   has_more: boolean;
   next_cursor?: string | null;

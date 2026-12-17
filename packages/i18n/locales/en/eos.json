@@ -108,6 +108,7 @@
     "NO_ANNUAL_LEAVE_TYPE": "There is no annual leave type, so no leave balance was paid out.",
     "CUSTODY_OUTSTANDING": "The employee has custody items not returned. Deduct their value from the settlement or write the reason for waiving them before sending for approval.",
     "CUSTODY_WAIVED": "Some unreturned custody items were waived with a written, audited reason.",
+    "ATTENDANCE_DIFFERENCES_OPEN": "Attendance differences of this employee are in no payroll run, and not in this net amount. Check them in the list of open differences before sending.",
     "CUSTODY_CHANGED": "The unreturned custody changed after the settlement was sent, so it is back to draft. Review the custody section, then send it again.",
     "LOANS_CHANGED": "The loans changed after the settlement was sent, so it is back to draft. Review the calculation, then send it again."
   },

@@ -492,3 +492,60 @@ async fn un_returned_custody_must_be_charged_or_waived_before_confirmation() {
     .unwrap();
     assert!(pdf.bytes.starts_with(b"%PDF"));
 }
+
+/// T-0231: a changed attendance day that no run has is said on the settlement, the last place where somebody who
+/// leaves is paid. It changes no amount and stops nothing.
+#[tokio::test]
+async fn an_open_attendance_difference_is_told_on_the_settlement() {
+    const CODE: &str = "ATTENDANCE_DIFFERENCES_OPEN";
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let before = eos::settlements::create(
+        &w.eos,
+        &hr,
+        &meta(),
+        &SettlementInput {
+            employee_id: w.senior,
+            termination_type: TerminationType::ContractEnd,
+            last_working_day: day(2026, 12, 31),
+            note: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert!(!before.warnings.iter().any(|code| code == CODE));
+
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    for statement in [
+        "INSERT INTO time_sheets (tenant_id, legal_entity_id, month) \
+         SELECT $1, legal_entity_id, DATE '2026-11-01' FROM employees WHERE id = $2 AND $3::uuid IS NOT NULL",
+        "INSERT INTO time_sheet_versions (tenant_id, sheet_id, version_no, closed_through, policy, \
+         confirmed_by_membership_id) SELECT $1, id, 1, DATE '2026-11-30', '{}', $3 FROM time_sheets \
+         WHERE $2::uuid IS NOT NULL",
+        "UPDATE time_sheets SET current_version_id = (SELECT id FROM time_sheet_versions) \
+         WHERE tenant_id = $1 AND $2::uuid IS NOT NULL AND $3::uuid IS NOT NULL",
+        "INSERT INTO time_sheet_differences (tenant_id, version_id, employee_id, work_date, cause, day_before, day_after) \
+         SELECT $1, id, $2, DATE '2026-11-08', 'PUNCH', '{}', '{}' FROM time_sheet_versions \
+         WHERE $3::uuid IS NOT NULL",
+    ] {
+        let done = sqlx::query(statement)
+            .bind(w.tenant.tenant_id.as_uuid())
+            .bind(w.senior)
+            .bind(w.owner.membership_id)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        assert_eq!(done.rows_affected(), 1, "{statement}");
+    }
+    tx.commit().await.unwrap();
+    let again = RecalculateInput {
+        termination_type: None,
+        last_working_day: None,
+    };
+    let after = eos::settlements::recalculate(&w.eos, &hr, &meta(), before.id, &again)
+        .await
+        .unwrap();
+    assert!(after.warnings.iter().any(|code| code == CODE));
+    assert_eq!(after.net_amount, before.net_amount);
+    w.db.drop_database().await;
+}

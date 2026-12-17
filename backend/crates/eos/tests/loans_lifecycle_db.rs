@@ -25,6 +25,8 @@ use loans::changes::{
     CloseLoanChangeInput, LoanChangeInput, LoanChangeKind, LoanChangeStatus,
     WithdrawLoanChangeInput,
 };
+use loans::consent::LoanConsentState;
+use loans::consent_answer::{self, LoanConsentAnswerKind, LoanConsentInput, LoanConsentQuestion};
 use loans::lifecycle::{
     CancelLoanInput, CorrectDisbursementInput, DisburseInput, PostponeInput, RescheduleInput,
     SettleEffect, SettleInput,
@@ -896,6 +898,8 @@ async fn nobody_acts_on_his_own_loan_and_payout_happens_once() {
         &w.hr,
         &LoanInput {
             kind: LoanKind::Advance,
+            // 15 % of his wage: his own yes (T-0228).
+            consent: Some(true),
             ..input(None, 200_000, 1, "2027-01")
         },
     )
@@ -2768,4 +2772,649 @@ async fn paper_rights(w: &World, who: &Principal, loan: Uuid) -> [Result<(), Err
             .map_err(|error| error.code);
     }
     answers
+}
+
+/// A signed paper on the loan, as the files module stores it after the upload.
+async fn add_paper(w: &World, loan: Uuid) -> Uuid {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let id: Uuid = sqlx::query_scalar(
+        "INSERT INTO files (tenant_id, owner_type, owner_id, file_name, content_type, size_bytes, sha256, \
+         uploaded_by_membership_id) VALUES ($1, $2, $3, 'synthetic-consent.pdf', 'application/pdf', 10, \
+         sha256('synthetic'::bytea), $4) RETURNING id",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(PAPER_OWNER_TYPE)
+    .bind(loan)
+    .bind(w.hr.membership_id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    paper_is(w, id, "QUARANTINED").await;
+    id
+}
+
+async fn paper_is(w: &World, id: Uuid, status: &str) {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "UPDATE files SET status = $3, uploaded_at = now(), scanned_at = now(), scanner = 'test' \
+         WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(id)
+    .bind(status)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// The owner approves step after step until the request is decided or a step is refused.
+async fn owner_approves(
+    engine: &Approvals,
+    w: &World,
+    request: Uuid,
+) -> Result<(), kernel::AppError> {
+    for _ in 0..4 {
+        let detail = approvals::requests::get(engine, &caller(&w.owner), request).await?;
+        if detail.request.status != RequestStatus::InApproval {
+            break;
+        }
+        let input = DecisionInput {
+            decision: Decision::Approve,
+            activation: detail.request.activation,
+            comment: None,
+        };
+        approvals::requests::decide(engine, &caller(&w.owner), &meta(), request, &input).await?;
+    }
+    Ok(())
+}
+
+async fn pay(w: &World, loan: Uuid) -> Result<Loan, kernel::AppError> {
+    let paid = DisburseInput {
+        paid_on: civil(2026, 12, 11),
+        method: PayoutMethod::Cash,
+        reference: None,
+        note: None,
+    };
+    loans::lifecycle::disburse(&w.loans, &caller(&w.hr), &meta(), loan, &paid).await
+}
+
+fn needs_consent(error: &kernel::AppError) {
+    assert_eq!(error.code, ErrorCode::Conflict);
+    let detail = &error.details[0];
+    assert_eq!(
+        (detail.field.as_str(), detail.code.as_str()),
+        ("consent", "CONSENT_REQUIRED")
+    );
+}
+
+/// T-0228: above a tenth of the wage HR's tick is no consent. The last approval waits for a signed paper
+/// that passed the check; the employee's own tick counts at once.
+#[tokio::test]
+async fn a_loan_above_a_tenth_of_the_wage_waits_for_his_own_yes() {
+    let w = world().await;
+    let engine = w
+        .loans
+        .approvals
+        .clone()
+        .with_decide_guard(loans::decide_guard(w.loans.approvals.clock.clone()));
+    // 1,500.00 a month of 13,000.00 = 11.5 %.
+    let wanted = LoanInput {
+        consent: Some(true),
+        ..input(Some(w.senior), 300_000, 2, "2027-03")
+    };
+    let loan = loans::loans::request(&w.loans, &caller(&w.hr), &meta(), &wanted)
+        .await
+        .unwrap();
+    assert_eq!(loan.consent_at, None);
+    let check = loan.consent_check.unwrap();
+    assert_eq!(check.state, LoanConsentState::Missing);
+    assert_eq!((check.share_bp, check.limit_bp), (Some(1_154), 1_000));
+    let request = loan.approval_request_id.unwrap();
+    needs_consent(&owner_approves(&engine, &w, request).await.unwrap_err());
+    let paper = add_paper(&w, loan.id).await;
+    needs_consent(&owner_approves(&engine, &w, request).await.unwrap_err());
+    paper_is(&w, paper, "CLEAN").await;
+    owner_approves(&engine, &w, request).await.unwrap();
+    drain(&w).await;
+    let paid = pay(&w, loan.id).await.unwrap();
+    assert_eq!(paid.stage, LoanStage::Repaying);
+
+    let own = LoanInput {
+        consent: Some(true),
+        ..input(None, 200_000, 1, "2027-09")
+    };
+    let own = loans::loans::request(&w.loans, &caller(&w.staff), &meta(), &own)
+        .await
+        .unwrap();
+    assert!(own.consent_at.is_some());
+    assert_eq!(own.consent_check.unwrap().state, LoanConsentState::Given);
+    // His own request: HR decides it.
+    let request = own.approval_request_id.unwrap();
+    decide_all(&engine, &w, request, &[&w.hr, &w.owner]).await;
+    drain(&w).await;
+    let own = loans::loans::get(&w.loans, &caller(&w.hr), own.id)
+        .await
+        .unwrap();
+    assert_eq!(own.stage, LoanStage::AwaitingPayout);
+    w.db.drop_database().await;
+}
+
+/// T-0228: two loans that pass the limit only together, approved as before the release. The second one is not
+/// paid out, HR cannot raise the first one, both are on HR's list, and the running one is deducted as before.
+#[tokio::test]
+async fn what_already_runs_without_a_consent_is_listed_and_goes_on() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let first = march_loan(&w).await;
+    assert!(
+        loans::consent::missing(&w.loans, &hr)
+            .await
+            .unwrap()
+            .items
+            .is_empty()
+    );
+    let second = approved(&w, &w.staff, &input(None, 60_000, 1, "2027-04")).await;
+    needs_consent(&pay(&w, second.id).await.unwrap_err());
+    let unpaid = loans::loans::get(&w.loans, &hr, second.id).await.unwrap();
+    assert_eq!(unpaid.stage, LoanStage::AwaitingPayout);
+
+    let listed = loans::consent::missing(&w.loans, &hr).await.unwrap().items;
+    let stages: Vec<_> = listed.iter().map(|one| (one.loan_id, one.stage)).collect();
+    assert_eq!(
+        stages,
+        [
+            (first.id, LoanStage::Repaying),
+            (second.id, LoanStage::AwaitingPayout)
+        ]
+    );
+    assert_eq!(listed[0].employee.id, w.senior);
+    assert_eq!(listed[0].open_amount.halalas(), 300_000);
+    assert_eq!(listed[0].check.month, "2027-04");
+    assert_eq!(listed[0].check.together.halalas(), 160_000);
+    let refused = loans::consent::missing(&w.loans, &caller(&w.staff))
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Forbidden);
+
+    let at_once = RescheduleInput {
+        from_month: "2027-03".to_owned(),
+        installment_count: Some(1),
+        monthly_amount: None,
+        reason: "Synthetic reschedule reason".to_owned(),
+        schedule_version: first.schedule_version,
+    };
+    let raised = loans::lifecycle::reschedule(&w.loans, &hr, &meta(), first.id, &at_once).await;
+    needs_consent(&raised.unwrap_err());
+    let march = calculated_run(&w, "2027-03").await;
+    assert_eq!(
+        payslip_line(&w, march, w.senior, "LOAN_INSTALLMENT").await,
+        Some(100_000)
+    );
+
+    // The paper on the later loan was asked for with the first one counted in.
+    let paper = add_paper(&w, second.id).await;
+    paper_is(&w, paper, "CLEAN").await;
+    assert!(
+        loans::consent::missing(&w.loans, &hr)
+            .await
+            .unwrap()
+            .items
+            .is_empty()
+    );
+    pay(&w, second.id).await.unwrap();
+    w.db.drop_database().await;
+}
+
+/// Two requests of the senior, each inside the limit (7.7 %), both over it in the month they share.
+async fn two_loans(w: &World) -> [Loan; 2] {
+    let mut made = Vec::new();
+    for _ in 0..2 {
+        let wanted = input(None, 100_000, 1, "2027-03");
+        let loan = loans::loans::request(&w.loans, &caller(&w.staff), &meta(), &wanted).await;
+        made.push(loan.unwrap());
+    }
+    made.try_into().unwrap()
+}
+
+/// q534-2: two last approvals at the same moment, in two sessions, before the job has run for either: exactly
+/// one passes. The same for two payouts of loans that were approved before the rule.
+#[tokio::test]
+async fn two_decisions_at_once_never_both_pass_the_limit() {
+    let w = world().await;
+    let engine = w
+        .loans
+        .approvals
+        .clone()
+        .with_decide_guard(loans::decide_guard(w.loans.approvals.clock.clone()));
+    let decide = async |loan: &Loan| {
+        let request = loan.approval_request_id.unwrap();
+        loop {
+            let detail = approvals::requests::get(&engine, &caller(&w.owner), request).await?;
+            if detail.request.status != RequestStatus::InApproval {
+                return Ok::<_, kernel::AppError>(());
+            }
+            let input = DecisionInput {
+                decision: Decision::Approve,
+                activation: detail.request.activation,
+                comment: None,
+            };
+            // HR decides his step, then the owner the next one.
+            let mut result = Ok(());
+            for who in [&w.hr, &w.owner] {
+                result =
+                    approvals::requests::decide(&engine, &caller(who), &meta(), request, &input)
+                        .await
+                        .map(|_| ());
+                if !matches!(&result, Err(error) if error.code == ErrorCode::Forbidden) {
+                    break;
+                }
+            }
+            result?;
+        }
+    };
+    let [a, b] = two_loans(&w).await;
+    let (one, two) = tokio::join!(decide(&a), decide(&b));
+    assert!(one.is_ok() != two.is_ok(), "{one:?} {two:?}");
+    needs_consent(&one.err().or(two.err()).unwrap());
+    drain(&w).await;
+
+    // The refused one is decided without the guard, as by the release before: now neither is paid out.
+    for loan in [&a, &b] {
+        let request = loan.approval_request_id.unwrap();
+        decide_all(&w.loans.approvals, &w, request, &[&w.hr, &w.owner]).await;
+    }
+    drain(&w).await;
+    let (one, two) = tokio::join!(pay(&w, a.id), pay(&w, b.id));
+    needs_consent(&one.unwrap_err());
+    needs_consent(&two.unwrap_err());
+    w.db.drop_database().await;
+}
+
+/// q534-1: postponing puts no second loan into a month above the limit, neither by HR nor by a request of the
+/// employee. Inside the limit he postpones freely.
+#[tokio::test]
+async fn postponing_never_stacks_two_loans_above_the_limit() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    // March to May, and June: 1,000.00 each of 13,000.00.
+    let first = march_loan(&w).await;
+    let june = approved(&w, &w.staff, &input(None, 100_000, 1, "2027-06")).await;
+    pay(&w, june.id).await.unwrap();
+    let postpone = |loan: &Loan| PostponeInput {
+        installment_seqs: vec![1],
+        reason: "Synthetic postpone reason".to_owned(),
+        schedule_version: loan.schedule_version,
+    };
+    let m = meta();
+    let wanted = postpone(&first);
+    let refused = loans::lifecycle::postpone(&w.loans, &hr, &m, first.id, &wanted).await;
+    needs_consent(&refused.unwrap_err());
+    let same = loan_of(&w, first.id).await;
+    assert_eq!(same.installments, first.installments);
+    assert_eq!(same.schedule_version, first.schedule_version);
+
+    let ask_for = |seqs| LoanChangeInput {
+        kind: LoanChangeKind::Postpone,
+        installment_seqs: Some(seqs),
+        installment_count: None,
+        monthly_amount: None,
+        from_month: None,
+        amount: None,
+        effect: None,
+        intended_on: None,
+        reason: None,
+    };
+    // His own request for the same is approved and not carried out; the one of June moves to July.
+    for (loan, status, outcome) in [
+        (
+            first.id,
+            LoanChangeStatus::NotApplied,
+            Some("CONSENT_REQUIRED"),
+        ),
+        (june.id, LoanChangeStatus::Applied, None),
+    ] {
+        let asked = loans::changes::create(
+            &w.loans,
+            &caller(&w.staff),
+            &meta(),
+            loan,
+            &ask_for(vec![1]),
+        )
+        .await
+        .unwrap();
+        say_yes(&w, &asked).await;
+        drain(&w).await;
+        let done = change_by_id(&w, loan, asked.id).await;
+        assert_eq!(
+            (done.status, done.outcome_code.as_deref()),
+            (status, outcome)
+        );
+    }
+    // June is free now.
+    let first = loan_of(&w, first.id).await;
+    let wanted = postpone(&first);
+    let moved = loans::lifecycle::postpone(&w.loans, &hr, &m, first.id, &wanted)
+        .await
+        .unwrap();
+    assert!(
+        moved
+            .installments
+            .iter()
+            .any(|one| one.due_month == "2027-06")
+    );
+    w.db.drop_database().await;
+}
+
+fn reply(question: &LoanConsentQuestion, answer: LoanConsentAnswerKind) -> LoanConsentInput {
+    let figures = question.figures.as_ref().unwrap();
+    LoanConsentInput {
+        answer,
+        installment: figures.installment,
+        together: figures.together,
+        share_bp: figures.share_bp,
+    }
+}
+
+/// T-0228 (0061): a loan HR requested is answered by the employee himself, once, with the figures he saw.
+#[tokio::test]
+async fn the_employee_answers_for_himself_about_a_loan_hr_requested() {
+    use LoanConsentAnswerKind::{Agreed, Refused};
+    let w = world().await;
+    let m = meta();
+    let (hr, staff) = (caller(&w.hr), caller(&w.staff));
+    let engine = w
+        .loans
+        .approvals
+        .clone()
+        .with_decide_guard(loans::decide_guard(w.loans.approvals.clock.clone()));
+    let wanted = input(Some(w.senior), 300_000, 2, "2027-03");
+    let loan = loans::loans::request(&w.loans, &hr, &m, &wanted)
+        .await
+        .unwrap();
+    assert_eq!(notices(&w, &w.staff, "LOAN_CONSENT_ASKED").await, 1);
+    let seen = consent_answer::question(&w.loans, &staff, loan.id)
+        .await
+        .unwrap();
+    assert!(seen.can_answer && seen.answers.is_empty());
+    let figures = seen.figures.clone().unwrap();
+    assert_eq!(figures.principal.halalas(), 300_000);
+    assert_eq!(figures.installment.halalas(), 150_000);
+    assert_eq!(figures.monthly_wage.halalas(), 1_300_000);
+    assert_eq!((figures.share_bp, figures.loans.len()), (1_154, 1));
+
+    // Nobody else, whatever his role; HR sees the question.
+    let shown = consent_answer::question(&w.loans, &hr, loan.id)
+        .await
+        .unwrap();
+    assert!(!shown.can_answer);
+    for who in [&w.hr, &w.owner, &w.officer] {
+        let error =
+            consent_answer::answer(&w.loans, &caller(who), &m, loan.id, &reply(&seen, Agreed))
+                .await
+                .unwrap_err();
+        assert_eq!(error.code, ErrorCode::Forbidden);
+    }
+    let error = consent_answer::ask(&w.loans, &staff, &m, loan.id)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    // Asked again on the same day: one notice.
+    consent_answer::ask(&w.loans, &hr, &m, loan.id)
+        .await
+        .unwrap();
+    assert_eq!(notices(&w, &w.staff, "LOAN_CONSENT_ASKED").await, 1);
+
+    let mut old = reply(&seen, Agreed);
+    old.together = Money::from_halalas(140_000);
+    let error = consent_answer::answer(&w.loans, &staff, &m, loan.id, &old)
+        .await
+        .unwrap_err();
+    assert_eq!(code(&error), "STALE");
+    let yes = reply(&seen, Agreed);
+    let (one, two) = tokio::join!(
+        consent_answer::answer(&w.loans, &staff, &m, loan.id, &yes),
+        consent_answer::answer(&w.loans, &staff, &m, loan.id, &yes),
+    );
+    assert_eq!(one.unwrap().answers.len(), 1);
+    let after = two.unwrap();
+    assert_eq!(after.answers.len(), 1);
+    assert_eq!(after.answers[0].figures, figures);
+    assert_eq!(after.check.unwrap().state, LoanConsentState::Given);
+    assert_eq!(notices(&w, &w.hr, "LOAN_CONSENT_ANSWERED").await, 1);
+    let error = consent_answer::answer(&w.loans, &staff, &m, loan.id, &reply(&seen, Refused))
+        .await
+        .unwrap_err();
+    assert_eq!(code(&error), "ALREADY_ANSWERED");
+    for sql in [
+        "UPDATE loan_consents SET answer = 'REFUSED' WHERE loan_id = $1",
+        "DELETE FROM loan_consents WHERE loan_id = $1",
+    ] {
+        refused_by_the_database(&w, sql, loan.id).await;
+    }
+    owner_approves(&engine, &w, loan.approval_request_id.unwrap())
+        .await
+        .unwrap();
+    drain(&w).await;
+    let paid = pay(&w, loan.id).await.unwrap();
+
+    // HR doubles the installment: not what he agreed to.
+    let raise = RescheduleInput {
+        from_month: "2027-03".to_owned(),
+        installment_count: Some(1),
+        monthly_amount: None,
+        reason: "Synthetic reschedule reason".to_owned(),
+        schedule_version: paid.schedule_version,
+    };
+    let raised = loans::lifecycle::reschedule(&w.loans, &hr, &m, loan.id, &raise).await;
+    needs_consent(&raised.unwrap_err());
+
+    // His no to another loan stands, also against a paper HR adds afterwards.
+    let second = input(Some(w.senior), 200_000, 1, "2027-09");
+    let second = loans::loans::request(&w.loans, &hr, &m, &second)
+        .await
+        .unwrap();
+    let asked = consent_answer::question(&w.loans, &staff, second.id)
+        .await
+        .unwrap();
+    consent_answer::answer(&w.loans, &staff, &m, second.id, &reply(&asked, Refused))
+        .await
+        .unwrap();
+    let paper = add_paper(&w, second.id).await;
+    paper_is(&w, paper, "CLEAN").await;
+    let refused = owner_approves(&engine, &w, second.approval_request_id.unwrap())
+        .await
+        .unwrap_err();
+    assert_eq!(code(&refused), "CONSENT_REFUSED");
+    w.db.drop_database().await;
+}
+
+/// T-0228 (0061): what HR and the employee are told when there is nothing to ask, nobody to ask, or the question
+/// was sent today already.
+#[tokio::test]
+async fn a_question_is_sent_once_a_day_and_only_when_it_can_be_answered() {
+    let w = world().await;
+    let m = meta();
+    let (hr, owner, staff) = (caller(&w.hr), caller(&w.owner), caller(&w.staff));
+    // 7.7 % of his wage: no consent is missing, for neither of them.
+    let small = loans::loans::request(&w.loans, &staff, &m, &input(None, 100_000, 1, "2027-03"))
+        .await
+        .unwrap();
+    let error = consent_answer::ask(&w.loans, &hr, &m, small.id)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        (error.code, code(&error)),
+        (ErrorCode::Conflict, "NOT_ASKED")
+    );
+    let seen = consent_answer::question(&w.loans, &staff, small.id)
+        .await
+        .unwrap();
+    assert!(!seen.can_answer);
+    let yes = reply(&seen, LoanConsentAnswerKind::Agreed);
+    let error = consent_answer::answer(&w.loans, &staff, &m, small.id, &yes)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        (error.code, code(&error)),
+        (ErrorCode::Conflict, "NOT_ASKED")
+    );
+    assert_eq!(notices(&w, &w.staff, "LOAN_CONSENT_ASKED").await, 0);
+
+    // Somebody without an account can be asked by nobody: he signs a paper.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let without: Uuid = sqlx::query_scalar(
+        "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+         family_name_en, nationality, gender, hire_date, legal_entity_id) \
+         VALUES ($1, 'LN09', 'موظف', 'تجريبي', 'Synthetic', 'Employee', 'SAU', 'MALE', DATE '2020-01-01', $2) \
+         RETURNING id",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(w.entity)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, weekly_hours, basic_salary) \
+         VALUES ($1, $2, 'INDEFINITE', DATE '2020-01-01', 40, 1000000)",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(without)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let wanted = input(Some(without), 200_000, 1, "2027-06");
+    let loan = loans::loans::request(&w.loans, &hr, &m, &wanted)
+        .await
+        .unwrap();
+    let error = consent_answer::ask(&w.loans, &hr, &m, loan.id)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        (error.code, code(&error)),
+        (ErrorCode::Conflict, "NO_ACCOUNT")
+    );
+
+    // Once a day, whoever asks; the next day it can be asked again.
+    let wanted = input(Some(w.senior), 300_000, 2, "2027-08");
+    let loan = loans::loans::request(&w.loans, &hr, &m, &wanted)
+        .await
+        .unwrap();
+    let tomorrow = Arc::new(FakeClock::new(
+        Utc.with_ymd_and_hms(2026, 12, 12, 9, 0, 0).unwrap(),
+    ));
+    let next_day = Loans::new(w.db.app_user().clone(), tomorrow);
+    for (module, told) in [(&w.loans, 1), (&next_day, 2)] {
+        for who in [&hr, &owner, &hr] {
+            consent_answer::ask(module, who, &m, loan.id).await.unwrap();
+            assert_eq!(notices(&w, &w.staff, "LOAN_CONSENT_ASKED").await, told);
+        }
+    }
+
+    // After a hundred answers (each to other figures) the next one is refused, not an error of the server.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO loan_consents (tenant_id, loan_id, seq, answer, principal, installment, month, together, \
+         monthly_wage, share_bp, limit_bp, loans, answered_by_membership_id) \
+         SELECT $1, $2, n, 'AGREED', 300000, 1, DATE '2027-08-01', 1, 1300000, 1, 1000, '[]', $3 \
+         FROM generate_series(1, 100) n",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(loan.id)
+    .bind(w.staff.membership_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let seen = consent_answer::question(&w.loans, &staff, loan.id)
+        .await
+        .unwrap();
+    assert!(seen.can_answer);
+    let yes = reply(&seen, LoanConsentAnswerKind::Agreed);
+    let error = consent_answer::answer(&w.loans, &staff, &m, loan.id, &yes)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        (error.code, code(&error)),
+        (ErrorCode::Conflict, "TOO_MANY")
+    );
+
+    // Nobody asks about his own loan.
+    let own = loans::loans::request(&w.loans, &hr, &m, &input(None, 200_000, 1, "2027-06"))
+        .await
+        .unwrap();
+    let error = consent_answer::ask(&w.loans, &hr, &m, own.id)
+        .await
+        .unwrap_err();
+    assert_eq!(code(&error), "OWN_LOAN");
+    w.db.drop_database().await;
+}
+
+/// T-0228 with T-0229: the installment HR postponed falls into a month of unpaid sick days. Half of the small
+/// wage due leaves no room for it, so it waits, nothing stops the run, and the next month takes it.
+#[tokio::test]
+async fn a_postponed_installment_waits_behind_unpaid_sick_days() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let loan = approved(&w, &w.staff, &input(None, 100_000, 1, "2027-05")).await;
+    let loan = pay(&w, loan.id).await.unwrap();
+    let postpone = PostponeInput {
+        installment_seqs: vec![1],
+        reason: "Synthetic postpone reason".to_owned(),
+        schedule_version: loan.schedule_version,
+    };
+    let moved = loans::lifecycle::postpone(&w.loans, &hr, &meta(), loan.id, &postpone)
+        .await
+        .unwrap();
+    assert_eq!(moved.next_installment.unwrap().due_month, "2027-06");
+    // 120 days from 1 March 2027: the days 93 to 120 are 1 to 28 June, without pay.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    leave::ensure_setup(&mut tx).await.unwrap();
+    let stored = sqlx::query(
+        "INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_code, start_date, end_date, \
+         days, pay_breakdown, status, decided_at) \
+         SELECT $1, $2, id, code, DATE '2027-03-01', DATE '2027-06-28', 120, '[]', 'APPROVED', now() \
+         FROM leave_types WHERE tenant_id = $1 AND code = 'sick' LIMIT 1",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(w.senior)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(stored.rows_affected(), 1);
+    tx.commit().await.unwrap();
+
+    let june = calculated_run(&w, "2027-06").await;
+    // 13,000.00 / 30 × 28.
+    assert_eq!(
+        payslip_line(&w, june, w.senior, "SICK_LEAVE_REDUCED").await,
+        Some(1_213_333)
+    );
+    assert_eq!(
+        payslip_line(&w, june, w.senior, "LOAN_INSTALLMENT").await,
+        None
+    );
+    let slip = payroll::payslips::get(&w.payroll, &hr, june, w.senior)
+        .await
+        .unwrap();
+    let carried: Vec<_> = slip
+        .facts
+        .carried_forward
+        .iter()
+        .map(|line| (line.code.as_str(), line.amount))
+        .collect();
+    assert_eq!(carried, [("LOAN_INSTALLMENT", 100_000)]);
+    let stops = payroll::sending::of_run(&w.payroll, &hr, june)
+        .await
+        .unwrap();
+    assert!(stops.items.iter().all(|stop| stop.employee.id != w.senior));
+    // No day of the loan is lost: July takes it.
+    let july = calculated_run(&w, "2027-07").await;
+    assert_eq!(
+        payslip_line(&w, july, w.senior, "LOAN_INSTALLMENT").await,
+        Some(100_000)
+    );
+    w.db.drop_database().await;
 }
