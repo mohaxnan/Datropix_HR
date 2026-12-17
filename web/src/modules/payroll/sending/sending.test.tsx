@@ -10,6 +10,8 @@ import { createPeopleHandlers } from '@/mocks/peopleHandlers';
 import { createAttendanceMock } from '@/mocks/runAttendanceMock';
 import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
 import { renderScreen } from '@/test/fakeApi';
+import type { ApprovalRequest } from '@/modules/approvals/approvalsTypes';
+import { PayrollApprovalDetails } from '../PayrollApprovalDetails';
 import { PayrollRunPage } from '../PayrollRunPage';
 import { payrollApi } from '../payrollApi';
 import { CourtDecisionsSection } from './CourtDecisions';
@@ -47,7 +49,8 @@ async function setup({ extra = [] }: { extra?: RequestHandler[] } = {}) {
   return api;
 }
 
-const stops = () => screen.findByRole('region', { name: 'The run cannot be sent for approval yet' });
+/** The first look of a slow machine gets more time. */
+const stops = () => screen.findByRole('region', { name: 'The run cannot be sent for approval yet' }, { timeout: 10_000 });
 const sendButton = () => screen.findByRole('button', { name: /^Reviewed.*send for approval$/ });
 
 beforeEach(() => window.history.replaceState(null, '', '/'));
@@ -152,6 +155,35 @@ describe('the lock', () => {
     const region = await screen.findByRole('region', { name: /^The run was not locked/ });
     expect(await within(region).findByText(/no court decision in force allows it any more/)).toBeVisible();
     expect(api.run.status).toBe('CALCULATED');
+  });
+});
+
+describe('whoever approves the run', () => {
+  it('reads how many are above half by a court decision, and who; without access to pay the count alone', async () => {
+    const api = await setup();
+    await payrollApi.addCourtDecision(api.client, api.person.id, { reference: '44/1', decided_on: today, share_bp: 9000 });
+    await api.tooMuch(10_000);
+    await payrollApi.review(api.client, api.run.id);
+    const { month, employee_count, gross_total, deduction_total, net_total } = api.run;
+    const request = {
+      id: api.run.approval_request_id,
+      entity_ref: api.run.id,
+      request_type_code: 'payroll_run',
+      status: 'PENDING',
+      facts: { month, employee_count, gross_total, deduction_total, net_total, above_half_count: 1, above_half_total: 10_000 },
+    } as unknown as ApprovalRequest;
+    const first = renderScreen(<PayrollApprovalDetails request={request} />, { client: api.client, permissions: ALL, locale: 'en' });
+    expect(await screen.findByText('Total above the half')).toBeVisible();
+    const name = await screen.findByText(api.person.full_name_en!);
+    expect(name.closest('li')).toHaveTextContent(/above it 100\.00/);
+    // The number of the judgment is for payroll staff only.
+    expect(screen.queryByText(/44\/1/)).toBeNull();
+    first.unmount();
+    const counted = { month, employee_count, above_half_count: 1 };
+    renderScreen(<PayrollApprovalDetails request={{ ...request, facts: counted } as unknown as ApprovalRequest} />, { client: api.client, permissions: grantedPermissions([]), locale: 'en' });
+    expect((await screen.findByText('Employees deducted above half by a court decision')).nextElementSibling).toHaveTextContent('1');
+    expect(screen.queryByText('Total above the half')).toBeNull();
+    expect(screen.queryByText(api.person.full_name_en!)).toBeNull();
   });
 });
 

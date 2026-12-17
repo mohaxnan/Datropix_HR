@@ -347,7 +347,22 @@ export function TaskDetail({
               <h3 id={`task-${task.id}-record`} className="text-base font-semibold">
                 {t('record.title')}
               </h3>
-              {record && !record.access ? (
+              {record && !record.access && record.brief ? (
+                <>
+                  <p className="text-sm font-medium">{pick(record.brief.title_ar, record.brief.title_en)}</p>
+                  {record.brief.lines.length > 0 ? (
+                    <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-2">
+                      {record.brief.lines.map((line, index) => (
+                        <div key={index} className="flex min-w-0 flex-col">
+                          <dt className="text-xs text-muted-foreground">{pick(line.label_ar, line.label_en)}</dt>
+                          <dd className="wrap-anywhere whitespace-pre-line">{pick(line.value_ar, line.value_en)}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  ) : null}
+                  <p className="text-xs text-muted-foreground">{t('record.brief_note')}</p>
+                </>
+              ) : record && !record.access ? (
                 <p className="flex items-center gap-2 text-sm text-muted-foreground">
                   <LockIcon className="size-4" aria-hidden="true" />
                   {t('record.no_access')}

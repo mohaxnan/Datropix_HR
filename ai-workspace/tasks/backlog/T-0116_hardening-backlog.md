@@ -1247,3 +1247,6 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - s538-4 `GET …/court-decisions` shows the judgment reference to every `payroll.run.read` holder, also on his own record; consider hiding it there.
   - s538-5 Consent and court decision dates have no lower bound; add a sanity floor.
   - s538-6 Not checked by security: nothing compiled or run; the rust job on head 04151956 was pending.
+  - q541-1 `askSend` no longer says up front that a send is refused (late change / `needs_recalculation`); the button is hidden while outdated and the server still refuses, but a stale page (other tab) now asks to confirm before the refusal shows.
+  - q541-2 `ChangedItems` reads the previous payslip per opened panel with no cache; share it through the comparison hook.
+  - q541-3 Not checked by the reviewer: nothing run locally (low memory, no node_modules); phone cards not seen on a device; proof = PR ci-gate green at ce5b399a and main CI after the merge.

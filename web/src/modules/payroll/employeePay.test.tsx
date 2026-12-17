@@ -362,10 +362,8 @@ describe('the same guard on the run page', () => {
     // It counts the item when the list was read after it was added, and says "something changed" otherwise.
     expect(screen.getByRole('region', { name: 'Not calculated yet' })).toBeInTheDocument();
     expect(api.run.status).toBe('CALCULATED');
-    // Known to be refused now: no question first, the same words again.
-    await user.click(screen.getByRole('button', { name: 'Reviewed — send for approval' }));
-    expect(screen.queryByRole('dialog')).toBeNull();
-    await waitFor(() => expect(screen.getByText('The run was not sent for approval.').closest('[role="alert"]')).toHaveFocus());
+    // Known to be refused now: sending is not offered until the totals are new (T-0230).
+    expect(screen.queryByRole('button', { name: 'Reviewed — send for approval' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Recalculate' }));
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Not calculated yet' })).toBeNull());
     expect(screen.queryByText('The run was not sent for approval.')).toBeNull();

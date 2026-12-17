@@ -268,7 +268,12 @@ function Outcome({
           <>
             <div>
               <dt className="text-xs text-muted-foreground">{t('short.limit.limit')}</dt>
-              <dd>{duration(use.limit)}</dd>
+              <dd>
+                {duration(use.limit)}
+                {shown.limit_stops === undefined ? null : (
+                  <span className="block text-xs text-muted-foreground">{t(shown.limit_stops ? 'short.limit.stops' : 'short.limit.warns')}</span>
+                )}
+              </dd>
             </div>
             <div>
               <dt className="text-xs text-muted-foreground">{t(use.restAfter === null ? 'short.limit.left' : 'short.limit.leftAfter')}</dt>

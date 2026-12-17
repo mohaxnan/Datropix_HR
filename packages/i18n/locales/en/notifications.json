@@ -119,7 +119,7 @@
     "TASK_ESCALATED": "An overdue task needs your follow-up: {{task}}",
     "TASK_REMINDER": "Reminder of task {{task}}",
     "TASK_MENTION": "You were mentioned on task {{task}}",
-    "TASK_DONE": "A task you assigned is done: {{task}}",
+    "TASK_DONE": "Task done: {{task}}",
     "TASK_REASSIGNED": "A task of yours was reassigned: {{task}}",
     "TASK_CANCELLED": "Task cancelled: {{task}}",
     "ATTENDANCE_OPEN_DAYS": "Your attendance for {{period}} has days for you to check.",
