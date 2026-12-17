@@ -303,6 +303,10 @@
       "leave_sick_paper_less_chosen": {
         "label": "We chose not to ask for a paper with every sick leave",
         "desc": "It stops the question about the paper from being asked again. It does not change when a paper is needed: that is set under leave types."
+      },
+      "payroll_receipt_reminder_days": {
+        "label": "Reminder to confirm the salary (in days)",
+        "desc": "When a salary is recorded as paid and the employee does not answer \"received\" or \"not received\", one reminder is sent after this many days (1–30). Silence never counts as received."
       }
     },
     "ramadan": {
@@ -760,7 +764,8 @@
       "work_ramadan_ranges": "ramadan, ramadan dates, رمضان، دوام رمضان، تواريخ رمضان",
       "payroll_cash_exemption_reference": "نقد، كاش، cash, exemption, wage protection, WPS",
       "payroll_cash_exemption_date": "نقد، كاش، cash, exemption",
-      "leave_sick_paper_less_chosen": "تقرير طبي، sick leave, medical report, paper"
+      "leave_sick_paper_less_chosen": "تقرير طبي، sick leave, medical report, paper",
+      "payroll_receipt_reminder_days": "salary receipt, confirm salary, reminder, received, استلام الراتب، تأكيد الراتب، تذكير"
     },
     "perm": {
       "platform_company_update": "Change company profile",

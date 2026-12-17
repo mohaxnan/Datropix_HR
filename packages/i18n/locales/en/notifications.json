@@ -145,7 +145,12 @@
     "CUSTODY_CHARGE_DECIDED_REDUCED": "Your objection was answered and the amount for the custody item was lowered. Open the case to read the answer.",
     "CUSTODY_CHARGE_DECIDED_REJECTED": "Your objection was answered and the amount for the custody item stays as it was. Open the case to read why.",
     "CUSTODY_CHARGE_DECIDED_WAIVED": "The rest of the amount for the custody item was let go.",
-    "CUSTODY_REQUEST_CLOSED": "HR closed a custody request of yours that was wanted on {{date}}. Open “My custody” to see it."
+    "CUSTODY_REQUEST_CLOSED": "HR closed a custody request of yours that was wanted on {{date}}. Open “My custody” to see it.",
+    "SALARY_PAID": "The salary of {{period}} was recorded as paid. Open the payslip and confirm.",
+    "SALARY_RECEIPT_REMINDER": "Did the salary of {{period}} arrive? Open the payslip and answer: received, or not received.",
+    "SALARY_NOT_RECEIVED": "{{name}} says the salary of {{period}} did not arrive.",
+    "SALARY_SHEET_RECORDED": "HR recorded that you signed for the salary of {{period}}. If the money did not arrive, open the payslip and choose \"I did not receive it\".",
+    "SALARY_RECORD_UNDONE": "The payment record for {{period}} was withdrawn. Ask HR if you have a question."
   },
   "settings": {
     "title": "Alert settings",

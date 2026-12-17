@@ -90,6 +90,8 @@ export interface PayrollDb {
   seq: number;
   /** The approvals mock the runs are sent to ({@link linkPayrollApprovals}); unset = a made-up request id. */
   approvals?: ApprovalsDb;
+  /** Employees who cannot answer themselves whether their salary arrived (T-0150). */
+  withoutLogin?: Set<string>;
   /** The corrections of locked payslips (T-0203), the first one first. */
   fixes: StoredCorrection[];
   /** Changed days of a confirmed sheet, by employee id: what a correction says about them (T-0149). */

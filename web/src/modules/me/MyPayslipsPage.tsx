@@ -10,7 +10,8 @@ import { Sar } from '@/modules/payroll/payrollUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { meApi } from './meApi';
 import type { MyPayslipItem } from './meTypes';
-import { PaidNote, PayslipDownloadButton, usePayslipDownload } from './meUi';
+import { PayslipDownloadButton, usePayslipDownload } from './meUi';
+import { SalaryAnswer } from './SalaryAnswer';
 import { useMeTranslation } from './useMeTranslation';
 
 const th = 'px-3 py-2.5 text-start font-medium';
@@ -62,7 +63,7 @@ export function MyPayslipsPage() {
                       <Sar halalas={slip.net_amount} unit />
                     </span>
                   </p>
-                  <PaidNote payment={slip.payment} />
+                  <SalaryAnswer slip={slip} />
                   <p className="flex flex-wrap gap-x-4 text-xs text-muted-foreground">
                     <span>{t('payslips.colGross')} <Sar halalas={slip.gross_amount} /></span>
                     <span>{t('payslips.colDeductions')} <Sar halalas={slip.deduction_amount} /></span>
@@ -94,7 +95,7 @@ export function MyPayslipsPage() {
                         <span className="block text-xs font-normal text-muted-foreground">
                           {t('payslips.period', { from: dates.civil(slip.period_start), to: dates.civil(slip.period_end) })}
                         </span>
-                        <span className="block max-w-72 font-normal"><PaidNote payment={slip.payment} /></span>
+                        <div className="max-w-80 whitespace-normal"><SalaryAnswer slip={slip} /></div>
                       </th>
                       <td className={money}>
                         <Sar halalas={slip.gross_amount} />
