@@ -1362,3 +1362,6 @@
 - 2026-12-17: fast lane #532 (T-0227 web leftovers) @ b4407c72 → APPROVE, merged locally (noreply); q532-1..4; card done, BOARD row.
   Lesson: when the server reuses one check for two people (`may_take_step(.., MEMBER|CALLER)`), list EVERY code that check can give under
   each field (including module errors that get their field rewritten) and match it against the web's map; here caller NOT_ALLOWED was missed.
+- 2026-12-17: fast lane #534 (T-0228 server: sick year Art. 117, loan consent > 10 %) @ a5a78791 → APPROVE, NOT merged (goes with its web
+  part); q534-1..9. Lesson: for "no way round" a money limit, list EVERY writer that moves installments between months (request, approve,
+  payout shift, reschedule, POSTPONE, correct payout) and check each passes the same guard — here postpone did not.

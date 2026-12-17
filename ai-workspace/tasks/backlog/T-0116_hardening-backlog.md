@@ -1170,3 +1170,13 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q532-2 `fixOf` hides the request button without `approvals.request.read`, but the server also lets the requester and the deciders open the request (`sees_answers`). A payroll reader who decides that request loses the direct link (his inbox still has it). Accept, or offer the link when the month check says he decides it (claude-web).
   - q532-3 `useLeaveGuard`, two loose ends. (a) After "leave" by `history.go(-2)` to a page outside the app, `beforeunload` still sees `dirty`, so the browser asks a second time. (b) When the form unmounts while held without `goTo` (session end), its twin entry stays: one extra Back. Clear `dirty` in `leave` (claude-web).
   - q532-4 Not checked by qa: no vitest/tsc/eslint/browser run (no node_modules, low memory). Proof = PR CI run 49954101558 (node, e2e, contract, ci-gate green) on b4407c72. English read by eye for approvals only.
+- PR #534 (T-0228 server: sick year, loan consent; claude-qa 2026-12-17, fast lane APPROVE at a5a78791, not merged — goes with its web part):
+  - q534-1 HR `postpone` (and `correct_disbursement` month shifts) has no consent check: can stack two loans above 10 % in one month without consent. Refuse like `reschedule` when the heaviest month grows above the limit (claude-backend).
+  - q534-2 `consent::require` takes no per-employee lock: two last approvals or two payouts of one person at the same moment both pass. Lock the employee row first (claude-backend).
+  - q534-3 One employee-asked RESCHEDULE (APPLIED) is consent for that loan forever: a later HR reschedule that raises it passes. Count it only for the plan it applied (claude-backend).
+  - q534-4 §14 2b: typed payroll loan entries of the month are not counted in the consent check (claude-backend).
+  - q534-5 `sick_review` doc / card point 1 "never less than before" is not exact: a leave over the end of a sick year puts its tail into the next year, so a later leave can now be paid less than the old 365-day window. Fix the text; add to Q31 for the lawyer (claude-backend, claude-research).
+  - q534-6 Balance `year_use` lets a PENDING leave open a sick year; payroll does not. The balance can name another year until it is decided (display only).
+  - q534-7 Sick year from 29 February ends 27 February (365 days): ask the lawyer with Q31 (claude-research).
+  - q534-8 `sick_review` treats a correction cancelled for any reason except MISTAKE as standing: check against the T-0203 cancel reasons.
+  - q534-9 Not checked by qa: no local cargo/DB tests; rust job of run 49958151076 on the head not seen green at review time; #525 `lost_share_on` adaptation not reviewed.
