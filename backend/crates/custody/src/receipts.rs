@@ -18,10 +18,11 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::assignments::{
-    AcknowledgedVia, Assignment, AssignmentStatus, Condition, CustodyStage, all_of, read,
+    AcknowledgedVia, Assignment, AssignmentStatus, Condition, CustodySettledAs, CustodyStage,
+    all_of, read,
 };
 use crate::types::{self, AssetNumberKind};
-use crate::{ASSIGNMENT_READ, Custody, conflict, query_failed, require_on_employee};
+use crate::{ASSIGNMENT_READ, Custody, conflict, damage, query_failed, require_on_employee};
 
 /// The layout (Typst source, part of the code).
 pub const LAYOUT: &str = include_str!("custody.typ");
@@ -281,7 +282,23 @@ fn confirmation(assignment: &Assignment, language: CustodyPrintLanguage) -> Stri
     format!("{} {day}.", language.pick(ar, en))
 }
 
-/// The layout inputs of the clearance: every item he gave back.
+/// How an item ended: the condition it came back in, or what the settlement did with it.
+fn outcome_label(assignment: &Assignment, language: CustodyPrintLanguage) -> String {
+    match (assignment.settled_as, assignment.condition_in) {
+        (Some(CustodySettledAs::Charged), _) => language.pick(
+            "لم تُعَد، حُسمت من التسوية",
+            "Not returned, charged on the settlement",
+        ),
+        (Some(CustodySettledAs::Waived), _) => {
+            language.pick("لم تُعَد، أُعفي الموظف منها", "Not returned, waived")
+        }
+        (None, Some(condition)) => condition_label(condition, language),
+        (None, None) => String::new(),
+    }
+}
+
+/// The layout inputs of the clearance: every item he gave back, and those settled at the end of
+/// service.
 pub fn clearance_inputs(
     employee_id: Uuid,
     returned: &[Assignment],
@@ -297,11 +314,10 @@ pub fn clearance_inputs(
                 a.asset_code.clone(),
                 documents::format_date(a.assigned_on.as_naive()),
                 a.returned_on
+                    .or(a.settled_on)
                     .map(|d| documents::format_date(d.as_naive()))
                     .unwrap_or_default(),
-                a.condition_in
-                    .map(|c| condition_label(c, language))
-                    .unwrap_or_default(),
+                outcome_label(a, language),
             ]
         })
         .collect();
@@ -322,8 +338,8 @@ pub fn clearance_inputs(
             language.pick("العهدة", "Item"),
             language.pick("رمز الأصل", "Asset code"),
             language.pick("التسليم", "Handed over"),
-            language.pick("الإعادة", "Returned"),
-            language.pick("الحالة", "Condition"),
+            language.pick("الإعادة أو التسوية", "Returned or settled"),
+            language.pick("النتيجة", "Outcome"),
         ];
         inputs["headers"] = json!(headers);
         inputs["rows"] = json!(rows);
@@ -453,8 +469,9 @@ fn refuse_receipt(assignment: &Assignment, kind: CustodyReceiptKind) -> Result<(
     Err(conflict(message, "status", code))
 }
 
-/// The printed clearance of an employee who holds nothing. 404 unknown; 409 `outstanding`
-/// CUSTODY_OUTSTANDING while an item is still with him.
+/// The printed clearance of an employee who holds nothing: what he gave back, and what was charged or
+/// waived on his confirmed settlement. 404 unknown; 409 `outstanding` CUSTODY_OUTSTANDING while an item
+/// is still with him, DAMAGE_CASE_OPEN while a damage case waits for a decision, an answer or money.
 pub async fn clearance(
     module: &Custody,
     caller: &Caller<'_>,
@@ -484,8 +501,16 @@ pub async fn clearance(
             "CUSTODY_OUTSTANDING",
         ));
     }
+    if damage::has_open_case(&mut tx, employee_id).await? {
+        return Err(conflict(
+            "A damage case of the employee is still open.",
+            "outstanding",
+            "DAMAGE_CASE_OPEN",
+        ));
+    }
     types::ensure_seeded(&mut tx).await?;
-    let returned = all_of(&mut tx, employee_id, AssignmentStatus::Returned, today).await?;
+    let closed = [AssignmentStatus::Returned, AssignmentStatus::Settled];
+    let returned = all_of(&mut tx, employee_id, &closed, today).await?;
     let party = party(&mut tx, employee_id, language, today).await?;
     let inputs = clearance_inputs(employee_id, &returned, &party, language, today)?;
     audit::record(
@@ -552,6 +577,9 @@ mod tests {
             undertaking_id: None,
             request_id: None,
             dispute: None,
+            settled_as: None,
+            settled_on: None,
+            damage_case: None,
             returned_on: None,
             condition_in: None,
             note: Some("ملاحظة داخلية".into()),
@@ -621,7 +649,16 @@ mod tests {
             condition_in: Some(Condition::Good),
             ..assignment()
         };
-        for items in [vec![], vec![back]] {
+        let waived = Assignment {
+            settled_as: Some(CustodySettledAs::Waived),
+            settled_on: Some(CivilDate::from_naive(day(20))),
+            ..assignment()
+        };
+        assert_eq!(
+            outcome_label(&waived, CustodyPrintLanguage::En),
+            "Not returned, waived"
+        );
+        for items in [vec![], vec![back, waived]] {
             let inputs = clearance_inputs(
                 Uuid::from_u128(10),
                 &items,

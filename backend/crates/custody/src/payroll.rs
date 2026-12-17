@@ -1,0 +1,243 @@
+//! Charges for custody items as payroll sees them (card T-0154 B3; payroll depends on custody), always
+//! in the caller's tenant transaction:
+//! - [`release_run`]: a run that is calculated again or deleted gives its charges back;
+//! - [`hold_for_run`]: while a run is calculated, release what this run held, then hold the due part
+//!   of the PAYROLL charges within the employee's limits of the month: at most five days' wage (Labour
+//!   Law Art. 91) and what is left of the half-wage budget of all deductions (Art. 93). The rest is
+//!   carried. A charge under an open objection is never held; it is shown as carried;
+//! - [`lock_held`]: before a run is checked for the lock, keep its charges from changing;
+//! - [`confirm_run`]: when the run is locked, what it held is deducted; a charge with nothing left is
+//!   RECOVERED.
+//!
+//! The first month is fixed when the case is decided or answered. A run of that month may be calculated
+//! before it begins, so the last day to object must ALSO have passed on the day of the calculation (then it
+//! has passed at the lock too, s530-B1): a charge he may still object to is left out and reported as
+//! waiting, with that day, and a later calculation takes it. A charge held by a run that is never locked stays held, as penalties do.
+
+use std::collections::HashMap;
+
+use chrono::NaiveDate;
+use db::TenantTx;
+use kernel::AppError;
+use uuid::Uuid;
+
+use crate::query_failed;
+
+/// The payslip line code of a charge.
+pub const LINE_CODE: &str = "CUSTODY_DAMAGE";
+
+/// The limits of one employee's charges in one payroll month (halalas).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct DamageLimits {
+    /// Art. 91: at most five days' wage.
+    pub monthly_cap: i64,
+    /// Art. 93: what the other deductions left of half the wage.
+    pub budget: i64,
+}
+
+/// What a run takes of one employee's charges, and why the rest waits.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Held {
+    /// Deducted by this run.
+    pub taken: i64,
+    /// Carried: above the monthly cap.
+    pub over_cap: i64,
+    /// Carried: the half-wage budget is used up.
+    pub over_budget: i64,
+    /// Carried: his objection is open.
+    pub objected: i64,
+    /// Not taken yet: he may still object up to and including that day. One per charge.
+    pub waiting: Vec<(i64, NaiveDate)>,
+}
+
+/// Splits one employee's due charges (oldest first) between this month and later (pure). Returns the
+/// (case, amount held) pairs and the sums.
+fn allocate(due: &[(Uuid, i64)], limits: DamageLimits) -> (Vec<(Uuid, i64)>, Held) {
+    let mut cap = limits.monthly_cap.max(0);
+    let mut budget = limits.budget.max(0);
+    let mut taken = Vec::new();
+    let mut held = Held::default();
+    for &(id, remaining) in due {
+        let within_cap = remaining.min(cap);
+        let take = within_cap.min(budget);
+        cap -= take;
+        budget -= take;
+        if take > 0 {
+            taken.push((id, take));
+        }
+        held.taken += take;
+        held.over_cap += remaining - within_cap;
+        held.over_budget += within_cap - take;
+    }
+    (taken, held)
+}
+
+/// Sets free what `run_id` holds and returns whose charges they are, one entry per charge.
+pub async fn release_run(tx: &mut TenantTx, run_id: Uuid) -> Result<Vec<Uuid>, AppError> {
+    sqlx::query_scalar(
+        "UPDATE custody_damage_cases SET payroll_run_id = NULL, held_amount = 0 \
+         WHERE tenant_id = $1 AND payroll_run_id = $2 RETURNING employee_id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("release custody charges"))
+}
+
+/// Who settled the amount of a charge that `run_id` holds: the one who decided it, and the one who
+/// answered the objection. They prepared that run and do not approve it in somebody's place.
+pub async fn deciders_of_run(tx: &mut TenantTx, run_id: Uuid) -> Result<Vec<Uuid>, AppError> {
+    sqlx::query_scalar(
+        "SELECT DISTINCT d.membership_id FROM custody_damage_cases c \
+         CROSS JOIN LATERAL (VALUES (c.decided_by_membership_id), (c.answered_by_membership_id)) AS d (membership_id) \
+         WHERE c.tenant_id = $1 AND c.payroll_run_id = $2 AND d.membership_id IS NOT NULL",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read who decided the charges of a run"))
+}
+
+/// Holds for `run_id` (month starting `month_start`) the due charges of the employees in `limits`. Nothing
+/// of a charge he may still object to on `today` is held, unless his objection was already answered.
+pub async fn hold_for_run(
+    tx: &mut TenantTx,
+    run_id: Uuid,
+    month_start: NaiveDate,
+    today: NaiveDate,
+    limits: &HashMap<Uuid, DamageLimits>,
+) -> Result<HashMap<Uuid, Held>, AppError> {
+    let tenant = *tx.tenant().tenant_id.as_uuid();
+    release_run(tx, run_id).await?;
+    let employees: Vec<Uuid> = limits.keys().copied().collect();
+    let rows: Vec<(Uuid, Uuid, i64, bool, Option<NaiveDate>)> = sqlx::query_as(
+        "SELECT id, employee_id, due_amount - deducted_total, coalesce(objection_status = 'SUBMITTED', false), \
+                CASE WHEN answered_at IS NULL AND objection_deadline >= $4 THEN objection_deadline END \
+         FROM custody_damage_cases \
+         WHERE tenant_id = $1 AND status = 'CHARGED' AND recovery = 'PAYROLL' AND payroll_run_id IS NULL \
+           AND due_amount > deducted_total AND deduct_month <= $2 AND employee_id = ANY($3) \
+         ORDER BY employee_id, deduct_month, created_at, id FOR UPDATE",
+    )
+    .bind(tenant)
+    .bind(month_start)
+    .bind(&employees)
+    .bind(today)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read due custody charges"))?;
+    let mut due: HashMap<Uuid, Vec<(Uuid, i64)>> = HashMap::new();
+    let mut out: HashMap<Uuid, Held> = HashMap::new();
+    for (id, employee, remaining, open, may_object_until) in rows {
+        if open {
+            out.entry(employee).or_default().objected += remaining;
+        } else if let Some(until) = may_object_until {
+            let waiting = &mut out.entry(employee).or_default().waiting;
+            waiting.push((remaining, until));
+        } else {
+            due.entry(employee).or_default().push((id, remaining));
+        }
+    }
+    let (mut ids, mut amounts) = (Vec::new(), Vec::new());
+    for (employee, list) in due {
+        let (taken, held) = allocate(&list, limits.get(&employee).copied().unwrap_or_default());
+        for (id, amount) in taken {
+            ids.push(id);
+            amounts.push(amount);
+        }
+        let all = out.entry(employee).or_default();
+        all.taken = held.taken;
+        all.over_cap = held.over_cap;
+        all.over_budget = held.over_budget;
+    }
+    if !ids.is_empty() {
+        sqlx::query(
+            "UPDATE custody_damage_cases c SET payroll_run_id = $2, held_amount = u.amount \
+             FROM UNNEST($3::uuid[], $4::bigint[]) AS u(id, amount) WHERE c.tenant_id = $1 AND c.id = u.id",
+        )
+        .bind(tenant)
+        .bind(run_id)
+        .bind(&ids)
+        .bind(&amounts)
+        .execute(&mut **tx)
+        .await
+        .map_err(query_failed("hold custody charges"))?;
+    }
+    Ok(out)
+}
+
+/// Locks the charges `run_id` holds, before the run is compared with its inputs for the lock: a waiver
+/// or a payment waits until the run is locked or refused, so nothing is deducted for a closed case.
+pub async fn lock_held(tx: &mut TenantTx, run_id: Uuid) -> Result<(), AppError> {
+    sqlx::query(
+        "SELECT id FROM custody_damage_cases WHERE tenant_id = $1 AND payroll_run_id = $2 ORDER BY id FOR UPDATE",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("lock held custody charges"))?;
+    Ok(())
+}
+
+/// Adds what `run_id` held to what was deducted; a charge with nothing left is RECOVERED, the others
+/// are free for the next run. Returns how many charges were (partly) deducted.
+pub async fn confirm_run(tx: &mut TenantTx, run_id: Uuid) -> Result<u64, AppError> {
+    let done = sqlx::query(
+        "UPDATE custody_damage_cases SET deducted_total = deducted_total + held_amount, held_amount = 0, \
+         payroll_run_id = NULL, \
+         status = CASE WHEN deducted_total + held_amount >= due_amount THEN 'RECOVERED' ELSE status END, \
+         closed_at = CASE WHEN deducted_total + held_amount >= due_amount THEN now() END \
+         WHERE tenant_id = $1 AND payroll_run_id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("deduct custody charges"))?;
+    Ok(done.rows_affected())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn limits(monthly_cap: i64, budget: i64) -> DamageLimits {
+        DamageLimits {
+            monthly_cap,
+            budget,
+        }
+    }
+
+    const A: Uuid = Uuid::from_u128(1);
+    const B: Uuid = Uuid::from_u128(2);
+
+    #[test]
+    fn the_monthly_cap_carries_the_rest() {
+        // Spec 13 §23 check 10: 1,200 with a daily wage of 150 → 750 this month, 450 later.
+        let (taken, held) = allocate(&[(A, 120_000)], limits(75_000, 500_000));
+        assert_eq!(taken, [(A, 75_000)]);
+        assert_eq!(
+            (held.taken, held.over_cap, held.over_budget),
+            (75_000, 45_000, 0)
+        );
+    }
+
+    #[test]
+    fn two_charges_share_one_cap_and_one_budget() {
+        let (taken, held) = allocate(&[(A, 300), (B, 400)], limits(500, 350));
+        assert_eq!(taken, [(A, 300), (B, 50)]);
+        assert_eq!(
+            (held.taken, held.over_cap, held.over_budget),
+            (350, 200, 150)
+        );
+    }
+
+    #[test]
+    fn without_room_nothing_is_taken() {
+        let (taken, held) = allocate(&[(A, 300)], DamageLimits::default());
+        assert!(taken.is_empty());
+        assert_eq!(held.over_cap, 300);
+    }
+}

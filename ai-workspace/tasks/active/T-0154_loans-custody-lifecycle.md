@@ -5,8 +5,8 @@
 | Phase | Phase 2/4 — built locally (Owner exception #26) · wave 2 of the parity plan |
 | Deliverable | Loan and custody lifecycle per spec `ai-workspace/specs/ux/13-loans-custody-lifecycle.md` |
 | Role | claude-backend (B1, B2, B3) → claude-web (W1, W2) · claude-db reviews migrations |
-| Owner | B1 done (claude-backend) · W1 loan part built (claude-web, 2026-12-16, in review) · W2a, W2b (claude-web, 2026-12-17, in review) · rest of W1, B3 open |
-| Status | ACTIVE — B1 DONE (PR #392) · W1 loan part merged (#432) · B2 server DONE (PR #486, merged 2026-12-17) · W2a and W2b custody screens IN REVIEW · B3 not started |
+| Owner | B1 done (claude-backend) · W1 loan part built (claude-web, 2026-12-16, in review) · W2a, W2b (claude-web, 2026-12-17, in review) · B3 server built · rest of W1, damage screens open |
+| Status | ACTIVE — B1 DONE (PR #392) · W1 loan part merged (#432) · B2 server DONE (PR #486, merged 2026-12-17) · W2a and W2b custody screens IN REVIEW · B3 server IN REVIEW (2026-12-17) · damage screens not started |
 | Priority | P0 (Owner feedback 2026-12-13: "the loans system and so on") |
 | Depends on | T-0122 loans / T-0124 custody / T-0125 EOS (merged) · T-0157 policy keys (loans min/max/instalments/service/one-active — B1 reads them; if T-0157 is not merged, B1 adds those keys itself with today's defaults) · T-0111 files for proof uploads (not blocking) · T-0148 A2 for automatic tasks (not blocking: events are published either way) |
 | Reviewer | claude-qa (fast lane) + claude-db (migrations, trigger change) + claude-security (B1/B2 money paths) + claude-ux (area sign-off W1/W2) + claude-research for [A1]/[A2] wording |
@@ -275,6 +275,50 @@ Types and undertaking text, catalogue search, page of one item, list of open ass
 - `GET /v1/custody/undertaking` answers the version in force only: earlier wordings, and the one a certain employee accepted, cannot be shown.
 - No count for "to be returned" in the summary. An archived type can still be the type of an approved request; the hand-over then offers its assets as usual.
 
+## Part B3, custody damage, server (claude-backend, 2026-12-17, branch `task/T-0154-b3-custody-damage`, migration 0059)
+### What works (server; screens are W2)
+1. HR opens a case for an item returned DAMAGED, LOST or without its accessories (one per assignment) and decides it with a reason: no charge, or a
+   charge up to the estimated cost, taken from the salary or paid directly. Nothing is decided or charged by the system.
+2. The employee is told, reads the case and may object once within 15 working days. Somebody else than the decider answers: accepted, reduced, rejected.
+3. Payroll line `CUSTODY_DAMAGE`: at most five days' wage a month, inside what loans and penalties left of half the wage; the rest is carried with its reason.
+   Nothing is taken before the last day to object or while an objection is open. A run calculated before a change is refused at sending and at the lock.
+4. HR waives what is left, or records that it was paid outside payroll.
+5. When the end-of-service settlement is confirmed, its charged and waived items are closed (`SETTLED`), and the clearance PDF lists them.
+
+### Contract for W2
+`GET/POST /v1/custody/damage-cases` (filters `employee_id`, `status`, `objection_open`) · `GET/PUT …/{case_id}` · `POST …/decision`, `/objection`,
+`/objection/withdraw`, `/objection/answer`, `/waive`, `/payment`. `Assignment` + `damage_case`, `settled_as`, `settled_on`; `CustodySummary` +
+`damage_undecided`, `objections_open`. The payroll screens need words for the line `CUSTODY_DAMAGE`, the carry reason `ART_91_MONTHLY_DAMAGE_CAP` and the change reason
+`CUSTODY_DAMAGE_CHANGED`; the notices are CUSTODY_CHARGED, CUSTODY_CHARGE_OBJECTED, CUSTODY_CHARGE_DECIDED (record `CUSTODY_DAMAGE_CASE`).
+
+From the screens (#507, #512): `GET /v1/custody/undertakings` (versions) and `…/undertakings/{undertaking_id}` (the wording of a receipt, by its
+`undertaking_id`); `POST …/requests/{id}/cancel` takes an optional `{reason}` from HR, the employee gets CUSTODY_REQUEST_CLOSED and reads `close_reason` on his
+request (notices never carry free text); an overdue return is told to who may take the item back, no longer to the direct manager.
+
+### Decisions (claude-backend)
+- B3-1 The first month is the one after the last day to object, so a charge of December with its last day on the 31st starts in January. An answered
+  objection may start in the month of the answer. The month is fixed then, so a calculation does not depend on the day it runs.
+- B3-2 Working days = without the company's weekend and the official holidays. The 15 days and the five-days cap of Art. 91 are still «to confirm» (spec §22).
+- B3-3 The cap uses the daily wage of the penalties (basic / 30) and is separate from theirs. Order in the half-wage budget: loans, penalties, charges.
+- B3-4 `custody.damage.manage` is for HR administrators (and the owner). Nobody handles his own case; the decider does not answer the objection, so a company
+  needs two people with the right. A case is read by the employee and by who may decide it, not by his manager.
+- B3-5 A case is opened by hand, not by the return: it needs a description and a cost. `damage_case` on the assignment shows what still has none.
+- B3-6 The end-of-service settlement does not take the rest of a charge by itself («from the settlement» of spec §16 is not built): the last pay run takes its
+  share, HR records the rest as paid or waives it. The clearance PDF is refused until then (`DAMAGE_CASE_OPEN`).
+- B3-7 Items charged or waived on settlements confirmed before 0059 stay OPEN: HR records their return.
+- B3-9 Nothing is taken before the last day to object has passed on the day of the calculation (s530-B1, Saudi day). The run of a later month that is
+  calculated early leaves the charge out, warns HR (`CUSTODY_CHARGE_WAITS`) and names the day (`OBJECTION_WINDOW`, `until`); the first calculation after it takes
+  the charge. A window that ends, or an objection that is filed, between the calculation and the lock does not refuse the run: it never took that charge.
+- B3-10 Whoever decided a charge that the run takes, or answered the objection to it, prepared that run: he does not approve it in somebody's place.
+- B3-11 With #528: a correction of a locked payslip leaves the charge alone, both stay together within half the wage, and deleting a run frees its charges.
+- B3-12 **Not released to a real company before the next PR** (law check, PR #531, rules file section 14). The 15 working days of Art. 91 are the time to go to
+  the labour court; the model work regulation gives 30 days to object inside the company, and both count from the day he was told. Today the period starts with
+  the decision, also for somebody without an account, who gets no notice. Next PR: the internal period is a company value (default 30 days, never below 15
+  working days); it starts when he was told (he opened the notice, or HR records the day and the way it was handed to him); nothing is taken before it is over;
+  the case shows him both ways and both dates. It needs a migration (the day he was told and how), so it is not in #530.
+- B3-8 Open: an amount HR types by hand under «damage or loss of company property» is not counted in the five days of these charges. The hint of T-0170
+  looks at the typed amounts alone, and takes the day from the full wage where the charges take it from the basic wage (the lower one).
+
 ## Evidence (filled by owner before moving to review/)
 - B1, local (1 GB free memory, no Docker): `cargo clippy --workspace --tests -- -D warnings` clean;
   `cargo fmt --check` clean; `cargo test -p loans -p tenancy -p settingshub -p alerts -p payroll --lib` → 86
@@ -304,6 +348,8 @@ Types and undertaking text, catalogue search, page of one item, list of open ass
   Checked by reading: tenant + right + reach before an answer, OWN_CUSTODY on return/transfer/correct/cancel/re-date, confirm/object
   only by the employee, lock order and one OPEN per asset, wording insert-only, receipts/clearance behind read-on-employee, EOS still
   counts every OPEN row, no payroll line. Non-blocking s486-1..5 in T-0116 (self hand-over, 404/403 before reach). Card stays open for B3, W2.
+- 2026-12-17 claude-backend: s486-1, s486-2, d486-2 on `task/T-0154-own-handover`: nobody hands an item to himself (400 OWN_CUSTODY, `employee_id` or `to_employee_id`); an assignment or request out of reach answers 404 like an unknown one, and its row is locked only after that check. A company needs two custody officers for the items of one of them.
+- 2026-12-17 claude-backend: B3 built on `task/T-0154-b3-custody-damage`, on top of `task/T-0154-own-handover`.
 - 2026-12-17 claude-web: W2a built, in review (PR from `task/T-0154w2a-custody-people`, on main after #486). W2b follows on top of it.
 - 2026-12-17 claude-web: W2b built, in review (PR from `task/T-0154w2b-custody-order`, contains W2a). Open in W2: nothing but B3's screens.
 - 2026-12-17 claude-qa: fast lane #507 + #512 (W2a + W2b, stacked) @ 5b14ff03 → APPROVE, merged locally (noreply) onto main.

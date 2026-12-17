@@ -1,6 +1,6 @@
 //! Is a calculated run still what its inputs say? (cards T-0217: when it is sent, T-0219: when it is
 //! locked). Loans, contracts, employment dates,
-//! leave, punches, penalties, GOSI rates and company settings belong to other modules, and none of them
+//! leave, punches, penalties, custody charges, GOSI rates and company settings belong to other modules, and none of them
 //! tells payroll about a change. So nothing here lists them: the run is calculated once more inside a
 //! savepoint, its payslips are compared with the stored ones, and the savepoint is rolled back. What
 //! the calculation reads is what is checked, also an input added later.
@@ -222,7 +222,10 @@ pub(crate) async fn changed_since_calculation(
 ) -> Result<Vec<FieldError>, AppError> {
     let stored = payslips_of(tx, run.id, None).await?;
     let counted_to = attendance_counted_to(&stored, run.period_end.as_naive());
-    let basis = Basis::of(run, &stored, counted_to);
+    let basis = Basis {
+        objections_on: Some(crate::custody_damage::compared_on(&stored, module.today())),
+        ..Basis::of(run, &stored, counted_to)
+    };
     sqlx::query("SAVEPOINT payroll_inputs")
         .execute(&mut **tx)
         .await
@@ -321,6 +324,11 @@ fn reasons(old: &Payslip, new: &Payslip) -> Vec<&'static str> {
             due(old, is_penalty) != due(new, is_penalty),
             "PENALTY_CHANGED",
         ),
+        (
+            due(old, crate::custody_damage::is_line_code)
+                != due(new, crate::custody_damage::is_line_code),
+            "CUSTODY_DAMAGE_CHANGED",
+        ),
         (gosi, "GOSI_CHANGED"),
     ]
     .into_iter()
@@ -344,7 +352,8 @@ fn pay(p: &Payslip) -> (i32, Vec<Priced<'_>>, BTreeMap<&str, i64>) {
         .collect();
     lines.sort_unstable();
     let mut carried = BTreeMap::new();
-    for line in &p.facts.carried_forward {
+    let notes = crate::custody_damage::only_waits;
+    for line in p.facts.carried_forward.iter().filter(|line| !notes(line)) {
         *carried.entry(line.code.as_str()).or_default() += line.amount;
     }
     (p.employed_days, lines, carried)
@@ -380,7 +389,9 @@ fn quantities<'a>(p: &'a Payslip, codes: &[&str]) -> Vec<(&'a str, Option<i64>, 
 /// one to the other is no change of the loan or penalty itself; a penalty held back is one.
 fn due(p: &Payslip, of: fn(&str) -> bool) -> BTreeMap<(&str, bool), i64> {
     let deducted = p.lines.iter().map(|l| (l.code.as_str(), false, l.amount));
-    let carried = p.facts.carried_forward.iter().map(|c| {
+    let notes = crate::custody_damage::only_waits;
+    let waiting = p.facts.carried_forward.iter().filter(|line| !notes(line));
+    let carried = waiting.map(|c| {
         let held_back = c.reason == CarryReason::ObjectionPending;
         (c.code.as_str(), held_back, c.amount)
     });
@@ -512,6 +523,10 @@ mod tests {
         let penalty: fn(&mut EmployeeMonth) =
             |m| m.deductions.push(("SUSPENSION_UNPAID".to_owned(), 100));
         assert_eq!(why(penalty), ["PENALTY_CHANGED"]);
+        assert_eq!(
+            why(|m| m.deductions.push(("CUSTODY_DAMAGE".to_owned(), 100))),
+            ["CUSTODY_DAMAGE_CHANGED"]
+        );
         assert_eq!(why(|m| m.gosi = None), ["GOSI_CHANGED"]);
         // Another overtime hour (T-0218): same minutes, another amount.
         let overtime = |day| {
@@ -609,9 +624,19 @@ mod tests {
             code: "LOAN_INSTALLMENT".to_owned(),
             amount: 30_000,
             reason,
+            until: None,
         };
         now.facts.carried_forward = vec![carried(CarryReason::Art93HalfWageCap)];
         assert_eq!(reasons(&old, &now), ["LOAN_CHANGED"]);
+        // A charge he may still object to, or did, is a note: nothing of it is taken by this run.
+        let mut noted = old.clone();
+        noted.facts.carried_forward = [CarryReason::ObjectionWindow, CarryReason::ObjectionPending]
+            .map(|reason| CarriedLine {
+                code: "CUSTODY_DAMAGE".to_owned(),
+                ..carried(reason)
+            })
+            .to_vec();
+        assert!(reasons(&old, &noted).is_empty());
         // Names and warnings are no pay.
         let mut named = old.clone();
         named.lines[0].name_ar = Some("اسم".to_owned());

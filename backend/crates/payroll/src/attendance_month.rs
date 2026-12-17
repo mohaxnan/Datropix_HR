@@ -145,6 +145,8 @@ pub(crate) struct Basis {
     /// When the run was sent for approval: a correction of an earlier payslip made after it belongs to the run
     /// after this one (T-0203). None = the run is open.
     pub sent_at: Option<Timestamp>,
+    /// The day on which the last day to object to a custody charge must have passed (T-0154); None = today.
+    pub objections_on: Option<NaiveDate>,
 }
 
 impl Basis {
@@ -154,6 +156,7 @@ impl Basis {
         Basis {
             counted_to,
             sent_at: run.reviewed_at.filter(|_| !run.status.is_open()),
+            objections_on: None,
             reading: sent.map(|payslip| match &payslip.facts.attendance {
                 Some(attendance) => Reading::From(attendance.source),
                 None => Reading::Before,
@@ -588,6 +591,7 @@ impl RunMonth {
                 code: attendance_difference::line_code(&difference.month),
                 amount: difference.amount.abs(),
                 reason: CarryReason::NoContract,
+                until: None,
             }));
         }
         Some(PayslipAttendance {

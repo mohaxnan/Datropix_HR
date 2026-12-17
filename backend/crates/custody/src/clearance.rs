@@ -32,7 +32,7 @@ pub async fn outstanding_of(
     employee_id: Uuid,
 ) -> Result<Vec<OutstandingItem>, AppError> {
     let today = approvals::saudi_date(chrono::Utc::now());
-    Ok(all_of(tx, employee_id, AssignmentStatus::Open, today)
+    Ok(all_of(tx, employee_id, &[AssignmentStatus::Open], today)
         .await?
         .into_iter()
         .map(|a| OutstandingItem {
@@ -70,7 +70,13 @@ pub async fn clearance(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     require_on_employee(&mut tx, caller, ASSIGNMENT_READ, employee_id).await?;
-    let outstanding = all_of(&mut tx, employee_id, AssignmentStatus::Open, module.today()).await?;
+    let outstanding = all_of(
+        &mut tx,
+        employee_id,
+        &[AssignmentStatus::Open],
+        module.today(),
+    )
+    .await?;
     tx.commit().await?;
     let value = outstanding
         .iter()

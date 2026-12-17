@@ -15,12 +15,14 @@ use custody::assets::{AssetState, AssetStatus};
 use custody::assignments::{Condition, CustodyStage};
 use custody::receipts::{CustodyPrintLanguage, CustodyReceiptKind};
 use custody::requests::{
-    CustodyRequest, CustodyRequestFilter, CustodyRequestInput, CustodyRequestKind,
-    CustodyRequestStatus,
+    CustodyRequest, CustodyRequestCloseInput, CustodyRequestFilter, CustodyRequestInput,
+    CustodyRequestKind, CustodyRequestStatus,
 };
 use jobs::{Registry as JobRegistry, Retry, Worker, WorkerConfig};
 use kernel::{AppError, ErrorCode};
 use uuid::Uuid;
+
+const CLOSED: &str = "CUSTODY_REQUEST_CLOSED";
 
 async fn drain(w: &World) {
     let mut registry = JobRegistry::new();
@@ -122,9 +124,15 @@ async fn a_refused_request_stays_in_the_list() {
     assert_eq!(problem(&error), ("employee_id", "NOT_LINKED"));
     let refused = request(&w, &ask_for(kind)).await.unwrap();
     assert_eq!(refused.status, CustodyRequestStatus::Pending);
-    let error = custody::requests::cancel(&w.custody, &staff, &meta(), refused.id)
-        .await
-        .unwrap_err();
+    let error = custody::requests::cancel(
+        &w.custody,
+        &staff,
+        &meta(),
+        refused.id,
+        &CustodyRequestCloseInput::default(),
+    )
+    .await
+    .unwrap_err();
     assert_eq!(problem(&error), ("status", "NOT_WAITING"));
     decide(&w, &refused, Decision::Reject).await;
     let listed = custody::requests::list(
@@ -211,10 +219,32 @@ async fn an_approved_request_waits_for_the_hand_over() {
     // One that is not needed any more is withdrawn by the employee.
     let second = request(&w, &ask_for(laptop_type(&w).await)).await.unwrap();
     decide(&w, &second, Decision::Approve).await;
-    let withdrawn = custody::requests::cancel(&w.custody, &caller(&w.staff), &meta(), second.id)
+    let withdrawn = custody::requests::cancel(
+        &w.custody,
+        &caller(&w.staff),
+        &meta(),
+        second.id,
+        &CustodyRequestCloseInput::default(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(withdrawn.status, CustodyRequestStatus::Cancelled);
+    assert!(!told(&w, &w.staff).await.contains(&CLOSED.to_owned()));
+
+    // HR closes one with a reason: he is told, and reads it on his request, not in the notice.
+    let third = request(&w, &ask_for(laptop_type(&w).await)).await.unwrap();
+    decide(&w, &third, Decision::Approve).await;
+    let input = CustodyRequestCloseInput {
+        reason: Some("synthetic close reason".into()),
+    };
+    custody::requests::cancel(&w.custody, &hr, &meta(), third.id, &input)
         .await
         .unwrap();
-    assert_eq!(withdrawn.status, CustodyRequestStatus::Cancelled);
+    let read = custody::requests::get(&w.custody, &caller(&w.staff), third.id)
+        .await
+        .unwrap();
+    assert_eq!(read.close_reason, input.reason);
+    assert!(told(&w, &w.staff).await.contains(&CLOSED.to_owned()));
 }
 
 #[tokio::test]
