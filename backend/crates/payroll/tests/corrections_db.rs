@@ -972,3 +972,66 @@ async fn what_he_owes_never_shortens_the_unpaid_old_salary() {
     assert_eq!(pay(&w, november).await, later.net_amount);
     w.db.drop_database().await;
 }
+
+/// T-0228: a locked payslip that took too much for sick leave is shown to HR until it is corrected. Nothing
+/// is paid by itself. The wrong month is made as it happens with imported history: an older sick leave
+/// entered after the lock moves the start of the sick year.
+#[tokio::test]
+async fn a_payslip_that_took_too_much_for_sick_leave_is_shown_until_it_is_corrected() {
+    let w = world().await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    leave::ensure_setup(&mut tx).await.unwrap();
+    tx.commit().await.unwrap();
+    elsewhere(
+        &w,
+        "INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_code, start_date, end_date, \
+         days, pay_breakdown, status, decided_at) \
+         SELECT $1, $2, t.id, t.code, d.first, d.last, d.last - d.first + 1, '[]', 'APPROVED', now() \
+         FROM leave_types t, (VALUES (DATE '2025-11-01', DATE '2025-11-30'), (DATE '2026-10-05', DATE '2026-10-14')) \
+           AS d (first, last) WHERE t.tenant_id = $1 AND t.code = 'sick'",
+    )
+    .await;
+    let october = locked(&w, "2026-10").await;
+    let paid = slip(&w, october).await;
+    // 30 days in November 2025, so ten days at 75 %: 6 000 / 30 × 10 × 25 %.
+    assert_eq!(amount(&paid, "SICK_LEAVE_REDUCED"), Some(50_000));
+    let shown = async || {
+        payroll::sick_review::list(&w.module, &caller(&w.officer))
+            .await
+            .unwrap()
+    };
+    assert!(shown().await.items.is_empty());
+
+    // One day in October 2025: that year was over before October 2026, so the ten days open a new one.
+    elsewhere(
+        &w,
+        "INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_code, start_date, end_date, \
+         days, pay_breakdown, status, decided_at) \
+         SELECT $1, $2, id, code, DATE '2025-10-01', DATE '2025-10-01', 1, '[]', 'APPROVED', now() \
+         FROM leave_types WHERE tenant_id = $1 AND code = 'sick'",
+    )
+    .await;
+    let list = shown().await;
+    assert_eq!(list.items.len(), 1);
+    let item = &list.items[0];
+    assert_eq!(
+        (item.run_id, item.month.as_str(), item.employee.id),
+        (october, "2026-10", w.person)
+    );
+    assert_eq!(item.paid_deduction.halalas(), 50_000);
+    assert_eq!(item.right_deduction.halalas(), 0);
+    assert_eq!(item.difference.halalas(), 50_000);
+    assert_eq!(list.total_difference.halalas(), 50_000);
+    assert_eq!(item.waits_for, PayslipCorrectionWaitsFor::NextRun);
+    assert_eq!(slip(&w, october).await, paid, "the payslip never changes");
+    assert!(open(&w).await.is_empty(), "nothing is owed by itself");
+
+    let made = correct(&w, october, PayslipCorrectionDraft::default(), None)
+        .await
+        .unwrap();
+    assert_eq!(made.figures.net_difference.halalas(), 50_000);
+    assert!(shown().await.items.is_empty());
+    take_back(&w, made.id).await.unwrap();
+    assert_eq!(shown().await.items.len(), 1);
+    w.db.drop_database().await;
+}

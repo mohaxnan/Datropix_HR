@@ -15,6 +15,7 @@
 //! - [`lifecycle`] — after approval (T-0154): record the payment made outside the system,
 //!   postpone, reschedule, early payment (full / partial), cancel before payment;
 //! - [`changes`] — the employee's change requests through the approvals type `loan_change`;
+//! - [`consent`] — the consent above a tenth of the wage: needed, there, refused without it (T-0228);
 //! - [`timeline`] / [`statement`] — the loan's history and its PDF statement.
 //!
 //! Rules that hold everywhere (T-0154): no installment is deducted before the loan's payment is
@@ -26,6 +27,7 @@
 //! the employee through the people directory), and audits every write in the same transaction.
 
 pub mod changes;
+pub mod consent;
 pub mod decision;
 pub mod demo;
 pub mod lifecycle;
@@ -195,6 +197,12 @@ impl PayrollMonths for NoPayrollMonths {
     fn locked<'a>(&'a self, _: &'a mut TenantTx, _: uuid::Uuid, _: NaiveDate) -> MonthsFuture<'a> {
         Box::pin(async { Ok(false) })
     }
+}
+
+/// The loans decide guard (T-0228): no final approval of a loan that needs the employee's consent and has
+/// none. For every approvals engine that decides requests.
+pub fn decide_guard(clock: Arc<dyn Clock>) -> Arc<dyn approvals::DecideGuard> {
+    Arc::new(consent::ConsentGuard { clock })
 }
 
 /// The module: database, the approvals engine (with the people directory), the clock and the

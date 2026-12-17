@@ -2186,6 +2186,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/loans/missing-consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listLoansMissingConsent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/loans/preview": {
         parameters: {
             query?: never;
@@ -3264,6 +3280,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["exportWpsFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/underpaid-sick-leave": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listUnderpaidSickLeave"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -8899,6 +8931,8 @@ export interface components {
              * @description Days of PENDING requests.
              */
             pending_x100: number;
+            /** @description SICK_TIERS only: the sick year the numbers are of. Left out when none runs on that day: the next sick day starts one, with all days free. */
+            sick_year?: null | components["schemas"]["LeaveSickYear"];
             /**
              * Format: int64
              * @description APPROVED days.
@@ -9042,7 +9076,7 @@ export interface components {
              *     PENDING or APPROVED (409 `leave_request_id` REQUEST_CLOSED afterwards); only HR removes one.
              */
             paper?: null | components["schemas"]["LeavePaper"];
-            /** @description How the days are paid (sick tiers; one entry for other types). */
+            /** @description How the days are paid; one entry for types without tiers. Sick leave: per rate, the best paid first, counted again at every reading while the leave is PENDING or APPROVED, because another leave can move its place in the sick year (T-0228). */
             pay_breakdown: components["schemas"]["PayTier"][];
             /** Format: uuid */
             requested_by_membership_id: string | null;
@@ -9099,6 +9133,11 @@ export interface components {
             taken_in_period_days: number;
             /** Format: int64 */
             used_x100: number;
+        };
+        /** @description A sick year (Art. 117): 12 months from the first sick day. */
+        LeaveSickYear: {
+            first_day: components["schemas"]["CivilDate"];
+            last_day: components["schemas"]["CivilDate"];
         };
         /**
          * @description CANCELLED = withdrawn before it was approved, or taken back by HR afterwards (then with `cancellation`).
@@ -9406,6 +9445,8 @@ export interface components {
             completed_via: components["schemas"]["CompletedVia"] | null;
             /** @description When the employee consented to an instalment above the policy share of his wage. */
             consent_at: components["schemas"]["Timestamp"] | null;
+            /** @description Whether the employee's consent is needed and there (T-0228). Only of a PENDING or ACTIVE loan with open installments, and only when loans are read or requested; left out otherwise. MISSING: the last approval (decision endpoint) and the payout answer 409 `consent` CONSENT_REQUIRED until a signed paper is on the loan. */
+            consent_check?: null | components["schemas"]["LoanConsentCheck"];
             created_at: components["schemas"]["Timestamp"];
             decided_at: components["schemas"]["Timestamp"] | null;
             /** @description The recorded payment; null while not paid out (and for loans from before T-0154). */
@@ -9502,6 +9543,31 @@ export interface components {
          * @enum {string}
          */
         LoanChangeStatus: "PENDING" | "APPROVED" | "APPLIED" | "NOT_APPLIED" | "REJECTED" | "CANCELLED";
+        /** @description What all running loans of the employee take together, against the limit that needs his consent (Art. 92, T-0228). */
+        LoanConsentCheck: {
+            /**
+             * Format: int64
+             * @description Above it the consent is needed, in basis points: the company's limit, at most 1000 (Art. 92).
+             */
+            limit_bp: number;
+            /** @description `YYYY-MM`: the month of this loan in which his loans take the most. */
+            month: string;
+            /**
+             * Format: int64
+             * @description `together` in basis points of the monthly contract wage of today; null without a wage.
+             */
+            share_bp: number | null;
+            state: components["schemas"]["LoanConsentState"];
+            /** @description Somebody else ticked the consent when the loan was requested. It does not count. */
+            ticked_for_him: boolean;
+            /** @description The installments of all his approved loans in that month, this loan included. */
+            together: components["schemas"]["Money"];
+        };
+        /**
+         * @description Is the employee's consent needed, and is it there? NOT_NEEDED = all his loans together stay inside the limit; GIVEN = he agreed in the system; SIGNED_PAPER = a signed paper is on the loan; MISSING = no approval, no payout; WAGE_UNKNOWN = no contract wage today, nothing is refused.
+         * @enum {string}
+         */
+        LoanConsentState: "NOT_NEEDED" | "GIVEN" | "SIGNED_PAPER" | "MISSING" | "WAGE_UNKNOWN";
         /** @description The recorded payment of the loan to the employee (made outside the system). Date, method and reference are the valid ones: those of the last correction, if there was one. */
         LoanDisbursement: {
             /** @description Every correction, oldest first. Left out when there are none. */
@@ -9519,7 +9585,7 @@ export interface components {
         LoanEventKind: "REQUESTED" | "APPROVED" | "REJECTED" | "CANCELLED" | "DISBURSED" | "DISBURSEMENT_CORRECTED" | "SHIFTED" | "INSTALLMENT_DEDUCTED" | "POSTPONED" | "RESCHEDULED" | "SETTLED_EARLY" | "SETTLED_EOS" | "COMPLETED" | "CHANGE_REQUESTED" | "CHANGE_DECIDED" | "CHANGE_CLOSED";
         /** @description A new loan or advance request. */
         LoanInput: {
-            /** @description The employee agrees to an instalment above the policy share of his wage (stored with the time). */
+            /** @description The employee agrees that his loans take more of his wage than the limit (stored with the time). Counts only when he sends the request himself: for somebody else it is not stored (T-0228). */
             consent?: boolean | null;
             /**
              * Format: uuid
@@ -9573,6 +9639,22 @@ export interface components {
             outstanding: components["schemas"]["Money"];
             principal: components["schemas"]["Money"];
         };
+        /** @description A running loan that takes more than the limit without a consent. */
+        LoanMissingConsent: {
+            check: components["schemas"]["LoanConsentCheck"];
+            employee: components["schemas"]["EmployeeRef"];
+            kind: components["schemas"]["LoanKind"];
+            /** Format: uuid */
+            loan_id: string;
+            /** @description The installments not deducted yet. */
+            open_amount: components["schemas"]["Money"];
+            /** @description AWAITING_PAYOUT (its payout is refused) or REPAYING (it goes on as it is). */
+            stage: components["schemas"]["LoanStage"];
+        };
+        LoanMissingConsentList: {
+            /** @description By employee code, then the oldest loan first. */
+            items: components["schemas"]["LoanMissingConsent"][];
+        };
         LoanNextInstallment: {
             amount: components["schemas"]["Money"];
             /** @description `YYYY-MM`. */
@@ -9599,7 +9681,7 @@ export interface components {
         /** @description What a loan request would be, without writing anything. */
         LoanPreview: {
             checks: components["schemas"]["EligibilityCheck"][];
-            /** @description The instalment is above the policy share of the wage, so the employee's written consent is asked for. */
+            /** @description With his other open loans he would pay back more of his wage in a month than the limit (the company's, at most 10 %), so his consent is needed: sent by himself as `consent`, or a signed paper on the loan. Without it the loan is neither approved nor paid out (T-0228). */
             consent_required: boolean;
             /** @description No FAIL line. */
             eligible: boolean;
@@ -11907,6 +11989,8 @@ export interface components {
             after: components["schemas"]["PlannedInstallment"][];
             before: components["schemas"]["LoanInstallment"][];
             checks: components["schemas"]["EligibilityCheck"][];
+            /** @description HR cannot save this plan: it takes more than before, above the limit, and the employee's consent is missing (409 `consent` CONSENT_REQUIRED, T-0228). He can ask for the plan himself. */
+            consent_missing?: boolean;
             free_balance: components["schemas"]["Money"];
             ok: boolean;
         };
@@ -14683,6 +14767,31 @@ export interface components {
          * @enum {string}
          */
         TypeLifecycle: "DRAFT" | "PUBLISHED";
+        /** @description A locked payslip that would have been higher (T-0228). */
+        UnderpaidSickLeave: {
+            /** @description `paid_deduction` − `right_deduction`, always > 0. The correction can differ when something else of the month changed too. */
+            difference: components["schemas"]["Money"];
+            employee: components["schemas"]["EmployeeRef"];
+            /** @description `YYYY-MM`. */
+            month: string;
+            /** @description What the payslip took for sick days, or its last correction that stands. */
+            paid_deduction: components["schemas"]["Money"];
+            /** @description What it should have taken. */
+            right_deduction: components["schemas"]["Money"];
+            /**
+             * Format: uuid
+             * @description Correct it at `/v1/payroll/runs/{run_id}/payslips/{employee.id}/corrections`.
+             */
+            run_id: string;
+            /** @description Who pays it once the correction is made. */
+            waits_for: components["schemas"]["PayslipCorrectionWaitsFor"];
+        };
+        UnderpaidSickLeaveList: {
+            /** @description The oldest month first, then by employee code. */
+            items: components["schemas"]["UnderpaidSickLeave"][];
+            /** @description The sum of `difference`. */
+            total_difference: components["schemas"]["Money"];
+        };
         /** @description Days not paid, or not paid in full, for one reason. */
         UnpaidDays: {
             amount: components["schemas"]["Money"] | null;
@@ -20170,7 +20279,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Records that the approved loan was paid to the employee OUTSIDE the system (no money moves). Needs `loans.loan.disburse` on the employee; never on one's own loan. Once only (409 ALREADY_DISBURSED). Installments whose month passed shift by whole months; payroll deducts only paid-out loans. Audited, event `loan.disbursed`, notice LOAN_DISBURSED. */
+            /** @description Records that the approved loan was paid to the employee OUTSIDE the system (no money moves). Needs `loans.loan.disburse` on the employee; never on one's own loan. Once only (409 ALREADY_DISBURSED). 409 `consent` CONSENT_REQUIRED while the loan needs the employee's consent and has none (`consent_check`). Installments whose month passed shift by whole months; payroll deducts only paid-out loans. Audited, event `loan.disbursed`, notice LOAN_DISBURSED. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -20417,6 +20526,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LoanTimeline"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listLoansMissingConsent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every approved loan that, with the employee's other running loans, takes more of his wage in a month than the limit (the company's, at most 10 %) and has neither his own consent nor a signed paper. Reads only: a running loan goes on, a paper on it or a lower schedule takes it off the list. Needs `loans.loan.read` for the whole company. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoanMissingConsentList"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -22728,6 +22866,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WpsFile"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listUnderpaidSickLeave: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The locked payslips that took more for sick leave than Art. 117 allows (its year starts with the first sick leave) and are not corrected yet, the oldest month first, also of people who left. Reads only: HR corrects each one with a payslip correction. Needs payroll.run.read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnderpaidSickLeaveList"];
                 };
             };
             /** @description Any error, in the standard error format. */

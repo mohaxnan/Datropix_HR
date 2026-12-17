@@ -194,7 +194,8 @@ pub async fn preview(
         .await?
         .into_iter()
         .find(|t| t.code == request.leave_type_code && t.balance_rule != BalanceRule::None);
-    // The sick window ends on the day asked for, so a leave that is still to come counts on its start.
+    // A leave counts from its start on, in the sick year of the day asked for: one that is still to come is
+    // looked at on its start.
     let as_of = match &counted {
         Some(t) if t.balance_rule == BalanceRule::SickTiers => {
             today.max(request.start_date.as_naive())

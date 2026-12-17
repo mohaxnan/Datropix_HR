@@ -17,6 +17,7 @@ use loans::changes::{
     CloseLoanChangeInput, LoanChangeInput, LoanChangeRequest, LoanChangeRequestList,
     WithdrawLoanChangeInput,
 };
+use loans::consent::LoanMissingConsentList;
 use loans::lifecycle::{
     CancelLoanInput, CorrectDisbursementInput, DisburseInput, PostponeInput, RescheduleInput,
     ReschedulePlanInput, ReschedulePreview, SettleInput,
@@ -193,6 +194,26 @@ pub async fn get_loan_summary(
 }
 
 #[utoipa::path(
+    get,
+    path = "/v1/loans/missing-consent",
+    tag = "loans",
+    operation_id = "listLoansMissingConsent",
+    responses(
+        (status = 200, description = "Every approved loan that, with the employee's other running loans, takes more of his wage in a month than the limit (the company's, at most 10 %) and has neither his own consent nor a signed paper. Reads only: a running loan goes on, a paper on it or a lower schedule takes it off the list. Needs `loans.loan.read` for the whole company.", body = LoanMissingConsentList),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_loans_missing_consent(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+) -> Result<ApiJson<LoanMissingConsentList>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        loans::consent::missing(&module(&state), &caller).await?,
+    ))
+}
+
+#[utoipa::path(
     post,
     path = "/v1/loans",
     tag = "loans",
@@ -298,7 +319,7 @@ pub async fn settle_loan_early(
     params(LoanPath),
     request_body = DisburseInput,
     responses(
-        (status = 200, description = "Records that the approved loan was paid to the employee OUTSIDE the system (no money moves). Needs `loans.loan.disburse` on the employee; never on one's own loan. Once only (409 ALREADY_DISBURSED). Installments whose month passed shift by whole months; payroll deducts only paid-out loans. Audited, event `loan.disbursed`, notice LOAN_DISBURSED.", body = Loan),
+        (status = 200, description = "Records that the approved loan was paid to the employee OUTSIDE the system (no money moves). Needs `loans.loan.disburse` on the employee; never on one's own loan. Once only (409 ALREADY_DISBURSED). 409 `consent` CONSENT_REQUIRED while the loan needs the employee's consent and has none (`consent_check`). Installments whose month passed shift by whole months; payroll deducts only paid-out loans. Audited, event `loan.disbursed`, notice LOAN_DISBURSED.", body = Loan),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

@@ -12,6 +12,12 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-17 IN REVIEW T-0228 (branch task/T-0228-sick-year-loan-consent, worktree `.claude/worktrees/be-t0228`, no migration, not compiled locally):
+  sick year of Art. 117 (`leave/src/tiers.rs` is the only reader, `law::tier_days`), `payroll/src/sick_review.rs` = list of underpaid locked payslips,
+  `loans/src/consent.rs` = consent above a tenth of the wage (guard of the last approval step, payout, new schedule; list for HR). The api's approvals
+  engine carries the guard (`loans::decide_guard`); `DecideAttempt` has `last_step`. #525 must drop `days` and `since` in `lost_share_on` (card).
+  LESSONS: a rule that depends on the whole history breaks silently behind a date limit in the query; take a field away so that the other branch does
+  not compile instead of merging wrong; a shell command above about 30 KB is refused on Windows: write files with the Write tool.
 - 2026-12-17 IN REVIEW T-0210 server of slice 3 (branch …-s3 on top of s2, worktree `.claude/worktrees/t0210-s3`, migration 0053): `people::drafts` (one sealed
   JSON per row, `version`, ends after 30 days, job `people.employee_drafts.clean`) and `reports::person_summary` (PDF of chosen parts).
   `employees::create_in` and `contracts::create_in` = create inside the caller's transaction.

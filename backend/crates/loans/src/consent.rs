@@ -1,0 +1,554 @@
+//! The employee's consent to loan deductions above a tenth of his wage (T-0228).
+//!
+//! Labour Law Art. 92(1) lets the employer deduct for loans without consent only up to 10 % of the wage
+//! (R-DD-01). All loans of a person that run in the same month count together; that is our reading and
+//! waits for the lawyer. A company can ask for the consent earlier (`loans.max_installment_pct`), never
+//! later.
+//!
+//! What counts as consent ([`LoanConsentState`]):
+//! - the employee's own yes: he sent the request himself and ticked it, or he himself asked for the new
+//!   schedule. A tick HR set for him does not count;
+//! - a signed paper on the loan that passed the file check ([`crate::paper`]). The system cannot read
+//!   it: HR answers for what it says.
+//!
+//! A consent also covers his loans from before it: it was asked for with them counted in.
+//!
+//! Without it the last approval, the payout, and a new schedule by HR that takes more than before are
+//! refused (409 `consent` [`CONSENT_REQUIRED`]). A loan that already runs goes on as it is: HR sees it in
+//! [`missing`], and payroll changes nothing by itself.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
+
+use access::Caller;
+use chrono::{DateTime, NaiveDate, Utc};
+use db::TenantTx;
+use kernel::{AppError, Clock, EmployeeRef, Money};
+use serde::Serialize;
+use tenancy::settings::LoanPolicy;
+use uuid::Uuid;
+
+use crate::loans::{
+    InstallmentStatus, Loan, LoanKind, LoanStage, LoanStatus, format_month, parse_month, stage_sql,
+};
+use crate::policy::{share_bp, stage_from};
+use crate::schedule::Planned;
+use crate::{APPROVAL_TYPE_CODE, LOAN_READ, Loans, conflict, query_failed};
+
+/// 409 detail code, field `consent`.
+pub const CONSENT_REQUIRED: &str = "CONSENT_REQUIRED";
+/// Art. 92(1): a tenth of the wage, in basis points.
+const LEGAL_SHARE_BP: i64 = 1_000;
+
+/// From which share of the wage on the consent is needed: the company's own limit, at most the law's.
+pub(crate) fn limit_bp(policy: &LoanPolicy) -> i64 {
+    (policy.max_installment_pct * 100).min(LEGAL_SHARE_BP)
+}
+
+/// Is the employee's consent needed, and is it there?
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum LoanConsentState {
+    /// All his loans together stay inside the limit.
+    NotNeeded,
+    /// The employee agreed in the system.
+    Given,
+    /// A signed paper is on the loan.
+    SignedPaper,
+    /// Needed and not there: no approval, no payout.
+    Missing,
+    /// No contract wage today, so nothing can be compared and nothing is refused.
+    WageUnknown,
+}
+
+/// What all running loans of the employee take together, against the limit that needs his consent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LoanConsentCheck {
+    pub state: LoanConsentState,
+    /// `YYYY-MM`: the month of this loan in which his loans take the most.
+    pub month: String,
+    /// The installments of all his approved loans in that month, this loan included.
+    pub together: Money,
+    /// `together` in basis points of the monthly contract wage of today; null without a wage.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub share_bp: Option<i64>,
+    /// Above it the consent is needed, in basis points: the company's limit, at most 1000 (Art. 92).
+    pub limit_bp: i64,
+    /// Somebody else ticked the consent when the loan was requested. It does not count.
+    pub ticked_for_him: bool,
+}
+
+/// A running loan that takes more than the limit without a consent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LoanMissingConsent {
+    pub loan_id: Uuid,
+    pub employee: EmployeeRef,
+    pub kind: LoanKind,
+    /// AWAITING_PAYOUT (its payout is refused) or REPAYING (it goes on as it is).
+    pub stage: LoanStage,
+    /// The installments not deducted yet.
+    pub open_amount: Money,
+    pub check: LoanConsentCheck,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LoanMissingConsentList {
+    /// By employee code, then the oldest loan first.
+    pub items: Vec<LoanMissingConsent>,
+}
+
+/// One PENDING or ACTIVE loan.
+#[derive(Debug, Clone)]
+struct OpenLoan {
+    id: Uuid,
+    kind: LoanKind,
+    stage: LoanStage,
+    active: bool,
+    created_at: DateTime<Utc>,
+    /// Its open installments per month.
+    due: BTreeMap<NaiveDate, i64>,
+    consent: Option<LoanConsentState>,
+    ticked_for_him: bool,
+}
+
+/// The open loans of some employees with their wages.
+#[derive(Debug, Default)]
+pub(crate) struct OpenLoans {
+    loans: HashMap<Uuid, Vec<OpenLoan>>,
+    wages: HashMap<Uuid, i64>,
+    limit_bp: i64,
+}
+
+/// (loan, employee, kind, stage, active, created at, consent ticked, requested by)
+type Row = (
+    Uuid,
+    Uuid,
+    String,
+    String,
+    bool,
+    DateTime<Utc>,
+    bool,
+    Option<Uuid>,
+);
+
+/// Reads the PENDING and ACTIVE loans of `employees`, the oldest first, with the wages of `today`.
+pub(crate) async fn read(
+    tx: &mut TenantTx,
+    employees: &[Uuid],
+    today: NaiveDate,
+) -> Result<OpenLoans, AppError> {
+    let tenant = *tx.tenant().tenant_id.as_uuid();
+    let rows: Vec<Row> = sqlx::query_as(concat!(
+        "SELECT l.id, l.employee_id, l.kind, ",
+        stage_sql!("l."),
+        ", l.status = 'ACTIVE', l.created_at, l.consent_at IS NOT NULL, l.requested_by_membership_id \
+         FROM loans l WHERE l.tenant_id = $1 AND l.employee_id = ANY($2) AND l.status IN ('PENDING', 'ACTIVE') \
+         ORDER BY l.created_at, l.id"
+    ))
+    .bind(tenant)
+    .bind(employees)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read loans for the consent"))?;
+    let ids: Vec<Uuid> = rows.iter().map(|row| row.0).collect();
+    let installments: Vec<(Uuid, NaiveDate, i64)> = sqlx::query_as(
+        "SELECT loan_id, due_month, SUM(amount)::bigint FROM loan_installments \
+         WHERE tenant_id = $1 AND loan_id = ANY($2) AND status = 'SCHEDULED' GROUP BY loan_id, due_month",
+    )
+    .bind(tenant)
+    .bind(&ids)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read installments for the consent"))?;
+    let mut due: HashMap<Uuid, BTreeMap<NaiveDate, i64>> = HashMap::new();
+    for (loan, month, amount) in installments {
+        due.entry(loan).or_default().insert(month, amount);
+    }
+    // Only the employee himself can ask for another schedule (`changes::create`).
+    let asked_himself: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT DISTINCT loan_id FROM loan_change_requests \
+         WHERE tenant_id = $1 AND loan_id = ANY($2) AND kind = 'RESCHEDULE' AND status = 'APPLIED'",
+    )
+    .bind(tenant)
+    .bind(&ids)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read schedules asked for"))?;
+    let asked_himself: HashSet<Uuid> = asked_himself.into_iter().collect();
+    let papers =
+        files::lifecycle::count_of_records(tx, crate::paper::PAPER_OWNER_TYPE, &ids).await?;
+    let users = people::directory::memberships_of(tx, employees).await?;
+    let mut loans: HashMap<Uuid, Vec<OpenLoan>> = HashMap::new();
+    for (id, employee, kind, stage, active, created_at, ticked, requester) in rows {
+        let himself = requester.is_some() && requester.as_ref() == users.get(&employee);
+        let paper = papers
+            .get(&id)
+            .is_some_and(|count| count.usable > count.being_checked);
+        let consent = if (ticked && himself) || asked_himself.contains(&id) {
+            Some(LoanConsentState::Given)
+        } else {
+            paper.then_some(LoanConsentState::SignedPaper)
+        };
+        loans.entry(employee).or_default().push(OpenLoan {
+            id,
+            kind: LoanKind::from_db(&kind).ok_or_else(AppError::internal)?,
+            stage: stage_from(&stage).ok_or_else(AppError::internal)?,
+            active,
+            created_at,
+            due: due.remove(&id).unwrap_or_default(),
+            consent,
+            ticked_for_him: ticked && !himself,
+        });
+    }
+    Ok(OpenLoans {
+        loans,
+        wages: people::directory::monthly_wages_on(tx, employees, today).await?,
+        limit_bp: limit_bp(&tenancy::settings::loan_policy(tx).await?),
+    })
+}
+
+/// The month in which `own` and `others` take the most together, the earliest one when equal.
+fn heaviest<'a>(
+    own: &BTreeMap<NaiveDate, i64>,
+    others: impl Iterator<Item = &'a OpenLoan>,
+) -> Option<(NaiveDate, i64)> {
+    let mut together = own.clone();
+    for other in others {
+        for (month, amount) in &mut together {
+            *amount += other.due.get(month).copied().unwrap_or(0);
+        }
+    }
+    together.into_iter().rev().max_by_key(|(_, amount)| *amount)
+}
+
+fn per_month(rows: impl Iterator<Item = (NaiveDate, i64)>) -> BTreeMap<NaiveDate, i64> {
+    let mut months = BTreeMap::new();
+    for (month, amount) in rows {
+        *months.entry(month).or_insert(0) += amount;
+    }
+    months
+}
+
+impl OpenLoans {
+    fn of_employee(&self, employee: Uuid) -> &[OpenLoan] {
+        self.loans.get(&employee).map_or(&[], Vec::as_slice)
+    }
+
+    /// The most a new loan with this plan takes together with every other open loan, waiting ones too: all
+    /// of them may run.
+    pub fn with_new(&self, employee: Uuid, planned: &[Planned]) -> i64 {
+        let own = per_month(planned.iter().map(|row| (row.due_month, row.amount)));
+        heaviest(&own, self.of_employee(employee).iter()).map_or(0, |(_, together)| together)
+    }
+
+    /// `None` for a loan that is not open or has no open installment.
+    pub fn check(&self, employee: Uuid, loan: Uuid) -> Option<LoanConsentCheck> {
+        let all = self.of_employee(employee);
+        let this = all.iter().find(|one| one.id == loan)?;
+        let others = || all.iter().filter(move |one| one.active && one.id != loan);
+        let (month, together) = heaviest(&this.due, others())?;
+        let share = self
+            .wages
+            .get(&employee)
+            .and_then(|wage| share_bp(together, *wage));
+        let state = match share {
+            None => LoanConsentState::WageUnknown,
+            Some(share) if share <= self.limit_bp => LoanConsentState::NotNeeded,
+            Some(_) => this
+                .consent
+                .or_else(|| {
+                    others()
+                        .filter(|one| one.created_at >= this.created_at)
+                        .find_map(|one| one.consent)
+                })
+                .unwrap_or(LoanConsentState::Missing),
+        };
+        Some(LoanConsentCheck {
+            state,
+            month: format_month(month),
+            together: Money::from_halalas(together),
+            share_bp: share,
+            limit_bp: self.limit_bp,
+            ticked_for_him: this.ticked_for_him,
+        })
+    }
+
+    /// `planned` in place of the open installments of `loan` that no payroll run holds: what his loans then
+    /// take together, and whether that needs a consent that is not there. A plan that takes no more than
+    /// today's schedule needs none: it helps him.
+    pub fn with_schedule(
+        mut self,
+        loan: &Loan,
+        planned: &[Planned],
+    ) -> Result<(i64, bool), AppError> {
+        let before = self.check(loan.employee_id, loan.id);
+        let mut rows: Vec<(NaiveDate, i64)> = planned
+            .iter()
+            .map(|row| (row.due_month, row.amount))
+            .collect();
+        for row in &loan.installments {
+            if row.status == InstallmentStatus::Scheduled && row.payroll_run_id.is_some() {
+                let month = parse_month(&row.due_month).ok_or_else(AppError::internal)?;
+                rows.push((month, row.amount.halalas()));
+            }
+        }
+        if let Some(this) = self
+            .loans
+            .get_mut(&loan.employee_id)
+            .and_then(|all| all.iter_mut().find(|one| one.id == loan.id))
+        {
+            this.due = per_month(rows.into_iter());
+        }
+        let Some(after) = self.check(loan.employee_id, loan.id) else {
+            return Ok((0, false));
+        };
+        let more = before.is_none_or(|before| after.together.halalas() > before.together.halalas());
+        Ok((
+            after.together.halalas(),
+            more && after.state == LoanConsentState::Missing,
+        ))
+    }
+}
+
+pub(crate) fn required() -> AppError {
+    conflict(
+        "The loans of this employee take more of his wage than the limit. His own consent or a signed paper on \
+         the loan is needed first.",
+        "consent",
+        CONSENT_REQUIRED,
+    )
+}
+
+/// 409 [`CONSENT_REQUIRED`] when the loan needs a consent that is not there.
+pub(crate) async fn require(
+    tx: &mut TenantTx,
+    employee: Uuid,
+    loan: Uuid,
+    today: NaiveDate,
+) -> Result<(), AppError> {
+    let check = read(tx, &[employee], today).await?.check(employee, loan);
+    if check.is_some_and(|check| check.state == LoanConsentState::Missing) {
+        return Err(required());
+    }
+    Ok(())
+}
+
+/// Fills [`Loan::consent_check`] of the open loans.
+pub(crate) async fn fill(
+    tx: &mut TenantTx,
+    loans: &mut [Loan],
+    today: NaiveDate,
+) -> Result<(), AppError> {
+    let mut employees: Vec<Uuid> = loans
+        .iter()
+        .filter(|loan| matches!(loan.status, LoanStatus::Pending | LoanStatus::Active))
+        .map(|loan| loan.employee_id)
+        .collect();
+    employees.sort_unstable();
+    employees.dedup();
+    if employees.is_empty() {
+        return Ok(());
+    }
+    let open = read(tx, &employees, today).await?;
+    for loan in loans {
+        loan.consent_check = open.check(loan.employee_id, loan.id);
+    }
+    Ok(())
+}
+
+/// Needs `loans.loan.read` for the whole company. Every approved loan that takes more than the limit
+/// without a consent. Reads only: nothing about the loans changes.
+pub async fn missing(
+    module: &Loans,
+    caller: &Caller<'_>,
+) -> Result<LoanMissingConsentList, AppError> {
+    let mut tx = module
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, LOAN_READ).await?;
+    let employees: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT DISTINCT employee_id FROM loans WHERE tenant_id = $1 AND status = 'ACTIVE'",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(query_failed("read employees with loans"))?;
+    let open = read(&mut tx, &employees, module.today()).await?;
+    let mut found = Vec::new();
+    for (employee, loans) in &open.loans {
+        for loan in loans.iter().filter(|loan| loan.active) {
+            if let Some(check) = open
+                .check(*employee, loan.id)
+                .filter(|check| check.state == LoanConsentState::Missing)
+            {
+                found.push((*employee, loan, check));
+            }
+        }
+    }
+    let people: Vec<Uuid> = found.iter().map(|row| row.0).collect();
+    let org = module.approvals.org.clone();
+    let names = org.names(&mut tx, &people).await?;
+    tx.commit().await?;
+    let mut items = Vec::with_capacity(found.len());
+    for (employee, loan, check) in found {
+        items.push(LoanMissingConsent {
+            loan_id: loan.id,
+            employee: names
+                .get(&employee)
+                .cloned()
+                .ok_or_else(AppError::internal)?,
+            kind: loan.kind,
+            stage: loan.stage,
+            open_amount: Money::from_halalas(loan.due.values().sum()),
+            check,
+        });
+    }
+    // Stable: the loans of one employee stay oldest first.
+    items.sort_by(|a, b| a.employee.employee_code.cmp(&b.employee.employee_code));
+    Ok(LoanMissingConsentList { items })
+}
+
+/// The decide guard of loans: the LAST approval of a loan request is refused while a needed consent is
+/// missing. Earlier steps, REJECT and RETURN are never refused, so a manager is not held up by a paper
+/// HR still has to add.
+pub struct ConsentGuard {
+    pub clock: Arc<dyn Clock>,
+}
+
+impl approvals::DecideGuard for ConsentGuard {
+    fn check<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        attempt: approvals::DecideAttempt<'a>,
+    ) -> approvals::GuardFuture<'a> {
+        Box::pin(async move {
+            let (APPROVAL_TYPE_CODE, approvals::requests::Decision::Approve, true, Some(loan)) = (
+                attempt.request_type_code,
+                attempt.decision,
+                attempt.last_step,
+                attempt.entity_ref,
+            ) else {
+                return Ok(());
+            };
+            let employee: Option<Uuid> = sqlx::query_scalar(
+                "SELECT employee_id FROM loans WHERE tenant_id = $1 AND id = $2",
+            )
+            .bind(tx.tenant().tenant_id.as_uuid())
+            .bind(loan)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(query_failed("read the employee of a loan"))?;
+            match employee {
+                Some(employee) => {
+                    let today = approvals::saudi_date(self.clock.now());
+                    require(tx, employee, loan, today).await
+                }
+                None => Ok(()),
+            }
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn month(number: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(2027, number, 1).unwrap()
+    }
+
+    /// A running loan of `amount` in each of `months`; a higher `id` was requested later.
+    fn loan(id: u32, amount: i64, months: &[u32], consent: Option<LoanConsentState>) -> OpenLoan {
+        OpenLoan {
+            id: Uuid::from_u128(u128::from(id)),
+            kind: LoanKind::Loan,
+            stage: LoanStage::Repaying,
+            active: true,
+            created_at: DateTime::from_timestamp(i64::from(id), 0).unwrap(),
+            due: months.iter().map(|m| (month(*m), amount)).collect(),
+            consent,
+            ticked_for_him: false,
+        }
+    }
+
+    /// One employee with a wage of 10,000.00 and the limit of the law.
+    fn person(loans: Vec<OpenLoan>) -> OpenLoans {
+        OpenLoans {
+            loans: HashMap::from([(Uuid::nil(), loans)]),
+            wages: HashMap::from([(Uuid::nil(), 1_000_000)]),
+            limit_bp: LEGAL_SHARE_BP,
+        }
+    }
+
+    fn state(open: &OpenLoans, id: u128) -> LoanConsentState {
+        open.check(Uuid::nil(), Uuid::from_u128(id)).unwrap().state
+    }
+
+    #[test]
+    fn exactly_a_tenth_needs_no_consent() {
+        let open = person(vec![loan(1, 100_000, &[1, 2], None)]);
+        assert_eq!(state(&open, 1), LoanConsentState::NotNeeded);
+        let open = person(vec![loan(1, 100_001, &[1, 2], None)]);
+        assert_eq!(state(&open, 1), LoanConsentState::Missing);
+    }
+
+    #[test]
+    fn all_loans_of_a_month_count_together() {
+        use LoanConsentState as S;
+        // 6 % each, in different months.
+        let first = loan(1, 60_000, &[1, 2, 3], None);
+        let open = person(vec![first.clone(), loan(2, 60_000, &[4, 5], None)]);
+        assert_eq!(state(&open, 1), S::NotNeeded);
+        assert_eq!(state(&open, 2), S::NotNeeded);
+        // Both in March: 12 %.
+        let open = person(vec![first.clone(), loan(2, 60_000, &[3, 4], None)]);
+        assert_eq!(state(&open, 1), S::Missing);
+        assert_eq!(state(&open, 2), S::Missing);
+        let check = open.check(Uuid::nil(), Uuid::from_u128(1)).unwrap();
+        assert_eq!(check.month, "2027-03");
+        assert_eq!(check.together.halalas(), 120_000);
+        assert_eq!((check.share_bp, check.limit_bp), (Some(1_200), 1_000));
+        // The consent to the second loan was asked for with the first one counted in.
+        let open = person(vec![first, loan(2, 60_000, &[3, 4], Some(S::Given))]);
+        assert_eq!(state(&open, 1), S::Given);
+        assert_eq!(state(&open, 2), S::Given);
+        // The consent to the first one knew nothing of the later loan.
+        let open = person(vec![
+            loan(1, 60_000, &[3], Some(S::SignedPaper)),
+            loan(2, 60_000, &[3], None),
+        ]);
+        assert_eq!(state(&open, 1), S::SignedPaper);
+        assert_eq!(state(&open, 2), S::Missing);
+    }
+
+    #[test]
+    fn a_loan_that_waits_burdens_nobody_yet_but_is_asked_about() {
+        let mut waiting = loan(2, 60_000, &[3], None);
+        waiting.active = false;
+        let open = person(vec![loan(1, 60_000, &[3], None), waiting]);
+        assert_eq!(state(&open, 1), LoanConsentState::NotNeeded);
+        // Its own approval counts the running one; a new request counts both.
+        assert_eq!(state(&open, 2), LoanConsentState::Missing);
+        let planned = crate::schedule::plan(10_000, 1, month(3));
+        assert_eq!(open.with_new(Uuid::nil(), &planned), 130_000);
+    }
+
+    #[test]
+    fn the_company_can_only_ask_earlier() {
+        let pct = |max_installment_pct| {
+            limit_bp(&LoanPolicy {
+                max_installment_pct,
+                ..LoanPolicy::default()
+            })
+        };
+        assert_eq!((pct(5), pct(10), pct(50)), (500, 1_000, 1_000));
+        let mut open = person(vec![loan(1, 900_000, &[1], None)]);
+        open.wages.clear();
+        assert_eq!(state(&open, 1), LoanConsentState::WageUnknown);
+    }
+}

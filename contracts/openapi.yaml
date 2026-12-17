@@ -7325,6 +7325,24 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/underpaid-sick-leave:
+    get:
+      tags:
+        - payroll
+      operationId: listUnderpaidSickLeave
+      responses:
+        "200":
+          description: "The locked payslips that took more for sick leave than Art. 117 allows (its year starts with the first sick leave) and are not corrected yet, the oldest month first, also of people who left. Reads only: HR corrects each one with a payslip correction. Needs payroll.run.read."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnderpaidSickLeaveList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/payslip-corrections:
     get:
       tags:
@@ -8919,6 +8937,24 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/loans/missing-consent:
+    get:
+      tags:
+        - loans
+      operationId: listLoansMissingConsent
+      responses:
+        "200":
+          description: "Every approved loan that, with the employee's other running loans, takes more of his wage in a month than the limit (the company's, at most 10 %) and has neither his own consent nor a signed paper. Reads only: a running loan goes on, a paper on it or a lower schedule takes it off the list. Needs `loans.loan.read` for the whole company."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoanMissingConsentList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/loans/summary:
     get:
       tags:
@@ -9005,7 +9041,7 @@ paths:
         required: true
       responses:
         "200":
-          description: "Records that the approved loan was paid to the employee OUTSIDE the system (no money moves). Needs `loans.loan.disburse` on the employee; never on one's own loan. Once only (409 ALREADY_DISBURSED). Installments whose month passed shift by whole months; payroll deducts only paid-out loans. Audited, event `loan.disbursed`, notice LOAN_DISBURSED."
+          description: "Records that the approved loan was paid to the employee OUTSIDE the system (no money moves). Needs `loans.loan.disburse` on the employee; never on one's own loan. Once only (409 ALREADY_DISBURSED). 409 `consent` CONSENT_REQUIRED while the loan needs the employee's consent and has none (`consent_check`). Installments whose month passed shift by whole months; payroll deducts only paid-out loans. Audited, event `loan.disbursed`, notice LOAN_DISBURSED."
           content:
             application/json:
               schema:
@@ -13650,10 +13686,24 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Holiday"
+    LeaveSickYear:
+      type: object
+      description: "A sick year (Art. 117): 12 months from the first sick day."
+      required: [ first_day, last_day ]
+      properties:
+        first_day:
+          $ref: "#/components/schemas/CivilDate"
+        last_day:
+          $ref: "#/components/schemas/CivilDate"
     LeaveBalance:
       type: object
       required: [ leave_type_code, balance_rule, entitled_x100, adjustment_x100, used_x100, pending_x100, forfeited_x100, available_x100, not_counted ]
       properties:
+        sick_year:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/LeaveSickYear"
+          description: "SICK_TIERS only: the sick year the numbers are of. Left out when none runs on that day: the next sick day starts one, with all days free."
         not_counted:
           oneOf:
             - type: "null"
@@ -13870,7 +13920,7 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/PayTier"
-          description: How the days are paid (sick tiers; one entry for other types).
+          description: "How the days are paid; one entry for types without tiers. Sick leave: per rate, the best paid first, counted again at every reading while the leave is PENDING or APPROVED, because another leave can move its place in the sick year (T-0228)."
         requested_by_membership_id:
           type: [ string, "null" ]
           format: uuid
@@ -24344,6 +24394,53 @@ components:
           oneOf:
             - $ref: "#/components/schemas/LineUnit"
             - type: "null"
+    UnderpaidSickLeave:
+      type: object
+      description: "A locked payslip that would have been higher (T-0228)."
+      required:
+        - run_id
+        - month
+        - employee
+        - paid_deduction
+        - right_deduction
+        - difference
+        - waits_for
+      properties:
+        run_id:
+          type: string
+          format: uuid
+          description: "Correct it at `/v1/payroll/runs/{run_id}/payslips/{employee.id}/corrections`."
+        month:
+          type: string
+          description: "`YYYY-MM`."
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        paid_deduction:
+          $ref: "#/components/schemas/Money"
+          description: "What the payslip took for sick days, or its last correction that stands."
+        right_deduction:
+          $ref: "#/components/schemas/Money"
+          description: "What it should have taken."
+        difference:
+          $ref: "#/components/schemas/Money"
+          description: "`paid_deduction` − `right_deduction`, always > 0. The correction can differ when something else of the month changed too."
+        waits_for:
+          $ref: "#/components/schemas/PayslipCorrectionWaitsFor"
+          description: "Who pays it once the correction is made."
+    UnderpaidSickLeaveList:
+      type: object
+      required:
+        - items
+        - total_difference
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/UnderpaidSickLeave"
+          description: "The oldest month first, then by employee code."
+        total_difference:
+          $ref: "#/components/schemas/Money"
+          description: "The sum of `difference`."
     PayslipCorrectionList:
       type: object
       description: "Corrections of payslips."
@@ -25851,6 +25948,11 @@ components:
             - $ref: "#/components/schemas/Timestamp"
             - type: "null"
           description: When the employee consented to an instalment above the policy share of his wage.
+        consent_check:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/LoanConsentCheck"
+          description: "Whether the employee's consent is needed and there (T-0228). Only of a PENDING or ACTIVE loan with open installments, and only when loans are read or requested; left out otherwise. MISSING: the last approval (decision endpoint) and the payout answer 409 `consent` CONSENT_REQUIRED until a signed paper is on the loan."
         disbursement:
           oneOf:
             - $ref: "#/components/schemas/LoanDisbursement"
@@ -25932,6 +26034,83 @@ components:
           description: Deducted by payroll or settled.
         status:
           $ref: "#/components/schemas/LoanStatus"
+    LoanConsentState:
+      type: string
+      description: "Is the employee's consent needed, and is it there? NOT_NEEDED = all his loans together stay inside the limit; GIVEN = he agreed in the system; SIGNED_PAPER = a signed paper is on the loan; MISSING = no approval, no payout; WAGE_UNKNOWN = no contract wage today, nothing is refused."
+      enum:
+        - NOT_NEEDED
+        - GIVEN
+        - SIGNED_PAPER
+        - MISSING
+        - WAGE_UNKNOWN
+    LoanConsentCheck:
+      type: object
+      description: What all running loans of the employee take together, against the limit that needs his consent (Art. 92, T-0228).
+      required:
+        - state
+        - month
+        - together
+        - share_bp
+        - limit_bp
+        - ticked_for_him
+      properties:
+        state:
+          $ref: "#/components/schemas/LoanConsentState"
+        month:
+          type: string
+          description: "`YYYY-MM`: the month of this loan in which his loans take the most."
+        together:
+          $ref: "#/components/schemas/Money"
+          description: The installments of all his approved loans in that month, this loan included.
+        share_bp:
+          type:
+            - integer
+            - "null"
+          format: int64
+          description: "`together` in basis points of the monthly contract wage of today; null without a wage."
+        limit_bp:
+          type: integer
+          format: int64
+          description: "Above it the consent is needed, in basis points: the company's limit, at most 1000 (Art. 92)."
+        ticked_for_him:
+          type: boolean
+          description: Somebody else ticked the consent when the loan was requested. It does not count.
+    LoanMissingConsent:
+      type: object
+      description: A running loan that takes more than the limit without a consent.
+      required:
+        - loan_id
+        - employee
+        - kind
+        - stage
+        - open_amount
+        - check
+      properties:
+        loan_id:
+          type: string
+          format: uuid
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        kind:
+          $ref: "#/components/schemas/LoanKind"
+        stage:
+          $ref: "#/components/schemas/LoanStage"
+          description: AWAITING_PAYOUT (its payout is refused) or REPAYING (it goes on as it is).
+        open_amount:
+          $ref: "#/components/schemas/Money"
+          description: The installments not deducted yet.
+        check:
+          $ref: "#/components/schemas/LoanConsentCheck"
+    LoanMissingConsentList:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/LoanMissingConsent"
+          description: By employee code, then the oldest loan first.
     LoanInput:
       type: object
       description: A new loan or advance request.
@@ -25945,7 +26124,7 @@ components:
           type:
             - boolean
             - "null"
-          description: The employee agrees to an instalment above the policy share of his wage (stored with the time).
+          description: "The employee agrees that his loans take more of his wage than the limit (stored with the time). Counts only when he sends the request himself: for somebody else it is not stored (T-0228)."
         employee_id:
           type:
             - string
@@ -26464,7 +26643,7 @@ components:
             $ref: "#/components/schemas/EligibilityCheck"
         consent_required:
           type: boolean
-          description: The instalment is above the policy share of the wage, so the employee's written consent is asked for.
+          description: "With his other open loans he would pay back more of his wage in a month than the limit (the company's, at most 10 %), so his consent is needed: sent by himself as `consent`, or a signed paper on the loan. Without it the loan is neither approved nor paid out (T-0228)."
         eligible:
           type: boolean
           description: No FAIL line.
@@ -26734,6 +26913,9 @@ components:
           $ref: "#/components/schemas/Money"
         ok:
           type: boolean
+        consent_missing:
+          type: boolean
+          description: "HR cannot save this plan: it takes more than before, above the limit, and the employee's consent is missing (409 `consent` CONSENT_REQUIRED, T-0228). He can ask for the plan himself."
     SettleEffect:
       type: string
       description: "A partial payment settles the LAST installments first (FEWER_INSTALLMENTS) or lowers every remaining one (SMALLER_INSTALLMENTS)."
