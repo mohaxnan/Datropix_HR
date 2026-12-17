@@ -145,6 +145,56 @@
     "gone": "This request is no longer available to you.",
     "refresh": "Refresh"
   },
+  "away": {
+    "title": "Is the approver away?",
+    "about": "This step is with {{approver}}. If the approver is away and delegated nobody, give it to someone else or decide it in their place.",
+    "told": "Everybody who can open the request reads the reason, and {{approver}} is told.",
+    "reason": "Reason",
+    "reasonHint": "{{min}} to {{max}} characters. Example: on leave until the end of the month, nobody delegated.",
+    "handOver": {
+      "action": "Give the step to someone else",
+      "title": "Give this step to someone else",
+      "description": "Only this step moves from {{approver}} to the person you choose, and its time limit starts again.",
+      "to": "Who decides instead",
+      "choose": "Choose the person.",
+      "done": "The step was given to {{name}}.",
+      "listFailed": "The list of users could not be loaded.",
+      "listDenied": "Choosing a person needs the permission to view users, which you do not have. You can decide the step yourself, or ask your HR admin."
+    },
+    "decideFor": {
+      "action": "Decide in their place",
+      "title": "Decide in the approver's place",
+      "description": "Your decision takes the place of {{approver}}'s in this step, and both names stand in the history.",
+      "decision": "Decision",
+      "choose": "Choose the decision.",
+      "confirm": "Confirm the decision",
+      "done_APPROVE": "You approved the step in place of {{approver}}.",
+      "done_REJECT": "You rejected the request in place of {{approver}}.",
+      "done_RETURN": "You returned the request for changes in place of {{approver}}."
+    },
+    "refused": {
+      "LENGTH": "Write a reason of {{min}} to {{max}} characters.",
+      "YOURSELF": "You cannot give the step to yourself. To decide it yourself, choose \"Decide in their place\".",
+      "SAME_PERSON": "The step is already with this person. Choose someone else.",
+      "NOT_FOUND": "This user is no longer active in the company. Choose someone else.",
+      "CANNOT_DECIDE": "This person has no role that opens requests. Choose someone else, or give them a role first.",
+      "SEVERAL_APPROVERS": "This step waits for a role that several people hold, and another one of them can decide. Remind them instead.",
+      "WAITS_FOR_YOU": "This step waits for you. Decide it yourself, or delegate from the approvals page.",
+      "CHANGED": "This request changed after you opened it; the approver may have decided. Nothing was saved.",
+      "you": {
+        "OWN_REQUEST": "You sent this request or it is about you, so you cannot act on it. Ask another colleague.",
+        "DECIDES_TWICE": "You approved another step of this request, and one person never approves two. Give this step to someone else, or ask a colleague with the same permission.",
+        "LATER_STEP": "A later step of this request waits for you alone, and one person never decides two. Give this step to someone else.",
+        "PREPARED_THE_RUN": "You helped prepare this payroll run (opened, calculated or sent it, or added items), and whoever prepared a run never approves it. Somebody who took no part must approve it."
+      },
+      "them": {
+        "OWN_REQUEST": "This person sent the request or it is about them. Choose someone else.",
+        "DECIDES_TWICE": "This person approved another step of this request, and one person never approves two. Choose someone else.",
+        "LATER_STEP": "A later step of this request waits for this person alone, and one person never decides two. Choose someone else.",
+        "PREPARED_THE_RUN": "This person helped prepare the payroll run (opened, calculated or sent it, or added items), and whoever prepared a run never approves it. Choose someone who took no part."
+      }
+    }
+  },
   "print": {
     "action": "Print (PDF)",
     "busy": "Preparing…",
@@ -223,7 +273,8 @@
       "employee": "Employee",
       "other": "A company role"
     },
-    "sentFromRecord": "A payroll run's request can't be sent again. Open the run, correct and recalculate it, then send it for approval from its own page."
+    "sentFromRecord": "A payroll run's request can't be sent again. Open the run, correct and recalculate it, then send it for approval from its own page.",
+    "aboutYou": "This request is about you, so you do not decide it. Somebody else does."
   },
   "history": {
     "SUBMIT": "Request submitted",
@@ -237,6 +288,13 @@
     "CANCEL": "Request cancelled",
     "by": "by {{actor}}",
     "onBehalf": "on behalf of {{actor}}",
+    "insteadOf": "instead of {{actor}}",
+    "handedOver": "Step given to someone else",
+    "inPlace": {
+      "APPROVE": "Approved in the approver's place",
+      "REJECT": "Rejected in the approver's place",
+      "RETURN": "Returned for changes in the approver's place"
+    },
     "to": "to {{actor}}",
     "step": "Step {{n}}",
     "round": "Round {{n}}",
@@ -989,6 +1047,12 @@
       "settle_amount": "Early payment amount",
       "settle_effect": "Effect of the payment",
       "intended_on": "Day they plan to pay",
+      "absence_date": "Day of the short absence",
+      "absence_hours": "Time",
+      "absence_minutes": "Duration",
+      "absence_month": "Total of the month",
+      "absence_minutes_number": "Short absence in minutes",
+      "absence_month_number": "The month's short absences in minutes",
       "custody_kind": "Request",
       "custody_category": "Category",
       "custody_type": "Requested type",
@@ -1093,7 +1157,9 @@
     "more_other": "The request has {{count}} more details that can't be shown here. Ask the requester about them before you decide.",
     "separator": ", ",
     "loading": "Loading…",
-    "noName": "The name can't be shown here. Ask the requester."
+    "noName": "The name can't be shown here. Ask the requester.",
+    "monthOfLimit": "{{total}} of a limit of {{limit}}",
+    "monthOver": "{{total}} of a limit of {{limit}}, above the limit"
   },
   "resubmit": {
     "title": "Resubmit request",
@@ -1110,6 +1176,7 @@
       "loan_change": "After that, ask for the change again from the loan's page.",
       "discipline_penalty": "After that, record the violation again; the employee gets a new notice. A violation discovered more than 30 days ago can't be recorded.",
       "eos_settlement": "After that, the settlement is a draft again: correct and recalculate it on its page, then send it for approval as a new request.",
+      "short_absence": "After that, ask for a new short absence with the right time from the short absence page.",
       "custody_request": "After that, send a new custody request from the My custody page."
     },
     "typeFailed": "The request type couldn't be loaded, so the details can't be changed now. If you send the request, it goes with its current details.",

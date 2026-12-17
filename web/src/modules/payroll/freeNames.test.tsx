@@ -358,7 +358,7 @@ describe('the run page', () => {
     await api.calculate();
     const page = renderScreen(<PayrollRunPage runId={api.run.id} />, { client: api.client, permissions: ALL });
     await page.user.click(await screen.findByRole('button', { name: 'الإضافات والحسميات والعمل الإضافي' }));
-    expect(await screen.findByRole('cell', { name: TILL })).toBeInTheDocument();
+    expect(await screen.findByRole('cell', { name: new RegExp(`^${TILL}`) })).toBeInTheDocument();
     page.unmount();
     // Another name today does not change a payslip that was already calculated.
     api.db.entryNames[0]!.name_ar = 'اسم آخر';

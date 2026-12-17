@@ -19,6 +19,11 @@
   reads the confirmed sheet, LIVE or NONE. `payroll/src/attendance_month.rs` (source, gate, what a payslip keeps), `attendance_difference.rs` (one line per
   earlier month), `run_attendance.rs` (block of the run page), `attendance/src/sheet/pay.rs`. A payslip without `facts.attendance` is from the release
   before: `Reading::Before`. Default CONFIRMED_SHEET: a test company that sends a run needs `payroll.attendance_source` = LIVE. Web 4b must ship with it.
+- 2026-12-17 IN REVIEW T-0210 server of slice 3 (branch …-s3 on top of s2, worktree `.claude/worktrees/t0210-s3`, migration 0053): `people::drafts` (one sealed
+  JSON per row, `version`, ends after 30 days, job `people.employee_drafts.clean`) and `reports::person_summary` (PDF of chosen parts).
+  `employees::create_in` and `contracts::create_in` = create inside the caller's transaction.
+  LESSONS: a new tenant table needs an entry in `db/tests/common` (length + seed), `tests/isolation` registry (table + each foreign key) and the
+  restore drill seed; a very long shell command is refused on Windows: write the script with the Write tool; `python -` and `cat >>` wait forever.
 - 2026-12-17 IN REVIEW T-0223 follow-up (branch task/T-0223-busy-company, worktree `.claude/worktrees/T-0223b`, no migration): the look before a
   payroll run is sent or locked counts only what may move its pay (`payroll/src/inputs.rs`: `NO_INPUT_ACTIONS`, `pay_moved_since`).
   RULE: whoever makes the calculation read something new takes its audit action out of that list (T-0149 part 3: `time.sheet.*` is not in it).

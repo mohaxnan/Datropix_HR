@@ -13,16 +13,19 @@ import { nameContains, nameKey, nameProblem } from './entryName';
 import { PAYROLL_PATHS } from './paths';
 import { payrollApi } from './payrollApi';
 import { ENTRY_TYPES, entryServerErrors } from './payrollModel';
-import type { CompanyEntryName } from './payrollTypes';
+import { JoinNamesDialog } from './JoinNamesDialog';
+import { BasisFields, MAX_BASIS_NOTE, basisOf, basisPatch } from './NameBasis';
+import type { CompanyEntryName, EntryNamesJoined } from './payrollTypes';
 import { tdClasses, thClasses, useLineLabel } from './payrollUi';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
 type Shown = 'current' | 'stopped';
-type Task = { what: 'edit' | 'stop' | 'resume'; name: CompanyEntryName };
+type Task = { what: 'edit' | 'stop' | 'resume' | 'join'; name: CompanyEntryName; /** Joining: the name that is meant already. */ into?: string };
 
 /**
  * `/payroll/names` — the names this company wrote for additions and deductions (T-0170): change one, stop
- * it, use it again. The server never deletes a name, and it can neither join two nor change a kind.
+ * it, use it again, join two that mean the same, and record what allows a deduction. The server never deletes
+ * a name and never changes its kind.
  */
 export function EntryNamesPage() {
   const { t } = usePayrollTranslation();
@@ -44,6 +47,22 @@ export function EntryNamesPage() {
     setTask(next);
   }
 
+  /** Two names are one now: names that went into the first one before follow it. */
+  function joined({ from, into, runs_to_calculate }: EntryNamesJoined) {
+    if (state.status === 'ready') {
+      const items = state.data.items.map((item) =>
+        item.code === from.code ? from : item.code === into.code ? into : item.joined_into === from.code ? { ...item, joined_into: into.code } : item,
+      );
+      setData({ items });
+    }
+    setTask(null);
+    setDone(
+      [t('join.done', { from: from.name_ar, into: into.name_ar }), runs_to_calculate > 0 ? t('join.doneAgain', { n: runs_to_calculate }) : null]
+        .filter(Boolean)
+        .join(' '),
+    );
+  }
+
   function saved(after: CompanyEntryName, message: 'edited' | 'recalc' | 'stopped' | 'resumed') {
     if (state.status === 'ready') setData({ items: state.data.items.map((item) => (item.code === after.code ? after : item)) });
     setTask(null);
@@ -55,6 +74,8 @@ export function EntryNamesPage() {
   const found = all.filter((item) => nameContains(item, key));
   const lists = { current: found.filter((item) => !item.stopped_at), stopped: found.filter((item) => item.stopped_at) };
   const rows = lists[shown];
+  /** The names `name` can be joined into: the server takes one of the same kind that is in use. */
+  const othersOf = (name: CompanyEntryName) => all.filter((item) => item.code !== name.code && item.kind === name.kind && !item.stopped_at);
 
   return (
     <>
@@ -93,7 +114,7 @@ export function EntryNamesPage() {
             onChange={setShown}
           />
           {rows.length > 0 ? (
-            <NamesTable rows={rows} onTask={open} />
+            <NamesTable rows={rows} all={all} mayJoin={(name) => othersOf(name).length > 0} onTask={open} />
           ) : (
             <EmptyState
               icon={TagsIcon}
@@ -111,8 +132,22 @@ export function EntryNamesPage() {
         <EditNameDialog
           name={task.name}
           onClose={() => setTask(null)}
-          onSaved={(after) => saved(after, after.entry_count > 0 ? 'recalc' : 'edited')}
-          onStop={task.name.stopped_at ? undefined : () => setTask({ what: 'stop', name: task.name })}
+          onSaved={(after, renamed) => saved(after, renamed && after.entry_count > 0 ? 'recalc' : 'edited')}
+          sameNamed={(typed) => all.find((item) => item.code !== task.name.code && item.kind === task.name.kind && nameKey(item.name_ar) === nameKey(typed))}
+          others={othersOf(task.name)}
+          onJoin={(into) => setTask({ what: 'join', name: task.name, into })}
+        />
+      ) : task?.what === 'join' ? (
+        <JoinNamesDialog
+          name={task.name}
+          others={othersOf(task.name)}
+          chosen={task.into}
+          onClose={() => setTask(null)}
+          onJoined={joined}
+          onOutdated={() => {
+            setTask(null);
+            reload();
+          }}
         />
       ) : task ? (
         <StopNameDialog
@@ -126,7 +161,18 @@ export function EntryNamesPage() {
   );
 }
 
-function NamesTable({ rows, onTask }: { rows: readonly CompanyEntryName[]; onTask: (task: Task) => void }) {
+function NamesTable({
+  rows,
+  all,
+  mayJoin,
+  onTask,
+}: {
+  rows: readonly CompanyEntryName[];
+  /** Every name, to say into which one a joined name went. */
+  all: readonly CompanyEntryName[];
+  mayJoin: (name: CompanyEntryName) => boolean;
+  onTask: (task: Task) => void;
+}) {
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
   return (
@@ -160,6 +206,11 @@ function NamesTable({ rows, onTask }: { rows: readonly CompanyEntryName[]; onTas
                   <span className="block break-words font-normal text-muted-foreground">
                     {name.name_en ? <bdi lang="en">{name.name_en}</bdi> : t('names.noEnglish')}
                   </span>
+                  {name.kind === 'DEDUCTION' && !name.joined_into ? (
+                    <span className="block break-words font-normal text-muted-foreground">
+                      {name.legal_basis ? t('basis.is', { basis: t(`basis.name.${name.legal_basis}`) }) : t('basis.missing')}
+                    </span>
+                  ) : null}
                   {/* The columns that a phone has no room for. */}
                   <span className="mt-1 block font-normal text-muted-foreground md:hidden">
                     {t(`kind.${name.kind}`)}
@@ -171,10 +222,18 @@ function NamesTable({ rows, onTask }: { rows: readonly CompanyEntryName[]; onTas
                 <td className={`${tdClasses} tabular-nums max-md:hidden`}>{name.entry_count}</td>
                 <td className={`${tdClasses} max-md:hidden`}>{month ?? t('names.notUsed')}</td>
                 <td className={tdClasses}>
-                  <div className="flex flex-wrap gap-2 max-md:flex-col">
-                    {button('edit')}
-                    {button(name.stopped_at ? 'resume' : 'stop')}
-                  </div>
+                  {name.joined_into ? (
+                    // For good: there is nothing left to do with this name.
+                    <p className="text-muted-foreground">
+                      {t('join.wentInto', { name: all.find((item) => item.code === name.joined_into)?.name_ar ?? t('join.another') })}
+                    </p>
+                  ) : (
+                    <div className="flex flex-wrap gap-2 max-md:flex-col">
+                      {button('edit')}
+                      {mayJoin(name) ? button('join') : null}
+                      {button(name.stopped_at ? 'resume' : 'stop')}
+                    </div>
+                  )}
                 </td>
               </tr>
             );
@@ -238,33 +297,49 @@ function EditNameDialog({
   name,
   onClose,
   onSaved,
-  onStop,
+  sameNamed,
+  others,
+  onJoin,
 }: {
   name: CompanyEntryName;
   onClose: () => void;
-  onSaved: (after: CompanyEntryName) => void;
-  /** Offered when the new name is another name of the company; absent for a stopped name. */
-  onStop?: () => void;
+  /** `renamed`: false when only the legal basis changed, which no run shows. */
+  onSaved: (after: CompanyEntryName, renamed: boolean) => void;
+  /** Another name of the company that reads the same. */
+  sameNamed: (typed: string) => CompanyEntryName | undefined;
+  others: readonly CompanyEntryName[];
+  onJoin: (into: string) => void;
 }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
   const [nameAr, setNameAr] = useState(name.name_ar);
   const [nameEn, setNameEn] = useState(name.name_en ?? '');
-  const [errors, setErrors] = useState<{ name?: string; name_en?: string }>({});
+  const [basis, setBasis] = useState(() => basisOf(name));
+  const [errors, setErrors] = useState<{ name?: string; name_en?: string; note?: string }>({});
   const [taken, setTaken] = useState(false);
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
 
+  /** Where this name would go when it means the same as the one that was typed. */
+  const twin = taken ? sameNamed(nameAr) : undefined;
+  const target = twin && others.find((other) => other.code === (twin.joined_into ?? twin.code));
+
   async function submit() {
-    const next = { name: nameProblem(nameAr) ?? undefined, name_en: nameEn.trim() ? (nameProblem(nameEn) ?? undefined) : undefined };
+    const next = {
+      name: nameProblem(nameAr) ?? undefined,
+      name_en: nameEn.trim() ? (nameProblem(nameEn) ?? undefined) : undefined,
+      note: basis.basis && [...basis.note.trim()].length > MAX_BASIS_NOTE ? 'basis.noteLong' : undefined,
+    };
     setErrors(next);
     setTaken(false);
-    if (next.name || next.name_en) return true;
+    if (next.name || next.name_en || next.note) return true;
     // Only what changed is sent; an empty English name removes it.
-    const body = {
+    const names = {
       ...(clean(nameAr) !== name.name_ar ? { name_ar: clean(nameAr) } : {}),
       ...(clean(nameEn) !== (name.name_en ?? '') ? { name_en: clean(nameEn) } : {}),
     };
+    const renamed = Object.keys(names).length > 0;
+    const body = { ...names, ...(name.kind === 'DEDUCTION' ? basisPatch(name, basis) : {}) };
     if (Object.keys(body).length === 0) {
       onClose();
       return false;
@@ -273,7 +348,7 @@ function EditNameDialog({
     setFailure(null);
     const outcome = await callApi(() => payrollApi.updateCompanyName(client, name.code, body));
     if (outcome.ok) {
-      onSaved(outcome.data);
+      onSaved(outcome.data, renamed);
       return false;
     }
     setSaving(false);
@@ -298,7 +373,7 @@ function EditNameDialog({
       title={t('names.editTitle', { name: name.name_ar })}
       saving={saving}
       failure={failure}
-      hasErrors={Boolean(errors.name || errors.name_en)}
+      hasErrors={Boolean(errors.name || errors.name_en || errors.note)}
       onClose={onClose}
       onSubmit={submit}
       submitLabel={t('names.save')}
@@ -316,12 +391,16 @@ function EditNameDialog({
           />
         )}
       </Field>
-      {taken && onStop ? (
-        <InlineMessage tone="warning" role="status">
-          <p>{t('names.takenHelp', { name: name.name_ar })}</p>
-          <Button type="button" size="sm" variant="outline" className="mt-2 max-sm:h-11" onClick={onStop}>
-            {t('names.takenStop', { name: name.name_ar })}
+      {target ? (
+        <InlineMessage tone="info" role="status">
+          <p>{t('names.takenHelp')}</p>
+          <Button type="button" size="sm" variant="outline" className="mt-2 max-sm:h-11" onClick={() => onJoin(target.code)}>
+            {t('names.takenJoin', { name: target.name_ar })}
           </Button>
+        </InlineMessage>
+      ) : twin ? (
+        <InlineMessage tone="info" role="status">
+          {t('names.takenStopped')}
         </InlineMessage>
       ) : null}
       <Field label={t('names.nameEnLabel')} hint={t('entries.nameEnHint')} error={errors.name_en ? t(errors.name_en) : undefined}>
@@ -338,6 +417,16 @@ function EditNameDialog({
           />
         )}
       </Field>
+      {name.kind === 'DEDUCTION' ? (
+        <BasisFields
+          values={basis}
+          error={errors.note ? t(errors.note) : undefined}
+          onChange={(next) => {
+            setBasis(next);
+            setErrors((prev) => ({ ...prev, note: undefined }));
+          }}
+        />
+      ) : null}
       <p className="text-sm text-muted-foreground">{t('names.kindFixed', { kind: t(`kind.${name.kind}`) })}</p>
       <Effect changes={t('names.editChanges')} keeps={t('names.editKeeps')} />
     </FormDialog>

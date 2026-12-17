@@ -32,7 +32,8 @@ function row(type: SheetItemType, extra: Partial<SheetItem> = {}): SheetItem {
     check_in: null,
     check_out: null,
     shift_id: null,
-    late_minutes: 0,
+    // A row of the policy has minutes, unless a short absence settled the day.
+    late_minutes: type === 'POLICY' ? 30 : 0,
     early_leave_minutes: 0,
     short_minutes: 0,
     deducted_minutes: 0,
@@ -54,6 +55,12 @@ describe('the actions of a row (spec §5)', () => {
     expect(actionsOf(row('OVERTIME', { overtime: overtime(120) }), ALL)).toEqual(['ACCEPT', 'ACCEPT_PART', 'REFUSE']);
     expect(actionsOf(row('NO_PATTERN'), ALL)).toEqual(['SET_PATTERN', 'NOT_A_WORK_DAY']);
     expect(actionsOf(row('POLICY'), ALL)).toEqual(['WAIVE']);
+  });
+
+  it('offers nothing on a day an approved short absence settled (T-0207)', () => {
+    const settled = row('POLICY', { late_minutes: 0, excused_minutes: 60 });
+    expect(actionsOf(settled, ALL)).toEqual([]);
+    expect(isBulkRow(settled)).toBe(false);
   });
 
   it('leaves out what another permission is needed for', () => {

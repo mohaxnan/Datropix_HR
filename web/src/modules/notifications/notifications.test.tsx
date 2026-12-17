@@ -85,6 +85,8 @@ describe('notification model', () => {
     expect(href({ kind: 'LOAN_DISBURSED', entity_type: 'LOAN', entity_id: 'l1' }, true)).toBe('/loans/mine');
     // T-0221: the employee reads the reason on his own leave page.
     expect(href({ kind: 'LEAVE_CANCELLED', entity_type: 'LEAVE_REQUEST', entity_id: 'r1' }, true)).toBe('/leave/mine');
+    // T-0207: on the request he reads the reason and that the hours count again.
+    expect(href({ kind: 'SHORT_ABSENCE_WITHDRAWN', entity_type: 'APPROVAL_REQUEST', entity_id: 'r2' }, true)).toBe('/requests/r2');
     expect(href({ entity_type: 'SOMETHING_NEW' as Notification['entity_type'] })).toBeNull();
   });
 
@@ -269,6 +271,18 @@ describe('/notifications', () => {
     expect(screen.getByText('تذكير: طلب الإجازة لـموظف تجريبي ما زال بانتظار قرارك.')).toBeInTheDocument();
     expect(screen.getByText('تذكير: مسير رواتب نوفمبر 2026 ما زال بانتظار قرارك.')).toBeInTheDocument();
     expect(notificationHref(items[0]!)).toBe(`/requests/${items[0]!.entity_id}`);
+  });
+
+  it('tells the absent approver what became of his step, and sends him to the request (T-0206)', async () => {
+    const taken = (n: number, decision: string, request_type_code = 'leave') =>
+      notification({ id: notificationId(n), kind: 'APPROVAL_STEP_TAKEN', entity_type: 'APPROVAL_REQUEST', params: { request_type_code, decision, period: '2026-11' } });
+    const { client } = mockApi(createNotificationsDb([taken(1, 'HANDED_OVER'), taken(2, 'APPROVED'), taken(3, 'REJECTED'), taken(4, 'RETURNED', 'payroll_run'), taken(5, 'NEW_CODE')]));
+    renderScreen(<NotificationsPage />, { client });
+    expect(await screen.findByText('أُعطيت خطوتك لشخص آخر: طلب الإجازة لـموظف تجريبي. افتح الطلب لترى الاسمين والسبب.')).toBeInTheDocument();
+    expect(screen.getByText(/^اعتُمدت خطوتك بدلًا عنك: طلب الإجازة/)).toBeInTheDocument();
+    expect(screen.getByText(/^رُفض بدلًا عنك: /)).toBeInTheDocument();
+    expect(screen.getByText(/^أُعيد للتعديل بدلًا عنك: مسير رواتب نوفمبر 2026/)).toBeInTheDocument();
+    expect(screen.getByText(/^تصرّف شخص آخر في خطوتك: /)).toBeInTheDocument();
   });
 
   describe('payroll run (T-0191)', () => {

@@ -31,6 +31,9 @@ export async function withoutBody(call: Promise<{ error?: unknown; response: Res
 }
 
 export const fileApi = {
+  /** The chosen parts of the file on paper (T-0210). The server records every print. */
+  summaryPdf: (client: ApiClient, id: string, body: Schemas['PersonSummaryInput']) =>
+    client.POST('/v1/people/employees/{employee_id}/summary/pdf', { ...employee(id), body, parseAs: 'blob' }),
   getContact: (client: ApiClient, id: string) => client.GET('/v1/people/employees/{employee_id}/contact', employee(id)),
   putContact: (client: ApiClient, id: string, body: EmployeeContact) =>
     client.PUT('/v1/people/employees/{employee_id}/contact', { ...employee(id), body }),

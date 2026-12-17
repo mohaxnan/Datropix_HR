@@ -343,6 +343,7 @@ function Sheet({ sheetKey, entityName, onConfirmed }: { sheetKey: SheetKey; enti
   const manages = permissions.can(PERMISSION.timeSheetManage);
   const reviews = !manages && permissions.can(PERMISSION.timeSheetReview);
   const confirms = permissions.can(PERMISSION.timeSheetConfirm);
+  const isConfirmed = state.status === 'ready' && state.sheet.status === 'CONFIRMED';
   const canDecide = manages && isOpen;
   const canReview = reviews && isOpen;
   const isOwner =
@@ -351,8 +352,8 @@ function Sheet({ sheetKey, entityName, onConfirmed }: { sheetKey: SheetKey; enti
   const leave = permissions.can(PERMISSION.leaveSubmitOnBehalf);
   const roster = permissions.can(PERMISSION.timeRosterAssign);
   const access = useMemo<SheetAccess>(
-    () => ({ canDecide, canReview, manages, reviews, confirms, isOwner, rights: { punch, leave, roster, own: isOwner } }),
-    [canDecide, canReview, manages, reviews, confirms, isOwner, punch, leave, roster],
+    () => ({ canDecide, canReview, manages, reviews, confirms, isConfirmed, isOwner, rights: { punch, leave, roster, own: isOwner } }),
+    [canDecide, canReview, manages, reviews, confirms, isConfirmed, isOwner, punch, leave, roster],
   );
   const sheet = state.status === 'ready' ? state.sheet : null;
   // Confirmed or reopened: the button that did it is gone, so the focus goes to the state of the sheet.

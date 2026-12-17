@@ -59,6 +59,11 @@ export type FactValue =
   | { kind: 'month'; month: string }
   | { kind: 'months'; months: string[] }
   | { kind: 'date'; date: string }
+  /** From one clock time to another on the same work day. */
+  | { kind: 'hours'; from: string; to: string }
+  | { kind: 'minutes'; minutes: number }
+  /** The minutes of a month with this request, beside the company's limit (null = none). */
+  | { kind: 'monthMinutes'; minutes: number; limit: number | null }
   /** A name in both languages (the company's legal entity). */
   | { kind: 'name'; ar: string; en: string }
   /** Names of one or more choices: keys under `fact.value.` in the approvals strings. */
@@ -77,6 +82,9 @@ const month = matching(/^\d{4}-(0[1-9]|1[0-2])$/, (text) => ({ kind: 'month', mo
 /** `2027-03,2027-04`. */
 const months = matching(/^\d{4}-(0[1-9]|1[0-2])(,\d{4}-(0[1-9]|1[0-2]))*$/, (text) => ({ kind: 'months', months: [...new Set(text.split(','))] }));
 const date = matching(/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/, (text) => ({ kind: 'date', date: text }));
+const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
+const clock = (value: unknown): value is string => typeof value === 'string' && CLOCK.test(value);
+const whole = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 const violation = matching(/\S/, () => ({ kind: 'violation' }));
 /** Basis points of the monthly wage (3333 = 33.33%). */
 const share = (value: unknown): FactValue | null =>
@@ -126,6 +134,10 @@ export const FACT_LABELS = [
   'termination_type',
   'service_days',
   'net_amount',
+  'absence_date',
+  'absence_hours',
+  'absence_minutes',
+  'absence_month',
   'custody_kind',
   'custody_category',
 ] as const;
@@ -146,6 +158,8 @@ interface FactSpec {
 const ELSEWHERE: Record<string, readonly string[]> = {
   leave: ['leave_type_code'],
   loan_change: ['loan_id'],
+  // Read together with the start and with the minutes of the month.
+  short_absence: ['to_time', 'limit_minutes'],
   // Read together with the Arabic name.
   payroll_run: ['legal_entity_name_en'],
 };
@@ -177,6 +191,19 @@ const SPECS: Record<string, readonly FactSpec[]> = {
   ],
   leave: [{ key: 'days', label: 'days', read: count }],
   attendance_correction: [{ key: 'work_date', label: 'work_date', read: date }],
+  // When, how long and how many this month: the approver decides from the line (T-0207).
+  short_absence: [
+    { key: 'work_date', label: 'absence_date', read: date, line: true },
+    { key: 'from_time', label: 'absence_hours', read: (from, all) => (clock(from) && clock(all.to_time) ? { kind: 'hours', from, to: all.to_time } : null), line: true },
+    { key: 'minutes', label: 'absence_minutes', read: (value) => (whole(value) ? { kind: 'minutes', minutes: value } : null), line: true },
+    {
+      key: 'month_minutes',
+      label: 'absence_month',
+      read: (value, all) => (whole(value) ? { kind: 'monthMinutes', minutes: value, limit: whole(all.limit_minutes) ? all.limit_minutes : null } : null),
+      line: true,
+      lineLabel: true,
+    },
+  ],
   loan: [
     { key: 'kind', label: 'loan_kind', read: names('loanKind') },
     { key: 'principal', label: 'principal', read: money, line: true },

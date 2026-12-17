@@ -31,6 +31,12 @@ const EmployeesPage = lazy(() =>
 const EmployeeRoutePage = lazy(() =>
   import('@/modules/people/EmployeeRoutePage').then((module) => ({ default: module.EmployeeRoutePage })),
 );
+const DraftListPage = lazy(() =>
+  import('@/modules/people/drafts/DraftListPage').then((module) => ({ default: module.DraftListPage })),
+);
+const DraftRoutePage = lazy(() =>
+  import('@/modules/people/drafts/DraftRoutePage').then((module) => ({ default: module.DraftRoutePage })),
+);
 const OrgChartPage = lazy(() =>
   import('@/modules/people/OrgChartPage').then((module) => ({ default: module.OrgChartPage })),
 );
@@ -80,6 +86,9 @@ const DailyBoardPage = lazy(() =>
 );
 const AttendanceCalendarPage = lazy(() =>
   import('@/modules/time/AttendanceCalendarPage').then((module) => ({ default: module.AttendanceCalendarPage })),
+);
+const ShortAbsencesPage = lazy(() =>
+  import('@/modules/time/ShortAbsencesPage').then((module) => ({ default: module.ShortAbsencesPage })),
 );
 const PunchesPage = lazy(() => import('@/modules/time/PunchesPage').then((module) => ({ default: module.PunchesPage })));
 const SheetPage = lazy(() => import('@/modules/time/sheet/SheetPage').then((module) => ({ default: module.SheetPage })));
@@ -221,6 +230,7 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/settings': SettingsAlias,
   '/admin/audit': AuditPage,
   '/people/employees': EmployeesPage,
+  '/people/employee-drafts': DraftListPage,
   '/people/org': OrgChartPage,
   '/people/positions': PositionsPage,
   '/people/job-changes': JobChangesPage,
@@ -240,6 +250,7 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/time/attendance': AttendanceCalendarPage,
   '/time/board': DailyBoardPage,
   '/time/punches': PunchesPage,
+  '/time/short-absences': ShortAbsencesPage,
   '/time/sheet': SheetPage,
   '/time/summary': SummaryAlias,
   '/time/roster': RosterPage,
@@ -279,9 +290,13 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/tasks/rules': RulesPage,
 };
 
+/** Keeps its form while the first save turns `…/new` into `…/<id>` (T-0210): it starts anew by itself. */
+const DRAFTS_PREFIX = '/people/employee-drafts/';
+
 /** Pages with an id in the path: the page reads it from the path itself. */
 const PREFIX_ROUTES: ReadonlyArray<{ prefix: string; page: ComponentType }> = [
   { prefix: '/people/employees/', page: EmployeeRoutePage },
+  { prefix: DRAFTS_PREFIX, page: DraftRoutePage },
   { prefix: '/requests/', page: RequestRoutePage },
   { prefix: '/admin/request-types/', page: RequestTypeRoutePage },
   { prefix: '/payroll/runs/', page: PayrollRoutePage },
@@ -336,7 +351,7 @@ function Routes() {
         <AppShell currentPath={pathname}>
           <Suspense fallback={<LoadingState />}>
             {/* key: a new page starts with fresh state */}
-            <Page key={pathname} />
+            <Page key={pathname.startsWith(DRAFTS_PREFIX) ? DRAFTS_PREFIX : pathname} />
           </Suspense>
         </AppShell>
       </MyPermissionsProvider>
