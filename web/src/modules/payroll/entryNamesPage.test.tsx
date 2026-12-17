@@ -113,7 +113,7 @@ describe("the page of the company's names", () => {
     await user.click(within(row(TILL)).getByRole('button', { name: /^عدّل الاسم/ }));
     await user.clear(screen.getByLabelText(/الاسم بالإنجليزية/));
     await user.click(screen.getByRole('button', { name: 'احفظ الاسم' }));
-    await screen.findByText(`حُفظ الاسم «${TILL}».`);
+    await screen.findByText(`حُفظ «${TILL}».`);
     expect(sent).toEqual([{ name_en: '' }]);
     expect(api.db.entryNames[0]!.name_en).toBeNull();
   });
@@ -136,19 +136,22 @@ describe("the page of the company's names", () => {
     expect(api.db.entryNames[0]!.name_ar).toBe(TILL);
   });
 
-  it('two names for one thing: says that they are not joined and offers to stop this one', async () => {
+  it('a name that another one has already: says that changing joins nothing, and leads to joining', async () => {
     const api = setup();
     const { user } = await openPage(api);
     await user.click(within(row(CASHIER)).getByRole('button', { name: /^عدّل الاسم/ }));
     await user.clear(nameField());
+    await user.type(nameField(), UNIFORM);
+    await user.click(screen.getByRole('button', { name: 'احفظ الاسم' }));
+    expect(await screen.findByText(/الاسم الآخر موقوف/)).toBeInTheDocument();
+    await user.clear(nameField());
     await user.type(nameField(), TILL);
     await user.click(screen.getByRole('button', { name: 'احفظ الاسم' }));
     expect(await screen.findByText(/التعديل لا يدمجهما/)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: `أوقف «${CASHIER}»` }));
-    const dialog = await screen.findByRole('dialog', { name: `أوقف الاسم «${CASHIER}»؟` });
-    await user.click(within(dialog).getByRole('button', { name: 'أوقف الاسم' }));
-    expect(await screen.findByText(/تجده في قائمة الموقوفة/)).toBeInTheDocument();
-    expect(api.db.entryNames.find((name) => name.name_ar === CASHIER)?.stopped_at).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: `ادمجه في «${TILL}»` }));
+    expect(await screen.findByRole('dialog', { name: `ادمج «${CASHIER}» في اسم آخر` })).toBeInTheDocument();
+    expect(screen.getByLabelText(/الاسم الذي يبقى/)).toHaveValue('NAME_DEMO1');
+    expect(api.db.entryNames.every((name) => !name.joined_into)).toBe(true);
   });
 
   it('stops a used name after saying what stays, and uses it again', async () => {

@@ -935,7 +935,26 @@
 - `useLeaveGuard(unsaved)` holds links of the app; usable on any page with a long form.
 - `python -` with a heredoc waits forever here: write a script file.
 
-## 60. 2026-12-17 — T-0227 web leftovers of the reviews (IN REVIEW, branch `task/T-0227-web-leftovers`, on #520)
+## 60. 2026-12-17 — T-0170 web part 3: joining names, legal basis, hints (IN REVIEW, branch `task/T-0170-web-join`, on #503)
+- `JoinNamesDialog.tsx`: `check` of the preview goes back with the join; CHANGED reloads the preview. The same join twice is safe on the server.
+- `NameBasis.tsx`: `basisPatch` sends only what changed; `legal_basis: null` takes the note along.
+- `LegalHints.tsx`: the hints reach every list of entries through a context (`LegalHintsProvider` around the run page). Grey, never a warning.
+- `PayrollRunPage.showEntries` shows a change at once and asks again quietly; an older answer is dropped (`entriesTurn`).
+- A new `DeductionBasis` or `LegalGap` needs its words in `payroll.json` (`basis`, `legal.gap`) and its place in `BASES` / `GAPS`.
+
+## 61. 2026-12-17 — T-0207 web: short absence (IN REVIEW, branch `task/T-0207-web`, on #496)
+- `time/shortAbsenceModel.ts` = the rules without React. `hoursOf` turns typed times into instants: the next day only where that day's work crosses midnight.
+- Page `/time/short-absences` (`?employee=&date=&ask=1`), form `ShortAbsenceDialog` (two previews: the day, then the hours), approver card
+  `ShortAbsenceApprovalDetails` (numbers from the request's facts; reason, punches and other requests from the record).
+- A type with a screen of its own inside a module: `TYPE_SCREENS` in `approvals/ownScreen.ts`.
+- `useIsAboutMe(request)` hides the decision of a request somebody sent about me; it holds for every request type.
+- `useDuration` and the words of hours and minutes moved from `sheet.json` to `time.json` (`unit`).
+- Sheet: a POLICY row may have no minutes at all (settled by an approval): ask `hasMinutes` before offering to waive.
+- After T-0149 part 3: remove `short.effect.pay` (time.json) and the last sentence of the limit's description in `admin.json`.
+- Mock: `mocks/shortAbsenceHandlers.ts`, `db.short` = `{ limit, stop, effect, openHours }`. `node_modules` came from `web-t0218` (merged).
+- Never call bare `python -` in this shell: it waits for input and the task hangs.
+
+## 62. 2026-12-17 — T-0227 web leftovers of the reviews (IN REVIEW, branch `task/T-0227-web-leftovers`, on #520)
 - `useLeaveGuard(unsaved, home)` also holds the browser's Back through a second history entry of the same page. Leave such a page with `guard.goTo`.
 - The search of `/all-requests` is state, not address (`searchOfOpened` brings it back from a request). A new filter that is a name: the same way.
 - `comparedItems(comparison)` decides whether there is a last month to compare with; do not test `previous_run_id` yourself.

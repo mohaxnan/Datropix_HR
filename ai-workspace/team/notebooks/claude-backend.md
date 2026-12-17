@@ -25,11 +25,46 @@
   `entry_import/workbook.rs` has a Hours column (`Cell::Time` = whole minutes). Not compiled locally. Point 2 (delete a run) follows with migration 0059.
   LESSONS: check the GRANTs before promising "no migration" (0020 gives no DELETE on `payroll_runs`); Excel turns a typed 2.5 into a date in some
   languages, so a column for hours is a text column.
+- 2026-12-17 Branch `integration/0055-0058` (worktree `.claude/worktrees/int-0055`), on top of `integration/0051-0054`: #516, #509, T-0150 slice 2,
+  #517 and #519 joined; receipts became 0057, the deletion of a run 0058. Joining work: `corrections::held_by_run` in `run_delete.rs`; the
+  correction lines are no wage of the paying month (`calc::wage_due_of`).
+  LESSONS: a field added to a struct in one part breaks the literals of another part without a conflict: compare every literal with its
+  struct before the push; whoever reads `gross_amount` of a payslip must know that corrections of other months are in it.
 - 2026-12-17 Branch `integration/0051-0054` (worktree `.claude/worktrees/int-0051`): #496, #499, #508, #500 and #503 joined; #500's
   migration 0055 became 0054.
   LESSONS: a counted array (`TENANT_TABLES`, `SETTINGS`, `NotificationKind::ALL`) merges to a wrong number without a conflict when both
   sides raised it to the same value: count the elements of every `[T; N]` after each merge; a new request type needs its facts in
   `reports/src/request_words.rs` since the printed request (T-0206).
+- 2026-12-17 IN REVIEW T-0203 slice 1, server (branch task/T-0203-after-the-pay-month-s1, worktree `.claude/worktrees/be-t0203`, migration 0055): the
+  correction of a locked payslip. `payroll/src/corrections.rs`, `correction_pdf.rs`; spec in the card. `runs::months_of` = the reading half of the
+  calculation, for everybody or one person. A new `PayLine` field needs every test literal (`payroll`, `reports`).
+  LESSONS: the OpenAPI schema names of all crates share one space (`CorrectionStatus` was taken by attendance): prefix them; what runs have taken
+  is read from their payslips after the row lock, in a second statement, because the first one keeps its old snapshot.
+- 2026-12-17 T-0150 slice 2, did it arrive (branch task/T-0150-s2-receipt on top of slice 1, same worktree, migration 0057): `payroll/src/receipts.rs`,
+  notices SALARY_*, setting `payroll.receipt_reminder_days`, task event PAYROLL_RUN_LOCKED → PAID (`tasks/src/engine.rs::on_record_event`, the first
+  catalog event without a request). Not compiled locally.
+  LESSONS: an undo must give back the state before, or it becomes a way around a rule; `today` now depends on `payroll`, so payroll must never depend on
+  `today`; module clock and database clock differ in tests (FakeClock against `clock_timestamp()`): set the stored time, or the test breaks on a later day.
+- 2026-12-17 T-0150 slice 1, who was paid (branch task/T-0150-s1-payments, worktree `.claude/worktrees/be-t0150`, migration 0056): `payroll/src/payments.rs`.
+  One open row in `payroll_salary_places` per paid payslip, none = still due; `payroll_payment_events` = history and version. Next slices: widen
+  `moves()`, the CHECKs and the trigger `payroll_salary_places_check`. Not compiled locally.
+  LESSONS: a fixture that needs a LOCKED run cannot make it in one INSERT: the isolation suite seeds four locked months whose ids sort last,
+  because `some_id` and the probes take the first run; a trigger that looks a parent up must let an unknown one pass, so that the foreign
+  key or RLS answers (23503 / 42501); the contract text can be made from the Rust types with a small script.
+- 2026-12-17 IN REVIEW T-0226 point 2 (branch task/T-0226-delete-run, on top of task/T-0226-server, migration 0058): `payroll/src/run_delete.rs` deletes
+  a run that was never sent, with a preview (the same work, rolled back); `release_run` in loans and discipline frees what it held and names the
+  people; later CALCULATED runs with them get `needs_recalculation`. `reviewed_at` and `approval_request_id` are never cleared; the trigger also looks
+  for the approval request. Payslip corrections are freed as well (`corrections::held_by_run`). Not compiled locally.
+- 2026-12-17 IN REVIEW T-0223 follow-up (branch task/T-0223-busy-company, worktree `.claude/worktrees/T-0223b`, no migration): the look before a
+  payroll run is sent or locked counts only what may move its pay (`payroll/src/inputs.rs`: `NO_INPUT_ACTIONS`, `pay_moved_since`).
+  RULE: whoever makes the calculation read something new takes its audit action out of that list (T-0149 part 3: `time.sheet.*` is not in it).
+- 2026-12-17 IN REVIEW T-0226 server, points 1, 3, 4 (branch task/T-0226-server, worktree `.claude/worktrees/t0226s`; the card is on the web branch, PR #513).
+  `components::code_for` gives an allowance its code: the one the company uses for that name, else `PAY_` + hash of the name (the same after a deletion).
+  `entry_import/workbook.rs` has a Hours column (`Cell::Time` = whole minutes). Not compiled locally. Point 2 (delete a run) follows with migration 0058.
+  LESSONS: check the GRANTs before promising "no migration" (0020 gives no DELETE on `payroll_runs`); Excel turns a typed 2.5 into a date in some
+  languages, so a column for hours is a text column.
+>>=======
+  migration 0055 became 0054.
 - 2026-12-16 IN REVIEW T-0206 slice 1, all requests of the company, server (branch task/T-0206-all-requests-of-the-company-s1, worktree
   `.claude/worktrees/be-t0206`, no migration): `approvals/src/overview.rs` + `reports/src/all_requests.rs`. Slice 2 = branch `…-s2`, on top of it:
   `approvals/src/remind.rs` (press + daily scan), `reports/src/request_print.rs` (PDF), setting `approvals.remind_before_days`; no migration.

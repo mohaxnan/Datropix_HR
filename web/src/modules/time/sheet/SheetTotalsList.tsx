@@ -19,6 +19,7 @@ export function SheetTotalsList({ totals, title, id }: { totals: SheetTotals; ti
     [t('people.col.early'), totals.early_leave_minutes],
     [t('people.col.short'), totals.short_minutes],
     [t('people.col.waived'), totals.waived_minutes],
+    [t('people.col.covered'), totals.excused_minutes],
     [t('people.col.overtime'), totals.overtime_accepted_minutes],
     [t('people.col.waiting'), totals.overtime_waiting_minutes],
     [t('people.col.refused'), totals.overtime_refused_minutes],

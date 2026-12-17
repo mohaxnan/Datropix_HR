@@ -47,6 +47,11 @@ export function itemKey(item: Pick<SheetItem, 'employee' | 'work_date' | 'type'>
   return `${item.employee.id}|${item.work_date}|${item.type}`;
 }
 
+/** Minutes that count against him. A day an approved short absence settled keeps its row without any (T-0207). */
+export function hasMinutes(item: Pick<SheetItem, 'late_minutes' | 'early_leave_minutes' | 'short_minutes'>): boolean {
+  return item.late_minutes + item.early_leave_minutes + item.short_minutes > 0;
+}
+
 export type ActionCode =
   | 'CONFIRM_ABSENCE'
   | 'COMPLETE_TIME'
@@ -92,7 +97,7 @@ export function actionsOf(item: SheetItem, rights: ActionRights): ActionCode[] {
     case 'NO_PATTERN':
       return [...when(rights.roster, 'SET_PATTERN'), 'NOT_A_WORK_DAY'];
     case 'POLICY':
-      return ['WAIVE'];
+      return when(hasMinutes(item), 'WAIVE');
     default:
       return [];
   }
@@ -129,7 +134,7 @@ export const BULK_ACTIONS: Partial<Record<SheetItemType, readonly ActionCode[]>>
 
 /** May this row be ticked? Never the caller's own: the account owner decides those one by one, in full view. */
 export function isBulkRow(item: SheetItem): boolean {
-  return !item.own_record && item.state !== 'DECIDED' && BULK_ACTIONS[item.type] !== undefined;
+  return !item.own_record && item.state !== 'DECIDED' && BULK_ACTIONS[item.type] !== undefined && (item.type !== 'POLICY' || hasMinutes(item));
 }
 
 export interface DecisionFields {

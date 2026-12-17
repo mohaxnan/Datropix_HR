@@ -20,6 +20,7 @@ import type {
 import { CORRECTION_APPROVAL_TYPE_CODE } from '@/modules/time/timeTypes';
 import { type ApprovalsDb, MOCK_ME, MOCK_TYPE_DEFAULTS, submitMockRequest } from './approvalsHandlers';
 import { createPeopleDb, employeeId } from './peopleData';
+import { type ShortAbsenceDb, addShortAbsenceType, coveredMinutes, createShortAbsenceDb, createShortAbsenceHandlers } from './shortAbsenceHandlers';
 
 /**
  * MSW handlers for the T-0120 time & attendance API (same paths and shapes as `contracts/openapi.yaml`):
@@ -38,6 +39,8 @@ export interface TimeDb {
   assignments: ShiftAssignment[];
   punches: PunchRecord[];
   corrections: AttendanceCorrection[];
+  /** Short absences and the company's limit (T-0207). */
+  short: ShortAbsenceDb;
   /** `employee|date` → leave type code (approved leave, as the leave port would answer). */
   leave: Map<string, string>;
   holidays: Set<string>;
@@ -80,6 +83,7 @@ export function createTimeDb({
     assignments: [],
     punches: [],
     corrections: [],
+    short: createShortAbsenceDb(),
     leave: new Map(),
     holidays: new Set(),
     approvals,
@@ -116,6 +120,7 @@ export function createTimeDb({
       updated_at: T0,
     });
   }
+  addShortAbsenceType(db);
   if (!withPunches) return db;
   employees.forEach((employee, i) => {
     if (employee.status !== 'ACTIVE') return;
@@ -257,6 +262,8 @@ export function computeDay(db: TimeDb, employee: Employee, date: string): Attend
   const outMin = checkOut ? timeToMinutes(saudiTimeOf(checkOut)) : null;
   const late = inMin !== null && inMin - start > current.grace_minutes ? inMin - start : 0;
   const early = !current.overnight && outMin !== null && end - outMin > current.grace_minutes ? end - outMin : 0;
+  // The minutes stay as they are here; what an approved short absence covers stands beside them.
+  const covered = coveredMinutes(db, employee.id, date, { start, end, grace: current.grace_minutes, in: inMin, out: outMin, late, early });
   return {
     ...base,
     status: 'PRESENT',
@@ -268,6 +275,7 @@ export function computeDay(db: TimeDb, employee: Employee, date: string): Attend
     worked_minutes: checkIn && checkOut ? Math.max(0, Math.round((Date.parse(checkOut) - Date.parse(checkIn)) / 60000)) : 0,
     missing_punch: !checkIn || !checkOut,
     corrected: Boolean(correction),
+    excused_minutes: covered.late + covered.early,
   };
 }
 
@@ -376,6 +384,7 @@ export function createTimeHandlers(db: TimeDb = createTimeDb()): RequestHandler[
     Object.assign(target, body, { overnight: body.end_time <= body.start_time });
   };
   return [
+    ...createShortAbsenceHandlers(db, (person, date) => shiftFor(db, person, date)),
     http.get('*/v1/time/shifts', () => HttpResponse.json({ items: [...db.shifts].sort((a, b) => a.code.localeCompare(b.code)) })),
     http.post('*/v1/time/shifts', ({ request }) =>
       guard(async () => {

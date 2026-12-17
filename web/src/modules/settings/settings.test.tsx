@@ -220,6 +220,28 @@ describe('section page (spec 08 §2.2)', () => {
     });
   });
 
+  it('the short absence limit says what each choice does, and 0 is no limit (T-0207)', async () => {
+    const { client, requests } = api();
+    const { user } = renderScreen(<SettingsSectionPage def={def('attendance')} />, { client, locale: 'en' });
+    const limit = await screen.findByRole('textbox', { name: 'Monthly limit of short absence, in minutes' });
+    expect(limit).toHaveValue('0');
+    expect(screen.getByText('No limit')).toBeInTheDocument();
+    const over = screen.getByRole('group', { name: 'Above the short absence limit' });
+    expect(within(over).getByRole('radio', { name: /^Warn: the request is sent/ })).toBeChecked();
+    await user.clear(limit);
+    await user.type(limit, '240');
+    expect(screen.getByText('240 minutes (4:00 in hours and minutes)')).toBeInTheDocument();
+    await user.click(within(over).getByRole('radio', { name: /^Stop: / }));
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Save 2 changes' }));
+    await waitFor(() => expect(requests.some((request) => request.method === 'PATCH')).toBe(true));
+    const { changes } = requests.find((request) => request.method === 'PATCH')!.body as { changes: Array<{ key: string; value: unknown }> };
+    expect(Object.fromEntries(changes.map((change) => [change.key, change.value]))).toEqual({
+      'time.short_absence_month_minutes': 240,
+      'time.short_absence_over_limit': 'STOP',
+    });
+  });
+
   it('asks to check the legal basis before a deduction from pay is turned on (T-0149)', async () => {
     const { client } = api();
     const { user } = renderScreen(<SettingsSectionPage def={def('attendance')} />, { client, locale: 'en' });

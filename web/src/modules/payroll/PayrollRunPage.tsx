@@ -35,6 +35,7 @@ import { EditEntryButton, EditEntryDialog } from './EntryList';
 import { DeleteEntryDialog, EntryDialog } from './EntryDialog';
 import { type EntryFileEnd, EntryFileSection } from './EntryFileDialog';
 import { EntryFilesButton, EntryFilesDialog, hasFiles } from './EntryFiles';
+import { LegalHint, LegalHintsNote, LegalHintsProvider } from './LegalHints';
 import { PAYROLL_PATHS } from './paths';
 import { ReturnNotice, type RunReturn, useRunReturn } from './ReturnedRun';
 import { AddEntryButton, CalculateFailure, ClosedNote, PhoneEntries, UncalculatedBar, EntryMarks } from './RunTableEntries';
@@ -115,6 +116,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   const [tab, setTab] = useState<Tab>('employees');
   const [notice, setNotice] = useState<string | null>(null);
   const entries = useApiLoad(() => payrollApi.listEntries(client, run.id), [client, run.id]);
+  const entriesTurn = useRef(0);
   const [changedEntries, setChangedEntries] = useState<ChangedEntry[]>([]);
   const [chosen, setChosen] = useState<Chosen>(new Map());
   const [calculating, setCalculating] = useState(false);
@@ -134,8 +136,17 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
 
   /** Read again without clearing the screen: someone else may have added items. */
   async function refreshEntries() {
+    const turn = ++entriesTurn.current;
     const fresh = await callApi(() => payrollApi.listEntries(client, run.id));
-    if (fresh.ok) entries.setData(fresh.data);
+    // A change made meanwhile is newer than this answer.
+    if (fresh.ok && turn === entriesTurn.current) entries.setData(fresh.data);
+  }
+
+  /** Shows a change at once; what it means for the hints beside the entries only the server knows. */
+  function showEntries(next: RunEntry[]) {
+    if (entries.state.status !== 'ready') return entries.reload();
+    entries.setData({ ...entries.state.data, items: next });
+    void refreshEntries();
   }
 
   /** Entries changed, or the run closed meanwhile: its status and recalculation flag come from the server. */
@@ -174,14 +185,12 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   }
 
   function saved(entry: RunEntry, now: PayrollRun) {
-    if (entries.state.status === 'ready') entries.setData({ items: [...items, entry] });
-    else entries.reload();
+    showEntries([...items, entry]);
     void reread(t(now.status === 'DRAFT' ? 'saved.draft' : 'saved.calculated'));
   }
 
   function savedMany(added: RunEntry[]) {
-    if (entries.state.status === 'ready') entries.setData({ items: [...items, ...added] });
-    else entries.reload();
+    showEntries([...items, ...added]);
     // Done for this group: the bar with the recalculation takes its place.
     setChosen(new Map());
     void reread(t('saved.many', { count: added.length }));
@@ -195,13 +204,13 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   }
 
   function removed(entry: RunEntry) {
-    entries.setData({ items: items.filter((item) => item.id !== entry.id) });
+    showEntries(items.filter((item) => item.id !== entry.id));
     setChangedEntries((prev) => withDeleted(prev, entry, run.calculated_at));
     void reread(t('saved.deleted'));
   }
 
   function edited(before: RunEntry, after: RunEntry) {
-    entries.setData({ items: items.map((item) => (item.id === after.id ? after : item)) });
+    showEntries(items.map((item) => (item.id === after.id ? after : item)));
     setChangedEntries((prev) => withEdited(prev, before, after, run.calculated_at));
     void reread(t('saved.edited'));
   }
@@ -223,7 +232,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   };
 
   return (
-    <>
+    <LegalHintsProvider warnings={entries.state.status === 'ready' ? entries.state.data.legal_warnings : undefined}>
       <PageHeader
         title={t('run.title', { month: monthLabel(run.month) })}
         subtitle={
@@ -280,6 +289,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
           void calculate();
         }}
       />
+      <LegalHintsNote items={items} onShow={tab === 'entries' ? null : () => setTab('entries')} />
       <FilterTabs<Tab>
         label={t('run.sections')}
         value={tab}
@@ -303,7 +313,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
           onCalculate={() => void calculate()}
         />
       ) : null}
-    </>
+    </LegalHintsProvider>
   );
 }
 
@@ -1541,6 +1551,7 @@ function EntriesPanel({ month }: { month: RunMonth }) {
                   <td className={tdClasses}>
                     {lineLabel(entry)}
                     {isNew(entry) ? null : <CorrectedNote entry={entry} stale={run.needs_recalculation} />}
+                    <LegalHint entry={entry} />
                   </td>
                   <td className={moneyClasses}>
                     {entry.kind === 'DEDUCTION' && entry.amount !== null ? <Sar halalas={-entry.amount} unit /> : <EntryValue entry={entry} />}

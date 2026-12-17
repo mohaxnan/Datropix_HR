@@ -24,6 +24,7 @@ import type {
   TimeSheetListItem,
 } from '@/modules/time/sheet/sheetTypes';
 import { MOCK_LEGAL_ENTITIES, employeeId } from './peopleData';
+import { coveredMinutes } from './shortAbsenceHandlers';
 import { type TimeDb, computeDay } from './timeHandlers';
 
 /**
@@ -312,6 +313,8 @@ interface Day {
   early: number;
   short: number;
   overtime: number;
+  /** Taken out of the late and early minutes by an approved short absence (T-0207). */
+  excused: number;
   noPattern: boolean;
 }
 
@@ -325,6 +328,26 @@ function dayOf(db: SheetDb, employee: Employee, date: string): Day {
   const out = day.check_out ? saudiTimeOf(day.check_out).split(':').map(Number) : null;
   const beyond = out ? out[0]! * 60 + out[1]! - DAY_END : 0;
   const complete = Boolean(day.check_in && day.check_out);
+  const clock = (instant: string | null | undefined) => {
+    if (!instant) return null;
+    const [h, m] = saudiTimeOf(instant).split(':').map(Number) as [number, number];
+    return h * 60 + m;
+  };
+  const shift = db.time.shifts.find((row) => row.id === day.shift_id);
+  const [late, early] = noPattern ? [0, 0] : [day.late_minutes, complete ? day.early_leave_minutes : 0];
+  const minutesOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+  const covered =
+    shift && !noPattern && day.status === 'PRESENT'
+      ? coveredMinutes(db.time, employee.id, date, {
+          start: minutesOf(shift.start_time),
+          end: minutesOf(shift.end_time),
+          grace: shift.grace_minutes,
+          in: clock(day.check_in),
+          out: complete ? clock(day.check_out) : null,
+          late,
+          early,
+        })
+      : { late: 0, early: 0 };
   return {
     date,
     status: noPattern ? 'NOT_SCHEDULED' : day.status,
@@ -332,8 +355,9 @@ function dayOf(db: SheetDb, employee: Employee, date: string): Day {
     shift: day.shift_id ?? null,
     checkIn: day.check_in ?? null,
     checkOut: day.check_out ?? null,
-    late: noPattern ? 0 : day.late_minutes,
-    early: noPattern || !complete ? 0 : day.early_leave_minutes,
+    late: late - covered.late,
+    early: early - covered.early,
+    excused: covered.late + covered.early,
     short: 0,
     overtime: !noPattern && day.status === 'PRESENT' && complete && beyond >= OVERTIME_FROM ? beyond : 0,
     noPattern,
@@ -355,7 +379,8 @@ function typesOf(day: Day): DecidableType[] {
   if (day.status === 'ABSENT') types.push('ABSENCE');
   if (day.status === 'PRESENT' && (day.checkIn === null) !== (day.checkOut === null)) types.push('MISSING_PUNCH');
   if (day.overtime > 0) types.push('OVERTIME');
-  if (day.late + day.early + day.short > 0) types.push('POLICY');
+  // A day an approved short absence settled stays in the list, without minutes.
+  if (day.late + day.early + day.short + day.excused > 0) types.push('POLICY');
   return types;
 }
 
@@ -383,6 +408,10 @@ function itemsOf(db: SheetDb, scope: Scope, employee: Employee): SheetItem[] {
       late_minutes: day.late,
       early_leave_minutes: day.early,
       short_minutes: day.short,
+      excused_minutes: day.excused,
+      short_absences: db.time.short.rows
+        .filter((row) => row.employee_id === employee.id && row.work_date === day.date && (row.status === 'PENDING' || row.status === 'APPROVED'))
+        .map(({ id, approval_request_id, starts_at, ends_at, status }) => ({ id, approval_request_id, starts_at, ends_at, status })),
       deducted_minutes: 0,
       overtime: null,
       correction: null,
@@ -474,6 +503,7 @@ function personOf(db: SheetDb, scope: Scope, employee: Employee): SheetEmployee 
     if (day.status === 'ON_LEAVE') totals.leave_days += 1;
     if (day.status === 'ABSENT') totals[decided(day, 'ABSENCE')?.decision === 'EXCUSED' ? 'excused_days' : 'absent_days'] += 1;
     if (typesOf(day).includes('MISSING_PUNCH')) totals.missing_punch_days += 1;
+    totals.excused_minutes += day.excused;
     if (decided(day, 'POLICY')) totals.waived_minutes += day.late + day.early + day.short;
     else {
       totals.late_minutes += day.late;
@@ -622,6 +652,7 @@ function valueOf(db: SheetDb, scope: Scope, employee: Employee, day: Day): Sheet
     late_minutes: day.late,
     early_leave_minutes: day.early,
     short_minutes: day.short,
+    excused_minutes: day.excused,
     overtime_accepted_minutes: accepted,
     overtime_refused_minutes: overtime ? day.overtime - accepted : 0,
     overtime_waiting_minutes: overtime ? 0 : day.overtime,
@@ -716,7 +747,7 @@ function reconcile(db: SheetDb, entity: string) {
           work_date: day.date,
           person: employee.id,
           employee: refOf(employee),
-          cause: before === null ? 'EXCLUSION' : after.status === 'ON_LEAVE' ? 'LEAVE' : after.status === 'HOLIDAY' ? 'HOLIDAY' : 'PUNCH',
+          cause: before === null ? 'EXCLUSION' : (before.excused_minutes ?? 0) !== (after.excused_minutes ?? 0) ? 'SHORT_ABSENCE' : after.status === 'ON_LEAVE' ? 'LEAVE' : after.status === 'HOLIDAY' ? 'HOLIDAY' : 'PUNCH',
           status: 'PENDING',
           before,
           added_to_month: null,
@@ -827,6 +858,7 @@ function myMonth(db: SheetDb, month: string): MyAttendanceMonth {
         late_minutes: item.late_minutes,
         early_leave_minutes: item.early_leave_minutes,
         short_minutes: item.short_minutes,
+        excused_minutes: item.excused_minutes,
         overtime_minutes: item.overtime?.minutes ?? 0,
         decision: item.decision?.decision ?? null,
         accepted_minutes: item.decision?.accepted_minutes ?? null,

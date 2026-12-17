@@ -34,7 +34,7 @@ No button that leads to a closed door, nothing typed is lost, and every refusal 
 | q515-1 | HR does not remove a paper of his own leave on the screen. The server part is q497-2 |
 | q502-1 | The search stays in memory: not in the address, so not in the browser's history. The way back from a request finds it again |
 | q514-1 | Screen: last month's run without payslips = nothing to compare with, and the totals say so. The Excel column is the server's (T-0116) |
-| q513-2 | **Not done, needs the server**: no call tells the web which allowance names the company uses (T-0226, server item 1) |
+| q513-2 | **Not done, needs the server**: its key keeps the article (q517-1), and no call tells the web which allowance names the company uses |
 
 ## Decisions
 - `useLeaveGuard` keeps a second entry of the page in the history while something is or was unsaved, because a browser's Back cannot be refused.

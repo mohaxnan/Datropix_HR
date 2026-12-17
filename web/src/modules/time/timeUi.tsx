@@ -105,6 +105,27 @@ export function Minutes({ value }: { value: number }) {
   return <span className="tabular-nums">{t('common.minutes', { n: value })}</span>;
 }
 
+/** "ساعتان و5 دقائق" / "2 hours 5 minutes". */
+export function useDuration() {
+  const { t } = useTimeTranslation();
+  return (minutes: number): string => {
+    const hours = Math.floor(minutes / 60);
+    const rest = minutes % 60;
+    if (hours === 0) return t('unit.minutes', { count: rest });
+    const a = t('unit.hours', { count: hours });
+    return rest === 0 ? a : t('unit.join', { a, b: t('unit.minutes', { count: rest }) });
+  };
+}
+
+/** "08:00 – 10:00" as two clock times, so the order follows the language. */
+export function ClockRange({ from, to }: { from: string; to: string }) {
+  return (
+    <span className="whitespace-nowrap">
+      <Clock instant={from} /> – <Clock instant={to} />
+    </span>
+  );
+}
+
 /** The company's shifts + an id → name lookup. Failure leaves "—". */
 export function useShifts() {
   const client = useApiClient();

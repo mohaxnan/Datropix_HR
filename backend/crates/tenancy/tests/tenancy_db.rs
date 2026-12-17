@@ -983,6 +983,7 @@ async fn setting_rights_follow_the_key_group_and_meta_comes_from_audit() {
             settings::LATE_DEDUCTION,
             settings::LATE_ALLOWANCE_MINUTES,
             settings::OVERTIME_DAY_HOURS,
+            settings::RECEIPT_REMINDER_DAYS,
             settings::SHEET_CLOSE_DAY,
             settings::ATTENDANCE_DIFFERENCE_RECOVERY,
             settings::ATTENDANCE_SOURCE,
