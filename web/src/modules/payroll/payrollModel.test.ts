@@ -386,6 +386,7 @@ describe('carried to next month (T-0125)', () => {
     });
     expect(carriedTotal(carried)).toBe(75_000);
     expect(carryReasons(carried)).toEqual(['ART_70_MONTHLY_PENALTY_CAP', 'ART_93_HALF_WAGE_CAP']);
+    expect(carryReasons([{ code: 'ATTENDANCE_DIFFERENCE_2026_11', amount: 1, reason: 'CONSENT_MISSING' }])).toEqual(['CONSENT_MISSING']);
   });
 });
 

@@ -976,3 +976,13 @@
 - Nobody of a month without payment records may be called unpaid: ask `summary.state` first.
 - Mock: `paymentsMock.ts`; `trackRun` = followed, `paidByColleague` = somebody else was faster. The mock user is the first employee.
 - `python - <<'E'` with nothing in it opens a prompt that never ends.
+
+## 64. 2026-12-17 — T-0229 web: payroll keeps to the law (IN REVIEW, branch `task/T-0229-web`, on #538)
+- `payroll/sending/`: `sendingModel.ts` (rules), `SendingStops` (`useSendingStops`: `refuse(at)` takes the focus to the list), `MoveEntryDialog` (two steps, later
+  month first), `ConsentDialogs`, `WaitingDifferences`, `CourtDecisions`.
+- A new reason that stops a run: `PayrollSendingStopCode`, its words in `payroll:stops`, and `payMonth.reason` / `short`.
+- `RecordPaymentDialog` takes `methods`; without it, it asks the server. There is no list of methods in the web any more.
+- `DATE_KEYS` in `settingsModel.ts`: a text setting that is a day.
+- Mock: `mocks/sendingStopsMock.ts`, `db.law` (decisions, consents, ended), `db.cashExempt`, leave `db.asksPaper`.
+- `node_modules` came from `web-t0208` (merged).
+- An empty heredoc to `python -` hangs, also with arguments: I did it twice. Never type `python -`.

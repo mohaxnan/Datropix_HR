@@ -25,6 +25,7 @@ import {
 import { leaveApi } from './leaveApi';
 import { BALANCE_RULES, DAY_COUNTS, type Holiday, type LeaveType } from './leaveTypes';
 import { leaveTdClasses, leaveThClasses } from './leaveUi';
+import { SickPaperQuestion } from './SickPaperQuestion';
 import { useLeaveTranslation } from './useLeaveTranslation';
 
 type Tab = 'types' | 'holidays';
@@ -92,6 +93,13 @@ function TypesPanel() {
   return (
     <>
       <Notice text={notice} />
+      <SickPaperQuestion
+        types={state.data.items}
+        onAnswered={(text) => {
+          setNotice(text);
+          reload();
+        }}
+      />
       <TableRegion label={t('types.caption')}>
         <table className="w-full text-sm">
           <caption className="sr-only">{t('types.caption')}</caption>

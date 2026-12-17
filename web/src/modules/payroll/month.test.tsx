@@ -55,6 +55,25 @@ beforeEach(() => window.history.replaceState(null, '', '/payroll/month'));
 afterEach(() => vi.restoreAllMocks());
 
 describe('the list', () => {
+  it('who stops the whole run stands first, with the hint at Art. 37 for a non-Saudi (T-0229)', async () => {
+    const api = setup();
+    const [a, b] = [api.paid.at(-1)!, api.paid.at(-2)!];
+    api.db.month = {
+      reasons: new Map([
+        [a.id, [mockReason('CONTRACT_ENDED', 'STOPS', 'CONTRACT', { until: '2026-10-31', blocks_sending: true, article_37: true })]],
+        [b.id, [mockReason('CONSENT_MISSING', 'STOPS', 'RUN', { blocks_sending: true })]],
+      ]),
+    };
+    api.show(HR, 'en');
+    const heading = await screen.findByRole('heading', { name: '2 employees stop the whole run from being sent' }, { timeout: 10_000 });
+    const headings = screen.getAllByRole('heading', { level: 3 });
+    expect(headings[0]).toBe(heading);
+    const block = within(heading.closest('section')!);
+    expect(block.getByText(/Art\. 37/)).toBeInTheDocument();
+    expect(block.getByText(/date of his written consent is not recorded/)).toBeInTheDocument();
+    expect(block.queryByText(/does not stop the salary/)).toBeNull();
+  });
+
   it('a coming month in the address is this month: there is nothing to check yet', async () => {
     window.history.replaceState(null, '', '/payroll/month?month=2099-01');
     const api = setup();

@@ -92,6 +92,8 @@ import { MoneyWarnings, generalWarnings, moneyWarnings } from './MoneyWarnings';
 import { PaidTwiceDialog } from './PaidTwiceDialog';
 import { type LoadedRunAttendance, readRepeats, sheetRefusalOf, twiceRefusalOf, useRunAttendance } from './runAttendance';
 import { RunAttendanceBlock, SheetLinks, SheetOvertime } from './RunAttendanceBlock';
+import { type LoadedStops, SendingStops, useSendingStops } from './sending/SendingStops';
+import { isOverHalfAtLock, isSendingStopped } from './sending/sendingModel';
 import { hasDayChanges, paidDaysText } from './WorkDays';
 import { type Chosen, PickBox, PrintResult, SelectionBar, usePayslipPrint } from './RunSelection';
 import { ROW_FACTS, type RowFact, factText } from './runSelectionModel';
@@ -131,6 +133,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   const refused = late?.step === 'refused' ? late : null;
   const returned = useRunReturn(run);
   const attendance = useRunAttendance(run);
+  const stops = useSendingStops(run);
   const sectionsRef = useRef<HTMLDivElement>(null);
 
   const mayManage = permissions.can(PERMISSION.payrollRunManage);
@@ -265,8 +268,21 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
       </p>
       <RunSteps run={run} />
       <Notice text={notice} />
-      <RunAttendanceBlock run={run} attendance={attendance} />
+      <RunAttendanceBlock run={run} attendance={attendance} editable={open && mayManage} onRun={onRun} />
+      <SendingStops
+        stops={stops}
+        run={run}
+        entries={items}
+        editable={open && mayManage}
+        onEdited={edited}
+        onDeleted={removed}
+        onStale={() => {
+          void refreshEntries();
+          void reread(null);
+        }}
+      />
       <RunActions
+        stops={stops}
         run={run}
         returned={returned}
         entityName={entities.name(run.legal_entity_id)}
@@ -375,6 +391,7 @@ function RunActions({
   late,
   onRefused,
   attendance,
+  stops,
   onReviewEntries,
   calculating,
   calculateHere,
@@ -389,6 +406,8 @@ function RunActions({
   late: LateChanges | null;
   onRefused: (at: 'send' | 'lock', people: LatePerson[], sheet?: boolean) => void;
   attendance: LoadedRunAttendance;
+  /** Who does not let the run be sent (T-0229): shown above the buttons. */
+  stops: LoadedStops;
   /** Leads to the entries of the month. */
   onReviewEntries: () => void;
   calculating: boolean;
@@ -450,6 +469,8 @@ function RunActions({
     // Known to be refused: say so here instead of asking first.
     if (refusedLate) return onRefused(refusedLate.at, refusedLate.people, refusedLate.sheet);
     if (run.needs_recalculation) return setSendRefused((n) => n + 1);
+    // Somebody may have repaired it since: asked again before saying no.
+    if (stops.items?.length && (await stops.refresh())?.length) return stops.refuse('send');
     setConfirmSend(true);
   }
 
@@ -466,6 +487,13 @@ function RunActions({
     const outcome = await callApi(() => payrollApi.review(client, run.id, acceptRepeats));
     setBusy(null);
     if (!outcome.ok) {
+      if (isSendingStopped(outcome.failure)) {
+        setConfirmSend(false);
+        setTwice(null);
+        await stops.refresh();
+        stops.refuse('send');
+        return false;
+      }
       const sheet = sheetRefusalOf(outcome.failure);
       const repeats = twiceRefusalOf(outcome.failure);
       if (sheet || repeats) {
@@ -503,6 +531,13 @@ function RunActions({
     const outcome = await callApi(() => payrollApi.lock(client, run.id));
     setBusy(null);
     if (!outcome.ok) {
+      if (isOverHalfAtLock(outcome.failure)) {
+        // A court decision was ended after the run was sent: it is open again, and the list says who.
+        setConfirmLock(false);
+        await rereadRun();
+        stops.refuse('lock');
+        return false;
+      }
       const refused = lockRefusalOf(outcome.failure);
       if (refused) {
         // The server put the run back to CALCULATED: close the dialog, say who and what to do next, and
