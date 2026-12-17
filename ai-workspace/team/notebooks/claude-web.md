@@ -1026,7 +1026,8 @@
 - A full `tsc` took 7 minutes tonight: run it in the background.
 
 ## 65. 2026-12-17 — T-0154 web for 0062: the time to object starts when he was told (branch `task/T-0154-told-web`)
-- Where I stand: steps 1 to 6 of the order are built and committed locally. Open: merge the server's final head, push once, one PR with server and screens.
+- Where I stand: PR #550 pushed at 4701f550 (server 1dd5cd12 + screens), CONFLICTING with main (#545, #547, #548). Next: the server's author merges
+  main into `task/T-0154-told-and-periods`; I merge that head, keep both sides in `notifications.json` (ar, en), type check + touched tests, push a 2nd time (orch said yes).
 - `notTold(item)` / stage `NOT_TOLD` (`damageModel.ts`): the server sends `may_object: true` with no last day before he was told. Ask the stage, never `may_object` alone.
 - `DamageCasePage` calls `/seen` once when the case is his own and not told; the list does not. A failed call keeps the page usable and shows no day.
 - No text names a number of days. `CUSTODY_CHARGED` has no date. A carried `OBJECTION_WINDOW` without `until` is `NOT_TOLD` (`carryWhy`).
