@@ -237,10 +237,14 @@ export function carriedTotal(lines: readonly CarriedLine[]): number {
   return lines.reduce((total, line) => total + line.amount, 0);
 }
 
+/** A charge he may object to without a last day: he was not told of it yet (T-0154), which needs words of its own. */
+export type CarryWhy = CarryReason | 'NOT_TOLD';
+export const carryWhy = (line: CarriedLine): CarryWhy => (line.reason === 'OBJECTION_WINDOW' && !line.until ? 'NOT_TOLD' : line.reason);
+
 /** The distinct reasons behind the carried lines, in a stable order: the legal caps first. */
-export function carryReasons(lines: readonly CarriedLine[]): CarryReason[] {
-  const order: CarryReason[] = ['ART_70_MONTHLY_PENALTY_CAP', 'ART_91_MONTHLY_DAMAGE_CAP', 'ART_93_HALF_WAGE_CAP', 'OBJECTION_WINDOW', 'OBJECTION_PENDING', 'NO_CONTRACT'];
-  return order.filter((reason) => lines.some((line) => line.reason === reason));
+export function carryReasons(lines: readonly CarriedLine[]): CarryWhy[] {
+  const order: CarryWhy[] = ['ART_70_MONTHLY_PENALTY_CAP', 'ART_91_MONTHLY_DAMAGE_CAP', 'ART_93_HALF_WAGE_CAP', 'NOT_TOLD', 'OBJECTION_WINDOW', 'OBJECTION_PENDING', 'NO_CONTRACT'];
+  return order.filter((reason) => lines.some((line) => carryWhy(line) === reason));
 }
 
 /** What attendance counted for an employee but changed no pay (T-0169, T-0149): minutes, and days with a missing punch. */
