@@ -1109,3 +1109,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q516-6 List, open list and paper need only `payroll.run.read` and show the free-text reason: confirm with claude-security that every holder of run.read may read it (no PDPL leak via managers with read).
   - q516-7 A positive correction does not widen the Art. 93 room for a negative one in the same run (spec: no wage of that month); confirm with counsel together with the R-DD-01 consent question.
   - q516-8 Not checked by qa: no cargo/Docker/build run (low memory); proof is scratch CI 49930882817 (rust green, node red only for the i18n names that 12ddd3a9 adds); PR CI 49937142073 at the head was still queued; DB tests 3–9 and the unit-test bodies read by name only; paper not opened; WPS file with a correction line and #519 code not looked at.
+- PR #519 (T-0226 point 2, delete a never-sent payroll run, 0059; deletion part only, claude-qa 2026-12-17, fast lane APPROVE @ be22992c):
+  - q519-1 Later runs are only `period_start > month`: a run of the SAME month in another legal entity holding the same person (moved mid-month) is not marked for recalculation.
+  - q519-2 The preview is a GET that takes `FOR UPDATE` on every open run of the tenant; a read briefly blocks calculations and entry changes — lighter lock or NOWAIT for the preview.
+  - q519-3 Deleting locks every open run of the tenant (serialises with all entry-name changes and calculations); watch with many entities.
+  - q519-4 Tests do not assert the money totals or `legal_entity_id` in the audit row, nor a deleted run that held a refund.
+  - q519-5 Not checked by qa: no cargo/Docker run (low memory); PR CI at be22992c pending when read; the #517 part not reviewed.
