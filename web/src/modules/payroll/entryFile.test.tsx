@@ -95,6 +95,22 @@ describe('entries from one Excel file', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('takes overtime in hours, and says in words what is wrong with a time (T-0226)', async () => {
+    const { start, file } = setup();
+    const { user } = await start();
+    await openDialog(user);
+    // Columns: kind, name, amount, minutes, note, hours.
+    await pick(
+      user,
+      file([0, 'عمل إضافي,,,,,2:30'], [1, 'عمل إضافي,,,,,2.5'], [2, 'عمل إضافي,,,90,,1:30'], [0, 'حسم,عجز الصندوق,10,,,2'], [1, 'عمل إضافي,,,,,صباحًا'], [2, 'عمل إضافي,,,,,400']),
+    );
+    const ready = within(await dialog().findByRole('region', { name: 'صف واحد جاهز للحفظ' }));
+    expect(ready.getByText(/عمل إضافي: 2:30 ساعة/)).toBeInTheDocument();
+    for (const words of [/لا تكتب الساعات بالكسور/, /ساعات ودقائق معًا/, /الساعات للنوع/, /المدة غير مقروءة/, /أطول من المسموح/]) {
+      expect(dialog().getByText(words)).toBeInTheDocument();
+    }
+  });
+
   it('is not inside a tab, and only for who may change an open run', async () => {
     const open = setup();
     const view = await open.start();
