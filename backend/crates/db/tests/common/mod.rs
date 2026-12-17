@@ -49,7 +49,7 @@ macro_rules! sheet_version_cte {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 101] = [
+pub const TENANT_TABLES: [TenantTable; 102] = [
     // T-0113 approvals: parents (type, request) are created in the same statement; codes derive
     // from the user id so the fixture can run once per runtime role in the same tenant.
     TenantTable {
@@ -462,6 +462,14 @@ pub const TENANT_TABLES: [TenantTable; 101] = [
                  SELECT $1, id, 'LOAN', 1000, 1, DATE '2027-01-01' FROM employees LIMIT 1 RETURNING tenant_id, id, employee_id) \
                  INSERT INTO loan_change_requests (tenant_id, loan_id, employee_id, kind, requested_by_membership_id) \
                  SELECT tenant_id, id, employee_id, 'POSTPONE', $3 FROM l",
+    },
+    TenantTable {
+        name: "loan_consents",
+        insert: "WITH l AS (INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month) \
+                 SELECT $1, id, 'LOAN', 1000, 1, DATE '2027-01-01' FROM employees LIMIT 1 RETURNING tenant_id, id) \
+                 INSERT INTO loan_consents (tenant_id, loan_id, seq, answer, principal, installment, month, together, \
+                 monthly_wage, share_bp, limit_bp, loans, answered_by_membership_id) \
+                 SELECT tenant_id, id, 1, 'AGREED', 1000, 1000, DATE '2027-01-01', 1000, 5000, 2000, 1000, '[]', $3 FROM l",
     },
     TenantTable {
         name: "loan_disbursement_corrections",
@@ -1044,6 +1052,11 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          SELECT $1, id, 100, DATE '2026-03-15', 'CASH', 'FULL', $3 FROM loans WHERE tenant_id = $1 LIMIT 1",
         "INSERT INTO loan_events (tenant_id, loan_id, kind, actor_membership_id) \
          SELECT $1, id, 'CHANGE_REQUESTED', $3 FROM loans WHERE tenant_id = $1 LIMIT 1",
+        // T-0228: his answer about the loan.
+        "INSERT INTO loan_consents (tenant_id, loan_id, seq, answer, principal, installment, month, together, \
+         monthly_wage, share_bp, limit_bp, loans, answered_by_membership_id) \
+         SELECT $1, id, 1, 'AGREED', 120000, 120000, DATE '2026-03-01', 120000, 500000, 2400, 1000, '[]', $3 \
+         FROM loans WHERE tenant_id = $1 LIMIT 1",
         // T-0196: a correction of the payout record.
         "INSERT INTO loan_disbursement_corrections (tenant_id, loan_id, seq, paid_on, method, reason, \
          corrected_by_membership_id) SELECT $1, id, 1, DATE '2026-03-14', 'CASH', 'Synthetic reason', $3 \

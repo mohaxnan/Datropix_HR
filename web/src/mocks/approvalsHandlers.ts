@@ -133,6 +133,8 @@ export interface ApprovalsDb {
   reminded?: Record<string, string>;
   /** The file store, for requests with file fields (T-0208). */
   files?: FilesDb;
+  /** What stands in the way of the last approval of a request (the modules' guards); unset = nothing. */
+  lastApproval?: (request: MockRequest) => { field: string; code: string } | null;
   /** Runs after a request is approved, rejected, returned or cancelled: the module moves its own record (like the server's events). */
   onClosed?: (request: MockRequest) => void;
 }
@@ -541,6 +543,8 @@ function submit(db: ApprovalsDb, requester: string, input: SubmitInput, at: stri
 function decide(db: ApprovalsDb, request: ApprovalsDb['requests'][number], actor: string, input: DecisionInput, at: string, place: Partial<HistoryEntry> = {}) {
   if (request.requester_membership_id === actor) throw new MockError(403, 'FORBIDDEN');
   if (request.status !== 'IN_APPROVAL' || input.activation !== request.activation) throw new MockError(409, 'CONFLICT');
+  const problem = input.decision === 'APPROVE' && request.current_step === request.steps.length ? db.lastApproval?.(request) : null;
+  if (problem) throw new MockError(409, 'CONFLICT', [problem]);
   addHistory(db, request, input.decision, actor, at, { comment: input.comment ?? null, ...place });
   if (input.decision === 'APPROVE' && request.current_step! < request.steps.length) {
     activate(db, request, request.current_step! + 1, at);

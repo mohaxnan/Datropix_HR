@@ -72,6 +72,15 @@ export function sampleNotifications(): Notification[] {
   ];
 }
 
+/** T-0228: I am asked about a loan, and a colleague answered about the one I requested for him. */
+export function consentNotifications(loans: { mine: { id: string }; refused: { id: string } }, colleague: typeof EMPLOYEE): Notification[] {
+  const { id, employee_code, full_name_ar, full_name_en } = colleague;
+  return [
+    { ...make(20, 'LOAN_CONSENT_ASKED', 'LOAN', {}), entity_id: loans.mine.id },
+    { ...make(21, 'LOAN_CONSENT_ANSWERED', 'LOAN', { decision: 'REFUSED' }), entity_id: loans.refused.id, employee: { id, employee_code, full_name_ar, full_name_en } },
+  ];
+}
+
 export interface NotificationsDb {
   items: Notification[];
   settings: AlertSettings;

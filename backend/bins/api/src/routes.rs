@@ -439,6 +439,7 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         ))
         .routes(routes!(payroll_corrections::preview_payslip_correction))
         .routes(routes!(payroll_corrections::list_open_payslip_corrections))
+        .routes(routes!(payroll_corrections::list_underpaid_sick_leave))
         .routes(routes!(payroll_corrections::cancel_payslip_correction))
         .routes(routes!(
             payroll_corrections::download_payslip_correction_pdf
@@ -466,12 +467,15 @@ fn benefit_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(loans::settle_loan_early))
         .routes(routes!(loans::preview_loan))
         .routes(routes!(loans::get_loan_summary))
+        .routes(routes!(loans::list_loans_missing_consent))
         .routes(routes!(loans::disburse_loan))
         .routes(routes!(loans::correct_loan_disbursement))
         .routes(routes!(loans::postpone_loan_installments))
         .routes(routes!(loans::reschedule_loan))
         .routes(routes!(loans::preview_loan_reschedule))
         .routes(routes!(loans::cancel_loan))
+        .routes(routes!(loans::get_loan_consent, loans::answer_loan_consent))
+        .routes(routes!(loans::ask_loan_consent))
         .routes(routes!(
             loans::list_loan_change_requests,
             loans::request_loan_change

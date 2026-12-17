@@ -38,7 +38,7 @@ const PUBLIC: [(&str, &str); 8] = [
 /// payslip of a locked run (the matrix members are linked to no employee, so these answer 404
 /// here). Their every-role × endpoint table, with the callers refused everywhere, is
 /// `tests/me_api.rs`.
-const SELF_LINKED: [(&str, &str); 18] = [
+const SELF_LINKED: [(&str, &str); 20] = [
     // T-0154 B3: one's OWN objection to a charge (404 for anyone else's), and its answer by another
     // person than the one who decided; tested in crates/payroll tests/custody_damage_db.rs.
     ("POST", "/v1/custody/damage-cases/{case_id}/objection"),
@@ -50,6 +50,10 @@ const SELF_LINKED: [(&str, &str); 18] = [
         "POST",
         "/v1/custody/damage-cases/{case_id}/objection/answer",
     ),
+    // T-0228: one's OWN answer about a loan (403 for anyone else's), and HR's question, which needs an employee
+    // with a user; both with every refused caller in crates/eos tests/loans_lifecycle_db.rs.
+    ("POST", "/v1/loans/{loan_id}/consent"),
+    ("POST", "/v1/loans/{loan_id}/consent/ask"),
     // T-0150: the answer whether one's OWN salary arrived; tested with linked employees in me_api.rs.
     ("POST", "/v1/me/payslips/{run_id}/receipt"),
     // T-0154 B2: one's OWN request for an item or its return, and one's OWN objection to a hand-over
@@ -1749,6 +1753,13 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
         ),
         case(
             "GET",
+            "/v1/payroll/underpaid-sick-leave",
+            "/v1/payroll/underpaid-sick-leave".into(),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
             "/v1/payroll/payslip-corrections/{correction_id}/pdf",
             format!("/v1/payroll/payslip-corrections/{correction}/pdf?language=EN"),
             None,
@@ -2149,6 +2160,13 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
             HR,
         ),
         case(
+            "GET",
+            "/v1/loans/missing-consent",
+            "/v1/loans/missing-consent".into(),
+            None,
+            HR,
+        ),
+        case(
             "POST",
             "/v1/loans/{loan_id}/disburse",
             format!("/v1/loans/{awaiting_payout}/disburse"),
@@ -2198,6 +2216,13 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
                 "reason": "Synthetic reschedule reason", "schedule_version": 2
             })),
             ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/loans/{loan_id}/consent",
+            format!("/v1/loans/{loan}/consent"),
+            None,
+            HR,
         ),
         case(
             "GET",
@@ -2474,9 +2499,10 @@ async fn eos_ids(db: &TestDb, tenant: TenantContext, entity: Uuid, employee_id: 
     .execute(&mut *tx)
     .await
     .unwrap();
-    // T-0154: two approved loans whose payment is not recorded (disburse, cancel).
+    // T-0154: two approved loans whose payment is not recorded (disburse, cancel). In years of their own:
+    // together with another loan they would need his consent (T-0228).
     let mut awaiting = Vec::new();
-    for _ in 0..2 {
+    for year in [2029, 2030] {
         let id: Uuid = sqlx::query_scalar(
             "INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month) \
              VALUES ($1, $2, 'ADVANCE', 50000, 1, DATE '2027-01-01') RETURNING id",
@@ -2488,10 +2514,11 @@ async fn eos_ids(db: &TestDb, tenant: TenantContext, entity: Uuid, employee_id: 
         .unwrap();
         sqlx::query(
             "INSERT INTO loan_installments (tenant_id, loan_id, seq, due_month, amount) \
-             VALUES ($1, $2, 1, DATE '2027-01-01', 50000)",
+             VALUES ($1, $2, 1, make_date($3, 1, 1), 50000)",
         )
         .bind(t)
         .bind(id)
+        .bind(year)
         .execute(&mut *tx)
         .await
         .unwrap();

@@ -51,6 +51,9 @@ export const KNOWN_KINDS = [
   'LOAN_CARRIED',
   'LOAN_COMPLETED',
   'LOAN_CHANGE_DECIDED',
+  // T-0228: the employee is asked whether he agrees to a loan deduction; his answer goes to whoever requested the loan.
+  'LOAN_CONSENT_ASKED',
+  'LOAN_CONSENT_ANSWERED',
   // T-0221: HR took back an approved leave of his (its first day only; the reason stays on the leave).
   'LEAVE_CANCELLED',
   // T-0207: HR took back an approved short absence of his (its day only; the reason stands on the request).
@@ -140,7 +143,10 @@ export function notificationHref(n: Notification, { managesCustody = false }: { 
     case 'SCHEDULE':
       return ME_PATHS.schedule;
     case 'LOAN':
-      // Loan notices go to the borrower: his own loans.
+      if (n.kind === 'LOAN_CONSENT_ASKED') return LOANS_PATHS.consent(n.entity_id);
+      // To whoever requested the loan for him: the loan with his answer.
+      if (n.kind === 'LOAN_CONSENT_ANSWERED') return LOANS_PATHS.loan(n.entity_id);
+      // The other loan notices go to the borrower: his own loans.
       return LOANS_PATHS.mine;
     case 'LEAVE_REQUEST':
       // T-0221: LEAVE_CANCELLED goes to the employee: his own leave, where the reason stands.
@@ -238,6 +244,7 @@ export function sentenceKey(n: Notification): { key: string; counted?: { key: 'w
     case 'LOAN_SHIFTED':
     case 'LOAN_CARRIED':
     case 'LOAN_COMPLETED':
+    case 'LOAN_CONSENT_ASKED':
     case 'LEAVE_CANCELLED':
     case 'SHORT_ABSENCE_WITHDRAWN':
     case 'SALARY_PAID':
@@ -260,6 +267,8 @@ export function sentenceKey(n: Notification): { key: string; counted?: { key: 'w
     case 'LOAN_CHANGE_DECIDED':
       // Approved but not carried out, also when HR closed an early payment nobody paid: the reason stands on the loan.
       return { key: p.decision === 'NOT_APPLIED' ? 'kind.LOAN_CHANGE_DECIDED_NOT_APPLIED' : 'kind.LOAN_CHANGE_DECIDED' };
+    case 'LOAN_CONSENT_ANSWERED':
+      return { key: p.decision === 'AGREED' || p.decision === 'REFUSED' ? `kind.LOAN_CONSENT_ANSWERED_${p.decision}` : 'kind.LOAN_CONSENT_ANSWERED' };
     case 'VIOLATION_DECIDED':
       return p.decision === 'APPROVED' || p.decision === 'REJECTED'
         ? { key: `kind.VIOLATION_DECIDED_${p.decision}` }

@@ -48,7 +48,7 @@ pub struct LeaveType {
     pub annual_days_after: Option<i32>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub threshold_years: Option<i32>,
-    /// SICK_TIERS: consecutive pay tiers within a rolling year.
+    /// SICK_TIERS: consecutive pay tiers within a sick year, which starts with the first sick day (T-0228).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub pay_tiers: Option<Vec<PayTier>>,
     /// Pay of the other types in basis points (10000 = full pay, 0 = unpaid).

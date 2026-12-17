@@ -3,7 +3,7 @@
 //!
 //! 60 employees with hire dates from 20 years ago to last month, some with an end date, adjustments
 //! (positive and negative), imported used days that no request explains, APPROVED / PENDING /
-//! REJECTED / CANCELLED annual and sick requests in and out of the sick window and across
+//! REJECTED / CANCELLED annual and sick requests in several sick years and across
 //! service years, two carry-over caps, several as-of dates. The batched result must equal the old
 //! per-employee calculation field by field (to the hundredth of a day).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -116,7 +116,7 @@ async fn batched_balances_equal_the_per_employee_balance() {
             .await
             .unwrap();
         }
-        // Requests: annual in several service years, sick inside and outside the 365-day window.
+        // Requests: annual in several service years, sick in more than one sick year.
         let statuses = ["APPROVED", "PENDING", "REJECTED", "CANCELLED"];
         for k in 0..(i % 6) {
             let kk = k as u64;

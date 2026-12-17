@@ -27,6 +27,7 @@
 //! - `legal_limits` — hints where a deduction by hand is above a special limit of the law (T-0170);
 //! - [`corrections`] — the correction of one locked payslip: paid, right, difference; paid by the next
 //!   open run as a line that names its month (T-0203);
+//! - [`sick_review`] — locked payslips that took too much for sick leave, a list for HR (T-0228);
 //! - [`month`] — before the run: who will not be paid, or not rightly, and the next step (T-0202);
 //! - [`history`] — one employee's payroll months of a year, entries + payslip totals (T-0168);
 //! - [`deduction_limit`] — half of the wage due, court decisions, consent to take money back (T-0229);
@@ -80,6 +81,7 @@ pub mod run_delete;
 pub mod run_table;
 pub mod runs;
 pub mod sending;
+pub mod sick_review;
 pub mod stand_in;
 pub mod time_locks;
 pub mod work_days;

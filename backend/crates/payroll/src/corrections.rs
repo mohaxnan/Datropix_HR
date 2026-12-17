@@ -461,7 +461,7 @@ async fn settlements_of(
     Ok(found)
 }
 
-fn month_text(start: NaiveDate) -> String {
+pub(crate) fn month_text(start: NaiveDate) -> String {
     format!("{:04}-{:02}", start.year(), start.month())
 }
 

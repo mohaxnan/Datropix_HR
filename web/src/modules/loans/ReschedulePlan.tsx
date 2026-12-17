@@ -4,7 +4,7 @@ import { useTodayCivilDate } from '@/lib/date';
 import { TableRegion } from '@/modules/approvals/approvalsUi';
 import { monthOf } from '@/modules/leave/leaveModel';
 import { Choice } from './ChangeFields';
-import { type PlanErrors, type PlanValues, firstPlanMonth, validatePlan } from './loansModel';
+import { type PlanErrors, type PlanValues, firstPlanMonth, percentOf, validatePlan } from './loansModel';
 import { Money, moneyClasses, thClasses, useMonthLabel } from './loansUi';
 import type { EligibilityCheck, Loan, ReschedulePreview } from './loanTypes';
 import { useLoansTranslation } from './useLoansTranslation';
@@ -107,8 +107,6 @@ function PlanTable({ caption, rows }: { caption: string; rows: readonly Row[] })
 }
 
 const KNOWN_CHECKS: readonly string[] = ['INSTALLMENT_SHARE', 'WAGE_UNKNOWN', 'EXIT_DATE'];
-/** Basis points → percent text. */
-const percent = (bp: number | null) => String((bp ?? 0) / 100);
 
 /** A policy line of the server that is not a plain pass. */
 function CheckNote({ check }: { check: EligibilityCheck }) {
@@ -117,7 +115,7 @@ function CheckNote({ check }: { check: EligibilityCheck }) {
   return (
     <InlineMessage tone={check.outcome === 'FAIL' ? 'danger' : 'warning'}>
       {KNOWN_CHECKS.includes(check.code)
-        ? t(`check.${check.code}`, { share: percent(check.actual), limit: percent(check.limit) })
+        ? t(`check.${check.code}`, { share: percentOf(check.actual), limit: percentOf(check.limit) })
         : t(`check.${check.outcome}`)}
     </InlineMessage>
   );

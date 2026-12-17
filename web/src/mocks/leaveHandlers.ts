@@ -280,7 +280,14 @@ export function balancesOf(db: LeaveDb, employee: Employee, asOf = db.today): Le
         : (leaveType.pay_tiers ?? []).reduce((n, t) => n + t.days * 100, 0);
     const used = sum(code, 'APPROVED');
     const pending = sum(code, 'PENDING');
+    const sick = db.requests
+      .filter((r) => r.employee_id === employee.id && r.leave_type_code === code && r.status === 'APPROVED')
+      .map((r) => r.start_date)
+      .sort()[0];
+    // The mock knows one sick year: 12 months from the first sick day (T-0228).
+    const lastSickDay = sick ? addDays(`${Number(sick.slice(0, 4)) + 1}${sick.slice(4)}`, -1) : '';
     items.push({
+      ...(leaveType.balance_rule === 'SICK_TIERS' && sick && sick <= asOf && asOf <= lastSickDay ? { sick_year: { first_day: sick, last_day: lastSickDay } } : {}),
       leave_type_code: code,
       balance_rule: leaveType.balance_rule,
       // T-0118b carry-over: the mock never forfeits (no carry-over cap configured in the demo data).

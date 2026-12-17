@@ -178,6 +178,8 @@ pub struct DecideAttempt<'a> {
     /// The record the request is about (e.g. the violation).
     pub entity_ref: Option<Uuid>,
     pub decision: requests::Decision,
+    /// No step of the path comes after this one: an approval here approves the request (T-0228).
+    pub last_step: bool,
 }
 
 /// The future a [`DecideGuard`] returns.

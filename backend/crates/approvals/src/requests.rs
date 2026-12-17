@@ -814,6 +814,8 @@ pub(crate) async fn conclude(
                 module: request.module.as_deref(),
                 entity_ref: request.entity_ref,
                 decision,
+                last_step: usize::try_from(request.current_step.unwrap_or(0))
+                    .is_ok_and(|step| step >= request.steps.len()),
             },
         )
         .await?;

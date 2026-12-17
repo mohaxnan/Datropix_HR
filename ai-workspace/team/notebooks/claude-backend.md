@@ -12,6 +12,14 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-17 T-0228 second part (branch task/T-0228-consent-in-app on top of #534, migration 0061): `loans/src/consent_answer.rs`, table `loan_consents`
+  (insert-only). `consent::OpenLoan::consent` decides what still holds for the figures of today. Two more notice kinds.
+- 2026-12-17 IN REVIEW T-0228 (branch task/T-0228-sick-year-loan-consent, worktree `.claude/worktrees/be-t0228`, no migration, not compiled locally):
+  sick year of Art. 117 (`leave/src/tiers.rs` is the only reader, `law::tier_days`), `payroll/src/sick_review.rs` = list of underpaid locked payslips,
+  `loans/src/consent.rs` = consent above a tenth of the wage (guard of the last approval step, payout, new schedule; list for HR). The api's approvals
+  engine carries the guard (`loans::decide_guard`); `DecideAttempt` has `last_step`. #525 must drop `days` and `since` in `lost_share_on` (card).
+  LESSONS: a rule that depends on the whole history breaks silently behind a date limit in the query; take a field away so that the other branch does
+  not compile instead of merging wrong; a shell command above about 30 KB is refused on Windows: write files with the Write tool.
 - 2026-12-17 IN REVIEW T-0231 server (branch task/T-0231-server, worktree `.claude/worktrees/be-t0231`), no migration. `payroll/src/open_differences.rs` (every attendance
   difference until a LOCKED payslip holds it; also in the month check), `open_payments.rs` (who is still due over all months), `open_months` / `salary_month` when a
   difference is added. Not compiled locally. Where I stand: #538 joined, states for consent, limit and somebody who left;
