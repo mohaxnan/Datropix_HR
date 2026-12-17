@@ -251,14 +251,14 @@ Build order and what can run side by side: `phases/ROADMAP_CORE_HR.md`.
 | T-0198d | Work days added or taken off by hand (server) | claude-backend | claude-backend | ✅ (#450, migration 0043; replaced #447) | P1 | T-0180 |
 | T-0199 | From an approved request to closed tasks: results, conditions, next step | claude-backend → claude-web | claude-backend | 🔵 slice 1 server merged (#438 + #469 via #470, migration 0045); slice 1 web merged (#458 with #453 #456, QA fast lane); slices 2-5 open | P0 | T-0148, T-0147 |
 | T-0200 | An employee file an HR person can work from | claude-db → claude-web | claude-db | 🔵 slice 1 server merged (#445 via #470, migration 0046); web W1 #468 + W2 #471 merged (qa 2026-12-16); card #437 and the old-PUT server rule open | P0 | T-0180 |
-| T-0201 | Salary table, second part: columns, filters, download, parts of an amount | claude-ux (short spec) → claude-backend → claude-web | claude-web | 🔨 slice 1 merged (#493), slices 2–3 open | P0 | T-0197, T-0198 |
+| T-0201 | Salary table, second part: columns, filters, download, parts of an amount | claude-ux (short spec) → claude-backend → claude-web | claude-web | 🔨 slices 1 (#493) + 2 (#514) merged, slice 3 open | P0 | T-0197, T-0198 |
 | T-0202 | Before the month starts: data faults in one list, and the next step | claude-ux (short spec) → claude-backend → claude-web | claude-backend | ✅ server (#485) + screens (#505) merged | P1 | T-0201 |
 | T-0203 | After the month: correct, second run, one payment outside the run, close | claude-ux (spec) → claude-db → claude-backend → claude-web | — | ⬜ | P1 | T-0150, T-0198d |
 | T-0204 | For the bank and the accountant: own bank layout, balanced entry, why the total changed | claude-ux (short spec) → claude-db → claude-backend → claude-web | — | ⬜ | P1 | T-0150; empty templates from the Owner |
 | T-0205 | Leave salary in advance, payslips from a date, list of raises | claude-ux (short spec) → claude-backend → claude-web | — | ⬜ | P2 | T-0203, T-0153, T-0173, T-0200 slice 4 (by slice) |
 | T-0206 | All requests of the company: find, remind, decide for an absent approver | claude-ux (short spec) → claude-backend → claude-web | claude-backend | 🔄 s1 server merged (#483); s2 server merged (#490); web open | P0 | — |
 | T-0207 | Short absence and overtime as requests that reach the salary | claude-ux (spec) → claude-db → claude-backend → claude-web | — | ⬜ | P0 | T-0149 part 2b; pay effect: part 3 |
-| T-0208 | Papers on requests, leave, loans and job changes | claude-backend → claude-web | — | 🔵 server slices 1–3 merged (#484, #488, #497); web next | P0 | T-0111 F3 |
+| T-0208 | Papers on requests, leave, loans and job changes | claude-backend → claude-web | — | ✅ done (server #484, #488, #497; web #510 + #515) | P0 | T-0111 F3 |
 | T-0209 | Richer rules: facts of the employee, yearly dates, more actions, task figures | claude-backend → claude-web | — | ⬜ | P1 | T-0199 slice 1 + screen; T-0173 for email |
 | T-0210 | Employee file: first page, and a list that HR can work with | claude-ux (spec) → claude-backend → claude-web | claude-backend | 🔨 slices 1–2 merged (#487, #492, #506); slice 3 open | P0 | T-0200 slice 1 |
 | T-0211 | Contract end and probation end: decided before the date | claude-research (law check) → claude-ux (short spec) → claude-backend → claude-web | — | ⬜ | P1 | T-0200 slice 1; law check |
@@ -271,3 +271,4 @@ Build order and what can run side by side: `phases/ROADMAP_CORE_HR.md`.
 | T-0224 | CI pulls no image from Docker Hub | claude-devops | claude-devops | ✅ done: merged #489 (+#481), claude-security APPROVE 2026-12-16 | P0 | — |
 | T-0222 | Faults 3–10 of demo walk 7 | claude-web; claude-backend for the server part | claude-web | ✅ done 2026-12-17: web part 1 (#476), server (#478), web part 2 (#482) merged, qa APPROVE | P1 | — |
 | T-0223 | Pay changed during the lock; tasks of a leave taken back | claude-backend | claude-backend | ✅ done 2026-12-17: merged #480, claude-qa APPROVE (q480 in T-0116); web words for PAYROLL_BUSY open | P1 | #472, #474 |
+| T-0226 | Web faults of demo walk 8 (warnings that can mean wrong pay, allowance without a code, new run, added days in words) | claude-web; claude-backend for the server part | claude-web | 🔵 web part merged (#513, claude-qa APPROVE 2026-12-17); server items 1–4 of the card open | P1 | — |

@@ -4667,6 +4667,171 @@ async fn the_payslips_of_a_run_print_in_one_file_for_everyone_or_a_selection() {
     w.db.drop_database().await;
 }
 
+// --- T-0201: the salary table as Excel -------------------------------------------------------------
+
+async fn table_file(
+    w: &World,
+    who: &Principal,
+    run: Uuid,
+    employee_ids: Vec<Uuid>,
+    columns: serde_json::Value,
+) -> Result<Vec<Vec<calamine::Data>>, kernel::AppError> {
+    use calamine::Reader;
+
+    let calculated_at = payroll::runs::get(&w.module, &caller(&w.hr), run)
+        .await?
+        .calculated_at
+        .unwrap();
+    let input = serde_json::from_value(serde_json::json!({
+        "calculated_at": calculated_at, "employee_ids": employee_ids, "columns": columns, "language": "EN",
+    }))
+    .unwrap();
+    let file = payroll::run_table::xlsx(&w.module, &caller(who), &meta(), run, &input).await?;
+    let mut book: calamine::Xlsx<_> =
+        calamine::Xlsx::new(std::io::Cursor::new(file.bytes)).unwrap();
+    Ok(book
+        .worksheet_range("Payroll")
+        .unwrap()
+        .rows()
+        .map(<[calamine::Data]>::to_vec)
+        .collect())
+}
+
+/// The salary table of the screen as a file: the people and columns asked for in their order, every amount a
+/// number to the halala, the total of those people, one audit row; anything outside the run refuses it.
+#[tokio::test]
+async fn the_salary_table_downloads_as_it_was_asked_for() {
+    use calamine::Data;
+
+    let w = world().await;
+    let run = calculated_for(&w, w.entity, "2026-11").await;
+    add(
+        &w,
+        run,
+        &named(w.saudi, EntryKind::Deduction, "=1+1", 12_345),
+    )
+    .await;
+    calculate(&w, run).await;
+    let slips = payroll::payslips::list(
+        &w.module,
+        &caller(&w.hr),
+        run,
+        &PageRequest::new(None, None).unwrap(),
+    )
+    .await
+    .unwrap()
+    .items;
+    let of = |id: Uuid| slips.iter().find(|slip| slip.employee_id == id).unwrap();
+    let code = of(w.saudi)
+        .lines
+        .iter()
+        .find(|line| line.name_ar.is_some())
+        .unwrap()
+        .code
+        .clone();
+    let columns = serde_json::json!([
+        { "column": "NET" },
+        { "column": "NATIONALITY" },
+        { "column": "ITEM", "code": code, "kind": "DEDUCTION" },
+        { "column": "DIFFERENCE" },
+    ]);
+    let rows = table_file(&w, &w.officer, run, vec![w.expat, w.saudi], columns.clone())
+        .await
+        .unwrap();
+    let riyals = |halalas: i64| Data::Float(halalas as f64 / 100.0);
+    let (expat, saudi) = (
+        of(w.expat).net_amount.halalas(),
+        of(w.saudi).net_amount.halalas(),
+    );
+    let head = rows
+        .iter()
+        .position(|row| row[0] == Data::String("Employee number".to_owned()))
+        .unwrap();
+    // Above the head: whom the file covers, and that the run is not approved.
+    let above = format!("{:?}", &rows[..head]);
+    assert!(above.contains(&format!("2 of {} in the run", slips.len())));
+    assert!(above.contains("not approved yet"));
+    assert_eq!(
+        rows[head][4],
+        Data::String("Of deductions: =1+1".to_owned())
+    );
+    assert_eq!(rows[head + 1][0], Data::String("EGY01".to_owned()));
+    assert_eq!(rows[head + 1][2], riyals(expat));
+    assert_eq!(rows[head + 1][3], Data::String("Egypt".to_owned()));
+    assert_eq!(rows[head + 1][4], Data::Empty);
+    assert_eq!(rows[head + 2][0], Data::String("SAU01".to_owned()));
+    assert_eq!(rows[head + 2][2], riyals(saudi));
+    assert_eq!(rows[head + 2][4], Data::Float(123.45));
+    // No run in October: nothing to compare with.
+    assert_eq!(rows[head + 2][5], Data::Empty);
+    assert_eq!(rows[head + 3][0], Data::String("Total".to_owned()));
+    assert_eq!(rows[head + 3][2], riyals(expat + saudi));
+    assert_eq!(rows[head + 3][4], Data::Float(123.45));
+    assert_eq!(rows.len(), head + 4);
+
+    let refused = |people: Vec<Uuid>, columns: serde_json::Value| {
+        let w = &w;
+        async move {
+            refusal_of(
+                table_file(w, &w.hr, run, people, columns)
+                    .await
+                    .unwrap_err(),
+            )
+            .1
+        }
+    };
+    let none = || serde_json::json!([]);
+    assert_eq!(
+        refused(vec![w.saudi, Uuid::now_v7()], none()).await,
+        [detail("employee_ids[1]", "NOT_IN_RUN")]
+    );
+    assert_eq!(
+        refused(vec![], none()).await,
+        [detail("employee_ids", "OUT_OF_RANGE")]
+    );
+    let unknown = serde_json::json!([{ "column": "ITEM", "code": "NO_SUCH", "kind": "EARNING" }]);
+    assert_eq!(
+        refused(vec![w.saudi], unknown).await,
+        [detail("columns[0]", "NOT_IN_RUN")]
+    );
+    let error = table_file(&w, &w.staff, run, vec![w.saudi], none())
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+
+    // A table read before another calculation.
+    let old = payroll::run_table::RunTableInput {
+        calculated_at: kernel::Timestamp::from_datetime(Utc.timestamp_opt(0, 0).unwrap()),
+        employee_ids: vec![w.saudi],
+        columns: Vec::new(),
+        language: None,
+    };
+    let error = payroll::run_table::xlsx(&w.module, &caller(&w.hr), &meta(), run, &old)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        refusal_of(error),
+        (ErrorCode::Conflict, vec![detail("calculated_at", "STALE")])
+    );
+
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let audits: Vec<serde_json::Value> = sqlx::query_scalar(
+        "SELECT after_data FROM audit_events WHERE action = 'payroll.run.download_table' AND entity_id = $1",
+    )
+    .bind(run)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    assert_eq!(audits.len(), 1, "only the file that was made");
+    assert_eq!(
+        audits[0]["employee_ids"],
+        serde_json::json!([w.expat, w.saudi])
+    );
+    assert_eq!(audits[0]["columns"], columns);
+    w.db.drop_database().await;
+}
+
 #[tokio::test]
 async fn a_file_of_payslips_is_all_or_nothing_and_needs_the_right() {
     let w = world().await;

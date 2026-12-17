@@ -9,8 +9,8 @@ import { useApprovalsTranslation } from '@/modules/approvals/useApprovalsTransla
 import { useTasksTranslation } from '../useTasksTranslation';
 import { RESULT_FIELDS_MAX, withKeys } from './ruleModel';
 
-/** An employee as an answer waits for the server (T-0199 slice 5). */
-const TYPES = FIELD_TYPES.filter((type) => type !== 'EMPLOYEE');
+/** An employee and a file as an answer wait for the server (T-0199 slice 5). */
+const TYPES = FIELD_TYPES.filter((type) => type !== 'EMPLOYEE' && type !== 'ATTACHMENT');
 
 /** What the assignee writes when he closes the task: the same fields and the same editor as a request form. */
 export function ResultFields({
