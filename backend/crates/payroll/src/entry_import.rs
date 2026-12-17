@@ -780,6 +780,7 @@ fn judge_row(staff: &Staff, names: &Names, row: &SheetRow) -> (EntryFileRow, Opt
             days: None,
             note: Some(note),
             idempotency_key: None,
+            consent_on: None,
         };
         match runs::entry_problems(&input) {
             Err(found) => {

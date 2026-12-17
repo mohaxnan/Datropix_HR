@@ -438,6 +438,7 @@ mod tests {
             facts: PayslipFacts {
                 employment: None,
                 attendance: None,
+                deduction_limit: None,
                 absent_days: 0,
                 late_minutes: 0,
                 unpaid_leave_days: 0,

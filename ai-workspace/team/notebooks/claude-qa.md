@@ -1388,3 +1388,7 @@
 - 2026-12-17: fast lane #541 (T-0230 web, walk-9 faults) @ ce5b399a → APPROVE, merged locally (noreply); q541-1..3; card → done,
   BOARD row added. Lesson: when a PR hides a button instead of refusing on click, check the click handler's old pre-checks were not the
   only guard for a stale page; here the server still refuses, so it is backlog, not a blocker.
+- 2026-12-17: fast lane #535 (T-0154 W3 web, custody damage) @ 6ed09c4c → APPROVE, merged locally (noreply) onto af99c543; q535-1..3;
+  card log + BOARD row (card stays active for 0062). Lesson: when two PRs add the same line to a shared list (CUSTODY_DAMAGE in
+  MODULE_LINE_CODES by #541 and #535), grep the merged file for exactly one entry; check a legal-cap text against the server's formula
+  (here basic daily wage via discipline::rules::daily_wage), not against the law alone.

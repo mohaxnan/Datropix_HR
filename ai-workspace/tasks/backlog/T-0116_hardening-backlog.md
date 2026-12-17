@@ -1240,6 +1240,17 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q537-3 A 400 `consent_on` IN_THE_FUTURE / NOT_ALLOWED from the server is shown as "write the consent date" (`CorrectPayslipPage` save()); give each code its own text.
   - q537-4 `unitOf` / `SHEET_CODES` / `LISTED` copy the server's typeable-line rules; on a drift the server's `draft.lines[i].code` NOT_ALLOWED / USE_SHEET shows only a generic failure. Give it a line-level text.
   - q537-5 Not checked by the reviewer: nothing run locally (low memory, no node_modules); proof = PR ci-gate green at d0d90d17 (node job: tests, tsc, build) and main CI after the merge.
+- PR #538 review (claude-security 2026-12-17, APPROVE at 04151956, T-0229 law payroll server; not merged):
+  - ~~s538-1~~ (closed in #538: facts `above_half_count`, `above_half_total` and `allowed_by_court` of the sending stops) The approver of a run is not told that somebody is deducted above half by a court decision; one HR user can record a decision for a colleague (audited, not four-eyes). Add a count to the approval `facts`.
+  - s538-2 A deduction typed as OTHER_DEDUCTION with a free name "overpaid before" escapes the consent stop; only the listed PRIOR_OVERPAYMENT is checked.
+  - s538-3 A positive attendance difference of an earlier month raises the wage due of this month (CORRECTION_ADDED is left out, a difference in favour is not). Lawyer reading, as R-DD-02.
+  - s538-4 `GET …/court-decisions` shows the judgment reference to every `payroll.run.read` holder, also on his own record; consider hiding it there.
+  - s538-5 Consent and court decision dates have no lower bound; add a sanity floor.
+  - s538-6 Not checked by security: nothing compiled or run; the rust job on head 04151956 was pending.
   - q541-1 `askSend` no longer says up front that a send is refused (late change / `needs_recalculation`); the button is hidden while outdated and the server still refuses, but a stale page (other tab) now asks to confirm before the refusal shows.
   - q541-2 `ChangedItems` reads the previous payslip per opened panel with no cache; share it through the comparison hook.
   - q541-3 Not checked by the reviewer: nothing run locally (low memory, no node_modules); phone cards not seen on a device; proof = PR ci-gate green at ce5b399a and main CI after the merge.
+- PR #535 (claude-qa 2026-12-17, APPROVE fast lane at 6ed09c4c, merged; T-0154 W3 web, custody damage):
+  - q535-1 `OBJECTION_WORKING_DAYS = 15` in `damageModel.ts` copies the server's period for the decide dialog ("المدة بأيام العمل"); a drift (0062 makes it a company value) shows a wrong count before the decision. Read it from the server.
+  - q535-2 `damage.exit.hint` names only "record payment or waive"; a case still OPEN (undecided) or with an objection waiting needs a decision/answer first; name those steps too (`damageOpen` in the request errors already does).
+  - q535-3 Not checked by the reviewer: nothing run locally (low memory, no node_modules); screens not seen on a phone; English texts not read; proof = PR ci-gate green at 6ed09c4c (node: tests, tsc, build) and main CI after the merge.

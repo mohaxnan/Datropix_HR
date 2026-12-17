@@ -17,7 +17,7 @@ import { PAYROLL_PATHS } from './paths';
 import { PaymentBlock } from './payments/PaymentBlock';
 import { payrollApi } from './payrollApi';
 import { AttendanceFacts } from './AttendanceFacts';
-import { CarriedForwardSection } from './CarriedForward';
+import { CarriedForwardSection, DamageLineNote } from './CarriedForward';
 import { carriedOf, formatHours, linesOfKind, warningText } from './payrollModel';
 import type { PayLine } from './payrollTypes';
 import { Sar, useLegalEntities, useLineLabel } from './payrollUi';
@@ -115,6 +115,7 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
                     {line.rate_bp !== null ? (
                       <span className="text-muted-foreground"> ({t('payslip.rate', { rate: (line.rate_bp / 100).toFixed(2) })})</span>
                     ) : null}
+                    <DamageLineNote code={line.code} />
                   </th>
                   <td className="py-1.5 text-muted-foreground">{quantity(line) ?? '—'}</td>
                   <td className="py-1.5 text-end">

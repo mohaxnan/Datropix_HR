@@ -186,19 +186,19 @@
         "OWN_REQUEST": "You sent this request or it is about you, so you cannot act on it. Ask another colleague.",
         "DECIDES_TWICE": "You approved another step of this request or gave it away, and one person never decides two. Ask a colleague with the same permission.",
         "LATER_STEP": "A later step of this request waits for you alone, and one person never decides two. Ask a colleague with the same permission.",
-        "PREPARED_THE_RUN": "You helped prepare this payroll run (opened, calculated or sent it, or added items), and whoever prepared a run never approves it. Somebody who took no part must approve it."
+        "PREPARED_THE_RUN": "You helped prepare this payroll run (opened, calculated or sent it, added items, or decided a custody amount that it deducts), and whoever prepared a run never approves it. Somebody who took no part must approve it."
       },
       "them": {
         "OWN_REQUEST": "This person sent the request or it is about them. Choose someone else.",
         "DECIDES_TWICE": "This person approved another step of this request or gave it away, and one person never decides two. Choose someone else.",
         "LATER_STEP": "A later step of this request waits for this person alone, and one person never decides two. Choose someone else.",
-        "PREPARED_THE_RUN": "This person helped prepare the payroll run (opened, calculated or sent it, or added items), and whoever prepared a run never approves it. Choose someone who took no part."
+        "PREPARED_THE_RUN": "This person helped prepare the payroll run (opened, calculated or sent it, added items, or decided a custody amount that it deducts), and whoever prepared a run never approves it. Choose someone who took no part."
       },
       "NOT_ALLOWED": "Nobody can act on this step in the approver's place. The approver decides it, or whoever the approver delegates.",
       "caller": {
         "DECIDES_TWICE": "You approved another step of this request or gave it away. Giving a step away counts like deciding it, and one person never decides two. Ask a colleague with the same permission to give it.",
         "LATER_STEP": "A later step of this request waits for you alone, so you cannot choose who decides an earlier one. Ask a colleague with the same permission to give it.",
-        "PREPARED_THE_RUN": "You helped prepare this payroll run (opened, calculated or sent it, or added items), so you cannot choose who approves it. Ask a colleague who took no part to give the step."
+        "PREPARED_THE_RUN": "You helped prepare this payroll run (opened, calculated or sent it, added items, or decided a custody amount that it deducts), so you cannot choose who approves it. Ask a colleague who took no part to give the step."
       }
     }
   },
