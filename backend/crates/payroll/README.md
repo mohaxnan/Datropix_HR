@@ -29,10 +29,13 @@ The manual lock makes the same check (T-0219; it replaced its own checks of loan
 `CALCULATED` with the payslips the approver saw, and is calculated and sent again by HR.
 
 **A change saved during that check (T-0223).** Only loans and taken-back leaves meet the run's row lock. For everything else, sending
-and locking count the company's audit rows before the check and as the last statement before the commit: when somebody else committed
-one meanwhile, the attempt is rolled back and starts again, three times at most, then 409 `run: PAYROLL_BUSY` (nothing was done). No
-other module waits. It rests on one rule: **whatever changes an input of the pay writes its audit row in the same transaction**, jobs
-too (`audit::record_decision`). A change whose commit comes after that last statement counts as made after the lock.
+and locking mark the audit trail before the check and read, as the last statement before the commit, what others committed since. When
+one of these changes may move the pay of this run, the attempt is rolled back and starts again, three times at most, then 409
+`run: PAYROLL_BUSY` (nothing was done). No other module waits. `inputs::NO_INPUT_ACTIONS` names the changes the calculation never reads;
+whatever is not named counts. Punches count only when they may be of a day the run counts (`attendance::report::punch_spans`), so a
+device that records the new month holds nothing up. Two rules hold this up: **whatever changes an input of the pay writes its audit row
+in the same transaction**, jobs too (`audit::record_decision`), and **whoever makes the calculation read something new takes its action
+out of that list**. A change whose commit comes after the last statement counts as made after the lock.
 
 ## Pay history (src/history.rs, T-0168)
 `GET /v1/payroll/employees/{id}/pay-history?year=` (`payroll.run.read`): the months of a year with a payslip or an entry of
@@ -138,6 +141,8 @@ Only for an open run, all with `payroll.run.manage`. No table and no file kept: 
 
 - A row is recognised by what it says (employee, kind, name, amount or minutes, note), so the same rows in any file are saved once.
   Two equal rows inside one file: the second is refused (REPEATED_IN_FILE). Another amount = one more entry, `same_name_in_run` warns.
+- Overtime is typed as hours (`2:30`, a time cell of Excel, or whole hours) or in the minutes column of older files; both in one row is
+  refused, and so is 2.5 or 2,5 (`overtime_hours: DECIMAL_HOURS`). The hours column is a text column, so Excel changes nothing in it.
 - Rows follow the rules of an entry typed by hand (`runs::entry_problems`, `stored_item`, `insert_entry`). Amounts are never rounded.
 - Reading: `calamine` (rust_xlsxwriter only writes). The file is untrusted: 2 MiB, 10 MiB unpacked (measured before it is parsed), 1000
   filled rows, at most two files read at once. Formulas are never evaluated, the saved value counts. Text is written as text cells.

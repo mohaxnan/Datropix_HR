@@ -143,7 +143,7 @@ function useRecordDetails(request: ApprovalRequest) {
  * The request's facts with their names and units. A fact without a name here is counted in a
  * sentence, never printed (T-0184): "28228851" next to `net_total` was read as 28 million.
  */
-export function RequestFactsList({ request }: { request: ApprovalRequest }) {
+export function RequestFactsList({ request, withheld = false }: { request: ApprovalRequest; withheld?: boolean }) {
   const { t } = useApprovalsTranslation();
   const link = useRecordLink(request);
   const monthLabel = useMonthLabel();
@@ -161,7 +161,8 @@ export function RequestFactsList({ request }: { request: ApprovalRequest }) {
     return text ? [{ key, text }] : [];
   });
   if (rows.length + texts.length + written.length + asked.length + hidden === 0 && !month && !loading && !failed) {
-    return <p className="text-sm text-muted-foreground">{t('detail.noFacts')}</p>;
+    // Amounts left out of the answer are not "no details": the reader is told so (T-0206).
+    return <p className="text-sm text-muted-foreground">{t(withheld ? 'detail.withheld' : 'detail.noFacts')}</p>;
   }
   return (
     <div className="flex flex-col gap-3">
@@ -211,6 +212,7 @@ export function RequestFactsList({ request }: { request: ApprovalRequest }) {
         </InlineMessage>
       ) : null}
       {hidden > 0 ? <InlineMessage tone="info">{t('fact.more', { count: hidden })}</InlineMessage> : null}
+      {withheld ? <p className="text-sm text-muted-foreground">{t('detail.withheld')}</p> : null}
       {link ? (
         <p className="text-sm">
           <Link href={link.href} className="inline-flex min-h-11 items-center text-primary underline-offset-4 hover:underline sm:min-h-0">

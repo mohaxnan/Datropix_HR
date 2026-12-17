@@ -260,6 +260,10 @@
         "label": "أيام قبل تذكير المعتمدين",
         "desc": "يُذكَّر المعتمدون إذا انتظر الطلب هذه الأيام (1–90)."
       },
+      "approvals_remind_before_days": {
+        "label": "تذكير المعتمِد قبل موعد قراره (بالأيام)",
+        "desc": "يصل تذكير واحد تلقائيًا إلى من ينتظر الطلب قراره، قبل انتهاء المدة المحددة لخطوته بهذه الأيام (1–14). اكتب 0 لإيقافه. لا ينطبق على الخطوات التي ليس لها مدة."
+      },
       "alerts_disabled_kinds": {
         "label": "التنبيهات الموقوفة",
         "desc": "أنواع التنبيهات التي لا ترسلها الشركة."
@@ -351,7 +355,6 @@
         "STOP": "منع التأكيد"
       },
       "close_day": {
-        "MONTH_END": "آخر الشهر",
         "20": "يوم 20",
         "21": "يوم 21",
         "22": "يوم 22",
@@ -360,7 +363,8 @@
         "25": "يوم 25",
         "26": "يوم 26",
         "27": "يوم 27",
-        "28": "يوم 28"
+        "28": "يوم 28",
+        "MONTH_END": "آخر الشهر"
       },
       "late_rounding": {
         "0": "بلا تقريب",
@@ -732,6 +736,7 @@
       "alerts_lead_days": "انتهاء، الإقامة، أيام التذكير، expiry, iqama, reminder days",
       "alerts_custody_ack_days": "العهدة، الاستلام، custody, acknowledgement",
       "alerts_approval_pending_days": "الطلبات المعلقة، التأخر في الموافقة، pending, waiting, approvals",
+      "approvals_remind_before_days": "تذكير تلقائي، المعتمد، قبل الموعد، reminder, approver, due",
       "alerts_disabled_kinds": "إيقاف التنبيهات، turn off alerts",
       "today_show_birthdays": "أعياد الميلاد، الميلاد، birthday, birthdays",
       "discipline_statement_window_days": "الإفادة، مهلة الرد، الدفاع، statement, defence",

@@ -578,7 +578,7 @@ const CHECK_ATTEMPTS: u8 = 3;
 /// 409 `run: PAYROLL_BUSY`: the data the pay depends on did not stand still.
 fn inputs_moving() -> AppError {
     conflict(
-        "Data this payroll run depends on is being changed right now. Nothing was done; try again in a moment.",
+        "The pay data of this company is being changed right now. Nothing was done; try again in a moment.",
         "run",
         loans::PAYROLL_BUSY,
     )
@@ -1999,7 +1999,7 @@ async fn review_once(
             "NOT_CALCULATED",
         ));
     }
-    let changes = crate::inputs::committed_changes(&mut tx).await?;
+    let mark = audit::trail::mark(&mut tx).await?;
     attendance_month::gate(&mut tx, &run).await?;
     if run.needs_recalculation {
         return Err(entries_changed());
@@ -2091,7 +2091,7 @@ async fn review_once(
         .await?
         .ok_or_else(AppError::internal)?;
     // The last statement before the commit: a change that landed during the check was not read.
-    if crate::inputs::committed_changes(&mut tx).await? != changes {
+    if crate::inputs::pay_moved_since(&mut tx, &mark, &run).await? {
         tx.rollback().await?;
         return Ok(None);
     }
@@ -2144,7 +2144,7 @@ async fn lock_once(
     // Checked under the run's row lock (taken above), which every loan change of this month also meets
     // (T-0164, `time_locks::LockedMonths`): no loan change can slip in before the commit. The other
     // inputs take no lock; the last look below finds what was saved meanwhile (T-0223).
-    let changes = crate::inputs::committed_changes(&mut tx).await?;
+    let mark = audit::trail::mark(&mut tx).await?;
     let refusal = if run.needs_recalculation {
         // T-0168: only a run approved before migration 0037 can be in this state.
         Some(entries_changed())
@@ -2238,7 +2238,7 @@ async fn lock_once(
         .await?
         .ok_or_else(AppError::internal)?;
     // The last statement before the commit: a change that landed during the check was not read.
-    if crate::inputs::committed_changes(&mut tx).await? != changes {
+    if crate::inputs::pay_moved_since(&mut tx, &mark, &run).await? {
         tx.rollback().await?;
         return Ok(None);
     }
