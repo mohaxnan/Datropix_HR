@@ -1,4 +1,4 @@
--- 0061 — T-0229: what the labor law asks for before a salary is cut (knowledge/saudi-labor-rules.md, section 14).
+-- 0060 — T-0229: what the labor law asks for before a salary is cut (knowledge/saudi-labor-rules.md, section 14).
 --
 -- (1) payroll_court_decisions: a court allowed more than half of the wage due to be deducted from one employee (Art. 93).
 --     Recorded by HR, ended once, never edited and never deleted. One decision in force per employee.
@@ -11,7 +11,8 @@
 -- The reference of a court decision is under RLS, never logged, never in an audit row or a notice.
 --
 -- Works with the code of the release before it: new tables and a nullable column; no existing row changes.
--- Written by claude-backend (card T-0229; 0061 given by claude-orch), claude-db sign-off pending.
+-- Written by claude-backend (card T-0229; 0061 given by claude-orch, 0060 before the merge), claude-db sign-off
+-- 2026-12-17 (SQL hash 6816428f182b0f6c).
 
 CREATE TABLE payroll_court_decisions (
     id                        uuid        PRIMARY KEY DEFAULT gen_random_uuid(),

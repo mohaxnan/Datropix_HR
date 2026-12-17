@@ -130,7 +130,12 @@ fn list_sheet(items: &[RequestOverviewItem], now: Timestamp) -> Sheet {
                         .map(|person| person.full_name_ar.as_str()),
                 ),
                 day(Some(item.submitted_at)),
-                Cell::text(status_ar(item.status)),
+                // As on the screen: the approval stands, the leave behind it does not (T-0230).
+                Cell::text(if item.taken_back_at.is_some() {
+                    "ملغى بعد الاعتماد"
+                } else {
+                    status_ar(item.status)
+                }),
                 waits_for(item),
                 day(item.waiting_since),
                 waited.map_or(Cell::Empty, Cell::Int),

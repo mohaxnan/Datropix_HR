@@ -655,6 +655,7 @@ mod tests {
             "DISCIPLINARY_DEDUCTION",
             "SUSPENSION_UNPAID",
             discipline::payroll::REFUND_LINE,
+            custody::payroll::LINE_CODE,
             "EARLY_LEAVE",
             "SHORT_HOURS",
             "ATTENDANCE_DIFFERENCE_2026_11",

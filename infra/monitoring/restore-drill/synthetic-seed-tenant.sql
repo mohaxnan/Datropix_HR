@@ -289,7 +289,7 @@ WHERE e.tenant_id = :'tenant'::uuid;
 INSERT INTO payroll_payslip_corrections (tenant_id, run_id, employee_id, seq, wrong_lines, right_lines, net_difference, employer_difference, reason, created_by_membership_id)
 SELECT p.tenant_id, p.run_id, p.employee_id, 1, p.lines, p.lines, 0, 0, 'Synthetic reason', (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = p.tenant_id ORDER BY m.id LIMIT 1)
 FROM payroll_payslips AS p WHERE p.tenant_id = :'tenant'::uuid;
--- T-0229 (migration 0061): a court decision and a consent to an attendance difference per employee.
+-- T-0229 (migration 0060): a court decision and a consent to an attendance difference per employee.
 INSERT INTO payroll_court_decisions (tenant_id, employee_id, reference, decided_on, share_bp, created_by_membership_id)
 SELECT e.tenant_id, e.id, 'SYN-1', DATE '2026-01-01', 6000, (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = e.tenant_id ORDER BY m.id LIMIT 1)
 FROM employees AS e WHERE e.tenant_id = :'tenant'::uuid;
@@ -347,6 +347,11 @@ SELECT e.tenant_id, a.id, e.id, DATE '2026-02-01', 'GOOD'
 FROM employees AS e JOIN custody_assets AS a ON a.tenant_id = e.tenant_id AND a.asset_code = 'LT-' || e.employee_code
 WHERE e.tenant_id = :'tenant'::uuid;
 UPDATE custody_assets SET status = 'ASSIGNED' WHERE tenant_id = :'tenant'::uuid;
+-- T-0154 B3 (migration 0059): a damage case that waits for its decision, per assignment.
+INSERT INTO custody_damage_cases (tenant_id, assignment_id, employee_id, cause, description, estimated_cost, opened_by_membership_id)
+SELECT s.tenant_id, s.id, s.employee_id, 'DAMAGED', 'Synthetic damage', 10000,
+       (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = s.tenant_id ORDER BY m.id LIMIT 1)
+FROM custody_assignments AS s WHERE s.tenant_id = :'tenant'::uuid;
 -- T-0154 B2 custody lifecycle (migration 0049): one type, the undertaking and a request for an item per employee.
 INSERT INTO custody_types (tenant_id, category, name_ar, name_en)
 VALUES (:'tenant'::uuid, 'PHONE', 'هاتف جوال', 'Phone');

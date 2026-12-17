@@ -9,6 +9,8 @@ use std::sync::Arc;
 
 use access::testing::{member_with_role, tenant_with_roles};
 use access::{Caller, DefaultRole, Principal, Registry, RoleAccess};
+use approvals::requests::Decision;
+use approvals::stand_in::{DecideForInput, decide_for};
 use audit::RequestMeta;
 use chrono::{TimeZone, Utc};
 use db::testing::TestDb;
@@ -347,6 +349,41 @@ async fn more_than_half_of_the_wage_due_needs_a_court_decision() {
     tx.rollback().await.unwrap();
     assert_eq!(audited.len(), 4);
     assert!(audited.iter().all(|data| !data.contains(REFERENCE)));
+    w.db.drop_database().await;
+}
+
+/// Whoever recorded the decision that lets a run take more prepared that run.
+#[tokio::test]
+async fn whoever_recorded_the_decision_never_approves_the_run_in_a_place() {
+    let w = world().await;
+    let (migrator, app) = (w.db.migrator(), w.db.app_user());
+    let admin = async || member_with_role(migrator, app, w.tenant, DefaultRole::HrAdmin).await;
+    let (recorder, other) = (admin().await, admin().await);
+    let run = run(&w).await;
+    add(&w, run, &typed(&w, "TRAFFIC_FINE", ROOM + 1)).await;
+    decide(&w, &recorder, None, Some(7_500)).await.unwrap();
+    let id = send(&w, run).await.unwrap().approval_request_id.unwrap();
+    let engine = w
+        .module
+        .attendance
+        .approvals
+        .clone()
+        .with_stand_in_guard(Arc::new(payroll::stand_in::PreparersGuard));
+    let seen = approvals::requests::get(&engine, &caller(&other), id)
+        .await
+        .unwrap();
+    let decision = DecideForInput {
+        decision: Decision::Approve,
+        activation: seen.request.activation,
+        reason: "Synthetic: the owner is travelling".into(),
+    };
+    let refused = decide_for(&engine, &caller(&recorder), &meta(), id, &decision)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.details[0].code, "PREPARED_THE_RUN");
+    decide_for(&engine, &caller(&other), &meta(), id, &decision)
+        .await
+        .unwrap();
     w.db.drop_database().await;
 }
 

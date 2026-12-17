@@ -20,14 +20,20 @@ use custody::assignments::{
     CustodyStage, CustodySummary, CustodyTransfer, CustodyTransferInput, ReturnInput,
 };
 use custody::clearance::Clearance;
+use custody::damage::{
+    CustodyDamageCase, CustodyDamageDecisionInput, CustodyDamageFilter, CustodyDamageInput,
+    CustodyDamagePage, CustodyDamageStatus, CustodyDamageUpdate, CustodyPaymentInput,
+    CustodyWaiveInput,
+};
+use custody::objections::{CustodyObjectionAnswerInput, CustodyObjectionInput};
 use custody::receipts::{CustodyPdf, CustodyPrintLanguage, CustodyReceiptKind};
 use custody::requests::{
-    CustodyRequest, CustodyRequestFilter, CustodyRequestInput, CustodyRequestKind,
-    CustodyRequestPage, CustodyRequestStatus,
+    CustodyRequest, CustodyRequestCloseInput, CustodyRequestFilter, CustodyRequestInput,
+    CustodyRequestKind, CustodyRequestPage, CustodyRequestStatus,
 };
 use custody::types::{
     CustodyType, CustodyTypeInput, CustodyTypeList, CustodyTypeUpdate, CustodyUndertaking,
-    CustodyUndertakingInput,
+    CustodyUndertakingInput, CustodyUndertakingList,
 };
 use kernel::{CivilDate, PageRequest, SystemClock};
 use serde::Deserialize;
@@ -79,6 +85,36 @@ pub struct CustodyTypePath {
 #[into_params(parameter_in = Path)]
 pub struct CustodyRequestPath {
     pub request_id: Uuid,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct DamageCasePath {
+    pub case_id: Uuid,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct DamageCaseQuery {
+    /// One employee's cases: one's own, or with `custody.damage.manage` on him; omit for the whole
+    /// company.
+    pub employee_id: Option<Uuid>,
+    #[param(inline)]
+    pub status: Option<CustodyDamageStatus>,
+    /// Only charges whose objection waits for an answer.
+    pub objection_open: Option<bool>,
+    /// Page size, 1–200 (default 50).
+    #[param(minimum = 1, maximum = 200)]
+    pub limit: Option<u32>,
+    /// `page.next_cursor` of the previous page; omit for the first page.
+    pub cursor: Option<String>,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct UndertakingPath {
+    pub undertaking_id: Uuid,
 }
 
 /// Where an asset goes: to maintenance, or back into stock.
@@ -662,7 +698,7 @@ pub async fn get_custody_clearance(
     operation_id = "downloadCustodyClearancePdf",
     params(EmployeePath, ClearanceQuery),
     responses(
-        (status = 200, description = "The printed clearance of an employee who holds nothing any more. 409 `outstanding` CUSTODY_OUTSTANDING while an item is still with him. Audited.", content_type = "application/pdf", body = PdfDocument),
+        (status = 200, description = "The printed clearance of an employee who holds nothing any more, with the items charged or waived on his confirmed settlement. 409 `outstanding` CUSTODY_OUTSTANDING while an item is still with him, DAMAGE_CASE_OPEN while a damage case is not closed. Audited.", content_type = "application/pdf", body = PdfDocument),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -894,8 +930,9 @@ pub async fn get_custody_request(
     tag = "custody",
     operation_id = "cancelCustodyRequest",
     params(CustodyRequestPath),
+    request_body = Option<CustodyRequestCloseInput>,
     responses(
-        (status = 200, description = "Withdraws a request that waits for the hand-over or the collection: by the employee himself or with `custody.assignment.manage` on him. 409 `status` NOT_WAITING: a PENDING one is cancelled through its approval request. Audited.", body = CustodyRequest),
+        (status = 200, description = "Withdraws a request that waits for the hand-over or the collection: by the employee himself or with `custody.assignment.manage` on him; then the employee is told (CUSTODY_REQUEST_CLOSED) and reads the reason, if one was given, on the request. 409 `status` NOT_WAITING: a PENDING one is cancelled through its approval request. Audited.", body = CustodyRequest),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -904,10 +941,306 @@ pub async fn cancel_custody_request(
     Authenticated(principal): Authenticated,
     Meta(meta): Meta,
     ApiPath(path): ApiPath<CustodyRequestPath>,
+    OptionalApiJson(input): OptionalApiJson<CustodyRequestCloseInput>,
 ) -> Result<ApiJson<CustodyRequest>, ApiError> {
     let caller = caller(&state, principal);
     Ok(ApiJson(
-        custody::requests::cancel(&module(&state), &caller, &meta, path.request_id).await?,
+        custody::requests::cancel(
+            &module(&state),
+            &caller,
+            &meta,
+            path.request_id,
+            &input.unwrap_or_default(),
+        )
+        .await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/custody/damage-cases",
+    tag = "custody",
+    operation_id = "listCustodyDamageCases",
+    params(DamageCaseQuery),
+    responses(
+        (status = 200, description = "Damage cases, newest first: one's own with `employee_id`, otherwise with `custody.damage.manage`.", body = CustodyDamagePage),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_custody_damage_cases(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiQuery(query): ApiQuery<DamageCaseQuery>,
+) -> Result<ApiJson<CustodyDamagePage>, ApiError> {
+    let page = PageRequest::new(query.limit, query.cursor)?;
+    let filter = CustodyDamageFilter {
+        employee_id: query.employee_id,
+        status: query.status,
+        objection_open: query.objection_open.unwrap_or(false),
+    };
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        custody::damage::list(&module(&state), &caller, filter, &page).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/custody/damage-cases",
+    tag = "custody",
+    operation_id = "openCustodyDamageCase",
+    request_body = CustodyDamageInput,
+    responses(
+        (status = 201, description = "The OPEN case of an item returned damaged, lost or incomplete; one per assignment. Needs `custody.damage.manage` on the employee, never for oneself (400 OWN_CUSTODY). 409 `assignment_id` NO_DAMAGE / CASE_EXISTS. Audited.", body = CustodyDamageCase),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn open_custody_damage_case(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiJson(input): ApiJson<CustodyDamageInput>,
+) -> Result<(StatusCode, ApiJson<CustodyDamageCase>), ApiError> {
+    let caller = caller(&state, principal);
+    let created = custody::damage::open(&module(&state), &caller, &meta, &input).await?;
+    Ok((StatusCode::CREATED, ApiJson(created)))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/custody/damage-cases/{case_id}",
+    tag = "custody",
+    operation_id = "getCustodyDamageCase",
+    params(DamageCasePath),
+    responses(
+        (status = 200, description = "The case: for the employee himself or with `custody.damage.manage` on him.", body = CustodyDamageCase),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_custody_damage_case(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<DamageCasePath>,
+) -> Result<ApiJson<CustodyDamageCase>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        custody::damage::get(&module(&state), &caller, path.case_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/custody/damage-cases/{case_id}",
+    tag = "custody",
+    operation_id = "updateCustodyDamageCase",
+    params(DamageCasePath),
+    request_body = CustodyDamageUpdate,
+    responses(
+        (status = 200, description = "The corrected case while it is not decided (409 `status` ALREADY_DECIDED). Needs `custody.damage.manage` on the employee, never for oneself (400 OWN_CUSTODY). Audited.", body = CustodyDamageCase),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn update_custody_damage_case(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<DamageCasePath>,
+    ApiJson(input): ApiJson<CustodyDamageUpdate>,
+) -> Result<ApiJson<CustodyDamageCase>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        custody::damage::update(&module(&state), &caller, &meta, path.case_id, &input).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/custody/damage-cases/{case_id}/decision",
+    tag = "custody",
+    operation_id = "decideCustodyDamageCase",
+    params(DamageCasePath),
+    request_body = CustodyDamageDecisionInput,
+    responses(
+        (status = 200, description = "A person decides the case with a reason: no charge, or a charge up to the estimated cost. The employee is told (CUSTODY_CHARGED) and may object until `objection_deadline` (15 working days); payroll deducts from `deduct_from` on, at most five days' wage a month inside the half-wage limit, and carries the rest. Needs `custody.damage.manage` on the employee, never for oneself (400 OWN_CUSTODY). 409 `status` ALREADY_DECIDED. Audited.", body = CustodyDamageCase),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn decide_custody_damage_case(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<DamageCasePath>,
+    ApiJson(input): ApiJson<CustodyDamageDecisionInput>,
+) -> Result<ApiJson<CustodyDamageCase>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        custody::damage::decide(&module(&state), &caller, &meta, path.case_id, &input).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/custody/damage-cases/{case_id}/objection",
+    tag = "custody",
+    operation_id = "objectToCustodyCharge",
+    params(DamageCasePath),
+    request_body = CustodyObjectionInput,
+    responses(
+        (status = 200, description = "The employee objects to his own charge (404 for anyone else's), once; nothing is deducted until it is answered. 409 `status` NOT_CHARGED / OBJECTION_EXISTS, `objection_deadline` OBJECTION_DEADLINE_PASSED. Audited without the text.", body = CustodyDamageCase),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn object_to_custody_charge(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<DamageCasePath>,
+    ApiJson(input): ApiJson<CustodyObjectionInput>,
+) -> Result<ApiJson<CustodyDamageCase>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        custody::objections::file(&module(&state), &caller, &meta, path.case_id, &input).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/custody/damage-cases/{case_id}/objection/withdraw",
+    tag = "custody",
+    operation_id = "withdrawCustodyObjection",
+    params(DamageCasePath),
+    responses(
+        (status = 200, description = "The employee takes his open objection back; the charge stands and there is no second objection. 409 `status` OBJECTION_NOT_OPEN. Audited.", body = CustodyDamageCase),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn withdraw_custody_objection(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<DamageCasePath>,
+) -> Result<ApiJson<CustodyDamageCase>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        custody::objections::withdraw(&module(&state), &caller, &meta, path.case_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/custody/damage-cases/{case_id}/objection/answer",
+    tag = "custody",
+    operation_id = "answerCustodyObjection",
+    params(DamageCasePath),
+    request_body = CustodyObjectionAnswerInput,
+    responses(
+        (status = 200, description = "Accepted (no charge), reduced or rejected, with a reason; the employee is told (CUSTODY_CHARGE_DECIDED). Needs `custody.damage.manage` on the employee, never for oneself (400 OWN_CUSTODY). Not by the person who decided the charge (403 `status` DECIDER_CANNOT_ANSWER). 409 `status` OBJECTION_NOT_OPEN. Audited.", body = CustodyDamageCase),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn answer_custody_objection(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<DamageCasePath>,
+    ApiJson(input): ApiJson<CustodyObjectionAnswerInput>,
+) -> Result<ApiJson<CustodyDamageCase>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        custody::objections::answer(&module(&state), &caller, &meta, path.case_id, &input).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/custody/damage-cases/{case_id}/waive",
+    tag = "custody",
+    operation_id = "waiveCustodyCharge",
+    params(DamageCasePath),
+    request_body = CustodyWaiveInput,
+    responses(
+        (status = 200, description = "HR gives up what is left of the charge, with a reason; the employee is told. A payroll run that held it must be calculated again. Needs `custody.damage.manage` on the employee, never for oneself (400 OWN_CUSTODY). 409 `status` NOT_CHARGED. Audited.", body = CustodyDamageCase),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn waive_custody_charge(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<DamageCasePath>,
+    ApiJson(input): ApiJson<CustodyWaiveInput>,
+) -> Result<ApiJson<CustodyDamageCase>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        custody::damage::waive(&module(&state), &caller, &meta, path.case_id, &input).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/custody/damage-cases/{case_id}/payment",
+    tag = "custody",
+    operation_id = "recordCustodyPayment",
+    params(DamageCasePath),
+    request_body = CustodyPaymentInput,
+    responses(
+        (status = 200, description = "Records that the employee paid all that is left, outside payroll (no money moves here): RECOVERED. Needs `custody.damage.manage` on the employee, never for oneself (400 OWN_CUSTODY). 409 `status` NOT_CHARGED / OBJECTION_OPEN, `amount` STALE. Audited.", body = CustodyDamageCase),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn record_custody_payment(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<DamageCasePath>,
+    ApiJson(input): ApiJson<CustodyPaymentInput>,
+) -> Result<ApiJson<CustodyDamageCase>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        custody::damage::record_payment(&module(&state), &caller, &meta, path.case_id, &input)
+            .await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/custody/undertakings",
+    tag = "custody",
+    operation_id = "listCustodyUndertakings",
+    responses(
+        (status = 200, description = "Every wording of the undertaking, newest first; the first one is in force. Needs `custody.asset.read`.", body = CustodyUndertakingList),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_custody_undertakings(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+) -> Result<ApiJson<CustodyUndertakingList>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        custody::types::undertakings(&module(&state), &caller).await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/custody/undertakings/{undertaking_id}",
+    tag = "custody",
+    operation_id = "getCustodyUndertakingVersion",
+    params(UndertakingPath),
+    responses(
+        (status = 200, description = "One wording: the `undertaking_id` of an assignment is what the employee accepted with his receipt.", body = CustodyUndertaking),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_custody_undertaking_version(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<UndertakingPath>,
+) -> Result<ApiJson<CustodyUndertaking>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        custody::types::undertaking_by_id(&module(&state), &caller, path.undertaking_id).await?,
     ))
 }
 

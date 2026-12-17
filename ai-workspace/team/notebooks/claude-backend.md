@@ -19,6 +19,16 @@
   LESSONS: before a rule stops a run, ask what HR can do about it: a settled attendance difference cannot be changed, so it waits instead of stopping
   everybody's pay; a new rule needs a mark in the stored payslip that tells which release calculated it; a scratch CI step that uploads the dumped
   `openapi.json` lets `node contracts/tools/src/cli.mjs check --server-json` prove the contract here without a build.
+- 2026-12-17 IN REVIEW T-0230 (branch task/T-0230-server, worktree `.claude/worktrees/t0230`), no migration. `approvals::TakenBack` = port by which a module
+  says that an approved record was taken back (leave, short absence); `approvals/src/task_brief.rs` = what a task may tell of a request;
+  `notices::settle` ends "waits for your decision" where the step ends. Not compiled locally.
+  LESSONS: a notice that asks for something must be ended where the question ends; a new built-in request type shows nothing in a task until it is
+  listed in `task_brief::SHOWN`.
+- 2026-12-17 IN REVIEW T-0154 B3 custody damage (branch task/T-0154-b3-custody-damage, worktree `.claude/worktrees/be-b3`, migration 0057), on top of
+  #504 (nobody hands custody to himself; out of reach = 404 before any lock, `require_on_record`). `custody/src/{damage,objections,payroll,exit}.rs`,
+  `payroll/src/custody_damage.rs`. Open: a remaining charge is not taken by the end-of-service settlement.
+  LESSONS: fix the first month of a deduction when it is decided, never compare with today inside the calculation; the input check rolls back to a
+  savepoint and gives its row locks back, so lock what the run holds BEFORE it.
 - 2026-12-17 IN REVIEW T-0203 with T-0149 part 3 (branch task/T-0203-basis, worktree `.claude/worktrees/be-t0203b`, on #525 and integration/0055-0058 (#528), no migration):
   a correction reads attendance with `Basis::of`; `Basis.sent_at` took the place of the second argument of `calculate_up_to`; `attendance_month::read`
   takes `crew` (everybody of the run) beside the people it reads. From a sheet the difference wins, from live attendance the correction.

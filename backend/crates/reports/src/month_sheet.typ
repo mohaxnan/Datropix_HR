@@ -62,10 +62,10 @@
   ..columns.map(c => table.cell(fill: luma(235), align: center + horizon, text(size: 7.5pt, c))),
 )
 
-// Number, code, name, 12 numbers, state.
+// Number, code, name, 13 numbers, state.
 #table(
-  columns: (8mm, 18mm, 1.6fr) + (13.5mm,) * 12 + (1fr,),
-  align: (x, y) => if x in (1, 2, 15) { start + horizon } else { center + horizon },
+  columns: (8mm, 18mm, 1.6fr) + (12.5mm,) * 13 + (1fr,),
+  align: (x, y) => if x in (1, 2, 16) { start + horizon } else { center + horizon },
   stroke: rule,
   inset: (x: 3pt, y: 3.5pt),
   headings(d.people.columns),

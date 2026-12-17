@@ -1365,6 +1365,9 @@
 - 2026-12-17: fast lane #532 (T-0227 web leftovers) @ b4407c72 → APPROVE, merged locally (noreply); q532-1..4; card done, BOARD row.
   Lesson: when the server reuses one check for two people (`may_take_step(.., MEMBER|CALLER)`), list EVERY code that check can give under
   each field (including module errors that get their field rewritten) and match it against the web's map; here caller NOT_ALLOWED was missed.
+- 2026-12-17: demo walk 9 @7e8da0d7 → no wrong amount, no leak; files of one's own refused (test scanner accepts only `backend/crates/files/samples/*`), printed leave without dates,
+  cancelled leave still "معتمد". Lessons: start the browser driver as a background task of the tool (`nohup … &` dies); helpers that close over `p` break after a user change, use `me()`;
+  a leave for `employee.demo` (EMP-0027) is in Jeddah, so use `employee2.demo` (EMP-0040, Riyadh) for anything near pay; tenant-wide settings touch the Owner's run.
 - 2026-12-17: #525 (T-0149 part 3, payroll from the sheet) @ d4b0a22c → APPROVE fast lane, not merged; q525-1..8.
   Lesson: a difference priced as (month after − month before) in decided order telescopes; check every leave type is given back both ways.
 - 2026-12-17: fast lane #529 (T-0149 part 4b web, payroll from the confirmed sheet) @ 73112631 → APPROVE, NOT merged (goes with
@@ -1375,3 +1378,6 @@
 - 2026-12-17: fast lane #518 (T-0150 slice 1 web, payments page) @ 0f2d4d7e → APPROVE, merged locally (noreply) onto 9ef30cb8; q518-1..4.
   Lesson: for "nobody is lost between the sums", open the server's summary struct and check every field is shown somewhere — here
   `not_received` was split out of `paid` on the server while the web's "paid" tab still holds those rows.
+- 2026-12-17: fast lane #533 (T-0226 last web part, delete a never-sent run) @ 0ca771ba → APPROVE, merged locally (noreply); card done,
+  BOARD ✅; q533-1..4. Lesson: a web "read the preview again before deleting" only narrows the race; unless the DELETE itself carries what
+  was shown (version/figures), something added in the gap still goes unseen — check where the guard really lives.

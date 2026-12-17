@@ -169,6 +169,17 @@ async fn the_employee_confirms_with_the_undertaking_he_read() {
     assert_eq!(problem(&error), ("undertaking_id", "STALE"));
     let confirmed = confirm(&w, given.id, Some(current.id)).await.unwrap();
     assert_eq!(confirmed.undertaking_id, Some(current.id));
+    // A later wording changes nothing about what he accepted, and he can still read it.
+    custody::types::update_undertaking(&w.custody, &hr, &meta(), &undertaking("A third wording"))
+        .await
+        .unwrap();
+    let accepted = custody::types::undertaking_by_id(&w.custody, &caller(&w.staff), current.id)
+        .await
+        .unwrap();
+    assert_eq!(accepted, current);
+    let all = custody::types::undertakings(&w.custody, &hr).await.unwrap();
+    let versions: Vec<i32> = all.items.iter().map(|u| u.version).collect();
+    assert_eq!(versions, [3, 2, 1]);
     // Expected back in six days.
     assert_eq!(confirmed.stage, CustodyStage::ReturnDue);
 

@@ -255,6 +255,7 @@
     "RETURN_DUE": "To be returned",
     "RETURNED": "Returned",
     "CANCELLED": "Hand-over cancelled",
+    "SETTLED": "Not returned, settled at the end of service",
     "lost": "Lost",
     "overdue": "Return overdue",
     "HELD_own": "With you"

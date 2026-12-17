@@ -8,6 +8,8 @@ use std::sync::Arc;
 
 use access::testing::{member_with_role, tenant_with_roles};
 use access::{Caller, DefaultRole, Principal, Registry, RoleAccess};
+use approvals::requests::Decision;
+use approvals::stand_in::{DecideForInput, decide_for};
 use attendance::Attendance;
 use attendance::compute::{OpenMode, OvertimeMode, PatternKind, PunchDirection, local_instant};
 use attendance::patterns::WorkPatternInput;
@@ -980,15 +982,68 @@ async fn consent(
     employee_id: Uuid,
     amount: i64,
 ) -> Result<PayrollRun, AppError> {
+    // The owner: HR is one of the employees.
+    consent_by(w, &w.owner, run, employee_id, amount).await
+}
+
+async fn consent_by(
+    w: &World,
+    who: &Principal,
+    run: Uuid,
+    employee_id: Uuid,
+    amount: i64,
+) -> Result<PayrollRun, AppError> {
     let input = payroll::deduction_limit::PayrollDifferenceConsentInput {
         employee_id,
         month: MONTH.into(),
         amount: Money::from_halalas(amount),
         consent_on: Some(CivilDate::from_ymd(2026, 12, 1).unwrap()),
     };
-    // The owner: HR is one of the employees.
-    payroll::deduction_limit::record_consent(&w.module, &caller(&w.owner), &meta(), run, &input)
+    payroll::deduction_limit::record_consent(&w.module, &caller(who), &meta(), run, &input).await
+}
+
+/// Whoever recorded the consent that lets a run take a difference prepared that run.
+#[tokio::test]
+async fn whoever_recorded_a_consent_never_approves_the_run_in_a_place() {
+    let w = world().await;
+    confirm(&w).await;
+    paid_november(&w).await;
+    approved_leave(&w, w.refused, "unpaid", nov(8), nov(8)).await;
+    add_difference(&w, w.refused).await;
+    let (migrator, app) = (w.db.migrator(), w.db.app_user());
+    let admin = async || member_with_role(migrator, app, w.tenant, DefaultRole::HrAdmin).await;
+    let (recorder, other) = (admin().await, admin().await);
+    // December is paid from live attendance here, so it is sent without a sheet.
+    source(&w, "LIVE").await;
+    let december = run_of(&w, "2026-12").await;
+    consent_by(&w, &recorder, december, w.refused, -20_000)
         .await
+        .unwrap();
+    calculate(&w, december).await;
+    let sent = send(&w, december).await.unwrap();
+    let id = sent.approval_request_id.unwrap();
+    let engine = w
+        .module
+        .attendance
+        .approvals
+        .clone()
+        .with_stand_in_guard(Arc::new(payroll::stand_in::PreparersGuard));
+    let seen = approvals::requests::get(&engine, &caller(&other), id)
+        .await
+        .unwrap();
+    let decision = DecideForInput {
+        decision: Decision::Approve,
+        activation: seen.request.activation,
+        reason: "Synthetic: the owner is travelling".into(),
+    };
+    let refused = decide_for(&engine, &caller(&recorder), &meta(), id, &decision)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.details[0].code, "PREPARED_THE_RUN");
+    decide_for(&engine, &caller(&other), &meta(), id, &decision)
+        .await
+        .unwrap();
+    w.db.drop_database().await;
 }
 
 /// The confirmed absence turns out to be a sick day at 75 %: this run keeps the absence and takes nothing for

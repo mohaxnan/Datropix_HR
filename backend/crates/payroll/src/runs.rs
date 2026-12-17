@@ -1893,8 +1893,15 @@ pub(crate) async fn calculate_up_to(
         })
         .collect();
     let mut penalty_held = discipline::payroll::hold_for_run(tx, run_id, from, &limits).await?;
+    // Charges for damaged or lost custody items (T-0154), within what the penalties left.
+    let damage_limits = crate::custody_damage::limits(&limits, &penalty_held);
+    // Only those whose last day to object has passed, also when the run is of a later month: a run that is
+    // calculated and locked early never deducts inside the window (s530-B1).
+    let objections_on = basis.objections_on.unwrap_or_else(|| module.today());
+    let mut damage_held =
+        custody::payroll::hold_for_run(tx, run_id, from, objections_on, &damage_limits).await?;
     // Corrections of earlier locked payslips (T-0203): what is owed is paid in full, what is taken back
-    // gets what the loans and penalties left of the budget.
+    // gets what the loans, the penalties and the custody charges left of the budget.
     let mut corrections =
         crate::corrections::owed_for_run(tx, run_id, &ids, from, basis.sent_at).await?;
 
@@ -1919,7 +1926,9 @@ pub(crate) async fn calculate_up_to(
         let loans = loan_held.remove(&employee.id).unwrap_or_default();
         let penalties = penalty_held.remove(&employee.id).unwrap_or_default();
         let taken: i64 = penalties.lines.iter().map(|(_, amount)| amount).sum();
-        let room = budgets.get(&employee.id).copied().unwrap_or(0) - loans.total() - taken;
+        let damage = damage_held.remove(&employee.id).unwrap_or_default();
+        let room =
+            budgets.get(&employee.id).copied().unwrap_or(0) - loans.total() - taken - damage.taken;
         let corrected = crate::corrections::allocate(
             &corrections.remove(&employee.id).unwrap_or_default(),
             month.is_some(),
@@ -1932,6 +1941,7 @@ pub(crate) async fn calculate_up_to(
                 code: code.clone(),
                 amount: *amount,
                 reason: CarryReason::Art93HalfWageCap,
+                until: None,
             });
         }
         for (code, amount, why) in &penalties.carried {
@@ -1943,8 +1953,12 @@ pub(crate) async fn calculate_up_to(
                     CapReason::HalfWage => CarryReason::Art93HalfWageCap,
                     CapReason::Objection => CarryReason::ObjectionPending,
                 },
+                until: None,
             });
         }
+        facts
+            .carried_forward
+            .extend(crate::custody_damage::carried(&damage, month.is_some()));
         let carried = |reason| facts.carried_forward.iter().any(|c| c.reason == reason);
         if carried(CarryReason::Art70MonthlyPenaltyCap) {
             warnings.push("PENALTIES_OVER_MONTHLY_CAP");
@@ -1954,6 +1968,9 @@ pub(crate) async fn calculate_up_to(
         }
         if carried(CarryReason::ConsentMissing) {
             warnings.push(deduction_limit::NEEDS_CONSENT);
+        }
+        if carried(CarryReason::ObjectionWindow) {
+            warnings.push("CUSTODY_CHARGE_WAITS");
         }
         if manual_over_half.contains(&employee.id) {
             warnings.push("MANUAL_DEDUCTIONS_OVER_HALF_WAGE");
@@ -1970,6 +1987,7 @@ pub(crate) async fn calculate_up_to(
                             code: code.clone(),
                             amount: *amount,
                             reason: CarryReason::NoContract,
+                            until: None,
                         });
                     }
                     discipline::payroll::release_refunds_of(tx, run_id, employee.id).await?;
@@ -1979,6 +1997,9 @@ pub(crate) async fn calculate_up_to(
             Some(mut month) => {
                 month.deductions.extend(loans.lines);
                 month.deductions.extend(penalties.lines);
+                month
+                    .deductions
+                    .extend(crate::custody_damage::line(&damage));
                 // Penalty money deducted above an objection decision comes back (T-0142).
                 month.additions.extend(penalties.refunds);
                 // So does what a corrected earlier attendance month owes him (T-0149).
@@ -2318,6 +2339,8 @@ async fn lock_once(
     // Checked under the run's row lock (taken above), which every loan change of this month also meets
     // (T-0164, `time_locks::LockedMonths`): no loan change can slip in before the commit. The other
     // inputs take no lock; the last look below finds what was saved meanwhile (T-0223).
+    // A charge this run holds is locked first: a waiver waits, or was saved before the count (T-0154).
+    custody::payroll::lock_held(&mut tx, run_id).await?;
     let mark = audit::trail::mark(&mut tx).await?;
     let refusal = if run.needs_recalculation {
         // T-0168: only a run approved before migration 0037 can be in this state.
@@ -2392,6 +2415,8 @@ async fn lock_once(
     let installments = loans::payroll::confirm_run(&mut tx, run_id).await?;
     // The disciplinary penalties this run held are now deducted (T-0124).
     let penalties = discipline::payroll::confirm_run(&mut tx, run_id).await?;
+    // The custody charges this run held are now deducted (T-0154).
+    let custody_charges = custody::payroll::confirm_run(&mut tx, run_id).await?;
     audit::record(
         &mut tx,
         &Actor::from_principal(&caller.principal),
@@ -2405,6 +2430,7 @@ async fn lock_once(
                 "status": RunStatus::Locked, "net_total": run.net_total,
                 "loan_installments_deducted": installments,
                 "disciplinary_penalties_deducted": penalties,
+                "custody_charges_deducted": custody_charges,
             })),
         },
     )
