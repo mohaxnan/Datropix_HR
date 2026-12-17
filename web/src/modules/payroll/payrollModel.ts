@@ -187,7 +187,7 @@ export const ENTRY_TYPES = {
 export const OTHER_ENTRY_CODE = { ADDITION: 'OTHER_ADDITION', DEDUCTION: 'OTHER_DEDUCTION' } as const;
 
 /**
- * Lines the loans and discipline modules and the corrections of earlier payslips add, plus TRANSPORT (named on the PDF too).
+ * Lines the loans, discipline and custody modules and the corrections of earlier payslips add, plus TRANSPORT (named on the PDF too).
  * Not reserved for company components (unchanged rule; see T-0116 t167-2).
  */
 const MODULE_LINE_CODES = [
@@ -197,6 +197,7 @@ const MODULE_LINE_CODES = [
   'DISCIPLINARY_DEDUCTION',
   'SUSPENSION_UNPAID',
   'DISCIPLINARY_REFUND',
+  'CUSTODY_DAMAGE',
   'CORRECTION_ADDED',
   'CORRECTION_DEDUCTED',
   'TRANSPORT',
@@ -236,9 +237,9 @@ export function carriedTotal(lines: readonly CarriedLine[]): number {
   return lines.reduce((total, line) => total + line.amount, 0);
 }
 
-/** The distinct caps behind the carried lines, in a stable order (Art. 70 first). */
+/** The distinct reasons behind the carried lines, in a stable order: the legal caps first. */
 export function carryReasons(lines: readonly CarriedLine[]): CarryReason[] {
-  const order: CarryReason[] = ['ART_70_MONTHLY_PENALTY_CAP', 'ART_93_HALF_WAGE_CAP'];
+  const order: CarryReason[] = ['ART_70_MONTHLY_PENALTY_CAP', 'ART_91_MONTHLY_DAMAGE_CAP', 'ART_93_HALF_WAGE_CAP', 'CONSENT_MISSING', 'OBJECTION_WINDOW', 'OBJECTION_PENDING', 'NO_CONTRACT'];
   return order.filter((reason) => lines.some((line) => line.reason === reason));
 }
 
@@ -363,9 +364,14 @@ export interface EntryValues {
   days: string;
   hours: string;
   note: string;
+  /** Only asked for money overpaid in an earlier month (T-0229); '' = not recorded yet. */
+  consent_on: string;
 }
 
-export const EMPTY_ENTRY: EntryValues = { employee_id: '', kind: 'ADDITION', code: '', name: '', name_en: '', unit: 'AMOUNT', amount: '', days: '', hours: '', note: '' };
+/** "Overpaid in an earlier month": taking it back needs the employee's written consent. */
+export const PRIOR_OVERPAYMENT = 'PRIOR_OVERPAYMENT';
+
+export const EMPTY_ENTRY: EntryValues = { employee_id: '', kind: 'ADDITION', code: '', name: '', name_en: '', unit: 'AMOUNT', amount: '', days: '', hours: '', note: '', consent_on: '' };
 
 export type EntryErrors = Partial<Record<keyof EntryValues, string>>;
 
@@ -417,6 +423,7 @@ export function validateEntry(values: EntryValues): { errors: EntryErrors; body?
       amount,
       overtime_minutes: minutes,
       note: note || null,
+      ...(code === PRIOR_OVERPAYMENT && values.consent_on ? { consent_on: values.consent_on } : {}),
     },
   };
 }
@@ -501,6 +508,7 @@ export function entryServerErrors(details: ReadonlyArray<{ field: string; code: 
   if (details.some((detail) => detail.field === 'note' && detail.code === 'REQUIRED')) out.note = 'entries.error.otherNote';
   if (overtime_minutes) out.hours = 'entries.error.hours';
   if (days) out.days = 'entries.error.days';
+  if (details.some((detail) => detail.field === 'consent_on' && detail.code === 'IN_THE_FUTURE')) out.consent_on = 'consent.future';
   return out;
 }
 

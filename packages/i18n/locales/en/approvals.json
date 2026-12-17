@@ -28,7 +28,8 @@
     "APPROVED": "Approved",
     "REJECTED": "Rejected",
     "RETURNED": "Returned for changes",
-    "CANCELLED": "Cancelled"
+    "CANCELLED": "Cancelled",
+    "takenBack": "Taken back after approval"
   },
   "decision": {
     "APPROVE": "Approved",
@@ -185,19 +186,19 @@
         "OWN_REQUEST": "You sent this request or it is about you, so you cannot act on it. Ask another colleague.",
         "DECIDES_TWICE": "You approved another step of this request or gave it away, and one person never decides two. Ask a colleague with the same permission.",
         "LATER_STEP": "A later step of this request waits for you alone, and one person never decides two. Ask a colleague with the same permission.",
-        "PREPARED_THE_RUN": "You helped prepare this payroll run (opened, calculated or sent it, or added items), and whoever prepared a run never approves it. Somebody who took no part must approve it."
+        "PREPARED_THE_RUN": "You helped prepare this payroll run (opened, calculated or sent it, added items, or decided a custody amount that it deducts), and whoever prepared a run never approves it. Somebody who took no part must approve it."
       },
       "them": {
         "OWN_REQUEST": "This person sent the request or it is about them. Choose someone else.",
         "DECIDES_TWICE": "This person approved another step of this request or gave it away, and one person never decides two. Choose someone else.",
         "LATER_STEP": "A later step of this request waits for this person alone, and one person never decides two. Choose someone else.",
-        "PREPARED_THE_RUN": "This person helped prepare the payroll run (opened, calculated or sent it, or added items), and whoever prepared a run never approves it. Choose someone who took no part."
+        "PREPARED_THE_RUN": "This person helped prepare the payroll run (opened, calculated or sent it, added items, or decided a custody amount that it deducts), and whoever prepared a run never approves it. Choose someone who took no part."
       },
       "NOT_ALLOWED": "Nobody can act on this step in the approver's place. The approver decides it, or whoever the approver delegates.",
       "caller": {
         "DECIDES_TWICE": "You approved another step of this request or gave it away. Giving a step away counts like deciding it, and one person never decides two. Ask a colleague with the same permission to give it.",
         "LATER_STEP": "A later step of this request waits for you alone, so you cannot choose who decides an earlier one. Ask a colleague with the same permission to give it.",
-        "PREPARED_THE_RUN": "You helped prepare this payroll run (opened, calculated or sent it, or added items), so you cannot choose who approves it. Ask a colleague who took no part to give the step."
+        "PREPARED_THE_RUN": "You helped prepare this payroll run (opened, calculated or sent it, added items, or decided a custody amount that it deducts), so you cannot choose who approves it. Ask a colleague who took no part to give the step."
       }
     }
   },
@@ -810,7 +811,9 @@
         "options_max": "Up to 30 options.",
         "picks_over_options": "More than the number of options.",
         "show_if": "Choose the field and the value."
-      }
+      },
+      "show_in_tasks": "Whoever does a task for this request may read the answer",
+      "show_in_tasks_hint": "Whoever does a follow-up task does not open the request itself. Turn this on only if the answer is needed for the work: a free text can hold private things. It applies to requests sent after you publish."
     },
     "form": {
       "save": "Save draft",
@@ -1021,6 +1024,8 @@
     "label": {
       "month": "Month",
       "employee_count": "Employees",
+      "above_half_count": "Deducted above half of the wage by a court decision",
+      "above_half_total": "Total above the half",
       "net_total": "Net",
       "letter_type": "Letter type",
       "language": "Letter language",

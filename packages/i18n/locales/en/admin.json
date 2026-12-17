@@ -292,6 +292,18 @@
         "label": "Ramadan dates",
         "desc": "Used for the Ramadan times of work patterns, for employees with reduced hours only."
       },
+      "payroll_cash_exemption_reference": {
+        "label": "Number of the exemption from paying wages through a bank",
+        "desc": "Leave it empty if you have none. Cash is offered when a payment is recorded once both the number and the date are filled in. The system does not check the exemption."
+      },
+      "payroll_cash_exemption_date": {
+        "label": "Date of the exemption",
+        "desc": "The date on the exemption decision."
+      },
+      "leave_sick_paper_less_chosen": {
+        "label": "We chose not to ask for a paper with every sick leave",
+        "desc": "It stops the question about the paper from being asked again. It does not change when a paper is needed: that is set under leave types."
+      },
       "payroll_receipt_reminder_days": {
         "label": "Reminder to confirm the salary (in days)",
         "desc": "When a salary is recorded as paid and the employee does not answer \"received\" or \"not received\", one reminder is sent after this many days (1–30). Silence never counts as received."
@@ -750,6 +762,9 @@
       "setup_checklist_hidden": "setup checklist, قائمة الإعداد",
       "time_notify_on_publish": "publish notification, roster, إشعار النشر، نشر الجدول، جدول الدوام",
       "work_ramadan_ranges": "ramadan, ramadan dates, رمضان، دوام رمضان، تواريخ رمضان",
+      "payroll_cash_exemption_reference": "نقد، كاش، cash, exemption, wage protection, WPS",
+      "payroll_cash_exemption_date": "نقد، كاش، cash, exemption",
+      "leave_sick_paper_less_chosen": "تقرير طبي، sick leave, medical report, paper",
       "payroll_receipt_reminder_days": "salary receipt, confirm salary, reminder, received, استلام الراتب، تأكيد الراتب، تذكير"
     },
     "perm": {
@@ -787,7 +802,9 @@
       "timezone": "every time and alert in the company",
       "display": "how dates and numbers show for everyone",
       "roster_notify": "employee notifications when a roster is published",
-      "ramadan": "Ramadan times of work patterns · late minutes in Ramadan"
+      "ramadan": "Ramadan times of work patterns · late minutes in Ramadan",
+      "cash_exemption": "Ways of payment when salary payments are recorded",
+      "sick_paper": "The question about the sick leave paper"
     },
     "setup": {
       "title": "Company setup",

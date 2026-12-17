@@ -26,7 +26,8 @@ import { FILTER_FACTS, type FilterFact, type FilterOption, type Filters, filterO
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { Objections } from './Objections';
 import { DIALOGS, type PaymentStep } from './paymentSteps';
-import { PAY_TABS, type PayTab, type RunPaymentItem, type RunPaymentSummary, type RunPayments, inTab, may, owedBack, readTab, sumOf, withChanged } from './paymentsModel';
+import {
+  BANK_ONLY, PAY_TABS, type PayTab, type RunPaymentItem, type RunPaymentSummary, type RunPayments, inTab, may, owedBack, readTab, sumOf, withChanged } from './paymentsModel';
 import { BankFileResult, PaymentBadge, PaymentFact, ReceiptFact, useBankFile, usePaidName } from './paymentsUi';
 
 const linkClasses = 'text-primary underline-offset-4 hover:underline';
@@ -401,7 +402,7 @@ function PaymentList({ run, list, onList, onReread }: { run: PayrollRun; list: R
         {bank.failure ? <SaveFailureMessage failure={bank.failure} /> : null}
         {bank.file ? <BankFileResult file={bank.file} /> : null}
       </SelectionBar>
-      {open && Dialog ? <Dialog run={run} items={dialogItems} nameOf={nameOf} onClose={() => setOpen(null)} onSaved={saved} onReread={onReread} /> : null}
+      {open && Dialog ? <Dialog methods={list.methods ?? BANK_ONLY} run={run} items={dialogItems} nameOf={nameOf} onClose={() => setOpen(null)} onSaved={saved} onReread={onReread} /> : null}
     </>
   );
 }

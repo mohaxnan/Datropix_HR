@@ -110,12 +110,25 @@ company takes attendance from elsewhere (T-0149).
 
 **Differences.** What HR added to a salary is one line per earlier month, `ATTENDANCE_DIFFERENCE_yyyy_mm`, named after it: the earlier month
 priced twice (`Taken::pay`) with the policy of its sheet and the wages kept on its payslip. No social insurance. Paid: added after the caps were
-read, as a penalty refund. Taken: like a deduction HR entered, never cut. Only when the earlier payslip used that very version; otherwise the
+read, as a penalty refund. Taken: only with his written consent and inside the half of Art. 93, see below. Only when the earlier payslip used that very version; otherwise the
 warning `ATTENDANCE_DIFFERENCE_NOT_PAID`. Once: no run takes an id that a payslip of another run holds; when the run it was added to is locked
 without it (no contract), the next one takes it. The employee is told when the run is locked.
 
 `GET /v1/payroll/runs/{id}/attendance` (`payroll.run.read`) is the block of the run page: source, state (LIVE, NONE, OPEN, READY, USED, CHANGED), sheets,
 overtime from the sheet beside the entered one, people left out, differences.
+
+## What the law asks for before a salary is cut (src/deduction_limit.rs, src/sending.rs, T-0229, migration 0060)
+- **Half of the wage due (Art. 93).** Every calculation stores `facts.deduction_limit` (wage due, half, taken, social insurance). Typed entries are
+  never cut or moved; somebody above the half stops the sending. Social insurance alone above it stops nothing: nobody can split it (lawyer).
+- **Court decision** (`payroll_court_decisions`): the only way past it, an amount or a share for one person. Ended, never changed; its reference is in no
+  audit row, log or notice. Read live at the sending and at the lock, so ending it sends an approved run back.
+- **Consent.** A difference of the attendance sheet against him waits whole (`facts.attendance.waiting`, carried as CONSENT_MISSING or
+  ART_93_HALF_WAGE_CAP) and stays owed: no payslip holds its ids, so the next run finds it. `payroll_difference_consents` is keyed by person, month, amount
+  and ids; the newest row counts. Typed PRIOR_OVERPAYMENT needs `consent_on` on the entry; a new amount or type drops it.
+- **Contract ended** before the month and he still works: not sent before the renewal or his last day is recorded.
+- `sending::stops_of` is the one list: the refusal of the sending, `GET …/sending-stops` and the check of the month read it. A new reason goes there.
+- **A run without `deduction_limit` is from the release before.** Open: it asks for a new calculation (`outdated`). Sent or approved: `Basis::before_limits`
+  reads its differences as before and nothing of this is asked at the lock. Keep that path while such runs can still be APPROVED.
 
 ## Who was paid (src/payments.rs, T-0150 slice 1, migration 0056)
 `GET /v1/payroll/runs/{id}/payments` (`payroll.run.read`), `POST …/payments/record`, `POST …/payments/undo` (`payroll.run.manage`, one
@@ -128,6 +141,8 @@ constant `PAYMENT_RECORD`), `GET /v1/payroll/payslips/{payslip_id}/payment-histo
 - Every change locks the run's row first, is all or nothing (1–500 people) and takes an `idempotency_key`. Nobody records his own salary.
 - `summarize()` is the only place that adds up: the page passes its rows, the run and the list of runs pass the same rows grouped.
 - The lock marks the run (`payments_tracked`, set by a database trigger). Runs locked before 0056 are NOT_TRACKED: no row, no sum, no action.
+- `methods` = what is offered: the bank, and cash with the recorded exemption (settings `payroll.cash_exemption_*`, Art. 90). A cheque is only read,
+  never recorded anew (T-0229).
 - The bank file (`wps.rs`) needs a LOCKED run and leaves out whoever has an open place (`ALREADY_PAID`); it takes chosen people.
 - The employee sees status, date and method (`PayslipPayment`), never the reference, the reason, the note or who recorded it.
 
@@ -153,7 +168,7 @@ wage) is stored since T-0198d; an older payslip says `NOT_EMPLOYED` without an a
 **Days by hand.** An entry may have `days` (whole, 1–31) instead of an amount: ADDITION → line `WORK_DAYS_ADDED`, DEDUCTION →
 `WORK_DAYS_DEDUCTED`, both reserved. Note required. The entry stores the days only; each calculation makes one line per direction at the
 daily wage (monthly wage / 30). Taken-off days are a deduction like any other manual one: never cut, they count for the warning
-`MANUAL_DEDUCTIONS_OVER_HALF_WAGE`. GOSI does not move.
+`MANUAL_DEDUCTIONS_OVER_HALF_WAGE`, which stops the sending (T-0229). GOSI does not move.
 
 **The same day twice (T-0216).** Days by hand have no date. Two warnings of the calculation, nothing is refused or cut:
 `DEDUCTED_DAYS_MAY_REPEAT` = days taken off by hand in a month that also has absence, unpaid leave or wholly unpaid sick days;

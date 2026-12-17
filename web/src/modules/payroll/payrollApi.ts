@@ -1,8 +1,9 @@
-import type { ApiClient } from '@datropix/api-client';
+import type { ApiClient, Schemas } from '@datropix/api-client';
 import { type CallOutcome, type ClientResult, NETWORK_FAILURE, failureFromResponse } from '@/lib/apiResult';
 import type { SalaryPaymentInput, SalaryPaymentUndoInput, SalaryReceiptInput } from './payments/paymentsModel';
 import type {
   CompanyEntryNamePatch,
+  CourtDecisionInput,
   EmployeePay,
   EntryKind,
   EntryNameJoinInput,
@@ -127,6 +128,17 @@ export const payrollApi = {
     }),
   /** Where the run takes attendance from, and what its sheet pays by itself (T-0149). */
   attendance: (client: ApiClient, runId: string) => client.GET('/v1/payroll/runs/{run_id}/attendance', { params: { path: { run_id: runId } } }),
+  /** Whom the law does not let this calculated run treat as it does; empty = it can be sent (T-0229). */
+  sendingStops: (client: ApiClient, runId: string) => client.GET('/v1/payroll/runs/{run_id}/sending-stops', { params: { path: { run_id: runId } } }),
+  /** The date of his written consent to exactly this difference; null takes a wrong record back. */
+  differenceConsent: (client: ApiClient, runId: string, body: Schemas['PayrollDifferenceConsentInput']) =>
+    client.POST('/v1/payroll/runs/{run_id}/attendance-differences/consent', { params: { path: { run_id: runId } }, body }),
+  courtDecisions: (client: ApiClient, employeeId: string) =>
+    client.GET('/v1/payroll/employees/{employee_id}/court-decisions', { params: { path: { employee_id: employeeId } } }),
+  addCourtDecision: (client: ApiClient, employeeId: string, body: CourtDecisionInput) =>
+    client.POST('/v1/payroll/employees/{employee_id}/court-decisions', { params: { path: { employee_id: employeeId } }, body }),
+  endCourtDecision: (client: ApiClient, decisionId: string) =>
+    client.POST('/v1/payroll/court-decisions/{decision_id}/end', { params: { path: { decision_id: decisionId } } }),
   lock: (client: ApiClient, runId: string) =>
     draft(client).POST<PayrollRun>('/v1/payroll/runs/{run_id}/lock', { params: run(runId) }),
   listEntries: (client: ApiClient, runId: string) =>

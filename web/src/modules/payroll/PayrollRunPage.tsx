@@ -93,6 +93,8 @@ import { MoneyWarnings, generalWarnings, moneyWarnings } from './MoneyWarnings';
 import { PaidTwiceDialog } from './PaidTwiceDialog';
 import { type LoadedRunAttendance, readRepeats, sheetRefusalOf, twiceRefusalOf, useRunAttendance } from './runAttendance';
 import { RunAttendanceBlock, SheetLinks, SheetOvertime } from './RunAttendanceBlock';
+import { type LoadedStops, SendingStops, useSendingStops } from './sending/SendingStops';
+import { isOverHalfAtLock, isSendingStopped } from './sending/sendingModel';
 import { hasDayChanges, paidDaysText } from './WorkDays';
 import { type Chosen, PickBox, PrintResult, SelectionBar, usePayslipPrint } from './RunSelection';
 import { ROW_FACTS, type RowFact, factText } from './runSelectionModel';
@@ -132,6 +134,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   const refused = late?.step === 'refused' ? late : null;
   const returned = useRunReturn(run);
   const attendance = useRunAttendance(run);
+  const stops = useSendingStops(run);
   const sectionsRef = useRef<HTMLDivElement>(null);
 
   const mayManage = permissions.can(PERMISSION.payrollRunManage);
@@ -266,8 +269,21 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
       </p>
       <RunSteps run={run} />
       <Notice text={notice} />
-      <RunAttendanceBlock run={run} attendance={attendance} />
+      <RunAttendanceBlock run={run} attendance={attendance} editable={open && mayManage} onRun={onRun} />
+      <SendingStops
+        stops={stops}
+        run={run}
+        entries={items}
+        editable={open && mayManage}
+        onEdited={edited}
+        onDeleted={removed}
+        onStale={() => {
+          void refreshEntries();
+          void reread(null);
+        }}
+      />
       <RunActions
+        stops={stops}
         run={run}
         returned={returned}
         entityName={entities.name(run.legal_entity_id)}
@@ -282,7 +298,8 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
           });
         }}
         calculating={calculating}
-        calculateHere={!bar && !refused}
+        calculateHere={!refused}
+        outdated={open && changed}
         calculateFailure={bar ? null : calculateFailure}
         onCalculate={() => void calculate()}
         onChanged={(next, message) => {
@@ -290,7 +307,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
           setNotice(message);
         }}
       />
-      <RunTotals run={run} />
+      <RunTotals run={run} outdated={open && changed} />
       {run.warning_count > 0 ? (
         <InlineMessage tone="warning" role="status" className="mb-4">
           {t(actionsFor(run.status).includes('entries') ? 'run.openWarnings' : 'run.keptWarnings', { count: run.warning_count })}
@@ -376,9 +393,11 @@ function RunActions({
   late,
   onRefused,
   attendance,
+  stops,
   onReviewEntries,
   calculating,
   calculateHere,
+  outdated,
   calculateFailure,
   onCalculate,
   onChanged,
@@ -390,11 +409,15 @@ function RunActions({
   late: LateChanges | null;
   onRefused: (at: 'send' | 'lock', people: LatePerson[], sheet?: boolean) => void;
   attendance: LoadedRunAttendance;
+  /** Who does not let the run be sent (T-0229): shown above the buttons. */
+  stops: LoadedStops;
   /** Leads to the entries of the month. */
   onReviewEntries: () => void;
   calculating: boolean;
-  /** False while the bar under the table or the refusal has the button. */
+  /** False while the refusal has the button. */
   calculateHere: boolean;
+  /** The figures are older than the last change: calculating takes the place of sending (T-0230). */
+  outdated: boolean;
   calculateFailure: ApiFailure | null;
   onCalculate: () => void;
   onChanged: (next: PayrollRun, message: string | null) => void;
@@ -449,9 +472,8 @@ function RunActions({
       if (now?.state === 'OPEN') return setSheetRefused((n) => n + 1);
       if (now?.state === 'CHANGED') return sheetChanged('send');
     }
-    // Known to be refused: say so here instead of asking first.
-    if (refusedLate) return onRefused(refusedLate.at, refusedLate.people, refusedLate.sheet);
-    if (run.needs_recalculation) return setSendRefused((n) => n + 1);
+    // Somebody may have repaired it since: asked again before saying no.
+    if (stops.items?.length && (await stops.refresh())?.length) return stops.refuse('send');
     setConfirmSend(true);
   }
 
@@ -468,6 +490,13 @@ function RunActions({
     const outcome = await callApi(() => payrollApi.review(client, run.id, acceptRepeats));
     setBusy(null);
     if (!outcome.ok) {
+      if (isSendingStopped(outcome.failure)) {
+        setConfirmSend(false);
+        setTwice(null);
+        await stops.refresh();
+        stops.refuse('send');
+        return false;
+      }
       const sheet = sheetRefusalOf(outcome.failure);
       const repeats = twiceRefusalOf(outcome.failure);
       if (sheet || repeats) {
@@ -505,6 +534,13 @@ function RunActions({
     const outcome = await callApi(() => payrollApi.lock(client, run.id));
     setBusy(null);
     if (!outcome.ok) {
+      if (isOverHalfAtLock(outcome.failure)) {
+        // A court decision was ended after the run was sent: it is open again, and the list says who.
+        setConfirmLock(false);
+        await rereadRun();
+        stops.refuse('lock');
+        return false;
+      }
       const refused = lockRefusalOf(outcome.failure);
       if (refused) {
         // The server put the run back to CALCULATED: close the dialog, say who and what to do next, and
@@ -533,12 +569,12 @@ function RunActions({
   const mayManage = permissions.can(PERMISSION.payrollRunManage);
   const buttons = [
     actions.includes('calculate') && mayManage && calculateHere ? (
-      <Button key="calc" type="button" variant={run.status === 'DRAFT' ? 'default' : 'outline'} disabled={!!busy} onClick={onCalculate}>
+      <Button key="calc" type="button" variant={run.status === 'DRAFT' || outdated ? 'default' : 'outline'} disabled={!!busy} onClick={onCalculate}>
         <CalculatorIcon aria-hidden="true" />
         {busy === 'calculate' ? t('run.calculating') : run.status === 'DRAFT' ? t('run.calculate') : t('run.recalculate')}
       </Button>
     ) : null,
-    actions.includes('review') && mayManage ? (
+    actions.includes('review') && mayManage && !outdated ? (
       <Button key="review" ref={sendRef} type="button" disabled={!!busy} onClick={() => void askSend()}>
         <SendIcon aria-hidden="true" />
         {t('run.review')}
@@ -593,7 +629,7 @@ function RunActions({
           ) : null}
         </InlineMessage>
       ) : null}
-      {run.status === 'CALCULATED' ? <p className="text-sm text-muted-foreground">{t('run.reviewHint')}</p> : null}
+      {run.status === 'CALCULATED' && !outdated ? <p className="text-sm text-muted-foreground">{t('run.reviewHint')}</p> : null}
       {buttons.length > 0 ? <div className="flex flex-wrap gap-2">{buttons}</div> : null}
       {mayManage && isOpenRun(run) && wasSent(run) ? <p className="text-sm text-muted-foreground">{t('drop.whyNot')}</p> : null}
       {run.status === 'LOCKED' && run.payment ? (
@@ -775,7 +811,7 @@ function useComparison(run: PayrollRun) {
   );
 }
 
-function RunTotals({ run }: { run: PayrollRun }) {
+function RunTotals({ run, outdated }: { run: PayrollRun; /** Something changed after the calculation. */ outdated: boolean }) {
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
   const comparison = useComparison(run);
@@ -796,7 +832,12 @@ function RunTotals({ run }: { run: PayrollRun }) {
   ];
   return (
     <section aria-label={t('totals.label')} className="mb-6">
-      <dl className="grid grid-cols-2 gap-3 md:grid-cols-5">
+      {outdated ? (
+        <InlineMessage tone="warning" role="status" className="mb-2">
+          {t('totals.old')}
+        </InlineMessage>
+      ) : null}
+      <dl className={cn('grid grid-cols-2 gap-3 md:grid-cols-5', outdated && 'text-muted-foreground')}>
         {tiles.map((tile) => (
           <div key={tile.key} className="rounded-card border border-border bg-card p-3">
             <dt className="text-xs text-muted-foreground">{tile.label}</dt>

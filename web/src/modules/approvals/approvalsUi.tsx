@@ -96,8 +96,16 @@ const STATUS_LOOK: Record<RequestStatus, { tone: Tone; icon: LucideIcon }> = {
   CANCELLED: { tone: 'muted', icon: CircleMinusIcon },
 };
 
-export function StatusBadge({ status }: { status: RequestStatus }) {
+/** `takenBack`: approved, and the leave or short absence was taken back since (T-0230). The approval itself stays. */
+export function StatusBadge({ status, takenBack }: { status: RequestStatus; takenBack?: string | null }) {
   const { t } = useApprovalsTranslation();
+  if (status === 'APPROVED' && takenBack) {
+    return (
+      <Badge tone="muted" icon={CircleMinusIcon}>
+        {t('status.takenBack')}
+      </Badge>
+    );
+  }
   const look = STATUS_LOOK[status] ?? STATUS_LOOK.IN_APPROVAL;
   return (
     <Badge tone={look.tone} icon={look.icon}>
@@ -173,12 +181,12 @@ export function useStepActorLabel(roles?: readonly RoleView[] | null) {
 }
 
 /** The name the server gives to the path every request type starts with. */
-const SEEDED_PATH_NAME = 'Default';
+const SEEDED_PATH_NAMES: readonly string[] = ['Default', 'Fallback'];
 
 /** A path's name as the company reads it: the seeded English name is said in the active language. */
 export function useChainName() {
   const { t } = useApprovalsTranslation();
-  return (name: string): string => (name === SEEDED_PATH_NAME ? t('chains.defaultName') : name);
+  return (name: string): string => (SEEDED_PATH_NAMES.includes(name) ? t('chains.defaultName') : name);
 }
 
 /** "—" for a missing value, read out as "Not set". */

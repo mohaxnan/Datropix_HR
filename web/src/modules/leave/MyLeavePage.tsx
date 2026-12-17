@@ -166,7 +166,7 @@ export function LeaveRequestTable({
   }
   return (
     <TableRegion label={caption}>
-      <table className="w-full text-sm">
+      <table className="stack-table w-full text-sm">
         <caption className="sr-only">{caption}</caption>
         <thead className="bg-muted text-muted-foreground">
           <tr>
@@ -183,7 +183,7 @@ export function LeaveRequestTable({
           {requests.map((request) => (
             <Fragment key={request.id}>
               <tr className="border-t border-border">
-                {employeeName ? <td className={leaveTdClasses}>{employeeName(request.employee_id)}</td> : null}
+                {employeeName ? <td data-label={t('col.employee')} className={leaveTdClasses}>{employeeName(request.employee_id)}</td> : null}
                 <th scope="row" className={leaveThClasses}>
                   {typeName(request.leave_type_code)}
                   {request.note ? <span className="block text-xs font-normal text-muted-foreground">{request.note}</span> : null}
@@ -196,13 +196,13 @@ export function LeaveRequestTable({
                     />
                   </div>
                 </th>
-                <td className={leaveTdClasses}>{dates.civil(request.start_date)}</td>
-                <td className={leaveTdClasses}>{dates.civil(request.end_date)}</td>
-                <td className={`${leaveTdClasses} tabular-nums`}>{request.days}</td>
-                <td className={leaveTdClasses}>
+                <td data-label={t('col.from')} className={leaveTdClasses}>{dates.civil(request.start_date)}</td>
+                <td data-label={t('col.to')} className={leaveTdClasses}>{dates.civil(request.end_date)}</td>
+                <td data-label={t('col.days')} className={`${leaveTdClasses} tabular-nums`}>{request.days}</td>
+                <td data-label={t('col.status')} className={leaveTdClasses}>
                   <LeaveStatusBadge status={request.status} />
                 </td>
-                <td className={leaveTdClasses}>
+                <td data-label={t('col.approval')} className={leaveTdClasses}>
                   {request.approval_request_id ? (
                     <Link
                       href={APPROVALS_PATHS.request(request.approval_request_id)}

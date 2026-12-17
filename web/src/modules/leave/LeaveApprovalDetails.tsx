@@ -87,7 +87,7 @@ export function LeaveApprovalDetails({ leaveRequestId, employee }: { leaveReques
     const request = state.data;
     const name = <EmployeeName id={request.employee_id} known={employee} />;
     const pay = request.pay_breakdown
-      .map((tier) => t('approval.payTier', { days: tier.days, pay: payPercent(tier.pay_bp) }))
+      .map((tier) => t('approval.payTier', { days: t('common.days', { ...dayWords(tier.days) }), pay: payPercent(tier.pay_bp) }))
       .join(' · ');
     const items: Array<{ label: string; value: ReactNode }> = [
       { label: t('col.employee'), value: name },

@@ -18,6 +18,7 @@ export type CheckReason = Schemas['PayrollCheckReason'];
 export const REASON_CODES = [
   'NO_CONTRACT',
   'CONTRACT_ENDED',
+  'CONSENT_MISSING',
   'CONTRACT_ENDS_IN_MONTH',
   'NO_IBAN',
   'NO_ID_NUMBER',
@@ -32,6 +33,7 @@ export const REASON_CODES = [
   'OVERTIME_TWICE',
   'ADDED_DAYS_MAY_REPEAT',
   'ATTENDANCE_DIFFERENCE_NOT_PAID',
+  'ATTENDANCE_DIFFERENCE_NEEDS_CONSENT',
   'PENALTIES_OVER_MONTHLY_CAP',
   'DEDUCTIONS_OVER_HALF_WAGE',
   'MANUAL_DEDUCTIONS_OVER_HALF_WAGE',
@@ -100,10 +102,14 @@ const hasReason = (person: CheckPerson, wanted: string): boolean =>
 
 const stops = (person: CheckPerson) => person.reasons.some((reason) => reason.effect === 'STOPS');
 
-/** Who is not paid, then who is paid but maybe not rightly; `wanted` '' = every reason. */
-export function groupsOf(items: readonly CheckPerson[], wanted: string): { stopped: CheckPerson[]; changed: CheckPerson[] } {
+/** The run of the month cannot be sent before he is repaired (T-0229). */
+export const blocks = (person: CheckPerson) => person.reasons.some((reason) => reason.blocks_sending);
+
+/** Who stops the whole run, then who is not paid, then who is paid but maybe not rightly; `wanted` '' = every reason. */
+export function groupsOf(items: readonly CheckPerson[], wanted: string): { blocking: CheckPerson[]; stopped: CheckPerson[]; changed: CheckPerson[] } {
   const shown = wanted ? items.filter((person) => hasReason(person, wanted)) : items;
-  return { stopped: shown.filter(stops), changed: shown.filter((person) => !stops(person)) };
+  const rest = shown.filter((person) => !blocks(person));
+  return { blocking: shown.filter(blocks), stopped: rest.filter(stops), changed: rest.filter((person) => !stops(person)) };
 }
 
 /** The reasons that occur, with how many people have each; what stops a salary first. */
@@ -117,10 +123,27 @@ export function reasonChoices(items: readonly CheckPerson[]): Array<{ value: str
 
 // --- the next step -----------------------------------------------------------------------------------
 
+/** A step as it is shown. `APART`: the pay of this company does not depend on it. */
+export type ShownStep = Omit<MonthStep, 'state'> & { state: MonthStep['state'] | 'APART' };
+export type ShownMonth = Omit<MonthState, 'steps'> & { steps: ShownStep[] };
+
+/**
+ * A company that pays from live attendance, or without any, has no sheet to confirm (T-0230): the server then
+ * says that the step is not `required`. Waiting requests still change the pay, so that step stays as it is.
+ */
+export function shownMonth(state: MonthState): ShownMonth {
+  const apart = state.steps.find(({ step, state: at, required }) => step === 'ATTENDANCE' && !required && (at === 'NOW' || at === 'LATER'));
+  if (!apart) return state;
+  const steps = state.steps.map((step): ShownStep => (step === apart ? { ...step, state: 'APART' } : step));
+  if (apart.state !== 'NOW') return { ...state, steps };
+  const next = steps.find((step) => step.state === 'LATER') ?? null;
+  return { ...state, next_step: next?.step ?? null, steps: steps.map((step) => (step === next ? { ...step, state: 'NOW' } : step)) };
+}
+
 /** Where the one main action leads. `list` = the requests stand in the list of this page. */
 export type NextAction = Fix | { label: 'list' } | null;
 
-export function nextAction(state: MonthState, { can }: Permissions): NextAction {
+export function nextAction(state: ShownMonth, { can }: Permissions): NextAction {
   const { run, legal_entity_id: entity, month } = state;
   const openRun = run ? { href: PAYROLL_PATHS.run(run.id), label: 'openRun' } : null;
   const step = state.steps.find(({ step: code }) => code === state.next_step);
@@ -140,7 +163,7 @@ export function nextAction(state: MonthState, { can }: Permissions): NextAction 
 }
 
 /** The sentence about the next step (`payMonth.now.*`). */
-export function nextKey({ next_step: next, run }: MonthState): string {
+export function nextKey({ next_step: next, run }: ShownMonth): string {
   if (!next) return 'LOCKED';
   if (next !== 'CALCULATE') return next;
   if (!run) return 'CREATE';

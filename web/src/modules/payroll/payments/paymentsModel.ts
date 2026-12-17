@@ -15,7 +15,8 @@ export type SalaryReceiptInput = Schemas['SalaryReceiptInput'];
 export type PayoutMethod = Schemas['PayoutMethod'];
 type Details = ReadonlyArray<{ field: string; code: string }>;
 
-export const PAY_METHODS: readonly PayoutMethod[] = ['BANK_TRANSFER', 'CASH', 'CHEQUE'];
+/** Until the server says what it offers (`methods`): a salary goes through a bank (T-0229). Old records keep cash and cheque. */
+export const BANK_ONLY: readonly PayoutMethod[] = ['BANK_TRANSFER'];
 /** One save takes this many people (contract `SalaryPaymentInput.payslips`). */
 export const MAX_PAYMENTS = 500;
 const REFERENCE_MAX = 60;
@@ -176,7 +177,7 @@ export function payServerErrors(details: Details): PayErrors {
       if (!name) return [];
       if (code === 'TOO_LONG') return [[name, 'form.tooLong']];
       if (code === 'LENGTH') return [[name, 'payments.error.reasonShort']];
-      const own = ['FUTURE_DATE', 'DATE_BEFORE_MONTH', 'REFERENCE_REQUIRED', 'METHOD_REASON_REQUIRED'].includes(code);
+      const own = ['FUTURE_DATE', 'DATE_BEFORE_MONTH', 'REFERENCE_REQUIRED', 'METHOD_REASON_REQUIRED', 'CASH_NOT_EXEMPT', 'NOT_OFFERED'].includes(code);
       return [[name, own ? `payments.error.${code}` : 'form.invalid']];
     }),
   );

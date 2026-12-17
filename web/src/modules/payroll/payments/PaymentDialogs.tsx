@@ -1,9 +1,11 @@
 import { instantToCivilDate } from '@datropix/date-utils';
-import { type ReactNode, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { Link } from '@/app/router';
 import { Field, InlineMessage, Input } from '@/components/ui/field';
 import { type ApiFailure, type CallOutcome, type ClientResult, callApi } from '@/lib/apiResult';
 import { useApiClient } from '@/lib/api';
 import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
+import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { FormDialog } from '@/modules/approvals/approvalsUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { newEntryKey } from '../entryMonth';
@@ -14,9 +16,10 @@ import { Sar } from '../payrollUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import {
   MAX_PAYMENTS,
-  PAY_METHODS,
+  BANK_ONLY,
   type PayErrors,
   type PayValues,
+  type PayoutMethod,
   type RunPaymentItem,
   type RunPayments,
   payBody,
@@ -36,6 +39,8 @@ export interface PaymentDialogProps {
   /** The chosen rows as they are now: after a refusal the list behind is read again and these follow it. */
   items: readonly RunPaymentItem[];
   nameOf: NameOf;
+  /** What the server offers now (`RunPayments.methods`); left out, the form asks for it. */
+  methods?: readonly PayoutMethod[];
   onClose: () => void;
   onSaved: (answer: RunPayments, count: number) => void;
   /** Reads the list again; a refusal, or a save without an answer. */
@@ -181,8 +186,25 @@ export function useTitle(key: 'record' | 'undo' | 'receipt' | 'receiptUndo', ite
   return items.length === 1 ? t(`payments.${key}.titleOne`, { name: nameOf(items[0]!), month }) : t(`payments.${key}.title`, { month });
 }
 
+/** How a salary may be paid now: the bank, and cash only with the recorded exemption. */
+function useMethods(run: PayrollRun, given: readonly PayoutMethod[] | undefined): readonly PayoutMethod[] {
+  const client = useApiClient();
+  const [read, setRead] = useState<readonly PayoutMethod[]>(BANK_ONLY);
+  useEffect(() => {
+    if (given) return;
+    let active = true;
+    void callApi(() => payrollApi.payments(client, run.id)).then((outcome) => {
+      if (active && outcome.ok) setRead(outcome.data.methods ?? BANK_ONLY);
+    });
+    return () => {
+      active = false;
+    };
+  }, [client, run.id, given]);
+  return given ?? read;
+}
+
 /** "I have paid these people": one date, one way, one number. Nothing is sent to a bank from here. */
-export function RecordPaymentDialog({ run, items, nameOf, onClose, onSaved, onReread }: PaymentDialogProps) {
+export function RecordPaymentDialog({ run, items, nameOf, methods: given, onClose, onSaved, onReread }: PaymentDialogProps) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
   const today = useTodayCivilDate();
@@ -191,6 +213,8 @@ export function RecordPaymentDialog({ run, items, nameOf, onClose, onSaved, onRe
   const title = useTitle('record', items, nameOf, month);
   const [values, setValues] = useState<PayValues>({ paid_on: today, method: 'BANK_TRANSFER', reference: '', method_reason: '', note: '' });
   const [errors, setErrors] = useState<PayErrors>({});
+  const methods = useMethods(run, given);
+  const maySettings = usePermissions().can(PERMISSION.settingsRead);
   const save = usePaymentSave({ items, onSaved, onReread, onClose });
   // Somebody refused is out by himself: his row says paid, or that nothing can be recorded.
   const payable = items.filter((item) => item.allowed_actions.includes('RECORD'));
@@ -257,13 +281,24 @@ export function RecordPaymentDialog({ run, items, nameOf, onClose, onSaved, onRe
       <fieldset>
         <legend className="mb-1 text-sm font-medium">{t('payments.methodLabel')}</legend>
         <div className="flex flex-wrap gap-x-6">
-          {PAY_METHODS.map((method) => (
+          {methods.map((method) => (
             <label key={method} className="flex min-h-(--control-height) items-center gap-2 text-sm max-sm:min-h-11">
               <input type="radio" name="method" className="size-4 accent-primary" checked={values.method === method} onChange={() => { set({ method }); setErrors((prev) => ({ ...prev, reference: undefined, method_reason: undefined })); }} />
               {t(`payments.method.${method}`)}
             </label>
           ))}
         </div>
+        {err('method') ? <p role="alert" className="text-xs font-medium text-danger-fg">{err('method')}</p> : null}
+        {methods.includes('CASH') ? null : (
+          <p className="text-xs text-muted-foreground">
+            {t('payments.bankOnly')}{' '}
+            {maySettings ? (
+              <Link href="/admin/settings/payroll?focus=payroll.cash_exemption_reference" className="underline underline-offset-4">
+                {t('payments.toExemption')}
+              </Link>
+            ) : null}
+          </p>
+        )}
       </fieldset>
       {values.method === 'BANK_TRANSFER' ? null : (
         <Field label={t('payments.why')} hint={t('payments.whyHint')} required error={err('method_reason')}>

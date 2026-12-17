@@ -292,6 +292,18 @@
         "label": "تواريخ رمضان",
         "desc": "تُستخدم لأوقات رمضان في أنماط الدوام، للموظفين المشمولين بالساعات المخفّضة فقط."
       },
+      "payroll_cash_exemption_reference": {
+        "label": "رقم الإعفاء من صرف الأجور عن طريق البنك",
+        "desc": "اتركه فارغًا إن لم يكن لديكم إعفاء. يظهر خيار النقد عند تسجيل الصرف بعد كتابة الرقم والتاريخ معًا. لا يتحقق النظام من الإعفاء."
+      },
+      "payroll_cash_exemption_date": {
+        "label": "تاريخ الإعفاء",
+        "desc": "التاريخ المكتوب على قرار الإعفاء."
+      },
+      "leave_sick_paper_less_chosen": {
+        "label": "اخترنا ألّا يلزم مستند مع كل إجازة مرضية",
+        "desc": "يمنع تكرار السؤال عن المستند. لا يغيّر متى يلزم المستند: يُحدَّد ذلك في أنواع الإجازات."
+      },
       "payroll_receipt_reminder_days": {
         "label": "تذكير الموظف بتأكيد استلام راتبه (بالأيام)",
         "desc": "إذا سُجّل صرف راتب ولم يجب الموظف: استلمت، أو لم أستلم، يصله تذكير واحد بعد هذه الأيام (1–30). السكوت لا يُحسب استلامًا."
@@ -770,6 +782,9 @@
       "setup_checklist_hidden": "قائمة الإعداد، setup checklist",
       "time_notify_on_publish": "إشعار النشر، نشر الجدول، جدول الدوام، publish notification, roster",
       "work_ramadan_ranges": "رمضان، دوام رمضان، تواريخ رمضان، ramadan, ramadan dates",
+      "payroll_cash_exemption_reference": "نقد، كاش، صرف نقدي، إعفاء، حماية الأجور، cash, exemption, wage protection",
+      "payroll_cash_exemption_date": "نقد، كاش، إعفاء، cash, exemption",
+      "leave_sick_paper_less_chosen": "تقرير طبي، إجازة مرضية، مستند، sick leave, medical report",
       "payroll_receipt_reminder_days": "استلام الراتب، تأكيد الراتب، لم أستلم، تذكير، salary receipt, reminder, received"
     },
     "perm": {
@@ -807,7 +822,9 @@
       "timezone": "كل الأوقات والتنبيهات في الشركة",
       "display": "طريقة عرض التواريخ والأرقام للجميع",
       "roster_notify": "إشعارات الموظفين عند نشر جدول الدوام",
-      "ramadan": "أوقات رمضان في أنماط الدوام · احتساب التأخير في رمضان"
+      "ramadan": "أوقات رمضان في أنماط الدوام · احتساب التأخير في رمضان",
+      "cash_exemption": "طرق الدفع عند تسجيل صرف الرواتب",
+      "sick_paper": "السؤال عن مستند الإجازة المرضية"
     },
     "setup": {
       "title": "إعداد الشركة",

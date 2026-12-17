@@ -14,6 +14,7 @@ import { formatHours } from './payrollModel';
 import type { PayrollRun, RunAttendance } from './payrollTypes';
 import { Sar, useLegalEntities } from './payrollUi';
 import type { LoadedRunAttendance } from './runAttendance';
+import { ConsentDate, WaitingDifferences } from './sending/WaitingDifferences';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
 type Employee = RunAttendance['left_out'][number];
@@ -28,7 +29,18 @@ const LOOK = {
 } as const;
 
 /** Where the run takes attendance from, whether its sheet is confirmed, and what the sheet pays by itself (spec ux/15 §9). */
-export function RunAttendanceBlock({ run, attendance: { state, refresh } }: { run: PayrollRun; attendance: LoadedRunAttendance }) {
+export function RunAttendanceBlock({
+  run,
+  attendance: { state, refresh },
+  editable = false,
+  onRun,
+}: {
+  run: PayrollRun;
+  attendance: LoadedRunAttendance;
+  /** The date of a consent can be recorded: the run is open, and this user manages it. */
+  editable?: boolean;
+  onRun?: (run: PayrollRun) => void;
+}) {
   const { t } = usePayrollTranslation();
   const id = useId();
   return (
@@ -48,13 +60,13 @@ export function RunAttendanceBlock({ run, attendance: { state, refresh } }: { ru
           </Button>
         </InlineMessage>
       ) : (
-        <Known run={run} attendance={state.data} />
+        <Known run={run} attendance={state.data} editable={editable} onRun={(next) => onRun?.(next)} onStale={() => void refresh()} />
       )}
     </section>
   );
 }
 
-function Known({ run, attendance }: { run: PayrollRun; attendance: RunAttendance }) {
+function Known({ run, attendance, ...consent }: { run: PayrollRun; attendance: RunAttendance; editable: boolean; onRun: (run: PayrollRun) => void; onStale: () => void }) {
   const { t } = usePayrollTranslation();
   const pick = usePick();
   const dates = useDateFormatters();
@@ -87,6 +99,7 @@ function Known({ run, attendance }: { run: PayrollRun; attendance: RunAttendance
           </div>
         </div>
       </InlineMessage>
+      <WaitingDifferences run={run} items={attendance.waiting_differences ?? []} {...consent} />
       <SheetOvertime attendance={attendance} open={overtime.some(({ entered_minutes: entered }) => entered > 0)} />
       {leftOut.length > 0 ? (
         <Fold title={t('runAttendance.leftOut', { count: leftOut.length })}>
@@ -102,15 +115,19 @@ function Known({ run, attendance }: { run: PayrollRun; attendance: RunAttendance
       {differences.length > 0 ? (
         <Fold title={t('runAttendance.differences', { count: differences.length })}>
           <ul className="flex flex-col divide-y divide-border">
-            {differences.map(({ employee, month, amount }) => (
+            {differences.map((difference) => {
+              const { employee, month, amount } = difference;
+              return (
               <li key={`${employee.id}|${month}`} className="flex flex-wrap justify-between gap-x-4 py-1.5">
                 <span>
                   <Person employee={employee} />{' '}
                   <span className="text-muted-foreground">{t('runAttendance.difference', { month: monthLabel(month) })}</span>
                 </span>
                 <Sar halalas={amount} signed unit />
+                <ConsentDate run={run} difference={difference} {...consent} />
               </li>
-            ))}
+              );
+            })}
           </ul>
         </Fold>
       ) : null}

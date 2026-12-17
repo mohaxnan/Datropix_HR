@@ -202,7 +202,7 @@ describe('work days', () => {
     expect(row.getByText(`الأيام المدفوعة: ${of - 2} من ${of}`)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'الأعمدة' }));
     await user.click(screen.getByRole('checkbox', { name: 'الأيام المدفوعة' }));
-    expect(row.getByRole('cell', { name: `${of - 2} من ${of} يوم` })).toBeInTheDocument();
+    expect(row.getByRole('cell', { name: `${of - 2} من ${of} يومًا` })).toBeInTheDocument();
     unmount();
 
     renderScreen(<PayslipPage runId={api.run.id} employeeId={api.person.id} />, { client: api.client });

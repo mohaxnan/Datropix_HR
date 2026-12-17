@@ -104,6 +104,8 @@ export const PERMISSION = {
   custodyAssignmentManage: 'custody.assignment.manage',
   /** Ask for an item, or to give one back, for oneself (T-0154). */
   custodyRequestSubmit: 'custody.request.submit',
+  /** Open and decide damage and loss of items, never one's own (T-0154 B3). */
+  custodyDamageManage: 'custody.damage.manage',
   disciplineRead: 'discipline.violation.read',
   disciplineRecord: 'discipline.violation.record',
   disciplineRuleManage: 'discipline.rule.manage',

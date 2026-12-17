@@ -181,6 +181,7 @@ export function paymentHandlers(db: PayrollDb, facts: Facts): RequestHandler[] {
     run_id: run.id,
     month: run.month,
     summary: summaryOfRun(db, run)!,
+    methods: db.cashExempt ? ['BANK_TRANSFER', 'CASH'] : ['BANK_TRANSFER'],
     items: isTracked(db, run) ? slips.map((slip) => itemOf(db, run, slip, facts)) : [],
   });
 
@@ -213,6 +214,9 @@ export function paymentHandlers(db: PayrollDb, facts: Facts): RequestHandler[] {
     if (run.status !== 'LOCKED') return refused(409, [{ field: 'status', code: 'RUN_NOT_LOCKED' }]);
     if (!isTracked(db, run)) return refused(409, [{ field: 'status', code: 'NOT_TRACKED' }]);
     const input = (await request.json()) as T;
+    if ('method' in input && input.method !== 'BANK_TRANSFER' && !(db.cashExempt && input.method === 'CASH')) {
+      return refused(400, [{ field: 'method', code: input.method === 'CASH' ? 'CASH_NOT_EXEMPT' : 'NOT_OFFERED' }]);
+    }
     const slips = db.payslips.get(run.id) ?? [];
     const chosen = input.payslips.map(({ payslip_id }) => slips.find((slip) => slip.id === payslip_id));
     const sent = JSON.stringify(input);

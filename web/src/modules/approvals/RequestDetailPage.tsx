@@ -118,7 +118,7 @@ export function RequestDetailPage({ id }: { id: string }) {
         }
         actions={
           <>
-            <StatusBadge status={request.status} />
+            <StatusBadge status={request.status} takenBack={request.taken_back_at} />
             <PrintRequest id={request.id} />
           </>
         }
