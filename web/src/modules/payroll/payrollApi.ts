@@ -106,6 +106,11 @@ export const payrollApi = {
     }),
   createRun: (client: ApiClient, body: PayrollRunInput) => draft(client).POST<PayrollRun>('/v1/payroll/runs', { body }),
   getRun: (client: ApiClient, runId: string) => draft(client).GET<PayrollRun>('/v1/payroll/runs/{run_id}', { params: run(runId) }),
+  /** What {@link payrollApi.deleteRun} would do now; nothing is changed. */
+  previewRunDeletion: (client: ApiClient, runId: string) =>
+    client.GET('/v1/payroll/runs/{run_id}/deletion', { params: run(runId) }),
+  /** Only a run that was never sent for approval. */
+  deleteRun: (client: ApiClient, runId: string) => client.DELETE('/v1/payroll/runs/{run_id}', { params: run(runId) }),
   calculate: (client: ApiClient, runId: string) =>
     draft(client).POST<PayrollRun>('/v1/payroll/runs/{run_id}/calculate', { params: run(runId) }),
   /**

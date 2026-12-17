@@ -17,7 +17,7 @@
     "subtitle": "One run per legal entity and month: calculate it, review it, send it for approval, then lock it and download the WPS file.",
     "new": "New run",
     "newTitle": "New payroll run",
-    "newHint": "Choose the legal entity and month, and check them: a run can't be deleted once it is created. It starts as a draft; then calculate it.",
+    "newHint": "Choose the legal entity and month, and check them. The run starts as a draft; then calculate it. You can delete it as long as it was never sent for approval.",
     "create": "Create run",
     "entity": "Legal entity",
     "allEntities": "All legal entities",
@@ -334,8 +334,8 @@
     "addTitle": "Add a monthly allowance",
     "addHint": "Paid every month from the effective date, like a transport or phone allowance.",
     "nameAr": "Name in Arabic",
-    "nameEn": "Name in English",
-    "nameEnHint": "Shown on the English payslip.",
+    "nameEn": "Name in English (optional)",
+    "nameEnHint": "Shown on the English payslip. If you leave it empty, the Arabic name shows.",
     "amountLabel": "Monthly amount in SAR",
     "remove": "Delete",
     "removeTitle": "Delete “{{name}}”?",
@@ -806,7 +806,7 @@
     "title": "{{month}} items from an Excel file",
     "about": "Choose the file to see what will happen to every row. Nothing is saved until you press the save button.",
     "step1": "Download the template and fill it in",
-    "step1Text": "It has a row for every employee in the run. Fill in the type, item name and amount for those who have an item this month (for overtime, only the time in minutes: two and a half hours = 150), and leave the other rows as they are. For a second item, copy the employee's row. If your run takes attendance from the confirmed sheet, leave out overtime accepted there: it is paid by itself.",
+    "step1Text": "It has a row for every employee in the run. Fill in the type, item name and amount for those who have an item this month (for overtime, only the time in hours and minutes: two and a half hours = 2:30), and leave the other rows as they are. For a second item, copy the employee's row. If your run takes attendance from the confirmed sheet, leave out overtime accepted there: it is paid by itself.",
     "template": "Download the template",
     "templateDone": "Template downloaded. Fill it in, save it in Excel, then choose it here.",
     "step2": "Choose the filled-in file",
@@ -865,6 +865,7 @@
       "kind": "type",
       "name": "entry name",
       "amount": "amount",
+      "overtime_hours": "overtime hours",
       "overtime_minutes": "overtime minutes",
       "note": "note"
     },
@@ -875,7 +876,7 @@
         "other": "The employee number can't be read."
       },
       "kind": {
-        "other": "Enter the type as in the template: إضافة (addition), حسم (deduction) or وقت إضافي (overtime)."
+        "other": "Enter the type as in the template: إضافة (addition), حسم (deduction) or عمل إضافي (overtime)."
       },
       "name": {
         "REQUIRED": "Enter the item name.",
@@ -889,11 +890,19 @@
         "REQUIRED": "Enter the amount.",
         "OUT_OF_RANGE": "The amount is zero, negative or larger than allowed. Write a deduction as a positive amount with the type “deduction”.",
         "TOO_MANY_DECIMALS": "The amount has more than two decimals. Enter it like 333.33.",
-        "NOT_ALLOWED": "Overtime is entered in minutes. Leave the amount empty.",
+        "NOT_ALLOWED": "Overtime is entered in hours. Leave the amount empty.",
         "other": "The amount can't be read. Enter a number only, like 1500.50. The cell may hold a date or a formula with an error."
       },
+      "overtime_hours": {
+        "DECIMAL_HOURS": "Don't write hours as a decimal: two and a half hours is 2:30, not 2.5.",
+        "BOTH_FILLED": "This row has both hours and minutes. Enter the time in one of the two columns.",
+        "INVALID_VALUE": "The time can't be read. Enter hours and minutes like 2:30, or whole hours like 4.",
+        "OUT_OF_RANGE": "The time is zero, negative or longer than allowed (333 hours and 20 minutes).",
+        "NOT_ALLOWED": "Hours are for overtime only. Leave the cell empty.",
+        "other": "Enter the time in hours and minutes, like 2:30."
+      },
       "overtime_minutes": {
-        "REQUIRED": "Enter the overtime minutes.",
+        "REQUIRED": "Enter the overtime, like 2:30.",
         "OUT_OF_RANGE": "Overtime minutes are from 1 to 20000.",
         "NOT_ALLOWED": "Minutes are for overtime only. Leave the cell empty.",
         "other": "Enter the time in minutes as a whole number: 2:30 is 150."
@@ -931,6 +940,47 @@
     "title": "Delete “{{type}}” from the {{month}} salary?",
     "text": "It won't count in the salary. The deletion stays in the audit log.",
     "files": "Its files are removed with it."
+  },
+  "drop": {
+    "title": "Delete the {{month}} run?",
+    "about": "The run is deleted for good and can't be brought back. First check what will happen.",
+    "effects": "What deleting it does",
+    "gone": "Deleted for good",
+    "empty": "The run is empty: no calculated salaries and no items.",
+    "free": "Free again",
+    "month": "{{month}}: you can start a new run for it.",
+    "freeHelp": "The next run calculated for these employees takes them.",
+    "stays": "Not changed",
+    "staysText": "Employee records, contracts, attendance and leave. The deletion stays in the audit log.",
+    "noTransfer": "The system doesn't transfer salaries: deleting the run stops no transfer and returns no money.",
+    "later": "Later runs that are affected",
+    "laterOpen": "Calculate it again before you send it for approval.",
+    "laterSent": "Already sent. If somebody's pay changes, it won't be locked and has to be calculated again.",
+    "n": {
+      "people": "Calculated salaries: {{n}}",
+      "entries": "Additions, deductions and overtime entered in the run: {{n}}",
+      "files": "Files of these items: {{n}}",
+      "loan_installments": "Loan and advance installments: {{n}}",
+      "penalties": "Penalties: {{n}}",
+      "refunds": "Penalty refunds after an objection: {{n}}",
+      "corrections": "Corrections of earlier payslips: {{n}}",
+      "laterPeople": "Employees affected: {{n}}"
+    },
+    "sure": "I understand that the run is deleted for good",
+    "tick": "Tick this first.",
+    "confirm": "Delete the run for good",
+    "deleting": "Deleting…",
+    "keep": "No, keep the run",
+    "close": "Close",
+    "button": "Delete the run",
+    "changed": "The run changed after this was shown, so nothing was deleted. This is what would happen now: check it, then confirm.",
+    "refused": {
+      "gone": "This run was deleted already.",
+      "notOpen": "The run was sent for approval meanwhile, so it can't be deleted. Nothing was removed from it.",
+      "wasSent": "This run was sent for approval before, so it is kept, even after it came back. Correct it, calculate it again and send it again."
+    },
+    "whyNot": "This run can't be deleted because it was sent for approval before. Correct it, calculate it again, then send it again.",
+    "done": "The {{month}} run ({{entity}}) was deleted. You can start a new run for this month."
   },
   "hist": {
     "title": "Previous salaries",
