@@ -1385,3 +1385,6 @@
   card log + BOARD row (card stays active: slices 2-4). Lesson: when the web mirrors a server permission rule (`waysToClose` vs `cancel()`),
   match it branch by branch incl. which run statuses block which reason — here LOCKED blocks only MISTAKE; and map every 400 code of a
   field to its own text, not one catch-all per field.
+- 2026-12-17: demo walk 10 @d3269a97 (money path) → no wrong amount, no missing refusal; M1 of walk 8 closed; a sheet difference recorded for a month without a run waits
+  unseen (fault 1). Report `reports/reviews/2026-12-17_claude-qa_demo-walk-10.md`. Lessons: `payroll.demo` = EMP-0002 is the only sign-in with pay in Riyadh; the September draft is
+  Jeddah's; punches for a whole month come in by one CSV on `/time/punches`; a never-sent run can be deleted only through the server.
