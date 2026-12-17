@@ -184,7 +184,7 @@ export const ENTRY_TYPES = {
 export const OTHER_ENTRY_CODE = { ADDITION: 'OTHER_ADDITION', DEDUCTION: 'OTHER_DEDUCTION' } as const;
 
 /**
- * Lines the loans and discipline modules add to a payslip, plus TRANSPORT (named on the PDF too).
+ * Lines the loans and discipline modules and the corrections of earlier payslips add, plus TRANSPORT (named on the PDF too).
  * Not reserved for company components (unchanged rule; see T-0116 t167-2).
  */
 const MODULE_LINE_CODES = [
@@ -194,6 +194,8 @@ const MODULE_LINE_CODES = [
   'DISCIPLINARY_DEDUCTION',
   'SUSPENSION_UNPAID',
   'DISCIPLINARY_REFUND',
+  'CORRECTION_ADDED',
+  'CORRECTION_DEDUCTED',
   'TRANSPORT',
 ] as const;
 
@@ -391,28 +393,12 @@ export type ComponentErrors = Partial<Record<keyof ComponentValues, string>>;
 
 const CIVIL_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-/** The same name in another spelling, as the server folds the names of entries (`entry_names::match_key`). */
-const foldName = (name: string) =>
-  name.normalize('NFKD').replace(/[\p{M}\p{Cf}\u0640]/gu, '').toLowerCase().replace(/\u0649/g, '\u064a').replace(/\u0629/g, '\u0647').replace(/\s+/g, ' ').trim();
-const TRANSPORT_NAMES = new Set(['بدل النقل', 'بدل نقل'].map(foldName));
-
-/**
- * The code of an allowance, made from its Arabic name (nobody in HR should invent one). The same name must give the
- * same code for every employee: the run's columns, the payslips and the reports join by code. 64-bit FNV-1a.
- */
-export function componentCode(nameAr: string): string {
-  const name = foldName(nameAr);
-  if (TRANSPORT_NAMES.has(name)) return 'TRANSPORT';
-  let hash = 0xcbf29ce484222325n;
-  for (const byte of new TextEncoder().encode(name)) hash = BigInt.asUintN(64, (hash ^ BigInt(byte)) * 0x100000001b3n);
-  return `PAY_${hash.toString(36).toUpperCase()}`;
-}
-
 export function validateComponent(values: ComponentValues) {
   const errors: ComponentErrors = {};
   for (const field of ['name_ar', 'name_en'] as const) {
     const value = values[field].trim();
-    if (!value) errors[field] = 'form.required';
+    // Without an English name the server shows the Arabic one (T-0226).
+    if (!value && field === 'name_ar') errors[field] = 'form.required';
     else if (value.length > 100) errors[field] = 'form.tooLong';
   }
   const amount = parseSar(values.amount);
@@ -424,9 +410,8 @@ export function validateComponent(values: ComponentValues) {
   return {
     errors,
     body: {
-      code: componentCode(values.name_ar),
       name_ar: values.name_ar.trim(),
-      name_en: values.name_en.trim(),
+      name_en: values.name_en.trim() || null,
       amount: amount!,
       effective_from: values.effective_from,
       effective_to: values.effective_to || null,

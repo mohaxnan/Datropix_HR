@@ -77,6 +77,8 @@ export interface RunEntry {
 }
 
 /** What to check for the lawfulness of a deduction; a hint that refuses nothing (T-0170). */
+/** What deleting a run takes away and sets free (T-0226). */
+export type PayrollRunDeletion = Schemas['PayrollRunDeletion'];
 export type EntryLegalWarning = Schemas['EntryLegalWarning'];
 
 export interface RunEntryList {
@@ -273,14 +275,7 @@ export interface EmployeePay {
   monthly_total: number;
 }
 
-export interface PayComponentInput {
-  code: string;
-  name_ar: string;
-  name_en: string;
-  amount: number;
-  effective_from: string;
-  effective_to?: string | null;
-}
+export type PayComponentInput = Schemas['PayComponentInput'];
 
 export type WpsSkipReason = 'NET_NOT_POSITIVE' | 'NO_IBAN' | 'NO_ID_NUMBER';
 

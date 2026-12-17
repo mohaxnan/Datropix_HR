@@ -13,6 +13,7 @@ import type {
   PayHistory,
   PayLine,
   PayrollRun,
+  PayrollRunDeletion,
   PayrollRunInput,
   Payslip,
   PayslipEmployee,
@@ -47,6 +48,9 @@ const uuid = (prefix: string, n: number) => `${prefix}-0000-4000-8000-${pad(n)}`
 /** GOSI wage cap: 45,000 SAR. */
 const GOSI_CAP = 4_500_000;
 
+/** Shown by the deletion of a run; a later run of the same people notices them. */
+export type HeldByRun = Partial<Record<'loan_installments' | 'penalties' | 'refunds' | 'corrections', number>>;
+
 export interface PayrollDb {
   /** The uploaded files (`filesHandlers`), when the screen shows the files of the entries. */
   files: FilesDb | null;
@@ -71,6 +75,8 @@ export interface PayrollDb {
   seq: number;
   /** The approvals mock the runs are sent to ({@link linkPayrollApprovals}); unset = a made-up request id. */
   approvals?: ApprovalsDb;
+  /** What a run holds of other modules, by run id: free again when it is deleted (T-0226). */
+  held?: Map<string, HeldByRun>;
   /** What the check before the month finds beside the payslips (`payrollMonthHandlers`, T-0202). */
   month?: MonthMock;
 }
@@ -185,6 +191,28 @@ export function paidIn(db: PayrollDb, run: PayrollRun) {
 }
 
 /** An entry was added or deleted: a CALCULATED run is out of date until it is calculated again (T-0168 G2). */
+/** As `run_delete.rs`: what goes, what is free again, and the later runs that notice it. */
+function deletionOf(db: PayrollDb, run: PayrollRun): PayrollRunDeletion {
+  const entries = db.entries.filter((entry) => entry.run_id === run.id);
+  const held = { loan_installments: 0, penalties: 0, refunds: 0, corrections: 0, ...db.held?.get(run.id) };
+  const touches = Object.values(held).some((n) => n > 0);
+  const people = db.payslips.get(run.id) ?? [];
+  return {
+    run_id: run.id,
+    legal_entity_id: run.legal_entity_id,
+    month: run.month,
+    status: run.status,
+    people: people.length,
+    entries: entries.length,
+    files: entries.reduce((sum, entry) => sum + filesOf(db, entry, 'QUARANTINED', 'CLEAN', 'INFECTED', 'SCAN_FAILED'), 0),
+    ...held,
+    later_runs: db.runs
+      .filter((later) => touches && later.month > run.month && later.status !== 'LOCKED' && (db.payslips.get(later.id) ?? []).length > 0)
+      .sort((a, b) => a.month.localeCompare(b.month))
+      .map((later) => ({ run_id: later.id, legal_entity_id: later.legal_entity_id, month: later.month, status: later.status, people: 1 })),
+  };
+}
+
 function entriesChanged(run: PayrollRun) {
   if (run.status === 'CALCULATED') run.needs_recalculation = true;
 }
@@ -677,6 +705,9 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
   const findRun = (id: string) => db.runs.find((run) => run.id === id);
   const editable = (run: PayrollRun) => run.status === 'DRAFT' || run.status === 'CALCULATED';
   const notOpen = () => error(409, 'CONFLICT', [{ field: 'status', code: 'RUN_NOT_OPEN' }]);
+  /** Why a run is not deleted: closed, or sent before. */
+  const kept = (run: PayrollRun) =>
+    !editable(run) ? notOpen() : run.reviewed_at || run.approval_request_id ? error(409, 'CONFLICT', [{ field: 'status', code: 'WAS_SENT' }]) : null;
 
   return [
     ...createEntryFileHandlers(db, { paidIn, addEntry }),
@@ -713,10 +744,13 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
     http.post('*/v1/payroll/employees/:employeeId/pay', async ({ params, request }) => {
       const input = (await request.json()) as PayComponentInput;
       const id = String(params.employeeId);
-      if (db.components.some((component) => component.employee_id === id && component.code === input.code && !component.effective_to)) {
+      // As `components.rs`: the same name has the same code and English name in the whole company.
+      const same = db.components.find((component) => matchKey(component.name_ar) === matchKey(input.name_ar));
+      const code = input.code ?? same?.code ?? `PAY_${String(++db.seq).padStart(16, '0')}`;
+      if (db.components.some((component) => component.employee_id === id && component.code === code && !component.effective_to)) {
         return error(409, 'CONFLICT', [{ field: 'code', code: 'DUPLICATE' }]);
       }
-      const created: PayComponent = { id: uuid('91000000', 5000 + ++db.seq), employee_id: id, ...input, effective_to: input.effective_to ?? null, created_at: T0 };
+      const created: PayComponent = { id: uuid('91000000', 5000 + ++db.seq), employee_id: id, ...input, code, name_en: input.name_en ?? same?.name_en ?? input.name_ar, effective_to: input.effective_to ?? null, created_at: T0 };
       db.components.push(created);
       return HttpResponse.json(created, { status: 201 });
     }),
@@ -747,6 +781,27 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
     http.get('*/v1/payroll/runs/:runId', ({ params }) => {
       const run = findRun(String(params.runId));
       return run ? HttpResponse.json(run) : error(404, 'NOT_FOUND');
+    }),
+    http.get('*/v1/payroll/runs/:runId/deletion', ({ params }) => {
+      const run = findRun(String(params.runId));
+      return run ? (kept(run) ?? HttpResponse.json(deletionOf(db, run))) : error(404, 'NOT_FOUND');
+    }),
+    http.delete('*/v1/payroll/runs/:runId', ({ params }) => {
+      const run = findRun(String(params.runId));
+      if (!run) return error(404, 'NOT_FOUND');
+      const refused = kept(run);
+      if (refused) return refused;
+      for (const later of deletionOf(db, run).later_runs) {
+        const touched = findRun(later.run_id);
+        if (touched?.status === 'CALCULATED') touched.needs_recalculation = true;
+      }
+      const mine = new Set(db.entries.filter((entry) => entry.run_id === run.id).map(({ id }) => id));
+      for (const { record } of db.files?.files ?? []) if (record.owner_id && mine.has(record.owner_id)) record.status = 'REMOVED';
+      db.entries = db.entries.filter((entry) => !mine.has(entry.id));
+      db.payslips.delete(run.id);
+      db.held?.delete(run.id);
+      db.runs.splice(db.runs.indexOf(run), 1);
+      return new HttpResponse(null, { status: 204 });
     }),
     http.get('*/v1/payroll/runs/:runId/entries', ({ params }) => {
       const run = findRun(String(params.runId));
