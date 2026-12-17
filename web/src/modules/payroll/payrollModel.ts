@@ -234,7 +234,7 @@ export function carriedTotal(lines: readonly CarriedLine[]): number {
 
 /** The distinct reasons behind the carried lines, in a stable order: the legal caps first. */
 export function carryReasons(lines: readonly CarriedLine[]): CarryReason[] {
-  const order: CarryReason[] = ['ART_70_MONTHLY_PENALTY_CAP', 'ART_91_MONTHLY_DAMAGE_CAP', 'ART_93_HALF_WAGE_CAP', 'OBJECTION_PENDING', 'NO_CONTRACT'];
+  const order: CarryReason[] = ['ART_70_MONTHLY_PENALTY_CAP', 'ART_91_MONTHLY_DAMAGE_CAP', 'ART_93_HALF_WAGE_CAP', 'OBJECTION_WINDOW', 'OBJECTION_PENDING', 'NO_CONTRACT'];
   return order.filter((reason) => lines.some((line) => line.reason === reason));
 }
 

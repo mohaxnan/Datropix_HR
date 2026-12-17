@@ -247,6 +247,7 @@
     "objectionClosed": "No objection waits for an answer any more, so nothing was changed. Close this window to see the case as it is now.",
     "objectionWaits": "The employee objected to the amount. Answer him before a payment is recorded.",
     "decider": "You decided this amount, so you cannot answer the objection, and nothing was sent. A second person with the right “Open and decide damage or loss of custody items” is needed. If there is none, give it to somebody else under roles and permissions. Nothing is deducted until the objection is answered.",
+    "belowDeducted": "More than this amount was already deducted, so the answer was not sent.",
     "amountMoved": "What is left to pay changed a moment ago, so nothing was recorded. Close this window to see the amount now."
   },
   "own": {

@@ -423,6 +423,7 @@ const REFUSALS: Readonly<Record<string, string>> = {
   'status.OBJECTION_OPEN': 'objectionWaits',
   'status.DECIDER_CANNOT_ANSWER': 'decider',
   'amount.STALE': 'amountMoved',
+  'amount.BELOW_DEDUCTED': 'belowDeducted',
 };
 
 export function refusalOf(details: ReadonlyArray<{ field: string; code: string }>): string | null {

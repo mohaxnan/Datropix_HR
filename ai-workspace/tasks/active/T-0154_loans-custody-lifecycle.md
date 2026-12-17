@@ -327,7 +327,7 @@ request (notices never carry free text); an overdue return is told to who may ta
 2. **The employee** sees his cases on `/custody/mine`, reads what, why, how much and until when, objects once in his words, takes it back, and reads the answer.
    He and HR open the same address, `/custody/damage-cases/<id>`, each with his own words and steps.
 3. **After the decision**: somebody else answers (none, less, the same); HR records the payment of the whole rest or lets it go, with a warning while a run holds a part.
-4. **Money**: payslip and employee panel explain the line CUSTODY_DAMAGE; the carried part says why (Art. 91, objection, no contract); the late change has its words.
+4. **Money**: payslip and employee panel explain the line CUSTODY_DAMAGE; the carried part says why (Art. 91, may still object until a day, objection, no contract); the late change has its words.
 5. **End of service**: the open cases of the employee stand on the settlement, with the sentence that it does not take them by itself. After the confirmation the
    clearance can be printed there. An open case refuses it in words.
 6. **Small gaps**: earlier wordings of the undertaking, the wording an employee accepted, the reason when HR closes an approved request, the four notices.

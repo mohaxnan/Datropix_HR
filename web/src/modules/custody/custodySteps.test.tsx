@@ -85,7 +85,7 @@ describe('requests', () => {
     await user.type(within(dialog).getByLabelText('Reason'), 'No laptop before January');
     await user.click(within(dialog).getByRole('button', { name: 'Yes, close it' }));
     await waitFor(() => expect(api.db.requests[0]).toMatchObject({ status: 'CANCELLED', close_reason: 'No laptop before January' }));
-    await user.click(await button('All requests'));
+    await user.click(await button(/^All requests/));
     expect(await screen.findByText('No laptop before January')).toBeVisible();
   });
 
