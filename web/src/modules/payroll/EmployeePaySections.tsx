@@ -16,6 +16,7 @@ import { DeleteEntryDialog } from './EntryDialog';
 import { EntryFilesButton, EntryFilesDialog } from './EntryFiles';
 import { isOpenRun } from './entryMonth';
 import { PAYROLL_PATHS } from './paths';
+import { PaidLine } from './payments/paymentsUi';
 import { PAYROLL_MAX_PAGE, payrollApi } from './payrollApi';
 import type { EntryKind, PayHistory, PayHistoryMonth, PayrollRun, RunEntry } from './payrollTypes';
 import { EntryValue, RecalculateNotice, RunStatusBadge, Sar, moneyClasses, tdClasses, thClasses, useLegalEntities, useLineLabel } from './payrollUi';
@@ -408,6 +409,7 @@ function PreviousSalaries({ history, employeeId }: { history: PayHistory; employ
                       <th scope="row" className={thClasses}>
                         {monthLabel(month.month)}
                         {entityOf(month) ? <span className="block text-xs font-normal text-muted-foreground">{entityOf(month)}</span> : null}
+                        <PaidLine payment={month.payment} />
                       </th>
                       <td className={moneyClasses}><Sar halalas={payslip.gross_amount} /></td>
                       <td className={moneyClasses}><Sar halalas={payslip.deduction_amount} /></td>
@@ -440,6 +442,7 @@ function PreviousSalaries({ history, employeeId }: { history: PayHistory; employ
                   className="block rounded-card border border-border bg-card p-4 outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <SalaryCard label={monthLabel(month.month)} note={entityOf(month)} amounts={payslip} />
+                  <PaidLine payment={month.payment} />
                 </Link>
               </li>
             ))}

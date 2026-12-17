@@ -1375,3 +1375,6 @@
   true per source", read the server's `match reading` AND what runs after it for every source (here `differences::due` runs for
   NONE/LIVE too) — "attendance changes no pay" was almost true. Harness: a new worktree outside the session dir is unreadable →
   switch the finished review worktree to the records branch instead.
+- 2026-12-17: fast lane #518 (T-0150 slice 1 web, payments page) @ 0f2d4d7e → APPROVE, merged locally (noreply) onto 9ef30cb8; q518-1..4.
+  Lesson: for "nobody is lost between the sums", open the server's summary struct and check every field is shown somewhere — here
+  `not_received` was split out of `paid` on the server while the web's "paid" tab still holds those rows.

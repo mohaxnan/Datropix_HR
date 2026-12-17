@@ -3,12 +3,14 @@ import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, EmptyState, LoadingState, SaveFailureMessage } from '@/components/states';
 import { useApiClient } from '@/lib/api';
 import { useDateFormatters } from '@/lib/date';
+import { useIsWide } from '@/lib/useIsWide';
 import { LoadMore, TableRegion } from '@/modules/approvals/approvalsUi';
 import { usePaged } from '@/modules/approvals/usePaged';
 import { Sar } from '@/modules/payroll/payrollUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { meApi } from './meApi';
-import { PayslipDownloadButton, usePayslipDownload } from './meUi';
+import type { MyPayslipItem } from './meTypes';
+import { PaidNote, PayslipDownloadButton, usePayslipDownload } from './meUi';
 import { useMeTranslation } from './useMeTranslation';
 
 const th = 'px-3 py-2.5 text-start font-medium';
@@ -16,8 +18,8 @@ const td = 'px-3 py-2.5 text-start align-top';
 const money = 'px-3 py-2.5 text-end align-top tabular-nums whitespace-nowrap';
 
 /**
- * `/me/payslips` — my payslips of LOCKED months (newest first) with the PDF download. On phones the
- * table scrolls inside its own region (TableRegion); the month and the download stay first / last.
+ * `/me/payslips` — my payslips of LOCKED months (newest first) with the PDF download. On a phone
+ * each month is a card (T-0150).
  */
 export function MyPayslipsPage() {
   const { t } = useMeTranslation();
@@ -27,6 +29,17 @@ export function MyPayslipsPage() {
   const list = usePaged((cursor) => meApi.payslips(client, { cursor }), [client]);
   const downloads = usePayslipDownload();
   const caption = t('payslips.caption');
+  const wide = useIsWide();
+  const download = (slip: MyPayslipItem) => (
+    <>
+      <PayslipDownloadButton monthLabel={monthLabel(slip.month)} busy={downloads.busy === slip.run_id} onClick={() => void downloads.download(slip)} />
+      {downloads.failed?.runId === slip.run_id ? (
+        <div className="mt-2">
+          <SaveFailureMessage failure={downloads.failed.failure} />
+        </div>
+      ) : null}
+    </>
+  );
 
   return (
     <>
@@ -39,7 +52,27 @@ export function MyPayslipsPage() {
         <EmptyState icon={WalletIcon} title={t('payslips.emptyTitle')} description={t('payslips.empty')} />
       ) : (
         <>
-          <TableRegion label={caption}>
+          {wide ? null : (
+            <ul aria-label={caption} className="flex flex-col gap-3">
+              {list.items.map((slip) => (
+                <li key={slip.run_id} className="flex flex-col gap-2 rounded-card border border-border bg-card p-4 text-sm">
+                  <p className="flex flex-wrap items-baseline justify-between gap-2">
+                    <span className="font-medium">{monthLabel(slip.month)}</span>
+                    <span className="text-lg font-semibold">
+                      <Sar halalas={slip.net_amount} unit />
+                    </span>
+                  </p>
+                  <PaidNote payment={slip.payment} />
+                  <p className="flex flex-wrap gap-x-4 text-xs text-muted-foreground">
+                    <span>{t('payslips.colGross')} <Sar halalas={slip.gross_amount} /></span>
+                    <span>{t('payslips.colDeductions')} <Sar halalas={slip.deduction_amount} /></span>
+                  </p>
+                  <div>{download(slip)}</div>
+                </li>
+              ))}
+            </ul>
+          )}
+          {wide ? <TableRegion label={caption}>
             <table className="w-full text-sm">
               <caption className="sr-only">{caption}</caption>
               <thead className="bg-muted text-muted-foreground">
@@ -61,6 +94,7 @@ export function MyPayslipsPage() {
                         <span className="block text-xs font-normal text-muted-foreground">
                           {t('payslips.period', { from: dates.civil(slip.period_start), to: dates.civil(slip.period_end) })}
                         </span>
+                        <span className="block max-w-72 font-normal"><PaidNote payment={slip.payment} /></span>
                       </th>
                       <td className={money}>
                         <Sar halalas={slip.gross_amount} />
@@ -72,23 +106,14 @@ export function MyPayslipsPage() {
                         <Sar halalas={slip.net_amount} unit />
                       </td>
                       <td className={td}>
-                        <PayslipDownloadButton
-                          monthLabel={label}
-                          busy={downloads.busy === slip.run_id}
-                          onClick={() => void downloads.download(slip)}
-                        />
-                        {downloads.failed?.runId === slip.run_id ? (
-                          <div className="mt-2">
-                            <SaveFailureMessage failure={downloads.failed.failure} />
-                          </div>
-                        ) : null}
+                        {download(slip)}
                       </td>
                     </tr>
                   );
                 })}
               </tbody>
             </table>
-          </TableRegion>
+          </TableRegion> : null}
           <LoadMore hasMore={list.hasMore} loading={list.loadingMore} failure={list.moreFailure} onClick={() => void list.loadMore()} />
         </>
       )}
