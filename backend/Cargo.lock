@@ -5679,6 +5679,7 @@ dependencies = [
  "jobs",
  "kernel",
  "leave",
+ "payroll",
  "people",
  "serde",
  "serde_json",

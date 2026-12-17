@@ -10,7 +10,7 @@
 //!   penalty is DEDUCTED once its whole amount is.
 //!
 //! A penalty held by a run that is never locked stays held (same trade-off as loan installments,
-//! hardening backlog).
+//! hardening backlog), until a run that was never sent is deleted ([`release_run`], T-0226).
 //!
 //! Objections (T-0142): a penalty whose objection is open (SUBMITTED) is not held by a new
 //! calculation — it is reported as carried with [`CapReason::Objection`]. A decided objection sets
@@ -138,6 +138,38 @@ pub fn allocate(payable: &[Payable], limits: PenaltyLimits) -> (Vec<(Uuid, i64)>
     (taken, held)
 }
 
+/// What [`release_run`] freed: the employee of each one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Released {
+    pub penalties: Vec<Uuid>,
+    /// Refunds of decided objections: still owed, the next run holds them.
+    pub refunds: Vec<Uuid>,
+}
+
+/// Frees the penalties and refunds `run_id` holds: the run is calculated again, or deleted (T-0226).
+pub async fn release_run(tx: &mut TenantTx, run_id: Uuid) -> Result<Released, AppError> {
+    let tenant = *tx.tenant().tenant_id.as_uuid();
+    let penalties = sqlx::query_scalar(
+        "UPDATE discipline_violations SET payroll_run_id = NULL, held_amount = 0 \
+         WHERE tenant_id = $1 AND payroll_run_id = $2 AND deducted_at IS NULL RETURNING employee_id",
+    )
+    .bind(tenant)
+    .bind(run_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("release penalties"))?;
+    let refunds = sqlx::query_scalar(
+        "UPDATE discipline_objections SET refund_run_id = NULL, refund_held = 0 \
+         WHERE tenant_id = $1 AND refund_run_id = $2 RETURNING employee_id",
+    )
+    .bind(tenant)
+    .bind(run_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("release refunds"))?;
+    Ok(Released { penalties, refunds })
+}
+
 /// Holds the due penalties of the employees in `limits` for `run_id` (month starting
 /// `month_start`) within their limits, and the refunds they are owed, and returns what is held /
 /// carried / refunded per employee. A penalty under an open objection is carried, never held.
@@ -148,24 +180,7 @@ pub async fn hold_for_run(
     limits: &HashMap<Uuid, PenaltyLimits>,
 ) -> Result<HashMap<Uuid, Held>, AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
-    sqlx::query(
-        "UPDATE discipline_violations SET payroll_run_id = NULL, held_amount = 0 \
-         WHERE tenant_id = $1 AND payroll_run_id = $2 AND deducted_at IS NULL",
-    )
-    .bind(tenant)
-    .bind(run_id)
-    .execute(&mut **tx)
-    .await
-    .map_err(query_failed("release penalties"))?;
-    sqlx::query(
-        "UPDATE discipline_objections SET refund_run_id = NULL, refund_held = 0 \
-         WHERE tenant_id = $1 AND refund_run_id = $2",
-    )
-    .bind(tenant)
-    .bind(run_id)
-    .execute(&mut **tx)
-    .await
-    .map_err(query_failed("release refunds"))?;
+    release_run(tx, run_id).await?;
     let employees: Vec<Uuid> = limits.keys().copied().collect();
     let rows: Vec<(Uuid, Uuid, String, i64, bool)> = sqlx::query_as(concat!(
         "SELECT v.id, v.employee_id, v.penalty_kind, ",

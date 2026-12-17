@@ -75,9 +75,9 @@ R = `payroll.run.manage`, today's right; keep it behind one constant so T-0181 c
 | 2 | `HANDED_OVER` / `NOT_RECEIVED` → where it was before | R, not own | reason 10–300. "Before" = `DUE`, `PREPARED` or `CARRIED` | 1 |
 | 3 | `HANDED_OVER` → `RECEIVED` | the employee himself | one press. `receipt_via = EMPLOYEE` | 2 |
 | 4 | `HANDED_OVER` → `RECEIVED` | R, not own | date on the signed sheet. `receipt_via = SIGNED_SHEET` | 2 |
-| 5 | `HANDED_OVER` → `NOT_RECEIVED` | the employee himself | note 0–300 optional | 2 |
-| 6 | `NOT_RECEIVED` → `RECEIVED` | the employee himself, or R with a sheet signed **on or after** the day he denied it | HR cannot overrule him with an older sheet | 2 |
-| 7 | `RECEIVED` (signed sheet) → `HANDED_OVER` | R, not own | reason 10–300 | 2 |
+| 5 | `HANDED_OVER` / `RECEIVED` (signed sheet) → `NOT_RECEIVED` | the employee himself | note 0–300 optional. The sheet stays in the history | 2 |
+| 6 | `NOT_RECEIVED` → `RECEIVED` | the employee himself, or R with a sheet signed **on or after** the day he denied it | HR cannot overrule him with an older sheet, also not after undoing the payment and recording it again | 2 |
+| 7 | `RECEIVED` (signed sheet) → where it was before the sheet | R, not own | reason 10–300. `NOT_RECEIVED` when he had said so | 2 |
 | 8 | `DUE` → `CARRIED` | R, not own | §6 | 3 |
 | 9 | `CARRIED` → `DUE` | R, not own; or the system when he is not in that run | by R: only while that run is DRAFT or CALCULATED, or does not exist | 3 |
 | 10 | `CARRIED` → `HANDED_OVER` / `ON_LIST` / `HELD` | R, not own | once the run it goes with is LOCKED. Its "home" stays that run | 3, 4, 5 |
@@ -93,6 +93,7 @@ R = `payroll.run.manage`, today's right; keep it behind one constant so T-0181 c
 Consequences worth reading twice:
 - The employee's own "received" is never removed by HR. Only a returned transfer (18) ends it, and he is told.
 - Silence is never turned into "received".
+- A signed sheet never silences the employee (decision of claude-orch, 2026-12-17): he is told that HR recorded one, and he may still say "not received". The salary then counts as not received until HR settles it with him.
 - Own salary: he may be **on** a list with others, but somebody else records his payment. The same rule as for loans.
 
 ### 4.1 Refusals and their sentences
@@ -156,7 +157,7 @@ One save = one date, one method, one reference, 1–500 people. People paid in c
 
 ### 5.3 The employee's answer
 - Asked once, when `HANDED_OVER` is recorded, with a notice. One reminder after `payroll.receipt_reminder_days` (default 3, 1–30). No third message.
-- He can answer as long as the status is `HANDED_OVER` or `NOT_RECEIVED`, also after his reminder.
+- He can answer as long as the status is `HANDED_OVER` or `NOT_RECEIVED`, also after his reminder. After a signed sheet (`RECEIVED`) he can still say "not received". Only his own "received" ends it.
 - "Not received" reaches everyone with R at once, stands first on the page, and offers three ways on: undo the record and pay; record that the transfer came back; record a newly signed sheet. The system chooses none of them.
 - No login, or the login is closed: HR sees «لا حساب له في النظام: سجّل الكشف الموقّع» / "No login: record the signed sheet" on the row.
 - Notices say the month, never the amount, IBAN, reference or reason.
@@ -409,7 +410,7 @@ All under `/v1`. Every change takes `idempotency_key` and, per amount, `expected
 `{id}` of the run is always the run where HR stands (the home run). An amount from an earlier month is named by its own payslip id.
 `allowed_actions` comes from the same table of moves the server checks, so a button never promises what is refused.
 Events: `payroll.run.locked` opens the task "pay salaries" (slice 2); it closes when the month is `DONE`. If someone becomes open again, a new task names only him.
-Notices: `SALARY_PAID` (employee), `SALARY_RECEIPT_REMINDER` (employee), `SALARY_NOT_RECEIVED` (R), `SALARY_RECORD_UNDONE` (employee, only if he was told), slice 3 `SALARY_CARRY_FAILED` (R), slice 4 `PAYMENT_LIST_LATE` (R), slice 5 `SALARY_HELD` (account owner), `SALARY_HOLD_REVIEW` (R). In slice 1 nobody is notified: the employee sees the status on his payslip.
+Notices: `SALARY_PAID` (employee), `SALARY_RECEIPT_REMINDER` (employee), `SALARY_NOT_RECEIVED` (R), `SALARY_SHEET_RECORDED` (employee: HR recorded his signed sheet), `SALARY_RECORD_UNDONE` (employee, only if he was told), slice 3 `SALARY_CARRY_FAILED` (R), slice 4 `PAYMENT_LIST_LATE` (R), slice 5 `SALARY_HELD` (account owner), `SALARY_HOLD_REVIEW` (R). In slice 1 nobody is notified: the employee sees the status on his payslip.
 
 ## 12. Slices
 | # | HR can now | Who, in order | Size |
@@ -510,6 +511,7 @@ Statuses: §3. Refusals: §4.1. Counts use the plural forms of README; the main 
 | `hist.note` (changed) | تعرض القائمة الأشهر المقفلة. «صُرف» تعني أن الموارد البشرية سجّلت الدفع، و«تأكد الاستلام» تعني أن الموظف أكّده أو وقّع عليه. | The list shows locked months. "Paid" means HR recorded the payment; "receipt confirmed" means the employee confirmed or signed. |
 | `notice.paid` | سُجّل صرف راتب {month}. افتح القسيمة وأكّد الاستلام. | The salary of {month} was recorded as paid. Open the payslip and confirm. |
 | `notice.denied` | {name} يقول إن راتب {month} لم يصل. | {name} says the salary of {month} did not arrive. |
+| `notice.sheet` | سجّلت الموارد البشرية أنك وقّعت على استلام راتب {month}. إن لم يصلك المبلغ فافتح القسيمة واختر «لم أستلم». | HR recorded that you signed for the salary of {month}. If the money did not arrive, open the payslip and choose "I did not receive it". |
 | `notice.undone` | أُلغي تسجيل صرف راتب {month}. للاستفسار راجع الموارد البشرية. | The payment record for {month} was withdrawn. Ask HR if you have a question. |
 
 ## 14. Decisions taken

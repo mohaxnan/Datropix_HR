@@ -320,3 +320,5 @@ Decisions:
 - 2026-12-17 claude-web: after the review of #529 (APPROVE). q529-3: names, amounts and mark are one list (the mark is read before and after the payslips and must be the same);
   409 CHANGED shows the new list and asks from the start. q529-1: "live" and "no effect" say that recorded differences of earlier months still enter. Also q529-2 (refused while
   the block cannot be read), q529-4, q529-5 (the short absence speaks of the numbers of the confirmed sheet, not of the salary).
+- 2026-12-17 claude-backend: #527 (T-0203 with part 3) and main with #528 (0055 to 0058) merged into #525, so "one changed day is settled once" lands with
+  part 3. Fixtures of payments and corrections read attendance live (their version from #527). What stands under "For the open payroll PRs" is done.

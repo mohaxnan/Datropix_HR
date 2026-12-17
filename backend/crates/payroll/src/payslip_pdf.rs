@@ -175,6 +175,17 @@ pub(crate) const SYSTEM_LABELS: &[(&str, &str, &str)] = &[
     // Days HR adds or takes off by hand (T-0198d).
     ("WORK_DAYS_ADDED", "إضافة أيام عمل", "Work days added"),
     ("WORK_DAYS_DEDUCTED", "حسم أيام عمل", "Work days deducted"),
+    // The difference of a corrected earlier payslip (T-0203); the line itself also names the month.
+    (
+        "CORRECTION_ADDED",
+        "فرق تصحيح قسيمة سابقة",
+        "Correction of an earlier payslip",
+    ),
+    (
+        "CORRECTION_DEDUCTED",
+        "استرداد فرق تصحيح قسيمة سابقة",
+        "Taken back: correction of an earlier payslip",
+    ),
     ("ABSENCE", "حسم الغياب", "Absence"),
     ("UNPAID_LEAVE", "إجازة بدون راتب", "Unpaid leave"),
     (
@@ -731,12 +742,7 @@ pub async fn prepare_file(
     language: PayslipLanguage,
     today: NaiveDate,
 ) -> Result<Prepared, AppError> {
-    let (company_ar, company_en) = tenancy::legal_entities::names(tx)
-        .await?
-        .into_iter()
-        .find(|(id, _, _)| *id == run.legal_entity_id)
-        .map(|(_, ar, en)| (ar, en))
-        .ok_or_else(AppError::internal)?;
+    let (company_ar, company_en) = company_of(tx, run).await?;
     let mut slips = Vec::with_capacity(payslips.len());
     for payslip in payslips {
         let company = (company_ar.clone(), company_en.clone());
@@ -752,6 +758,26 @@ pub async fn prepare_file(
         count: payslips.len(),
         file_name,
     })
+}
+
+/// (Arabic, English) name of the legal entity of `run`.
+async fn company_of(tx: &mut TenantTx, run: &PayrollRun) -> Result<(String, String), AppError> {
+    tenancy::legal_entities::names(tx)
+        .await?
+        .into_iter()
+        .find(|(id, _, _)| *id == run.legal_entity_id)
+        .map(|(_, ar, en)| (ar, en))
+        .ok_or_else(AppError::internal)
+}
+
+/// Who and where, as the payslip prints it (also the paper of a correction, T-0203).
+pub(crate) async fn full_header(
+    tx: &mut TenantTx,
+    payslip: &Payslip,
+    run: &PayrollRun,
+) -> Result<PayslipHeader, AppError> {
+    let company = company_of(tx, run).await?;
+    header_of(tx, payslip, run, company).await
 }
 
 async fn header_of(
@@ -794,6 +820,7 @@ mod tests {
             name_ar: None,
             name_en: None,
             overtime: None,
+            correction: None,
         }
     }
 
@@ -818,6 +845,7 @@ mod tests {
             approved_at: None,
             locked_at: None,
             created_at: Timestamp::from_datetime(chrono::DateTime::UNIX_EPOCH),
+            payment: None,
         }
     }
 
@@ -870,6 +898,7 @@ mod tests {
             },
             warnings: vec![],
             component_names: vec![],
+            payment: None,
         }
     }
 

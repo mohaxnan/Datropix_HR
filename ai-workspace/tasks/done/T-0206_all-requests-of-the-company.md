@@ -78,7 +78,8 @@ who got the step. The system does not ask for proof that the approver is away: t
 - Never on a request one sent or that is about oneself, neither for the one who acts nor for the one who gets the step.
 - Nobody decides two steps of one round this way: refused if he approved one already or if a later one waits for him alone, and
   asked again when he approves. A path that itself names a person twice stays as it was.
-- Payroll: whoever opened, calculated or sent the run, or wrote, changed, took out or uploaded an entry, cannot approve it this way.
+- Payroll: whoever opened, calculated or sent the run, or wrote, changed, took out or uploaded an entry, cannot approve it this way; nor
+  can whoever made a correction of an earlier payslip that the run pays or takes back (T-0203).
 - A step that waits for a role: only while one person alone could decide it. With two, the other one decides.
 - Two at the same moment: one decision counts, the other one gets "changed since you opened it".
 
@@ -102,7 +103,8 @@ who got the step. The system does not ask for proof that the approver is away: t
 - Nobody decides two steps of one round this way: refused if he approved one already or if a later one waits for him alone, and
   asked again when he approves. A path that itself names a person twice stays as it was. Giving a step to somebody of one's own choice
   counts like deciding it, in both directions and for payroll too.
-- Payroll: whoever opened, calculated or sent the run, or wrote, changed, took out or uploaded an entry, cannot approve it this way.
+- Payroll: whoever opened, calculated or sent the run, or wrote, changed, took out or uploaded an entry, cannot approve it this way; nor
+  can whoever made a correction of an earlier payslip that the run pays or takes back (T-0203).
 - A step that waits for a role: only while one person alone could decide it. With two, the other one decides.
 - Two at the same moment: one decision counts, the other one gets "changed since you opened it".
 

@@ -66,8 +66,9 @@ pub use month_end::{
     MONTH_END_JOB, MonthEndHandler, Ran, entities as month_end_entities, run as run_month_end,
 };
 pub use pay::{
-    AddedDifference, CorrectedMonth, PayDays, PayMonth, PaySheet, PayVersion, added_differences,
-    confirmations, corrected_month, pay_month, versions_in_force,
+    AddedDifference, ChangedDays, CorrectedMonth, PayDays, PayMonth, PaySheet, PayVersion,
+    added_differences, confirmations, corrected_month, differences_of, pay_month,
+    versions_in_force,
 };
 pub use read::{ItemFilter, PeopleFilter, employees, items, sheet};
 pub(crate) use reconcile::{Affected, any_confirmed, refuse_confirmed_days};
