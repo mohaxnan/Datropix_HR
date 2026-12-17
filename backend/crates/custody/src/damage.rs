@@ -571,7 +571,7 @@ pub async fn decide(
     };
     let from_payroll = matches!(charge, Some((_, CustodyRecovery::Payroll)));
     sqlx::query(
-        "UPDATE custody_damage_cases SET status = $3, decided_at = now(), decided_by_membership_id = $4, \
+        "UPDATE custody_damage_cases SET status = $3, decided_at = $10, decided_by_membership_id = $4, \
          decision_reason = $5, charge_amount = $6::bigint, due_amount = $6::bigint, recovery = $7, \
          objection_deadline = $8, deduct_month = $9, closed_at = CASE WHEN $6::bigint IS NULL THEN now() END, \
          closed_by_membership_id = CASE WHEN $6::bigint IS NULL THEN $4 END WHERE tenant_id = $1 AND id = $2",
@@ -585,6 +585,8 @@ pub async fn decide(
     .bind(charge.map(|(_, recovery)| recovery.db_value()))
     .bind(deadline)
     .bind(deadline.filter(|_| from_payroll).map(first_month_after))
+    // The same clock as the last day to object.
+    .bind(module.clock.now())
     .execute(&mut *tx)
     .await
     .map_err(query_failed("decide damage case"))?;
