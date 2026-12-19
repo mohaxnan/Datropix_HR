@@ -13,7 +13,7 @@ import { PRIOR_OVERPAYMENT, entryServerErrors, formatSar, sarInputValue } from '
 import type { PayrollRun, RunEntry, StopEntry } from '../payrollTypes';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { FinishPanel, type Pending, finishLabel, seenOf, useFinishMove } from './HalfMoves';
-import { couldStay, laterMonths, partOf, restOf } from './sendingModel';
+import { cameFrom, couldStay, laterMonths, partOf, restOf, unfinishedSource } from './sendingModel';
 
 /**
  * A part of a typed deduction stays in this month, or nothing, and the rest is entered in a later one. Two steps: the
@@ -83,6 +83,19 @@ export function MoveEntryDialog({
     else setFailure(outcome.failure);
   }
 
+  /**
+   * q552-1: this entry is the rest of a split or move whose entry in an earlier month still holds the whole amount.
+   * Read now from the earlier runs (only for an entry that is a rest); a failed read refuses too.
+   */
+  async function unfinishedSourceNow(): Promise<{ run: PayrollRun } | { failure: ApiFailure } | null> {
+    if (!cameFrom(entry) || runs.state.status !== 'ready') return null;
+    const earlier = runs.state.data.items.filter((one) => one.legal_entity_id === run.legal_entity_id && one.month < run.month);
+    const lists = await Promise.all(earlier.map((one) => callApi(() => payrollApi.listEntries(client, one.id))));
+    const failed = lists.find((one) => !one.ok);
+    if (failed && !failed.ok) return { failure: failed.failure };
+    return unfinishedSource(entry, earlier.map((one, index) => ({ run: one, entries: lists[index]!.ok ? lists[index]!.data.items : [] })));
+  }
+
   async function submit() {
     setFailure(null);
     setRefused(null);
@@ -94,6 +107,13 @@ export function MoveEntryDialog({
     if ('error' in typed) return true;
     if (!target) return false;
     setSaving(true);
+    const source = await unfinishedSourceNow();
+    if (source !== null) {
+      setSaving(false);
+      if ('failure' in source) setFailure(source.failure);
+      else setRefused(t('move.sourceHalfWay', { month: monthLabel(source.run.month) }));
+      return false;
+    }
     const body = { ...restOf(entry, typed.stays, t('move.noteFrom', { month: monthLabel(run.month) })), idempotency_key: key };
     const outcome = await callApi(() => payrollApi.addEntry(client, target.id, body));
     if (!outcome.ok) {

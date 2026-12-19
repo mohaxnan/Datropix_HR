@@ -1068,3 +1068,5 @@
 - 2026-12-19 q552-1: links are now `#from-xxxxxxxx` (in the rest) and `#to-xxxxxxxx` (in the entry here, lowered): `fromMark`, `toMark`, `loweredNote`,
   `cameFrom`, `withoutLinks`. `restOf(entry, stays, fromText)` writes the one "from" itself and never copies old link lines. Lesson: a link copied with a note
   is a lie about a later step — every chain test must go two steps deep and look from the first month.
+- Then: a rest whose source is still half-way is refused in `MoveEntryDialog` (`unfinishedSourceNow` → `unfinishedSource`, key `move.sourceHalfWay`).
+  Rule kept everywhere: every half-way state is exactly one link. Background `sleep N` is the only allowed way to wait for CI here (loops need approval).

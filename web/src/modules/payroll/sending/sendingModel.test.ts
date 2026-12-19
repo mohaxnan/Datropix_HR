@@ -15,6 +15,7 @@ import {
   partOf,
   restOf,
   toMark,
+  unfinishedSource,
   validateCourt,
   withoutLinks,
 } from './sendingModel';
@@ -122,6 +123,17 @@ describe('a split or move left half-way (q546-1)', () => {
       const second = step(first.later, 20_000, ids.c, june.id);
       expect(halfMoves([first.later], [{ run: june, entries: [second.later] }])).toEqual([{ entry: first.later, later: second.later, laterRun: june }]);
       expect(halfMoves([first.left!], [{ run: may, entries: [first.later] }, { run: june, entries: [second.later] }])).toEqual([]);
+    });
+
+    it('a rest whose earlier entry still holds the whole amount may not be split or moved again', () => {
+      // April not lowered: refused, April named.
+      expect(unfinishedSource(first.later, [{ run: april, entries: [a] }])).toEqual({ source: a, run: april });
+      // April lowered (names May), or moved whole and deleted: allowed.
+      expect(unfinishedSource(first.later, [{ run: april, entries: [first.left!] }])).toBeNull();
+      expect(unfinishedSource(first.later, [{ run: april, entries: [] }])).toBeNull();
+      // Not a rest at all; another person's entry with the same short id is not its source.
+      expect(unfinishedSource(a, [])).toBeNull();
+      expect(unfinishedSource(first.later, [{ run: april, entries: [{ ...a, employee_id: 'q' }] }])).toBeNull();
     });
 
     it('the new entry carries only its own link; the free text goes with it', () => {

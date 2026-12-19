@@ -1884,6 +1884,7 @@
     "doneAll": "“{{name}}” was moved to {{month}}. Recalculate the run.",
     "noteFrom": "Rest of an entry from {{month}}",
     "noteTo": "Its rest is in {{month}}",
+    "sourceHalfWay": "This entry is the rest of a split or move from {{month}} that was not finished: the entry there still holds the whole amount. Finish it or take the rest back on the run of {{month}} first; then this entry can be split or moved. Nothing was changed.",
     "choose": "What do you want to do?",
     "choiceFinishPart": "Finish: {{amount}} stays here",
     "choiceFinishAll": "Finish: the entry is deleted here",

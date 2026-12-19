@@ -147,6 +147,25 @@ describe('more than half of the wage', () => {
     await waitFor(() => expect(screen.queryByText(/, and the entry here is still/)).toBeNull());
   });
 
+  it('a rest whose own split is not finished cannot be split or moved again: the earlier month is named, nothing is entered', async () => {
+    const api = await setup();
+    const amount = await api.tooMuch();
+    const here = api.typed()[0]!;
+    // This month's entry was not lowered: the whole amount is here and again, as its "rest", in the next month.
+    const next = (await payrollApi.createRun(api.client, { legal_entity_id: api.run.legal_entity_id, month: shiftMonth(MONTH, 1) })).data!;
+    await payrollApi.createRun(api.client, { legal_entity_id: api.run.legal_entity_id, month: shiftMonth(MONTH, 2) });
+    await payrollApi.addEntry(api.client, next.id, restOf(here, 0, `from ${MONTH}`));
+    await payrollApi.calculate(api.client, next.id);
+    const before = api.typed().map((one) => [one.run_id, one.amount]);
+    const { user } = renderScreen(<PayrollRunPage runId={next.id} />, { client: api.client, permissions: ALL, locale: 'en' });
+    await user.click(within(await stops()).getByRole('button', { name: /^Split or move/ }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(await within(dialog).findByRole('button', { name: /^(Split|Move) the entry$/ }));
+    expect(await within(dialog).findByText(/is the rest of a split or move from .* that was not finished/)).toBeVisible();
+    expect(api.typed().map((one) => [one.run_id, one.amount])).toEqual(before);
+    expect(before).toEqual([[api.run.id, amount], [next.id, amount]]);
+  });
+
   it('found again when the page is opened later, and the rest can be taken back instead', async () => {
     const api = await setup();
     const amount = await api.tooMuch();

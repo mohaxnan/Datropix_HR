@@ -126,6 +126,22 @@ export function halfMoves(here: readonly RunEntry[], later: readonly { run: Payr
 }
 
 /**
+ * When `entry` is the rest of a split or move whose entry in the earlier month still holds the whole amount: that
+ * entry and its run. Such a rest is never split or moved again (q552-1): its new entry would name only the rest, and
+ * the earlier month would no longer be found half-way. `earlier` = runs before this one; an entry not among them was
+ * deleted, i.e. the step was finished.
+ */
+export function unfinishedSource(entry: RunEntry, earlier: readonly { run: PayrollRun; entries: readonly RunEntry[] }[]): { source: RunEntry; run: PayrollRun } | null {
+  const from = cameFrom(entry);
+  if (!from) return null;
+  for (const { run, entries } of earlier) {
+    const source = entries.find((one) => one.employee_id === entry.employee_id && one.kind === entry.kind && shortId(one.id) === from);
+    if (source) return pointsTo(source, entry) ? null : { source, run };
+  }
+  return null;
+}
+
+/**
  * What finishing would leave here, from the entries as they are now: the rest is taken off the entry here; `stays`
  * null = nothing is left, the entry is deleted. Null when it cannot be finished: the entry here is now smaller than the
  * rest, or one is in days and the other in riyals. Then only taking the later entry back is offered.
