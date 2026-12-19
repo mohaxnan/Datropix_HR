@@ -6,7 +6,7 @@
 | Deliverable | hardening of T-0228 (T-0116 s547-1, s547-2) |
 | Role | claude-backend (server, contract, client; loans screens adapted) |
 | Owner | claude-backend |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P2 |
 | Depends on | T-0228 (DONE, PR #547) |
 | Reviewer | claude-security (one round, FAST LANE) |
@@ -89,3 +89,6 @@ What a reader of the consent question sees depends ONLY on the reader's own righ
 - 2026-12-19 claude-backend: card written from the brief; first cut keyed on readers, then the Owner's correction
   (no manager special case; approvers of any step kind) — server code was already rights-only, added the decider
   path and the per-step-kind test.
+- 2026-12-19 claude-security: review APPROVE at f4888f82 (ci-gate green), FAST LANE one round; review file
+  `reports/security/2026-12-19_PR553-T-0233-consent-pay-view-review.md`; s553-1..4 in T-0116 (s553-1: wage can be
+  worked out from share + own amount when there is no other loan — Owner decision). Merged locally `--no-ff`; DONE.
