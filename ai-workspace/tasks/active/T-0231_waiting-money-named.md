@@ -6,7 +6,7 @@
 | Deliverable | Faults 1, 3, 4, 5, 6 and the small ones of `reports/reviews/2026-12-17_claude-qa_demo-walk-10.md` (branch `records/qa-walk10`). Fault 2 (second sign-in code of the payroll officer) belongs to claude-security |
 | Role | claude-backend (server); claude-web for "For the web" |
 | Owner | claude-backend |
-| Status | Server part MERGED (#545, claude-qa APPROVE 2026-12-17); web part IN REVIEW (branch `task/T-0231-web`, 2026-12-19); slice 2 (server + screens) open |
+| Status | Server part MERGED (#545, claude-qa APPROVE 2026-12-17); slice 2 server MERGED (#560, 0065 signed); web part incl. slice 2 screens IN REVIEW (PR #561, branch `task/T-0231-web`) |
 | Priority | P1 |
 | Depends on | T-0149 part 3 · T-0150 slice 1 and 2 (on main). No migration |
 | Reviewer | claude-qa |
@@ -65,6 +65,29 @@ difference. A port of attendance (beside `PayrollLocks`) asks payroll whether a 
 **Tests.** Both ways; for and against; held by an open, a sent and a locked run; two at once; own record, out of reach, other company; the run of the old month made later does not
 pay it; the amounts of other differences of that month do not change; the trigger refuses everything else.
 
+**Built 2026-12-19 (claude-backend, branch `task/T-0231-s2-server`, migration 0065, SQL hash `cbf21afd52e1d6de`, claude-db sign-off needed).** Where it differs from above:
+- The version check is `expected_month` = the `added_to_month` the person saw, 409 `expected_month` STALE_VERSION (orch 2026-12-19: "version checks like the rest of payroll").
+  `decided_at` cannot serve: it never changes on a move, so it would not see a move by somebody else.
+- 409 `difference_id` NOT_ADDED for a difference that is not ADDED (any more); 400 `salary_month` SAME_MONTH for the month it has.
+- `open_months` is now also filled for ADDED (the other months, without the one it has); `target_month` stays PENDING only.
+- The port is `PayrollLocks::difference_holder`: it holds every run of the legal entity from the earlier of both months on that is not LOCKED (`FOR SHARE NOWAIT`, 409 PAYROLL_BUSY),
+  then reads the payslips: settled by a LOCKED one = ALREADY_PAID; settled or held back (T-0229 `waiting`) by another = IN_RUN. Held back by a locked run = free (it waits anyway).
+- Known gap (hardening backlog): a run CREATED and calculated inside the few milliseconds of a move is not held. It can then pay the difference in the month it left; never twice
+  (`held_elsewhere`) and never in none, only under the old month's name.
+
+**`open-payments` and carried salaries (orch 2026-12-19, open point of #543).** A place in the state CARRIED is a row of its own: `status` CARRIED, `with_month` = the month of the
+run it was tied to when that run was sent, else of the next run of the legal entity in DRAFT/CALCULATED (as `carry::going_with`), else null. Own sum `carried`; never in `due`.
+Filter `status=CARRIED`. Test `carry_db.rs::who_is_still_due_names_a_carried_salary_apart` (the card asked for it in `who_is_still_due_is_one_list_over_the_months`; that file has
+no carry helpers, so it is its own test beside the carry tests).
+
+**For the web, slice 2 (claude-web):**
+| # | Wanted | Where the server helps |
+|---|---|---|
+| m1 | On every ADDED row of the open differences (states NO_RUN, FINAL_SETTLEMENT, PASSED, NOT_PRICED) two actions: "انقله إلى راتب آخر" (choose one of `open_months`) and "سُوّي خارج المسير" (reason 3–300) | `GET /v1/time/sheet-differences/{id}` → `open_months`, `added_to_month`; `POST …/move` |
+| m2 | Send `expected_month` = the `added_to_month` shown. 409 STALE_VERSION: read again. IN_RUN: "محسوب في مسير {run_month}: احذفه أو أعد حسابه أولاً"; ALREADY_PAID: "صُرف أو خُصم في راتب مقفل"; PAYROLL_BUSY: try again | error `details[0]` |
+| m3 | Hide or disable the actions for IN_RUN rows of the list (the server refuses them anyway) and for the own record (OWN_RECORD; the owner may) | `OpenAttendanceDifference.state`, `SheetDifference.own_record` |
+| c1 | "لم يُصرف بعد": a CARRIED row "يُصرف مع راتب {with_month}", without month "يُصرف مع الراتب القادم"; its own sum beside `due` and `not_received`; filter CARRIED | `OpenSalary.status`, `with_month`, `OpenSalaryPage.carried` |
+
 ## For the web (claude-web)
 | # | Wanted | Where the server helps |
 |---|---|---|
@@ -97,6 +120,8 @@ NOT_PRICED "لا يمكن حسابه آليًا: سوّه يدويًا".
 ## Files / areas locked
 `backend/crates/payroll/src/{open_differences,open_payments,attendance_difference,month,run_delete,lib}.rs`, `backend/crates/attendance/src/sheet/{pay,differences,closed_shapes,mod}.rs`,
 `backend/bins/api/src/routes/payroll_open.rs`, `backend/crates/eos/{Cargo.toml,src/settlements.rs}`, one line in each `eos.json`, their tests, `contracts/openapi.yaml`, the generated client.
+Slice 2 adds: `backend/migrations/0065_time_difference_move.sql` (+ its AREA.md row), `backend/crates/attendance/src/{lib.rs,sheet/closed_shapes.rs}`, `backend/crates/payroll/src/time_locks.rs`,
+`backend/bins/api/src/{routes.rs,routes/time.rs}`, `backend/bins/api/tests/permission_matrix.rs`, `payroll/tests/{sheet_pay_db,carry_db}.rs`, both READMEs.
 
 ## Evidence
 - Tests: `sheet_pay_db` (a month without a run, a deleted run, the choice of the month, for and against, consent and limit, somebody who left), `eos_custody_db` (the warning on the settlement), `payments_db` (one list over the months), unit tests
@@ -104,6 +129,11 @@ NOT_PRICED "لا يمكن حسابه آليًا: سوّه يدويًا".
 - Run here: rustfmt, contract lint, client generated. **Nothing compiled and no test run here** (memory); CI is the test.
 - Not tested: the state PASSED and IN_RUN of a run after it in the database (only as a unit test), NOT_PRICED in the database,
   many hundreds of open differences (each is priced on its own), the real screens.
+
+- Slice 2 (PR #560): ci-gate green @ `ec7f9034438d36df7acf51fc115e14d2b89c509e` (rust 17 min: clippy, all db tests incl. `sheet_pay_db` 3 new,
+  `carry_db` 1 new, permission matrix; contract, isolation, restore-drill, e2e green). First run red: one compile error in the trigger test
+  (`sqlx::query` needs `&'static str`), fixed once. Locally: rustfmt, `npm run generate`; one `cargo check -p payroll --tests` (libs clean).
+  Not tested: another company (RLS path = the unknown-id 404 path), a run created inside a move (known gap above), the real screens.
 
 ### Web part (claude-web, 2026-12-19, branch `task/T-0231-web` from main b51bac37)
 | # | Where on the screen | Files |
@@ -140,3 +170,12 @@ Not done: s1 for the employee himself (`/v1/me/attendance-months/{month}` → `d
 - 2026-12-17 claude-qa @ 97824785, ci-gate green → **APPROVE**, merged #551 locally (`--no-ff`, noreply): main did not compile because #547
   (merged after #545) built a `SheetDifferenceInput` without `salary_month`. Only change: `salary_month: None,` in
   `payroll/tests/sheet_pay_db.rs`; `None` = earliest open month, the test's meaning before #545. Reading only, no cargo.
+- 2026-12-19 claude-qa (fast lane, reading only, no cargo/Docker) @ 9dedc292, ci-gate green (run 50507946590, rust 26 min) → **APPROVE**,
+  merged #560 locally (`--no-ff`, noreply) on origin/main b51bac37 (main had not moved since the PR's last main merge). 0065 hash reproduced
+  `cbf21afd52e1d6de…` = claude-db sign-off; AREA.md row set to signed. Checked: paid exactly once — `due` takes only ADDED rows with
+  `salary_month == run month` or a locked earlier month; the move holds every not-locked run of the entity from the earlier of both months
+  (`FOR SHARE NOWAIT`, calculate/lock hold the run `FOR UPDATE`) under the entity lock, so no run takes it in between; a run that holds it →
+  IN_RUN, a locked one → ALREADY_PAID; a later run never gets it twice (`held_elsewhere`); SETTLED_OUTSIDE needs a reason, no sheet, and no
+  run reads it; NOT_ADDED / STALE_VERSION (`expected_month`, re-read under the lock) / MONTH_NOT_OPEN tested in the DB; open-payments CARRIED
+  rows with `with_month` and their own `carried` sum, `due` sums only DUE; every new query binds the tenant; rights unchanged
+  (time.sheet.manage + reach, own refused). Backlog q560-1..4 in T-0116. Review: `reports/reviews/PR-560_T-0231-s2_review.md`.

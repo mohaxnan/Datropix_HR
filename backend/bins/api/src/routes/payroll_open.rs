@@ -105,7 +105,7 @@ pub async fn list_open_attendance_differences(
     operation_id = "listOpenSalaries",
     params(OpenSalaryQuery),
     responses(
-        (status = 200, description = "Who is still due over all locked months, by name, the oldest month first: not paid yet, or the employee says that nothing arrived. Needs payroll.run.read. Months locked before payments were recorded are not in it.", body = OpenSalaryPage),
+        (status = 200, description = "Who is still due over all locked months, by name, the oldest month first: not paid yet, or the employee says that nothing arrived. A salary that goes with a later one is a row of its own (CARRIED, with_month) and is not in the sum due. Needs payroll.run.read. Months locked before payments were recorded are not in it.", body = OpenSalaryPage),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

@@ -101,12 +101,14 @@ const OBJECTION_OWNED: [(&str, &str); 2] = [
 
 /// T-0149: operations that succeed once per sheet or difference (confirm with the numbers just read,
 /// reopen, settle), so no second role could get a 2xx here, and reading one difference, which needs
-/// one. They are tested per role in crates/attendance tests/sheet_confirm_db.rs.
-const SHEET_ONCE: [(&str, &str); 4] = [
+/// one. They are tested per role in crates/attendance tests/sheet_confirm_db.rs. T-0231 slice 2: moving an ADDED
+/// difference (needs one added to a salary) is tested in crates/payroll tests/sheet_pay_db.rs.
+const SHEET_ONCE: [(&str, &str); 5] = [
     ("POST", "/v1/time/sheets/{legal_entity_id}/{month}/confirm"),
     ("POST", "/v1/time/sheets/{legal_entity_id}/{month}/reopen"),
     ("GET", "/v1/time/sheet-differences/{difference_id}"),
     ("POST", "/v1/time/sheet-differences/{difference_id}/decide"),
+    ("POST", "/v1/time/sheet-differences/{difference_id}/move"),
 ];
 
 /// T-0154 (s486-1): operations on ONE custody assignment or request that a manager and an employee may

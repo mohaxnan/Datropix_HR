@@ -9,6 +9,11 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-19 (newest): worktree qa560. #560 T-0231 slice 2 server (move an ADDED difference / settled outside; CARRIED rows in open-payments;
+  0065) fast lane APPROVE + merged --no-ff (noreply) on b51bac37 (main unmoved since the PR's last merge → PR CI = merge CI). 0065 hash
+  reproduced. AREA.md 0065 row → signed; BOARD T-0231 row updated. q560-1..4. Review `reports/reviews/PR-560_T-0231-s2_review.md`.
+  LESSON: for "paid exactly once" on a move, check both ends: the run reader (`due`: which statuses/months it takes) and the mover's hold
+  (which runs it locks, from which month). Bash heredocs with `<<'EOF'` + `&&` chains are refused by the tool parser here → use Write/Edit.
 - 2026-12-19 (newest): worktree qa543 (detached 9df8830f) + qa543-merge (origin/main 721fd0ed). #543 + #555 T-0150 slice 3 (carried salary,
   0063) fast lane APPROVE + merged --no-ff (noreply). 0063 hash reproduced (sed strip comments + blank lines | sha256sum). q543-1..6.
   Review `reports/reviews/PR-543-555_T-0150-s3_review.md`. LESSON: a PR's CI is not proof once main moved after its last main merge:

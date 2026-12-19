@@ -26,9 +26,9 @@ use attendance::rules::{EmployeeRule, EmployeeRuleDetails, EmployeeRuleInput, Em
 use attendance::sheet::{
     self, DifferenceFilter, ItemFilter, PeopleFilter, SheetChange, SheetConfirmInput,
     SheetDecisionsInput, SheetDecisionsResult, SheetDifference, SheetDifferenceInput,
-    SheetDifferencePage, SheetDifferenceStatus, SheetEmployeePage, SheetEmployeeState,
-    SheetExclusion, SheetExclusionInput, SheetHistory, SheetItemGroup, SheetItemPage,
-    SheetItemSort, SheetItemState, SheetItemType, SheetOpinion, SheetOpinionCode,
+    SheetDifferenceMoveInput, SheetDifferencePage, SheetDifferenceStatus, SheetEmployeePage,
+    SheetEmployeeState, SheetExclusion, SheetExclusionInput, SheetHistory, SheetItemGroup,
+    SheetItemPage, SheetItemSort, SheetItemState, SheetItemType, SheetOpinion, SheetOpinionCode,
     SheetOpinionInput, SheetReopenInput, SheetTeamReviewResult, TimeSheet, TimeSheetList,
 };
 use attendance::shifts::{
@@ -1925,6 +1925,38 @@ pub async fn decide_time_sheet_difference(
     let caller = caller(&state, principal);
     Ok(ApiJson(
         sheet::decide_difference(
+            &time_module(&state),
+            &caller,
+            &meta,
+            path.difference_id,
+            &input,
+        )
+        .await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/time/sheet-differences/{difference_id}/move",
+    tag = "time",
+    operation_id = "moveTimeSheetDifference",
+    params(SheetDifferencePath),
+    request_body = SheetDifferenceMoveInput,
+    responses(
+        (status = 200, description = "A difference added to a salary went to another salary (one of its open_months), or was settled outside payroll. The decision itself stays. Needs time.sheet.manage covering the person; nobody moves his own (the account owner may). 404 unknown or out of reach. 409 difference_id NOT_ADDED, ALREADY_PAID (a locked salary paid or took it), IN_RUN (a run that is not locked holds it: delete or calculate that run first); 409 expected_month STALE_VERSION (read it again); 409 salary_month MONTH_NOT_OPEN, RECOVERY_OFF, NOT_ON_SHEET; 409 PAYROLL_BUSY (try again).", body = SheetDifference),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn move_time_sheet_difference(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<SheetDifferencePath>,
+    ApiJson(input): ApiJson<SheetDifferenceMoveInput>,
+) -> Result<ApiJson<SheetDifference>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        sheet::move_difference(
             &time_module(&state),
             &caller,
             &meta,

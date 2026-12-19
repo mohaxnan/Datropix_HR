@@ -5775,6 +5775,35 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/time/sheet-differences/{difference_id}/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description T-0231 slice 2. A difference that was ADDED to a salary goes to another salary (one of its `open_months`), or is settled
+         *     outside payroll (`settled_outside` with a reason, for example paid in the final settlement). The decision itself stays:
+         *     who, when, the day, the accepted overtime. An amount against the employee keeps its rules (company setting, consent to exactly
+         *     this amount, half of the wage). Needs `time.sheet.manage` covering the person; nobody moves his own (403 OWN_RECORD; the
+         *     account owner may). 404 for an unknown id and for a person outside the caller's reach. 409 `difference_id` NOT_ADDED,
+         *     ALREADY_PAID (a locked salary paid or took it), IN_RUN (a payslip of a run that is not locked holds it: delete or calculate
+         *     that run first); 409 `expected_month` STALE_VERSION (it was moved since it was read: read it again); 409 `salary_month`
+         *     MONTH_NOT_OPEN, RECOVERY_OFF, NOT_ON_SHEET; 409 PAYROLL_BUSY (a run is being processed: try again). 400 `expected_month` /
+         *     `salary_month` INVALID_FORMAT, `salary_month` REQUIRED / NOT_ALLOWED / SAME_MONTH, `reason` REQUIRED / NOT_ALLOWED /
+         *     INVALID_LENGTH. Audited (`time.sheet_difference.move`) without the reason. The employee is told when the run that takes it
+         *     is locked; settled outside tells him nothing by itself.
+         */
+        post: operations["moveTimeSheetDifference"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/time/sheets": {
         parameters: {
             query?: never;
@@ -11217,12 +11246,16 @@ export interface components {
              * @description The payment is recorded on the payments page of this run.
              */
             run_id: string;
-            /** @description DUE: since the lock, or since the last payment was undone. NOT_RECEIVED: since he said so. */
+            /** @description DUE: since the lock, or since the last payment was undone. NOT_RECEIVED: since he said so. CARRIED: since the last step of its payment history. */
             since: components["schemas"]["Timestamp"];
             status: components["schemas"]["OpenSalaryStatus"];
+            /** @description CARRIED only: `YYYY-MM`, it goes with the salary of this month: the run it was tied to when that run was sent, else the next run of the legal entity that was not sent yet. Null otherwise, and when no such run exists yet. */
+            with_month: string | null;
         };
         /** @description A page of the salaries that are still due. The sums are of everything that matches the filter, on every page. */
         OpenSalaryPage: {
+            /** @description Salaries that go with a later one; never counted in `due`. */
+            carried: components["schemas"]["OpenSalarySum"];
             due: components["schemas"]["OpenSalarySum"];
             /** @description The oldest month first, then by employee code. */
             items: components["schemas"]["OpenSalary"][];
@@ -11235,10 +11268,10 @@ export interface components {
             people: number;
         };
         /**
-         * @description Why a salary is in the list. DUE: not paid yet. NOT_RECEIVED: recorded as paid, but the employee says that nothing arrived.
+         * @description Why a salary is in the list. DUE: not paid yet. NOT_RECEIVED: recorded as paid, but the employee says that nothing arrived. CARRIED: HR put it with a later salary (T-0150 slice 3); not paid yet, and not in the sum `due`.
          * @enum {string}
          */
-        OpenSalaryStatus: "DUE" | "NOT_RECEIVED";
+        OpenSalaryStatus: "DUE" | "NOT_RECEIVED" | "CARRIED";
         /** @description Salaries and their sum. Somebody who is due for two months counts twice. */
         OpenSalarySum: {
             amount: components["schemas"]["Money"];
@@ -14771,7 +14804,7 @@ export interface components {
             legal_entity_id: string;
             /** @description The month of the confirmed sheet (`YYYY-MM`). */
             month: string;
-            /** @description PENDING only: every salary month that may take it now (`YYYY-MM`), the earliest first (= `target_month`). Send one as `salary_month` to choose another, for example when the earliest one will never have a pay run. */
+            /** @description PENDING: every salary month that may take it now (`YYYY-MM`), the earliest first (= `target_month`). Send one as `salary_month` to choose another, for example when the earliest one will never have a pay run. ADDED (T-0231 slice 2): the other salary months it may go to with `POST …/move`; the month it has is not in it. Whether a payslip holds it already, the move answers (409 IN_RUN, ALREADY_PAID). */
             open_months?: string[];
             /** @description The caller's own day: he cannot decide it (the account owner may). */
             own_record: boolean;
@@ -14820,6 +14853,17 @@ export interface components {
             reason?: string | null;
             /** @description With ADD only: one of `open_months`; `target_month` when it is left out. */
             salary_month?: string | null;
+        };
+        /** @description An ADDED difference goes to another salary, or was settled outside payroll (T-0231 slice 2). Exactly one of `salary_month` and `settled_outside`. */
+        SheetDifferenceMoveInput: {
+            /** @description The `added_to_month` the person saw (`YYYY-MM`). Another one now: 409 `expected_month` STALE_VERSION. */
+            expected_month: string;
+            /** @description 3–300 characters; required with `settled_outside` and not allowed otherwise. The employee may see it. */
+            reason?: string | null;
+            /** @description `YYYY-MM`: one of `open_months` of the difference (never the month it has now). Not with `settled_outside`. */
+            salary_month?: string | null;
+            /** @description Paid or taken outside payroll, for example in the final settlement. Needs `reason`. */
+            settled_outside?: boolean;
         };
         /** @description A page of differences. */
         SheetDifferencePage: {
@@ -23904,7 +23948,7 @@ export interface operations {
                 month?: string;
                 /** @description Part of the name or the employee code (at most 100 characters). */
                 q?: string;
-                status?: "DUE" | "NOT_RECEIVED";
+                status?: "DUE" | "NOT_RECEIVED" | "CARRIED";
             };
             header?: never;
             path?: never;
@@ -23912,7 +23956,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Who is still due over all locked months, by name, the oldest month first: not paid yet, or the employee says that nothing arrived. Needs payroll.run.read. Months locked before payments were recorded are not in it. 400 `month` INVALID_FORMAT, `q` TOO_LONG. */
+            /** @description Who is still due over all locked months, by name, the oldest month first: not paid yet, or the employee says that nothing arrived. A salary that goes with a later one is a row of its own (CARRIED, `with_month`) and is not in the sum `due`. Needs payroll.run.read. Months locked before payments were recorded are not in it. 400 `month` INVALID_FORMAT, `q` TOO_LONG. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -30766,6 +30810,41 @@ export interface operations {
         };
         responses: {
             /** @description The decided difference. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SheetDifference"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    moveTimeSheetDifference: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                difference_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SheetDifferenceMoveInput"];
+            };
+        };
+        responses: {
+            /** @description The difference as it is now. */
             200: {
                 headers: {
                     [name: string]: unknown;
