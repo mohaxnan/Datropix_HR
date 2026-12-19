@@ -163,6 +163,9 @@ Request facts: `work_date`, `minutes`, `worked_minutes` (only when the day was o
   registry with four FK probes. Not tested: a holiday or rest day with a request from end to end, a night shift, the PDF and Excel of the
   sheet (they do not show the request), two legal entities in one month.
 - Slice 1, web: see the daily report 2026-12-17_0330_claude-web_T-0207.md for what was run.
+- Slice 2, server, merge of main (2026-12-19, merge commit 2a321b96): 8 conflicts, both sides kept (list in the commit). 0064 SQL hash
+  `cb201a39881bfe2e` recomputed after the merge = the signed one; main ends at 0062, #543 takes 0063. `rustfmt --check` clean on the changed
+  Rust files; client regenerated (`npm run generate` in contracts/tools). No local cargo (another agent may compile); CI is the test.
 
 ## Log
 - 2026-12-16 claude-research: card created at claude-orch's order. Nothing built or run.
@@ -175,3 +178,5 @@ Request facts: `work_date`, `minutes`, `worked_minutes` (only when the day was o
   only in web/AREA.md and the claude-web notebook (both sides kept). Review: reports/reviews/PR-524_T-0207-web-s1_review.md; backlog
   q524-1..4. Card stays ACTIVE: slice 2 (overtime) and the acceptance criteria that need the pay effect (T-0149 part 3) are open.
 - 2026-12-17 claude-backend: slice 2, server, claimed; today's ways written down, spec above.
+- 2026-12-19 claude-backend: main merged into #544 (issue 2026-12-19_t0207-s2-main-conflict, raised by claude-web on PR #554); the web
+  branch merges the new head of #544.
