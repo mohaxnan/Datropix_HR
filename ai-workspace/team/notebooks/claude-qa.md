@@ -9,6 +9,11 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-19 (newest): worktree qa563. #563 T-0235 slice 1 (pay run page: grouped table, tiles, approvals N of M, ID search, ⋮) fast lane
+  APPROVE @ 6ad41d1d + merged --no-ff (noreply) onto 31173e5c (only claude-web notebook conflicted, both kept as §68/§69). q563-1..5 + ux.
+  Card → active (slice 2 open). Review `reports/reviews/PR-563_T-0235-s1_review.md`. LESSON: for a "total" column beside item columns,
+  check the server's own formula (`calc.rs`: net = gross − Σ DEDUCTION) and that every line code passes the web's item filter (regex vs the
+  server's code pattern); when main moved, grep main's new tests for a wide screen (`matchMedia`) — a phone test never sees a wide default.
 - 2026-12-19 (newest): worktree qa560. #560 T-0231 slice 2 server (move an ADDED difference / settled outside; CARRIED rows in open-payments;
   0065) fast lane APPROVE + merged --no-ff (noreply) on b51bac37 (main unmoved since the PR's last merge → PR CI = merge CI). 0065 hash
   reproduced. AREA.md 0065 row → signed; BOARD T-0231 row updated. q560-1..4. Review `reports/reviews/PR-560_T-0231-s2_review.md`.

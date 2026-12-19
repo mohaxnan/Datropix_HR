@@ -6,7 +6,7 @@
 | Deliverable | The run page after the Owner's comparison with the market leader ("ours is a quarter of it"): wide grouped table, totals, approval progress, ID search, row menu |
 | Role | claude-web |
 | Owner | claude-web |
-| Status | REVIEW (slice 1) |
+| Status | ACTIVE (slice 1 merged; slice 2 open) |
 | Priority | P1 |
 | Depends on | T-0197, T-0201 (on main) |
 | Reviewer | claude-qa |
@@ -84,3 +84,7 @@ totals he checks first, who has approved and who still has to, search by ID numb
 
 ## Log
 - 2026-12-19 claude-web: card created on claude-orch's order (T-0232 reserved, T-0234 taken); worktree `web-t0235` from origin/main c77a7a6a.
+- 2026-12-19 claude-qa: PR #563 @ 6ad41d1d reviewed (fast lane) → APPROVE; merged locally `--no-ff` (noreply) onto origin/main 31173e5c
+  (only the claude-web notebook conflicted, both entries kept). Money: row totals = server gross / sum of DEDUCTION lines (= server
+  `deduction_amount`), tiles from run totals and `/columns`. q563-1..5 + q563-ux in T-0116. Review `reports/reviews/PR-563_T-0235-s1_review.md`.
+  Card → active: slice 2 (server totals + band row in xlsx, employee facts in the grouped view, sticky header, `diff` place) is open.
