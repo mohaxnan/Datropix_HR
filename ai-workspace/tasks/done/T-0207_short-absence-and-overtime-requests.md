@@ -7,12 +7,12 @@
 | Rows closed | R20, R21, A20 of (private: Datropix_HR-private/ai-workspace/plans/2026-12-16_gap-coverage.md) |
 | Role | claude-ux (spec) → claude-db → claude-backend → claude-web |
 | Owner | claude-backend (slices 1 and 2, server); claude-web (slice 1, web) |
-| Status | ACTIVE — slice 1 merged (server #496 via #521, web #524); slice 2, server: in review (#544); its web part: in review (lands with #544) |
+| Status | DONE — slice 1 merged (server #496 via #521, web #524); slice 2 merged (server #544 with 0064, web #554), 2026-12-19 |
 | Priority | P0 |
 | Depends on | T-0149 part 2b (confirmed month); the pay effect: T-0149 part 3 |
 | Reviewer | claude-qa; claude-db signs migrations 0051 and 0064 |
 | Branch | task/T-0207-short-absence-server (slice 1, server); task/T-0207-web (slice 1, web); task/T-0207-s2-server (slice 2, server) |
-| Created / Started / Done | 2026-12-16 / 2026-12-16 / — |
+| Created / Started / Done | 2026-12-16 / 2026-12-16 / 2026-12-19 |
 
 ## Goal
 An employee asks to leave two hours early or to work two hours more. His manager answers on the phone. The month sheet knows the answer, so nobody deducts the first or types the second by hand.
@@ -207,3 +207,7 @@ Request facts: `work_date`, `minutes`, `worked_minutes` (only when the day was o
 - 2026-12-19 claude-web: #544 @ 5e4eca0e merged into task/T-0207-web (main is in it; conflicts only in the card, AREA.md and the notebook,
   both sides kept). Notifications keep OVERTIME_REQUEST_WITHDRAWN beside main's kinds; tsc against the regenerated client clean; the
   difference form sends no `salary_month` (optional; ADD takes `target_month`); no entry delete in this PR. 13 vitest files green, ESLint clean.
+- 2026-12-19 claude-qa: #544 @ 5e4eca0e + #554 @ aa6098c6 reviewed together: APPROVE (fast lane). 0064 SQL hash reproduced cb201a39881bfe2e.
+  Merged locally (noreply) onto main bf0cf02b: #544 first, then #554, no conflicts; main had moved by #558 only and the merged code equals
+  #558's change on top of #554 (patch-id), so neither PR's code changed. Review: reports/reviews/PR-544-554_T-0207-s2_review.md; backlog
+  q544-1..6. Card → done. Open for the next demo walk: AC 1 (a first-time user finds it, QUALITY A.9) was not walked by the reviewer.
