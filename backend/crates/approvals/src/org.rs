@@ -2,8 +2,8 @@
 //! call `people` (layer 3), so this is a port: the composition root injects an implementation.
 //!
 //! Until the people module exists, [`MembershipDirectory`] is used: the subject reference IS a
-//! membership id of the tenant; nobody has a manager or a department, so DIRECT_MANAGER and
-//! DEPARTMENT_HEAD steps fall back to HR_ADMIN, and there are no employee facts.
+//! membership id of the tenant; nobody has a manager or a unit, so DIRECT_MANAGER and the head
+//! steps ([`HeadOf`]) fall back to HR_ADMIN, and there are no employee facts.
 
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
@@ -19,6 +19,33 @@ use crate::condition::Facts;
 use crate::query_failed;
 
 pub type OrgFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, AppError>> + Send + 'a>>;
+
+/// A unit of the company whose head answers an approval step (T-0171, T-0236). The step kind of each
+/// row is [`crate::chain::StepActor::head_of`]; its lookup is [`OrgDirectory::head`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum HeadOf {
+    /// The subject's org unit, else the nearest unit above it whose head can approve and is not
+    /// excluded.
+    Department,
+    /// The top unit of the tree the subject's org unit belongs to (his own unit when it is the top):
+    /// only that unit's head.
+    MainDepartment,
+    /// The subject's work location (branch): only its head.
+    Branch,
+}
+
+impl HeadOf {
+    pub const ALL: [HeadOf; 3] = [HeadOf::Department, HeadOf::MainDepartment, HeadOf::Branch];
+
+    /// The reason written in the history when nobody answers. DEPARTMENT_HEAD keeps its own code
+    /// (T-0171); the other kinds use the general `no_actor`, which every reader already shows.
+    pub const fn missing_reason(self) -> &'static str {
+        match self {
+            HeadOf::Department => "no_department_head",
+            HeadOf::MainDepartment | HeadOf::Branch => "no_actor",
+        }
+    }
+}
 
 /// One ACTIVE person a request-type audience is evaluated on (T-0147): ids and a date only.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,12 +75,13 @@ pub trait OrgDirectory: Send + Sync {
         subject_ref: Uuid,
     ) -> OrgFuture<'a, Option<Subject>>;
 
-    /// The active membership that answers a DEPARTMENT_HEAD step for the subject: the head of his
-    /// department, else of the nearest department above that has one (T-0171). `excluded` (the
-    /// requester and the subject) is never the answer: the search goes on above him.
-    fn department_head<'a>(
+    /// The active membership (with an active user) that answers a head step for the subject; see
+    /// each row of [`HeadOf`]. `excluded` (the requester and the subject) is never the answer.
+    /// `None` = nobody: the step's `if_no_actor` applies.
+    fn head<'a>(
         &'a self,
         tx: &'a mut TenantTx,
+        of: HeadOf,
         subject_ref: Uuid,
         excluded: &'a [Uuid],
     ) -> OrgFuture<'a, Option<Uuid>>;
@@ -162,9 +190,10 @@ impl OrgDirectory for MembershipDirectory {
         })
     }
 
-    fn department_head<'a>(
+    fn head<'a>(
         &'a self,
         _tx: &'a mut TenantTx,
+        _of: HeadOf,
         _subject_ref: Uuid,
         _excluded: &'a [Uuid],
     ) -> OrgFuture<'a, Option<Uuid>> {

@@ -4302,6 +4302,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/people/work-locations/{work_location_id}/head": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["setWorkLocationHead"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/reports": {
         parameters: {
             query?: never;
@@ -15780,10 +15796,10 @@ export interface components {
             text: string;
         };
         /**
-         * @description Who decides a step. AUTO_APPROVE / AUTO_REJECT (T-0236): the system decides the moment the step becomes active (approve = the path goes on, after the last step the request is approved; reject = the request ends rejected). They name nobody, have `sla_days` 0 and no `if_no_actor`. A money type (payroll, loans, end of service) refuses AUTO_APPROVE (`NOT_ALLOWED_FOR_MONEY`); a rule of the owning module that refuses the approval now hands the step to HR admin (history reason `auto_held`).
+         * @description Who decides a step. DEPARTMENT_HEAD = the head of the employee's org unit, else of the nearest unit above with one (T-0171). MAIN_DEPARTMENT_HEAD = only the head of the top unit of the employee's tree; BRANCH_MANAGER = only the manager of his work location (T-0236; history reason `no_actor` when nobody). A head kind never answers with the requester or the person the request is about: then nobody, and the step's `if_no_actor` applies. AUTO_APPROVE / AUTO_REJECT (T-0236): the system decides the moment the step becomes active (approve = the path goes on, after the last step the request is approved; reject = the request ends rejected). They name nobody, have `sla_days` 0 and no `if_no_actor`. A money type (payroll, loans, end of service) refuses AUTO_APPROVE (`NOT_ALLOWED_FOR_MONEY`); a rule of the owning module that refuses the approval now hands the step to HR admin (history reason `auto_held`).
          * @enum {string}
          */
-        StepActor: "PERSON" | "ROLE" | "DIRECT_MANAGER" | "DEPARTMENT_HEAD" | "AUTO_APPROVE" | "AUTO_REJECT";
+        StepActor: "PERSON" | "ROLE" | "DIRECT_MANAGER" | "DEPARTMENT_HEAD" | "MAIN_DEPARTMENT_HEAD" | "BRANCH_MANAGER" | "AUTO_APPROVE" | "AUTO_REJECT";
         /** @description One step of a chain (stored as JSON in the chain and copied into each request at submit). */
         StepSpec: {
             actor: components["schemas"]["StepActor"];
@@ -17061,11 +17077,36 @@ export interface components {
             active_employee_count: number;
             city: string | null;
             code: string | null;
+            /** @description The manager of the location (approval step BRANCH_MANAGER, T-0236); null = none. Same shape as the head of an org unit. Always sent. */
+            head?: null | components["schemas"]["OrgUnitHead"];
             /** Format: uuid */
             id: string;
             name_ar: string;
             name_en: string;
             status: components["schemas"]["WorkLocationStatus"];
+            /**
+             * Format: int32
+             * @description +1 on every change (fields or manager). Always sent; a manager change names it.
+             */
+            version?: number;
+        };
+        /** @description Set (or with a null `employee_id`, clear) the manager of a work location (T-0236). */
+        WorkLocationHeadInput: {
+            /**
+             * Format: uuid
+             * @description An ACTIVE employee of this company; null clears the manager.
+             */
+            employee_id: string | null;
+            /**
+             * Format: int32
+             * @description The `version` of the location the person saw. Another one now = 409 STALE_VERSION.
+             */
+            expected_version: number;
+            /**
+             * @description Manager since this day (not in the future, not before his hire date). Omitted = today, or the
+             *     recorded day when he is already the manager.
+             */
+            since?: null | components["schemas"]["CivilDate"];
         };
         /** @description The writable fields of a work location (create and full replace). */
         WorkLocationInput: {
@@ -18017,7 +18058,10 @@ export interface operations {
     };
     updateApprovalChain: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The `version` of the chain the person saw (q569-1). Another one now: 409 `expected_version` STALE_VERSION and nothing changes. Omitted = not checked; a path reorder always sends it. */
+                expected_version?: number;
+            };
             header?: never;
             path: {
                 chain_id: string;
@@ -18030,7 +18074,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The updated chain (version + 1). */
+            /** @description The updated chain (version + 1). 409 `expected_version` STALE_VERSION when the chain changed since the version named (q569-1). */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -27847,6 +27891,41 @@ export interface operations {
         };
         responses: {
             /** @description The updated work location. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkLocation"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    setWorkLocationHead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_location_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkLocationHeadInput"];
+            };
+        };
+        responses: {
+            /** @description The work location with its manager (approval step BRANCH_MANAGER, T-0236); version + 1 when something changed. Needs people.employee.write for the whole company. 404 unknown location; 409 `expected_version` STALE_VERSION; 400 `employee_id` NOT_FOUND (also another company's employee) / INACTIVE, `since` IN_THE_FUTURE / BEFORE_HIRE_DATE / NOT_ALLOWED. Audited. */
             200: {
                 headers: {
                     [name: string]: unknown;

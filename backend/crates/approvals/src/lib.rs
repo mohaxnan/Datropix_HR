@@ -61,7 +61,7 @@ use kernel::{AppError, Clock, FieldError};
 use uuid::Uuid;
 
 pub use notices::{NoticeSubject, settle_decided as settle_decided_notices};
-pub use org::{MembershipDirectory, OrgDirectory};
+pub use org::{HeadOf, MembershipDirectory, OrgDirectory};
 
 /// Use approvals: request types, own requests, inbox and delegations.
 pub const TYPE_READ: Permission = Permission::new("approvals.type.read");

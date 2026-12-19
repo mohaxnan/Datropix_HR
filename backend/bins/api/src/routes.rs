@@ -295,6 +295,7 @@ fn people_file_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState
             people_file::create_work_location
         ))
         .routes(routes!(people_file::update_work_location))
+        .routes(routes!(people_file::set_work_location_head))
         .routes(routes!(
             people_file::list_employee_changes,
             people_file::create_employment_change

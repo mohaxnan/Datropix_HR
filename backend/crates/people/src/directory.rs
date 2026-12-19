@@ -12,7 +12,7 @@ use std::collections::HashMap;
 
 use access::Subject;
 use approvals::condition::Facts;
-use approvals::org::{AudienceCandidate, MembershipDirectory, OrgDirectory, OrgFuture};
+use approvals::org::{AudienceCandidate, HeadOf, MembershipDirectory, OrgDirectory, OrgFuture};
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::NaiveDate;
 use db::TenantTx;
@@ -510,13 +510,14 @@ impl OrgDirectory for PeopleDirectory {
         })
     }
 
-    fn department_head<'a>(
+    fn head<'a>(
         &'a self,
         tx: &'a mut TenantTx,
+        of: HeadOf,
         subject_ref: Uuid,
         excluded: &'a [Uuid],
     ) -> OrgFuture<'a, Option<Uuid>> {
-        Box::pin(crate::heads::approver_for(tx, subject_ref, excluded))
+        Box::pin(crate::heads::approver_for(tx, of, subject_ref, excluded))
     }
 
     fn facts<'a>(&'a self, tx: &'a mut TenantTx, subject_ref: Uuid) -> OrgFuture<'a, Facts> {

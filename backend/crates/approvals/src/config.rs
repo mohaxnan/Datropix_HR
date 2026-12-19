@@ -1189,12 +1189,16 @@ pub async fn create_chain(
     Ok(chain)
 }
 
-/// Full replace; bumps `version`. Needs `approvals.type.manage`. Audited.
+/// Full replace; bumps `version`. Needs `approvals.type.manage`. `expected_version` = the version the
+/// person saw (a reorder sends it for every chain it moves, q569-1): another one now → 409
+/// `expected_version` STALE_VERSION and nothing changes. `None` = not checked (callers before
+/// q569-1). Audited.
 pub async fn update_chain(
     engine: &Approvals,
     caller: &Caller<'_>,
     meta: &RequestMeta,
     chain_id: Uuid,
+    expected_version: Option<i32>,
     input: &ChainInput,
 ) -> Result<Chain, AppError> {
     let mut tx = engine
@@ -1216,6 +1220,13 @@ pub async fn update_chain(
     .map(to_chain)
     .transpose()?
     .ok_or_else(AppError::not_found)?;
+    if expected_version.is_some_and(|expected| expected != before.version) {
+        return Err(AppError {
+            code: ErrorCode::Conflict,
+            message: "This path was changed since you read it. Read it again.".to_owned(),
+            details: vec![field_error("expected_version", "STALE_VERSION")],
+        });
+    }
     let request_type = find_type(&mut tx, before.request_type_id)
         .await?
         .ok_or_else(AppError::internal)?;

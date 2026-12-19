@@ -3674,6 +3674,13 @@ fn employee_file_cases(fixture: &Fixture) -> Vec<Case> {
             work_location,
             Some(location),
         ),
+        // T-0236: the PUT above sends the fixture's own values, so the version is still 1.
+        case(
+            "PUT",
+            "/v1/people/work-locations/{work_location_id}/head",
+            work_location,
+            Some(json!({"employee_id": null, "expected_version": 1})),
+        ),
         case(
             "GET",
             "/v1/people/employees/{employee_id}/employment-changes",

@@ -1,17 +1,19 @@
-//! The head of an org unit (T-0171): set / clear, the units without one, and who answers an approval
-//! step «department head».
+//! The head of an org unit (T-0171) or of a work location (T-0236): set / clear, the units without
+//! one, and who answers an approval step of a head kind (department head, main department head,
+//! branch manager).
 //!
 //! A head CAN APPROVE when he is an ACTIVE employee with an active user in this company. Leaving
 //! (`employees::deactivate`) makes him INACTIVE at once, also when the end date is still ahead, so
 //! a person on notice no longer counts. Nothing is removed from the unit then: it is listed by
 //! [`without_head`] until HR names another.
 //!
-//! [`approver_for`]: the employee's own unit, then each unit above it, the first head who can
-//! approve and is neither the requester nor the subject. The walk remembers the units it has seen,
-//! so a loop in `parent_id` (two edits at the same moment) ends it instead of running forever.
+//! [`approver_for`]: per kind (`candidates_query`), the first head who can approve and is neither
+//! the requester nor the subject. The walk up the tree remembers the units it has seen, so a loop in
+//! `parent_id` (two edits at the same moment) ends it instead of running forever.
 
 use std::collections::{HashMap, HashSet};
 
+use approvals::HeadOf;
 use audit::{Action, RequestMeta};
 use chrono::NaiveDate;
 use db::TenantTx;
@@ -38,7 +40,7 @@ pub enum OrgUnitHeadIssue {
     NoUser,
 }
 
-/// The head of an org unit.
+/// The head of an org unit, or the manager of a work location (same shape, T-0236).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct OrgUnitHead {
@@ -65,7 +67,9 @@ pub struct OrgUnitHeadInput {
 }
 
 /// The key must be there: an empty body never clears a head by accident.
-fn present_or_null<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Uuid>, D::Error> {
+pub(crate) fn present_or_null<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Uuid>, D::Error> {
     Option::deserialize(deserializer)
 }
 
@@ -122,7 +126,13 @@ pub async fn set(
     let before = org_units::find(&mut tx, id)
         .await?
         .ok_or_else(AppError::not_found)?;
-    let since = checked_since(&mut tx, &before, input).await?;
+    let since = checked_since(
+        &mut tx,
+        before.head.as_ref(),
+        input.employee_id,
+        input.since,
+    )
+    .await?;
     sqlx::query(
         "UPDATE org_units SET head_employee_id = $3, head_since = $4 WHERE tenant_id = $1 AND id = $2",
     )
@@ -144,15 +154,17 @@ pub async fn set(
     Ok(after)
 }
 
-/// The date to store for `input` (`None` = the head is cleared), or the field errors.
-async fn checked_since(
+/// The date to store for a new head `employee_id` (`None` = the head is cleared), or the field
+/// errors. `recorded` = the head stored now (an org unit or a work location).
+pub(crate) async fn checked_since(
     tx: &mut TenantTx,
-    before: &OrgUnit,
-    input: &OrgUnitHeadInput,
+    recorded: Option<&OrgUnitHead>,
+    employee_id: Option<Uuid>,
+    since: Option<CivilDate>,
 ) -> Result<Option<NaiveDate>, AppError> {
     let mut check = Check::default();
-    let Some(employee_id) = input.employee_id else {
-        if input.since.is_some() {
+    let Some(employee_id) = employee_id else {
+        if since.is_some() {
             check.fail("since", "NOT_ALLOWED");
         }
         check.finish()?;
@@ -160,15 +172,10 @@ async fn checked_since(
     };
     let employee = crate::directory::employee_facts(tx, employee_id).await?;
     let today = today(tx).await?;
-    let recorded = before
-        .head
-        .as_ref()
+    let recorded = recorded
         .filter(|head| head.employee.id == employee_id)
         .map(|head| head.since);
-    let since = input
-        .since
-        .or(recorded)
-        .map_or(today, |since| since.as_naive());
+    let since = since.or(recorded).map_or(today, |since| since.as_naive());
     match employee {
         None => check.fail("employee_id", "NOT_FOUND"),
         Some(employee) if !employee.active => check.fail("employee_id", "INACTIVE"),
@@ -240,21 +247,55 @@ fn covering_unit(tree: &HashMap<Uuid, (Option<Uuid>, bool)>, unit: Uuid) -> Opti
 /// (unit, head employee, since, ACTIVE, own membership).
 type HeadRow = (Uuid, Uuid, NaiveDate, bool, Option<Uuid>);
 
+/// A table whose rows may have a head (`head_employee_id`, `head_since`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Headed {
+    OrgUnit,
+    /// T-0236 (migration 0067).
+    WorkLocation,
+}
+
+impl Headed {
+    const fn heads_query(self) -> &'static str {
+        match self {
+            Headed::OrgUnit => {
+                "SELECT u.id, e.id, u.head_since, e.status = 'ACTIVE', e.membership_id \
+                 FROM org_units u JOIN employees e ON e.tenant_id = u.tenant_id AND e.id = u.head_employee_id \
+                 WHERE u.tenant_id = $1 AND u.id = ANY($2)"
+            }
+            Headed::WorkLocation => {
+                "SELECT l.id, e.id, l.head_since, e.status = 'ACTIVE', e.membership_id \
+                 FROM work_locations l JOIN employees e ON e.tenant_id = l.tenant_id AND e.id = l.head_employee_id \
+                 WHERE l.tenant_id = $1 AND l.id = ANY($2)"
+            }
+        }
+    }
+}
+
 /// Fills `head` of these units (read without it).
 pub(crate) async fn attach(tx: &mut TenantTx, units: &mut [OrgUnit]) -> Result<(), AppError> {
     let ids: Vec<Uuid> = units.iter().map(|unit| unit.id).collect();
-    let rows: Vec<HeadRow> = sqlx::query_as(
-        "SELECT u.id, e.id, u.head_since, e.status = 'ACTIVE', e.membership_id \
-         FROM org_units u JOIN employees e ON e.tenant_id = u.tenant_id AND e.id = u.head_employee_id \
-         WHERE u.tenant_id = $1 AND u.id = ANY($2)",
-    )
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(&ids)
-    .fetch_all(&mut **tx)
-    .await
-    .map_err(query_failed("read org unit heads"))?;
+    let mut heads = read_heads(tx, Headed::OrgUnit, &ids).await?;
+    for unit in units {
+        unit.head = heads.remove(&unit.id);
+    }
+    Ok(())
+}
+
+/// The heads of these rows of `table`, with why each cannot approve; a row without a head is left out.
+pub(crate) async fn read_heads(
+    tx: &mut TenantTx,
+    table: Headed,
+    ids: &[Uuid],
+) -> Result<HashMap<Uuid, OrgUnitHead>, AppError> {
+    let rows: Vec<HeadRow> = sqlx::query_as(table.heads_query())
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(ids)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(query_failed("read heads"))?;
     if rows.is_empty() {
-        return Ok(());
+        return Ok(HashMap::new());
     }
     let memberships: Vec<Uuid> = rows.iter().filter_map(|row| row.4).collect();
     let users = approvals::org::active_members(tx, &memberships).await?;
@@ -286,39 +327,66 @@ pub(crate) async fn attach(tx: &mut TenantTx, units: &mut [OrgUnit]) -> Result<(
             },
         );
     }
-    for unit in units {
-        unit.head = heads.remove(&unit.id);
-    }
-    Ok(())
+    Ok(heads)
 }
 
-/// The membership that answers a DEPARTMENT_HEAD step for this employee (see the module docs).
-/// `None`: not an employee, no unit, or no such head up the tree. `excluded` never answers.
+/// The org unit of the employee and every unit above it (`depth` 1 = his own, `parent_id` NULL =
+/// the top). The walk remembers the units it has seen, so a loop in `parent_id` ends it.
+const UNITS_UP: &str = "WITH RECURSIVE up AS ( \
+       SELECT o.id, o.parent_id, o.head_employee_id, 1 AS depth, ARRAY[o.id] AS seen \
+       FROM employees s JOIN org_units o ON o.tenant_id = s.tenant_id AND o.id = s.org_unit_id \
+       WHERE s.tenant_id = $1 AND s.id = $2 \
+       UNION ALL \
+       SELECT o.id, o.parent_id, o.head_employee_id, up.depth + 1, up.seen || o.id \
+       FROM up JOIN org_units o ON o.tenant_id = $1 AND o.id = up.parent_id \
+       WHERE o.id <> ALL(up.seen)) ";
+
+/// The heads who may answer a step of kind `of` for employee $2 (tenant $1), nearest first: ACTIVE
+/// employees with a membership not in $3. THE lookup per kind (T-0236): a new kind of
+/// [`HeadOf`] = one row here.
+fn candidates_query(of: HeadOf) -> String {
+    const CAN_ANSWER: &str =
+        "e.status = 'ACTIVE' AND e.membership_id IS NOT NULL AND e.membership_id <> ALL($3)";
+    match of {
+        // His unit, else the nearest unit above.
+        HeadOf::Department => format!(
+            "{UNITS_UP} SELECT e.membership_id FROM up \
+             JOIN employees e ON e.tenant_id = $1 AND e.id = up.head_employee_id \
+             WHERE {CAN_ANSWER} ORDER BY up.depth"
+        ),
+        // Only the top unit of his tree (none when the walk meets a loop before the top).
+        HeadOf::MainDepartment => format!(
+            "{UNITS_UP} SELECT e.membership_id FROM up \
+             JOIN employees e ON e.tenant_id = $1 AND e.id = up.head_employee_id \
+             WHERE up.parent_id IS NULL AND {CAN_ANSWER}"
+        ),
+        // Only the head of his work location (also an archived one: he still works there).
+        HeadOf::Branch => format!(
+            "SELECT e.membership_id FROM employees s \
+             JOIN work_locations l ON l.tenant_id = s.tenant_id AND l.id = s.work_location_id \
+             JOIN employees e ON e.tenant_id = l.tenant_id AND e.id = l.head_employee_id \
+             WHERE s.tenant_id = $1 AND s.id = $2 AND {CAN_ANSWER}"
+        ),
+    }
+}
+
+/// The membership that answers a head step of kind `of` for this employee: the first candidate
+/// ([`candidates_query`]) with an active user. `None`: not an employee, no unit / location, or no
+/// such head. `excluded` (requester, subject) never answers.
 pub(crate) async fn approver_for(
     tx: &mut TenantTx,
+    of: HeadOf,
     employee_id: Uuid,
     excluded: &[Uuid],
 ) -> Result<Option<Uuid>, AppError> {
-    let heads: Vec<Uuid> = sqlx::query_scalar(
-        "WITH RECURSIVE up AS ( \
-           SELECT o.id, o.parent_id, o.head_employee_id, 1 AS depth, ARRAY[o.id] AS seen \
-           FROM employees s JOIN org_units o ON o.tenant_id = s.tenant_id AND o.id = s.org_unit_id \
-           WHERE s.tenant_id = $1 AND s.id = $2 \
-           UNION ALL \
-           SELECT o.id, o.parent_id, o.head_employee_id, up.depth + 1, up.seen || o.id \
-           FROM up JOIN org_units o ON o.tenant_id = $1 AND o.id = up.parent_id \
-           WHERE o.id <> ALL(up.seen)) \
-         SELECT e.membership_id FROM up \
-         JOIN employees e ON e.tenant_id = $1 AND e.id = up.head_employee_id \
-         WHERE e.status = 'ACTIVE' AND e.membership_id IS NOT NULL AND e.membership_id <> ALL($3) \
-         ORDER BY up.depth",
-    )
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(employee_id)
-    .bind(excluded)
-    .fetch_all(&mut **tx)
-    .await
-    .map_err(query_failed("find department head"))?;
+    let query = candidates_query(of);
+    let heads: Vec<Uuid> = sqlx::query_scalar(&query)
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(employee_id)
+        .bind(excluded)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(query_failed("find head"))?;
     if heads.is_empty() {
         return Ok(None);
     }

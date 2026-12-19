@@ -1,5 +1,6 @@
 //! T-0171: the head of an org unit and the approval step «department head», through the real
 //! approvals engine and the real people directory on PostgreSQL (TestDb, RLS). Synthetic data only.
+//! T-0236 slice 3: the steps «main department head» and «branch manager» (head of a work location).
 //!
 //! Org tree: company ← operations ← warehouse. The worker is in the warehouse.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -22,6 +23,9 @@ use people::Ctx;
 use people::directory::PeopleDirectory;
 use people::heads::{self, OrgUnitHeadInput, OrgUnitHeadIssue};
 use people::org_units::{self, OrgUnit, OrgUnitInput};
+use people::work_locations::{
+    self, WorkLocation, WorkLocationHeadInput, WorkLocationInput, WorkLocationStatus,
+};
 use uuid::Uuid;
 
 const REGISTRY: Registry = Registry::new(&[
@@ -984,5 +988,300 @@ async fn only_a_company_wide_grant_changes_units_and_their_heads() {
         audited,
         [(Some(user.membership_id), Some(employee.to_string()))]
     );
+    w.db.drop_database().await;
+}
+
+// --- T-0236 slice 3: main department head and branch manager ----------------------------------
+
+fn kind_step(actor: StepActor, if_no_actor: Option<IfNoActor>) -> StepSpec {
+    StepSpec {
+        actor,
+        ..head_step(if_no_actor)
+    }
+}
+
+/// A work location of the company (version 1, no manager).
+async fn branch(w: &World, name: &str) -> WorkLocation {
+    let caller = caller(w.hr);
+    work_locations::create(
+        &ctx(&w.db, &caller),
+        &RequestMeta::default(),
+        &WorkLocationInput {
+            code: None,
+            name_ar: "فرع".into(),
+            name_en: name.into(),
+            city: None,
+            status: WorkLocationStatus::Active,
+        },
+    )
+    .await
+    .unwrap()
+}
+
+/// One statement as the runtime role: the employee works at this location.
+async fn works_at(w: &World, employee: Uuid, location: Uuid) {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("UPDATE employees SET work_location_id = $3 WHERE tenant_id = $1 AND id = $2")
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(employee)
+        .bind(location)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+}
+
+async fn set_manager(
+    w: &World,
+    by: Principal,
+    location: Uuid,
+    employee_id: Option<Uuid>,
+    expected_version: i32,
+) -> Result<WorkLocation, AppError> {
+    let caller = caller(by);
+    work_locations::set_head(
+        &ctx(&w.db, &caller),
+        &RequestMeta::default(),
+        location,
+        &WorkLocationHeadInput {
+            employee_id,
+            since: None,
+            expected_version,
+        },
+    )
+    .await
+}
+
+#[tokio::test]
+async fn the_main_department_head_decides_never_a_head_below_and_never_a_party() {
+    let w = World::new().await;
+    let boss = w.person("BOSS", Some(w.company)).await;
+    let middle = w.person("MIDDLE", Some(w.operations)).await;
+    w.set_head(w.company, Some(boss.employee), None)
+        .await
+        .unwrap();
+    // A head nearer to the worker: never asked by a MAIN_DEPARTMENT_HEAD step.
+    w.set_head(w.operations, Some(middle.employee), None)
+        .await
+        .unwrap();
+    let main = kind_step(StepActor::MainDepartmentHead, None);
+    w.request_type("main", vec![main.clone(), role_step("hr_admin")])
+        .await;
+
+    // The worker in the warehouse: the head of the top unit of his tree.
+    let request = w.submit(w.worker.user, "main", None).await;
+    assert_eq!(
+        request.assignee_membership_id,
+        Some(boss.user.membership_id)
+    );
+    assert!(w.system_lines(request.id).await.is_empty());
+    let next = w.approve(boss.user, &request).await.unwrap();
+    assert_eq!(next.current_step, Some(2));
+    // Somebody in the top unit itself: the same head.
+    let own_unit = w.submit(middle.user, "main", None).await;
+    assert_eq!(
+        own_unit.assignee_membership_id,
+        Some(boss.user.membership_id)
+    );
+
+    // The head is a party (requester, or the person it is about): nobody, the step rule applies
+    // (HR admin); the head below is not asked instead.
+    for request in [
+        w.submit(boss.user, "main", None).await,
+        w.submit(w.hr, "main", Some(boss.employee)).await,
+    ] {
+        assert_eq!(request.assignee_membership_id, None);
+        assert_eq!(request.assignee_role_code.as_deref(), Some("hr_admin"));
+        assert_eq!(
+            w.system_lines(request.id).await,
+            [(Some(1), HistoryEvent::Escalate, "no_actor".to_owned())]
+        );
+    }
+
+    // No head on the top unit: SKIP passes the step over, with a visible line.
+    w.set_head(w.company, None, None).await.unwrap();
+    w.request_type(
+        "main_skip",
+        vec![
+            kind_step(StepActor::MainDepartmentHead, Some(IfNoActor::Skip)),
+            role_step("hr_admin"),
+        ],
+    )
+    .await;
+    let skipped = w.submit(w.worker.user, "main_skip", None).await;
+    assert_eq!(skipped.current_step, Some(2));
+    assert_eq!(
+        w.system_lines(skipped.id).await,
+        [(Some(1), HistoryEvent::Skip, "no_actor".to_owned())]
+    );
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn the_branch_manager_decides_and_without_one_the_step_rule_applies() {
+    let w = World::new().await;
+    let jeddah = branch(&w, "Jeddah").await;
+    let manager = w.person("MANAGER", Some(w.warehouse)).await;
+    let elsewhere = w.person("ELSEWHERE", Some(w.warehouse)).await;
+    works_at(&w, w.worker.employee, jeddah.id).await;
+    works_at(&w, manager.employee, jeddah.id).await;
+    // The department head of the worker must not answer a BRANCH_MANAGER step.
+    w.set_head(w.warehouse, Some(elsewhere.employee), None)
+        .await
+        .unwrap();
+    let named = set_manager(&w, w.hr, jeddah.id, Some(manager.employee), 1)
+        .await
+        .unwrap();
+    let head = named.head.unwrap();
+    assert_eq!((head.employee.id, head.issue), (manager.employee, None));
+    w.request_type(
+        "branch",
+        vec![
+            kind_step(StepActor::BranchManager, None),
+            role_step("hr_admin"),
+        ],
+    )
+    .await;
+    w.request_type(
+        "branch_skip",
+        vec![
+            kind_step(StepActor::BranchManager, Some(IfNoActor::Skip)),
+            role_step("hr_admin"),
+        ],
+    )
+    .await;
+
+    let request = w.submit(w.worker.user, "branch", None).await;
+    assert_eq!(
+        request.assignee_membership_id,
+        Some(manager.user.membership_id)
+    );
+    let next = w.approve(manager.user, &request).await.unwrap();
+    assert_eq!(next.current_step, Some(2));
+
+    // The manager's own request: never himself, HR admin.
+    let own = w.submit(manager.user, "branch", None).await;
+    assert_eq!(own.assignee_role_code.as_deref(), Some("hr_admin"));
+    assert_eq!(
+        w.system_lines(own.id).await,
+        [(Some(1), HistoryEvent::Escalate, "no_actor".to_owned())]
+    );
+    // No location (ELSEWHERE): nobody; SKIP passes the step over.
+    let skipped = w.submit(elsewhere.user, "branch_skip", None).await;
+    assert_eq!(skipped.current_step, Some(2));
+    assert_eq!(
+        w.system_lines(skipped.id).await,
+        [(Some(1), HistoryEvent::Skip, "no_actor".to_owned())]
+    );
+    // A manager who left can no longer approve: nobody.
+    w.on_notice(manager.employee).await;
+    let after = w.submit(w.worker.user, "branch", None).await;
+    assert_eq!(after.assignee_role_code.as_deref(), Some("hr_admin"));
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn a_branch_manager_is_set_with_the_version_read_and_stays_inside_the_company() {
+    let w = World::new().await;
+    let jeddah = branch(&w, "Jeddah").await;
+    assert_eq!((jeddah.version, jeddah.head.clone()), (1, None));
+    let manager = w.person("MANAGER", Some(w.warehouse)).await;
+
+    // A stale version: refused, nothing written.
+    let error = set_manager(&w, w.hr, jeddah.id, Some(manager.employee), 2)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Conflict);
+    assert_eq!(code_of(&error), ("expected_version", "STALE_VERSION"));
+
+    // Another company: its location is a 404, its employee is «not found».
+    let other = tenant_with_roles(w.db.migrator(), w.db.app_user(), &REGISTRY).await;
+    let other_entity = insert_legal_entity(&w.db, other).await;
+    let other_employee = insert_employee(&w.db, other, other_entity, "OTHER", None).await;
+    let error = set_manager(&w, w.hr, jeddah.id, Some(other_employee), 1)
+        .await
+        .unwrap_err();
+    assert_eq!(code_of(&error), ("employee_id", "NOT_FOUND"));
+    let mut tx = w.db.app_user().begin_tenant(&other).await.unwrap();
+    let other_location: Uuid = sqlx::query_scalar(
+        "INSERT INTO work_locations (tenant_id, name_ar, name_en) VALUES ($1, 'فرع', 'Other') RETURNING id",
+    )
+    .bind(other.tenant_id.as_uuid())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let error = set_manager(&w, w.hr, other_location, Some(manager.employee), 1)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::NotFound);
+    // The database refuses another company's employee too, whatever the code does.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let error = sqlx::query(
+        "UPDATE work_locations SET head_employee_id = $3, head_since = CURRENT_DATE WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(jeddah.id)
+    .bind(other_employee)
+    .execute(&mut *tx)
+    .await
+    .unwrap_err();
+    drop(tx);
+    let error = error.into_database_error().unwrap();
+    assert_eq!(error.code().as_deref(), Some("23503"));
+    assert_eq!(error.constraint(), Some("work_locations_head_employee_fk"));
+
+    // Only who may change employees names a manager.
+    let error = set_manager(&w, w.worker.user, jeddah.id, Some(manager.employee), 1)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+
+    // Set (version 2), the same again changes nothing, cleared (version 3); two audit rows.
+    let set = set_manager(&w, w.hr, jeddah.id, Some(manager.employee), 1)
+        .await
+        .unwrap();
+    assert_eq!(set.version, 2);
+    assert_eq!(set.head.as_ref().unwrap().employee.id, manager.employee);
+    let again = set_manager(&w, w.hr, jeddah.id, Some(manager.employee), 2)
+        .await
+        .unwrap();
+    assert_eq!(again.version, 2);
+    let cleared = set_manager(&w, w.hr, jeddah.id, None, 2).await.unwrap();
+    assert_eq!((cleared.version, cleared.head), (3, None));
+    // A field edit moves the version as well, so a manager change read before it is stale.
+    let caller = caller(w.hr);
+    let renamed = work_locations::update(
+        &ctx(&w.db, &caller),
+        &RequestMeta::default(),
+        jeddah.id,
+        &WorkLocationInput {
+            code: None,
+            name_ar: "فرع".into(),
+            name_en: "Jeddah 2".into(),
+            city: None,
+            status: WorkLocationStatus::Active,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(renamed.version, 4);
+    let error = set_manager(&w, w.hr, jeddah.id, Some(manager.employee), 3)
+        .await
+        .unwrap_err();
+    assert_eq!(code_of(&error), ("expected_version", "STALE_VERSION"));
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let audited: Vec<(Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT before_data ->> 'head_employee_id', after_data ->> 'head_employee_id' FROM audit_events \
+         WHERE tenant_id = $1 AND entity_id = $2 AND action = 'people.work_location.set_head' ORDER BY occurred_at",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(jeddah.id)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let id = manager.employee.to_string();
+    assert_eq!(audited, [(None, Some(id.clone())), (Some(id), None)]);
     w.db.drop_database().await;
 }

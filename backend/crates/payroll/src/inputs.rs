@@ -51,7 +51,7 @@ const NO_INPUT: [&str; 7] = [
 /// thought of counts and costs a second look, never a wrong payslip. Whoever makes the calculation
 /// read more takes its name out. The attendance sheet is missing on purpose: payroll will read it
 /// (T-0149 part 3).
-const NO_INPUT_ACTIONS: [&str; 34] = [
+const NO_INPUT_ACTIONS: [&str; 35] = [
     "discipline.violation.acknowledge",
     "discipline.violation.record",
     "discipline.violation.statement",
@@ -81,6 +81,7 @@ const NO_INPUT_ACTIONS: [&str; 34] = [
     "people.qualification.delete",
     "people.qualification.update",
     "people.work_location.create",
+    "people.work_location.set_head",
     "people.work_location.update",
     "tenancy.company_profile.update",
     "time.correction.submit",

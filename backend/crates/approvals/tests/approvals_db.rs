@@ -60,9 +60,10 @@ impl OrgDirectory for FakeOrg {
         })
     }
 
-    fn department_head<'a>(
+    fn head<'a>(
         &'a self,
         _tx: &'a mut TenantTx,
+        _of: approvals::HeadOf,
         _subject_ref: Uuid,
         _excluded: &'a [Uuid],
     ) -> OrgFuture<'a, Option<Uuid>> {

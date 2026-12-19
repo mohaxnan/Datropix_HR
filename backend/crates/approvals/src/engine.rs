@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use crate::chain::{IfNoActor, StepActor, StepSpec};
 use crate::condition::Facts;
+use crate::org::HeadOf;
 use crate::requests::{Decision, HistoryEvent, RequestStatus};
 use crate::{Approvals, STEP_TIMEOUT, query_failed};
 
@@ -21,8 +22,6 @@ pub(crate) const OWNER: &str = "owner";
 
 /// Why a step has no approver of its own (`approval_history.reason`).
 const NO_ACTOR: &str = "no_actor";
-/// Nobody heads the subject's unit or a unit above it, other than the requester / subject (T-0171).
-const NO_DEPARTMENT_HEAD: &str = "no_department_head";
 /// The system approved / rejected the step by itself (T-0236): the history row of an AUTO_* step.
 pub(crate) const AUTO_APPROVED: &str = "auto_approved";
 pub(crate) const AUTO_REJECTED: &str = "auto_rejected";
@@ -212,34 +211,41 @@ pub(crate) async fn resolve(
     step: &StepSpec,
 ) -> Result<Resolution, AppError> {
     let mut missing = NO_ACTOR;
-    let person = match step.actor {
-        // Reached only when the system may not decide the step ([`first_active`]), or by a reader
-        // that asks who could hold a step: then a person must, as for a step without an approver.
-        StepActor::AutoApprove | StepActor::AutoReject => {
-            return fallback(tx, parties, AUTO_HELD).await;
-        }
-        StepActor::Person => step.membership_id,
-        StepActor::DirectManager => step
-            .manager_level
-            .and_then(|level| parties.managers.get(usize::from(level).saturating_sub(1)))
-            .copied(),
-        StepActor::DepartmentHead => {
-            missing = NO_DEPARTMENT_HEAD;
-            let excluded = parties.excluded();
-            engine
-                .org
-                .department_head(tx, parties.subject_ref, &excluded)
-                .await?
-        }
-        StepActor::Role => {
-            let code = step.role_code.clone().unwrap_or_default();
-            if has_eligible_member(tx, &code, &parties.excluded()).await? {
-                return Ok(Resolution {
-                    assignee: Assignee::Role(code),
-                    reason: None,
-                });
+    // Every head kind, by its row of the one table (T-0171, T-0236): the directory never answers
+    // with the requester or the subject, so "the head is a party" is the same as "no head".
+    let person = if let Some(of) = step.actor.head_of() {
+        missing = of.missing_reason();
+        let excluded = parties.excluded();
+        engine
+            .org
+            .head(tx, of, parties.subject_ref, &excluded)
+            .await?
+    } else {
+        match step.actor {
+            // Reached only when the system may not decide the step ([`first_active`]), or by a reader
+            // that asks who could hold a step: then a person must, as for a step without an approver.
+            StepActor::AutoApprove | StepActor::AutoReject => {
+                return fallback(tx, parties, AUTO_HELD).await;
             }
-            return fallback(tx, parties, NO_ACTOR).await;
+            StepActor::Person => step.membership_id,
+            StepActor::DirectManager => step
+                .manager_level
+                .and_then(|level| parties.managers.get(usize::from(level).saturating_sub(1)))
+                .copied(),
+            StepActor::Role => {
+                let code = step.role_code.clone().unwrap_or_default();
+                if has_eligible_member(tx, &code, &parties.excluded()).await? {
+                    return Ok(Resolution {
+                        assignee: Assignee::Role(code),
+                        reason: None,
+                    });
+                }
+                return fallback(tx, parties, NO_ACTOR).await;
+            }
+            // Answered above by their row of `StepActor::head_of`.
+            StepActor::DepartmentHead
+            | StepActor::MainDepartmentHead
+            | StepActor::BranchManager => None,
         }
     };
     match person {
@@ -262,9 +268,9 @@ pub(crate) fn skip_reason(
     if last || step.if_no_actor != Some(IfNoActor::Skip) {
         return None;
     }
-    resolution
-        .reason
-        .filter(|reason| [NO_ACTOR, NO_DEPARTMENT_HEAD].contains(reason))
+    resolution.reason.filter(|reason| {
+        *reason == NO_ACTOR || HeadOf::ALL.iter().any(|of| of.missing_reason() == *reason)
+    })
 }
 
 /// The request a path runs for, as the system needs it to decide a step by itself (T-0236).

@@ -72,9 +72,10 @@ impl OrgDirectory for FakeOrg {
         })
     }
 
-    fn department_head<'a>(
+    fn head<'a>(
         &'a self,
         _tx: &'a mut TenantTx,
+        _of: approvals::HeadOf,
         _subject_ref: Uuid,
         _excluded: &'a [Uuid],
     ) -> OrgFuture<'a, Option<Uuid>> {
@@ -1183,6 +1184,7 @@ async fn a_timeout_never_approves_a_custom_request_unless_the_step_says_so() {
             &w.caller(w.hr),
             &RequestMeta::default(),
             chains.items[0].id,
+            None,
             &ChainInput {
                 name: "Timed".into(),
                 priority: 0,
@@ -1318,6 +1320,7 @@ async fn publish_guards_and_draft_deletion() {
         &w.caller(w.hr),
         &RequestMeta::default(),
         chains.items[0].id,
+        None,
         &ChainInput {
             name: "Conditional".into(),
             priority: 0,
@@ -1417,6 +1420,7 @@ async fn a_step_without_approver_can_be_skipped_and_returned_answers_can_be_corr
         &w.caller(w.hr),
         &RequestMeta::default(),
         chains.items[0].id,
+        None,
         &ChainInput {
             name: "Skip then manager".into(),
             priority: 0,
@@ -1509,6 +1513,7 @@ async fn a_step_without_approver_can_be_skipped_and_returned_answers_can_be_corr
         &w.caller(w.hr),
         &RequestMeta::default(),
         chains.items[0].id,
+        None,
         &ChainInput {
             name: "Only missing".into(),
             priority: 0,
@@ -1593,10 +1598,16 @@ async fn a_timeout_never_approves_a_money_request() {
             active: true,
         };
         let meta = RequestMeta::default();
-        let error =
-            approvals::config::update_chain(&w.engine(), &w.caller(w.hr), &meta, chain_id, &input)
-                .await
-                .unwrap_err();
+        let error = approvals::config::update_chain(
+            &w.engine(),
+            &w.caller(w.hr),
+            &meta,
+            chain_id,
+            None,
+            &input,
+        )
+        .await
+        .unwrap_err();
         assert_eq!(
             codes(&error),
             [(field.to_owned(), "NOT_ALLOWED_FOR_MONEY".to_owned())]
@@ -1643,4 +1654,65 @@ async fn a_timeout_never_approves_a_money_request() {
         .rows_containing("audit_events", "approvals.request.timeout_held")
         .await;
     assert_eq!(held, 1);
+}
+
+/// q569-1: a path reorder sends every chain it moves with the version it read; a chain changed in
+/// between is refused (409 STALE_VERSION) and stays as the other person left it.
+#[tokio::test]
+async fn a_chain_change_names_the_version_it_read() {
+    let w = World::new().await;
+    let kind = w
+        .designer_type("Reorder type", Some(RequestTemplate::GeneralHr))
+        .await;
+    let chains = approvals::config::list_chains(&w.engine(), &w.caller(w.hr), kind.id)
+        .await
+        .unwrap();
+    let read = chains.items[0].clone();
+    let change = |name: &str, priority: i32| ChainInput {
+        name: name.into(),
+        priority,
+        condition: read.condition.clone(),
+        steps: read.steps.clone(),
+        active: read.active,
+    };
+    let update = async |expected: Option<i32>, input: ChainInput| {
+        approvals::config::update_chain(
+            &w.engine(),
+            &w.caller(w.hr),
+            &RequestMeta::default(),
+            read.id,
+            expected,
+            &input,
+        )
+        .await
+    };
+
+    // Somebody else saves the chain first (with the version he read).
+    let theirs = update(Some(read.version), change("Their edit", read.priority))
+        .await
+        .unwrap();
+    assert_eq!(theirs.version, read.version + 1);
+    // The reorder still holds the old copy: refused, nothing written.
+    let error = update(Some(read.version), change("Reordered", read.priority + 5))
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Conflict);
+    assert_eq!(
+        codes(&error),
+        [("expected_version".to_owned(), "STALE_VERSION".to_owned())]
+    );
+    let now = approvals::config::list_chains(&w.engine(), &w.caller(w.hr), kind.id)
+        .await
+        .unwrap();
+    assert_eq!(now.items[0].name, "Their edit");
+    assert_eq!(now.items[0].version, theirs.version);
+    // Read again, then the reorder goes through.
+    let moved = update(
+        Some(theirs.version),
+        change("Their edit", read.priority + 5),
+    )
+    .await
+    .unwrap();
+    assert_eq!(moved.priority, read.priority + 5);
+    assert_eq!(moved.version, theirs.version + 1);
 }
