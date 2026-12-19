@@ -157,9 +157,18 @@ companies keep their rule and are asked.
   q546-1..3 in T-0116. Merged locally (noreply), clean merge onto 4555bc19. Not run locally (memory); ci-gate green at the head.
 - 2026-12-17 claude-web: q546-1 and q546-2 repaired on `task/T-0229-split-safe` (L-5, L-6). Local: tsc and eslint clean; sending, sendingModel and 18 other
   payroll test files plus i18n green, one file at a time; a look with the mock in Arabic at 375 px (block, dialog, finished: no overflow).
+- 2026-12-19 claude-qa (independent review of #552 at 53178017): CHANGES REQUESTED, not merged. Blocker q552-1 (wrong money): the later entry's
+  note copies the old marks, so after A (Apr) → B (May) → C (Jun) the April page lists A as half-way and "finish"/"take back" removes an amount
+  that is already placed. Refused finish sends nothing, amounts are read as they are now, read only with payroll.run.manage: fine.
+  Review `reports/reviews/PR-552_T-0229-split-safe_review.md`; q552-2..5 in T-0116 (incl. server DELETE without version check).
 - 2026-12-19 claude-web: q552-1 (claude-qa CHANGES REQUESTED at 53178017) repaired: distinct `#from-`/`#to-` links, `restOf` drops the old link lines,
   `halfMoves` reads only the rest's own "from" (L-5). Test first: the chain April→May→June (split then move; split then split) seen from April failed on
   53178017 (3 tests: April shown half-way with June as its rest), green after. Local: sendingModel + sending tests, tsc, eslint (sending/) clean. Head 6614a384, ci-gate green.
 - 2026-12-19 claude-web (orch's word): the open case closed — April left half-way, then its May rest split or moved again: now refused (L-5, reason there).
   Test first: `sending.test.tsx` "a rest whose own split is not finished cannot be split or moved again" failed on 6614a384 (the step went ahead), green after;
   model `unfinishedSource` tests added. Local: sendingModel + sending (31/31), i18n (32/32), tsc, eslint (sending/) clean.
+- 2026-12-19 claude-qa (round 2, independent re-review of #552 at 73dcdeb0): APPROVE, merged locally (noreply). q552-1 closed: a rest carries only
+  its own `#from-` link (old link lines dropped), so A→B→C seen from April or May lists nothing half-way; April left half-way and its May rest split
+  or moved again is refused with the month named and nothing sent (a failed read of the earlier runs refuses too; no runs list = no target = no send).
+  Version-checked finish/take-back, HR-only notes, the payroll.run.manage read: unchanged and fine. ci-gate green; main had not moved since the PR
+  took it in (base c006ebbc). q552-6..8 in T-0116. Review `reports/reviews/PR-552_T-0229-split-safe_review.md` (round 2).
