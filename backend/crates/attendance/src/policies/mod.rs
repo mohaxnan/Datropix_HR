@@ -1,4 +1,4 @@
-//! Named attendance policies (card T-0237, migration 0067): overtime, excuse and punch correction. Each kind is
+//! Named attendance policies (card T-0237, migration 0066): overtime, excuse and punch correction. Each kind is
 //! an ordered list; a policy covers everybody, or chosen org units (with their sub-units) and employees. When an
 //! employee is covered by several policies of a kind, the one with the lowest position wins ([`winner`]).
 //!
@@ -7,7 +7,7 @@
 //!   policy ([`manage`]), so HR sees and changes it.
 //! - Overtime money is never below the law (Labor Law Art. 107: the hourly wage plus 50 % of the hourly basic
 //!   wage). A multiplier `m` pays the hourly wage plus `(m − 1)` × the hourly basic wage, so 1.5 is the legal
-//!   minimum and a lower one is refused ([`LEGAL_MULTIPLIER_BP`]); migration 0067 checks it again.
+//!   minimum and a lower one is refused ([`LEGAL_MULTIPLIER_BP`]); migration 0066 checks it again.
 //! - Readers: overtime requests (limits, conditions), punch corrections (monthly cap, window), payroll (the
 //!   premium of the OVERTIME line, [`overtime_premiums`]). Excuse policies are kept and resolved; short
 //!   absences read them in slice 2.
@@ -834,7 +834,7 @@ mod tests {
             assert_eq!(TimePolicyKind::from_db(kind.db_value()), Some(kind));
         }
         let stored = serde_json::to_value(OvertimeRules::builtin()).unwrap();
-        // Migration 0067 checks this path for the legal minimum.
+        // Migration 0066 checks this path for the legal minimum.
         assert_eq!(stored["money"]["multiplier_bp"], 15_000);
         let back: OvertimeRules = serde_json::from_value(stored).unwrap();
         assert_eq!(back, OvertimeRules::builtin());

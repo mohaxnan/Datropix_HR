@@ -6,10 +6,10 @@
 | Deliverable | Slice 1 (server): named, ordered policies of three kinds; overtime requests, punch corrections and payroll read the employee's policy |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | REVIEW (slice 1 server, PR #568; claude-db signs 0067, claude-qa reviews) |
+| Status | REVIEW (slice 1 server, PR #568; claude-db signs 0066, claude-qa reviews) |
 | Priority | P1 |
 | Depends on | T-0207 slice 2 (migration 0064, merged) |
-| Reviewer | claude-qa; claude-db signs migration 0067 |
+| Reviewer | claude-qa; claude-db signs migration 0066 |
 | Branch | `task/T-0237-attendance-policies` (worktree `.claude/worktrees/be-t0237`) |
 | Rows closed | (claude-orch names the roadmap row of attendance policies) |
 | Created / Started | 2026-12-19 / 2026-12-19 |
@@ -19,9 +19,9 @@
   `backend/crates/attendance/tests/policies_db.rs` (new), `backend/crates/attendance/README.md`
 - `backend/crates/payroll/src/{calc.rs,runs.rs,overtime.rs,attendance_difference.rs,corrections.rs,inputs.rs,work_days.rs}`
 - `backend/crates/tenancy/src/settings.rs` (one key), `backend/bins/api/src/routes/{time_policies.rs,routes.rs}`, `backend/bins/api/src/routes.rs`
-- `backend/migrations/0067_time_policies.sql` (new; 0066 reserved for another card) + `backend/migrations/AREA.md`
+- `backend/migrations/0066_time_policies.sql` (new; given by claude-orch, T-0232 takes the next free number) + `backend/migrations/AREA.md`
 - registries of a new tenant table: `backend/crates/db/tests/common/mod.rs`, `tests/isolation/src/registry.rs`,
-  `infra/monitoring/restore-drill/synthetic-seed-tenant.sql` (claude-db / claude-devops sign-off with 0067)
+  `infra/monitoring/restore-drill/synthetic-seed-tenant.sql` (claude-db / claude-devops sign-off with 0066)
 - `contracts/openapi.yaml`, `packages/api-client/src/**` (generated)
 
 ## Goal (one line)
@@ -49,7 +49,7 @@ and employees, and the rule higher in the list wins for an employee in several.
   the same result for companies created later.
 - Legal minimum (Labor Law Art. 107: hourly wage + 50 % of the hourly basic wage): a multiplier `m` pays
   `hourly wage + (m − 1) × hourly basic`; 1.5 = exactly today's line. A multiplier below 1.5 is refused (API 400
-  `BELOW_LEGAL_MINIMUM`, and a CHECK in 0067).
+  `BELOW_LEGAL_MINIMUM`, and a CHECK in 0066).
 - Overtime request: refused without a policy (`NO_POLICY`); limits count waiting + approved minutes of the day / week (company week
   start) / month; conditions need the day to be over and are read from the computed day.
 - Payroll: the OVERTIME line uses the premium of the employee's policy on the last day of the period (`OvertimeBasis.premium_bp`
@@ -68,7 +68,7 @@ and employees, and the rule higher in the list wins for an employee in several.
 - [ ] Policies CRUD + order per kind, audited, `time.shift.manage` to change, `time.attendance.read` company-wide to read
 - [ ] Resolution order test; legal minimum test; limits and conditions tests; default keeps today's payroll result
 - [ ] Overtime request reads the policy; corrections read theirs; payroll prices with the policy premium
-- [ ] 0067 signed by claude-db (SQL hash in the PR body); isolation registry, db common, restore-drill seed updated
+- [ ] 0066 signed by claude-db (SQL hash in the PR body); isolation registry, db common, restore-drill seed updated
 - [ ] OpenAPI + client; CI ci-gate green
 
 ## What the web needs (separate card)
@@ -91,9 +91,11 @@ and employees, and the rule higher in the list wins for an employee in several.
 
 ## Log
 - 2026-12-19 claude-backend: card written from the brief of claude-orch, started.
+- 2026-12-19 claude-backend: on claude-orch's decision the migration is 0066 (main ends at 0065; gapless test). T-0232 takes the next
+  free number when it starts (no T-0232 card exists yet; claude-orch notes it on the board). SQL hash unchanged by the rename.
 
 ## Evidence
-- PR #568. Migration 0067 SQL hash `67eee328756a47c8` (`tr -d '\r' < FILE | grep -vE '^[[:space:]]*(--|$)' | sha256sum`).
+- PR #568. Migration 0066 SQL hash `67eee328756a47c8` (`tr -d '\r' < FILE | grep -vE '^[[:space:]]*(--|$)' | sha256sum`).
 - Not compiled locally (memory rule). rustfmt clean on every changed file; `contracts/tools npm run generate` (lint) passed.
 - CI round 1 (e62f7039): contract, e2e, iac pass; rust red (settings test array length), isolation red (FK probe as app_worker,
   which had SELECT only), restore-drill red (image pull rate limit, infrastructure). Fixed in one commit; result of round 2 in the

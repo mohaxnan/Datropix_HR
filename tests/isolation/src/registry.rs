@@ -514,7 +514,7 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT e.tenant_id, e.id, DATE '2026-02-01', 60, p.marker FROM e, p"
         ),
     },
-    // T-0237 (0067): an attendance policy, and whom one covers (policy and employee in the same statement).
+    // T-0237 (0066): an attendance policy, and whom one covers (policy and employee in the same statement).
     // The position comes from the tag, so a second insert of the same tenant takes another one.
     TenantTable {
         name: "public.time_policies",
@@ -1563,7 +1563,7 @@ pub const FK_PROBES: &[FkProbe] = &[
                     AND id = (SELECT id FROM time_overtime_requests WHERE tenant_id = $2 AND status = 'APPROVED' \
                     ORDER BY id LIMIT 1)",
     },
-    // T-0237 (0067): whom an attendance policy covers.
+    // T-0237 (0066): whom an attendance policy covers.
     FkProbe {
         constraint: "public.time_policy_targets.time_policy_targets_policy_fk",
         target: FkTarget::TimePolicy,

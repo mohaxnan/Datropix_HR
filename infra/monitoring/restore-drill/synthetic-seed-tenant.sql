@@ -267,7 +267,7 @@ UPDATE time_short_absences SET status = 'APPROVED', decided_at = now() WHERE ten
 INSERT INTO time_overtime_requests (tenant_id, employee_id, work_date, minutes, reason)
 SELECT tenant_id, id, DATE '2026-03-05', 60, 'Synthetic overtime' FROM employees WHERE tenant_id = :'tenant'::uuid;
 UPDATE time_overtime_requests SET status = 'APPROVED', decided_at = now() WHERE tenant_id = :'tenant'::uuid;
--- T-0237 (migration 0067): a named overtime policy (double pay) covering the tenant's employees.
+-- T-0237 (migration 0066): a named overtime policy (double pay) covering the tenant's employees.
 INSERT INTO time_policies (tenant_id, kind, name, position, applies_to_all, rules)
 VALUES (:'tenant'::uuid, 'OVERTIME', 'Synthetic policy', 1, false,
         '{"money": {"enabled": true, "rate": "DOUBLE", "multiplier_bp": 20000}, "time_off_enabled": false,

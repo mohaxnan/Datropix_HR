@@ -46,14 +46,14 @@ monthly attendance sheet. Migrations 0019, 0033, 0039 and 0042 (the sheet).
 - Since T-0237 also refused by his overtime policy (`OvertimePolicyProblem`, in the preview as `policy_problem` beside `problem`, so the
   web's exhaustive map of `OvertimeRequestProblem` stays valid).
 
-## Attendance policies (`policies`, T-0237, migration 0067)
+## Attendance policies (`policies`, T-0237, migration 0066)
 - Three kinds (OVERTIME, EXCUSE, PUNCH_CORRECTION), each an ordered list in `time_policies` (`rules` = the kind's JSON, checked by
   `policies::checked_overtime` / `check_excuse` / `check_punch_correction`), whom it covers in `time_policy_targets` (an org unit with
   its sub-units, or an employee). The first policy by `position` that covers him wins (`policies::winner`).
 - A kind without any row = `Resolved::Builtin` = the behaviour before policies. `manage::list` / `create` / `order` write that default as
   a real row at position 1 (`ensure_default`); the migration writes no tenant row.
 - Overtime money: `hourly wage + (multiplier − 1) × hourly basic`; 1.5 is the legal minimum (Art. 107), refused below it by the service
-  and by a CHECK of 0067. Payroll reads `policies::overtime_premiums` (premium = multiplier − 1) into `EmployeeMonth.overtime_premium_bp`
+  and by a CHECK of 0066. Payroll reads `policies::overtime_premiums` (premium = multiplier − 1) into `EmployeeMonth.overtime_premium_bp`
   and keeps it in `OvertimeBasis.premium_bp`; `payroll::overtime::outdated` compares it with the policy of today.
 - Readers: overtime requests (limits over waiting + approved minutes of the day / week / month; conditions = only after the day),
   punch corrections (`corrections::check_policy`: window + monthly cap), payroll. Excuse policies are not read yet (slice 2: a short

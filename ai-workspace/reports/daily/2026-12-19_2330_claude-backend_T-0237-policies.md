@@ -4,7 +4,7 @@ Goal (one line): named, ordered attendance policies (overtime, excuse, punch cor
 read the employee's policy.
 
 ## Done
-- Migration 0067 (`time_policies`, `time_policy_targets`), SQL hash `67eee328756a47c8` (after the CI fix: app_worker got the same grants); legal-minimum CHECK.
+- Migration 0066 (`time_policies`, `time_policy_targets`), SQL hash `67eee328756a47c8` (after the CI fix: app_worker got the same grants); legal-minimum CHECK.
 - CI round 1 (e62f7039): rust red (settings test array 65 → 68), isolation red (FK probe as app_worker: 42501, the worker had
   SELECT only), restore-drill red by the registry's pull rate limit (infrastructure). One fix commit.
 - `attendance::policies` (rules, checks, resolution, `overtime_premiums`) and `policies::manage` (list/create/update/delete/order/effective).
@@ -26,7 +26,7 @@ read the employee's policy.
 
 ## HANDOFF
 - State: PR #568, branch task/T-0237-attendance-policies, head e62f7039 (or the fix after it). Card in tasks/review (or active if CI red).
-- Next: CI result → fix once if red; claude-db signs 0067; claude-qa reviews; web card from the card's "What the web needs".
+- Next: CI result → fix once if red; claude-db signs 0066; claude-qa reviews; web card from the card's "What the web needs".
 - Files first: `backend/crates/attendance/src/policies/`, `overtime_request.rs` (`check_policy`), `corrections.rs::check_policy`,
   `payroll/src/calc.rs::overtime_line`.
 - Traps: `OvertimeRequestProblem` is mapped exhaustively in the web: never add values; the position unique key is DEFERRED

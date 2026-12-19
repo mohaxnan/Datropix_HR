@@ -13,7 +13,7 @@
 
 ## 2. Current state of my area (true today)
 - 2026-12-19 IN REVIEW T-0237 slice 1, server = PR #568 (branch task/T-0237-attendance-policies, worktree `.claude/worktrees/be-t0237`,
-  migration 0067, SQL hash `67eee328756a47c8`, claude-db sign-off needed): `attendance/src/policies/{mod,manage}.rs` (named, ordered
+  migration 0066, SQL hash `67eee328756a47c8`, claude-db sign-off needed): `attendance/src/policies/{mod,manage}.rs` (named, ordered
   overtime / excuse / punch-correction policies; first by position wins; a kind without rows = built-in default, written as a row on
   first list/create). Overtime requests read limits + conditions (`policy_problem` beside the unchanged `problem`); corrections read
   window + cap; payroll `EmployeeMonth.overtime_premium_bp` from `policies::overtime_premiums` (1.5 = today's line). Setting

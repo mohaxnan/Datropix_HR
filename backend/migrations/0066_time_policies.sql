@@ -1,4 +1,4 @@
--- 0067 — T-0237 slice 1: named attendance policies (overtime, excuse, punch correction), ordered per kind.
+-- 0066 — T-0237 slice 1: named attendance policies (overtime, excuse, punch correction), ordered per kind.
 --
 -- (1) time_policies         one named policy of one kind. `position` orders the policies of a kind: when an employee is
 --                           covered by several, the lowest position wins. `rules` holds the kind's settings; the api checks
@@ -11,7 +11,7 @@
 -- any row behaves as before (the api's built-in default), so no tenant row has to be written here. Names are company
 -- configuration, not personal data. No new permission: `time.shift.manage` changes them, `time.attendance.read` reads.
 --
--- Written by claude-backend (card T-0237; 0066 is reserved for another card), claude-db sign-off.
+-- Written by claude-backend (card T-0237), claude-db sign-off.
 
 -- (1) -------------------------------------------------------------------------------------------
 
