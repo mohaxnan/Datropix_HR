@@ -67,6 +67,19 @@ describe('deleting a run that was never sent (T-0226)', () => {
     expect(api.payroll.entries).toHaveLength(0);
   });
 
+  it('says how many attendance differences wait again, only when there are any (T-0231 1d)', async () => {
+    const api = setup();
+    api.payroll.held = new Map([[api.run.id, { attendance_differences: 2 }]]);
+    const first = await openDialog(api);
+    expect(await first.dialog.findByText('فرقا حضور ينتظران من جديد')).toBeInTheDocument();
+    expect(first.dialog.getByText(/أنشئ المسير من جديد، وإلا بقيت في قائمة الفروقات المفتوحة\.$/)).toBeInTheDocument();
+    await first.user.click(first.dialog.getByRole('button', { name: 'لا، أبقِ المسير' }));
+    api.payroll.held = new Map();
+    const second = await openDialog(api);
+    await second.dialog.findByText(`الرواتب المحسوبة: ${api.run.employee_count}`);
+    expect(second.dialog.queryByText(/تنتظر? من جديد|ينتظر.* من جديد/)).toBeNull();
+  });
+
   it('the list says once which run was deleted', async () => {
     const api = setup({ calculated: false });
     const { user, dialog } = await openDialog(api);

@@ -134,6 +134,12 @@ const MissingConsentPage = lazy(() => import('@/modules/loans/MissingConsent').t
 const UnderpaidSickPage = lazy(() =>
   import('@/modules/payroll/UnderpaidSickLeave').then((module) => ({ default: module.UnderpaidSickPage })),
 );
+const OpenDifferencesPage = lazy(() =>
+  import('@/modules/payroll/waiting/OpenDifferences').then((module) => ({ default: module.OpenDifferencesPage })),
+);
+const OpenSalariesPage = lazy(() =>
+  import('@/modules/payroll/waiting/OpenSalaries').then((module) => ({ default: module.OpenSalariesPage })),
+);
 const LoansPage = lazy(() => import('@/modules/loans/LoansPages').then((module) => ({ default: module.LoansPage })));
 const LoanRoutePage = lazy(() => import('@/modules/loans/LoanPage').then((module) => ({ default: module.LoanRoutePage })));
 const AssetsPage = lazy(() => import('@/modules/custody/AssetsPage').then((module) => ({ default: module.AssetsPage })));
@@ -278,6 +284,8 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/payroll/corrections': PayrollCorrectionsPage,
   '/payroll/names': EntryNamesPage,
   '/payroll/underpaid-sick-leave': UnderpaidSickPage,
+  '/payroll/open-differences': OpenDifferencesPage,
+  '/payroll/open-payments': OpenSalariesPage,
   '/eos': EosSettlementsPage,
   '/eos/settlements': EosSettlementsPage,
   '/eos/new': EosCalculatorPage,

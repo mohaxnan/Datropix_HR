@@ -16,6 +16,16 @@ export function isWithoutPunches(sheet: TimeSheet): boolean {
 }
 
 /**
+ * Open rows that stop the confirmation, and the rest (a missing punch, for example) that may stay open (T-0231 s3).
+ * With the company setting STOP every open row stops it.
+ */
+export function openRowsOf(sheet: Pick<TimeSheet, 'counts' | 'policy'>): { must: number; mayStay: number } {
+  const { open_items, must_items } = sheet.counts;
+  const must = sheet.policy.open_exceptions === 'STOP' ? open_items : Math.min(must_items, open_items);
+  return { must, mayStay: open_items - must };
+}
+
+/**
  * What the server would refuse, known from the sheet itself; all of it at once, so nobody is sent back
  * step by step. The server checks again (`refusedBlockers`).
  */

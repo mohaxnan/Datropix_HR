@@ -28,6 +28,7 @@ import type {
 } from '@/modules/payroll/payrollTypes';
 import { createEntryFileHandlers } from './entryFileHandlers';
 import { type MonthMock, createPayrollMonthHandlers } from './payrollMonthHandlers';
+import type { OpenDifference } from '@/modules/payroll/waiting/waitingModel';
 import { type AttendanceMock, attendanceOf, attendanceRefusal, createAttendanceMock, markOutdated, paidTwice, runAttendanceHandlers, sheetMoved } from './runAttendanceMock';
 import { type MockEntryName, companyNameHandlers, legalWarnings } from './companyNameHandlers';
 import { type StoredCorrection, correctionLines, correctionsIn, createCorrectionHandlers } from './correctionHandlers';
@@ -53,7 +54,7 @@ const uuid = (prefix: string, n: number) => `${prefix}-0000-4000-8000-${pad(n)}`
 const GOSI_CAP = 4_500_000;
 
 /** Shown by the deletion of a run; a later run of the same people notices them. */
-export type HeldByRun = Partial<Record<'loan_installments' | 'penalties' | 'refunds' | 'corrections', number>>;
+export type HeldByRun = Partial<Record<'loan_installments' | 'penalties' | 'refunds' | 'corrections' | 'attendance_differences', number>>;
 
 export interface PayrollDb {
   /** The uploaded files (`filesHandlers`), when the screen shows the files of the entries. */
@@ -102,6 +103,8 @@ export interface PayrollDb {
   held?: Map<string, HeldByRun>;
   /** What the check before the month finds beside the payslips (`payrollMonthHandlers`, T-0202). */
   month?: MonthMock;
+  /** Attendance differences no locked salary has settled, the oldest day first (`payrollMonthHandlers`, T-0231). */
+  openDifferences?: OpenDifference[];
 }
 
 function newRun(db: PayrollDb, legalEntityId: string, month: string): PayrollRun {

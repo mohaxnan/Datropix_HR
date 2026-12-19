@@ -27,6 +27,7 @@ import type {
   RunTableInput,
   WpsFile,
 } from './payrollTypes';
+import type { OpenDifferencesQuery, OpenSalariesQuery } from './waiting/waitingModel';
 
 type Init = { params?: { path?: Record<string, string>; query?: Record<string, unknown> }; body?: unknown };
 
@@ -209,6 +210,12 @@ export const payrollApi = {
   monthState: (client: ApiClient, query: { legal_entity_id: string; month: string }) =>
     client.GET('/v1/payroll/months/state', { params: { query } }),
   underpaidSickLeave: (client: ApiClient) => client.GET('/v1/payroll/underpaid-sick-leave'),
+  /** Attendance differences that no locked salary has paid or taken, over all months, the oldest day first (T-0231). */
+  openDifferences: (client: ApiClient, query: OpenDifferencesQuery = {}) =>
+    client.GET('/v1/payroll/open-differences', { params: { query: compact({ limit: PAYROLL_PAGE_SIZE, ...query }) } }),
+  /** Net pay of locked months that the employees do not have yet, the oldest month first (T-0231). */
+  openSalaries: (client: ApiClient, query: OpenSalariesQuery = {}) =>
+    client.GET('/v1/payroll/open-payments', { params: { query: compact({ limit: PAYROLL_PAGE_SIZE, ...query }) } }),
   comparison: (client: ApiClient, runId: string) =>
     draft(client).GET<RunComparison>('/v1/payroll/runs/{run_id}/comparison', { params: run(runId) }),
   /** POST: every export is audited on the server (the file holds IBANs and identity numbers). */

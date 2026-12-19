@@ -2,6 +2,7 @@ import { http, HttpResponse, type RequestHandler } from 'msw';
 import { shiftMonth } from '@/modules/leave/leaveModel';
 import type { CheckPerson, CheckReason, MonthCheck, MonthState, MonthStep } from '@/modules/payroll/monthModel';
 import type { PayrollRun, Payslip } from '@/modules/payroll/payrollTypes';
+import type { OpenDifference, OpenDifferenceSum } from '@/modules/payroll/waiting/waitingModel';
 import { type PayrollDb, calculate, contractOf, paidIn } from './payrollHandlers';
 import type { PeopleDb } from './peopleData';
 
@@ -80,6 +81,10 @@ function check(db: PayrollDb, entity: string, month: string): MonthCheck {
     .sort((a, b) => Number(!!b.reasons[0]?.blocks_sending) - Number(!!a.reasons[0]?.blocks_sending) || a.employee.employee_code.localeCompare(b.employee.employee_code));
   const notes = new Set(slips.flatMap((slip) => slip.warnings).filter((code) => ABOUT_THE_MONTH.has(code)));
   if (db.today <= calculated.period_end) notes.add('ATTENDANCE_PARTIAL');
+  // As `open_differences.rs`: of earlier months, whatever month they wait for; not those this month's run already has.
+  const waiting = (db.openDifferences ?? []).filter(
+    (item) => item.legal_entity_id === entity && item.month < month && !(item.salary_month === month && item.state === 'IN_RUN'),
+  );
   return {
     legal_entity_id: entity,
     month,
@@ -89,7 +94,52 @@ function check(db: PayrollDb, entity: string, month: string): MonthCheck {
     stopped_count: items.filter(({ reasons }) => reasons[0]?.effect === 'STOPS').length,
     month_notes: [...notes].sort(),
     items,
+    open_differences: waiting,
+    open_differences_sum: sumOf(waiting),
   };
+}
+
+/** Both sides apart, never set off; those without an amount are only counted. */
+export function sumOf(items: readonly OpenDifference[]): OpenDifferenceSum {
+  const amounts = items.map(({ amount }) => amount).filter((amount): amount is number => amount !== null);
+  return {
+    count: items.length,
+    to_pay: amounts.filter((amount) => amount > 0).reduce((total, amount) => total + amount, 0),
+    to_take: amounts.filter((amount) => amount < 0).reduce((total, amount) => total + amount, 0),
+    without_amount: items.length - amounts.length,
+  };
+}
+
+/** A page of a list filtered on the server's terms: the cursor is the index of the next row. */
+export function pageOf<T>(rows: readonly T[], url: URL): { items: T[]; page: { has_more: boolean; next_cursor: string | null } } {
+  const limit = Number(url.searchParams.get('limit') ?? 50);
+  const from = Number(url.searchParams.get('cursor') ?? 0);
+  const items = rows.slice(from, from + limit);
+  const more = from + limit < rows.length;
+  return { items, page: { has_more: more, next_cursor: more ? String(from + limit) : null } };
+}
+
+const matchesName = (employee: { employee_code: string; full_name_ar: string | null; full_name_en: string | null }, q: string | null) =>
+  !q || [employee.employee_code, employee.full_name_ar ?? '', employee.full_name_en ?? ''].some((text) => text.toLowerCase().includes(q.toLowerCase()));
+
+function openDifferences(db: PayrollDb, url: URL) {
+  const query = url.searchParams;
+  for (const key of ['month', 'salary_month'] as const) {
+    const value = query.get(key);
+    if (value !== null && !/^\d{4}-\d{2}$/.test(value)) return refuse(400, 'VALIDATION_FAILED', key, 'INVALID_FORMAT');
+  }
+  if ((query.get('q') ?? '').length > 100) return refuse(400, 'VALIDATION_FAILED', 'q', 'TOO_LONG');
+  const wanted = (key: string, value: string | null) => query.get(key) === null || query.get(key) === value;
+  const rows = (db.openDifferences ?? []).filter(
+    (item) =>
+      wanted('legal_entity_id', item.legal_entity_id) &&
+      wanted('month', item.month) &&
+      wanted('salary_month', item.salary_month) &&
+      wanted('state', item.state) &&
+      wanted('employee_id', item.employee.id) &&
+      matchesName(item.employee, query.get('q')),
+  );
+  return HttpResponse.json({ sum: sumOf(rows), ...pageOf(rows, url) });
 }
 
 function state(db: PayrollDb, entity: string, month: string): MonthState {
@@ -138,5 +188,6 @@ export function createPayrollMonthHandlers(db: PayrollDb): RequestHandler[] {
   return [
     http.get('*/v1/payroll/months/check', ({ request }) => (db.month?.busy ? refuse(409, 'CONFLICT', 'month', 'PAYROLL_BUSY') : read(request.url, check))),
     http.get('*/v1/payroll/months/state', ({ request }) => read(request.url, state)),
+    http.get('*/v1/payroll/open-differences', ({ request }) => openDifferences(db, new URL(request.url))),
   ];
 }

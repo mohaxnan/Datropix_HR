@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-web
 
-> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-19 (T-0207 slice 2 web, overtime requests)
+> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-19 (T-0231 web, money that waits is named)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `web/**`, `packages/i18n/**`, `packages/design-tokens/**`, `packages/date-utils/**` (`packages/ui/**` if created).
@@ -1090,3 +1090,18 @@
   `db.places` keeps `carry` / `carrySteps`; `step()` now spreads the old place (it dropped new fields before).
 - Bash here refuses `for` loops with `$f`, `$(…)`, `cd … && git`, and node `-e` with braces in quotes: one command per call, `git -C`, Edit tool.
 - Fresh worktree: own `npm ci --ignore-scripts` (~4 min); tsc ~3 min; each payroll test file 1–3 min alone.
+
+## 68. 2026-12-19 — T-0231 web: money that waits is named (IN REVIEW, branch `task/T-0231-web`)
+- `payroll/waiting/`: `waitingModel.ts` (types, `stepOf` = the next step + the rights it needs, filters read from / written to the address),
+  `OpenDifferences.tsx` (`DifferenceItem` with an `actions` slot for slice 2, `MonthOpenDifferences` for the month page, the page, `NameFilter`),
+  `OpenSalaries.tsx` (the page and `WaitingMoneyLines` on the payroll page). Paths `PAYROLL_PATHS.openDifferences(employee?)`, `.openSalaries`.
+- `usePaged` types its data as `Page<T>`: cast the first page to the full page type to read its sums.
+- Every Arabic plural key needs all six forms (zero too), or `packages/i18n` fails. A `{{n}}` string turned plural must take `count`.
+- Mock: `db.openDifferences` (month check + list in `payrollMonthHandlers`), `openSalariesOf` in `paymentsMock` (carried = no row),
+  `db.held` takes `attendance_differences`, sheet mock `open_months` + `salary_month` + `db.closedMonths`. `setup.time.today` moves "today" in sheet tests.
+- s3 rule: `openRowsOf(sheet)` — with STOP every open row is a must. s5: the comparison failure is said, never an empty place.
+- The other worktree was outside this session's reach (sandbox): own `npm ci --ignore-scripts` (~5 min). tsc ~3 min, each test file 15–30 s.
+- Slice 2 (same PR): `waiting/MoveDifference.tsx` (`MoveActions` in `DifferenceItem.actions`, dialog reads the difference first, `MovedNotice`
+  with the stale-run link). The string group `move` was taken (entry moves): mine is `moveDiff`. The session has no employee id: an own
+  record is known only from the read difference (`own_record`). `move.test.tsx` models the server with msw over `db.openDifferences`.
+- Heredoc appends here fail ("Parser skipped input"): use the Edit tool.
