@@ -40,6 +40,8 @@ export interface DesignerContext {
   /** The draft form was saved: keep the server's copy (new keys). */
   setForm: (form: RequestForm) => void;
   setChains: (chains: Chain[]) => void;
+  /** Someone else changed a path (409 STALE_VERSION): read them all again. */
+  reloadChains: () => void;
   /** A tab reports unsaved edits (shown on the tab and before publishing). */
   setDirty: (tab: DesignerTab, dirty: boolean) => void;
   notify: (text: string) => void;
@@ -106,6 +108,7 @@ export function RequestTypeDesigner({ id }: { id: string }) {
     setChains: (items) => {
       if (chains.state.status === 'ready') chains.setData({ ...chains.state.data, items });
     },
+    reloadChains: chains.reload,
     setDirty: (which, value) => setDirtyState((prev) => (prev[which] === value ? prev : { ...prev, [which]: value })),
     notify: setNotice,
   };

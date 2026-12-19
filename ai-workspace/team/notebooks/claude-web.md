@@ -1157,3 +1157,16 @@
   `field.active`, `col.priority` removed. `actor.DIRECT_MANAGER_2` is now "Second-level manager".
 - Mock gap: a real submit through an automatic step still assigns a person in the mock engine (`activate`), only dry run is modelled.
 - This session: `cd … && git` is refused → `git -C`; `$?`/`echo $X` refused. Node `-e` with template literals breaks in bash → Edit tool.
+
+## 73. 2026-12-20 — T-0236 web slice 3: branch / main department managers, versioned reorder (IN REVIEW, branch `task/T-0236-s3-web`)
+- `STEP_ACTORS` + MAIN_DEPARTMENT_HEAD, BRANCH_MANAGER; `HEAD_ACTORS` / `isHeadActor` in approvalsTypes. Step editor keys
+  `chains.actorHint.*`, `chains.ifNoActorHead.*`, `chains.ifNoActorHeadLast.*`. Dry run: server sends `no_actor`/`skipped`
+  for them → `fallbackKey` gives `no_branch_manager`, `skipped_branch_manager`, `no_main_department_head`, `skipped_main_department_head`.
+- `approvalsApi.updateChain(client, id, body, expectedVersion?)`; PathsTab sends the version of `current` (a path saved twice
+  in a swap sends 1 then 2). STALE → `moveFailure 'stale'` + `DesignerContext.reloadChains`.
+- Work locations: `WorkLocation.head` / `.version` (optional in the contract); `jobApi.setWorkLocationHead`, helpers in
+  `jobForm.ts` (`locationHeadValues`, `chooseLocationHead`, `toLocationHeadInput`, `isStaleVersion`), `WorkLocationHeadDialog`
+  reuses `validateOrgHead` / `orgHeadServerErrors` and `useEmployeeDirectory({activeOnly})`. Strings `people:workLocation.head.*`.
+  Arabic UI says «مكان العمل / أماكن العمل», never «موقع».
+- Mock: `ApprovalsDb.headOf(actor, subject, requester)` (unset = nobody → `no_actor`); jobChangeHandlers `PUT …/head`.
+- msw spy pattern: a handler before the real ones that records and returns `undefined` falls through.

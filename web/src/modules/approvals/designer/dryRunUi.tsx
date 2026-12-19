@@ -4,11 +4,26 @@ import { useApprovalsTranslation } from '../useApprovalsTranslation';
 
 const FALLBACKS = ['no_department_head', 'self_actor', 'skipped', 'auto_approved', 'auto_rejected', 'auto_held'] as const;
 
-export type FallbackKey = (typeof FALLBACKS)[number] | 'skipped_department_head' | 'skipped_manager' | 'no_actor' | 'no_manager';
+export type FallbackKey =
+  | (typeof FALLBACKS)[number]
+  | 'skipped_department_head'
+  | 'skipped_manager'
+  | 'no_actor'
+  | 'no_manager'
+  | 'no_main_department_head'
+  | 'skipped_main_department_head'
+  | 'no_branch_manager'
+  | 'skipped_branch_manager';
 
 /** The sentence for a step without its own approver; a step that is passed over also says whom it looked for. */
 export function fallbackKey(step: DryRunStep): FallbackKey {
   if (step.fallback_reason === 'skipped' && step.actor === 'DEPARTMENT_HEAD') return 'skipped_department_head';
+  // T-0236: the server says `no_actor` for both; the sentence names the one it looked for.
+  if (step.actor === 'MAIN_DEPARTMENT_HEAD' || step.actor === 'BRANCH_MANAGER') {
+    const who = step.actor === 'MAIN_DEPARTMENT_HEAD' ? 'main_department_head' : 'branch_manager';
+    if (step.fallback_reason === 'skipped') return `skipped_${who}`;
+    if (step.fallback_reason === 'no_actor') return `no_${who}`;
+  }
   // The employee's line is shorter than the level the step asks for.
   if (step.actor === 'DIRECT_MANAGER' && (step.manager_level ?? 1) > 1) {
     if (step.fallback_reason === 'skipped') return 'skipped_manager';

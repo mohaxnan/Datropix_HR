@@ -16,6 +16,11 @@ import { DepartmentHeadNotice } from './DepartmentHeadNotice';
 import { CONDITION_TYPES } from './formModel';
 import type { DesignerContext } from './RequestTypeDesigner';
 
+/** 409 `expected_version` STALE_VERSION: the path changed since this screen read it. */
+function isStale(failure: ApiFailure): boolean {
+  return failure.details.some((detail) => detail.field === 'expected_version' && detail.code === 'STALE_VERSION');
+}
+
 /** The form fields a condition may use (saved, ⓒ types). */
 export function conditionFields(fields: readonly FormField[]): FormField[] {
   return fields.filter((field) => field.key && CONDITION_TYPES.has(field.field_type));
@@ -57,7 +62,7 @@ function useConditionSentence(fields: readonly FormField[]) {
  */
 export function PathsTab({ context }: { context: DesignerContext }) {
   const { t } = useApprovalsTranslation();
-  const { type, chains, form, setChains, notify } = context;
+  const { type, chains, form, setChains, reloadChains, notify } = context;
   const { roles } = useDirectory();
   const actor = useStepActorLabel(roles);
   const chainName = useChainName();
@@ -66,7 +71,7 @@ export function PathsTab({ context }: { context: DesignerContext }) {
   const client = useApiClient();
   const [editing, setEditing] = useState<Chain | 'new' | null>(null);
   const [moving, setMoving] = useState(false);
-  const [moveFailure, setMoveFailure] = useState<ApiFailure | 'blocked' | null>(null);
+  const [moveFailure, setMoveFailure] = useState<ApiFailure | 'blocked' | 'stale' | null>(null);
   const [moved, setMoved] = useState<string | null>(null);
   const list = chainOrder(chains);
   // An active path without a condition catches every request; without one the engine's own fallback applies.
@@ -95,9 +100,10 @@ export function PathsTab({ context }: { context: DesignerContext }) {
     let failed = false;
     for (const change of plan) {
       const saved = current.find((candidate) => candidate.id === change.id)!;
-      const outcome = await callApi(() => approvalsApi.updateChain(client, saved.id, chainInputOf(saved, change.priority)));
+      // The version this screen read (q569-1): a path someone else changed meanwhile is never overwritten.
+      const outcome = await callApi(() => approvalsApi.updateChain(client, saved.id, chainInputOf(saved, change.priority), saved.version));
       if (!outcome.ok) {
-        setMoveFailure(outcome.failure);
+        setMoveFailure(isStale(outcome.failure) ? 'stale' : outcome.failure);
         failed = true;
         break;
       }
@@ -134,6 +140,21 @@ export function PathsTab({ context }: { context: DesignerContext }) {
       {shadowed.size > 0 ? <InlineMessage tone="warning">{t('chains.order.shadowed', { count: shadowed.size })}</InlineMessage> : null}
       {moveFailure === 'blocked' ? (
         <InlineMessage tone="danger">{t('chains.order.blocked')}</InlineMessage>
+      ) : moveFailure === 'stale' ? (
+        <InlineMessage tone="warning" role="alert">
+          {t('chains.order.stale')}{' '}
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              setMoveFailure(null);
+              reloadChains();
+            }}
+          >
+            {t('chains.order.reload')}
+          </Button>
+        </InlineMessage>
       ) : moveFailure ? (
         <SaveFailureMessage failure={moveFailure} />
       ) : null}

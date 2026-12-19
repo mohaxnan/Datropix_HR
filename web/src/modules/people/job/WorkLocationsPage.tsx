@@ -1,4 +1,4 @@
-import { ArchiveIcon, ArchiveRestoreIcon, CircleCheckIcon, MapPinIcon, PencilIcon, PlusIcon } from 'lucide-react';
+import { ArchiveIcon, ArchiveRestoreIcon, CircleAlertIcon, CircleCheckIcon, MapPinIcon, PencilIcon, PlusIcon, UserCogIcon } from 'lucide-react';
 import { useState } from 'react';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
+import { useDateFormatters } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { OptionalFields, TextField } from '../file/fileFields';
 import { useRecordForm } from '../file/useRecordForm';
@@ -14,8 +15,13 @@ import { Badge, Ltr, useBilingual } from '../peopleUi';
 import { usePeopleTranslation } from '../usePeopleTranslation';
 import { type WorkLocation, jobApi } from './jobApi';
 import { toWorkLocation, validateWorkLocation, workLocationValues } from './jobForm';
+import { WorkLocationHeadDialog } from './WorkLocationHeadDialog';
 
-type Editing = { kind: 'form'; location: WorkLocation | null } | { kind: 'status'; location: WorkLocation } | null;
+type Editing =
+  | { kind: 'form'; location: WorkLocation | null }
+  | { kind: 'status'; location: WorkLocation }
+  | { kind: 'head'; location: WorkLocation }
+  | null;
 
 /** `/people/work-locations` — the company's own places of work; one that is closed is archived, never deleted. */
 export function WorkLocationsPage() {
@@ -91,11 +97,16 @@ export function WorkLocationsPage() {
                     </span>
                   ) : null}
                 </p>
+                <HeadLine location={location} />
                 {mayWrite ? (
                   <div className="flex flex-wrap gap-1">
                     <Button variant="ghost" size="sm" onClick={() => setEditing({ kind: 'form', location })}>
                       <PencilIcon aria-hidden="true" />
                       {t('common.edit')} <span className="sr-only">{name}</span>
+                    </Button>
+                    <Button variant="ghost" size="sm" onClick={() => setEditing({ kind: 'head', location })}>
+                      <UserCogIcon aria-hidden="true" />
+                      {t('workLocation.head.action')} <span className="sr-only">{name}</span>
                     </Button>
                     <Button variant="ghost" size="sm" onClick={() => setEditing({ kind: 'status', location })}>
                       {active ? <ArchiveIcon aria-hidden="true" /> : <ArchiveRestoreIcon aria-hidden="true" />}
@@ -110,6 +121,17 @@ export function WorkLocationsPage() {
       )}
       {editing?.kind === 'form' ? (
         <WorkLocationDialog location={editing.location} onClose={() => setEditing(null)} onSaved={() => done(t('workLocation.saved'))} />
+      ) : editing?.kind === 'head' ? (
+        <WorkLocationHeadDialog
+          location={editing.location}
+          onClose={() => setEditing(null)}
+          onSaved={(saved) => done(t(saved.head ? 'workLocation.head.saved' : 'workLocation.head.cleared'))}
+          onStale={() => {
+            setEditing(null);
+            setNotice(null);
+            reload();
+          }}
+        />
       ) : editing ? (
         <StatusDialog
           location={editing.location}
@@ -118,6 +140,35 @@ export function WorkLocationsPage() {
         />
       ) : null}
     </>
+  );
+}
+
+/** The manager of a place (T-0236): the «branch manager» approval step goes to him; a badge when nobody can approve. */
+function HeadLine({ location }: { location: WorkLocation }) {
+  const { t } = usePeopleTranslation();
+  const { pick } = useBilingual();
+  const dates = useDateFormatters();
+  const { head } = location;
+  // An older server does not send it: say nothing rather than "no manager".
+  if (head === undefined) return null;
+  const issue = head ? head.issue : 'NO_HEAD';
+  return (
+    <p className="flex flex-wrap items-center gap-2 text-sm">
+      {head ? (
+        <span>
+          {t('workLocation.head.field')}: <bdi className="font-medium">{pick(head.employee.full_name_ar, head.employee.full_name_en)}</bdi>
+          {' · '}
+          <Ltr>{head.employee.employee_code}</Ltr>
+          {' · '}
+          {t('org.headSince', { date: dates.civil(head.since) })}
+        </span>
+      ) : null}
+      {issue ? (
+        <Badge tone="warning" icon={CircleAlertIcon}>
+          {t(`workLocation.head.issue.${issue}`)}
+        </Badge>
+      ) : null}
+    </p>
   );
 }
 

@@ -9,6 +9,7 @@ export type EmploymentChangeList = Schemas['EmploymentChangeList'];
 export type EmploymentChangeStatus = Schemas['EmploymentChangeStatus'];
 export type WorkLocation = Schemas['WorkLocation'];
 export type WorkLocationInput = Schemas['WorkLocationInput'];
+export type WorkLocationHeadInput = Schemas['WorkLocationHeadInput'];
 
 const employee = (id: string) => ({ params: { path: { employee_id: id } } });
 
@@ -28,4 +29,7 @@ export const jobApi = {
     locationId
       ? client.PUT('/v1/people/work-locations/{work_location_id}', { params: { path: { work_location_id: locationId } }, body })
       : client.POST('/v1/people/work-locations', { body }),
+  /** The manager of a place (approval step «branch manager», T-0236); `employee_id` null clears him. */
+  setWorkLocationHead: (client: ApiClient, locationId: string, body: WorkLocationHeadInput) =>
+    client.PUT('/v1/people/work-locations/{work_location_id}/head', { params: { path: { work_location_id: locationId } }, body }),
 };
