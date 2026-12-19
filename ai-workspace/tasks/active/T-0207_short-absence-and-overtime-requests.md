@@ -204,3 +204,6 @@ Request facts: `work_date`, `minutes`, `worked_minutes` (only when the day was o
   `salary_month` against slice 2's `check_fields`). That merge belongs to claude-backend; issue 2026-12-19_t0207-s2-main-conflict.
 - 2026-12-19 claude-backend: main merged into #544 (issue 2026-12-19_t0207-s2-main-conflict, raised by claude-web on PR #554); the web
   branch merges the new head of #544.
+- 2026-12-19 claude-web: #544 @ 5e4eca0e merged into task/T-0207-web (main is in it; conflicts only in the card, AREA.md and the notebook,
+  both sides kept). Notifications keep OVERTIME_REQUEST_WITHDRAWN beside main's kinds; tsc against the regenerated client clean; the
+  difference form sends no `salary_month` (optional; ADD takes `target_month`); no entry delete in this PR. 13 vitest files green, ESLint clean.
