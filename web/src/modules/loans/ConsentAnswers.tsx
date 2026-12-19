@@ -21,10 +21,10 @@ export function AnswerList({ answers, own }: { answers: readonly LoanConsentAnsw
     <ul aria-label={t(own ? 'consent.answers.mine' : 'consent.answers.his')} className="flex flex-col gap-1">
       {answers.map(({ answer, answered_at, figures }) => (
         <li key={answered_at}>
-          {t(`consent.answers.${answer}.${own ? 'own' : 'staff'}`, {
+          {t(`consent.answers.${answer}.${figures.together === null ? 'shareOnly' : own ? 'own' : 'staff'}`, {
             date: dates.instant(answered_at),
             installment: formatSar(figures.installment),
-            together: formatSar(figures.together),
+            together: figures.together === null ? '' : formatSar(figures.together),
             month: monthLabel(figures.month),
             share: percentOf(figures.share_bp),
           })}

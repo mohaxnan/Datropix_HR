@@ -10170,20 +10170,26 @@ export interface components {
             state: components["schemas"]["LoanConsentState"];
             /** @description Somebody else ticked the consent when the loan was requested. It does not count. */
             ticked_for_him: boolean;
-            /** @description The installments of all his approved loans in that month, this loan included. */
-            together: components["schemas"]["Money"];
+            /** @description The installments of all his approved loans in that month, this loan included. Null for a reader who is neither the employee nor holds `payroll.run.read` on him (T-0233). */
+            together: components["schemas"]["Money"] | null;
         };
-        /** @description What the employee is asked to agree to. */
+        /** @description What the employee is asked to agree to. The wage, the sum and his other loans' amounts only for the employee himself and a reader with `payroll.run.read` on him; for everybody else (his manager too) they are null / left out, and the share, the limit and `other_loans` stay (T-0233). */
         LoanConsentFigures: {
             /** @description Its largest open installment. */
             installment: components["schemas"]["Money"];
             /** Format: int64 */
             limit_bp: number;
-            /** @description Every running loan of his with an installment in that month, this one included. */
+            /** @description Every running loan of his with an installment in that month, this one included; only this one when hidden. */
             loans: components["schemas"]["LoanConsentPart"][];
             /** @description `YYYY-MM`: the month in which his running loans take the most. */
             month: string;
-            monthly_wage: components["schemas"]["Money"];
+            /** @description Null when hidden. */
+            monthly_wage: components["schemas"]["Money"] | null;
+            /**
+             * Format: int32
+             * @description How many of his other running loans have an installment in that month.
+             */
+            other_loans: number;
             /** @description The amount of the loan. */
             principal: components["schemas"]["Money"];
             /**
@@ -10191,8 +10197,8 @@ export interface components {
              * @description `together` in basis points of `monthly_wage`.
              */
             share_bp: number;
-            /** @description What they take in that month, this loan included: the sum of `loans`. */
-            together: components["schemas"]["Money"];
+            /** @description What they take in that month, this loan included: the sum of `loans`. Null when hidden. */
+            together: components["schemas"]["Money"] | null;
         };
         /** @description The employee's answer, with the figures he saw (`figures` of the question). */
         LoanConsentInput: {
@@ -21910,7 +21916,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The figures the employee is asked to agree to, whether his consent is missing, and his answers so far. `can_answer` is true only for the employee himself. Needs `loans.loan.read` on the employee. */
+            /** @description The figures the employee is asked to agree to, whether his consent is missing, and his answers so far. `can_answer` is true only for the employee himself. Needs `loans.loan.read` on the employee, or to decide (or to have decided) the loan's approval request at a step of any kind. 404 for an unknown loan and one out of the reader's reach. What it shows depends only on the reader's own rights, never on his step: the monthly wage, `together` and the amounts of his other loans only for the employee himself and a reader with `payroll.run.read` on him; for anyone else they are null / left out, and the share, the limit and `other_loans` stay (T-0233). */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -21945,7 +21951,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The employee answers on his OWN loan (`loans.loan.request`), once, with the figures he saw. 403 for anyone else, whatever his role. 409 `together` STALE when the figures changed meanwhile, `answer` ALREADY_ANSWERED when his other answer stands, `answer` NOT_ASKED when no consent is missing, `answer` TOO_MANY after 100 answers; the same answer again changes nothing. Figures that get worse ask him again. Audited; whoever requested the loan for him gets LOAN_CONSENT_ANSWERED. */
+            /** @description The employee answers on his OWN loan (`loans.loan.request`), once, with the figures he saw. 403 for anyone else who may read the loan, whatever his role; 404 out of reach. 409 `together` STALE when the figures changed meanwhile, `answer` ALREADY_ANSWERED when his other answer stands, `answer` NOT_ASKED when no consent is missing, `answer` TOO_MANY after 100 answers; the same answer again changes nothing. Figures that get worse ask him again. Audited; whoever requested the loan for him gets LOAN_CONSENT_ANSWERED. */
             200: {
                 headers: {
                     [name: string]: unknown;

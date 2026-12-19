@@ -676,7 +676,13 @@ pub async fn request(
     )
     .await?;
     let mut created = load(&mut tx, id).await?.ok_or_else(AppError::internal)?;
-    consent::fill(&mut tx, std::slice::from_mut(&mut created), module.today()).await?;
+    consent::fill(
+        &mut tx,
+        caller,
+        std::slice::from_mut(&mut created),
+        module.today(),
+    )
+    .await?;
     let missing = created
         .consent_check
         .as_ref()
@@ -831,7 +837,13 @@ pub async fn get(module: &Loans, caller: &Caller<'_>, id: Uuid) -> Result<Loan, 
     let mut loan = load(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
     require_on_employee(&mut tx, caller, LOAN_READ, loan.employee_id).await?;
     fill_exit(&mut tx, std::slice::from_mut(&mut loan)).await?;
-    consent::fill(&mut tx, std::slice::from_mut(&mut loan), module.today()).await?;
+    consent::fill(
+        &mut tx,
+        caller,
+        std::slice::from_mut(&mut loan),
+        module.today(),
+    )
+    .await?;
     tx.commit().await?;
     Ok(loan)
 }
@@ -908,7 +920,7 @@ pub async fn list(
     show_corrections(&mut tx, &mut items).await?;
     crate::paper::count_files(&mut tx, &mut items).await?;
     fill_exit(&mut tx, &mut items).await?;
-    consent::fill(&mut tx, &mut items, module.today()).await?;
+    consent::fill(&mut tx, caller, &mut items, module.today()).await?;
     tx.commit().await?;
     Ok(LoanPage { items, page })
 }

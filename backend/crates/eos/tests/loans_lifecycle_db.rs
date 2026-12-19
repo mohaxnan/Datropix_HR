@@ -2932,7 +2932,7 @@ async fn what_already_runs_without_a_consent_is_listed_and_goes_on() {
     assert_eq!(listed[0].employee.id, w.senior);
     assert_eq!(listed[0].open_amount.halalas(), 300_000);
     assert_eq!(listed[0].check.month, "2027-04");
-    assert_eq!(listed[0].check.together.halalas(), 160_000);
+    assert_eq!(listed[0].check.together.unwrap().halalas(), 160_000);
     let refused = loans::consent::missing(&w.loans, &caller(&w.staff))
         .await
         .unwrap_err();
@@ -3112,7 +3112,7 @@ fn reply(question: &LoanConsentQuestion, answer: LoanConsentAnswerKind) -> LoanC
     LoanConsentInput {
         answer,
         installment: figures.installment,
-        together: figures.together,
+        together: figures.together.unwrap(),
         share_bp: figures.share_bp,
     }
 }
@@ -3141,7 +3141,7 @@ async fn the_employee_answers_for_himself_about_a_loan_hr_requested() {
     let figures = seen.figures.clone().unwrap();
     assert_eq!(figures.principal.halalas(), 300_000);
     assert_eq!(figures.installment.halalas(), 150_000);
-    assert_eq!(figures.monthly_wage.halalas(), 1_300_000);
+    assert_eq!(figures.monthly_wage.unwrap().halalas(), 1_300_000);
     assert_eq!((figures.share_bp, figures.loans.len()), (1_154, 1));
 
     // Nobody else, whatever his role; HR sees the question.
