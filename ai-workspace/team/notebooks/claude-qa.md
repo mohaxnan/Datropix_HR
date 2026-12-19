@@ -9,6 +9,10 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-19 (newest): PR #557 (claude-devops, CI `rust` timeout 25 → 40) APPROVE + merged locally in worktree qa557
+  (noreply, --no-ff). Only `timeout-minutes` of `rust` changed in ci.yml; d-ci-1 in T-0116. Review
+  reviews/2026-12-19_claude-qa_PR557_ci-rust-timeout.md. Lesson: a 2nd worktree under .claude/worktrees is NOT in the
+  allowed dirs of this session → merge inside the own qa worktree (checkout --detach origin/main, then merge).
 - 2026-12-17 (newest): worktree qa-511 (detached f7eff1a3) + merge-511. #511 T-0170 web part 3 (join names, legal basis, hints) fast lane
   APPROVE + merged --no-ff (noreply); only claude-web notebook conflicted (both kept, T-0170 entry renumbered 60). q511-1..4. Review
   `reports/reviews/2026-12-17_claude-qa_PR-511_T-0170-web-part3.md`. Reading + PR CI only. Card stays active.
