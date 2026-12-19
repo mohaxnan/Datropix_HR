@@ -25,7 +25,10 @@ export function ConsentWaiting({ loans }: { loans: readonly Loan[] }) {
             <li key={loan.id} className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex min-w-0 flex-col gap-0.5">
                 <p className="font-medium">{name}</p>
-                <p>{t('consent.waiting.takes', { amount: formatSar(check.together), month: monthLabel(check.month), share: percentOf(check.share_bp) })}</p>
+                {/* His own loans: the server always sends him the sum. */}
+                {check.together === null ? null : (
+                  <p>{t('consent.waiting.takes', { amount: formatSar(check.together), month: monthLabel(check.month), share: percentOf(check.share_bp) })}</p>
+                )}
               </div>
               <Button asChild variant="outline" className="shrink-0 max-sm:h-11">
                 <Link href={LOANS_PATHS.consent(loan.id)}>

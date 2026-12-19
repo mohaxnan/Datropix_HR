@@ -1098,3 +1098,9 @@
   Env vars are blocked in this tool setup → run the DB test container on the harness default port 55432.
 - 2026-12-12 — PR #295 QA B1: an amount frozen at submit must be re-checked at the approval job when its source can
   move meanwhile (loans held by payroll / new loans) → mismatch = back to DRAFT, never confirm. Done in eos/decision.rs.
+- 2026-12-19 — T-0233 (loan consent: no wage for non-payroll readers). Owner correction mid-card: approval chains are
+  company-designed (StepActor: DIRECT_MANAGER / DEPARTMENT_HEAD / ROLE / PERSON); NEVER treat "manager" as special —
+  visibility follows the reader's own rights only. Pattern: `consent::PayView` (own employee or `payroll.run.read`
+  covering the subject) + `approvals::requests::is_decider` for "a right to the request" of any step kind. Out-of-reach
+  reads → 404 via mapping require_on_employee's Forbidden after the any-scope grants check. Contract is hand-written;
+  `contract:check --server-json` lets me dump the server doc with `-j 1` myself.

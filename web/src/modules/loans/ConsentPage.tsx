@@ -123,7 +123,8 @@ function Question({
   }
 
   async function send() {
-    if (!asking || !figures) return false;
+    // He answers only his own loan, whose sum the server always sends him.
+    if (!asking || !figures || figures.together === null) return false;
     setSaving(true);
     setFailure(null);
     const { installment, together, share_bp } = figures;
@@ -194,7 +195,7 @@ function Question({
           title={t(`consent.page.confirm.${asking}`)}
           description={t('consent.page.confirmFigures', {
             installment: formatSar(figures.installment),
-            together: formatSar(figures.together),
+            together: figures.together === null ? '' : formatSar(figures.together),
             share: percentOf(figures.share_bp),
           })}
           saving={saving}
@@ -240,12 +241,19 @@ function Row({
   );
 }
 
-/** What he is asked to agree to: this loan, then every loan of the heaviest month and what they take of his wage. */
+/**
+ * What he is asked to agree to: this loan, then every loan of the heaviest month and what they take of his wage.
+ * T-0233: the wage, the sum and the other loans' amounts come only to him and a payroll reader; anyone else gets
+ * the share, the limit and how many other loans, and sees only those.
+ */
 function Figures({ figures, loan, before }: { figures: LoanConsentFigures; loan: Loan; before: LoanConsentFigures | null }) {
   const { t } = useLoansTranslation();
   const monthLabel = useMonthLabel();
-  const was = (key: 'installment' | 'together' | 'monthly_wage') =>
-    before && before[key] !== figures[key] ? `${formatSar(before[key])} ${t('common.sar')}` : null;
+  const was = (key: 'installment' | 'together' | 'monthly_wage') => {
+    const old = before?.[key];
+    return old != null && old !== figures[key] ? `${formatSar(old)} ${t('common.sar')}` : null;
+  };
+  const shareOnly = figures.together === null || figures.monthly_wage === null;
   const percent = (bp: number) => t('consent.page.percent', { share: percentOf(bp) });
   const open = loan.installments.filter((item) => item.status === 'SCHEDULED');
   const first = open[0];
@@ -280,12 +288,17 @@ function Figures({ figures, loan, before }: { figures: LoanConsentFigures; loan:
               <Money halalas={part.amount} unit />
             </Row>
           ))}
-          <Row label={t('consent.page.together')} was={was('together')} strong>
-            <Money halalas={figures.together} unit />
-          </Row>
-          <Row label={t('consent.page.wage')} was={was('monthly_wage')}>
-            <Money halalas={figures.monthly_wage} unit />
-          </Row>
+          {shareOnly ? <Row label={t('consent.page.otherLoans')}>{figures.other_loans}</Row> : null}
+          {figures.together === null ? null : (
+            <Row label={t('consent.page.together')} was={was('together')} strong>
+              <Money halalas={figures.together} unit />
+            </Row>
+          )}
+          {figures.monthly_wage === null ? null : (
+            <Row label={t('consent.page.wage')} was={was('monthly_wage')}>
+              <Money halalas={figures.monthly_wage} unit />
+            </Row>
+          )}
           <Row label={t('consent.page.share')} was={before && before.share_bp !== figures.share_bp ? percent(before.share_bp) : null} strong>
             {percent(figures.share_bp)}
           </Row>

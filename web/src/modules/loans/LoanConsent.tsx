@@ -55,8 +55,9 @@ export function LoanConsentNote({
         <p className="font-semibold">{t(own && (missing || refused || check.state === 'GIVEN') ? `consent.ownState.${check.state}` : `consent.state.${check.state}`)}</p>
         {check.share_bp === null ? null : (
           <p>
-            {t(`consent.takes.${who}`, {
-              amount: formatSar(check.together),
+            {/* T-0233: the sum only for him and a payroll reader; the server leaves it out for everybody else. */}
+            {t(check.together === null ? 'consent.takes.shareOnly' : `consent.takes.${who}`, {
+              amount: check.together === null ? '' : formatSar(check.together),
               month: monthLabel(check.month),
               share: percentOf(check.share_bp),
               limit: percentOf(check.limit_bp),

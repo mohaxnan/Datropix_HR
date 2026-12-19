@@ -18,11 +18,16 @@
 //! Without it the last approval, the payout, a new schedule by HR and a postponement that take more than
 //! before are refused (409 `consent` [`CONSENT_REQUIRED`]). A loan that already runs goes on as it is: HR sees it in
 //! [`missing`], and payroll changes nothing by itself.
+//!
+//! Who sees the money behind it (T-0233, [`PayView`]): the monthly wage, what his loans take together and the
+//! amounts of his other loans only the employee himself and a reader with `payroll.run.read` on him. Every other
+//! reader (his manager in the approval chain too) gets the share in basis points, the limit and the number of his
+//! other loans in that month.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
-use access::Caller;
+use access::{Caller, Grants, Permission, Target};
 use approvals::requests::RequestStatus;
 use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
@@ -46,6 +51,65 @@ pub const CONSENT_REQUIRED: &str = "CONSENT_REQUIRED";
 pub const CONSENT_REFUSED: &str = "CONSENT_REFUSED";
 /// Art. 92(1): a tenth of the wage, in basis points.
 const LEGAL_SHARE_BP: i64 = 1_000;
+/// Declared by the payroll module (which sits above loans); loans only checks it.
+const PAYROLL_READ: Permission = Permission::new("payroll.run.read");
+
+/// Who of the caller's readable employees he may see the wage and loan amounts of (T-0233): himself, and those
+/// his `payroll.run.read` covers. Everybody else sees only the share, the limit and how many other loans.
+pub(crate) struct PayView {
+    own: Option<Uuid>,
+    payroll: Grants,
+}
+
+impl PayView {
+    pub(crate) async fn of(tx: &mut TenantTx, caller: &Caller<'_>) -> Result<Self, AppError> {
+        let own =
+            people::directory::employee_of_membership(tx, caller.principal.membership_id).await?;
+        // Not `Caller::grants`: holding it nowhere is an answer here, not a 403.
+        let payroll = caller
+            .access
+            .grants(tx, &caller.principal, PAYROLL_READ)
+            .await?;
+        Ok(Self { own, payroll })
+    }
+
+    /// May the caller see the money of `employee`?
+    pub(crate) async fn sees(
+        &self,
+        tx: &mut TenantTx,
+        caller: &Caller<'_>,
+        employee: Uuid,
+    ) -> Result<bool, AppError> {
+        if self.own == Some(employee) || self.payroll.has_all() {
+            return Ok(true);
+        }
+        if self.payroll.is_empty() {
+            return Ok(false);
+        }
+        let Some(subject) = people::directory::subject_of_employee(tx, employee).await? else {
+            return Ok(false);
+        };
+        Ok(self
+            .payroll
+            .covers(&caller.principal, &Target::Subject(subject)))
+    }
+
+    /// [`Self::sees`] for each of `employees`.
+    pub(crate) async fn sees_each(
+        &self,
+        tx: &mut TenantTx,
+        caller: &Caller<'_>,
+        employees: &[Uuid],
+    ) -> Result<HashSet<Uuid>, AppError> {
+        let mut seen = HashSet::new();
+        for employee in employees {
+            if !seen.contains(employee) && self.sees(tx, caller, *employee).await? {
+                seen.insert(*employee);
+            }
+        }
+        Ok(seen)
+    }
+}
 
 /// From which share of the wage on the consent is needed: the company's own limit, at most the law's.
 pub(crate) fn limit_bp(policy: &LoanPolicy) -> i64 {
@@ -85,8 +149,10 @@ pub struct LoanConsentCheck {
     pub state: LoanConsentState,
     /// `YYYY-MM`: the month of this loan in which his loans take the most.
     pub month: String,
-    /// The installments of all his approved loans in that month, this loan included.
-    pub together: Money,
+    /// The installments of all his approved loans in that month, this loan included. Null for a reader who
+    /// is neither the employee nor holds `payroll.run.read` on him (T-0233).
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub together: Option<Money>,
     /// `together` in basis points of the monthly contract wage of today; null without a wage.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub share_bp: Option<i64>,
@@ -94,6 +160,18 @@ pub struct LoanConsentCheck {
     pub limit_bp: i64,
     /// Somebody else ticked the consent when the loan was requested. It does not count.
     pub ticked_for_him: bool,
+}
+
+impl LoanConsentCheck {
+    /// What his loans take together; 0 once hidden (only checks computed here and not yet shown are read).
+    fn together_halalas(&self) -> i64 {
+        self.together.map_or(0, Money::halalas)
+    }
+
+    /// For a reader who may not see his money ([`PayView`]).
+    pub(crate) fn hide_pay(&mut self) {
+        self.together = None;
+    }
 }
 
 /// A running loan that takes more than the limit without a consent.
@@ -379,16 +457,16 @@ impl OpenLoans {
                 })
             })
             .collect();
-        Some(LoanConsentFigures {
+        Some(LoanConsentFigures::new(
             principal,
-            installment: Money::from_halalas(this.largest()),
-            month: format_month(month),
-            together: Money::from_halalas(together),
-            monthly_wage: Money::from_halalas(wage),
-            share_bp: share_bp(together, wage)?,
-            limit_bp: self.limit_bp,
+            Money::from_halalas(this.largest()),
+            format_month(month),
+            Money::from_halalas(together),
+            Money::from_halalas(wage),
+            share_bp(together, wage)?,
+            self.limit_bp,
             loans,
-        })
+        ))
     }
 
     /// `None` for a loan that is not open or has no open installment.
@@ -417,7 +495,7 @@ impl OpenLoans {
         Some(LoanConsentCheck {
             state,
             month: format_month(month),
-            together: Money::from_halalas(together),
+            together: Some(Money::from_halalas(together)),
             share_bp: share,
             limit_bp: self.limit_bp,
             ticked_for_him: this.ticked_for_him,
@@ -453,8 +531,8 @@ impl OpenLoans {
         let Some(after) = self.check(loan.employee_id, loan.id) else {
             return Ok((0, false));
         };
-        let more = before.is_none_or(|before| after.together.halalas() > before.together.halalas());
-        Ok((after.together.halalas(), more && after.state.stops()))
+        let more = before.is_none_or(|before| after.together_halalas() > before.together_halalas());
+        Ok((after.together_halalas(), more && after.state.stops()))
     }
 }
 
@@ -499,7 +577,7 @@ pub(crate) async fn before_change(
     lock_employee(tx, loan.employee_id).await?;
     let open = read(tx, &[loan.employee_id], today).await?;
     let check = open.check(loan.employee_id, loan.id);
-    Ok(check.map_or(0, |check| check.together.halalas()))
+    Ok(check.map_or(0, |check| check.together_halalas()))
 }
 
 /// 409 [`CONSENT_REQUIRED`] when the changed schedule, with his other loans, takes more in a month than `before`
@@ -513,14 +591,15 @@ pub(crate) async fn refuse_heavier(
 ) -> Result<(), AppError> {
     let open = read(tx, &[loan.employee_id], today).await?;
     match open.check(loan.employee_id, loan.id) {
-        Some(check) if check.state.stops() && check.together.halalas() > before => Err(required()),
+        Some(check) if check.state.stops() && check.together_halalas() > before => Err(required()),
         _ => Ok(()),
     }
 }
 
-/// Fills [`Loan::consent_check`] of the open loans.
+/// Fills [`Loan::consent_check`] of the open loans, without the money the caller may not see ([`PayView`]).
 pub(crate) async fn fill(
     tx: &mut TenantTx,
+    caller: &Caller<'_>,
     loans: &mut [Loan],
     today: NaiveDate,
 ) -> Result<(), AppError> {
@@ -535,8 +614,17 @@ pub(crate) async fn fill(
         return Ok(());
     }
     let open = read(tx, &employees, today).await?;
+    let seen = PayView::of(tx, caller)
+        .await?
+        .sees_each(tx, caller, &employees)
+        .await?;
     for loan in loans {
         loan.consent_check = open.check(loan.employee_id, loan.id);
+        if !seen.contains(&loan.employee_id)
+            && let Some(check) = loan.consent_check.as_mut()
+        {
+            check.hide_pay();
+        }
     }
     Ok(())
 }
@@ -574,9 +662,16 @@ pub async fn missing(
     let people: Vec<Uuid> = found.iter().map(|row| row.0).collect();
     let org = module.approvals.org.clone();
     let names = org.names(&mut tx, &people).await?;
+    let seen = PayView::of(&mut tx, caller)
+        .await?
+        .sees_each(&mut tx, caller, &people)
+        .await?;
     tx.commit().await?;
     let mut items = Vec::with_capacity(found.len());
-    for (employee, loan, check) in found {
+    for (employee, loan, mut check) in found {
+        if !seen.contains(&employee) {
+            check.hide_pay();
+        }
         items.push(LoanMissingConsent {
             loan_id: loan.id,
             employee: names
@@ -695,7 +790,7 @@ mod tests {
         assert_eq!(state(&open, 2), S::Missing);
         let check = open.check(Uuid::nil(), Uuid::from_u128(1)).unwrap();
         assert_eq!(check.month, "2027-03");
-        assert_eq!(check.together.halalas(), 120_000);
+        assert_eq!(check.together_halalas(), 120_000);
         assert_eq!((check.share_bp, check.limit_bp), (Some(1_200), 1_000));
         // The consent to the second loan was asked for with the first one counted in.
         let open = person(vec![first, loan(2, 60_000, &[3, 4], Some(S::Given))]);
