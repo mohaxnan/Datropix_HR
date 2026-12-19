@@ -41,6 +41,7 @@ const KIND_ICONS: Record<string, LucideIcon> = {
   SALARY_NOT_RECEIVED: XCircleIcon,
   SALARY_SHEET_RECORDED: ReceiptTextIcon,
   SALARY_RECORD_UNDONE: ReceiptTextIcon,
+  SALARY_CARRY_FAILED: BellRingIcon,
   CUSTODY_ASSIGNED: PackageIcon,
   VIOLATION_DECIDED: GavelIcon,
   BANK_ACCOUNT_CHANGED: BanknoteIcon,

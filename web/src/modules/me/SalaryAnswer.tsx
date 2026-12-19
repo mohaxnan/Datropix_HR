@@ -7,7 +7,7 @@ import { FormDialog } from '@/modules/approvals/approvalsUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { meApi } from './meApi';
 import type { MyPayslipItem } from './meTypes';
-import { PaidNote } from './meUi';
+import { MyEarlierSalaries, PaidNote } from './meUi';
 import { useMeTranslation } from './useMeTranslation';
 
 const NOTE_MAX = 300;
@@ -27,7 +27,7 @@ export function answersFor(payment: Payment | null | undefined): Answer[] {
  * What happened with one of my salaries, and my answer whether the money arrived (T-0150 slice 2). The answer
  * goes to the server at once; nothing is kept on the phone. Silence is never taken for "received".
  */
-export function SalaryAnswer({ slip }: { slip: Pick<MyPayslipItem, 'run_id' | 'month' | 'payment'> }) {
+export function SalaryAnswer({ slip }: { slip: Pick<MyPayslipItem, 'run_id' | 'month' | 'payment'> & { net_amount?: number } }) {
   const { t } = useMeTranslation();
   const client = useApiClient();
   const month = useMonthLabel()(slip.month);
@@ -95,6 +95,7 @@ export function SalaryAnswer({ slip }: { slip: Pick<MyPayslipItem, 'run_id' | 'm
 
   return (
     <div ref={ref} tabIndex={-1} className="flex flex-col gap-2 text-sm font-normal outline-none">
+      {slip.net_amount !== undefined ? <MyEarlierSalaries net={slip.net_amount} payment={payment} /> : null}
       <PaidNote payment={payment} />
       <div role="status" className="empty:hidden">
         {gone ? <InlineMessage tone="warning">{t('payslips.answer.gone')}</InlineMessage> : null}

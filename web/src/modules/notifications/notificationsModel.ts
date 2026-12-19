@@ -64,6 +64,7 @@ export const KNOWN_KINDS = [
   'SALARY_NOT_RECEIVED',
   'SALARY_SHEET_RECORDED',
   'SALARY_RECORD_UNDONE',
+  'SALARY_CARRY_FAILED',
   // T-0206: somebody reminded the approver, or the time limit of his step is near.
   'APPROVAL_REMINDER',
   // T-0206: his step was given to somebody else or decided in his place; the reason stands on the request.
@@ -108,6 +109,8 @@ export function notificationHref(n: Notification, { managesCustody = false }: { 
     case 'PAYSLIP':
       // To HR: an employee says that nothing arrived. Every other one is about his own payslip.
       if (n.kind === 'SALARY_NOT_RECEIVED') return n.params.run_id ? PAYROLL_PATHS.payments(n.params.run_id, 'denied') : PAYROLL_PATHS.runs;
+      // To HR: an unpaid salary could not go with the next one and is due in its own month again (T-0150 slice 3).
+      if (n.kind === 'SALARY_CARRY_FAILED') return n.params.run_id ? PAYROLL_PATHS.payments(n.params.run_id) : PAYROLL_PATHS.runs;
       return ME_PATHS.payslips;
     case 'CUSTODY_ASSIGNMENT':
       if (n.kind === 'CUSTODY_DISPUTED') return employeeId ? profile(employeeId, 'custody') : null;
@@ -252,6 +255,7 @@ export function sentenceKey(n: Notification): { key: string; counted?: { key: 'w
     case 'SALARY_NOT_RECEIVED':
     case 'SALARY_SHEET_RECORDED':
     case 'SALARY_RECORD_UNDONE':
+    case 'SALARY_CARRY_FAILED':
     case 'CUSTODY_DISPUTED':
     case 'CUSTODY_REQUEST_WAITING':
     case 'CUSTODY_RETURN_DUE':

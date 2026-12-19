@@ -14,6 +14,7 @@ import { PAYROLL_PATHS } from './paths';
 import { payrollApi } from './payrollApi';
 import type { PayrollRun } from './payrollTypes';
 import { Sar, useLegalEntities } from './payrollUi';
+import { CarriedSalaries } from './payments/CarriedSalaries';
 import { AllowedByCourt } from './sending/AllowedByCourt';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
@@ -38,6 +39,9 @@ function submittedFacts(request: ApprovalRequest) {
     net: value('net_total', 'money')?.halalas ?? null,
     aboveHalf: value('above_half_count', 'count')?.n ?? null,
     aboveHalfTotal: value('above_half_total', 'money')?.halalas ?? null,
+    // Paid with this run and in none of its totals; only when there is something (T-0150 slice 3).
+    earlierPeople: value('earlier_salary_people', 'count')?.n ?? null,
+    earlierTotal: value('earlier_salary_total', 'money')?.halalas ?? null,
   };
 }
 
@@ -147,6 +151,8 @@ function WithRun({ runId, request, facts, complete }: { runId: string; request: 
         </InlineMessage>
       ) : null}
       {asSent ? <CourtNames runId={run.id} wanted={!!facts.aboveHalf} /> : null}
+      {/* Who they are, for whoever may read the run: the request only counts them. */}
+      {asSent && facts.earlierPeople ? <CarriedSalaries run={run} readOnly className="mt-4" /> : null}
       {asSent && run.warning_count > 0 ? (
         <InlineMessage tone="warning" className="mt-4">
           {t('run.keptWarnings', { count: run.warning_count })}
@@ -200,6 +206,9 @@ function Figures({ facts, run, entity: fromRun }: { facts: Facts; run: FromRun |
     ...(facts.aboveHalf ? [{ label: t('allowed.count'), value: <span className="tabular-nums">{facts.aboveHalf}</span>, strong: true }] : []),
     ...(facts.aboveHalfTotal ? [{ label: t('allowed.total'), value: <Sar halalas={facts.aboveHalfTotal} unit /> }] : []),
     ...(net !== null ? [{ label: t('totals.net'), value: <Sar halalas={net} unit />, strong: true }] : []),
+    // After the net and apart from it: the approver sees that more money goes out than the net.
+    ...(facts.earlierPeople ? [{ label: t('approval.earlierPeople'), value: <span className="tabular-nums">{facts.earlierPeople}</span> }] : []),
+    ...(facts.earlierTotal ? [{ label: t('approval.earlierTotal'), value: <Sar halalas={facts.earlierTotal} unit /> }] : []),
   ];
   return (
     <dl className="grid grid-cols-1 gap-x-8 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">

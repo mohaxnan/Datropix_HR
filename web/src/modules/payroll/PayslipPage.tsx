@@ -15,6 +15,7 @@ import { useEmployeeDirectory, useMonthLabel } from '@/modules/time/timeUi';
 import { OvertimeRow } from './OvertimeExplanation';
 import { PAYROLL_PATHS } from './paths';
 import { PaymentBlock } from './payments/PaymentBlock';
+import { EarlierSalaries } from './payments/paymentsUi';
 import { payrollApi } from './payrollApi';
 import { AttendanceFacts } from './AttendanceFacts';
 import { CarriedForwardSection, DamageLineNote } from './CarriedForward';
@@ -226,6 +227,9 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
             <Sar halalas={slip.net_amount} unit />
           </span>
         </div>
+
+        {/* Under the net and not part of it: unpaid salaries of earlier months that are handed over with this one. */}
+        <EarlierSalaries net={slip.net_amount} earlier={slip.payment?.earlier} />
 
         {current.status === 'LOCKED' ? <PaymentBlock run={current} payslipId={slip.id} /> : null}
 

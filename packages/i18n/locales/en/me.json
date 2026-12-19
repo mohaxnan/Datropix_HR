@@ -38,6 +38,10 @@
     "paid": "Your salary was recorded as paid on {{date}}, {{method}}.",
     "due": "This salary is not recorded as paid yet. Ask HR if you have a question.",
     "nothingToPay": "Nothing to pay this month.",
+    "carried": "This salary was not paid on time and will be paid with the salary of {{month}}.",
+    "carriedNext": "This salary was not paid on time and will be paid with the next salary.",
+    "earlier": "Salary of {{month}}, not paid on time",
+    "paidOut": "Amount paid out",
     "method": {
       "BANK_TRANSFER": "bank transfer",
       "CASH": "cash",
