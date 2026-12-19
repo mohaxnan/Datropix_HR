@@ -17,8 +17,8 @@ use attendance::punches::PunchInput;
 use attendance::sheet::{
     self, DifferenceFilter, FactDays, ItemFilter, SheetConfirmInput, SheetDecisionCode,
     SheetDecisionInput, SheetDecisionsInput, SheetDifference, SheetDifferenceAction,
-    SheetDifferenceCause, SheetDifferenceInput, SheetDifferenceStatus, SheetItemState,
-    SheetItemType, SheetReopenInput,
+    SheetDifferenceCause, SheetDifferenceInput, SheetDifferenceMoveInput, SheetDifferenceStatus,
+    SheetItemState, SheetItemType, SheetReopenInput,
 };
 use attendance::shifts::ShiftInput;
 use audit::RequestMeta;
@@ -1890,5 +1890,299 @@ async fn a_difference_of_somebody_who_left_reaches_his_last_pay_or_his_settlemen
         assert_eq!(found[0].employee.id, w.absent);
     }
     assert!(for_settlement().await);
+    w.db.drop_database().await;
+}
+
+// --- T-0231 slice 2: an added difference goes to another salary, or is settled outside payroll --------
+
+const FEBRUARY: &str = "2027-02";
+
+/// Moves the ADDED difference `id` that `who` saw in the salary of `seen`: to the salary of `to`, or outside payroll
+/// (None, with a reason).
+async fn move_it(
+    w: &World,
+    who: &Principal,
+    id: Uuid,
+    to: Option<&str>,
+    seen: &str,
+) -> Result<SheetDifference, AppError> {
+    let input = SheetDifferenceMoveInput {
+        salary_month: to.map(str::to_owned),
+        settled_outside: to.is_none(),
+        reason: to.is_none().then(|| REASON.to_owned()),
+        expected_month: seen.to_owned(),
+    };
+    sheet::move_difference(&w.time, &caller(who), &meta(), id, &input).await
+}
+
+/// It is paid once, by the salary it went to. A run that holds it, also a sent one, keeps it until that run is deleted
+/// or calculated again; a locked one has paid it. The run of the month it left, made later, does not pay it.
+#[tokio::test]
+async fn an_added_difference_goes_to_another_salary_and_is_paid_once() {
+    use OpenDifferenceState::NoRun;
+    let w = world().await;
+    confirm(&w).await;
+    paid_november(&w).await;
+    let difference = he_was_there(&w).await;
+    let id = difference.0;
+    add_to_december(&w, difference).await;
+    w.clock
+        .set(Utc.with_ymd_and_hms(2027, 2, 2, 9, 0, 0).unwrap());
+    let owner = &w.owner;
+    let read = sheet::difference(&w.time, &caller(owner), id)
+        .await
+        .unwrap();
+    assert_eq!(read.status, SheetDifferenceStatus::Added);
+    assert_eq!(read.open_months, [JANUARY, FEBRUARY]);
+    assert_eq!(read.target_month, None);
+
+    // Refused: his own record (HR is the absent employee), an unknown one, an old view, a month that cannot take it.
+    let error = move_it(&w, &w.hr, id, Some(JANUARY), DECEMBER)
+        .await
+        .unwrap_err();
+    let first = |error: &AppError| (error.code, error.details[0].code.clone());
+    assert_eq!(first(&error), (ErrorCode::Forbidden, "OWN_RECORD".into()));
+    let unknown = Uuid::now_v7();
+    let error = move_it(&w, owner, unknown, Some(JANUARY), DECEMBER)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::NotFound);
+    let error = move_it(&w, owner, id, Some(FEBRUARY), JANUARY)
+        .await
+        .unwrap_err();
+    assert_eq!(refusal(&error), [("expected_month", "STALE_VERSION")]);
+    for month in [MONTH, "2027-03"] {
+        let error = move_it(&w, owner, id, Some(month), DECEMBER)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            refusal(&error),
+            [("salary_month", "MONTH_NOT_OPEN")],
+            "{month}"
+        );
+    }
+
+    // A run of December holds it: delete that run first.
+    let december = run_of(&w, DECEMBER).await;
+    let error = move_it(&w, owner, id, Some(JANUARY), DECEMBER)
+        .await
+        .unwrap_err();
+    assert_eq!(refusal(&error), [("difference_id", "IN_RUN")]);
+    payroll::run_delete::delete(&w.module, &caller(&w.hr), &meta(), december)
+        .await
+        .unwrap();
+    let moved = move_it(&w, owner, id, Some(JANUARY), DECEMBER)
+        .await
+        .unwrap();
+    assert_eq!(moved.added_to_month.as_deref(), Some(JANUARY));
+    assert_eq!(moved.status, SheetDifferenceStatus::Added);
+    assert_eq!(
+        (&moved.decided_at, &moved.decided_by, &moved.after),
+        (&read.decided_at, &read.decided_by, &read.after),
+        "the decision stays"
+    );
+    assert_eq!(moved.open_months, [DECEMBER, FEBRUARY]);
+
+    // Two at once: one moves it, the other one read it before.
+    let (one, two) = tokio::join!(
+        move_it(&w, owner, id, Some(FEBRUARY), JANUARY),
+        move_it(&w, owner, id, Some(FEBRUARY), JANUARY),
+    );
+    let errors: Vec<&AppError> = [&one, &two]
+        .into_iter()
+        .filter_map(|result| result.as_ref().err())
+        .collect();
+    assert_eq!(errors.len(), 1, "{one:?} {two:?}");
+    assert_eq!(refusal(errors[0]), [("expected_month", "STALE_VERSION")]);
+    move_it(&w, owner, id, Some(JANUARY), FEBRUARY)
+        .await
+        .unwrap();
+
+    // December, made now, does not pay it; January has no run yet.
+    source(&w, "LIVE").await;
+    let december = run_of(&w, DECEMBER).await;
+    let slip = payslip(&w, december, w.absent).await;
+    assert_eq!(line(&slip, DIFFERENCE), None);
+    let found = all_open(&w).await.items;
+    let waits = (NoRun, Some(20_000), Some(JANUARY), None);
+    assert_eq!(found.iter().map(told).collect::<Vec<_>>(), [waits]);
+    send(&w, december).await.unwrap();
+    approve_and_lock(&w, december).await.unwrap();
+
+    // January takes it, also once it is sent; locked, it has paid it.
+    let january = run_of(&w, JANUARY).await;
+    let slip = payslip(&w, january, w.absent).await;
+    assert_eq!(line(&slip, DIFFERENCE), Some((None, 20_000)));
+    send(&w, january).await.unwrap();
+    for to in [Some(FEBRUARY), None] {
+        let error = move_it(&w, owner, id, to, JANUARY).await.unwrap_err();
+        assert_eq!(refusal(&error), [("difference_id", "IN_RUN")], "{to:?}");
+    }
+    approve_and_lock(&w, january).await.unwrap();
+    for to in [Some(FEBRUARY), None] {
+        let error = move_it(&w, owner, id, to, JANUARY).await.unwrap_err();
+        assert_eq!(
+            refusal(&error),
+            [("difference_id", "ALREADY_PAID")],
+            "{to:?}"
+        );
+    }
+    assert!(all_open(&w).await.items.is_empty());
+    w.db.drop_database().await;
+}
+
+/// One against him is settled outside payroll, for example in his final settlement: no salary takes it, and the other
+/// difference of the month keeps its amount, also after it went to another salary.
+#[tokio::test]
+async fn an_added_difference_settled_outside_is_taken_by_no_salary() {
+    let w = world().await;
+    confirm(&w).await;
+    paid_november(&w).await;
+    let difference = he_was_there(&w).await;
+    let for_him = difference.0;
+    add_to_december(&w, difference).await;
+    approved_leave(&w, w.absent, "unpaid", nov(10), nov(10)).await;
+    let against = add_difference(&w, w.absent).await;
+    assert!(against.against_employee);
+    w.clock
+        .set(Utc.with_ymd_and_hms(2027, 2, 2, 9, 0, 0).unwrap());
+    let amounts = async || {
+        let items = all_open(&w).await.items;
+        let amount = |item: &OpenAttendanceDifference| item.amount.map(|a| a.halalas());
+        let found: Vec<(Uuid, Option<i64>)> = items
+            .iter()
+            .map(|item| (item.difference_id, amount(item)))
+            .collect();
+        found
+    };
+    let before = amounts().await;
+    assert_eq!(before.len(), 2);
+    assert!(before.iter().all(|(_, amount)| amount.is_some()));
+
+    // The one for him goes to January: no amount moves.
+    let owner = &w.owner;
+    move_it(&w, owner, for_him, Some(JANUARY), DECEMBER)
+        .await
+        .unwrap();
+    assert_eq!(amounts().await, before);
+
+    // Settled outside needs a reason; then it is closed, and the decision stays.
+    let input = SheetDifferenceMoveInput {
+        salary_month: None,
+        settled_outside: true,
+        reason: None,
+        expected_month: DECEMBER.to_owned(),
+    };
+    let error = sheet::move_difference(&w.time, &caller(owner), &meta(), against.id, &input)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::ValidationFailed);
+    assert_eq!(
+        (
+            error.details[0].field.as_str(),
+            error.details[0].code.as_str()
+        ),
+        ("reason", "REQUIRED")
+    );
+    let settled = move_it(&w, owner, against.id, None, DECEMBER)
+        .await
+        .unwrap();
+    assert_eq!(settled.status, SheetDifferenceStatus::SettledOutside);
+    assert_eq!(
+        (settled.added_to_month.as_deref(), settled.reason.as_deref()),
+        (None, Some(REASON))
+    );
+    assert_eq!(settled.decided_at, against.decided_at);
+    assert!(settled.open_months.is_empty());
+    let left: Vec<_> = before
+        .iter()
+        .filter(|(id, _)| *id == for_him)
+        .copied()
+        .collect();
+    assert_eq!(amounts().await, left);
+    let error = move_it(&w, owner, against.id, Some(JANUARY), DECEMBER)
+        .await
+        .unwrap_err();
+    assert_eq!(refusal(&error), [("difference_id", "NOT_ADDED")]);
+
+    // Neither December nor January takes it; January pays the one for him.
+    source(&w, "LIVE").await;
+    let december = run_of(&w, DECEMBER).await;
+    let slip = payslip(&w, december, w.absent).await;
+    assert_eq!(line(&slip, DIFFERENCE), None);
+    let january = run_of(&w, JANUARY).await;
+    let slip = payslip(&w, january, w.absent).await;
+    assert_eq!(line(&slip, DIFFERENCE), Some((None, 20_000)));
+    w.db.drop_database().await;
+}
+
+/// The SQLSTATE of a statement on the difference `$1`, run as the application; None when it is accepted.
+async fn stored(w: &World, statement: &str, id: Uuid) -> Option<String> {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let done = sqlx::query(statement).bind(id).execute(&mut *tx).await;
+    match done {
+        Ok(_) => {
+            tx.commit().await.unwrap();
+            None
+        }
+        Err(error) => {
+            tx.rollback().await.unwrap();
+            let code = error.as_database_error().and_then(|db| db.code());
+            Some(code.map(|code| code.into_owned()).unwrap_or_default())
+        }
+    }
+}
+
+/// Migration 0065: the database lets an ADDED difference go to another open sheet or be settled outside, and refuses
+/// every other change of it, and every change of a settled one.
+#[tokio::test]
+async fn the_database_changes_an_added_difference_in_two_ways_only() {
+    let w = world().await;
+    confirm(&w).await;
+    paid_november(&w).await;
+    let difference = he_was_there(&w).await;
+    let id = difference.0;
+    add_to_december(&w, difference).await;
+    let check = Some("23514".to_owned());
+    let refused = [
+        "UPDATE time_sheet_differences SET day_after = day_after || '{\"late_minutes\": 1}' WHERE id = $1",
+        "UPDATE time_sheet_differences SET decided_at = now() - interval '1 day' WHERE id = $1",
+        "UPDATE time_sheet_differences SET reason = 'Another reason' WHERE id = $1",
+        "UPDATE time_sheet_differences SET status = 'IGNORED', settled_sheet_id = NULL, reason = 'Synthetic' WHERE id = $1",
+        "UPDATE time_sheet_differences SET status = 'PENDING', settled_sheet_id = NULL, decided_at = NULL, \
+         decided_by_membership_id = NULL WHERE id = $1",
+        // The confirmed sheet of November, the month of the day itself.
+        "UPDATE time_sheet_differences d SET settled_sheet_id = v.sheet_id FROM time_sheet_versions v \
+         WHERE v.id = d.version_id AND d.id = $1",
+        "UPDATE time_sheet_differences SET status = 'SETTLED_OUTSIDE', settled_sheet_id = NULL, reason = NULL WHERE id = $1",
+    ];
+    for statement in refused {
+        assert_eq!(stored(&w, statement, id).await, check, "{statement}");
+    }
+    // An open sheet of January of the same legal entity.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO time_sheets (tenant_id, legal_entity_id, month) VALUES ($1, $2, DATE '2027-01-01') \
+         ON CONFLICT (tenant_id, legal_entity_id, month) DO NOTHING",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(w.entity)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let to_january = "UPDATE time_sheet_differences SET settled_sheet_id = \
+        (SELECT id FROM time_sheets WHERE month = DATE '2027-01-01') WHERE id = $1";
+    assert_eq!(stored(&w, to_january, id).await, None);
+    assert_eq!(
+        stored(&w, to_january, id).await,
+        check,
+        "the same sheet again"
+    );
+    let outside = "UPDATE time_sheet_differences SET status = 'SETTLED_OUTSIDE', settled_sheet_id = NULL, \
+        reason = 'Paid in the final settlement' WHERE id = $1";
+    assert_eq!(stored(&w, outside, id).await, None);
+    let again = "UPDATE time_sheet_differences SET reason = 'Something else' WHERE id = $1";
+    assert_eq!(stored(&w, again, id).await, check, "settled");
     w.db.drop_database().await;
 }

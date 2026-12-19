@@ -981,3 +981,65 @@ async fn the_database_knows_the_moves_too() {
     assert!(shown.unwrap().items.iter().all(|item| !item.can_undo));
     w.db.drop_database().await;
 }
+
+/// T-0231 (open point of #543): who is still due over the months names a carried salary as a row of its own, with the
+/// month of the salary it goes with, and never counts it in `due`.
+#[tokio::test]
+async fn who_is_still_due_names_a_carried_salary_apart() {
+    use payroll::open_payments::{self, OpenSalaryFilter, OpenSalaryPage, OpenSalaryStatus};
+    let w = world().await;
+    let october = locked(&w, "2026-10").await;
+    let list = async |status: Option<OpenSalaryStatus>| {
+        let filter = OpenSalaryFilter {
+            status,
+            ..OpenSalaryFilter::default()
+        };
+        let whole = PageRequest::new(None, None).unwrap();
+        open_payments::list(&w.module, &caller(&w.hr), &filter, &whole)
+            .await
+            .unwrap()
+    };
+    // (status, the month it goes with) of E1.
+    let his = |page: &OpenSalaryPage| {
+        let row = page
+            .items
+            .iter()
+            .find(|row| row.employee.employee_code == "E1");
+        row.map(|row| (row.status, row.with_month.clone()))
+    };
+    let start = list(None).await;
+    assert_eq!((start.due.salaries, start.carried.salaries), (2, 0));
+    assert_eq!(his(&start), Some((OpenSalaryStatus::Due, None)));
+
+    // No run follows October yet: it goes with the next salary, whose month is not known.
+    let rows = page(&w, october).await;
+    let net = rows.items[E1].amount.halalas();
+    put(&w, &w.hr, october, &[&rows.items[E1]]).await.unwrap();
+    let now = list(None).await;
+    assert_eq!(his(&now), Some((OpenSalaryStatus::Carried, None)));
+    assert_eq!(
+        (now.due.salaries, now.carried.salaries, now.people),
+        (1, 1, 2)
+    );
+    assert_eq!(now.carried.amount.halalas(), net);
+    assert_eq!(now.due.amount.halalas(), start.due.amount.halalas() - net);
+
+    // November is made, then sent: it goes with that salary all the way.
+    let november = draft(&w, "2026-11").await;
+    let november_month = Some(Some("2026-11".to_owned()));
+    let with = |page: &OpenSalaryPage| his(page).map(|(_, month)| month);
+    assert_eq!(with(&list(None).await), november_month);
+    calculate(&w, november).await;
+    send(&w, november).await;
+    let sent = list(None).await;
+    assert_eq!(with(&sent), november_month);
+    assert_eq!((sent.due.salaries, sent.carried.salaries), (1, 1));
+
+    // Its own status filter.
+    let carried = list(Some(OpenSalaryStatus::Carried)).await;
+    assert_eq!(carried.items.len(), 1);
+    assert_eq!(carried.due.salaries, 0);
+    let due = list(Some(OpenSalaryStatus::Due)).await;
+    assert_eq!(his(&due), None);
+    w.db.drop_database().await;
+}

@@ -21,14 +21,16 @@ use super::days::check_text;
 use super::value::Effect;
 use super::write::{own_record, record};
 use super::{
-    Person, Scope, SheetDayValue, SheetDifference, SheetDifferenceAction, SheetDifferenceCause,
-    SheetDifferenceCounts, SheetDifferenceInput, SheetDifferencePage, SheetDifferenceStatus,
-    covers, ensure_sheet, is_owner, last_day, month_of, month_text, names_of, parse_month,
-    people_from, read_grants, reconcile, refusal,
+    DifferenceHolder, Person, Scope, SheetDayValue, SheetDifference, SheetDifferenceAction,
+    SheetDifferenceCause, SheetDifferenceCounts, SheetDifferenceInput, SheetDifferenceMoveInput,
+    SheetDifferencePage, SheetDifferenceStatus, covers, ensure_sheet, is_owner, last_day, month_of,
+    month_text, names_of, parse_month, people_from, read_grants, reconcile, refusal,
 };
 use crate::{AbsenceCalendar, Attendance, SHEET_MANAGE, invalid, query_failed};
 
 pub const DIFFERENCE_DECIDE: Action = Action::new("time.sheet_difference.decide");
+/// T-0231 slice 2: an ADDED difference went to another salary, or was settled outside payroll.
+pub const DIFFERENCE_MOVE: Action = Action::new("time.sheet_difference.move");
 
 /// Which differences to list.
 #[derive(Debug, Clone)]
@@ -363,7 +365,10 @@ async fn wires(
             continue;
         };
         let mut open = Vec::new();
-        if row.status == SheetDifferenceStatus::Pending {
+        if matches!(
+            row.status,
+            SheetDifferenceStatus::Pending | SheetDifferenceStatus::Added
+        ) {
             let key = (row.entity, row.month);
             open = match targets.get(&key) {
                 Some(months) => months.clone(),
@@ -373,7 +378,10 @@ async fn wires(
                     found
                 }
             };
-            open.retain(|month| on_sheet(person, row.entity, *month));
+            // An ADDED one may go to another of them (T-0231 slice 2).
+            open.retain(|month| {
+                on_sheet(person, row.entity, *month) && Some(*month) != row.added_to
+            });
         }
         let against = row.against(module.calendar.as_ref(), tx).await?;
         items.push(wire(row, person, &names, &open, against));
@@ -401,7 +409,11 @@ fn wire(
         after: row.after.clone(),
         against_employee,
         facts_key: row.after.key(),
-        target_month: open_months.first().copied().map(month_text),
+        target_month: open_months
+            .first()
+            .filter(|_| row.status == SheetDifferenceStatus::Pending)
+            .copied()
+            .map(month_text),
         open_months: open_months.iter().copied().map(month_text).collect(),
         added_to_month: row.added_to.map(month_text),
         reason: row.reason.clone(),
@@ -675,6 +687,180 @@ async fn salary_month(
     Ok(month)
 }
 
+// --- moving an added one (T-0231 slice 2) -----------------------------------------------------------
+
+/// Where an ADDED difference goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Move<'a> {
+    /// To the salary of the month that starts on this day.
+    To(NaiveDate),
+    /// Settled outside payroll, with this reason.
+    Outside(&'a str),
+}
+
+/// The fields of a move, checked before anything is read: where it goes, and the first day of the month the person saw.
+fn check_move(input: &SheetDifferenceMoveInput) -> Result<(Move<'_>, NaiveDate), AppError> {
+    let month = |field: &str, text: &str| {
+        parse_month(text)
+            .map(|(first, _)| first)
+            .ok_or_else(|| invalid(field, "INVALID_FORMAT"))
+    };
+    let expected = month("expected_month", &input.expected_month)?;
+    let reason = check_text(input.reason.as_deref(), 3, 300)
+        .map_err(|()| invalid("reason", "INVALID_LENGTH"))?;
+    let wanted = match (input.salary_month.as_deref(), input.settled_outside) {
+        (Some(_), true) => return Err(invalid("salary_month", "NOT_ALLOWED")),
+        (None, false) => return Err(invalid("salary_month", "REQUIRED")),
+        (Some(_), false) if reason.is_some() => return Err(invalid("reason", "NOT_ALLOWED")),
+        (Some(text), false) => Move::To(month("salary_month", text)?),
+        (None, true) => Move::Outside(reason.ok_or_else(|| invalid("reason", "REQUIRED"))?),
+    };
+    if wanted == Move::To(expected) {
+        return Err(invalid("salary_month", "SAME_MONTH"));
+    }
+    Ok((wanted, expected))
+}
+
+/// Moves an ADDED difference to another salary, or marks it settled outside payroll (`time.sheet.manage` covering the
+/// person; nobody his own, the account owner may). The decision itself stays: who, when, the day, the accepted overtime.
+/// 404 for an unknown id and for one outside the caller's reach. 409 `difference_id` NOT_ADDED, ALREADY_PAID (a locked
+/// payslip settled it), IN_RUN (a payslip of a run that is not locked holds it: delete or calculate that run first);
+/// 409 `expected_month` STALE_VERSION; 409 `salary_month` MONTH_NOT_OPEN, RECOVERY_OFF, NOT_ON_SHEET, PAYROLL_BUSY.
+/// One transaction under the lock of the legal entity, with every pay run of the legal entity from the earlier of both
+/// months on held. Audited without the reason; the employee is told when the run that takes it is locked, as before.
+pub async fn move_difference(
+    module: &Attendance,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    difference: Uuid,
+    input: &SheetDifferenceMoveInput,
+) -> Result<SheetDifference, AppError> {
+    let (wanted, expected) = check_move(input)?;
+    let mut tx = module
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    let grants = caller.grants(&mut tx, SHEET_MANAGE).await?;
+    let tenant = *tx.tenant().tenant_id.as_uuid();
+    let (found, _) = in_reach(&mut tx, caller, &grants, difference).await?;
+    let entity = found.entity;
+    reconcile::lock_entity(&mut tx, entity, true).await?;
+    // Again, under the lock: somebody may have moved it while this call waited.
+    let (row, person) = in_reach(&mut tx, caller, &grants, difference).await?;
+    if person.own && !is_owner(&mut tx, caller).await? {
+        return Err(own_record("difference_id"));
+    }
+    let added_to = row
+        .added_to
+        .filter(|_| row.status == SheetDifferenceStatus::Added);
+    let Some(from) = added_to else {
+        return Err(conflict(
+            "difference_id",
+            "NOT_ADDED",
+            "Only a difference that was added to a salary can be moved.",
+        ));
+    };
+    if from != expected {
+        return Err(conflict(
+            "expected_month",
+            "STALE_VERSION",
+            "This difference was moved since you read it. Read it again.",
+        ));
+    }
+    let earliest = match wanted {
+        Move::To(month) => month.min(from),
+        Move::Outside(_) => from,
+    };
+    let holder = module
+        .payroll_locks
+        .difference_holder(&mut tx, entity, earliest, row.employee, difference)
+        .await?;
+    match holder {
+        DifferenceHolder::Free => {}
+        DifferenceHolder::Paid => {
+            return Err(conflict(
+                "difference_id",
+                "ALREADY_PAID",
+                "A locked salary has paid or taken this difference already.",
+            ));
+        }
+        DifferenceHolder::InRun => {
+            return Err(conflict(
+                "difference_id",
+                "IN_RUN",
+                "A payroll run holds this difference. Delete or calculate that run first.",
+            ));
+        }
+    }
+    let (status, target, to_month, reason) = match wanted {
+        Move::To(month) => {
+            let against = row.against(module.calendar.as_ref(), &mut tx).await?;
+            let month = salary_month(module, &mut tx, &row, &person, against, Some(month))
+                .await
+                .map_err(|mut error| {
+                    // `action` is a field of the decision; here the person chose a month.
+                    for detail in &mut error.details {
+                        if detail.field == "action" {
+                            detail.field = "salary_month".to_owned();
+                        }
+                    }
+                    error
+                })?;
+            let sheet = ensure_sheet(&mut tx, entity, month).await?;
+            let reason = row.reason.clone();
+            (
+                SheetDifferenceStatus::Added,
+                Some(sheet),
+                Some(month),
+                reason,
+            )
+        }
+        Move::Outside(reason) => (
+            SheetDifferenceStatus::SettledOutside,
+            None,
+            None,
+            Some(reason.to_owned()),
+        ),
+    };
+    sqlx::query(
+        "UPDATE time_sheet_differences SET status = $3, settled_sheet_id = $4, reason = $5 \
+         WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tenant)
+    .bind(difference)
+    .bind(status.db_value())
+    .bind(target)
+    .bind(reason)
+    .execute(&mut *tx)
+    .await
+    .map_err(query_failed("move attendance difference"))?;
+    record(
+        &mut tx,
+        caller,
+        meta,
+        DIFFERENCE_MOVE,
+        ("time_sheet_difference", difference),
+        (
+            Some(json!({
+                "sheet_id": row.sheet, "employee_id": row.employee, "work_date": row.date,
+                "status": row.status.db_value(), "salary_month": month_text(from),
+            })),
+            Some(json!({
+                "status": status.db_value(), "salary_month": to_month.map(month_text),
+                "added_to_sheet_id": target,
+            })),
+        ),
+    )
+    .await?;
+    let moved = load(&mut tx, difference)
+        .await?
+        .ok_or_else(AppError::internal)?;
+    let people = HashMap::from([(moved.employee, person)]);
+    let item = wires(module, &mut tx, &[moved], &people).await?.pop();
+    tx.commit().await?;
+    item.ok_or_else(AppError::internal)
+}
+
 async fn load(tx: &mut TenantTx, difference: Uuid) -> Result<Option<Stored>, AppError> {
     let row = sqlx::query(concat!(
         select_differences!(),
@@ -745,6 +931,55 @@ mod tests {
         assert_eq!(
             check(Ignore, None, Some("ab"), 0),
             refused("reason INVALID_LENGTH")
+        );
+    }
+
+    #[test]
+    fn a_move_goes_to_one_month_or_outside_with_a_reason() {
+        let moving = |salary_month: Option<&str>, outside: bool, reason: Option<&str>| {
+            let input = SheetDifferenceMoveInput {
+                salary_month: salary_month.map(str::to_owned),
+                settled_outside: outside,
+                reason: reason.map(str::to_owned),
+                expected_month: "2026-12".to_owned(),
+            };
+            check_move(&input)
+                .map(|(wanted, expected)| format!("{wanted:?} {expected}"))
+                .map_err(|error| {
+                    let detail = &error.details[0];
+                    format!("{} {}", detail.field, detail.code)
+                })
+        };
+        let refused = |text: &str| Err(text.to_owned());
+        assert_eq!(
+            moving(Some("2027-01"), false, None),
+            Ok("To(2027-01-01) 2026-12-01".to_owned())
+        );
+        assert_eq!(
+            moving(None, true, Some(" paid in the settlement ")),
+            Ok("Outside(\"paid in the settlement\") 2026-12-01".to_owned())
+        );
+        assert_eq!(moving(None, false, None), refused("salary_month REQUIRED"));
+        assert_eq!(
+            moving(Some("2027-01"), true, Some("why")),
+            refused("salary_month NOT_ALLOWED")
+        );
+        assert_eq!(
+            moving(Some("2027-01"), false, Some("why")),
+            refused("reason NOT_ALLOWED")
+        );
+        assert_eq!(moving(None, true, None), refused("reason REQUIRED"));
+        assert_eq!(
+            moving(None, true, Some("ab")),
+            refused("reason INVALID_LENGTH")
+        );
+        assert_eq!(
+            moving(Some("2026-12"), false, None),
+            refused("salary_month SAME_MONTH")
+        );
+        assert_eq!(
+            moving(Some("2027"), false, None),
+            refused("salary_month INVALID_FORMAT")
         );
     }
 
