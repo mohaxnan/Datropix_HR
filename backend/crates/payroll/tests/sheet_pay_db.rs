@@ -2117,7 +2117,7 @@ async fn an_added_difference_settled_outside_is_taken_by_no_salary() {
 }
 
 /// The SQLSTATE of a statement on the difference `$1`, run as the application; None when it is accepted.
-async fn stored(w: &World, statement: &str, id: Uuid) -> Option<String> {
+async fn stored(w: &World, statement: &'static str, id: Uuid) -> Option<String> {
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     let done = sqlx::query(statement).bind(id).execute(&mut *tx).await;
     match done {
@@ -2128,7 +2128,7 @@ async fn stored(w: &World, statement: &str, id: Uuid) -> Option<String> {
         Err(error) => {
             tx.rollback().await.unwrap();
             let code = error.as_database_error().and_then(|db| db.code());
-            Some(code.map(|code| code.into_owned()).unwrap_or_default())
+            Some(code.map(std::borrow::Cow::into_owned).unwrap_or_default())
         }
     }
 }
