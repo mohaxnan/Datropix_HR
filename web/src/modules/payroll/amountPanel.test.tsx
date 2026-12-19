@@ -14,6 +14,7 @@ import { PayrollRunPage } from './PayrollRunPage';
 import { payrollApi } from './payrollApi';
 import { formatSar, payslipColumns } from './payrollModel';
 import type { PayLine, RunEntriesInput, RunEntryInput, RunTableInput } from './payrollTypes';
+import { DEFAULT_VIEW, saveView } from './tableView';
 
 // What an amount of the run's table is made of, and the table as a file (T-0201 slice 2).
 vi.setConfig({ testTimeout: 30_000 });
@@ -49,10 +50,17 @@ async function setup(entries: Array<Partial<RunEntryInput> & { who: number }> = 
   return { ...view, db, run, client, paid, sent, slipOf, row };
 }
 
+/** The columns of this file are the compact table's (T-0201); the grouped one has its own tests (T-0235). */
+vi.mock('@/modules/auth/session', async (original) => ({
+  ...(await original<typeof import('@/modules/auth/session')>()),
+  useOptionalSession: () => ({ state: { status: 'signed-in', session: { membership_id: 'member-1' } } }),
+}));
+
 let files: string[];
 beforeEach(() => {
   window.history.replaceState(null, '', '/');
   window.localStorage.clear();
+  saveView('member-1', { ...DEFAULT_VIEW, layout: 'compact' });
   files = [];
   Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:x'), revokeObjectURL: vi.fn() });
   vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {

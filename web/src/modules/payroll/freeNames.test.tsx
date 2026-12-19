@@ -303,7 +303,10 @@ describe('the run page', () => {
     setWidth(true);
     const api = await withItems();
     const { user } = renderScreen(<PayrollRunPage runId={api.run.id} />, { client: api.client, permissions: READER });
-    const table = await screen.findByRole('table', tableName);
+    await screen.findByRole('table', tableName);
+    // The totals with their chevrons are the compact table (T-0235).
+    await user.click(screen.getByRole('button', { name: 'المجاميع فقط' }));
+    const table = screen.getByRole('table', tableName);
     const heads = () => within(table).getAllByRole('columnheader').map((head) => head.textContent!.trim());
     expect(heads()).toHaveLength(8);
     const toggle = within(table).getByRole('button', { name: 'الحسميات بندًا بندًا' });
@@ -341,13 +344,20 @@ describe('the run page', () => {
 
   it('without the names the amounts stay, and the page says so', async () => {
     setWidth(true);
-    const api = setup(() => [http.get('*/v1/payroll/runs/:runId/columns', () => HttpResponse.error(), { once: true })]);
+    // Broken until the person asks again (the totals at the top read the same names).
+    let broken = true;
+    const api = setup(() => [http.get('*/v1/payroll/runs/:runId/columns', () => (broken ? HttpResponse.error() : undefined))]);
     await api.calculate();
     const { user } = renderScreen(<PayrollRunPage runId={api.run.id} />, { client: api.client, permissions: ALL, locale: 'en' });
     const table = await screen.findByRole('table', { name: 'Employee pay in this run (SAR)' });
-    await user.click(within(table).getByRole('button', { name: 'Allowances and additions item by item' }));
+    // The grouped table (T-0235) shows every item at once: by its code while the names are missing.
     expect(await within(table).findByRole('columnheader', { name: /PHONE$/ })).toBeInTheDocument();
+    broken = false;
     await user.click(await screen.findByRole('button', { name: 'Load the names again' }));
+    expect(await within(table).findByRole('columnheader', { name: /Phone allowance$/ })).toBeInTheDocument();
+    // The compact table says the same when its items are opened.
+    await user.click(screen.getByRole('button', { name: 'Totals only' }));
+    await user.click(within(table).getByRole('button', { name: 'Allowances and additions item by item' }));
     expect(await within(table).findByRole('columnheader', { name: /Phone allowance$/ })).toBeInTheDocument();
   });
 

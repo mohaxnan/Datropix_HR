@@ -16,6 +16,7 @@ import { PAYROLL_PATHS } from './paths';
 import { payrollApi } from './payrollApi';
 import type { RunEntry, RunEntryInput } from './payrollTypes';
 import { uncalculatedChanges, withDeleted, withEdited } from './runEntries';
+import { DEFAULT_VIEW, saveView } from './tableView';
 
 // Correcting an entry and entering work days from the run's table (T-0197 part 3).
 vi.setConfig({ testTimeout: 60_000 });
@@ -55,9 +56,16 @@ async function fill(user: ReturnType<typeof renderScreen>['user'], field: HTMLEl
   await user.type(field, text);
 }
 
+/** The cells of this file are the compact table's (T-0201); the grouped one has its own tests (T-0235). */
+vi.mock('@/modules/auth/session', async (original) => ({
+  ...(await original<typeof import('@/modules/auth/session')>()),
+  useOptionalSession: () => ({ state: { status: 'signed-in', session: { membership_id: 'member-1' } } }),
+}));
+
 beforeEach(() => {
   window.history.replaceState(null, '', '/');
   window.localStorage.clear();
+  saveView('member-1', { ...DEFAULT_VIEW, layout: 'compact' });
   vi.spyOn(window, 'matchMedia').mockImplementation(
     (query) => ({ matches: true, media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList,
   );

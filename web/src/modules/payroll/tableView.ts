@@ -6,27 +6,37 @@ import { ROW_FACTS, type RowFact } from './runSelectionModel';
 
 const AMOUNT_COLUMNS = ['basic', 'allowances', 'overtime', 'deductions', 'gosi', 'net', 'diff'] as const;
 export type AmountColumn = (typeof AMOUNT_COLUMNS)[number];
+/** The two totals of the grouped table (T-0235): every earning, every deduction (GOSI too). */
+export const TOTAL_COLUMNS = ['gross', 'deductionTotal'] as const;
+export type TotalColumn = (typeof TOTAL_COLUMNS)[number];
 /** One item of the run as a column of its own: `itemKey` of its lines. */
 export type ItemColumn = `${'EARNING' | 'DEDUCTION'}:${string}`;
-export type ColumnId = RowFact | AmountColumn | ItemColumn;
+export type ColumnId = RowFact | AmountColumn | TotalColumn | ItemColumn;
 export type SortBy = 'employee' | ColumnId;
 export interface Sort {
   by: SortBy;
   down: boolean;
 }
+/**
+ * `grouped`: one column per item of the run under the bands employee | salary and allowances | deductions | payment
+ * (T-0235). `compact`: the totals, with the columns the person chose (T-0201). A phone always shows the compact one.
+ */
+export type TableLayout = 'grouped' | 'compact';
 export interface TableView {
-  /** Shown columns in their order; the employee always comes first and is not in the list. */
+  layout: TableLayout;
+  /** Shown columns of the compact table in their order; the employee always comes first and is not in the list. */
   columns: readonly ColumnId[];
   /** Null = by employee number, as the server sends them. */
   sort: Sort | null;
 }
 
-export const DEFAULT_VIEW: TableView = { columns: AMOUNT_COLUMNS, sort: null };
+export const DEFAULT_VIEW: TableView = { layout: 'grouped', columns: AMOUNT_COLUMNS, sort: null };
 
 export const isItemColumn = (id: string): id is ItemColumn => /^(EARNING|DEDUCTION):\w{1,64}$/.test(id);
 export const isFactColumn = (id: string): id is RowFact => (ROW_FACTS as readonly string[]).includes(id);
+export const isTotalColumn = (id: string): id is TotalColumn => (TOTAL_COLUMNS as readonly string[]).includes(id);
 const isColumn = (id: unknown): id is ColumnId =>
-  typeof id === 'string' && (isFactColumn(id) || (AMOUNT_COLUMNS as readonly string[]).includes(id) || isItemColumn(id));
+  typeof id === 'string' && (isFactColumn(id) || (AMOUNT_COLUMNS as readonly string[]).includes(id) || isTotalColumn(id) || isItemColumn(id));
 
 /** Everything this run can show, in the order of the standard table: an item stands after its total. */
 export function offeredColumns(facts: readonly RowFact[], items: Record<'allowances' | 'deductions', readonly RunItem[]>): ColumnId[] {
@@ -138,10 +148,17 @@ export const viewKey = (who: string) => `datropix.payroll.table.${who}`;
 export function loadView(who: string | undefined): TableView {
   try {
     window.localStorage.removeItem(OLD_KEY);
-    const stored = JSON.parse((who && window.localStorage.getItem(viewKey(who))) || 'null') as { columns?: unknown; sort?: Partial<Sort> | null } | null;
-    if (!Array.isArray(stored?.columns)) return DEFAULT_VIEW;
+    const stored = JSON.parse((who && window.localStorage.getItem(viewKey(who))) || 'null') as {
+      layout?: unknown;
+      columns?: unknown;
+      sort?: Partial<Sort> | null;
+    } | null;
+    // Chosen before T-0235 there was no layout: everybody starts with the grouped table once.
+    const layout: TableLayout = stored?.layout === 'compact' ? 'compact' : 'grouped';
+    if (!Array.isArray(stored?.columns)) return { ...DEFAULT_VIEW, layout };
     const by = stored.sort?.by;
     return {
+      layout,
       columns: [...new Set(stored.columns.filter(isColumn))],
       sort: by === 'employee' || isColumn(by) ? { by, down: stored.sort?.down === true } : null,
     };
@@ -153,7 +170,7 @@ export function loadView(who: string | undefined): TableView {
 export function saveView(who: string | undefined, view: TableView): void {
   if (!who) return;
   try {
-    window.localStorage.setItem(viewKey(who), JSON.stringify({ columns: view.columns.filter(isColumn), sort: view.sort }));
+    window.localStorage.setItem(viewKey(who), JSON.stringify({ layout: view.layout, columns: view.columns.filter(isColumn), sort: view.sort }));
   } catch {
     // Without storage the choice lasts as long as the page.
   }

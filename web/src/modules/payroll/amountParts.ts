@@ -1,6 +1,6 @@
 import { itemGroupOf, itemKey } from './payrollModel';
 import type { PayLine, Payslip, RunTableColumn } from './payrollTypes';
-import { type ColumnId, isItemColumn } from './tableView';
+import { type ColumnId, isItemColumn, isTotalColumn } from './tableView';
 
 // What an amount of the run's table is made of, and the table as the server writes it to a file (T-0201 slice 2).
 
@@ -9,6 +9,8 @@ export function linesOf(lines: readonly PayLine[], column: string): PayLine[] {
   return lines.filter((line) => {
     if (isItemColumn(column)) return itemKey(line) === column;
     if (column === 'allowances' || column === 'deductions') return itemGroupOf(line) === column;
+    if (column === 'gross') return line.kind === 'EARNING';
+    if (column === 'deductionTotal') return line.kind === 'DEDUCTION';
     if (column === 'gosi') return line.kind === 'DEDUCTION' && itemGroupOf(line) === null;
     if (column === 'basic') return line.kind === 'EARNING' && line.code === 'BASIC';
     return column === 'overtime' && line.kind === 'EARNING' && line.code === 'OVERTIME';
@@ -54,10 +56,14 @@ const API_COLUMNS = {
   diff: 'DIFFERENCE',
 } as const;
 
-/** The columns on screen, in their order, as the server knows them. */
+/**
+ * The columns on screen, in their order, as the server knows them. The totals of the grouped table have no column in
+ * the file yet: its items and the net are there (T-0235 slice 2 asks the server for the totals and the bands).
+ */
 export const fileColumns = (shown: readonly ColumnId[]): RunTableColumn[] =>
-  shown.map((id) => {
-    if (!isItemColumn(id)) return { column: API_COLUMNS[id] };
+  shown.flatMap((id): RunTableColumn[] => {
+    if (isTotalColumn(id)) return [];
+    if (!isItemColumn(id)) return [{ column: API_COLUMNS[id] }];
     const at = id.indexOf(':');
-    return { column: 'ITEM', code: id.slice(at + 1), kind: id.slice(0, at) as 'EARNING' | 'DEDUCTION' };
+    return [{ column: 'ITEM', code: id.slice(at + 1), kind: id.slice(0, at) as 'EARNING' | 'DEDUCTION' }];
   });

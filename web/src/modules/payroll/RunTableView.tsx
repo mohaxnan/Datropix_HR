@@ -1,4 +1,4 @@
-import { ArrowDownIcon, ArrowUpIcon, ChevronsUpDownIcon, Columns3Icon, ListFilterIcon, XIcon } from 'lucide-react';
+import { ArrowDownIcon, ArrowUpIcon, ChevronsUpDownIcon, Columns3Icon, ListFilterIcon, Rows3Icon, TableIcon, XIcon } from 'lucide-react';
 import { type ReactNode, useRef, useState } from 'react';
 import { ColumnPanel } from '@/components/common/ColumnPanel';
 import { Button } from '@/components/ui/button';
@@ -13,6 +13,7 @@ import {
   type Filters,
   type Sort,
   type SortBy,
+  type TableLayout,
   type TableView,
   loadView,
   nextSort,
@@ -114,18 +115,19 @@ export function TableTools({
           {t('view.filter')}
         </Button>
       ) : null}
-      {wide ? (
+      {wide ? <LayoutSwitch layout={view.layout} onLayout={(layout) => onView({ ...view, layout })} /> : null}
+      {!wide ? (
+        <PhoneSort sort={view.sort} offered={offered} labelOf={labelOf} onSort={(sort) => onView({ ...view, sort })} />
+      ) : view.layout === 'compact' ? (
         <Button type="button" variant="outline" aria-expanded={open === 'columns'} onClick={() => toggle('columns')}>
           <Columns3Icon aria-hidden="true" />
           {t('facts.choose')}
         </Button>
-      ) : (
-        <PhoneSort sort={view.sort} offered={offered} labelOf={labelOf} onSort={(sort) => onView({ ...view, sort })} />
-      )}
+      ) : null}
       {open === 'filters' && options ? (
         <FilterFields filters={filters} options={options} onFilters={onFilters} />
       ) : null}
-      {wide && open === 'columns' ? (
+      {wide && view.layout === 'compact' && open === 'columns' ? (
         <ColumnPanel
           columns={view.columns}
           offered={offered}
@@ -135,8 +137,8 @@ export function TableTools({
             { key: 'deductions', label: t('view.itemsOf.deductions'), has: (id) => id.startsWith('DEDUCTION:') },
           ]}
           // Nobody can see any more what the table is sorted by when that column is hidden.
-          onChange={(columns, hidden) => onView({ columns, sort: hidden && view.sort?.by === hidden ? null : view.sort })}
-          onReset={() => onView(DEFAULT_VIEW)}
+          onChange={(columns, hidden) => onView({ ...view, columns, sort: hidden && view.sort?.by === hidden ? null : view.sort })}
+          onReset={() => onView({ ...DEFAULT_VIEW, layout: view.layout })}
         />
       ) : null}
       {options && active.length > 0 ? (
@@ -162,6 +164,32 @@ export function TableTools({
         </ul>
       ) : null}
     </>
+  );
+}
+
+/** The whole table with every item, or the short one with the totals (T-0235); remembered with the rest of the view. */
+function LayoutSwitch({ layout, onLayout }: { layout: TableLayout; onLayout: (next: TableLayout) => void }) {
+  const { t } = usePayrollTranslation();
+  const choices: ReadonlyArray<{ key: TableLayout; icon: typeof TableIcon }> = [
+    { key: 'grouped', icon: TableIcon },
+    { key: 'compact', icon: Rows3Icon },
+  ];
+  return (
+    <div role="group" aria-label={t('wide.layout.label')} className="inline-flex rounded-input border border-border p-0.5">
+      {choices.map(({ key, icon: Icon }) => (
+        <Button
+          key={key}
+          type="button"
+          size="sm"
+          variant={layout === key ? 'secondary' : 'ghost'}
+          aria-pressed={layout === key}
+          onClick={() => onLayout(key)}
+        >
+          <Icon aria-hidden="true" />
+          {t(`wide.layout.${key}`)}
+        </Button>
+      ))}
+    </div>
   );
 }
 

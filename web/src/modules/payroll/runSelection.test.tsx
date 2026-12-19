@@ -13,7 +13,7 @@ import { PayrollRunPage } from './PayrollRunPage';
 import { payrollApi } from './payrollApi';
 import type { RunEntriesInput } from './payrollTypes';
 import { payslipParts, peopleAt } from './runSelectionModel';
-import { saveView, viewKey } from './tableView';
+import { DEFAULT_VIEW, saveView, viewKey } from './tableView';
 
 // Ticking employees in the run's table (T-0197 part 2): payslips, one entry for many, facts in the row.
 vi.setConfig({ testTimeout: 30_000 });
@@ -60,6 +60,8 @@ let files: string[];
 beforeEach(() => {
   window.history.replaceState(null, '', '/');
   window.localStorage.clear();
+  // The columns of this file are the compact table's; the grouped one is tested in payRunTable.test.tsx (T-0235).
+  saveView('member-1', { ...DEFAULT_VIEW, layout: 'compact' });
   files = [];
   Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:x'), revokeObjectURL: vi.fn() });
   vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
@@ -327,7 +329,7 @@ describe('who is ticked', () => {
   it('the search keeps the ticks and says how many it hides; the box on top ticks only who is shown', async () => {
     const page = await setup();
     await page.tick(0);
-    const search = screen.getByRole('searchbox', { name: 'ابحث بالاسم أو الرقم أو القسم أو المسمى' });
+    const search = screen.getByRole('searchbox', { name: 'ابحث بالاسم أو الرقم الوظيفي أو القسم أو المسمى أو رقم الهوية أو الإقامة' });
     await page.user.type(search, page.slips[1]!.employee_code);
     expect(within(page.bar()!).getByText(/منهم واحد لا يظهر في البحث/)).toBeInTheDocument();
     await page.user.click(screen.getByRole('checkbox', { name: 'اختر كل الموظفين الظاهرين (1)' }));
@@ -378,7 +380,7 @@ describe('facts in the row', () => {
   });
 
   it('on a phone there are no columns to choose: the facts stay under the name, with a missing bank account', async () => {
-    saveView('member-1', { columns: ['department', 'payment'], sort: null });
+    saveView('member-1', { layout: 'compact', columns: ['department', 'payment'], sort: null });
     vi.mocked(window.matchMedia).mockImplementation(
       (query) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList,
     );

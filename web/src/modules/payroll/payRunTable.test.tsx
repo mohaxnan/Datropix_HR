@@ -1,0 +1,333 @@
+import { todayCivilDate } from '@datropix/date-utils';
+import { screen, waitFor, within } from '@testing-library/react';
+import { http, HttpResponse } from 'msw';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PERMISSION, grantedPermissions } from '@/lib/permissions';
+import { MOCK_COLLEAGUE, MOCK_ME, createApprovalsDb, createApprovalsHandlers } from '@/mocks/approvalsHandlers';
+import { createMockApiClient } from '@/mocks/mockApiClient';
+import { createPayrollDb, createPayrollHandlers, linkPayrollApprovals, sendRun } from '@/mocks/payrollHandlers';
+import { createPeopleDb } from '@/mocks/peopleData';
+import { createPeopleHandlers } from '@/mocks/peopleHandlers';
+import type { EmployeeRef, HistoryEntry, RequestDetail, StepSpec } from '@/modules/approvals/approvalsTypes';
+import { monthOf } from '@/modules/leave/leaveModel';
+import { testSession } from '@/test/apiStub';
+import { renderScreen } from '@/test/fakeApi';
+import { fileColumns } from './amountParts';
+import { approvalProgress, initials } from './approvalSteps';
+import { groupedColumns, salaryAndAdditions } from './groupedTable';
+import { PayrollRunPage } from './PayrollRunPage';
+import { payrollApi } from './payrollApi';
+import { formatSar } from './payrollModel';
+import type { RunEntry } from './payrollTypes';
+import { viewKey } from './tableView';
+
+// The pay run page a payroll officer recognises (T-0235): every item a column under its band, the totals he checks
+// first, how far the approval is, search by ID number, and one menu per row.
+vi.setConfig({ testTimeout: 40_000 });
+
+vi.mock('@/modules/auth/session', async (original) => ({
+  ...(await original<typeof import('@/modules/auth/session')>()),
+  useOptionalSession: () => ({ state: { status: 'signed-in', session: { membership_id: 'member-1' } } }),
+}));
+
+const HR = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage]);
+const READER = grantedPermissions([PERMISSION.payrollRunRead]);
+const TABLE = { name: 'رواتب الموظفين في هذا المسير (ر.س)' };
+
+function setWidth(wide: boolean) {
+  vi.spyOn(window, 'matchMedia').mockImplementation(
+    (query) => ({ matches: wide, media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList,
+  );
+}
+
+beforeEach(() => {
+  window.history.replaceState(null, '', '/');
+  setWidth(true);
+});
+afterEach(() => vi.restoreAllMocks());
+
+async function setup() {
+  const people = createPeopleDb({ count: 6 });
+  const db = createPayrollDb({ people });
+  const client = createMockApiClient([...createPeopleHandlers(people), ...createPayrollHandlers(db)]);
+  const run = db.runs.find((candidate) => candidate.month === monthOf(todayCivilDate()))!;
+  await payrollApi.addEntry(client, run.id, { employee_id: people.employees[0]!.id, kind: 'ADDITION', code: 'BONUS', amount: 25_000 });
+  await payrollApi.calculate(client, run.id);
+  const slips = db.payslips.get(run.id)!;
+  return {
+    db,
+    run,
+    slips,
+    person: people.employees[0]!,
+    show: (permissions = HR) => renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions }),
+  };
+}
+
+const table = async () => within(await screen.findByRole('table', TABLE));
+
+describe('the grouped table (wide screen, the default)', () => {
+  it('a band row over the columns: each band spans exactly its items and ends with its total', async () => {
+    const page = await setup();
+    page.show();
+    const grid = await table();
+    const [bandRow, columnRow] = grid.getAllByRole('row');
+    const bands = within(bandRow!).getAllByRole('columnheader').slice(1);
+    expect(bands.map((cell) => cell.textContent)).toEqual(['الراتب والبدلات', 'الحسميات', 'الصرف']);
+    bands.forEach((cell) => expect(cell).toHaveAttribute('scope', 'colgroup'));
+    // The employee head stands over both rows; every other head is under exactly one band.
+    expect(within(bandRow!).getAllByRole('columnheader')[0]).toHaveAttribute('rowspan', '2');
+    const heads = within(columnRow!).getAllByRole('columnheader').map((cell) => cell.textContent);
+    expect(bands.reduce((sum, cell) => sum + Number(cell.getAttribute('colspan')), 0)).toBe(heads.length);
+    const spans = bands.map((cell) => Number(cell.getAttribute('colspan')));
+    const earnings = heads.slice(0, spans[0]);
+    const deductions = heads.slice(spans[0], spans[0]! + spans[1]!);
+    expect(earnings[0]).toBe('الراتب الأساسي');
+    expect(earnings).toContain('بدل النقل');
+    expect(earnings.at(-1)).toBe('إجمالي الراتب');
+    expect(deductions.some((head) => /التأمينات/.test(head ?? ''))).toBe(true);
+    expect(deductions.at(-1)).toBe('إجمالي الحسميات');
+    expect(heads.slice(-2)).toEqual(['الصافي', 'طريقة الدفع']);
+    // Every row of the body and the total has one cell per head, plus the employee.
+    const widths = grid.getAllByRole('row').slice(2).map((row) => row.children.length);
+    expect(new Set(widths)).toEqual(new Set([heads.length + 1]));
+  });
+
+  it('the totals of a row are the payslip itself; the run page leads with salaries, additions, deductions and net', async () => {
+    const page = await setup();
+    page.show();
+    const slip = page.slips.find((one) => one.employee_id === page.person.id)!;
+    const row = within((await table()).getByRole('row', { name: new RegExp(page.person.full_name_ar) }));
+    expect(row.getByRole('button', { name: new RegExp(`^${formatSar(slip.gross_amount).replace(/[.]/g, '\\.')}.*إجمالي الراتب`) })).toBeInTheDocument();
+    expect(row.getByRole('button', { name: new RegExp(`^${formatSar(slip.deduction_amount).replace(/[.]/g, '\\.')}.*إجمالي الحسميات`) })).toBeInTheDocument();
+
+    const totals = within(screen.getByRole('region', { name: 'إجماليات المسير' }));
+    const tile = (label: string) => totals.getByText(label).nextElementSibling!.textContent;
+    await waitFor(() => expect(totals.getByText('الرواتب الثابتة')).toBeInTheDocument());
+    const bonus = page.slips.flatMap((one) => one.lines).filter((line) => line.code === 'BONUS').reduce((sum, line) => sum + line.amount, 0);
+    expect(bonus).toBe(25_000);
+    expect(tile('الإضافات هذا الشهر')).toContain(formatSar(bonus));
+    expect(tile('الرواتب الثابتة')).toContain(formatSar(page.run.gross_total - bonus));
+    expect(tile('إجمالي الحسميات')).toContain(formatSar(page.run.deduction_total));
+    expect(tile('صافي الرواتب')).toContain(formatSar(page.run.net_total));
+    expect(totals.getByText('إجمالي الاستحقاقات:')).toBeInTheDocument();
+  });
+
+  it('the compact table is one press away, and each person keeps his choice', async () => {
+    const page = await setup();
+    const { user, unmount } = page.show();
+    await table();
+    await user.click(screen.getByRole('button', { name: 'المجاميع فقط' }));
+    expect(screen.getByRole('button', { name: 'المجاميع فقط' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('columnheader', { name: /^البدلات والإضافات/ })).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'الراتب والبدلات' })).toBeNull();
+    expect(JSON.parse(window.localStorage.getItem(viewKey('member-1'))!).layout).toBe('compact');
+    unmount();
+    page.show();
+    await table();
+    expect(screen.getByRole('button', { name: 'المجاميع فقط' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('a phone keeps the short list: no bands and no switch', async () => {
+    setWidth(false);
+    const page = await setup();
+    page.show();
+    await table();
+    expect(screen.queryByRole('columnheader', { name: 'الراتب والبدلات' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'كل البنود' })).toBeNull();
+  });
+});
+
+describe('the menu of a row', () => {
+  it('shows what the reader may do: HR adds, opens the payslip and the file; a reader only looks', async () => {
+    const page = await setup();
+    const { user, unmount } = page.show();
+    const row = within((await table()).getByRole('row', { name: new RegExp(page.person.full_name_ar) }));
+    await user.click(row.getByRole('button', { name: 'إجراءات أخرى' }));
+    const items = (await screen.findAllByRole('menuitem')).map((item) => item.textContent);
+    expect(items).toEqual(['افتح راتبه هذا الشهر', 'قسيمة الراتب', 'ملف الموظف: الرواتب', 'أضف إضافة', 'أضف حسمًا', 'أضف عملًا إضافيًا']);
+    await user.click(screen.getByRole('menuitem', { name: 'أضف حسمًا' }));
+    expect(await screen.findByRole('dialog', { name: `حسم من راتب ${page.person.full_name_ar}` })).toBeInTheDocument();
+    unmount();
+
+    const reader = page.show(READER);
+    // Without the right to read employees the row is known by its employee number.
+    const readerRow = within((await table()).getByRole('row', { name: new RegExp(page.person.employee_code) }));
+    await reader.user.click(readerRow.getByRole('button', { name: 'إجراءات أخرى' }));
+    expect((await screen.findAllByRole('menuitem')).map((item) => item.textContent)).toEqual(['افتح راتبه هذا الشهر', 'قسيمة الراتب']);
+  });
+});
+
+describe('search by national ID or iqama number', () => {
+  it('finds the holder for a reader who may read employees; the label says so only then', async () => {
+    const page = await setup();
+    const id = page.person.national_id ?? page.person.iqama_number;
+    expect(id).toMatch(/^\d{10}$/);
+    const { user, unmount } = page.show();
+    await table();
+    await user.type(screen.getByLabelText(/رقم الهوية أو الإقامة/), id!);
+    await waitFor(async () => expect((await table()).getAllByRole('rowheader').map((cell) => cell.textContent)).toHaveLength(2));
+    expect((await table()).getByRole('row', { name: new RegExp(page.person.full_name_ar) })).toBeInTheDocument();
+    unmount();
+
+    page.show(READER);
+    await table();
+    expect(screen.queryByLabelText(/رقم الهوية/)).toBeNull();
+  });
+});
+
+// --- approval progress --------------------------------------------------------------------------------
+
+const person = (name: string): EmployeeRef => ({ id: name, employee_code: name, full_name_ar: name, full_name_en: name });
+const step = (role_code: string): StepSpec => ({ actor: 'ROLE', role_code, sla_days: 0, on_timeout: 'ESCALATE' });
+const entry = (event: HistoryEntry['event'], at: number | null, round = 1, actor: EmployeeRef | null = null): HistoryEntry => ({
+  id: `${event}-${at}-${round}`,
+  request_id: 'r',
+  event,
+  step: at,
+  round,
+  actor,
+  actor_membership_id: actor?.id ?? null,
+  comment: null,
+  occurred_at: '2026-12-01T08:00:00Z',
+  on_behalf_of: null,
+  on_behalf_of_membership_id: null,
+  reason: null,
+  to: null,
+  to_membership_id: null,
+  to_role_code: null,
+});
+
+function detail(status: RequestDetail['request']['status'], current: number | null, history: HistoryEntry[], round = 1): Pick<RequestDetail, 'request' | 'steps' | 'history'> {
+  return {
+    request: { status, current_step: current, round, assignee: current === 2 ? person('سارة أحمد') : null, assignee_role_code: current === 3 ? 'hr_admin' : null } as RequestDetail['request'],
+    steps: [step('manager'), step('owner'), step('hr_admin')],
+    history,
+  };
+}
+
+describe('approved by N of M', () => {
+  it('counts the steps of the chain as they stand: decided, waiting, not reached', () => {
+    const progress = approvalProgress(detail('IN_APPROVAL', 2, [entry('SUBMIT', null), entry('APPROVE', 1, 1, person('خالد عمر'))]));
+    expect([progress.approved, progress.total]).toEqual([1, 3]);
+    expect(progress.steps.map(({ state }) => state)).toEqual(['approved', 'waiting', 'later']);
+    expect(progress.steps[0]!.person?.full_name_ar).toBe('خالد عمر');
+    expect(progress.steps[1]!.person?.full_name_ar).toBe('سارة أحمد');
+  });
+
+  it('a role that holds the step is named as a role; a returned step says so', () => {
+    expect(approvalProgress(detail('IN_APPROVAL', 3, [entry('APPROVE', 1), entry('APPROVE', 2)])).steps[2]).toMatchObject({ state: 'waiting', roleCode: 'hr_admin', person: null });
+    const back = approvalProgress(detail('RETURNED', null, [entry('APPROVE', 1), entry('RETURN', 2, 1, person('سارة أحمد'))]));
+    expect(back.steps.map(({ state }) => state)).toEqual(['approved', 'returned', 'later']);
+    expect(back.approved).toBe(1);
+  });
+
+  it('a resubmitted request starts again: the decisions of an earlier round do not count', () => {
+    const progress = approvalProgress(detail('IN_APPROVAL', 1, [entry('APPROVE', 1), entry('RETURN', 2), entry('RESUBMIT', null, 2)], 2));
+    expect(progress.steps.map(({ state }) => state)).toEqual(['waiting', 'later', 'later']);
+    expect(progress.approved).toBe(0);
+  });
+
+  it('an approved request counts every step; a skipped one is not an approval', () => {
+    expect(approvalProgress(detail('APPROVED', null, [entry('APPROVE', 1), entry('APPROVE', 2), entry('APPROVE', 3)])).approved).toBe(3);
+    const skipped = approvalProgress(detail('APPROVED', null, [entry('APPROVE', 1), entry('SKIP', 2), entry('APPROVE', 3)]));
+    expect([skipped.approved, skipped.total]).toEqual([2, 3]);
+  });
+
+  it('initials take the first letter of the first and the last word', () => {
+    expect(initials('سارة محمد أحمد')).toBe('سأ');
+    expect(initials('  khalid  ')).toBe('K');
+    expect(initials('')).toBe('');
+  });
+
+  it('on the run page: waiting for the role of the chain, then approved by 1 of 1', async () => {
+    const people = createPeopleDb({ count: 4 });
+    const payroll = createPayrollDb({ people });
+    const approvals = createApprovalsDb({ withRequests: false });
+    linkPayrollApprovals(payroll, approvals);
+    const session = http.get('*/v1/auth/session', () => HttpResponse.json(testSession({ membership_id: MOCK_ME })));
+    const client = createMockApiClient([session, ...createPeopleHandlers(people), ...createPayrollHandlers(payroll), ...createApprovalsHandlers(approvals)]);
+    const run = payroll.runs.find((candidate) => candidate.status === 'DRAFT')!;
+    await payrollApi.calculate(client, run.id);
+    sendRun(payroll, run);
+    const { unmount } = renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions: HR });
+    const progress = within(await screen.findByRole('region', { name: 'اعتمده 0 من 1' }));
+    expect(progress.getByText('مالك الشركة')).toBeInTheDocument();
+    expect(progress.getByText('بانتظاره')).toBeInTheDocument();
+    expect(progress.getByRole('link', { name: 'افتح طلب الاعتماد' })).toHaveAttribute('href', `/requests/${run.approval_request_id}`);
+    unmount();
+
+    const request = approvals.requests.at(-1)!;
+    approvals.me = MOCK_COLLEAGUE;
+    await client.POST('/v1/approvals/requests/{request_id}/decision', {
+      params: { path: { request_id: request.id } },
+      body: { decision: 'APPROVE', comment: null, activation: request.activation },
+    });
+    approvals.me = MOCK_ME;
+    renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions: HR });
+    const done = within(await screen.findByRole('region', { name: 'اعتمده 1 من 1' }));
+    expect(done.getByText('اعتمد')).toBeInTheDocument();
+  });
+
+  it('a reader the server does not let read the request sees no progress, and no error', async () => {
+    const people = createPeopleDb({ count: 4 });
+    const payroll = createPayrollDb({ people });
+    const approvals = createApprovalsDb({ withRequests: false });
+    linkPayrollApprovals(payroll, approvals);
+    const denied = http.get('*/v1/approvals/requests/:id', () =>
+      HttpResponse.json({ error: { code: 'FORBIDDEN', message: 'x', request_id: null, details: [] } }, { status: 403 }),
+    );
+    const client = createMockApiClient([denied, ...createPeopleHandlers(people), ...createPayrollHandlers(payroll), ...createApprovalsHandlers(approvals)]);
+    const run = payroll.runs.find((candidate) => candidate.status === 'DRAFT')!;
+    await payrollApi.calculate(client, run.id);
+    sendRun(payroll, run);
+    renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions: READER });
+    expect((await screen.findAllByText(/بانتظار الاعتماد|ينتظر الاعتماد/)).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('region', { name: /^اعتمده/ })).toBeNull();
+  });
+});
+
+describe('the model', () => {
+  const items = {
+    earnings: [{ code: 'BASIC', kind: 'EARNING' as const }, { code: 'OVERTIME', kind: 'EARNING' as const }],
+    deductions: [{ code: 'LOAN_INSTALLMENT', kind: 'DEDUCTION' as const }, { code: 'GOSI_EMPLOYEE', kind: 'DEDUCTION' as const }],
+  };
+
+  it('bands in their order, each total last; no payment method without the facts', () => {
+    expect(groupedColumns(items, { facts: [], payment: true })).toEqual([
+      { band: 'earnings', columns: ['EARNING:BASIC', 'EARNING:OVERTIME', 'gross'] },
+      { band: 'deductions', columns: ['DEDUCTION:LOAN_INSTALLMENT', 'DEDUCTION:GOSI_EMPLOYEE', 'deductionTotal'] },
+      { band: 'payment', columns: ['net', 'payment'] },
+    ]);
+    expect(groupedColumns(items, { facts: ['department'], payment: false }).map(({ band }) => band)).toEqual(['employee', 'earnings', 'deductions', 'payment']);
+  });
+
+  it('salaries are the contract and its components; everything added this month is an addition', () => {
+    const column = (code: string, kind: 'EARNING' | 'DEDUCTION', amount: number) => ({ code, kind, amount });
+    const entries = [{ code: 'NIGHT_SHIFT', kind: 'ADDITION' }] as RunEntry[];
+    expect(
+      salaryAndAdditions(
+        [
+          column('BASIC', 'EARNING', 500_000),
+          column('HOUSING', 'EARNING', 125_000),
+          column('TRANSPORT', 'EARNING', 50_000),
+          column('OVERTIME', 'EARNING', 10_000),
+          column('NIGHT_SHIFT', 'EARNING', 7_000),
+          column('CORRECTION_ADDED', 'EARNING', 3_000),
+          column('GOSI_EMPLOYEE', 'DEDUCTION', 48_750),
+        ],
+        entries,
+      ),
+    ).toEqual({ salaries: 675_000, additions: 20_000 });
+    expect(salaryAndAdditions([], entries)).toBeNull();
+    expect(salaryAndAdditions(null, entries)).toBeNull();
+  });
+
+  it('the file takes every item, the net and the payment method; the two totals are not columns of the file', () => {
+    expect(fileColumns(['EARNING:BASIC', 'gross', 'DEDUCTION:GOSI_EMPLOYEE', 'deductionTotal', 'net', 'payment'])).toEqual([
+      { column: 'ITEM', code: 'BASIC', kind: 'EARNING' },
+      { column: 'ITEM', code: 'GOSI_EMPLOYEE', kind: 'DEDUCTION' },
+      { column: 'NET' },
+      { column: 'PAYMENT_METHOD' },
+    ]);
+  });
+});
