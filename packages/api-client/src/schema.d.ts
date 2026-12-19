@@ -5271,7 +5271,7 @@ export interface paths {
          *     `payroll.missing_punch_deduction` `UNSET` | `NONE` · `payroll.attendance_difference_recovery`
          *     `ONE_BY_ONE` | `OFF` · `time.sheet_open_exceptions` `WARN` | `STOP` · `time.sheet_close_day` `MONTH_END`
          *     | `"20"`–`"28"` (text) · `approvals.remind_before_days` 0–14 (default 1; 0 = off) · `time.late_rounding_minutes` 0 | 5 | 10 | 15 ·
-         *     `time.short_absence_month_minutes` 0–6000 (0 = no limit, default) · `time.short_absence_over_limit` `WARN` (default) | `STOP` · `security.session_idle_minutes` 5–60 (default 30) ·
+         *     `time.short_absence_month_minutes` 0–6000 (0 = no limit, default) · `time.short_absence_over_limit` `WARN` (default) | `STOP` · `time.overtime_time_off_valid_days` 1–365 (default 90, T-0237) · `security.session_idle_minutes` 5–60 (default 30) ·
          *     `security.session_absolute_minutes` 60–1440 (default 720) · `security.mfa_policy` `ADMINS` |
          *     `ALL_USERS` (OWNER and HR_ADMIN always need MFA) · `security.password_min_length` 12–128.
          *     Audited: one event per key whose value changes — `security_alert.setting.update` for
@@ -5400,6 +5400,8 @@ export interface paths {
          *     400 `work_date` TOO_FAR_AHEAD (more than 62 days) / NOT_COUNTED (overtime is never counted for him on that day) /
          *     ON_LEAVE; `minutes` INVALID_VALUE (1–1440) / BELOW_MINIMUM (less than his pattern counts); `reason` INVALID_VALUE;
          *     `employee_id` NOT_LINKED. 409 `work_date` ALREADY_ASKED (one waits or is approved for that day).
+         *     His overtime policy (T-0237, `OvertimePolicyProblem`): 400 `employee_id` NO_POLICY; `work_date` DAY_NOT_OVER /
+         *     TWO_PUNCHES_MISSING / SHIFT_NOT_COMPLETE; `minutes` OVER_DAILY_LIMIT / OVER_WEEKLY_LIMIT / OVER_MONTHLY_LIMIT.
          */
         post: operations["submitOvertimeRequest"];
         delete?: never;
@@ -5532,6 +5534,103 @@ export interface paths {
         put?: never;
         /** @description Needs `time.shift.manage`. From tomorrow on; past days keep it. 409 IN_USE (details field `people_count`) while a published schedule from tomorrow on uses it, 409 DEFAULT_PATTERN for the default. Audited. */
         post: operations["deactivateWorkPattern"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/policies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The attendance policies of one kind (T-0237), in position order.
+         * @description The first policy that covers an employee wins (everybody, an org unit with its sub-units, or the employee by name).
+         *     A kind without any policy gets its default one first: everybody, the behaviour before policies (overtime at 1.5,
+         *     no limits, no conditions). Needs a company-wide `time.attendance.read`.
+         */
+        get: operations["listTimePolicies"];
+        put?: never;
+        /**
+         * Add an attendance policy at the bottom of its list.
+         * @description Needs `time.shift.manage` (company-wide). Audited. The first policy of a kind comes below the default one.
+         *     400 `name` INVALID_LENGTH; `applies_to_all` NO_TARGETS / TARGETS_WITH_ALL; `org_unit_ids` / `employee_ids`
+         *     UNKNOWN_ID / TOO_MANY; `overtime` / `excuse` / `punch_correction` REQUIRED / NOT_FOR_KIND; `overtime` NO_COMPENSATION;
+         *     `overtime.money.multiplier_bp` REQUIRED / BELOW_LEGAL_MINIMUM (below 1.5, Labor Law Art. 107) / TOO_HIGH (above 5) /
+         *     NOT_THE_RATE; `overtime.limits` AT_LEAST_ONE; a limit INVALID_VALUE; `excuse.kinds` INVALID_VALUE; `excuse.personal` /
+         *     `excuse.work` REASON_NOT_ALLOWED. 409 `name` NAME_TAKEN; `kind` TOO_MANY (200).
+         */
+        post: operations["createTimePolicy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/policies/{policy_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs a company-wide `time.attendance.read`. 404 for an unknown id. */
+        get: operations["getTimePolicy"];
+        /**
+         * Change a policy (name, whom it covers, rules); its position stays.
+         * @description Needs `time.shift.manage` (company-wide). Audited with before / after. The refusals of `createTimePolicy`, and 400
+         *     `expected_version` REQUIRED; `kind` KIND_FIXED; 409 `expected_version` STALE_VERSION.
+         */
+        put: operations["updateTimePolicy"];
+        post?: never;
+        /**
+         * @description Needs `time.shift.manage` (company-wide). Audited. 409 `id` LAST_POLICY (the last one of a kind stays: narrow it
+         *     instead); 409 `expected_version` STALE_VERSION.
+         */
+        delete: operations["deleteTimePolicy"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/policies/effective": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The overtime, excuse and punch-correction policy of one employee now.
+         * @description Needs `time.attendance.read` covering him (his own included).
+         */
+        get: operations["getEffectiveTimePolicies"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/policies/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Put the policies of one kind in a new order.
+         * @description Needs `time.shift.manage` (company-wide). Audited. 400 `policy_ids` NOT_THE_SAME_SET (every policy of the kind, each once).
+         */
+        post: operations["orderTimePolicies"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6863,6 +6962,11 @@ export interface components {
              */
             monthly_wage: number;
             overtime_day: components["schemas"]["OvertimeDayRule"];
+            /**
+             * Format: int32
+             * @description The part of the hourly basic wage paid on top for overtime, from his overtime policy (T-0237); 5000 = 50 %, also for payslips calculated before policies existed.
+             */
+            overtime_premium_bp?: number;
             /** Format: int64 */
             weekly_hours: number;
             /** Format: int64 */
@@ -8239,6 +8343,19 @@ export interface components {
             /** @description The amount settled now (to be paid by the employee outside payroll). */
             settled_amount: components["schemas"]["Money"];
         };
+        EffectiveExcusePolicy: {
+            name: string | null;
+            /** Format: uuid */
+            policy_id: string | null;
+            rules: components["schemas"]["ExcuseRules"];
+        };
+        /** @description The overtime policy of one employee; `policy_id` is null when the company has none yet (the default). */
+        EffectiveOvertimePolicy: {
+            name: string | null;
+            /** Format: uuid */
+            policy_id: string | null;
+            rules: components["schemas"]["OvertimeRules"];
+        };
         EffectivePermission: {
             code: string;
             scoped: boolean;
@@ -8251,6 +8368,12 @@ export interface components {
             items: components["schemas"]["EffectivePermission"][];
             /** Format: uuid */
             membership_id: string;
+        };
+        EffectivePunchCorrectionPolicy: {
+            name: string | null;
+            /** Format: uuid */
+            policy_id: string | null;
+            rules: components["schemas"]["PunchCorrectionRules"];
         };
         EffectiveScope: {
             kind: components["schemas"]["EffectiveScopeKind"];
@@ -8266,6 +8389,14 @@ export interface components {
          * @enum {string}
          */
         EffectiveScopeKind: "ALL" | "LEGAL_ENTITY" | "ORG_UNIT" | "TEAM" | "SELF" | "TEAM_IN_LEGAL_ENTITY" | "TEAM_IN_ORG_UNIT" | "SELF_IN_LEGAL_ENTITY" | "SELF_IN_ORG_UNIT";
+        /** @description The policies that apply to one employee now. Null: the company has policies of that kind and none covers him (for overtime: he cannot ask for it). */
+        EffectiveTimePolicies: {
+            /** Format: uuid */
+            employee_id: string;
+            excuse: components["schemas"]["EffectiveExcusePolicy"] | null;
+            overtime: components["schemas"]["EffectiveOvertimePolicy"] | null;
+            punch_correction: components["schemas"]["EffectivePunchCorrectionPolicy"] | null;
+        };
         /** @description One line of the eligibility panel. */
         EligibilityCheck: {
             /**
@@ -9138,6 +9269,47 @@ export interface components {
         /** @description The error response body for every non-2xx response. */
         ErrorResponse: {
             error: components["schemas"]["ErrorBody"];
+        };
+        /**
+         * @description MID_DAY = out in the middle of the day and back.
+         * @enum {string}
+         */
+        ExcuseKind: "FULL_DAY" | "LATE_ARRIVAL" | "EARLY_LEAVE" | "MID_DAY";
+        /** @description Limits for one reason; null = no limit. */
+        ExcuseReasonLimits: {
+            /**
+             * Format: int64
+             * @description 1–1440 minutes a day.
+             */
+            daily_minutes: number | null;
+            /**
+             * Format: int64
+             * @description 1–44640 minutes a calendar month.
+             */
+            monthly_minutes: number | null;
+            /**
+             * Format: int64
+             * @description 1–100 requests a calendar month.
+             */
+            monthly_requests: number | null;
+            /**
+             * Format: int64
+             * @description 0–365: how many days back a request may reach (0 = today and later).
+             */
+            past_days: number | null;
+        };
+        /** @enum {string} */
+        ExcuseReasons: "PERSONAL_AND_WORK" | "PERSONAL_ONLY" | "WORK_ONLY";
+        ExcuseRules: {
+            /** @description At least one, each once. */
+            kinds: components["schemas"]["ExcuseKind"][];
+            /** @description Limits of personal reasons; only when personal reasons are allowed. */
+            personal: components["schemas"]["ExcuseReasonLimits"] | null;
+            reasons: components["schemas"]["ExcuseReasons"];
+            /** @description Late beyond the allowed lateness counts as late from the start of the shift, not only beyond it. */
+            whole_lateness_over_grace: boolean;
+            /** @description Limits of work reasons; only when work reasons are allowed. */
+            work: components["schemas"]["ExcuseReasonLimits"] | null;
         };
         /** @description A document in the expiry list (no number). */
         ExpiringDocument: {
@@ -11434,6 +11606,13 @@ export interface components {
              */
             premium_bp: number;
         };
+        /** @description What must be true of the day before overtime can be asked for. Either one means only after the day. */
+        OvertimeConditions: {
+            /** @description No late, early-leave or missing minutes of the assigned shift on the day. */
+            full_shift: boolean;
+            /** @description A check-in and a check-out on the day. */
+            two_punches: boolean;
+        };
         /**
          * @description The hours of a day when the overtime hour is priced (setting `payroll.overtime_day_hours`, T-0218).
          *     EIGHT_OR_CONTRACT = 8 hours, or the day of the contract when it is shorter (default); CONTRACT = the
@@ -11444,8 +11623,47 @@ export interface components {
          * @enum {string}
          */
         OvertimeDayRule: "EIGHT_OR_CONTRACT" | "CONTRACT";
+        /** @description Limits of the overtime minutes asked for; at least one is set. Requests that wait count. */
+        OvertimeLimits: {
+            /**
+             * Format: int64
+             * @description 1–1440.
+             */
+            daily_minutes: number | null;
+            /**
+             * Format: int64
+             * @description 1–44640, a calendar month.
+             */
+            monthly_minutes: number | null;
+            /**
+             * Format: int64
+             * @description 1–10080, a week from the company's first day of the week.
+             */
+            weekly_minutes: number | null;
+        };
         /** @enum {string} */
         OvertimeMode: "NONE" | "AFTER_END" | "AFTER_TARGET";
+        /** @description Money for overtime. */
+        OvertimeMoney: {
+            /** @description The employee may ask to be paid for overtime. */
+            enabled: boolean;
+            /**
+             * Format: int32
+             * @description The multiplier in basis points (15000 = 1.5): the hour pays the hourly wage plus (multiplier − 1) × the hourly basic wage. Sent only with CUSTOM (15000–50000); the answer always has it.
+             */
+            multiplier_bp: number | null;
+            rate: components["schemas"]["OvertimeRate"];
+        };
+        /**
+         * @description Why the employee's overtime policy refuses a request (T-0237). NO_POLICY = the company has overtime policies and none covers him; DAY_NOT_OVER = his policy has conditions on the day, it can be asked for only after it; TWO_PUNCHES_MISSING = no check-in and check-out on the day; SHIFT_NOT_COMPLETE = not every hour of the assigned shift worked; OVER_DAILY_LIMIT / OVER_WEEKLY_LIMIT / OVER_MONTHLY_LIMIT = waiting and approved minutes with these pass a limit (the week from the company's first day of the week, the calendar month).
+         * @enum {string}
+         */
+        OvertimePolicyProblem: "NO_POLICY" | "DAY_NOT_OVER" | "TWO_PUNCHES_MISSING" | "SHIFT_NOT_COMPLETE" | "OVER_DAILY_LIMIT" | "OVER_WEEKLY_LIMIT" | "OVER_MONTHLY_LIMIT";
+        /**
+         * @description How an overtime hour is paid. NORMAL = 1.5, the legal minimum; DOUBLE = 2; CUSTOM = `multiplier_bp`, at least 1.5.
+         * @enum {string}
+         */
+        OvertimeRate: "NORMAL" | "DOUBLE" | "CUSTOM";
         /** @description Overtime asked for on one day. */
         OvertimeRequest: {
             /**
@@ -11504,6 +11722,25 @@ export interface components {
             items: components["schemas"]["OvertimeRequest"][];
             page: components["schemas"]["PageInfo"];
         };
+        /** @description The overtime policy a request is checked against (T-0237). */
+        OvertimeRequestPolicy: {
+            /**
+             * Format: int32
+             * @description What an hour pays, in basis points (15000 = 1.5): the hourly wage plus (multiplier − 1) × the hourly basic.
+             */
+            multiplier_bp: number;
+            name: string | null;
+            /**
+             * Format: uuid
+             * @description Null: the company has no overtime policy yet, the default applies.
+             */
+            policy_id: string | null;
+            /**
+             * Format: int64
+             * @description Minutes still allowed by the tightest of its limits, before this request; null = no limit.
+             */
+            remaining_minutes: number | null;
+        };
         /** @description The day, what attendance counted on it, and whether the request would be accepted. */
         OvertimeRequestPreview: {
             /** @description His work pattern accepts overtime by itself: it is paid without a request and without an answer of HR. */
@@ -11516,6 +11753,10 @@ export interface components {
              * @description Less than this on a day is not counted as overtime; null when overtime is never counted on it.
              */
             min_minutes: number | null;
+            /** @description His overtime policy (T-0237); null when the day itself refuses overtime (`problem`) or no policy covers him. */
+            policy?: components["schemas"]["OvertimeRequestPolicy"] | null;
+            /** @description Why his overtime policy refuses it (T-0237), checked when `problem` is null; null = it allows it. */
+            policy_problem?: components["schemas"]["OvertimePolicyProblem"] | null;
             /** @description Why sending it would be refused; null = it would be accepted. */
             problem: components["schemas"]["OvertimeRequestProblem"] | null;
             work_date: components["schemas"]["CivilDate"];
@@ -11546,6 +11787,14 @@ export interface components {
         OvertimeRequestWithdrawInput: {
             /** @description 3–300 characters; the employee can read it. */
             reason: string;
+        };
+        OvertimeRules: {
+            conditions: components["schemas"]["OvertimeConditions"];
+            /** @description Null: no limits. */
+            limits: components["schemas"]["OvertimeLimits"] | null;
+            money: components["schemas"]["OvertimeMoney"];
+            /** @description The employee may ask for time off instead (the balance is not built yet: T-0237 slice 2). How long it can be used is the company setting `time.overtime_time_off_valid_days`. */
+            time_off_enabled: boolean;
         };
         /** @description Today's check-in and check-out (`time.attendance.read`). */
         OverviewAttendance: {
@@ -12938,6 +13187,18 @@ export interface components {
             code: string;
             /** @description e.g. `fields[2].options`, `chains[<id>].condition`, `audience`. */
             path: string;
+        };
+        PunchCorrectionRules: {
+            /**
+             * Format: int64
+             * @description 1–100 requests for days of one calendar month (waiting and approved count); null = no cap.
+             */
+            monthly_requests: number | null;
+            /**
+             * Format: int64
+             * @description 0–365 days after the work day a request can still be sent (0 = on the day); null = no window.
+             */
+            submit_within_days: number | null;
         };
         /** @enum {string} */
         PunchDirection: "IN" | "OUT";
@@ -16288,6 +16549,75 @@ export interface components {
          * @enum {string}
          */
         TerminationType: "CONTRACT_END" | "EMPLOYER_TERMINATION" | "ART_80_DISMISSAL" | "ART_81_EMPLOYEE_EXIT" | "RESIGNATION" | "RETIREMENT" | "DEATH" | "FORCE_MAJEURE";
+        /** @description A named attendance policy (T-0237). Exactly the rules of its kind are set. */
+        TimePolicy: {
+            /** @description Covers every employee; then `org_unit_ids` and `employee_ids` are empty. */
+            applies_to_all: boolean;
+            created_at: components["schemas"]["Timestamp"];
+            /**
+             * Format: int64
+             * @description Active employees for whom it wins today.
+             */
+            employee_count: number;
+            employee_ids: string[];
+            excuse: components["schemas"]["ExcuseRules"] | null;
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["TimePolicyKind"];
+            name: string;
+            /** @description Org units it covers, with their sub-units. */
+            org_unit_ids: string[];
+            overtime: components["schemas"]["OvertimeRules"] | null;
+            /**
+             * Format: int32
+             * @description 1 = the top of the list: it wins over every policy below it.
+             */
+            position: number;
+            punch_correction: components["schemas"]["PunchCorrectionRules"] | null;
+            updated_at: components["schemas"]["Timestamp"];
+            /**
+             * Format: int32
+             * @description Send it back as `expected_version` to change or delete it.
+             */
+            version: number;
+        };
+        /** @description A new policy, or the whole of a changed one. */
+        TimePolicyInput: {
+            applies_to_all: boolean;
+            employee_ids?: string[];
+            /** @description Required for EXCUSE, otherwise absent. */
+            excuse?: components["schemas"]["ExcuseRules"] | null;
+            /**
+             * Format: int32
+             * @description Required to change: the `version` you read. Ignored on create.
+             */
+            expected_version?: number | null;
+            /** @description Cannot change once created. */
+            kind: components["schemas"]["TimePolicyKind"];
+            /** @description 1–100 characters, unique among the policies of the kind. */
+            name: string;
+            /** @description Without `applies_to_all`: at least one org unit or employee (up to 500 each). */
+            org_unit_ids?: string[];
+            /** @description Required for OVERTIME, otherwise absent. */
+            overtime?: components["schemas"]["OvertimeRules"] | null;
+            /** @description Required for PUNCH_CORRECTION, otherwise absent. */
+            punch_correction?: components["schemas"]["PunchCorrectionRules"] | null;
+        };
+        /**
+         * @description EXCUSE = permission to be away for part of a day or a whole day.
+         * @enum {string}
+         */
+        TimePolicyKind: "OVERTIME" | "EXCUSE" | "PUNCH_CORRECTION";
+        TimePolicyList: {
+            /** @description In position order: the first one that covers an employee wins. */
+            items: components["schemas"]["TimePolicy"][];
+        };
+        /** @description The new order of every policy of a kind. */
+        TimePolicyOrderInput: {
+            kind: components["schemas"]["TimePolicyKind"];
+            /** @description Every policy of the kind, each once, the winning one first. */
+            policy_ids: string[];
+        };
         /** @description The attendance sheet of one legal entity and month, for the people in the caller's reach. */
         TimeSheet: {
             /** @description The last day this sheet judges (setting `time.sheet_close_day`; default the end of the month). */
@@ -30374,6 +30704,232 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WorkPattern"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listTimePolicies: {
+        parameters: {
+            query: {
+                kind: "OVERTIME" | "EXCUSE" | "PUNCH_CORRECTION";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The policies of the kind. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimePolicyList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createTimePolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TimePolicyInput"];
+            };
+        };
+        responses: {
+            /** @description The policy. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimePolicy"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getTimePolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                policy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The policy. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimePolicy"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateTimePolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                policy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TimePolicyInput"];
+            };
+        };
+        responses: {
+            /** @description The changed policy. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimePolicy"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteTimePolicy: {
+        parameters: {
+            query: {
+                /** @description The `version` you read. */
+                expected_version: number;
+            };
+            header?: never;
+            path: {
+                policy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getEffectiveTimePolicies: {
+        parameters: {
+            query: {
+                employee_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description His policies. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EffectiveTimePolicies"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    orderTimePolicies: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TimePolicyOrderInput"];
+            };
+        };
+        responses: {
+            /** @description The policies of the kind in their new order. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimePolicyList"];
                 };
             };
             /** @description Any error, in the standard error format. */

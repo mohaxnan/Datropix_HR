@@ -330,6 +330,7 @@ impl Taken {
             gosi: None,
             late_rule: late_rule_of(policy),
             overtime_day: rates.overtime_day,
+            overtime_premium_bp: rates.overtime_premium_bp,
             minutes,
         })
         .net
@@ -561,6 +562,7 @@ mod tests {
         weekly_hours: 40,
         work_days_per_week: 5,
         overtime_day: OvertimeDayRule::EightOrContract,
+        overtime_premium_bp: crate::calc::LEGAL_OVERTIME_PREMIUM_BP,
     };
 
     fn pay(days: &[SheetDayValue]) -> i64 {

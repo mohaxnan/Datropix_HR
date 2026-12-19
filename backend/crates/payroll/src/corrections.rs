@@ -1028,6 +1028,7 @@ async fn build(
         // The overtime hour as it was priced, not as the company prices it today (T-0218).
         if let Some(basis) = base.iter().find_map(|l| l.overtime.as_ref()) {
             month.overtime_day = basis.day_rule;
+            month.overtime_premium_bp = basis.premium_bp;
         }
         apply_to_month(&mut month, &typed);
         monthly_wage = Some(month.monthly_wage());

@@ -858,7 +858,7 @@ paths:
         `payroll.missing_punch_deduction` `UNSET` | `NONE` · `payroll.attendance_difference_recovery`
         `ONE_BY_ONE` | `OFF` · `time.sheet_open_exceptions` `WARN` | `STOP` · `time.sheet_close_day` `MONTH_END`
         | `"20"`–`"28"` (text) · `approvals.remind_before_days` 0–14 (default 1; 0 = off) · `time.late_rounding_minutes` 0 | 5 | 10 | 15 ·
-        `time.short_absence_month_minutes` 0–6000 (0 = no limit, default) · `time.short_absence_over_limit` `WARN` (default) | `STOP` · `security.session_idle_minutes` 5–60 (default 30) ·
+        `time.short_absence_month_minutes` 0–6000 (0 = no limit, default) · `time.short_absence_over_limit` `WARN` (default) | `STOP` · `time.overtime_time_off_valid_days` 1–365 (default 90, T-0237) · `security.session_idle_minutes` 5–60 (default 30) ·
         `security.session_absolute_minutes` 60–1440 (default 720) · `security.mfa_policy` `ADMINS` |
         `ALL_USERS` (OWNER and HR_ADMIN always need MFA) · `security.password_min_length` 12–128.
         Audited: one event per key whose value changes — `security_alert.setting.update` for
@@ -6008,6 +6008,8 @@ paths:
         400 `work_date` TOO_FAR_AHEAD (more than 62 days) / NOT_COUNTED (overtime is never counted for him on that day) /
         ON_LEAVE; `minutes` INVALID_VALUE (1–1440) / BELOW_MINIMUM (less than his pattern counts); `reason` INVALID_VALUE;
         `employee_id` NOT_LINKED. 409 `work_date` ALREADY_ASKED (one waits or is approved for that day).
+        His overtime policy (T-0237, `OvertimePolicyProblem`): 400 `employee_id` NO_POLICY; `work_date` DAY_NOT_OVER /
+        TWO_PUNCHES_MISSING / SHIFT_NOT_COMPLETE; `minutes` OVER_DAILY_LIMIT / OVER_WEEKLY_LIMIT / OVER_MONTHLY_LIMIT.
       requestBody:
         required: true
         content:
@@ -6124,6 +6126,204 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/OvertimeRequest"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/time/policies:
+    get:
+      tags: [time]
+      operationId: listTimePolicies
+      summary: The attendance policies of one kind (T-0237), in position order.
+      description: |
+        The first policy that covers an employee wins (everybody, an org unit with its sub-units, or the employee by name).
+        A kind without any policy gets its default one first: everybody, the behaviour before policies (overtime at 1.5,
+        no limits, no conditions). Needs a company-wide `time.attendance.read`.
+      parameters:
+        - name: kind
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [OVERTIME, EXCUSE, PUNCH_CORRECTION]
+      responses:
+        "200":
+          description: The policies of the kind.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TimePolicyList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags: [time]
+      operationId: createTimePolicy
+      summary: Add an attendance policy at the bottom of its list.
+      description: |
+        Needs `time.shift.manage` (company-wide). Audited. The first policy of a kind comes below the default one.
+        400 `name` INVALID_LENGTH; `applies_to_all` NO_TARGETS / TARGETS_WITH_ALL; `org_unit_ids` / `employee_ids`
+        UNKNOWN_ID / TOO_MANY; `overtime` / `excuse` / `punch_correction` REQUIRED / NOT_FOR_KIND; `overtime` NO_COMPENSATION;
+        `overtime.money.multiplier_bp` REQUIRED / BELOW_LEGAL_MINIMUM (below 1.5, Labor Law Art. 107) / TOO_HIGH (above 5) /
+        NOT_THE_RATE; `overtime.limits` AT_LEAST_ONE; a limit INVALID_VALUE; `excuse.kinds` INVALID_VALUE; `excuse.personal` /
+        `excuse.work` REASON_NOT_ALLOWED. 409 `name` NAME_TAKEN; `kind` TOO_MANY (200).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TimePolicyInput"
+      responses:
+        "201":
+          description: The policy.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TimePolicy"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/time/policies/order:
+    post:
+      tags: [time]
+      operationId: orderTimePolicies
+      summary: Put the policies of one kind in a new order.
+      description: |
+        Needs `time.shift.manage` (company-wide). Audited. 400 `policy_ids` NOT_THE_SAME_SET (every policy of the kind, each once).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TimePolicyOrderInput"
+      responses:
+        "200":
+          description: The policies of the kind in their new order.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TimePolicyList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/time/policies/effective:
+    get:
+      tags: [time]
+      operationId: getEffectiveTimePolicies
+      summary: The overtime, excuse and punch-correction policy of one employee now.
+      description: "Needs `time.attendance.read` covering him (his own included)."
+      parameters:
+        - name: employee_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: His policies.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EffectiveTimePolicies"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/time/policies/{policy_id}:
+    get:
+      tags: [time]
+      operationId: getTimePolicy
+      description: "Needs a company-wide `time.attendance.read`. 404 for an unknown id."
+      parameters:
+        - name: policy_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The policy.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TimePolicy"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      tags: [time]
+      operationId: updateTimePolicy
+      summary: Change a policy (name, whom it covers, rules); its position stays.
+      description: |
+        Needs `time.shift.manage` (company-wide). Audited with before / after. The refusals of `createTimePolicy`, and 400
+        `expected_version` REQUIRED; `kind` KIND_FIXED; 409 `expected_version` STALE_VERSION.
+      parameters:
+        - name: policy_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TimePolicyInput"
+      responses:
+        "200":
+          description: The changed policy.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TimePolicy"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags: [time]
+      operationId: deleteTimePolicy
+      description: |
+        Needs `time.shift.manage` (company-wide). Audited. 409 `id` LAST_POLICY (the last one of a kind stays: narrow it
+        instead); 409 `expected_version` STALE_VERSION.
+      parameters:
+        - name: policy_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: expected_version
+          in: query
+          description: The `version` you read.
+          required: true
+          schema:
+            type: integer
+            format: int32
+      responses:
+        "204":
+          description: Deleted.
         default:
           description: Any error, in the standard error format.
           content:
@@ -22081,6 +22281,362 @@ components:
           description: "Why sending it would be refused; null = it would be accepted."
         effect:
           $ref: "#/components/schemas/OvertimeRequestEffect"
+        policy_problem:
+          oneOf:
+            - $ref: "#/components/schemas/OvertimePolicyProblem"
+            - type: "null"
+          description: "Why his overtime policy refuses it (T-0237), checked when `problem` is null; null = it allows it."
+        policy:
+          oneOf:
+            - $ref: "#/components/schemas/OvertimeRequestPolicy"
+            - type: "null"
+          description: "His overtime policy (T-0237); null when the day itself refuses overtime (`problem`) or no policy covers him."
+    OvertimeRequestPolicy:
+      type: object
+      description: The overtime policy a request is checked against (T-0237).
+      required: [policy_id, name, multiplier_bp, remaining_minutes]
+      properties:
+        policy_id:
+          type: [string, "null"]
+          format: uuid
+          description: "Null: the company has no overtime policy yet, the default applies."
+        name:
+          type: [string, "null"]
+        multiplier_bp:
+          type: integer
+          format: int32
+          description: "What an hour pays, in basis points (15000 = 1.5): the hourly wage plus (multiplier − 1) × the hourly basic."
+        remaining_minutes:
+          type: [integer, "null"]
+          format: int64
+          description: "Minutes still allowed by the tightest of its limits, before this request; null = no limit."
+    OvertimePolicyProblem:
+      type: string
+      description: >-
+        Why the employee's overtime policy refuses a request (T-0237). NO_POLICY = the company has overtime policies and
+        none covers him; DAY_NOT_OVER = his policy has conditions on the day, it can be asked for only after it;
+        TWO_PUNCHES_MISSING = no check-in and check-out on the day; SHIFT_NOT_COMPLETE = not every hour of the assigned
+        shift worked; OVER_DAILY_LIMIT / OVER_WEEKLY_LIMIT / OVER_MONTHLY_LIMIT = waiting and approved minutes with these
+        pass a limit (the week from the company's first day of the week, the calendar month).
+      enum: [NO_POLICY, DAY_NOT_OVER, TWO_PUNCHES_MISSING, SHIFT_NOT_COMPLETE, OVER_DAILY_LIMIT, OVER_WEEKLY_LIMIT, OVER_MONTHLY_LIMIT]
+    TimePolicyKind:
+      type: string
+      description: "EXCUSE = permission to be away for part of a day or a whole day."
+      enum: [OVERTIME, EXCUSE, PUNCH_CORRECTION]
+    OvertimeRate:
+      type: string
+      description: "How an overtime hour is paid. NORMAL = 1.5, the legal minimum; DOUBLE = 2; CUSTOM = `multiplier_bp`, at least 1.5."
+      enum: [NORMAL, DOUBLE, CUSTOM]
+    OvertimeMoney:
+      type: object
+      description: Money for overtime.
+      required: [enabled, rate, multiplier_bp]
+      properties:
+        enabled:
+          type: boolean
+          description: "The employee may ask to be paid for overtime."
+        rate:
+          $ref: "#/components/schemas/OvertimeRate"
+        multiplier_bp:
+          type: [integer, "null"]
+          format: int32
+          description: >-
+            The multiplier in basis points (15000 = 1.5): the hour pays the hourly wage plus (multiplier − 1) × the hourly
+            basic wage. Sent only with CUSTOM (15000–50000); the answer always has it.
+      additionalProperties: false
+    OvertimeLimits:
+      type: object
+      description: Limits of the overtime minutes asked for; at least one is set. Requests that wait count.
+      required: [daily_minutes, weekly_minutes, monthly_minutes]
+      properties:
+        daily_minutes:
+          type: [integer, "null"]
+          format: int64
+          description: "1–1440."
+        weekly_minutes:
+          type: [integer, "null"]
+          format: int64
+          description: "1–10080, a week from the company's first day of the week."
+        monthly_minutes:
+          type: [integer, "null"]
+          format: int64
+          description: "1–44640, a calendar month."
+      additionalProperties: false
+    OvertimeConditions:
+      type: object
+      description: What must be true of the day before overtime can be asked for. Either one means only after the day.
+      required: [two_punches, full_shift]
+      properties:
+        two_punches:
+          type: boolean
+          description: "A check-in and a check-out on the day."
+        full_shift:
+          type: boolean
+          description: "No late, early-leave or missing minutes of the assigned shift on the day."
+      additionalProperties: false
+    OvertimeRules:
+      type: object
+      required: [money, time_off_enabled, limits, conditions]
+      properties:
+        money:
+          $ref: "#/components/schemas/OvertimeMoney"
+        time_off_enabled:
+          type: boolean
+          description: >-
+            The employee may ask for time off instead (the balance is not built yet: T-0237 slice 2). How long it can be
+            used is the company setting `time.overtime_time_off_valid_days`.
+        limits:
+          oneOf:
+            - $ref: "#/components/schemas/OvertimeLimits"
+            - type: "null"
+          description: "Null: no limits."
+        conditions:
+          $ref: "#/components/schemas/OvertimeConditions"
+      additionalProperties: false
+    ExcuseKind:
+      type: string
+      description: "MID_DAY = out in the middle of the day and back."
+      enum: [FULL_DAY, LATE_ARRIVAL, EARLY_LEAVE, MID_DAY]
+    ExcuseReasons:
+      type: string
+      enum: [PERSONAL_AND_WORK, PERSONAL_ONLY, WORK_ONLY]
+    ExcuseReasonLimits:
+      type: object
+      description: Limits for one reason; null = no limit.
+      required: [monthly_requests, monthly_minutes, daily_minutes, past_days]
+      properties:
+        monthly_requests:
+          type: [integer, "null"]
+          format: int64
+          description: "1–100 requests a calendar month."
+        monthly_minutes:
+          type: [integer, "null"]
+          format: int64
+          description: "1–44640 minutes a calendar month."
+        daily_minutes:
+          type: [integer, "null"]
+          format: int64
+          description: "1–1440 minutes a day."
+        past_days:
+          type: [integer, "null"]
+          format: int64
+          description: "0–365: how many days back a request may reach (0 = today and later)."
+      additionalProperties: false
+    ExcuseRules:
+      type: object
+      required: [kinds, reasons, personal, work, whole_lateness_over_grace]
+      properties:
+        kinds:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExcuseKind"
+          description: "At least one, each once."
+        reasons:
+          $ref: "#/components/schemas/ExcuseReasons"
+        personal:
+          oneOf:
+            - $ref: "#/components/schemas/ExcuseReasonLimits"
+            - type: "null"
+          description: "Limits of personal reasons; only when personal reasons are allowed."
+        work:
+          oneOf:
+            - $ref: "#/components/schemas/ExcuseReasonLimits"
+            - type: "null"
+          description: "Limits of work reasons; only when work reasons are allowed."
+        whole_lateness_over_grace:
+          type: boolean
+          description: "Late beyond the allowed lateness counts as late from the start of the shift, not only beyond it."
+      additionalProperties: false
+    PunchCorrectionRules:
+      type: object
+      required: [monthly_requests, submit_within_days]
+      properties:
+        monthly_requests:
+          type: [integer, "null"]
+          format: int64
+          description: "1–100 requests for days of one calendar month (waiting and approved count); null = no cap."
+        submit_within_days:
+          type: [integer, "null"]
+          format: int64
+          description: "0–365 days after the work day a request can still be sent (0 = on the day); null = no window."
+      additionalProperties: false
+    TimePolicy:
+      type: object
+      description: A named attendance policy (T-0237). Exactly the rules of its kind are set.
+      required: [id, kind, name, position, applies_to_all, org_unit_ids, employee_ids, overtime, excuse, punch_correction, employee_count, version, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          $ref: "#/components/schemas/TimePolicyKind"
+        name:
+          type: string
+        position:
+          type: integer
+          format: int32
+          description: "1 = the top of the list: it wins over every policy below it."
+        applies_to_all:
+          type: boolean
+          description: "Covers every employee; then `org_unit_ids` and `employee_ids` are empty."
+        org_unit_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: "Org units it covers, with their sub-units."
+        employee_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+        overtime:
+          oneOf:
+            - $ref: "#/components/schemas/OvertimeRules"
+            - type: "null"
+        excuse:
+          oneOf:
+            - $ref: "#/components/schemas/ExcuseRules"
+            - type: "null"
+        punch_correction:
+          oneOf:
+            - $ref: "#/components/schemas/PunchCorrectionRules"
+            - type: "null"
+        employee_count:
+          type: integer
+          format: int64
+          description: "Active employees for whom it wins today."
+        version:
+          type: integer
+          format: int32
+          description: "Send it back as `expected_version` to change or delete it."
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        updated_at:
+          $ref: "#/components/schemas/Timestamp"
+    TimePolicyList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/TimePolicy"
+          description: "In position order: the first one that covers an employee wins."
+    TimePolicyInput:
+      type: object
+      description: A new policy, or the whole of a changed one.
+      required: [kind, name, applies_to_all]
+      properties:
+        kind:
+          $ref: "#/components/schemas/TimePolicyKind"
+          description: "Cannot change once created."
+        name:
+          type: string
+          description: "1–100 characters, unique among the policies of the kind."
+        applies_to_all:
+          type: boolean
+        org_unit_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: "Without `applies_to_all`: at least one org unit or employee (up to 500 each)."
+        employee_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+        overtime:
+          oneOf:
+            - $ref: "#/components/schemas/OvertimeRules"
+            - type: "null"
+          description: "Required for OVERTIME, otherwise absent."
+        excuse:
+          oneOf:
+            - $ref: "#/components/schemas/ExcuseRules"
+            - type: "null"
+          description: "Required for EXCUSE, otherwise absent."
+        punch_correction:
+          oneOf:
+            - $ref: "#/components/schemas/PunchCorrectionRules"
+            - type: "null"
+          description: "Required for PUNCH_CORRECTION, otherwise absent."
+        expected_version:
+          type: [integer, "null"]
+          format: int32
+          description: "Required to change: the `version` you read. Ignored on create."
+      additionalProperties: false
+    TimePolicyOrderInput:
+      type: object
+      description: The new order of every policy of a kind.
+      required: [kind, policy_ids]
+      properties:
+        kind:
+          $ref: "#/components/schemas/TimePolicyKind"
+        policy_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: "Every policy of the kind, each once, the winning one first."
+      additionalProperties: false
+    EffectiveOvertimePolicy:
+      type: object
+      description: The overtime policy of one employee; `policy_id` is null when the company has none yet (the default).
+      required: [policy_id, name, rules]
+      properties:
+        policy_id:
+          type: [string, "null"]
+          format: uuid
+        name:
+          type: [string, "null"]
+        rules:
+          $ref: "#/components/schemas/OvertimeRules"
+    EffectiveExcusePolicy:
+      type: object
+      required: [policy_id, name, rules]
+      properties:
+        policy_id:
+          type: [string, "null"]
+          format: uuid
+        name:
+          type: [string, "null"]
+        rules:
+          $ref: "#/components/schemas/ExcuseRules"
+    EffectivePunchCorrectionPolicy:
+      type: object
+      required: [policy_id, name, rules]
+      properties:
+        policy_id:
+          type: [string, "null"]
+          format: uuid
+        name:
+          type: [string, "null"]
+        rules:
+          $ref: "#/components/schemas/PunchCorrectionRules"
+    EffectiveTimePolicies:
+      type: object
+      description: >-
+        The policies that apply to one employee now. Null: the company has policies of that kind and none covers him
+        (for overtime: he cannot ask for it).
+      required: [employee_id, overtime, excuse, punch_correction]
+      properties:
+        employee_id:
+          type: string
+          format: uuid
+        overtime:
+          oneOf:
+            - $ref: "#/components/schemas/EffectiveOvertimePolicy"
+            - type: "null"
+        excuse:
+          oneOf:
+            - $ref: "#/components/schemas/EffectiveExcusePolicy"
+            - type: "null"
+        punch_correction:
+          oneOf:
+            - $ref: "#/components/schemas/EffectivePunchCorrectionPolicy"
+            - type: "null"
     SheetOvertimeRequest:
       type: object
       description: An overtime request on the day of a row.
@@ -26260,6 +26816,12 @@ components:
           format: int64
         overtime_day:
           $ref: "#/components/schemas/OvertimeDayRule"
+        overtime_premium_bp:
+          type: integer
+          format: int32
+          description: >-
+            The part of the hourly basic wage paid on top for overtime, from his overtime policy (T-0237); 5000 = 50 %,
+            also for payslips calculated before policies existed.
     UnpricedAttendance:
       type: string
       description: Something attendance counted that changed no pay.

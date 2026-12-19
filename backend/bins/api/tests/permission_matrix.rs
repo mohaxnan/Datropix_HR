@@ -581,6 +581,10 @@ struct TimeIds {
     rule: Uuid,
     /// T-0149: a decision in force on the fixture employee's absence of 2026-11-04.
     sheet_decision: Uuid,
+    /// T-0237: a punch-correction policy below the default one (change, order), and an excuse policy to delete.
+    policy: Uuid,
+    default_policy: Uuid,
+    spare_policy: Uuid,
 }
 
 #[derive(Clone, Copy)]
@@ -874,6 +878,9 @@ fn time_cases(fixture: &Fixture) -> Vec<Case> {
         correction,
         short_absence,
         overtime_request,
+        policy,
+        default_policy,
+        spare_policy,
         ..
     } = fixture.time;
     let case = |method, template, uri: String, body, allowed| Case {
@@ -1076,6 +1083,70 @@ fn time_cases(fixture: &Fixture) -> Vec<Case> {
             "/v1/time/overtime-requests/{overtime_request_id}/withdrawal",
             format!("/v1/time/overtime-requests/{overtime_request}/withdrawal"),
             Some(json!({"reason": "Synthetic reason"})),
+            HR,
+        ),
+        // T-0237: attendance policies. Read: a company-wide attendance read; change: `time.shift.manage`.
+        case(
+            "GET",
+            "/v1/time/policies",
+            "/v1/time/policies?kind=OVERTIME".into(),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/time/policies",
+            "/v1/time/policies".into(),
+            Some(json!({
+                "kind": "OVERTIME", "name": "Matrix overtime", "applies_to_all": true,
+                "overtime": {
+                    "money": {"enabled": true, "rate": "DOUBLE", "multiplier_bp": null},
+                    "time_off_enabled": false, "limits": {"daily_minutes": 240, "weekly_minutes": null,
+                    "monthly_minutes": null}, "conditions": {"two_punches": true, "full_shift": false}
+                },
+                "excuse": null, "punch_correction": null, "expected_version": null
+            })),
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/time/policies/{policy_id}",
+            format!("/v1/time/policies/{policy}"),
+            None,
+            HR,
+        ),
+        case(
+            "PUT",
+            "/v1/time/policies/{policy_id}",
+            format!("/v1/time/policies/{policy}"),
+            Some(json!({
+                "kind": "PUNCH_CORRECTION", "name": "Matrix corrections", "applies_to_all": false,
+                "employee_ids": [employee],
+                // Loose on purpose: later rows still send corrections for this employee.
+                "punch_correction": {"monthly_requests": 100, "submit_within_days": null},
+                "overtime": null, "excuse": null, "expected_version": 1
+            })),
+            ADMINS,
+        ),
+        case(
+            "DELETE",
+            "/v1/time/policies/{policy_id}",
+            format!("/v1/time/policies/{spare_policy}?expected_version=1"),
+            None,
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/time/policies/order",
+            "/v1/time/policies/order".into(),
+            Some(json!({"kind": "PUNCH_CORRECTION", "policy_ids": [policy, default_policy]})),
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/time/policies/effective",
+            format!("/v1/time/policies/effective?employee_id={employee}"),
+            None,
             HR,
         ),
     ]);
@@ -4463,6 +4534,48 @@ async fn time_ids(
     )
     .await
     .unwrap();
+    // T-0237: the first policy of a kind comes below the default one the service writes first.
+    let policy_input = |kind, name: &str| attendance::policies::manage::TimePolicyInput {
+        kind,
+        name: name.into(),
+        applies_to_all: true,
+        org_unit_ids: Vec::new(),
+        employee_ids: Vec::new(),
+        overtime: None,
+        excuse: (kind == attendance::policies::TimePolicyKind::Excuse)
+            .then(attendance::policies::ExcuseRules::builtin),
+        punch_correction: (kind == attendance::policies::TimePolicyKind::PunchCorrection)
+            .then(attendance::policies::PunchCorrectionRules::default),
+        expected_version: None,
+    };
+    let policy = attendance::policies::manage::create(
+        &module,
+        &as_owner,
+        &meta,
+        &policy_input(
+            attendance::policies::TimePolicyKind::PunchCorrection,
+            "Matrix corrections",
+        ),
+    )
+    .await
+    .unwrap();
+    let spare_policy = attendance::policies::manage::create(
+        &module,
+        &as_owner,
+        &meta,
+        &policy_input(attendance::policies::TimePolicyKind::Excuse, "Matrix spare"),
+    )
+    .await
+    .unwrap();
+    let default_policy = attendance::policies::manage::list(
+        &module,
+        &as_owner,
+        attendance::policies::TimePolicyKind::PunchCorrection,
+    )
+    .await
+    .unwrap()
+    .items[0]
+        .id;
     TimeIds {
         shift: shift.id,
         assignment: assignment.id,
@@ -4474,6 +4587,9 @@ async fn time_ids(
         future: future.id,
         rule: rule.id,
         sheet_decision: decided.results[0].decision_id.unwrap(),
+        policy: policy.id,
+        default_policy,
+        spare_policy: spare_policy.id,
     }
 }
 
@@ -4701,6 +4817,9 @@ fn the_matrix_lists_every_documented_operation() {
             future: Uuid::nil(),
             rule: Uuid::nil(),
             sheet_decision: Uuid::nil(),
+            policy: Uuid::nil(),
+            default_policy: Uuid::nil(),
+            spare_policy: Uuid::nil(),
         },
         payroll: PayrollIds {
             draft: Uuid::nil(),

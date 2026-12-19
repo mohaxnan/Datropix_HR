@@ -1690,6 +1690,8 @@ pub(crate) async fn months_of(
     let mut month_read =
         attendance_month::read(module, tx, run, &facts, &crew, &settings, basis).await?;
     let own_work_days = attendance::book::work_days_per_week(tx, &facts, to).await?;
+    // The overtime hour of each employee follows his overtime policy (T-0237).
+    let premiums = attendance::policies::overtime_premiums(tx, &facts).await?;
     let mut unpaid = leave::payroll::unpaid_days(tx, &ids, from, to).await?;
     // Sick days below full pay (Art. 117, T-0169), only inside the employment of each employee.
     let employed: Vec<(Uuid, NaiveDate, NaiveDate)> = employees
@@ -1792,6 +1794,10 @@ pub(crate) async fn months_of(
             gosi: terms_on(&rates, regime, to),
             late_rule: attendance.late_rule,
             overtime_day: settings.overtime_day,
+            overtime_premium_bp: premiums
+                .get(&employee.id)
+                .copied()
+                .unwrap_or(crate::calc::LEGAL_OVERTIME_PREMIUM_BP),
         });
         facts.employment = Some(Employment {
             first_day: CivilDate::from_naive(first),

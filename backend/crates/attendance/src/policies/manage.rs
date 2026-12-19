@@ -1,0 +1,877 @@
+//! Managing the attendance policies (T-0237): list, create, change, delete, order, and the policies of one
+//! employee. Changes need `time.shift.manage` (company-wide) and are audited; reading the lists needs a
+//! company-wide `time.attendance.read`. Every change of a kind takes one lock, so positions never collide.
+
+use std::collections::{HashMap, HashSet};
+
+use access::Caller;
+use audit::{Action, Actor, AuditEvent, RequestMeta};
+use db::TenantTx;
+use kernel::{AppError, ErrorCode, FieldError, Timestamp};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use super::{
+    ExcuseRules, MAX_POLICIES, MAX_TARGETS, OvertimeRules, PolicyRow, PunchCorrectionRules,
+    Resolved, TimePolicyKind, check_excuse, check_punch_correction, checked_overtime, load_kind,
+    resolve, winner,
+};
+use crate::{
+    ATTENDANCE_READ, Attendance, SHIFT_MANAGE, field_error, query_failed, require_on_employee,
+};
+
+pub const POLICY_CREATE: Action = Action::new("time.policy.create");
+pub const POLICY_UPDATE: Action = Action::new("time.policy.update");
+pub const POLICY_DELETE: Action = Action::new("time.policy.delete");
+pub const POLICY_ORDER: Action = Action::new("time.policy.order");
+const ENTITY_TYPE: &str = "time_policy";
+
+// --- shapes ---------------------------------------------------------------------------------------
+
+/// A named attendance policy. Exactly the rules of its kind are set.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct TimePolicy {
+    pub id: Uuid,
+    pub kind: TimePolicyKind,
+    pub name: String,
+    /// 1 = the top of the list: it wins over every policy below it.
+    pub position: i32,
+    /// Covers every employee; then `org_unit_ids` and `employee_ids` are empty.
+    pub applies_to_all: bool,
+    /// Org units it covers, with their sub-units.
+    pub org_unit_ids: Vec<Uuid>,
+    pub employee_ids: Vec<Uuid>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub overtime: Option<OvertimeRules>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub excuse: Option<ExcuseRules>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub punch_correction: Option<PunchCorrectionRules>,
+    /// Active employees for whom it wins today.
+    pub employee_count: i64,
+    /// Send it back as `expected_version` to change or delete it.
+    pub version: i32,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct TimePolicyList {
+    /// In position order: the first one that covers an employee wins.
+    pub items: Vec<TimePolicy>,
+}
+
+/// A new policy, or the whole of a changed one.
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct TimePolicyInput {
+    /// Cannot change once created.
+    pub kind: TimePolicyKind,
+    /// 1–100 characters, unique among the policies of the kind.
+    pub name: String,
+    pub applies_to_all: bool,
+    /// Without `applies_to_all`: at least one org unit or employee (up to 500 each).
+    #[serde(default)]
+    pub org_unit_ids: Vec<Uuid>,
+    #[serde(default)]
+    pub employee_ids: Vec<Uuid>,
+    /// Required for OVERTIME, otherwise absent.
+    pub overtime: Option<OvertimeRules>,
+    /// Required for EXCUSE, otherwise absent.
+    pub excuse: Option<ExcuseRules>,
+    /// Required for PUNCH_CORRECTION, otherwise absent.
+    pub punch_correction: Option<PunchCorrectionRules>,
+    /// Required to change: the `version` you read. Ignored on create.
+    pub expected_version: Option<i32>,
+}
+
+/// The new order of every policy of a kind.
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct TimePolicyOrderInput {
+    pub kind: TimePolicyKind,
+    /// Every policy of the kind, each once, the winning one first.
+    pub policy_ids: Vec<Uuid>,
+}
+
+/// The overtime policy of one employee; `policy_id` is null when the company has none yet (the default).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct EffectiveOvertimePolicy {
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub policy_id: Option<Uuid>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub name: Option<String>,
+    pub rules: OvertimeRules,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct EffectiveExcusePolicy {
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub policy_id: Option<Uuid>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub name: Option<String>,
+    pub rules: ExcuseRules,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct EffectivePunchCorrectionPolicy {
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub policy_id: Option<Uuid>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub name: Option<String>,
+    pub rules: PunchCorrectionRules,
+}
+
+/// The policies that apply to one employee now. Null: the company has policies of that kind and none covers
+/// him (for overtime: he cannot ask for it).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct EffectiveTimePolicies {
+    pub employee_id: Uuid,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub overtime: Option<EffectiveOvertimePolicy>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub excuse: Option<EffectiveExcusePolicy>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub punch_correction: Option<EffectivePunchCorrectionPolicy>,
+}
+
+// --- checks ---------------------------------------------------------------------------------------
+
+/// What is stored of an input.
+#[derive(Debug)]
+struct Normalized {
+    name: String,
+    applies_to_all: bool,
+    org_unit_ids: Vec<Uuid>,
+    employee_ids: Vec<Uuid>,
+    rules: Value,
+}
+
+fn distinct(ids: &[Uuid]) -> Vec<Uuid> {
+    let mut seen = HashSet::new();
+    ids.iter().copied().filter(|id| seen.insert(*id)).collect()
+}
+
+fn normalize(input: &TimePolicyInput) -> Result<Normalized, AppError> {
+    let mut problems: Vec<FieldError> = Vec::new();
+    let name = input.name.trim().to_owned();
+    if !(1..=100).contains(&name.chars().count()) {
+        problems.push(field_error("name", "INVALID_LENGTH"));
+    }
+    let (units, employees) = (distinct(&input.org_unit_ids), distinct(&input.employee_ids));
+    if input.applies_to_all && !(units.is_empty() && employees.is_empty()) {
+        problems.push(field_error("applies_to_all", "TARGETS_WITH_ALL"));
+    }
+    if !input.applies_to_all && units.is_empty() && employees.is_empty() {
+        problems.push(field_error("applies_to_all", "NO_TARGETS"));
+    }
+    for (field, list) in [("org_unit_ids", &units), ("employee_ids", &employees)] {
+        if list.len() > MAX_TARGETS {
+            problems.push(field_error(field, "TOO_MANY"));
+        }
+    }
+    let present = [
+        (
+            TimePolicyKind::Overtime,
+            "overtime",
+            input.overtime.is_some(),
+        ),
+        (TimePolicyKind::Excuse, "excuse", input.excuse.is_some()),
+        (
+            TimePolicyKind::PunchCorrection,
+            "punch_correction",
+            input.punch_correction.is_some(),
+        ),
+    ];
+    for (kind, field, set) in present {
+        match (kind == input.kind, set) {
+            (true, false) => problems.push(field_error(field, "REQUIRED")),
+            (false, true) => problems.push(field_error(field, "NOT_FOR_KIND")),
+            _ => {}
+        }
+    }
+    let rules = match input.kind {
+        TimePolicyKind::Overtime => input
+            .overtime
+            .map(|rules| serde_json::to_value(checked_overtime(&rules, &mut problems))),
+        TimePolicyKind::Excuse => input.excuse.as_ref().map(|rules| {
+            check_excuse(rules, &mut problems);
+            serde_json::to_value(rules)
+        }),
+        TimePolicyKind::PunchCorrection => input.punch_correction.map(|rules| {
+            check_punch_correction(&rules, &mut problems);
+            serde_json::to_value(rules)
+        }),
+    }
+    .transpose()
+    .map_err(|_| AppError::internal())?;
+    match rules {
+        Some(rules) if problems.is_empty() => Ok(Normalized {
+            name,
+            applies_to_all: input.applies_to_all,
+            org_unit_ids: units,
+            employee_ids: employees,
+            rules,
+        }),
+        _ => Err(AppError::validation(problems)),
+    }
+}
+
+fn conflict(field: &str, code: &str, message: &str) -> AppError {
+    AppError {
+        code: ErrorCode::Conflict,
+        message: message.to_owned(),
+        details: vec![field_error(field, code)],
+    }
+}
+
+// --- reads ----------------------------------------------------------------------------------------
+
+fn decode<T: for<'de> Deserialize<'de>>(policy: &PolicyRow) -> Result<T, AppError> {
+    serde_json::from_value(policy.rules.clone()).map_err(|_| {
+        tracing::error!(policy = %policy.id, "stored time policy rules do not decode");
+        AppError::internal()
+    })
+}
+
+fn view(policy: &PolicyRow, employee_count: i64) -> Result<TimePolicy, AppError> {
+    let mut shown = TimePolicy {
+        id: policy.id,
+        kind: policy.kind,
+        name: policy.name.clone(),
+        position: policy.position,
+        applies_to_all: policy.applies_to_all,
+        org_unit_ids: policy.org_unit_ids.clone(),
+        employee_ids: policy.employee_ids.clone(),
+        overtime: None,
+        excuse: None,
+        punch_correction: None,
+        employee_count,
+        version: policy.version,
+        created_at: Timestamp::from_datetime(policy.created_at),
+        updated_at: Timestamp::from_datetime(policy.updated_at),
+    };
+    match policy.kind {
+        TimePolicyKind::Overtime => shown.overtime = Some(decode(policy)?),
+        TimePolicyKind::Excuse => shown.excuse = Some(decode(policy)?),
+        TimePolicyKind::PunchCorrection => shown.punch_correction = Some(decode(policy)?),
+    }
+    Ok(shown)
+}
+
+/// How many active employees each policy wins for.
+async fn counts(tx: &mut TenantTx, policies: &[PolicyRow]) -> Result<HashMap<Uuid, i64>, AppError> {
+    let employees = people::directory::active_employees(tx).await?;
+    let chains = crate::book::unit_chains(tx, &employees).await?;
+    let mut counts: HashMap<Uuid, i64> = HashMap::new();
+    for employee in &employees {
+        let chain = chains.get(&employee.id).map_or(&[][..], Vec::as_slice);
+        if let Some(policy) = winner(policies, employee.id, chain) {
+            *counts.entry(policy.id).or_default() += 1;
+        }
+    }
+    Ok(counts)
+}
+
+async fn list_in(tx: &mut TenantTx, kind: TimePolicyKind) -> Result<TimePolicyList, AppError> {
+    let policies = load_kind(tx, kind).await?;
+    let counts = counts(tx, &policies).await?;
+    let items = policies
+        .iter()
+        .map(|policy| view(policy, counts.get(&policy.id).copied().unwrap_or(0)))
+        .collect::<Result<_, _>>()?;
+    Ok(TimePolicyList { items })
+}
+
+async fn shown(tx: &mut TenantTx, kind: TimePolicyKind, id: Uuid) -> Result<TimePolicy, AppError> {
+    list_in(tx, kind)
+        .await?
+        .items
+        .into_iter()
+        .find(|policy| policy.id == id)
+        .ok_or_else(AppError::internal)
+}
+
+/// The kind of a policy, or 404.
+async fn kind_of(tx: &mut TenantTx, id: Uuid) -> Result<TimePolicyKind, AppError> {
+    let kind: Option<String> =
+        sqlx::query_scalar("SELECT kind FROM time_policies WHERE tenant_id = $1 AND id = $2")
+            .bind(tx.tenant().tenant_id.as_uuid())
+            .bind(id)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(query_failed("find time policy"))?;
+    kind.as_deref()
+        .and_then(TimePolicyKind::from_db)
+        .ok_or_else(AppError::not_found)
+}
+
+// --- writes ---------------------------------------------------------------------------------------
+
+/// Changes of one kind wait for each other.
+async fn lock_kind(tx: &mut TenantTx, kind: TimePolicyKind) -> Result<(), AppError> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('time.policy:' || $1::text || ':' || $2, 0))")
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(kind.db_value())
+        .execute(&mut **tx)
+        .await
+        .map_err(query_failed("lock time policies"))?;
+    Ok(())
+}
+
+/// A kind without any policy gets the default one, written as a real policy at the top (the behaviour before
+/// policies existed). Called with the kind locked.
+async fn ensure_default(tx: &mut TenantTx, kind: TimePolicyKind) -> Result<(), AppError> {
+    let present: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM time_policies WHERE tenant_id = $1 AND kind = $2)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(kind.db_value())
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("check time policies"))?;
+    if present {
+        return Ok(());
+    }
+    let rules = match kind {
+        TimePolicyKind::Overtime => serde_json::to_value(OvertimeRules::builtin()),
+        TimePolicyKind::Excuse => serde_json::to_value(ExcuseRules::builtin()),
+        TimePolicyKind::PunchCorrection => serde_json::to_value(PunchCorrectionRules::default()),
+    }
+    .map_err(|_| AppError::internal())?;
+    let arabic = tenancy::current_settings(tx).await?.default_language == "ar";
+    let name = if arabic {
+        "السياسة الافتراضية"
+    } else {
+        "Default"
+    };
+    sqlx::query(
+        "INSERT INTO time_policies (tenant_id, kind, name, position, applies_to_all, rules) \
+         VALUES ($1, $2, $3, 1, true, $4)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(kind.db_value())
+    .bind(name)
+    .bind(rules)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("write default time policy"))?;
+    Ok(())
+}
+
+/// The org units and employees named must be of this company.
+async fn check_targets(tx: &mut TenantTx, n: &Normalized) -> Result<(), AppError> {
+    let tenant = *tx.tenant().tenant_id.as_uuid();
+    let units: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM org_units WHERE tenant_id = $1 AND id = ANY($2)")
+            .bind(tenant)
+            .bind(&n.org_unit_ids)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(query_failed("check org units of a time policy"))?;
+    let employees: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM employees WHERE tenant_id = $1 AND id = ANY($2)")
+            .bind(tenant)
+            .bind(&n.employee_ids)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(query_failed("check employees of a time policy"))?;
+    let mut problems = Vec::new();
+    if usize::try_from(units).ok() != Some(n.org_unit_ids.len()) {
+        problems.push(field_error("org_unit_ids", "UNKNOWN_ID"));
+    }
+    if usize::try_from(employees).ok() != Some(n.employee_ids.len()) {
+        problems.push(field_error("employee_ids", "UNKNOWN_ID"));
+    }
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(AppError::validation(problems))
+    }
+}
+
+/// Another policy of the kind has the name (names compare without case and outer spaces).
+async fn name_taken(
+    tx: &mut TenantTx,
+    kind: TimePolicyKind,
+    name: &str,
+    except: Option<Uuid>,
+) -> Result<bool, AppError> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM time_policies WHERE tenant_id = $1 AND kind = $2 \
+         AND lower(btrim(name)) = lower(btrim($3)) AND ($4::uuid IS NULL OR id <> $4))",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(kind.db_value())
+    .bind(name)
+    .bind(except)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("check time policy name"))
+}
+
+async fn write_targets(tx: &mut TenantTx, id: Uuid, n: &Normalized) -> Result<(), AppError> {
+    let tenant = *tx.tenant().tenant_id.as_uuid();
+    sqlx::query("DELETE FROM time_policy_targets WHERE tenant_id = $1 AND policy_id = $2")
+        .bind(tenant)
+        .bind(id)
+        .execute(&mut **tx)
+        .await
+        .map_err(query_failed("clear time policy targets"))?;
+    sqlx::query(
+        "INSERT INTO time_policy_targets (tenant_id, policy_id, org_unit_id, employee_id) \
+         SELECT $1, $2, unit, NULL FROM unnest($3::uuid[]) AS unit \
+         UNION ALL SELECT $1, $2, NULL, person FROM unnest($4::uuid[]) AS person",
+    )
+    .bind(tenant)
+    .bind(id)
+    .bind(&n.org_unit_ids)
+    .bind(&n.employee_ids)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("write time policy targets"))?;
+    Ok(())
+}
+
+fn audit_of(policy: &TimePolicy) -> Value {
+    json!({
+        "kind": policy.kind, "name": policy.name, "position": policy.position,
+        "applies_to_all": policy.applies_to_all, "org_unit_ids": policy.org_unit_ids,
+        "employee_ids": policy.employee_ids, "overtime": policy.overtime, "excuse": policy.excuse,
+        "punch_correction": policy.punch_correction,
+    })
+}
+
+async fn record(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    (action, id): (Action, Uuid),
+    (before, after): (Option<Value>, Option<Value>),
+) -> Result<(), AppError> {
+    let event = AuditEvent {
+        action,
+        entity_type: ENTITY_TYPE,
+        entity_id: Some(id),
+        before,
+        after,
+    };
+    audit::record(tx, &Actor::from_principal(&caller.principal), meta, event).await?;
+    Ok(())
+}
+
+// --- services -------------------------------------------------------------------------------------
+
+/// Needs a company-wide `time.attendance.read`. A kind without any policy gets its default one first.
+pub async fn list(
+    module: &Attendance,
+    caller: &Caller<'_>,
+    kind: TimePolicyKind,
+) -> Result<TimePolicyList, AppError> {
+    let mut tx = module
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, ATTENDANCE_READ).await?;
+    if load_kind(&mut tx, kind).await?.is_empty() {
+        lock_kind(&mut tx, kind).await?;
+        ensure_default(&mut tx, kind).await?;
+    }
+    let list = list_in(&mut tx, kind).await?;
+    tx.commit().await?;
+    Ok(list)
+}
+
+/// Needs a company-wide `time.attendance.read`. 404 for an unknown id.
+pub async fn get(
+    module: &Attendance,
+    caller: &Caller<'_>,
+    id: Uuid,
+) -> Result<TimePolicy, AppError> {
+    let mut tx = module
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, ATTENDANCE_READ).await?;
+    let kind = kind_of(&mut tx, id).await?;
+    let policy = shown(&mut tx, kind, id).await?;
+    tx.commit().await?;
+    Ok(policy)
+}
+
+/// Needs `time.shift.manage` (company-wide). The new policy goes to the bottom of its list; the first one of a
+/// kind comes below the default. Audited.
+pub async fn create(
+    module: &Attendance,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    input: &TimePolicyInput,
+) -> Result<TimePolicy, AppError> {
+    let n = normalize(input)?;
+    let mut tx = module
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, SHIFT_MANAGE).await?;
+    lock_kind(&mut tx, input.kind).await?;
+    ensure_default(&mut tx, input.kind).await?;
+    check_targets(&mut tx, &n).await?;
+    if name_taken(&mut tx, input.kind, &n.name, None).await? {
+        return Err(conflict(
+            "name",
+            "NAME_TAKEN",
+            "Another policy of this kind has this name.",
+        ));
+    }
+    let (count, last): (i64, Option<i32>) = sqlx::query_as(
+        "SELECT count(*), max(position) FROM time_policies WHERE tenant_id = $1 AND kind = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(input.kind.db_value())
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(query_failed("count time policies"))?;
+    if count >= MAX_POLICIES {
+        return Err(conflict(
+            "kind",
+            "TOO_MANY",
+            "This kind has as many policies as allowed.",
+        ));
+    }
+    let id: Uuid = sqlx::query_scalar(
+        "INSERT INTO time_policies (tenant_id, kind, name, position, applies_to_all, rules) \
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(input.kind.db_value())
+    .bind(&n.name)
+    .bind(last.unwrap_or(0) + 1)
+    .bind(n.applies_to_all)
+    .bind(&n.rules)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(query_failed("insert time policy"))?;
+    write_targets(&mut tx, id, &n).await?;
+    let created = shown(&mut tx, input.kind, id).await?;
+    record(
+        &mut tx,
+        caller,
+        meta,
+        (POLICY_CREATE, id),
+        (None, Some(audit_of(&created))),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(created)
+}
+
+/// Needs `time.shift.manage` (company-wide). Replaces name, coverage and rules; the position stays. 409
+/// `expected_version` STALE_VERSION when it changed since it was read. Audited with before / after.
+pub async fn update(
+    module: &Attendance,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    id: Uuid,
+    input: &TimePolicyInput,
+) -> Result<TimePolicy, AppError> {
+    let n = normalize(input)?;
+    let Some(expected) = input.expected_version else {
+        return Err(crate::invalid("expected_version", "REQUIRED"));
+    };
+    let mut tx = module
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, SHIFT_MANAGE).await?;
+    let kind = kind_of(&mut tx, id).await?;
+    if kind != input.kind {
+        return Err(crate::invalid("kind", "KIND_FIXED"));
+    }
+    lock_kind(&mut tx, kind).await?;
+    let before = shown(&mut tx, kind, id).await?;
+    if before.version != expected {
+        return Err(stale());
+    }
+    check_targets(&mut tx, &n).await?;
+    if name_taken(&mut tx, kind, &n.name, Some(id)).await? {
+        return Err(conflict(
+            "name",
+            "NAME_TAKEN",
+            "Another policy of this kind has this name.",
+        ));
+    }
+    sqlx::query(
+        "UPDATE time_policies SET name = $3, applies_to_all = $4, rules = $5, version = version + 1 \
+         WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .bind(&n.name)
+    .bind(n.applies_to_all)
+    .bind(&n.rules)
+    .execute(&mut *tx)
+    .await
+    .map_err(query_failed("update time policy"))?;
+    write_targets(&mut tx, id, &n).await?;
+    let after = shown(&mut tx, kind, id).await?;
+    let change = (Some(audit_of(&before)), Some(audit_of(&after)));
+    record(&mut tx, caller, meta, (POLICY_UPDATE, id), change).await?;
+    tx.commit().await?;
+    Ok(after)
+}
+
+fn stale() -> AppError {
+    conflict(
+        "expected_version",
+        "STALE_VERSION",
+        "This policy was changed since you read it. Read it again.",
+    )
+}
+
+/// Needs `time.shift.manage` (company-wide). The last policy of a kind stays (409 `id` LAST_POLICY): a company
+/// that wants nobody covered narrows it instead. Audited.
+pub async fn delete(
+    module: &Attendance,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    id: Uuid,
+    expected_version: i32,
+) -> Result<(), AppError> {
+    let mut tx = module
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, SHIFT_MANAGE).await?;
+    let kind = kind_of(&mut tx, id).await?;
+    lock_kind(&mut tx, kind).await?;
+    let list = list_in(&mut tx, kind).await?;
+    let before = list
+        .items
+        .iter()
+        .find(|policy| policy.id == id)
+        .ok_or_else(AppError::internal)?;
+    if before.version != expected_version {
+        return Err(stale());
+    }
+    if list.items.len() == 1 {
+        return Err(conflict(
+            "id",
+            "LAST_POLICY",
+            "The last policy of a kind cannot be deleted.",
+        ));
+    }
+    sqlx::query("DELETE FROM time_policies WHERE tenant_id = $1 AND id = $2")
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(query_failed("delete time policy"))?;
+    record(
+        &mut tx,
+        caller,
+        meta,
+        (POLICY_DELETE, id),
+        (Some(audit_of(before)), None),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Needs `time.shift.manage` (company-wide). `policy_ids` must name every policy of the kind once (400
+/// `policy_ids` NOT_THE_SAME_SET). Positions become 1, 2, 3, … Audited.
+pub async fn order(
+    module: &Attendance,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    input: &TimePolicyOrderInput,
+) -> Result<TimePolicyList, AppError> {
+    let mut tx = module
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, SHIFT_MANAGE).await?;
+    lock_kind(&mut tx, input.kind).await?;
+    ensure_default(&mut tx, input.kind).await?;
+    let stored = load_kind(&mut tx, input.kind).await?;
+    let wanted: HashSet<Uuid> = input.policy_ids.iter().copied().collect();
+    let present: HashSet<Uuid> = stored.iter().map(|policy| policy.id).collect();
+    if wanted.len() != input.policy_ids.len() || wanted != present {
+        return Err(crate::invalid("policy_ids", "NOT_THE_SAME_SET"));
+    }
+    let before: Vec<Uuid> = stored.iter().map(|policy| policy.id).collect();
+    let positions: Vec<i32> =
+        (1..=i32::try_from(input.policy_ids.len()).map_err(|_| AppError::internal())?).collect();
+    // The unique position is checked at commit, so the rows may pass through each other's positions.
+    sqlx::query(
+        "UPDATE time_policies p SET position = o.position, version = p.version + 1 \
+         FROM unnest($2::uuid[], $3::int[]) AS o(id, position) \
+         WHERE p.tenant_id = $1 AND p.id = o.id AND p.position <> o.position",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(&input.policy_ids)
+    .bind(&positions)
+    .execute(&mut *tx)
+    .await
+    .map_err(query_failed("order time policies"))?;
+    let list = list_in(&mut tx, input.kind).await?;
+    let first = input.policy_ids.first().copied().unwrap_or_default();
+    let change = (
+        Some(json!({ "kind": input.kind, "policy_ids": before })),
+        Some(json!({ "kind": input.kind, "policy_ids": input.policy_ids })),
+    );
+    record(&mut tx, caller, meta, (POLICY_ORDER, first), change).await?;
+    tx.commit().await?;
+    Ok(list)
+}
+
+/// Needs `time.attendance.read` covering the employee (his own included).
+pub async fn effective(
+    module: &Attendance,
+    caller: &Caller<'_>,
+    employee_id: Uuid,
+) -> Result<EffectiveTimePolicies, AppError> {
+    let mut tx = module
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    let employee = require_on_employee(&mut tx, caller, ATTENDANCE_READ, employee_id).await?;
+    let chains = crate::book::unit_chains(&mut tx, std::slice::from_ref(&employee)).await?;
+    let chain = chains.get(&employee.id).map_or(&[][..], Vec::as_slice);
+    let overtime = load_kind(&mut tx, TimePolicyKind::Overtime).await?;
+    let excuse = load_kind(&mut tx, TimePolicyKind::Excuse).await?;
+    let correction = load_kind(&mut tx, TimePolicyKind::PunchCorrection).await?;
+    tx.commit().await?;
+    let overtime = resolve(&overtime, employee.id, chain, OvertimeRules::builtin())?;
+    let excuse = resolve(&excuse, employee.id, chain, ExcuseRules::builtin())?;
+    let correction = resolve(
+        &correction,
+        employee.id,
+        chain,
+        PunchCorrectionRules::default(),
+    )?;
+    Ok(EffectiveTimePolicies {
+        employee_id: employee.id,
+        overtime: parts(overtime).map(|(policy_id, name, rules)| EffectiveOvertimePolicy {
+            policy_id,
+            name,
+            rules,
+        }),
+        excuse: parts(excuse).map(|(policy_id, name, rules)| EffectiveExcusePolicy {
+            policy_id,
+            name,
+            rules,
+        }),
+        punch_correction: parts(correction).map(|(policy_id, name, rules)| {
+            EffectivePunchCorrectionPolicy {
+                policy_id,
+                name,
+                rules,
+            }
+        }),
+    })
+}
+
+fn parts<T>(resolved: Resolved<T>) -> Option<(Option<Uuid>, Option<String>, T)> {
+    match resolved {
+        Resolved::Builtin(rules) => Some((None, None, rules)),
+        Resolved::Policy { id, name, rules } => Some((Some(id), Some(name), rules)),
+        Resolved::None => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::policies::{OvertimeLimits, OvertimeRate};
+
+    fn input(kind: TimePolicyKind) -> TimePolicyInput {
+        TimePolicyInput {
+            kind,
+            name: "  Sales  ".to_owned(),
+            applies_to_all: true,
+            org_unit_ids: Vec::new(),
+            employee_ids: Vec::new(),
+            overtime: None,
+            excuse: None,
+            punch_correction: None,
+            expected_version: None,
+        }
+    }
+
+    fn codes(error: &AppError) -> Vec<(&str, &str)> {
+        error
+            .details
+            .iter()
+            .map(|p| (p.field.as_str(), p.code.as_str()))
+            .collect()
+    }
+
+    #[test]
+    fn a_policy_carries_the_rules_of_its_kind_only() {
+        let mut overtime = input(TimePolicyKind::Overtime);
+        overtime.overtime = Some(OvertimeRules::builtin());
+        let n = normalize(&overtime).unwrap();
+        assert_eq!(n.name, "Sales");
+        assert_eq!(n.rules["money"]["multiplier_bp"], 15_000);
+
+        let mut both = overtime.clone();
+        both.punch_correction = Some(PunchCorrectionRules::default());
+        assert_eq!(
+            codes(&normalize(&both).unwrap_err()),
+            [("punch_correction", "NOT_FOR_KIND")]
+        );
+        let missing = input(TimePolicyKind::Excuse);
+        assert_eq!(
+            codes(&normalize(&missing).unwrap_err()),
+            [("excuse", "REQUIRED")]
+        );
+    }
+
+    #[test]
+    fn coverage_is_everybody_or_named_targets() {
+        let mut policy = input(TimePolicyKind::PunchCorrection);
+        policy.punch_correction = Some(PunchCorrectionRules::default());
+        policy.applies_to_all = false;
+        assert_eq!(
+            codes(&normalize(&policy).unwrap_err()),
+            [("applies_to_all", "NO_TARGETS")]
+        );
+        let person = Uuid::from_u128(7);
+        policy.employee_ids = vec![person, person];
+        assert_eq!(normalize(&policy).unwrap().employee_ids, [person]);
+        policy.applies_to_all = true;
+        assert_eq!(
+            codes(&normalize(&policy).unwrap_err()),
+            [("applies_to_all", "TARGETS_WITH_ALL")]
+        );
+    }
+
+    #[test]
+    fn a_custom_rate_below_the_law_is_refused_with_the_other_problems() {
+        let mut policy = input(TimePolicyKind::Overtime);
+        policy.name = String::new();
+        let mut rules = OvertimeRules::builtin();
+        rules.money.rate = OvertimeRate::Custom;
+        rules.money.multiplier_bp = Some(12_500);
+        rules.limits = Some(OvertimeLimits::default());
+        policy.overtime = Some(rules);
+        assert_eq!(
+            codes(&normalize(&policy).unwrap_err()),
+            [
+                ("name", "INVALID_LENGTH"),
+                ("overtime.money.multiplier_bp", "BELOW_LEGAL_MINIMUM"),
+                ("overtime.limits", "AT_LEAST_ONE"),
+            ]
+        );
+    }
+}

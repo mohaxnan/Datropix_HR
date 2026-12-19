@@ -21,6 +21,16 @@
   `if_no_actor,` ones), then grep the count; "is it a refusal or a failure" = `AppError::is_server_error`; a new rule on a
   shared path (timeout skip) must keep the older rule's exceptions (money mid-step skip) — split the check (`module_allows`
   vs `system_may_decide`) instead of reusing the stricter one.
+- 2026-12-19 IN REVIEW T-0237 slice 1, server = PR #568 (branch task/T-0237-attendance-policies, worktree `.claude/worktrees/be-t0237`,
+  migration 0066, SQL hash `210fa2481a1690f8`, claude-db sign-off needed): `attendance/src/policies/{mod,manage}.rs` (named, ordered
+  overtime / excuse / punch-correction policies; first by position wins; a kind without rows = built-in default, written as a row on
+  first list/create). Overtime requests read limits + conditions (`policy_problem` beside the unchanged `problem`); corrections read
+  window + cap; payroll `EmployeeMonth.overtime_premium_bp` from `policies::overtime_premiums` (1.5 = today's line). Setting
+  `time.overtime_time_off_valid_days`. Not built: time-off balance, excuse enforcement (slice 2); legal issue filed on time off vs pay.
+  Not compiled locally. LESSONS: never add a value to an API enum the web maps exhaustively: add a second optional field; the
+  permission matrix runs each role in its own company, so per-tenant uniqueness and versions are safe in its rows; a hand-written
+  utoipa contract: `serde(default)` fields are not required; a new tenant table gives app_worker the same write grants as app_user
+  (the isolation FK probes run as both); a counted test array (`cases: [_; N]`) grows with every case row added.
 - 2026-12-19 IN REVIEW T-0236 slice 1, approvals parity (branch task/T-0236-approvals-parity, worktree `.claude/worktrees/be-t0236`, no migration):
   manager levels 1–5; `StepActor::{AutoApprove, AutoReject}` = the system decides when the step becomes active
   (`engine::first_active` → `Path`/`Landing`, `record_passed`, `conclude`); never on money, never past a `DecideGuard` (`auto_held`).
