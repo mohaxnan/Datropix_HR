@@ -4,11 +4,12 @@
 //! An APPROVED correction is read by the day computation from then on. On a day whose monthly sheet is
 //! confirmed it becomes a difference in the same transaction (T-0149).
 //!
-//! The same job applies the decisions on short absences (T-0207, [`crate::short_absence`]).
+//! The same job applies the decisions on short absences and on overtime requests (T-0207,
+//! [`crate::short_absence`], [`crate::overtime_request`]).
 //!
 //! Idempotent: a correction that is no longer PENDING is left alone (the row is locked while the
 //! job decides). Events of other modules, and events whose request is neither a correction nor a short
-//! absence of this tenant, are ignored.
+//! absence nor an overtime request of this tenant, are ignored.
 
 use std::sync::Arc;
 
@@ -18,6 +19,7 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::corrections::CorrectionStatus;
+use crate::overtime_request::{self, OvertimeRequestStatus};
 use crate::sheet::{FactDays, SheetDifferenceCause, fact_changed};
 use crate::short_absence::{self, ShortAbsenceStatus};
 use crate::{AbsenceCalendar, MODULE};
@@ -47,6 +49,8 @@ pub enum Applied {
     Decided(CorrectionStatus),
     /// A short absence was decided (T-0207).
     AbsenceDecided(ShortAbsenceStatus),
+    /// An overtime request was decided (T-0207).
+    OvertimeDecided(OvertimeRequestStatus),
     /// Not an attendance event, unknown correction, or already decided.
     Ignored,
 }
@@ -143,17 +147,26 @@ pub async fn apply(
     Ok(Applied::Decided(status))
 }
 
-/// The decision is about a short absence, or about nothing known here.
+/// The decision is about a short absence, an overtime request, or nothing known here.
 async fn absence_decided(
     calendar: &dyn AbsenceCalendar,
     mut tx: db::TenantTx,
     ids: (Uuid, Uuid),
     status: CorrectionStatus,
 ) -> Result<Applied, JobFailure> {
-    let status = match status {
-        CorrectionStatus::Approved => ShortAbsenceStatus::Approved,
-        CorrectionStatus::Rejected => ShortAbsenceStatus::Rejected,
-        CorrectionStatus::Cancelled => ShortAbsenceStatus::Cancelled,
+    let (status, overtime) = match status {
+        CorrectionStatus::Approved => (
+            ShortAbsenceStatus::Approved,
+            OvertimeRequestStatus::Approved,
+        ),
+        CorrectionStatus::Rejected => (
+            ShortAbsenceStatus::Rejected,
+            OvertimeRequestStatus::Rejected,
+        ),
+        CorrectionStatus::Cancelled => (
+            ShortAbsenceStatus::Cancelled,
+            OvertimeRequestStatus::Cancelled,
+        ),
         CorrectionStatus::Pending => return Ok(Applied::Ignored),
     };
     let decided = short_absence::decide(calendar, &mut tx, ids, status)
@@ -163,11 +176,31 @@ async fn absence_decided(
             JobFailure::retry("a short absence was not decided")
         })?;
     if !decided {
-        return Ok(Applied::Ignored);
+        return overtime_decided(calendar, tx, ids, overtime).await;
     }
     tx.commit().await?;
     tracing::info!(short_absence_id = %ids.0, status = status.db_value(), "short absence decided");
     Ok(Applied::AbsenceDecided(status))
+}
+
+async fn overtime_decided(
+    calendar: &dyn AbsenceCalendar,
+    mut tx: db::TenantTx,
+    ids: (Uuid, Uuid),
+    status: OvertimeRequestStatus,
+) -> Result<Applied, JobFailure> {
+    let decided = overtime_request::decide(calendar, &mut tx, ids, status)
+        .await
+        .map_err(|error| {
+            tracing::error!(code = ?error.code, "an overtime request was not decided");
+            JobFailure::retry("an overtime request was not decided")
+        })?;
+    if !decided {
+        return Ok(Applied::Ignored);
+    }
+    tx.commit().await?;
+    tracing::info!(overtime_request_id = %ids.0, status = status.db_value(), "overtime request decided");
+    Ok(Applied::OvertimeDecided(status))
 }
 
 fn failed(error: sqlx::Error) -> JobFailure {

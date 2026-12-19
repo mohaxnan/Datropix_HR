@@ -29,7 +29,8 @@
 //! decisions that keep the facts they were based on, exclusions and the manager's opinion.
 //!
 //! Card T-0207: [`short_absence`], hours away inside a work day through the approvals engine (request
-//! type `short_absence`); approved, the sheet does not count them.
+//! type `short_absence`); approved, the sheet does not count them. [`overtime_request`], overtime asked
+//! for before or after the work (`overtime_request`); approved, the sheet offers HR its minutes.
 
 pub mod book;
 pub mod compute;
@@ -38,6 +39,7 @@ pub mod csv_import;
 pub mod decision;
 pub mod demo;
 pub mod now;
+pub mod overtime_request;
 pub mod patterns;
 pub mod punches;
 pub mod report;
@@ -387,8 +389,8 @@ impl Attendance {
 
 /// Seeds the company's attendance setup the first time it is used: a default shift (08:00–17:00,
 /// 15 minutes grace, the company's working days) when the company has no shift at all, and the
-/// approvals types `attendance_correction` and `short_absence` with their default chains. Runs in the caller's
-/// transaction; concurrent first uses are safe (unique keys + ON CONFLICT).
+/// approvals types `attendance_correction`, `short_absence` and `overtime_request` with their default chains.
+/// Runs in the caller's transaction; concurrent first uses are safe (unique keys + ON CONFLICT).
 pub async fn ensure_setup(tx: &mut TenantTx) -> Result<(), AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
     let present: bool =
@@ -419,7 +421,8 @@ pub async fn ensure_setup(tx: &mut TenantTx) -> Result<(), AppError> {
         .map_err(query_failed("seed default shift"))?;
     }
     approvals::config::ensure_builtin_type(tx, &approval_type()).await?;
-    approvals::config::ensure_builtin_type(tx, &short_absence::approval_type()).await
+    approvals::config::ensure_builtin_type(tx, &short_absence::approval_type()).await?;
+    approvals::config::ensure_builtin_type(tx, &overtime_request::approval_type()).await
 }
 
 /// The employee (404 when unknown) and the access target to scope a check on him.

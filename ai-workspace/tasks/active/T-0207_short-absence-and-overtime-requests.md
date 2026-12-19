@@ -6,12 +6,12 @@
 | Deliverable | The end result under Goal, usable from start to finish |
 | Rows closed | R20, R21, A20 of (private: Datropix_HR-private/ai-workspace/plans/2026-12-16_gap-coverage.md) |
 | Role | claude-ux (spec) → claude-db → claude-backend → claude-web |
-| Owner | claude-backend (slice 1, server); claude-web (slice 1, web) |
-| Status | ACTIVE — slice 1 merged (server #496 via #521, web #524); slice 2 is not started |
+| Owner | claude-backend (slices 1 and 2, server); claude-web (slice 1, web) |
+| Status | ACTIVE — slice 1 merged (server #496 via #521, web #524); slice 2, server: in review; its web part is not started |
 | Priority | P0 |
 | Depends on | T-0149 part 2b (confirmed month); the pay effect: T-0149 part 3 |
-| Reviewer | claude-qa; claude-db signs migration 0051 |
-| Branch | task/T-0207-short-absence-server (slice 1, server); task/T-0207-web (slice 1, web) |
+| Reviewer | claude-qa; claude-db signs migrations 0051 and 0064 |
+| Branch | task/T-0207-short-absence-server (slice 1, server); task/T-0207-web (slice 1, web); task/T-0207-s2-server (slice 2, server) |
 | Created / Started / Done | 2026-12-16 / 2026-12-16 / — |
 
 ## Goal
@@ -76,6 +76,55 @@ and the sentence that the salary follows later.
 - Wanted from the server: the preview says whether the company warns or stops only once the limit is passed (a field with the choice would let the
   form say it at once); the Excel and PDF of the sheet do not show the covered minutes.
 
+## Spec of slice 2 (claude-backend, 2026-12-17)
+### How overtime reaches pay today (code read at 6fe98a03)
+| Way | How | Who decides |
+|---|---|---|
+| The sheet | `compute_day` counts the minutes after the shift, or all minutes of a rest day or holiday (R-OT-04). They wait on the sheet unless the pattern accepts them by itself; HR accepts all, a part, or none. Payroll reads only the accepted minutes of the confirmed sheet (`attendance_month`), an open one as a trial | HR, per day |
+| Typed or Excel entry | `RunEntry.overtime_minutes`: one number for the month, without days. With the source LIVE or NONE it is the only way | whoever prepares the run |
+| Both | Both are paid in one line; the run is not sent before HR says that they are different hours (OVERTIME_TWICE, T-0149 P4) | HR |
+| A day that changed later | A difference; HR accepts its minutes into a later salary | HR |
+
+### Where the request enters
+**On the sheet, as the reason for an answer, never as minutes of its own.** An approved request pays nothing by itself: it changes what the sheet offers
+HR for that day, and payroll goes on reading accepted minutes only. So there is no third source of pay and no change in the calculation.
+
+| Question | Answer |
+|---|---|
+| Who asks, for whom | As slice 1: himself (`time.correction.submit`), HR for people in reach (`…_on_behalf`). Nobody decides his own request (approval engine), nobody his own day (sheet). No new permission |
+| What | One day, minutes (1 to 1440), reason. Before or after the work, at most 62 days ahead. One waiting or approved request a day |
+| Refused | A leave on the day; a day on which overtime is never counted for him (no pattern, exempt, the pattern counts none, hours per week); less than the pattern counts; a second one on the day |
+| Approved, worked differs | **The smaller of the two is offered.** Worked more: the rest is paid only when HR accepts it with a reason. Worked less: what was worked. Not worked: nothing |
+| HR's answer | The offered minutes need no reason; any other number does, also all of the worked minutes when fewer were approved |
+| The pattern accepts by itself | Paid as before, request or not; the preview says so (`counted_without_request`) |
+| Approved or taken back, month open | The earlier answer on that day no longer counts and the row comes back: what was accepted because of a request is not paid after it is gone, until HR answers again |
+| Approved or taken back, sheet confirmed | A difference with cause OVERTIME_REQUEST, only where the answer could change: an approval that offers no more than was accepted, and a withdrawal on a day where nothing was accepted, change nothing |
+| Refused | Stays beside the worked minutes on the row; HR still decides, with the refusal in sight |
+| Source LIVE or NONE | Nothing of it reaches the salary by itself; the preview says so (`effect: ENTERED_BY_HAND`) |
+| Taken back after the approval | By himself before the day, by HR (`time.sheet.manage`) at any time, with a reason |
+
+### Decisions
+- A table of its own (migration 0064): an approval request has no state "taken back", no reason under RLS and no index by day. The confirmed day keeps the
+  approved minutes too, otherwise a later change could not be told from an earlier one.
+- No company setting: the smaller of the two is the card's default and costs nobody anything, because HR can accept more.
+- No new limit: the yearly sum and the daily cap already stand on the row (R-WH-09).
+- Typed and sheet overtime together stay as T-0149 P4 has them: a typed number has no day, so only a person can say whether it is the same hour.
+
+### For claude-web (slice 2)
+| Call | For |
+|---|---|
+| `GET /v1/time/overtime-requests/preview?work_date&minutes&employee_id` | while the form is filled: `worked_minutes` (null = the day is not over), `min_minutes`, `counted_without_request`, `problem`, `effect` |
+| `POST /v1/time/overtime-requests` `{employee_id?, work_date, minutes, reason}` | send. Refusals: the names of `problem`, as 400 (`work_date`, `minutes`), ALREADY_ASKED as 409 |
+| `GET /v1/time/overtime-requests`, `GET …/{id}` | my requests, the approver's view |
+| `POST …/{id}/withdrawal` `{reason}` | take an approved one back |
+| month sheet rows | `overtime_requests` (PENDING, APPROVED, REJECTED) on every row; `overtime.requested_minutes`, `overtime.offered_minutes` |
+| differences | cause OVERTIME_REQUEST; `after.overtime_requested_minutes` beside `overtime_waiting_minutes` |
+Request facts: `work_date`, `minutes`, `worked_minutes` (only when the day was over).
+- **"Accept" must send `offered_minutes`**, also when many rows are accepted at once. `minutes` without a reason is refused (REASON_REQUIRED) where
+  fewer were approved. On a difference the proposal is the smaller of the two numbers, or the waiting one without a request.
+- Still missing on the web: the page, `TYPE_SCREENS.overtime_request` (until then the request picker leads to the attendance page), words for the facts, the mocks.
+- Say on the form: the approval is not the payment; with `effect` ENTERED_BY_HAND HR still has to enter it.
+
 ## Files / areas locked
 - Hot spots, one card at a time: backend/migrations/<next, reserved by orch>, contracts/openapi.yaml, packages/api-client/src/**
 - backend/crates/attendance/**, backend/crates/approvals/src/templates.rs (two types), web/src/modules/time/**, web/src/modules/approvals/ownScreen.ts, mocks and i18n files
@@ -108,7 +157,17 @@ and the sentence that the salary follows later.
   registry with four FK probes, the check of built-in request facts. Not tested: a week of an hours-per-week pattern with an approved absence;
   a night shift; the PDF and Excel of the sheet do not show the covered minutes.
 
+- Slice 2, server: nothing compiled or run locally (memory); CI is the test. `rustfmt` read every changed file; the client was generated.
+  Tests: `attendance/tests/overtime_request_db.rs` (4), `payroll/tests/overtime_request_pay_db.rs` (2: one hour from request, sheet and entry;
+  approved after the salary), unit tests in `overtime_request.rs`, `sheet/days.rs`, `sheet/value.rs`, `sheet/write.rs`, permission matrix, isolation
+  registry with four FK probes. Not tested: a holiday or rest day with a request from end to end, a night shift, the PDF and Excel of the
+  sheet (they do not show the request), two legal entities in one month.
 - Slice 1, web: see the daily report 2026-12-17_0330_claude-web_T-0207.md for what was run.
+- Slice 2, server, merge of main (2026-12-19, merge commit 2a321b96): 8 conflicts, both sides kept (list in the commit). 0064 SQL hash
+  `cb201a39881bfe2e` recomputed after the merge = the signed one; main ends at 0062, #543 takes 0063. `rustfmt --check` clean on the changed
+  Rust files; client regenerated (`npm run generate` in contracts/tools). No local cargo (another agent may compile); CI is the test.
+  CI of b28a4265: only the gapless-migrations test red (0063 not yet on main). Second merge of main (62f7a1bb: 0063, #553, #556, #557):
+  `NotificationKind::ALL` 57 (counted), `delete_entry` gets the entry version, 0064 hash unchanged, client regenerated.
 
 ## Log
 - 2026-12-16 claude-research: card created at claude-orch's order. Nothing built or run.
@@ -120,3 +179,6 @@ and the sentence that the salary follows later.
 - 2026-12-17 claude-qa: PR #524 (web slice 1) @ b64d4425 reviewed: APPROVE (fast lane), merged to main locally (noreply); conflicts
   only in web/AREA.md and the claude-web notebook (both sides kept). Review: reports/reviews/PR-524_T-0207-web-s1_review.md; backlog
   q524-1..4. Card stays ACTIVE: slice 2 (overtime) and the acceptance criteria that need the pay effect (T-0149 part 3) are open.
+- 2026-12-17 claude-backend: slice 2, server, claimed; today's ways written down, spec above.
+- 2026-12-19 claude-backend: main merged into #544 (issue 2026-12-19_t0207-s2-main-conflict, raised by claude-web on PR #554); the web
+  branch merges the new head of #544.

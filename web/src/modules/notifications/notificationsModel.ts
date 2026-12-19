@@ -58,6 +58,8 @@ export const KNOWN_KINDS = [
   'LEAVE_CANCELLED',
   // T-0207: HR took back an approved short absence of his (its day only; the reason stands on the request).
   'SHORT_ABSENCE_WITHDRAWN',
+  // The same of an approved overtime request.
+  'OVERTIME_REQUEST_WITHDRAWN',
   // T-0150: the payment of a salary, the month only; no amount, reference or note.
   'SALARY_PAID',
   'SALARY_RECEIPT_REMINDER',
@@ -250,6 +252,7 @@ export function sentenceKey(n: Notification): { key: string; counted?: { key: 'w
     case 'LOAN_CONSENT_ASKED':
     case 'LEAVE_CANCELLED':
     case 'SHORT_ABSENCE_WITHDRAWN':
+    case 'OVERTIME_REQUEST_WITHDRAWN':
     case 'SALARY_PAID':
     case 'SALARY_RECEIPT_REMINDER':
     case 'SALARY_NOT_RECEIVED':

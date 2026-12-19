@@ -11,8 +11,9 @@ monthly attendance sheet. Migrations 0019, 0033, 0039 and 0042 (the sheet).
 | `compute` | pure: punches + pattern + leave → one judged day, and the totals of days |
 | `report` | `compute` = the days of many employees in one transaction (payroll uses it too); summary; own days |
 | `now` | where one person is at this moment (T-0210): today is never an absence before the working hours are over |
-| `corrections`, `decision` | a correction request and the worker job that applies the approval (also of a short absence) |
+| `corrections`, `decision` | a correction request and the worker job that applies the approval (also of a short absence and of an overtime request) |
 | `short_absence` | hours away inside a work day: ask, look ahead, take back (below) |
+| `overtime_request` | overtime asked for before or after the work (below) |
 | `sheet` | the monthly sheet (below) |
 
 ## The judged day
@@ -31,6 +32,17 @@ monthly attendance sheet. Migrations 0019, 0033, 0039 and 0042 (the sheet).
 - A day without any punch stays an absence. A day settled this way keeps its POLICY row, with `excused_minutes` and `short_absences`.
 - Limit: `time.short_absence_month_minutes` (0 = none) and `time.short_absence_over_limit` (WARN / STOP), counted over waiting and approved
   ones of the month under one advisory lock per employee.
+
+## Overtime requests (`overtime_request`, T-0207, migration 0064)
+- The minutes of ONE day (type `overtime_request`, default path: the direct manager). Rights as for short absences; the employee takes an
+  approved one back before its day. One waiting or approved request a day (unique index).
+- **It never pays.** Payroll reads `overtime_accepted_minutes` of the sheet and nothing else of it. An approved request only changes what HR
+  is offered (`offered`: the smaller of approved and worked); any other number needs a reason. Do not let payroll read the table: that
+  would be a second way for the same hour.
+- The approved minutes are a fact of the OVERTIME row (`days::Facts::requested`), so an answer ends when its request comes or goes. On a
+  confirmed day `value_after` asks `answer_holds`: an approval that offers no more than was accepted, and a withdrawal where nothing was
+  accepted, are no difference. The confirmed day keeps `overtime_requested_minutes` for that.
+- Refused where overtime is never counted (`rule_of` follows the cases of `compute_day`: change both together).
 
 ## The monthly sheet (`sheet`, spec ux/15)
 - Computed on every read; only the answers of people are stored. The sheet row is created by the first answer.
@@ -57,7 +69,7 @@ monthly attendance sheet. Migrations 0019, 0033, 0039 and 0042 (the sheet).
 
 ### Differences (`sheet/reconcile.rs`, `differences.rs`, `month_end.rs`)
 - **Every writer of a fact calls `sheet::fact_changed` (or `holiday_changed`) in its own transaction**: punches, corrections, leave,
-  holidays, short absences. It compares the day with what was settled last and keeps ONE waiting row per person and day, or none.
+  holidays, short absences, overtime requests. It compares the day with what was settled last and keeps ONE waiting row per person and day, or none.
 - **Every writer of a schedule calls `reconcile::refuse_confirmed_days` first** (409 `SHEET_CONFIRMED`).
 - **One day of a person belongs to one sheet**: the one of the legal entity that employed him on that day. It comes from the TRANSFER events
   of the employment history (`people::entities`): the first move after the day tells whom he left, and without one it is his present entity.

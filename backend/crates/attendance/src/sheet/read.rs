@@ -715,6 +715,11 @@ pub(super) fn item_wire(
             .get(&(employee, day.date))
             .cloned()
             .unwrap_or_default(),
+        overtime_requests: records
+            .overtime_requests
+            .get(&(employee, day.date))
+            .cloned()
+            .unwrap_or_default(),
         overtime: (line.item_type == SheetItemType::Overtime).then(|| SheetOvertime {
             minutes: day.overtime_minutes,
             accepted_by_pattern: day.overtime_accepted_by_pattern,
@@ -724,6 +729,8 @@ pub(super) fn item_wire(
                 .get(&employee)
                 .copied()
                 .unwrap_or(0),
+            requested_minutes: day.overtime_requested_minutes,
+            offered_minutes: day.offered_minutes(),
         }),
         correction: (line.item_type == SheetItemType::CorrectionPending)
             .then(|| records.corrections.get(&(employee, day.date)).copied())

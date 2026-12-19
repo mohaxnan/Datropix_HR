@@ -230,6 +230,7 @@ const fn cause_ar(cause: SheetDifferenceCause) -> &'static str {
         SheetDifferenceCause::Exclusion => "كان خارج الكشف",
         SheetDifferenceCause::Employment => "تغيّر مدة الخدمة",
         SheetDifferenceCause::ShortAbsence => "استئذان",
+        SheetDifferenceCause::OvertimeRequest => "طلب عمل إضافي",
     }
 }
 
@@ -633,6 +634,7 @@ mod tests {
             overtime_refused_minutes: 0,
             overtime_waiting_minutes: 0,
             excused_minutes: 0,
+            overtime_requested_minutes: None,
         }
     }
 
@@ -723,6 +725,7 @@ mod tests {
                 deducted_minutes: 0,
                 excused_minutes: 0,
                 short_absences: vec![],
+                overtime_requests: vec![],
                 overtime: None,
                 correction: None,
                 leave: None,

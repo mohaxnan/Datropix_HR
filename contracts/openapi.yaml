@@ -5906,6 +5906,188 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/time/overtime-requests:
+    get:
+      tags: [time]
+      operationId: listOvertimeRequests
+      summary: Overtime asked for on one day (T-0207), newest work date first.
+      parameters:
+        - name: employee_id
+          in: query
+          description: "One employee (scope-checked). Omit: the whole company with a company-wide `time.attendance.read`, otherwise your own."
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [PENDING, APPROVED, REJECTED, CANCELLED, WITHDRAWN]
+        - name: limit
+          in: query
+          description: Page size, 1–200 (default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 200
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: A page of overtime requests.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OvertimeRequestPage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags: [time]
+      operationId: submitOvertimeRequest
+      summary: Ask for the overtime of one day, before or after it is worked.
+      description: |
+        For yourself: `time.correction.submit`; for another employee: `time.correction.submit_on_behalf` covering him.
+        Built-in request type `overtime_request`, default path: the direct manager. An approval pays nothing by itself: the
+        monthly sheet then offers HR the smaller of the approved and the worked minutes (`overtime.offered_minutes` of its
+        row), and payroll pays what HR accepts there. Approved after the sheet was confirmed: a difference (cause
+        OVERTIME_REQUEST), unless HR had accepted as much already.
+        400 `work_date` TOO_FAR_AHEAD (more than 62 days) / NOT_COUNTED (overtime is never counted for him on that day) /
+        ON_LEAVE; `minutes` INVALID_VALUE (1–1440) / BELOW_MINIMUM (less than his pattern counts); `reason` INVALID_VALUE;
+        `employee_id` NOT_LINKED. 409 `work_date` ALREADY_ASKED (one waits or is approved for that day).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OvertimeRequestInput"
+      responses:
+        "201":
+          description: The overtime request, PENDING in its approval chain.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OvertimeRequest"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/time/overtime-requests/preview:
+    get:
+      tags: [time]
+      operationId: previewOvertimeRequest
+      summary: What an overtime request would do, before it is sent. Nothing is stored.
+      description: |
+        The rights of `submitOvertimeRequest`. 400 `work_date` TOO_FAR_AHEAD; `minutes` INVALID_VALUE.
+      parameters:
+        - name: employee_id
+          in: query
+          description: Omit for yourself.
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: work_date
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: minutes
+          in: query
+          description: "Omit: only the day is answered."
+          required: false
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: What attendance counted on the day, whether the request would be accepted, and how it reaches the salary.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OvertimeRequestPreview"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/time/overtime-requests/{overtime_request_id}:
+    get:
+      tags: [time]
+      operationId: getOvertimeRequest
+      description: "`time.attendance.read` covering the employee. 404 for an unknown id."
+      parameters:
+        - name: overtime_request_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The overtime request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OvertimeRequest"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/time/overtime-requests/{overtime_request_id}/withdrawal:
+    post:
+      tags: [time]
+      operationId: withdrawOvertimeRequest
+      summary: Take an approved overtime request back.
+      description: |
+        Your own, before its day: `time.correction.submit`. Anybody else's, at any time: `time.sheet.manage` covering him.
+        What HR accepted on that day waits for an answer again; on a confirmed sheet that is a difference. Sent again: the
+        same answer. The approval itself stays approved. He is told (OVERTIME_REQUEST_WITHDRAWN) when somebody else did it.
+        403 `overtime_request_id` OWN_RECORD for your own from its day on; 409 `status` NOT_APPROVED (one that waits is
+        cancelled in its approval request); 400 `reason` INVALID_LENGTH.
+      parameters:
+        - name: overtime_request_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OvertimeRequestWithdrawInput"
+      responses:
+        "200":
+          description: The overtime request, WITHDRAWN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OvertimeRequest"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/time/employees/{employee_id}/attendance:
     get:
       tags:
@@ -20854,6 +21036,11 @@ components:
           items:
             $ref: "#/components/schemas/SheetShortAbsence"
           description: The short absences of the day that wait for approval or were approved (T-0207). Always sent.
+        overtime_requests:
+          type: array
+          items:
+            $ref: "#/components/schemas/SheetOvertimeRequest"
+          description: The overtime requests of the day that wait for approval, were approved or were refused (T-0207). Always sent.
         day_changed:
           type: boolean
           description: An earlier decision on this row ended because the day changed after it.
@@ -20892,6 +21079,14 @@ components:
           type: integer
           format: int64
           description: Minutes of this person accepted by decisions in the calendar year of the sheet.
+        requested_minutes:
+          type: [integer, "null"]
+          format: int64
+          description: What an approved request asks for; null = no approved request (T-0207).
+        offered_minutes:
+          type: integer
+          format: int64
+          description: "The proposal: the smaller of `minutes` and `requested_minutes`, all of them without a request. Accepting any other number needs a reason (T-0207). Always sent."
     SheetPendingCorrection:
       type: object
       description: A correction request that waits for a decision.
@@ -20965,7 +21160,7 @@ components:
           description: Required with ACCEPTED (1 to the computed minutes); not allowed with any other decision.
         reason:
           type: [string, "null"]
-          description: 3–300 characters; required with EXCUSED, REFUSED, NOT_A_WORK_DAY, WAIVED and when only a part of the overtime is accepted. The employee sees it.
+          description: 3–300 characters; required with EXCUSED, REFUSED, NOT_A_WORK_DAY, WAIVED and when other overtime than `offered_minutes` is accepted. The employee sees it.
         facts_key:
           type: string
           description: The `facts_key` of the row.
@@ -21214,14 +21409,19 @@ components:
           type: integer
           format: int64
           description: Late, early-leave and short minutes an approved short absence covers; not in the minutes above (T-0207). Always sent.
+        overtime_requested_minutes:
+          type: [integer, "null"]
+          format: int64
+          description: Overtime minutes an approved request asks for; null = none (T-0207). With `overtime_waiting_minutes` the smaller of the two is the proposal.
     SheetDifferenceCause:
       type: string
       description: >-
         PUNCH, CORRECTION, LEAVE, HOLIDAY = a late fact; AFTER_CLOSE = a day (or a week that ended) after the closing
         day; EXCLUSION = a day of a person who was left out of the sheet; EMPLOYMENT = his hire date or the end of his
         service changed, so a day is now outside his service (`after.status` NOT_EMPLOYED) or inside it;
-        SHORT_ABSENCE = a short absence was approved or taken back (T-0207).
-      enum: [PUNCH, CORRECTION, LEAVE, HOLIDAY, AFTER_CLOSE, EXCLUSION, EMPLOYMENT, SHORT_ABSENCE]
+        SHORT_ABSENCE = a short absence was approved or taken back (T-0207); OVERTIME_REQUEST = the same of an overtime
+        request (T-0207).
+      enum: [PUNCH, CORRECTION, LEAVE, HOLIDAY, AFTER_CLOSE, EXCLUSION, EMPLOYMENT, SHORT_ABSENCE, OVERTIME_REQUEST]
     SheetDifferenceStatus:
       type: string
       description: VOID = the day went back to what was paid, or its sheet was reopened.
@@ -21325,8 +21525,8 @@ components:
         reason:
           type: [string, "null"]
           description: >-
-            3–300 characters; required with IGNORE and SETTLE_OUTSIDE, and with ADD when not all waiting overtime is
-            accepted. The employee may see it.
+            3–300 characters; required with IGNORE and SETTLE_OUTSIDE, and with ADD when other overtime is accepted than
+            offered: the waiting minutes, or fewer when an approved request asked for fewer. The employee may see it.
         facts_key:
           type: string
           description: The `facts_key` of the difference.
@@ -21666,6 +21866,166 @@ components:
         status:
           $ref: "#/components/schemas/ShortAbsenceStatus"
           description: PENDING or APPROVED.
+    OvertimeRequestStatus:
+      type: string
+      description: PENDING = in approval; CANCELLED = cancelled before it was decided; WITHDRAWN = approved, then taken back.
+      enum: [PENDING, APPROVED, REJECTED, CANCELLED, WITHDRAWN]
+    OvertimeRequestInput:
+      type: object
+      description: A new overtime request.
+      required: [work_date, minutes, reason]
+      properties:
+        employee_id:
+          type: [string, "null"]
+          format: uuid
+          description: "Omit for yourself (your user must be linked to an employee)."
+        work_date:
+          $ref: "#/components/schemas/CivilDate"
+          description: "The day of the work: past, or at most 62 days ahead."
+        minutes:
+          type: integer
+          format: int64
+          description: "1–1440."
+        reason:
+          type: string
+          description: "1–500 characters."
+      additionalProperties: false
+    OvertimeRequest:
+      type: object
+      description: Overtime asked for on one day.
+      required: [id, employee_id, work_date, minutes, worked_minutes, reason, status, approval_request_id, requested_by_membership_id, decided_at, withdrawal, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        employee_id:
+          type: string
+          format: uuid
+        work_date:
+          $ref: "#/components/schemas/CivilDate"
+        minutes:
+          type: integer
+          format: int64
+          description: "The minutes asked for. What is paid is decided on the monthly sheet."
+        worked_minutes:
+          type: [integer, "null"]
+          format: int64
+          description: "The overtime attendance had counted when it was asked for; null = the day was not over."
+        reason:
+          type: string
+        status:
+          $ref: "#/components/schemas/OvertimeRequestStatus"
+        approval_request_id:
+          type: [string, "null"]
+          format: uuid
+          description: "The approvals request (decide / cancel / history at `/v1/approvals/requests/{id}`)."
+        requested_by_membership_id:
+          type: [string, "null"]
+          format: uuid
+        decided_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        withdrawal:
+          oneOf:
+            - $ref: "#/components/schemas/OvertimeRequestWithdrawal"
+            - type: "null"
+          description: "WITHDRAWN only."
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+    OvertimeRequestWithdrawal:
+      type: object
+      description: Who took an approved overtime request back, when and why.
+      required: [withdrawn_at, withdrawn_by_membership_id, reason]
+      properties:
+        withdrawn_at:
+          $ref: "#/components/schemas/Timestamp"
+        withdrawn_by_membership_id:
+          type: string
+          format: uuid
+        reason:
+          type: string
+    OvertimeRequestPage:
+      type: object
+      description: A page of overtime requests.
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/OvertimeRequest"
+        page:
+          $ref: "#/components/schemas/PageInfo"
+    OvertimeRequestWithdrawInput:
+      type: object
+      description: Take an approved overtime request back.
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          description: "3–300 characters; the employee can read it."
+      additionalProperties: false
+    OvertimeRequestProblem:
+      type: string
+      description: >-
+        NOT_COUNTED = overtime is never counted for him on that day (not employed, no work pattern, exempt from punching, or
+        a pattern that counts none); ON_LEAVE = an approved leave covers the day; BELOW_MINIMUM = less than his pattern
+        counts as overtime; ALREADY_ASKED = another one waits or is approved for that day.
+      enum: [NOT_COUNTED, ON_LEAVE, BELOW_MINIMUM, ALREADY_ASKED]
+    OvertimeRequestEffect:
+      type: string
+      description: >-
+        How an approved request reaches the salary. SHEET = the month is open, HR is offered the approved minutes on its
+        sheet as far as they were worked; LATER_DIFFERENCE = the sheet is confirmed, HR decides the difference in a later
+        month; PAY_RUN_CLOSED = the pay run was sent and the month was never confirmed, nothing changes by itself;
+        ENTERED_BY_HAND = the company's salaries do not read the sheet, HR enters overtime in the pay run.
+      enum: [SHEET, LATER_DIFFERENCE, PAY_RUN_CLOSED, ENTERED_BY_HAND]
+    OvertimeRequestPreview:
+      type: object
+      description: The day, what attendance counted on it, and whether the request would be accepted.
+      required: [employee_id, work_date, worked_minutes, min_minutes, counted_without_request, problem, effect]
+      properties:
+        employee_id:
+          type: string
+          format: uuid
+        work_date:
+          $ref: "#/components/schemas/CivilDate"
+        worked_minutes:
+          type: [integer, "null"]
+          format: int64
+          description: "The overtime attendance counted on that day so far; null = the day is not over."
+        min_minutes:
+          type: [integer, "null"]
+          format: int64
+          description: "Less than this on a day is not counted as overtime; null when overtime is never counted on it."
+        counted_without_request:
+          type: boolean
+          description: "His work pattern accepts overtime by itself: it is paid without a request and without an answer of HR."
+        problem:
+          oneOf:
+            - $ref: "#/components/schemas/OvertimeRequestProblem"
+            - type: "null"
+          description: "Why sending it would be refused; null = it would be accepted."
+        effect:
+          $ref: "#/components/schemas/OvertimeRequestEffect"
+    SheetOvertimeRequest:
+      type: object
+      description: An overtime request on the day of a row.
+      required: [id, approval_request_id, minutes, status]
+      properties:
+        id:
+          type: string
+          format: uuid
+        approval_request_id:
+          type: [string, "null"]
+          format: uuid
+        minutes:
+          type: integer
+          format: int64
+          description: "The minutes asked for."
+        status:
+          $ref: "#/components/schemas/OvertimeRequestStatus"
+          description: "PENDING, APPROVED or REJECTED."
     CorrectionStatus:
       type: "string"
       enum:
@@ -23173,7 +23533,7 @@ components:
         stands on it), CUSTODY_CHARGED (to the employee; his time to object starts when he opens the case),
         CUSTODY_CHARGE_OBJECTED (to who may answer it), CUSTODY_CHARGE_DECIDED (to the employee, `decision` =
         ACCEPTED / REDUCED / REJECTED / WAIVED). Attendance (T-0207, to the employee): SHORT_ABSENCE_WITHDRAWN (HR took back an
-        approved short absence of his, `due_date` = its day). Salary payment (T-0150, `period` = the salary
+        approved short absence of his, `due_date` = its day), OVERTIME_REQUEST_WITHDRAWN (the same of an overtime request). Salary payment (T-0150, `period` = the salary
         month): SALARY_PAID (to the employee: recorded as paid, did it arrive?), SALARY_RECEIPT_REMINDER (daily
         scan, once, to the employee who has not answered), SALARY_NOT_RECEIVED (to HR: an employee says that
         nothing arrived), SALARY_SHEET_RECORDED (to the employee: HR recorded that he signed for it; he can say
@@ -23231,6 +23591,7 @@ components:
         - CUSTODY_CHARGE_DECIDED
         - CUSTODY_REQUEST_CLOSED
         - SHORT_ABSENCE_WITHDRAWN
+        - OVERTIME_REQUEST_WITHDRAWN
         - SALARY_PAID
         - SALARY_RECEIPT_REMINDER
         - SALARY_NOT_RECEIVED

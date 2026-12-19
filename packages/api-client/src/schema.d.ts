@@ -5380,6 +5380,95 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/time/overtime-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Overtime asked for on one day (T-0207), newest work date first. */
+        get: operations["listOvertimeRequests"];
+        put?: never;
+        /**
+         * Ask for the overtime of one day, before or after it is worked.
+         * @description For yourself: `time.correction.submit`; for another employee: `time.correction.submit_on_behalf` covering him.
+         *     Built-in request type `overtime_request`, default path: the direct manager. An approval pays nothing by itself: the
+         *     monthly sheet then offers HR the smaller of the approved and the worked minutes (`overtime.offered_minutes` of its
+         *     row), and payroll pays what HR accepts there. Approved after the sheet was confirmed: a difference (cause
+         *     OVERTIME_REQUEST), unless HR had accepted as much already.
+         *     400 `work_date` TOO_FAR_AHEAD (more than 62 days) / NOT_COUNTED (overtime is never counted for him on that day) /
+         *     ON_LEAVE; `minutes` INVALID_VALUE (1–1440) / BELOW_MINIMUM (less than his pattern counts); `reason` INVALID_VALUE;
+         *     `employee_id` NOT_LINKED. 409 `work_date` ALREADY_ASKED (one waits or is approved for that day).
+         */
+        post: operations["submitOvertimeRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/overtime-requests/{overtime_request_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description `time.attendance.read` covering the employee. 404 for an unknown id. */
+        get: operations["getOvertimeRequest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/overtime-requests/{overtime_request_id}/withdrawal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take an approved overtime request back.
+         * @description Your own, before its day: `time.correction.submit`. Anybody else's, at any time: `time.sheet.manage` covering him.
+         *     What HR accepted on that day waits for an answer again; on a confirmed sheet that is a difference. Sent again: the
+         *     same answer. The approval itself stays approved. He is told (OVERTIME_REQUEST_WITHDRAWN) when somebody else did it.
+         *     403 `overtime_request_id` OWN_RECORD for your own from its day on; 409 `status` NOT_APPROVED (one that waits is
+         *     cancelled in its approval request); 400 `reason` INVALID_LENGTH.
+         */
+        post: operations["withdrawOvertimeRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/overtime-requests/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What an overtime request would do, before it is sent. Nothing is stored.
+         * @description The rights of `submitOvertimeRequest`. 400 `work_date` TOO_FAR_AHEAD; `minutes` INVALID_VALUE.
+         */
+        get: operations["previewOvertimeRequest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/time/patterns": {
         parameters: {
             query?: never;
@@ -10889,10 +10978,10 @@ export interface components {
          */
         NotificationEntityType: "APPROVAL_REQUEST" | "HR_LETTER" | "PAYSLIP" | "CUSTODY_ASSIGNMENT" | "VIOLATION" | "EMPLOYEE" | "IDENTITY_DOCUMENT" | "CONTRACT" | "SCHEDULE" | "TASK" | "LOAN" | "ATTENDANCE_SHEET" | "LEAVE_REQUEST" | "CUSTODY_REQUEST" | "CUSTODY_DAMAGE_CASE";
         /**
-         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED), LOAN_CONSENT_ASKED (his loans would take more of his wage than the limit: he says whether he agrees, T-0228). LOAN_CONSENT_ANSWERED goes to whoever requested the loan for him (`decision` = AGREED / REFUSED). Attendance sheet (T-0149, to the employee, `period` = the attendance month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan), ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his is in a salary: the pay run that takes it was locked). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an approved leave of his, `due_date` = its first day). Approvals (T-0206): APPROVAL_REMINDER (a request still waits for your decision: somebody reminded you, or the time limit is near; `due_date` = the limit or null, `pending_days` = days since it was sent), APPROVAL_STEP_TAKEN (a step that waited for you was given to somebody else or decided in your place; `decision` = HANDED_OVER / APPROVED / REJECTED / RETURNED, with `actor` and `given_to`). Custody (T-0154): CUSTODY_DISPUTED (to the custody officers: an employee reported a problem with a hand-over), CUSTODY_REQUEST_WAITING (to the custody officers: a request waits for the hand-over or the collection, `due_date` = the day wanted), CUSTODY_RETURN_DUE (to the employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to the custody officers), CUSTODY_REQUEST_CLOSED (to the employee: HR closed his approved request; the reason stands on it), CUSTODY_CHARGED (to the employee; his time to object starts when he opens the case), CUSTODY_CHARGE_OBJECTED (to who may answer it), CUSTODY_CHARGE_DECIDED (to the employee, `decision` = ACCEPTED / REDUCED / REJECTED / WAIVED). Attendance (T-0207, to the employee): SHORT_ABSENCE_WITHDRAWN (HR took back an approved short absence of his, `due_date` = its day). Salary payment (T-0150, `period` = the salary month): SALARY_PAID (to the employee: recorded as paid, did it arrive?), SALARY_RECEIPT_REMINDER (daily scan, once, to the employee who has not answered), SALARY_NOT_RECEIVED (to HR: an employee says that nothing arrived), SALARY_SHEET_RECORDED (to the employee: HR recorded that he signed for it; he can say that nothing arrived), SALARY_RECORD_UNDONE (to the employee: the record was withdrawn), SALARY_CARRY_FAILED (to who can record payments: an unpaid salary could not go with the next one, because the employee is not in that run; it is due in its own month again).
+         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED), LOAN_CONSENT_ASKED (his loans would take more of his wage than the limit: he says whether he agrees, T-0228). LOAN_CONSENT_ANSWERED goes to whoever requested the loan for him (`decision` = AGREED / REFUSED). Attendance sheet (T-0149, to the employee, `period` = the attendance month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan), ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his is in a salary: the pay run that takes it was locked). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an approved leave of his, `due_date` = its first day). Approvals (T-0206): APPROVAL_REMINDER (a request still waits for your decision: somebody reminded you, or the time limit is near; `due_date` = the limit or null, `pending_days` = days since it was sent), APPROVAL_STEP_TAKEN (a step that waited for you was given to somebody else or decided in your place; `decision` = HANDED_OVER / APPROVED / REJECTED / RETURNED, with `actor` and `given_to`). Custody (T-0154): CUSTODY_DISPUTED (to the custody officers: an employee reported a problem with a hand-over), CUSTODY_REQUEST_WAITING (to the custody officers: a request waits for the hand-over or the collection, `due_date` = the day wanted), CUSTODY_RETURN_DUE (to the employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to the custody officers), CUSTODY_REQUEST_CLOSED (to the employee: HR closed his approved request; the reason stands on it), CUSTODY_CHARGED (to the employee; his time to object starts when he opens the case), CUSTODY_CHARGE_OBJECTED (to who may answer it), CUSTODY_CHARGE_DECIDED (to the employee, `decision` = ACCEPTED / REDUCED / REJECTED / WAIVED). Attendance (T-0207, to the employee): SHORT_ABSENCE_WITHDRAWN (HR took back an approved short absence of his, `due_date` = its day), OVERTIME_REQUEST_WITHDRAWN (the same of an overtime request). Salary payment (T-0150, `period` = the salary month): SALARY_PAID (to the employee: recorded as paid, did it arrive?), SALARY_RECEIPT_REMINDER (daily scan, once, to the employee who has not answered), SALARY_NOT_RECEIVED (to HR: an employee says that nothing arrived), SALARY_SHEET_RECORDED (to the employee: HR recorded that he signed for it; he can say that nothing arrived), SALARY_RECORD_UNDONE (to the employee: the record was withdrawn), SALARY_CARRY_FAILED (to who can record payments: an unpaid salary could not go with the next one, because the employee is not in that run; it is due in its own month again).
          * @enum {string}
          */
-        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_CHANGE_DECIDED" | "LOAN_CONSENT_ASKED" | "LOAN_CONSENT_ANSWERED" | "ATTENDANCE_OPEN_DAYS" | "ATTENDANCE_CONFIRMED" | "ATTENDANCE_DIFFERENCE_ADDED" | "LEAVE_CANCELLED" | "APPROVAL_REMINDER" | "APPROVAL_STEP_TAKEN" | "CUSTODY_DISPUTED" | "CUSTODY_REQUEST_WAITING" | "CUSTODY_RETURN_DUE" | "CUSTODY_RETURN_OVERDUE" | "CUSTODY_CHARGED" | "CUSTODY_CHARGE_OBJECTED" | "CUSTODY_CHARGE_DECIDED" | "CUSTODY_REQUEST_CLOSED" | "SHORT_ABSENCE_WITHDRAWN" | "SALARY_PAID" | "SALARY_RECEIPT_REMINDER" | "SALARY_NOT_RECEIVED" | "SALARY_SHEET_RECORDED" | "SALARY_RECORD_UNDONE" | "SALARY_CARRY_FAILED";
+        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_CHANGE_DECIDED" | "LOAN_CONSENT_ASKED" | "LOAN_CONSENT_ANSWERED" | "ATTENDANCE_OPEN_DAYS" | "ATTENDANCE_CONFIRMED" | "ATTENDANCE_DIFFERENCE_ADDED" | "LEAVE_CANCELLED" | "APPROVAL_REMINDER" | "APPROVAL_STEP_TAKEN" | "CUSTODY_DISPUTED" | "CUSTODY_REQUEST_WAITING" | "CUSTODY_RETURN_DUE" | "CUSTODY_RETURN_OVERDUE" | "CUSTODY_CHARGED" | "CUSTODY_CHARGE_OBJECTED" | "CUSTODY_CHARGE_DECIDED" | "CUSTODY_REQUEST_CLOSED" | "SHORT_ABSENCE_WITHDRAWN" | "OVERTIME_REQUEST_WITHDRAWN" | "SALARY_PAID" | "SALARY_RECEIPT_REMINDER" | "SALARY_NOT_RECEIVED" | "SALARY_SHEET_RECORDED" | "SALARY_RECORD_UNDONE" | "SALARY_CARRY_FAILED";
         /** @description The legal entity a notification is about, read live (T-0191). */
         NotificationLegalEntity: {
             /** Format: uuid */
@@ -11324,6 +11413,107 @@ export interface components {
         OvertimeDayRule: "EIGHT_OR_CONTRACT" | "CONTRACT";
         /** @enum {string} */
         OvertimeMode: "NONE" | "AFTER_END" | "AFTER_TARGET";
+        /** @description Overtime asked for on one day. */
+        OvertimeRequest: {
+            /**
+             * Format: uuid
+             * @description The approvals request (decide / cancel / history at `/v1/approvals/requests/{id}`).
+             */
+            approval_request_id: string | null;
+            created_at: components["schemas"]["Timestamp"];
+            decided_at: components["schemas"]["Timestamp"] | null;
+            /** Format: uuid */
+            employee_id: string;
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: int64
+             * @description The minutes asked for. What is paid is decided on the monthly sheet.
+             */
+            minutes: number;
+            reason: string;
+            /** Format: uuid */
+            requested_by_membership_id: string | null;
+            status: components["schemas"]["OvertimeRequestStatus"];
+            /** @description WITHDRAWN only. */
+            withdrawal: components["schemas"]["OvertimeRequestWithdrawal"] | null;
+            work_date: components["schemas"]["CivilDate"];
+            /**
+             * Format: int64
+             * @description The overtime attendance had counted when it was asked for; null = the day was not over.
+             */
+            worked_minutes: number | null;
+        };
+        /**
+         * @description How an approved request reaches the salary. SHEET = the month is open, HR is offered the approved minutes on its sheet as far as they were worked; LATER_DIFFERENCE = the sheet is confirmed, HR decides the difference in a later month; PAY_RUN_CLOSED = the pay run was sent and the month was never confirmed, nothing changes by itself; ENTERED_BY_HAND = the company's salaries do not read the sheet, HR enters overtime in the pay run.
+         * @enum {string}
+         */
+        OvertimeRequestEffect: "SHEET" | "LATER_DIFFERENCE" | "PAY_RUN_CLOSED" | "ENTERED_BY_HAND";
+        /** @description A new overtime request. */
+        OvertimeRequestInput: {
+            /**
+             * Format: uuid
+             * @description Omit for yourself (your user must be linked to an employee).
+             */
+            employee_id?: string | null;
+            /**
+             * Format: int64
+             * @description 1–1440.
+             */
+            minutes: number;
+            /** @description 1–500 characters. */
+            reason: string;
+            /** @description The day of the work: past, or at most 62 days ahead. */
+            work_date: components["schemas"]["CivilDate"];
+        };
+        /** @description A page of overtime requests. */
+        OvertimeRequestPage: {
+            items: components["schemas"]["OvertimeRequest"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @description The day, what attendance counted on it, and whether the request would be accepted. */
+        OvertimeRequestPreview: {
+            /** @description His work pattern accepts overtime by itself: it is paid without a request and without an answer of HR. */
+            counted_without_request: boolean;
+            effect: components["schemas"]["OvertimeRequestEffect"];
+            /** Format: uuid */
+            employee_id: string;
+            /**
+             * Format: int64
+             * @description Less than this on a day is not counted as overtime; null when overtime is never counted on it.
+             */
+            min_minutes: number | null;
+            /** @description Why sending it would be refused; null = it would be accepted. */
+            problem: components["schemas"]["OvertimeRequestProblem"] | null;
+            work_date: components["schemas"]["CivilDate"];
+            /**
+             * Format: int64
+             * @description The overtime attendance counted on that day so far; null = the day is not over.
+             */
+            worked_minutes: number | null;
+        };
+        /**
+         * @description NOT_COUNTED = overtime is never counted for him on that day (not employed, no work pattern, exempt from punching, or a pattern that counts none); ON_LEAVE = an approved leave covers the day; BELOW_MINIMUM = less than his pattern counts as overtime; ALREADY_ASKED = another one waits or is approved for that day.
+         * @enum {string}
+         */
+        OvertimeRequestProblem: "NOT_COUNTED" | "ON_LEAVE" | "BELOW_MINIMUM" | "ALREADY_ASKED";
+        /**
+         * @description PENDING = in approval; CANCELLED = cancelled before it was decided; WITHDRAWN = approved, then taken back.
+         * @enum {string}
+         */
+        OvertimeRequestStatus: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED" | "WITHDRAWN";
+        /** @description Who took an approved overtime request back, when and why. */
+        OvertimeRequestWithdrawal: {
+            reason: string;
+            withdrawn_at: components["schemas"]["Timestamp"];
+            /** Format: uuid */
+            withdrawn_by_membership_id: string;
+        };
+        /** @description Take an approved overtime request back. */
+        OvertimeRequestWithdrawInput: {
+            /** @description 3–300 characters; the employee can read it. */
+            reason: string;
+        };
         /** @description Today's check-in and check-out (`time.attendance.read`). */
         OverviewAttendance: {
             check_in: null | components["schemas"]["Timestamp"];
@@ -14472,6 +14662,11 @@ export interface components {
             overtime_refused_minutes: number;
             /**
              * Format: int64
+             * @description Overtime minutes an approved request asks for; null = none (T-0207). With `overtime_waiting_minutes` the smaller of the two is the proposal.
+             */
+            overtime_requested_minutes?: number | null;
+            /**
+             * Format: int64
              * @description Nobody accepted or refused them yet; only on a difference.
              */
             overtime_waiting_minutes: number;
@@ -14511,7 +14706,7 @@ export interface components {
             employee_id: string;
             /** @description The `facts_key` of the row. */
             facts_key: string;
-            /** @description 3–300 characters; required with EXCUSED, REFUSED, NOT_A_WORK_DAY, WAIVED and when only a part of the overtime is accepted. The employee sees it. */
+            /** @description 3–300 characters; required with EXCUSED, REFUSED, NOT_A_WORK_DAY, WAIVED and when other overtime than `offered_minutes` is accepted. The employee sees it. */
             reason?: string | null;
             work_date: components["schemas"]["CivilDate"];
         };
@@ -14589,10 +14784,10 @@ export interface components {
         /** @enum {string} */
         SheetDifferenceAction: "ADD" | "IGNORE" | "SETTLE_OUTSIDE";
         /**
-         * @description PUNCH, CORRECTION, LEAVE, HOLIDAY = a late fact; AFTER_CLOSE = a day (or a week that ended) after the closing day; EXCLUSION = a day of a person who was left out of the sheet; EMPLOYMENT = his hire date or the end of his service changed, so a day is now outside his service (`after.status` NOT_EMPLOYED) or inside it; SHORT_ABSENCE = a short absence was approved or taken back (T-0207).
+         * @description PUNCH, CORRECTION, LEAVE, HOLIDAY = a late fact; AFTER_CLOSE = a day (or a week that ended) after the closing day; EXCLUSION = a day of a person who was left out of the sheet; EMPLOYMENT = his hire date or the end of his service changed, so a day is now outside his service (`after.status` NOT_EMPLOYED) or inside it; SHORT_ABSENCE = a short absence was approved or taken back (T-0207); OVERTIME_REQUEST = the same of an overtime request (T-0207).
          * @enum {string}
          */
-        SheetDifferenceCause: "PUNCH" | "CORRECTION" | "LEAVE" | "HOLIDAY" | "AFTER_CLOSE" | "EXCLUSION" | "EMPLOYMENT" | "SHORT_ABSENCE";
+        SheetDifferenceCause: "PUNCH" | "CORRECTION" | "LEAVE" | "HOLIDAY" | "AFTER_CLOSE" | "EXCLUSION" | "EMPLOYMENT" | "SHORT_ABSENCE" | "OVERTIME_REQUEST";
         /** @description Differences about people in reach. */
         SheetDifferenceCounts: {
             /**
@@ -14621,7 +14816,7 @@ export interface components {
             action: components["schemas"]["SheetDifferenceAction"];
             /** @description The `facts_key` of the difference. */
             facts_key: string;
-            /** @description 3–300 characters; required with IGNORE and SETTLE_OUTSIDE, and with ADD when not all waiting overtime is accepted. The employee may see it. */
+            /** @description 3–300 characters; required with IGNORE and SETTLE_OUTSIDE, and with ADD when other overtime is accepted than offered: the waiting minutes, or fewer when an approved request asked for fewer. The employee may see it. */
             reason?: string | null;
             /** @description With ADD only: one of `open_months`; `target_month` when it is left out. */
             salary_month?: string | null;
@@ -14744,6 +14939,8 @@ export interface components {
             /** @description The manager's answer; null on the caller's own row. */
             opinion: components["schemas"]["SheetOpinion"] | null;
             overtime: components["schemas"]["SheetOvertime"] | null;
+            /** @description The overtime requests of the day that wait for approval, were approved or were refused (T-0207). Always sent. */
+            overtime_requests?: components["schemas"]["SheetOvertimeRequest"][];
             /** @description The caller's own day: he cannot decide it (the account owner may). */
             own_record: boolean;
             /** Format: uuid */
@@ -14824,9 +15021,33 @@ export interface components {
             minutes: number;
             /**
              * Format: int64
+             * @description The proposal: the smaller of `minutes` and `requested_minutes`, all of them without a request. Accepting any other number needs a reason (T-0207). Always sent.
+             */
+            offered_minutes?: number;
+            /**
+             * Format: int64
              * @description Work above the daily cap of the pattern.
              */
             over_cap_minutes: number;
+            /**
+             * Format: int64
+             * @description What an approved request asks for; null = no approved request (T-0207).
+             */
+            requested_minutes?: number | null;
+        };
+        /** @description An overtime request on the day of a row. */
+        SheetOvertimeRequest: {
+            /** Format: uuid */
+            approval_request_id: string | null;
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: int64
+             * @description The minutes asked for.
+             */
+            minutes: number;
+            /** @description PENDING, APPROVED or REJECTED. */
+            status: components["schemas"]["OvertimeRequestStatus"];
         };
         /**
          * @description The pay run of the sheet's entity and month (the furthest one): NONE, DRAFT, CALCULATED, SENT (with the approver), APPROVED, LOCKED. From SENT on the sheet cannot be reopened.
@@ -29699,6 +29920,177 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EmployeeAttendance"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listOvertimeRequests: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description One employee (scope-checked). Omit: the whole company with a company-wide `time.attendance.read`, otherwise your own. */
+                employee_id?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                status?: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED" | "WITHDRAWN";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of overtime requests. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OvertimeRequestPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    submitOvertimeRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OvertimeRequestInput"];
+            };
+        };
+        responses: {
+            /** @description The overtime request, PENDING in its approval chain. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OvertimeRequest"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getOvertimeRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                overtime_request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The overtime request. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OvertimeRequest"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    withdrawOvertimeRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                overtime_request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OvertimeRequestWithdrawInput"];
+            };
+        };
+        responses: {
+            /** @description The overtime request, WITHDRAWN. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OvertimeRequest"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    previewOvertimeRequest: {
+        parameters: {
+            query: {
+                /** @description Omit for yourself. */
+                employee_id?: string;
+                /** @description Omit: only the day is answered. */
+                minutes?: number;
+                work_date: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What attendance counted on the day, whether the request would be accepted, and how it reaches the salary. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OvertimeRequestPreview"];
                 };
             };
             /** @description Any error, in the standard error format. */
