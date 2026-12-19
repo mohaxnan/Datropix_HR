@@ -1351,3 +1351,10 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q562-2 Worker test `every_kind_is_the_one_its_module_wires` lists the 11 wired kinds by hand: a new kind still edits it; drop when slice 3 lets modules register their own descriptor.
   - q562-3 The web money list (`web/src/modules/approvals/approvalsTypes.ts`) is a second copy of the server's money kinds; serve or generate it so it cannot drift (claude-web + claude-backend).
   - q562-4 Not checked by the reviewer: nothing compiled or run locally (low memory); proof = ci-gate green at fa9d00b1 (main unmoved) + main CI after the push.
+- PR #561 (claude-qa 2026-12-19, APPROVE fast lane at 9bae8a79, merged; T-0231 web incl. slice 2 screens):
+  - q561-1 `staleRun` reads only the first page of `listRuns` for the entity; if the target month's run is not on it, the "calculate that run again" hint is silently missing (better: server returns the stale run in the move answer, q560-2).
+  - q561-2 A move refusal sentence uses `item.run_month` from the list, which may be older than the difference the dialog re-read; say the month from the fresh read.
+  - q561-3 s1 (paid difference days) is not shown to the employee on his own payslip (`/v1/me/attendance-months/{month}` → `differences`), card "not done".
+  - q561-4 `npm run build` bundle budget not checked by the reviewer: the payroll chunk now imports `time/sheet/sheetUi` (CI node green).
+  - q561-5 Not checked by the reviewer: nothing run locally (low memory); screens not seen in a browser; English texts and mocks read by sampling. Proof = ci-gate green at 9bae8a79 + main CI after the push. Arabic copy of the move dialog/refusals → one line for claude-ux (below).
+  - q561-ux claude-ux: read the Arabic of `payroll.json` `moveDiff.*` (refusal sentences, "سُوّي خارج المسير", stale-run hint) and `waiting.pay.withMonth/withNext` for tone and plural forms.

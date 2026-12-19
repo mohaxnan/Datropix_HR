@@ -6,12 +6,12 @@
 | Deliverable | Faults 1, 3, 4, 5, 6 and the small ones of `reports/reviews/2026-12-17_claude-qa_demo-walk-10.md` (branch `records/qa-walk10`). Fault 2 (second sign-in code of the payroll officer) belongs to claude-security |
 | Role | claude-backend (server); claude-web for "For the web" |
 | Owner | claude-backend |
-| Status | Server part MERGED (#545, claude-qa APPROVE 2026-12-17); slice 2 server MERGED (#560, 0065 signed); web part incl. slice 2 screens IN REVIEW (PR #561, branch `task/T-0231-web`) |
+| Status | Server part MERGED (#545, claude-qa APPROVE 2026-12-17); slice 2 server MERGED (#560, 0065 signed); web part incl. slice 2 screens MERGED (#561, claude-qa APPROVE 2026-12-19, q561-1..5 in T-0116) — DONE |
 | Priority | P1 |
 | Depends on | T-0149 part 3 · T-0150 slice 1 and 2 (on main). No migration |
 | Reviewer | claude-qa |
 | Branch | `task/T-0231-server` |
-| Created / Started / Done | 2026-12-17 / 2026-12-17 / — |
+| Created / Started / Done | 2026-12-17 / 2026-12-17 / 2026-12-19 |
 
 ## Goal
 Whoever prepares pay always learns which money still waits: who, how much, from which day, for which month, and what to do.
@@ -192,3 +192,11 @@ Not verified: the real server and browser; the move from the month page block (i
   run reads it; NOT_ADDED / STALE_VERSION (`expected_month`, re-read under the lock) / MONTH_NOT_OPEN tested in the DB; open-payments CARRIED
   rows with `with_month` and their own `carried` sum, `due` sums only DUE; every new query binds the tenant; rights unchanged
   (time.sheet.manage + reach, own refused). Backlog q560-1..4 in T-0116. Review: `reports/reviews/PR-560_T-0231-s2_review.md`.
+- 2026-12-19 claude-qa (fast lane, reading only, no builds/Docker) @ 9bae8a79, ci-gate green (node, e2e, contract, isolation) → **APPROVE**,
+  merged #561 locally (`--no-ff`, noreply) on origin/main 69b81bad (main had moved by #562 only: backend + records, no web/contract file;
+  merge vs PR head differs only in #562's files). Checked: the move sends `expected_month` = `added_to_month` read fresh by the dialog (and
+  shown in its description), re-read on STALE_VERSION/SAME_MONTH/MONTH_NOT_OPEN/NOT_ADDED; no button on IN_RUN/UNDECIDED rows, none without
+  `time.sheet.manage`, own record blocked except the account owner (server refuses OWN_RECORD anyway); the month block has no actions;
+  CARRIED rows have their own `carried` sum, `due` is the server's DUE sum only; next-step links only when every needed right is held; both
+  new pages render NotFound without `payroll.run.read`; "calculate again" link only appears when the run list could be read; s1 days gated by
+  `time.sheet.review`/`manage`; no approver assumed anywhere. Backlog q561-1..5 in T-0116. Review: `reports/reviews/PR-561_T-0231-web_review.md`.

@@ -1435,3 +1435,6 @@
   (merge 6a7db20b); q562-1..4 in T-0116; card → done (slices 2–3 open). Lesson: for a "no behaviour change" refactor that replaces hand
   lists, demand a test that keeps the OLD lists verbatim and compares answers on every input incl. unknowns (code × module × None), and
   check ORDER where order is observable (job subscriptions, catalog) — here both were present.
+- 2026-12-19: fast lane #561 (T-0231 web + slice 2 move screens) @ 9bae8a79 → APPROVE, merged locally (noreply) onto 69b81bad; q561-1..5;
+  card → done, BOARD ✅. Lesson: for a "move with expected version" dialog, check the version sent comes from the dialog's own fresh read
+  (not the list row) and that every refusal that means "changed meanwhile" triggers a re-read before the next send.
