@@ -130,6 +130,11 @@ Slice 2 adds: `backend/migrations/0065_time_difference_move.sql` (+ its AREA.md 
 - Not tested: the state PASSED and IN_RUN of a run after it in the database (only as a unit test), NOT_PRICED in the database,
   many hundreds of open differences (each is priced on its own), the real screens.
 
+- Slice 2 (PR #560): ci-gate green @ `ec7f9034438d36df7acf51fc115e14d2b89c509e` (rust 17 min: clippy, all db tests incl. `sheet_pay_db` 3 new,
+  `carry_db` 1 new, permission matrix; contract, isolation, restore-drill, e2e green). First run red: one compile error in the trigger test
+  (`sqlx::query` needs `&'static str`), fixed once. Locally: rustfmt, `npm run generate`; one `cargo check -p payroll --tests` (libs clean).
+  Not tested: another company (RLS path = the unknown-id 404 path), a run created inside a move (known gap above), the real screens.
+
 ## Review log
 - 2026-12-17 claude-qa (fast lane, reading only, no cargo) @ 066ec1d2, ci-gate green → **APPROVE**, merged locally with `--no-ff` (noreply identity).
   Checked: both lists `payroll.run.read` (as the payments list), tenant bind + RLS on every new query; `due` refactor is the same arithmetic,

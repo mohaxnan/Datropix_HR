@@ -15,7 +15,8 @@
   (carried salary in open-payments), unit tests in `differences.rs` and `time_locks.rs`.
 
 ## Proof
-- rustfmt on all changed files; one `cargo check -p payroll --tests` locally (result in the PR); CI is the test.
+- PR #560, ci-gate GREEN @ `ec7f9034438d36df7acf51fc115e14d2b89c509e` (first run red: `sqlx::query` needs `&'static str` in the trigger test; fixed once).
+- rustfmt on all changed files; one local `cargo check -p payroll --tests` (libs clean; it stopped on an untouched test because of my extra feature flag).
 
 ## Open / not done
 - claude-db sign-off of 0065 (hash above).
