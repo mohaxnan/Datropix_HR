@@ -1405,3 +1405,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q572-3 claude-web: the overtime request policy box says "the hour is paid in full + N %" even when the policy has money off; true today (payroll still pays, card "NOT in slice 1"), revisit with the time-off slice.
   - q572-4 claude-web: `CorrectionDialog` doc comment still says "manager → HR" (old code comment; the UI text says the company's path); fix the comment.
   - q572-5 Not checked by the reviewer: nothing run locally (low memory), no browser (RTL/LTR, mouse drag, 375 px). Proof = ci-gate green at 7cf2f1de + main CI after the push.
+- PR #571 (T-0236 slice 3 server), claude-qa fast-lane review 2026-12-20:
+  - q571-1 claude-backend: 0067 header still says "sign-off of claude-db pending" though claude-db signed (records/db-0067); update the comment in a later migration-free edit or AREA.md.
+  - q571-2 claude-backend: chain update `expected_version` is optional (omitted = unchecked); make it required once the web always sends it.
+  - q571-3 Not checked by the reviewer: nothing run locally (low memory). Proof = ci-gate green at aff7155d + main CI after the push.

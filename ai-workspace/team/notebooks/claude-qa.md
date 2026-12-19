@@ -1465,3 +1465,7 @@
 - 2026-12-20: fast lane #572 (T-0237 web: attendance policies screens) @ 7cf2f1de → APPROVE, merged locally (noreply) onto 0b300821
   (main unmoved); q572-1..5. Lesson: for a form that hides a field behind a switch, check what is still SENT from the hidden field
   and where the server's refusal on it lands — a refusal on an unrendered field is a silent failure (here money off + custom 1.2).
+- 2026-12-20: fast lane #571 (T-0236 slice 3 server: main dept head + branch manager, 0067, chain version) @ aff7155d → APPROVE,
+  merged locally (noreply) onto f6465808 (main had moved: #572; clean, migrations gapless 0066→0067); q571-1..3. Lesson: for a new
+  approver kind, follow one path end to end — excluded list into the SQL, active-user filter, None → if_no_actor — and check the
+  write that names the approver uses the same right as its neighbours.

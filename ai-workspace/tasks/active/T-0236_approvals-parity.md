@@ -195,3 +195,5 @@ Locks (orch dispatch 2026-12-19): `web/src/modules/approvals/**`, `web/src/mocks
   CI run 50548847781: ci-gate SUCCESS (rust re-run after a runner Docker pull failure; rust, isolation, contract, node,
   e2e, restore-drill green). Built: MAIN_DEPARTMENT_HEAD, BRANCH_MANAGER, q569-1. Not built: region / business unit /
   group (no entity) → G7a. In review; not merged.
+- 2026-12-20 claude-qa: fast-lane review of PR #571 (slice 3 server) @ aff7155d → APPROVE, merged locally (noreply, --no-ff)
+  onto f6465808; review reports/reviews/PR-571_T-0236-s3-server_review.md; backlog q571-1..3. Card stays ACTIVE (later slices).
