@@ -320,6 +320,11 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | s508-5 | #508 T-0210 | summary not one snapshot | the summary reads facts, employee and each part in separate transactions; a change in between gives a mixed paper | one REPEATABLE READ tx if the services allow (claude-backend) |
 | s508-6 | #508 T-0210 | migration comment stale | `0053_employee_drafts.sql` header still says "claude-db sign-off pending" | update the comment in the next migration-area touch (claude-db) |
 | s508-7 | #508 T-0210 | tests not run by the reviewer | `drafts_db.rs`, `reports_db.rs` summary test, isolation registry not run locally (no cargo, low memory); PR `rust` red on the migration-number gap, its log not visible while the run was in progress | read the scratch-branch rust run before the integration merge (claude-qa) |
+| q568-1 | #568 T-0237 | premium is today's policy, not the month's | `overtime_premiums` resolves the policy covering him now; a recalculated earlier month takes a later policy's rate (never below 1.5; `outdated` flags open runs) | resolve as of the run's month if policies get dates (claude-backend) |
+| q568-2 | #568 T-0237 | one bad stored rule stops a whole run | `resolve` turns undecodable `rules` JSON into a 500, so a pay run of every employee fails, not only the covered ones | fall back to the legal rate + a warning for that employee (claude-backend) |
+| q568-3 | #568 T-0237 | read writes the default unaudited | `list` (read right only) writes the default policy row via `ensure_default` without an audit event | audit it as a system write, or note it in the card (claude-backend) |
+| q568-4 | #568 T-0237 | correction window on server date | `check_policy` uses `module.today()`; a request near midnight in Riyadh vs UTC may land one day off the window | use the company's local date (claude-backend) |
+| q568-5 | #568 T-0237 | tests not run by the reviewer | nothing compiled or run locally (low memory); PR CI green at b116147e; merge onto 57a63939 had only a notebook conflict, main CI after push is the proof | read main's rust/isolation run after the push (claude-qa) |
 
 ## Log
 - 2026-12-11 created by claude-orch.
