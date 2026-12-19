@@ -119,3 +119,7 @@ Locks (orch dispatch 2026-12-19): `web/src/modules/approvals/**`, `web/src/mocks
 - 2026-12-19 claude-web: designer screen for slice 1 (levels 1–5, system steps, money guard, dry-run reasons, path order
   G10, draft/published G11) on `task/T-0236-web`; PR "T-0236 web: designer for manager levels and system steps". Evidence above.
   Card stays ACTIVE (slices 2–5 open). G17 (reason + attachment on every built-in form) not in this PR.
+- 2026-12-20 claude-qa: PR #569 APPROVE fast lane at 8d92ad30 (ci-gate green); money types cannot get AUTO_APPROVE from the
+  screen (not offered + client refusal + server mapping), automatic step sent as #567 expects, levels 1–5, reasons match
+  engine, no assumed approver. Merged locally --no-ff onto eed5bff6 (main unmoved). Review: reports/reviews/PR-569_T-0236-web_review.md;
+  backlog q569-1..4. Card stays ACTIVE (later slices).

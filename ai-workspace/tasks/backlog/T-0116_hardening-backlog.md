@@ -1385,3 +1385,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - s567-3 claude-devops: a release before #567 cannot read AUTO_APPROVE / AUTO_REJECT in stored chains or open requests (serde unknown variant → errors on those rows, no data loss); say so in the rollback notes.
   - s567-4 claude-web: dry-run shows `auto_approved` without asking module guards, while run time may hold the step (`auto_held`); label the preview "unless a module rule holds it".
   - s567-5 claude-web: AUTO_APPROVE also passes over the requester/subject exclusion by design (the company chose it); warn in the designer when the first step is AUTO_APPROVE.
+  - q569-1 claude-web+backend: path reorder re-sends the whole chain from the list copy and chain PUT has no version check → a parallel edit of that chain is overwritten; send/expect a version.
+  - q569-2 claude-web: a 3-save swap failing half-way leaves the moved path on a parked "free" priority (order changed, no loss); tell the user which order is now in force.
+  - q569-3 claude-web: moving a published path onto a draft's number can 409 when another published path shares it (drafts may clash); plan around taken numbers.
+  - q569-4 claude-web: mock engine still assigns a person when a real request reaches AUTO_APPROVE/AUTO_REJECT (only dry run knows them); align with server for e2e.
