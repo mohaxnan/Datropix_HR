@@ -1346,3 +1346,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q560-2 A move INTO a month whose run is already CALCULATED (without it) succeeds silently: that run is stale; if it is locked unchanged the difference is paid one month later (locked-month path; never lost, never twice). Warn in the response or flag the run for recalculation (claude-backend + claude-web).
   - q560-3 Another company (RLS) is only covered by the unknown-id 404 path; add an isolation-registry row for `POST /v1/time/sheet-differences/{id}/move`.
   - q560-4 Not checked by the reviewer: nothing compiled or run locally (low memory), proof = ci-gate green at 9dedc292 (main unmoved) + main CI after the push; English texts read by sampling; race d0065-1 accepted by claude-db. Server DELETE of a run entry without version check: already closed (q552-2, PR #556).
+- PR #562 (claude-qa 2026-12-19, APPROVE fast lane at fa9d00b1, merged; T-0234 slice 1 request kind descriptors):
+  - q562-1 `tasks::rules::CATALOG` (LazyLock) skips a kind's task event with only a `tracing::error!` on an unknown source/record code; the catalog test catches it, but a panic at first use would be louder.
+  - q562-2 Worker test `every_kind_is_the_one_its_module_wires` lists the 11 wired kinds by hand: a new kind still edits it; drop when slice 3 lets modules register their own descriptor.
+  - q562-3 The web money list (`web/src/modules/approvals/approvalsTypes.ts`) is a second copy of the server's money kinds; serve or generate it so it cannot drift (claude-web + claude-backend).
+  - q562-4 Not checked by the reviewer: nothing compiled or run locally (low memory); proof = ci-gate green at fa9d00b1 (main unmoved) + main CI after the push.

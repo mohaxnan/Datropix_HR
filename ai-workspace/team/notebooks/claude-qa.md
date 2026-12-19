@@ -1431,3 +1431,7 @@
   on `git show HEAD:file` (not the CRLF working copy). Lesson: when main moved after the PR's last merge of main, prove the merge changes no PR
   code with `git diff -U0 base mainNow -- . ':!ai-workspace' | git patch-id` = `git diff -U0 prHead merge -- . ':!ai-workspace' | git patch-id`,
   then grep only for signature changes in main (here `named(.., caller, ..)`) that the PR could call.
+- 2026-12-19: #562 (T-0234 slice 1, one RequestKindDescriptor per kind) @ fa9d00b1 → APPROVE fast lane, merged locally (noreply) onto c77a7a6a
+  (merge 6a7db20b); q562-1..4 in T-0116; card → done (slices 2–3 open). Lesson: for a "no behaviour change" refactor that replaces hand
+  lists, demand a test that keeps the OLD lists verbatim and compares answers on every input incl. unknowns (code × module × None), and
+  check ORDER where order is observable (job subscriptions, catalog) — here both were present.

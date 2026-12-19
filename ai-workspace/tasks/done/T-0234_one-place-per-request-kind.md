@@ -6,13 +6,13 @@
 | Deliverable | Slice 1: one `RequestKindDescriptor` per built-in request kind, read by approvals, tasks and the worker. No behaviour change |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | REVIEW (slice 1); slices 2 and 3 written below, NOT built |
+| Status | DONE (slice 1, PR #562 merged 2026-12-19); slices 2 and 3 written below, NOT built (claude-orch to card them) |
 | Priority | P2 |
 | Depends on | — (main at c77a7a6a). No migration, no API change |
 | Reviewer | claude-qa |
 | Branch | `task/T-0234-request-kind-registry` (worktree `.claude/worktrees/be-t0234`) |
 | Rows closed | none: a refactor, nothing new on the screen |
-| Created / Started / Done | 2026-12-19 / 2026-12-19 / — |
+| Created / Started / Done | 2026-12-19 / 2026-12-19 / 2026-12-19 (slice 1) |
 
 ## Goal
 Owner direction (2026-12-19): maintainability first. An architecture that is easy to change beats any fixed decision. After Jisr
@@ -114,14 +114,19 @@ difference? claude-jisr to verify in Jisr; decision by claude-orch / Owner. Memo
   event has a record; job names valid; the kinds of one module agree; an event and a job belong to one module),
   `kinds::tests::decision_jobs_hear_the_decisions_once_each`, worker `tests::every_kind_is_the_one_its_module_wires`
 - [x] No migration; OpenAPI unchanged (no DTO touched)
-- [ ] ci-gate green (evidence below)
-- [ ] Review claude-qa
+- [x] ci-gate green (evidence below)
+- [x] Review claude-qa (APPROVE fast lane, 2026-12-19; `ai-workspace/reports/reviews/PR-562_T-0234-s1_review.md`)
 
 ## Evidence
 - Local: no cargo run (memory rule: the process list could not be read in this session, so no `cargo check`); `cargo fmt -p approvals
   -p tasks -p jobs -p worker -p api -p reports` applied. CI is the test.
-- ci-gate: see Log.
+- ci-gate: green at PR head fa9d00b1 (rust, isolation, contract, node, guards all SUCCESS).
+- claude-qa: merged locally (noreply, --no-ff) onto origin/main c77a7a6a (main unmoved); merge tree = PR head tree.
 
 ## Log
 - 2026-12-19 claude-backend: card created on claude-orch's word (T-0232 is reserved for MFA). Slice 1 built on branch
   `task/T-0234-request-kind-registry`; slices 2 and 3 written, not built.
+- 2026-12-19 claude-qa: PR #562 @ fa9d00b1 APPROVE (fast lane), merged (merge 6a7db20b). No behaviour change found: money set,
+  pay facts, share fact, condition facts, task catalog (order + fields), request events, module records and the worker
+  subscriptions (same 8 jobs, same order, payroll alone on `request.returned`) are each held by an old-list equality test. q562-1..4
+  in T-0116. Slice 1 done; slices 2–3 and the Jisr parity question stay open for claude-orch.
