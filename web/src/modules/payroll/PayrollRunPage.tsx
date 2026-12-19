@@ -104,7 +104,7 @@ import { type Chosen, PickBox, PrintResult, SelectionBar, usePayslipPrint } from
 import { ROW_FACTS, type RowFact, factText } from './runSelectionModel';
 import { RunTableActions } from './RunTableActions';
 import { RunRowMenu } from './RunRowMenu';
-import { groupedColumns, groupedItems, salaryAndAdditions } from './groupedTable';
+import { extraOffered, groupedColumns, groupedItems, salaryAndAdditions } from './groupedTable';
 import { useIdSearch } from './useIdSearch';
 import { SortButton, TableTools, ariaSort, useTableView } from './RunTableView';
 import {
@@ -874,20 +874,29 @@ function RunTotals({ run, entries, outdated }: { run: PayrollRun; entries: reado
   // The columns of an earlier calculation would split another total.
   const split = named.state.status === 'ready' && named.state.data?.run_id === run.id ? salaryAndAdditions(named.state.data.columns, entries) : null;
   const sar = (halalas: number) => <Sar halalas={halalas} unit />;
-  // What a payroll officer checks first (T-0235); without the split, the earnings stay one figure.
-  const main: Array<{ key: string; label: string; value: ReactNode }> = [
-    ...(split
+  // The two tiles of the split keep their places while the columns load (q563-2): nothing moves when they come.
+  const splitting = !split && named.state.status === 'loading';
+  const waiting = (
+    <>
+      <span className="block h-7 w-24 animate-pulse rounded-input bg-muted motion-reduce:animate-none" aria-hidden="true" />
+      <span className="sr-only">{t('totals.splitLoading')}</span>
+    </>
+  );
+  // What a payroll officer checks first (T-0235); without the split, the earnings stay one figure over both places.
+  const main: Array<{ key: string; label: string; value: ReactNode; wide?: boolean }> = [
+    ...(split || splitting
       ? [
-          { key: 'salaries', label: t('totals.salaries'), value: sar(split.salaries) },
-          { key: 'additions', label: t('totals.additions'), value: sar(split.additions) },
+          { key: 'salaries', label: t('totals.salaries'), value: split ? sar(split.salaries) : waiting },
+          { key: 'additions', label: t('totals.additions'), value: split ? sar(split.additions) : waiting },
         ]
-      : [{ key: 'gross', label: t('totals.gross'), value: sar(run.gross_total) }]),
+      : [{ key: 'gross', label: t('totals.gross'), value: sar(run.gross_total), wide: true }]),
     { key: 'deductions', label: t('totals.deductions'), value: sar(run.deduction_total) },
     { key: 'net', label: t('totals.net'), value: sar(run.net_total) },
   ];
   const more: Array<{ key: string; label: string; value: ReactNode }> = [
     { key: 'employees', label: t('totals.employees'), value: <span className="tabular-nums">{run.employee_count}</span> },
-    ...(split ? [{ key: 'gross', label: t('totals.gross'), value: sar(run.gross_total) }] : []),
+    // Said while the split loads too, so this line does not move either.
+    ...(split || splitting ? [{ key: 'gross', label: t('totals.gross'), value: sar(run.gross_total) }] : []),
     { key: 'employer', label: t('totals.employer'), value: sar(run.employer_contribution_total) },
   ];
   return (
@@ -899,7 +908,7 @@ function RunTotals({ run, entries, outdated }: { run: PayrollRun; entries: reado
       ) : null}
       <dl className={cn('grid grid-cols-2 gap-3 md:grid-cols-4', outdated && 'text-muted-foreground')}>
         {main.map((tile) => (
-          <div key={tile.key} data-tile={tile.key} className="rounded-card border border-border bg-card p-3">
+          <div key={tile.key} data-tile={tile.key} className={cn('rounded-card border border-border bg-card p-3', tile.wide && 'col-span-2')}>
             <dt className="text-xs text-muted-foreground">{tile.label}</dt>
             <dd className={cn('mt-1 text-lg font-semibold', tile.key === 'net' && !outdated && 'text-primary')}>{tile.value}</dd>
           </div>
@@ -1134,9 +1143,10 @@ function PickOne({ person, picking, children }: { person: Person; picking: Picki
 }
 
 /** The name in a row opens the employee's panel; the payslip and the file are linked there. */
-function PersonButton({ name, onOpen }: { name: string; onOpen: () => void }) {
+function PersonButton({ name, onOpen, id }: { name: string; onOpen: () => void; /** For the row's ⋮, which takes the name as its description. */ id?: string }) {
   return (
     <button
+      id={id}
       type="button"
       aria-haspopup="dialog"
       className="cursor-pointer rounded-input text-start font-medium text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
@@ -1367,7 +1377,13 @@ function EmployeesTable({
   const labelOf = (id: ColumnId) => (isItemColumn(id) ? itemLabels.get(id) ?? '' : t(isFactColumn(id) ? `facts.${id}` : `col.${id}`));
   // The grouped table of a wide screen: every item a column, under its band (T-0235). A phone shows the standard columns.
   const grouped = wide && view.layout === 'grouped';
-  const bands = grouped ? groupedColumns(everyItem, { facts: [], payment: offered.includes('payment') }) : [];
+  // Null while last month is not known: its column keeps its place until the comparison says there is none.
+  const previous = comparison.state.status === 'ready' ? compared !== undefined : null;
+  const extras = extraOffered(offered, previous);
+  const added = view.extra.filter((id) => extras.includes(id));
+  const bands = grouped
+    ? groupedColumns(everyItem, { facts: added.filter(isFactColumn), payment: offered.includes('payment'), diff: added.includes('diff') })
+    : [];
   const bandStarts = new Set(bands.map(({ columns }) => columns[0]));
   const visible = grouped ? bands.flatMap(({ columns }) => columns) : (wide ? view.columns : DEFAULT_VIEW.columns).filter((id) => offeredIds.includes(id));
   const factColumns = visible.filter(isFactColumn);
@@ -1456,7 +1472,7 @@ function EmployeesTable({
     }
     if (!isGroup(id)) {
       return (
-        <th key={id} scope="col" aria-sort={ariaSort(sort, id)} className={isFactColumn(id) ? thClasses : moneyClasses}>
+        <th key={id} scope="col" aria-sort={ariaSort(sort, id)} className={cn(isFactColumn(id) ? thClasses : moneyClasses, edge(id))}>
           {sortable(id, labelOf(id))}
         </th>
       );
@@ -1519,6 +1535,7 @@ function EmployeesTable({
           wide={wide}
           view={{ ...view, sort }}
           offered={offeredIds}
+          extraOffered={extras}
           labelOf={labelOf}
           onView={setView}
           filters={filters}
@@ -1580,7 +1597,7 @@ function EmployeesTable({
           action={partial ? <Button type="button" variant="outline" className="max-md:h-11" onClick={clearAll}>{t('view.clear')}</Button> : undefined}
         />
       ) : (
-        <TableRegion label={caption}>
+        <RunTableRegion label={caption} bounded={grouped}>
           {/* Long heads wrap: with entries in the cells the last column must still be in view at 1280 px. */}
           <table ref={tableRef} className="w-full text-sm [&_td]:px-2 [&_th]:px-2 [&_thead_th]:align-middle [&_thead_th]:whitespace-normal">
             <caption className="sr-only">{caption}</caption>
@@ -1594,7 +1611,8 @@ function EmployeesTable({
                 ))}
               </>
             ) : null}
-            <thead className="bg-muted text-muted-foreground">
+            {/* Grouped: both head rows stay on top of a long run; above the pinned employee column of the body. */}
+            <thead className={cn('bg-muted text-muted-foreground', grouped && 'sticky top-0 z-20')}>
               {grouped ? (
                 <tr data-bands="">
                   <th scope="col" rowSpan={2} aria-sort={ariaSort(sort, 'employee')} className={cn(thClasses, pinned, 'bg-muted align-bottom')}>
@@ -1697,9 +1715,9 @@ function EmployeesTable({
                     <th scope="row" className={cn(thClasses, 'align-top', pinned, scrolls && (highlighted ? 'bg-warning-bg' : 'bg-background'))}>
                       <div className="flex items-start justify-between gap-1">
                       <PickOne person={{ id: payslip.employee_id, name }} picking={picking}>
-                        <PersonButton name={name} onOpen={() => setPanel({ id: payslip.employee_id, name })} />
+                        <PersonButton id={rowNameId(payslip.employee_id)} name={name} onOpen={() => setPanel({ id: payslip.employee_id, name })} />
                         <span className="block text-xs font-normal text-muted-foreground">
-                          <bdi dir="ltr" className="font-mono">{payslip.employee_code}</bdi>
+                          <bdi id={rowCodeId(payslip.employee_id)} dir="ltr" className="font-mono">{payslip.employee_code}</bdi>
                           {generalWarnings(payslip).length > 0 ? (
                             <span className="ms-2 inline-flex items-center gap-1 text-warning-fg">
                               <TriangleAlertIcon className="size-3.5" aria-hidden="true" />
@@ -1720,7 +1738,7 @@ function EmployeesTable({
                         <RunRowMenu
                           runId={run.id}
                           employeeId={payslip.employee_id}
-                          name={name}
+                          whoseIds={`${rowNameId(payslip.employee_id)} ${rowCodeId(payslip.employee_id)}`}
                           hasPayslip
                           onOpen={() => setPanel(person)}
                           onAdd={add}
@@ -1744,7 +1762,7 @@ function EmployeesTable({
               </tr>
             </tfoot>
           </table>
-        </TableRegion>
+        </RunTableRegion>
       )}
       <SelectionBar
         chosen={chosen}
@@ -1793,6 +1811,33 @@ function EmployeesTable({
         />
       ) : null}
     </>
+  );
+}
+
+/** The run's table is on the page once: the employee id makes the ids of his name and number unique. */
+const rowNameId = (employeeId: string) => `run-row-name-${employeeId}`;
+const rowCodeId = (employeeId: string) => `run-row-code-${employeeId}`;
+
+/**
+ * The table's frame. `bounded` (the grouped table): never taller than the screen and scrolling in both directions inside,
+ * so that its head can stay on top while the rows move: a frame that scrolls only sideways would carry the head away
+ * with the page. The scroll padding keeps a row reached by the keyboard out from under the head.
+ */
+function RunTableRegion({ label, bounded, children }: { label: string; bounded: boolean; children: ReactNode }) {
+  return (
+    <div
+      className={cn(
+        'rounded-card border border-border outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+        // On paper every row is printed, not one screen of them.
+        bounded ? 'max-h-dvh scroll-pt-28 overflow-auto print:max-h-none print:overflow-visible' : 'overflow-x-auto',
+      )}
+      role="region"
+      aria-label={label}
+      tabIndex={0}
+      data-bounded={bounded ? '' : undefined}
+    >
+      {children}
+    </div>
   );
 }
 

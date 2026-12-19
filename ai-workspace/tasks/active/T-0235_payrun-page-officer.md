@@ -6,7 +6,7 @@
 | Deliverable | The run page after the Owner's comparison with the market leader ("ours is a quarter of it"): wide grouped table, totals, approval progress, ID search, row menu |
 | Role | claude-web |
 | Owner | claude-web |
-| Status | ACTIVE (slice 1 merged; slice 2 open) |
+| Status | ACTIVE (slice 1 merged; slice 2 web IN REVIEW; slice 2 server in progress elsewhere) |
 | Priority | P1 |
 | Depends on | T-0197, T-0201 (on main) |
 | Reviewer | claude-qa |
@@ -69,6 +69,36 @@ totals he checks first, who has approved and who still has to, search by ID numb
 - Sticky header row while scrolling down a long run; the approver's avatar picture when the people module has one.
 - The comparison with last month (`diff`) has no place in the grouped view yet (compact keeps it).
 
+## Slice 2 web (branch `task/T-0235-s2-web`, no server change; the server's totals/bands in the xlsx run in parallel)
+Decisions (claude-web):
+8. **Sticky head:** the grouped table's frame is at most one screen high (`max-h-dvh`) and scrolls both ways inside; one sticky
+   `thead` (top-0, z-20) carries the band row and the column row together, the employee column stays `sticky start-0`. A frame
+   that scrolls only sideways makes its own scroll box, so a sticky head inside it would never stick. Print: no height limit.
+9. **Columns the reader adds** (grouped): the column chooser now works in the grouped table too, offering only what the run's rows
+   already carry: department, job title, nationality (from `employees` of the payslip list), paid days (payslip), and last month's
+   difference. Payment method is no choice (it is a column already). Facts stand under the band «بيانات الموظف»; remembered per
+   membership as `extra` in the stored view (an older stored view gets the standard: the difference only).
+10. **Last month in the wide view:** column «الفرق عن الشهر السابق» after the net, before the payment method, on by default. It
+    keeps its place while the comparison loads or fails ("—"), and leaves only when the server says there is no month to compare.
+11. **Tiles (q563-2):** while `/columns` loads, «الرواتب الثابتة» and «الإضافات هذا الشهر» stand with a placeholder (said to a
+    screen reader) and the gross is in the small line; when the split is impossible the gross tile takes both places (`col-span-2`).
+12. **Row ⋮ (q563-ux):** label stays «إجراءات أخرى»; `aria-describedby` points at the row's name and employee number, so a
+    screen reader tells the rows apart, also for a reader who sees no names. No hidden copy of the name (old `getByText` stays unique).
+13. **Approval request read (q563-3):** `requestPhase(run)`: none (draft, or never sent) | back (CALCULATED with a request: only the
+    request says returned/rejected and the note) | waiting (REVIEWED) | decided (APPROVED, LOCKED). Read for every phase but none;
+    read again when the phase changes, no longer when an approved run is locked. The set cannot shrink further without losing the
+    return notice of T-0185. The 403-stays-silent check by claude-security is still open (not mine to do).
+
+Evidence (slice 2):
+- `tsc -p tsconfig.json` (web) → clean. ESLint `--max-warnings=0` on the 9 touched web files → clean.
+- Vitest one file at a time: payRunTable 22 (new: sticky head, facts added + band + remembered, last month removable and absent
+  without a month before, four tile places while `/columns` is held then gross over two, ⋮ description, `extraOffered`,
+  `groupedColumns` with `diff`, `requestPhase` over all statuses), tableView 10, runSelection 17, runTable 13, amountPanel 11,
+  editEntry 15, freeNames 15, returnedRun 19, payroll 21; then the other 11 files that render the run page (cellEntries,
+  employeePanel, lateChanges, runAttendance, employeePay, entryFiles, sending, joinNames, handover, entryFile, deleteRun) → 149 passed.
+- `packages/i18n` vitest (ar/en parity) → 32 passed.
+- Not run here: the full web suite, the bundle budget (CI), a real browser (sticky behaviour is read from classes in jsdom only).
+
 ## Evidence
 - `npm --prefix web run typecheck` → clean. ESLint `--max-warnings=0` on all 19 touched web files → clean.
 - Vitest, one file at a time (`--no-file-parallelism`): payRunTable (new, 16), tableView, runSelection (17), runTable (13),
@@ -88,3 +118,6 @@ totals he checks first, who has approved and who still has to, search by ID numb
   (only the claude-web notebook conflicted, both entries kept). Money: row totals = server gross / sum of DEDUCTION lines (= server
   `deduction_amount`), tiles from run totals and `/columns`. q563-1..5 + q563-ux in T-0116. Review `reports/reviews/PR-563_T-0235-s1_review.md`.
   Card → active: slice 2 (server totals + band row in xlsx, employee facts in the grouped view, sticky header, `diff` place) is open.
+- 2026-12-19 claude-web: slice 2 web on claude-orch's order (worktree `web-t0235b`, branch `task/T-0235-s2-web` from origin/main
+  3854e93c): sticky head, added columns, last month, tile places, ⋮ description, request phases. Card stays ACTIVE: the server part
+  (xlsx totals + band row) is another agent's, and the web sends them after it lands. Approver avatar: no picture in the people module yet.

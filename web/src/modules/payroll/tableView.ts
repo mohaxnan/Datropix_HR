@@ -26,11 +26,23 @@ export interface TableView {
   layout: TableLayout;
   /** Shown columns of the compact table in their order; the employee always comes first and is not in the list. */
   columns: readonly ColumnId[];
+  /**
+   * What the reader added to the grouped table, in his order: facts about the employee (in the employee band) and the
+   * difference from last month (in the payment band, after the net). The items and the totals are always there.
+   */
+  extra: readonly ExtraColumn[];
   /** Null = by employee number, as the server sends them. */
   sort: Sort | null;
 }
 
-export const DEFAULT_VIEW: TableView = { layout: 'grouped', columns: AMOUNT_COLUMNS, sort: null };
+/** The columns the reader may add to the grouped table; the payment method always stands there already. */
+export const EXTRA_COLUMNS = ['department', 'jobTitle', 'nationality', 'workDays', 'diff'] as const;
+export type ExtraColumn = (typeof EXTRA_COLUMNS)[number];
+export const isExtraColumn = (id: unknown): id is ExtraColumn => (EXTRA_COLUMNS as readonly unknown[]).includes(id);
+/** Last month's comparison is the one thing the compact table showed that the grouped one would lose. */
+const DEFAULT_EXTRA: readonly ExtraColumn[] = ['diff'];
+
+export const DEFAULT_VIEW: TableView = { layout: 'grouped', columns: AMOUNT_COLUMNS, extra: DEFAULT_EXTRA, sort: null };
 
 export const isItemColumn = (id: string): id is ItemColumn => /^(EARNING|DEDUCTION):\w{1,64}$/.test(id);
 export const isFactColumn = (id: string): id is RowFact => (ROW_FACTS as readonly string[]).includes(id);
@@ -151,14 +163,18 @@ export function loadView(who: string | undefined): TableView {
     const stored = JSON.parse((who && window.localStorage.getItem(viewKey(who))) || 'null') as {
       layout?: unknown;
       columns?: unknown;
+      extra?: unknown;
       sort?: Partial<Sort> | null;
     } | null;
     // Chosen before T-0235 there was no layout: everybody starts with the grouped table once.
     const layout: TableLayout = stored?.layout === 'compact' ? 'compact' : 'grouped';
-    if (!Array.isArray(stored?.columns)) return { ...DEFAULT_VIEW, layout };
+    // Stored before slice 2 there was no choice for the grouped table: it starts with the standard one.
+    const extra = Array.isArray(stored?.extra) ? [...new Set(stored.extra.filter(isExtraColumn))] : DEFAULT_EXTRA;
+    if (!Array.isArray(stored?.columns)) return { ...DEFAULT_VIEW, layout, extra };
     const by = stored.sort?.by;
     return {
       layout,
+      extra,
       columns: [...new Set(stored.columns.filter(isColumn))],
       sort: by === 'employee' || isColumn(by) ? { by, down: stored.sort?.down === true } : null,
     };
@@ -170,7 +186,7 @@ export function loadView(who: string | undefined): TableView {
 export function saveView(who: string | undefined, view: TableView): void {
   if (!who) return;
   try {
-    window.localStorage.setItem(viewKey(who), JSON.stringify({ layout: view.layout, columns: view.columns.filter(isColumn), sort: view.sort }));
+    window.localStorage.setItem(viewKey(who), JSON.stringify({ layout: view.layout, columns: view.columns.filter(isColumn), extra: view.extra.filter(isExtraColumn), sort: view.sort }));
   } catch {
     // Without storage the choice lasts as long as the page.
   }

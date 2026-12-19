@@ -380,7 +380,7 @@ describe('facts in the row', () => {
   });
 
   it('on a phone there are no columns to choose: the facts stay under the name, with a missing bank account', async () => {
-    saveView('member-1', { layout: 'compact', columns: ['department', 'payment'], sort: null });
+    saveView('member-1', { ...DEFAULT_VIEW, layout: 'compact', columns: ['department', 'payment'], sort: null });
     vi.mocked(window.matchMedia).mockImplementation(
       (query) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList,
     );

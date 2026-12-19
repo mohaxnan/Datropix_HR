@@ -1,7 +1,8 @@
 import { lineSource } from './lineSource';
 import { type RunItem, itemKey, runItems } from './payrollModel';
 import type { Payslip, RunColumn, RunEntry } from './payrollTypes';
-import { type ColumnId, type ItemColumn, isItemColumn } from './tableView';
+import type { RowFact } from './runSelectionModel';
+import { type ColumnId, EXTRA_COLUMNS, type ExtraColumn, type ItemColumn, isItemColumn } from './tableView';
 
 // The run's table as a payroll officer reads it (T-0235): one column per item of the run, grouped under four bands.
 
@@ -27,20 +28,30 @@ export function groupedItems(
 
 /**
  * The bands with their columns, in the order they stand: each band of amounts ends with its total. `facts` are the
- * facts about the employee the reader may see as columns; the payment method stands in the payment band.
+ * facts about the employee the reader added, in his order; the payment method stands in the payment band, and the
+ * difference from last month after the net it compares.
  */
 export function groupedColumns(
   items: { earnings: readonly RunItem[]; deductions: readonly RunItem[] },
-  { facts, payment }: { facts: readonly ColumnId[]; payment: boolean },
+  { facts, payment, diff = false }: { facts: readonly ColumnId[]; payment: boolean; diff?: boolean },
 ): BandColumns[] {
   const keys = (list: readonly RunItem[]) => list.map((item) => itemKey(item)).filter(isItemColumn);
   const bands: BandColumns[] = [
     { band: 'employee', columns: [...facts] },
     { band: 'earnings', columns: [...keys(items.earnings), 'gross'] },
     { band: 'deductions', columns: [...keys(items.deductions), 'deductionTotal'] },
-    { band: 'payment', columns: payment ? ['net', 'payment'] : ['net'] },
+    { band: 'payment', columns: ['net', ...(diff ? (['diff'] as const) : []), ...(payment ? (['payment'] as const) : [])] },
   ];
   return bands.filter(({ columns }) => columns.length > 0);
+}
+
+/**
+ * What the reader can add to the grouped table of this run: the facts the server sends about the people (never the
+ * payment method, it is in the table already) and the difference from last month, unless the run is known to have no
+ * month to compare with. `previous` null = not known yet (loading or failed): the place stays, so nothing jumps.
+ */
+export function extraOffered(facts: readonly RowFact[], previous: boolean | null): ExtraColumn[] {
+  return EXTRA_COLUMNS.filter((id) => (id === 'diff' ? previous !== false : facts.includes(id)));
 }
 
 /**
