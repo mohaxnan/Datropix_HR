@@ -41,6 +41,7 @@ pub mod demo;
 pub mod now;
 pub mod overtime_request;
 pub mod patterns;
+pub mod policies;
 pub mod punches;
 pub mod report;
 pub mod roster;

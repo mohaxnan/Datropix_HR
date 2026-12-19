@@ -7,7 +7,7 @@
 use access::Caller;
 use approvals::requests::SubmitInput;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use db::TenantTx;
 use kernel::{AppError, CivilDate, ErrorCode, PageInfo, PageRequest, Timestamp};
 use people::directory::EmployeeFacts;
@@ -120,9 +120,61 @@ pub struct CorrectionFilter {
     pub status: Option<CorrectionStatus>,
 }
 
+/// The punch-correction policy of the employee (T-0237): how many days after the work day a request can be sent
+/// (400 `work_date` OUTSIDE_WINDOW) and how many requests of one work month may wait or be approved (409
+/// `work_date` MONTHLY_CAP). Without a policy that covers him: no limit.
+async fn check_policy(
+    module: &Attendance,
+    tx: &mut TenantTx,
+    employee: &EmployeeFacts,
+    date: NaiveDate,
+) -> Result<(), AppError> {
+    let resolved = crate::policies::punch_correction_for(tx, employee).await?;
+    let Some(rules) = resolved.rules().copied() else {
+        return Ok(());
+    };
+    if rules
+        .submit_within_days
+        .is_some_and(|window| (module.today() - date).num_days() > window)
+    {
+        return Err(invalid("work_date", "OUTSIDE_WINDOW"));
+    }
+    let Some(cap) = rules.monthly_requests else {
+        return Ok(());
+    };
+    // Two requests of one employee are counted one after the other.
+    sqlx::query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('time.correction:' || $1::text, 0))",
+    )
+    .bind(employee.id)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("lock corrections of an employee"))?;
+    let month = date.with_day(1).unwrap_or(date);
+    let sent: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM time_corrections WHERE tenant_id = $1 AND employee_id = $2 \
+         AND date_trunc('month', work_date)::date = $3 AND status IN ('PENDING', 'APPROVED')",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee.id)
+    .bind(month)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("count corrections of a month"))?;
+    if sent >= cap {
+        return Err(AppError {
+            code: ErrorCode::Conflict,
+            message: "The punch-correction policy allows no more requests for this month."
+                .to_owned(),
+            details: vec![field_error("work_date", "MONTHLY_CAP")],
+        });
+    }
+    Ok(())
+}
+
 /// Self: `time.correction.submit`; for another employee: `time.correction.submit_on_behalf` with
 /// a scope covering him. The approvals permissions apply as well. 409 while another correction of
-/// the same day is pending. Audited.
+/// the same day is pending; the punch-correction policy may refuse it ([`check_policy`]). Audited.
 pub async fn submit(
     module: &Attendance,
     caller: &Caller<'_>,
@@ -186,6 +238,7 @@ pub async fn submit(
             details: vec![field_error("work_date", "PENDING_EXISTS")],
         });
     }
+    check_policy(module, &mut tx, &employee, date).await?;
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO time_corrections (tenant_id, employee_id, work_date, check_in_at, check_out_at, reason, \
          requested_by_membership_id) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id",

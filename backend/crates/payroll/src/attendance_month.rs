@@ -114,6 +114,14 @@ pub struct AttendanceRates {
     pub weekly_hours: i64,
     pub work_days_per_week: i64,
     pub overtime_day: OvertimeDayRule,
+    /// The part of the hourly basic wage paid on top for overtime, from his overtime policy (T-0237); 5000 = 50 %,
+    /// also for payslips calculated before policies existed.
+    #[serde(default = "legal_overtime_premium")]
+    pub overtime_premium_bp: i32,
+}
+
+fn legal_overtime_premium() -> i32 {
+    crate::calc::LEGAL_OVERTIME_PREMIUM_BP
 }
 
 /// Something attendance counted that changed no pay.
@@ -616,6 +624,7 @@ impl RunMonth {
                 weekly_hours: month.weekly_hours,
                 work_days_per_week: month.work_days_per_week,
                 overtime_day: month.overtime_day,
+                overtime_premium_bp: month.overtime_premium_bp,
             }),
             differences: if month.is_some() { due } else { Vec::new() },
             waiting: Vec::new(),

@@ -13,6 +13,9 @@
 //! - While it waits it is cancelled in its approval request. Once approved, the employee takes it back
 //!   before the day, HR ([`SHEET_MANAGE`]) at any time.
 //! - Reasons are free text under RLS: never logged, in a notice, in the audit log or in the request.
+//! - The employee's overtime policy (T-0237, [`crate::policies`]) must cover him; its limits (day, week, month:
+//!   waiting and approved minutes) and its conditions on the day (two punches, the whole shift worked: then
+//!   only after the day) refuse a request ([`OvertimePolicyProblem`]).
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
@@ -36,6 +39,7 @@ use uuid::Uuid;
 use crate::book::{load_book, unit_chains};
 use crate::compute::{DayPlan, DayStatus, OpenMode, OvertimeMode, OvertimeRule, PlanKind};
 use crate::corrections::{decode_cursor, resolve_employee};
+use crate::policies::{OvertimeConditions, OvertimeLimits};
 use crate::sheet::{FactDays, SheetDifferenceCause, SheetOvertimeRequest, fact_changed};
 use crate::short_absence::MAX_DAYS_AHEAD;
 use crate::{
@@ -246,6 +250,126 @@ pub struct OvertimeRequestPreview {
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub problem: Option<OvertimeRequestProblem>,
     pub effect: OvertimeRequestEffect,
+    /// Why his overtime policy refuses it (T-0237), checked when `problem` is null; null = it allows it.
+    pub policy_problem: Option<OvertimePolicyProblem>,
+    /// His overtime policy (T-0237); null when the day itself refuses overtime (`problem`) or no policy covers him.
+    pub policy: Option<OvertimeRequestPolicy>,
+}
+
+/// The overtime policy a request is checked against (T-0237).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct OvertimeRequestPolicy {
+    /// Null: the company has no overtime policy yet, the default applies.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub policy_id: Option<Uuid>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub name: Option<String>,
+    /// What an hour pays, in basis points (15000 = 1.5): the hourly wage plus (multiplier − 1) × the hourly basic.
+    pub multiplier_bp: i32,
+    /// Minutes still allowed by the tightest of its limits, before this request; null = no limit.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub remaining_minutes: Option<i64>,
+}
+
+/// Why the employee's overtime policy refuses a request (T-0237).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum OvertimePolicyProblem {
+    /// The company has overtime policies and none covers him.
+    NoPolicy,
+    /// His policy has conditions on the day: it can be asked for only after the day.
+    DayNotOver,
+    /// His policy needs a check-in and a check-out on the day.
+    TwoPunchesMissing,
+    /// His policy needs every hour of the assigned shift worked.
+    ShiftNotComplete,
+    OverDailyLimit,
+    /// Waiting and approved minutes of the week (from the company's first day of the week) with these.
+    OverWeeklyLimit,
+    /// Waiting and approved minutes of the calendar month with these.
+    OverMonthlyLimit,
+}
+
+impl OvertimePolicyProblem {
+    fn refusal(self) -> AppError {
+        let (field, code) = match self {
+            OvertimePolicyProblem::NoPolicy => ("employee_id", "NO_POLICY"),
+            OvertimePolicyProblem::DayNotOver => ("work_date", "DAY_NOT_OVER"),
+            OvertimePolicyProblem::TwoPunchesMissing => ("work_date", "TWO_PUNCHES_MISSING"),
+            OvertimePolicyProblem::ShiftNotComplete => ("work_date", "SHIFT_NOT_COMPLETE"),
+            OvertimePolicyProblem::OverDailyLimit => ("minutes", "OVER_DAILY_LIMIT"),
+            OvertimePolicyProblem::OverWeeklyLimit => ("minutes", "OVER_WEEKLY_LIMIT"),
+            OvertimePolicyProblem::OverMonthlyLimit => ("minutes", "OVER_MONTHLY_LIMIT"),
+        };
+        invalid(field, code)
+    }
+}
+
+/// What the overtime policy asks of the day before it allows a request; `day` = None while the day is not
+/// over.
+pub(crate) fn condition_problem(
+    conditions: OvertimeConditions,
+    day: Option<&DayFacts>,
+) -> Option<OvertimePolicyProblem> {
+    if !conditions.two_punches && !conditions.full_shift {
+        return None;
+    }
+    let Some(day) = day else {
+        return Some(OvertimePolicyProblem::DayNotOver);
+    };
+    if conditions.two_punches && !day.two_punches {
+        Some(OvertimePolicyProblem::TwoPunchesMissing)
+    } else if conditions.full_shift && !day.full_shift {
+        Some(OvertimePolicyProblem::ShiftNotComplete)
+    } else {
+        None
+    }
+}
+
+/// The first limit `minutes` would pass (daily, weekly, monthly), and the minutes the tightest one still allows.
+/// `asked` = the waiting and approved minutes of the week and of the month. Without minutes, a limit already
+/// used up refuses.
+pub(crate) fn limit_problem(
+    limits: &OvertimeLimits,
+    minutes: Option<i64>,
+    (week, month): (i64, i64),
+) -> (Option<OvertimePolicyProblem>, Option<i64>) {
+    let checks = [
+        (
+            limits.daily_minutes,
+            0,
+            OvertimePolicyProblem::OverDailyLimit,
+        ),
+        (
+            limits.weekly_minutes,
+            week,
+            OvertimePolicyProblem::OverWeeklyLimit,
+        ),
+        (
+            limits.monthly_minutes,
+            month,
+            OvertimePolicyProblem::OverMonthlyLimit,
+        ),
+    ];
+    let (mut problem, mut remaining) = (None, None::<i64>);
+    for (limit, asked, over) in checks {
+        let Some(limit) = limit else { continue };
+        let left = (limit - asked).max(0);
+        remaining = Some(remaining.map_or(left, |r| r.min(left)));
+        if problem.is_none() && minutes.map_or(left == 0, |minutes| minutes > left) {
+            problem = Some(over);
+        }
+    }
+    (problem, remaining)
+}
+
+/// The first day of the week of `date`; `week_start` 1 = Monday … 7 = Sunday.
+pub(crate) fn week_of(date: NaiveDate, week_start: u8) -> NaiveDate {
+    let day = i64::from(date.weekday().number_from_monday());
+    let back = (day - i64::from(week_start)).rem_euclid(7);
+    date - Duration::days(back)
 }
 
 /// Why overtime cannot be asked for.
@@ -330,6 +454,78 @@ struct Checked {
     worked_minutes: Option<i64>,
     rule: Option<OvertimeRule>,
     problem: Option<OvertimeRequestProblem>,
+    policy_problem: Option<OvertimePolicyProblem>,
+    policy: Option<OvertimeRequestPolicy>,
+}
+
+/// What a day that is over says to the overtime policy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) struct DayFacts {
+    /// The overtime attendance counts on it, as the sheet counts it.
+    pub worked: i64,
+    /// A check-in and a check-out.
+    pub two_punches: bool,
+    /// Present, nothing late, left early or missing of the assigned shift (true on a day without a shift).
+    pub full_shift: bool,
+}
+
+/// The overtime policy of the employee against the day and the minutes (T-0237).
+async fn check_policy(
+    tx: &mut TenantTx,
+    employee: Uuid,
+    units: &[Uuid],
+    (date, minutes): (NaiveDate, Option<i64>),
+    day: Option<&DayFacts>,
+) -> Result<(Option<OvertimePolicyProblem>, Option<OvertimeRequestPolicy>), AppError> {
+    let resolved = crate::policies::overtime_for(tx, employee, units).await?;
+    let Some(rules) = resolved.rules().copied() else {
+        return Ok((Some(OvertimePolicyProblem::NoPolicy), None));
+    };
+    let mut problem = condition_problem(rules.conditions, day);
+    let mut remaining = None;
+    if let Some(limits) = rules.limits {
+        let week_start = tenancy::current_settings(tx).await?.week_start;
+        let week = week_of(date, week_start);
+        let month = date.with_day(1).unwrap_or(date);
+        let month_end = month
+            .checked_add_months(chrono::Months::new(1))
+            .and_then(|next| next.pred_opt())
+            .unwrap_or(date);
+        let asked = (
+            asked_minutes(tx, employee, week, week + Duration::days(6)).await?,
+            asked_minutes(tx, employee, month, month_end).await?,
+        );
+        let (over, left) = limit_problem(&limits, minutes, asked);
+        problem = problem.or(over);
+        remaining = left;
+    }
+    let policy = OvertimeRequestPolicy {
+        policy_id: resolved.id(),
+        name: resolved.name().map(str::to_owned),
+        multiplier_bp: rules.multiplier_bp(),
+        remaining_minutes: remaining,
+    };
+    Ok((problem, Some(policy)))
+}
+
+/// The minutes of his waiting and approved requests between two days.
+async fn asked_minutes(
+    tx: &mut TenantTx,
+    employee: Uuid,
+    from: NaiveDate,
+    to: NaiveDate,
+) -> Result<i64, AppError> {
+    sqlx::query_scalar(
+        "SELECT coalesce(sum(minutes), 0)::bigint FROM time_overtime_requests WHERE tenant_id = $1 \
+         AND employee_id = $2 AND work_date BETWEEN $3 AND $4 AND status IN ('PENDING', 'APPROVED')",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee)
+    .bind(from)
+    .bind(to)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("sum overtime minutes asked for"))
 }
 
 async fn check(
@@ -344,9 +540,12 @@ async fn check(
         checked.problem = Some(OvertimeRequestProblem::NotCounted);
         return Ok(checked);
     }
-    if date < module.today() {
-        checked.worked_minutes = Some(worked_on(module, tx, employee, date).await?);
-    }
+    let day = if date < module.today() {
+        Some(day_facts(module, tx, employee, date).await?)
+    } else {
+        None
+    };
+    checked.worked_minutes = day.map(|day| day.worked);
     let calendar = module.calendar.as_ref();
     let holiday = calendar.holidays(tx, date, date).await?.contains(&date);
     let leaves = calendar
@@ -386,26 +585,43 @@ async fn check(
     } else {
         None
     };
+    let (policy_problem, policy) =
+        check_policy(tx, employee.id, chain, (date, minutes), day.as_ref()).await?;
+    checked.policy_problem = policy_problem;
+    checked.policy = policy;
     Ok(checked)
 }
 
-/// The overtime attendance counts on a day that is over, as the sheet counts it.
-async fn worked_on(
+/// What attendance says of a day that is over: the overtime it counts, as the sheet counts it, and what the
+/// overtime policy may ask of the day.
+async fn day_facts(
     module: &Attendance,
     tx: &mut TenantTx,
     employee: &EmployeeFacts,
     date: NaiveDate,
-) -> Result<i64, AppError> {
+) -> Result<DayFacts, AppError> {
     let days = crate::report::compute(module, tx, std::slice::from_ref(employee), date, date)
         .await?
         .remove(&employee.id)
         .unwrap_or_default();
-    Ok(days.first().map_or(0, |day| {
-        let result = day.settled();
-        if result.status == DayStatus::Absent {
-            return 0;
+    Ok(days.first().map_or_else(DayFacts::default, |day| {
+        let settled = day.settled();
+        let worked = if settled.status == DayStatus::Absent {
+            0
+        } else {
+            (settled.overtime_minutes + settled.unapproved_overtime_minutes).clamp(0, MAX_MINUTES)
+        };
+        // Without the short absences: an hour he was allowed to be away is still an hour not worked.
+        let raw = &day.result;
+        DayFacts {
+            worked,
+            two_punches: raw.check_in.is_some() && raw.check_out.is_some(),
+            full_shift: raw.status != DayStatus::Absent
+                && !raw.missing_punch
+                && raw.late_minutes == 0
+                && raw.early_leave_minutes == 0
+                && raw.short_minutes == 0,
         }
-        (result.overtime_minutes + result.unapproved_overtime_minutes).clamp(0, MAX_MINUTES)
     }))
 }
 
@@ -497,6 +713,8 @@ pub async fn preview(
         } else {
             OvertimeRequestEffect::Sheet
         },
+        policy_problem: checked.policy_problem,
+        policy: checked.policy,
     })
 }
 
@@ -534,6 +752,9 @@ pub async fn submit(
     let minutes = Some(input.minutes);
     let checked = Box::pin(check(module, &mut tx, &employee, date, minutes)).await?;
     if let Some(problem) = checked.problem {
+        return Err(problem.refusal());
+    }
+    if let Some(problem) = checked.policy_problem {
         return Err(problem.refusal());
     }
     let small = |value: i64| i32::try_from(value).map_err(|_| AppError::internal());
@@ -1004,6 +1225,93 @@ mod tests {
             let found = answer_holds(change, accepted, 120);
             assert_eq!(found, holds, "{change:?} {accepted}");
         }
+    }
+
+    #[test]
+    fn the_policy_limits_count_what_waits_and_was_approved() {
+        use OvertimePolicyProblem::{OverDailyLimit, OverMonthlyLimit, OverWeeklyLimit};
+        let all = OvertimeLimits {
+            daily_minutes: Some(180),
+            weekly_minutes: Some(600),
+            monthly_minutes: Some(1_200),
+        };
+        // (minutes asked, (week, month) asked before) → (problem, remaining)
+        for (minutes, asked, expected) in [
+            (Some(120), (0, 0), (None, Some(180))),
+            (Some(181), (0, 0), (Some(OverDailyLimit), Some(180))),
+            (Some(120), (500, 500), (Some(OverWeeklyLimit), Some(100))),
+            (Some(100), (500, 500), (None, Some(100))),
+            (Some(60), (0, 1_170), (Some(OverMonthlyLimit), Some(30))),
+            // The first limit passed is named, the tightest remainder is shown.
+            (Some(200), (590, 1_195), (Some(OverDailyLimit), Some(5))),
+            // Without minutes only a limit used up refuses.
+            (None, (600, 600), (Some(OverWeeklyLimit), Some(0))),
+            (None, (100, 100), (None, Some(180))),
+        ] {
+            assert_eq!(
+                limit_problem(&all, minutes, asked),
+                expected,
+                "{minutes:?} {asked:?}"
+            );
+        }
+        let monthly_only = OvertimeLimits {
+            monthly_minutes: Some(600),
+            ..OvertimeLimits::default()
+        };
+        assert_eq!(
+            limit_problem(&monthly_only, Some(600), (5_000, 0)),
+            (None, Some(600))
+        );
+    }
+
+    #[test]
+    fn the_policy_conditions_are_read_from_the_day_after_it() {
+        use OvertimePolicyProblem::{DayNotOver, ShiftNotComplete, TwoPunchesMissing};
+        let both = OvertimeConditions {
+            two_punches: true,
+            full_shift: true,
+        };
+        let punches = OvertimeConditions {
+            two_punches: true,
+            full_shift: false,
+        };
+        let complete = DayFacts {
+            worked: 60,
+            two_punches: true,
+            full_shift: true,
+        };
+        let short = DayFacts {
+            full_shift: false,
+            ..complete
+        };
+        let one_punch = DayFacts {
+            two_punches: false,
+            ..complete
+        };
+        for (conditions, day, expected) in [
+            (OvertimeConditions::default(), None, None),
+            (both, None, Some(DayNotOver)),
+            (both, Some(&complete), None),
+            (both, Some(&short), Some(ShiftNotComplete)),
+            (both, Some(&one_punch), Some(TwoPunchesMissing)),
+            (punches, Some(&short), None),
+        ] {
+            assert_eq!(
+                condition_problem(conditions, day),
+                expected,
+                "{conditions:?} {day:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_week_starts_on_the_company_day() {
+        // 2026-12-19 is a Saturday.
+        let saturday = NaiveDate::from_ymd_opt(2026, 12, 19).unwrap();
+        let day = |d| NaiveDate::from_ymd_opt(2026, 12, d).unwrap();
+        assert_eq!(week_of(saturday, 7), day(13), "Sunday start");
+        assert_eq!(week_of(saturday, 6), day(19), "Saturday start");
+        assert_eq!(week_of(saturday, 1), day(14), "Monday start");
     }
 
     #[test]

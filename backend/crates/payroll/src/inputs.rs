@@ -461,6 +461,7 @@ mod tests {
             }),
             late_rule: LateRule::default(),
             overtime_day: Default::default(),
+            overtime_premium_bp: crate::calc::LEGAL_OVERTIME_PREMIUM_BP,
             minutes: Default::default(),
         }
     }

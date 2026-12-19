@@ -182,6 +182,11 @@ pub const SHORT_ABSENCE_MONTH_MINUTES: &str = "time.short_absence_month_minutes"
 pub const SHORT_ABSENCE_MONTH_MINUTES_RANGE: (i64, i64) = (0, 6_000);
 /// Above that limit: the requester and the approver see it (`WARN`), or it cannot be sent (`STOP`).
 pub const SHORT_ABSENCE_OVER_LIMIT: &str = "time.short_absence_over_limit";
+/// Days a time-off balance earned by overtime can be used, from the day of the overtime (T-0237): one number
+/// for the whole company, whatever overtime policy gave it.
+pub const OVERTIME_TIME_OFF_VALID_DAYS: &str = "time.overtime_time_off_valid_days";
+/// 1 to 365 days; default 90.
+pub const OVERTIME_TIME_OFF_VALID_DAYS_RANGE: (i64, i64) = (1, 365);
 /// Days before an expiry / contract end / probation end at which HR and the direct manager are
 /// alerted (card T-0130): 1–5 distinct values, each 1–365; default 60, 30, 7.
 pub const ALERT_LEAD_DAYS: &str = "alerts.lead_days";
@@ -301,7 +306,7 @@ pub const TASKS_ESCALATE_AFTER_DAYS_RANGE: (i64, i64) = (0, 30);
 pub const TASKS_REPEAT_LEAD_DAYS: &str = "tasks.repeat_lead_days";
 pub const TASKS_REPEAT_LEAD_DAYS_RANGE: (i64, i64) = (0, 30);
 
-pub const SETTINGS: [SettingDef; 57] = [
+pub const SETTINGS: [SettingDef; 58] = [
     SettingDef {
         key: TIMEZONE,
         group: SettingGroup::General,
@@ -554,6 +559,16 @@ pub const SETTINGS: [SettingDef; 57] = [
         value_type: ValueType::String,
         default: || json!("WARN"),
         check: |v| one_of(v, &["WARN", "STOP"]),
+    },
+    SettingDef {
+        key: OVERTIME_TIME_OFF_VALID_DAYS,
+        group: SettingGroup::Attendance,
+        value_type: ValueType::Integer,
+        default: || json!(90),
+        check: |v| {
+            let (min, max) = OVERTIME_TIME_OFF_VALID_DAYS_RANGE;
+            int_in(v, min, max)
+        },
     },
     SettingDef {
         key: ALERT_LEAD_DAYS,
@@ -2039,6 +2054,13 @@ mod tests {
                 SHORT_ABSENCE_OVER_LIMIT,
                 json!("NONE"),
                 Err("INVALID_VALUE"),
+            ),
+            (OVERTIME_TIME_OFF_VALID_DAYS, json!(90), Ok(())),
+            (OVERTIME_TIME_OFF_VALID_DAYS, json!(0), Err("OUT_OF_RANGE")),
+            (
+                OVERTIME_TIME_OFF_VALID_DAYS,
+                json!(366),
+                Err("OUT_OF_RANGE"),
             ),
             (OVERTIME_DAY_HOURS, json!("EIGHT_OR_CONTRACT"), Ok(())),
             (OVERTIME_DAY_HOURS, json!("CONTRACT"), Ok(())),

@@ -36,6 +36,7 @@ pub mod tasks;
 pub mod tenancy;
 pub mod time;
 pub mod time_overtime;
+pub mod time_policies;
 pub mod today;
 
 use std::collections::HashSet;
@@ -365,6 +366,17 @@ fn time_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(time_overtime::preview_overtime_request))
         .routes(routes!(time_overtime::get_overtime_request))
         .routes(routes!(time_overtime::withdraw_overtime_request))
+        .routes(routes!(
+            time_policies::list_time_policies,
+            time_policies::create_time_policy
+        ))
+        .routes(routes!(time_policies::order_time_policies))
+        .routes(routes!(time_policies::get_effective_time_policies))
+        .routes(routes!(
+            time_policies::get_time_policy,
+            time_policies::update_time_policy,
+            time_policies::delete_time_policy
+        ))
         .routes(routes!(time::list_work_patterns, time::create_work_pattern))
         .routes(routes!(time::get_work_pattern, time::update_work_pattern))
         .routes(routes!(time::deactivate_work_pattern))

@@ -267,6 +267,14 @@ UPDATE time_short_absences SET status = 'APPROVED', decided_at = now() WHERE ten
 INSERT INTO time_overtime_requests (tenant_id, employee_id, work_date, minutes, reason)
 SELECT tenant_id, id, DATE '2026-03-05', 60, 'Synthetic overtime' FROM employees WHERE tenant_id = :'tenant'::uuid;
 UPDATE time_overtime_requests SET status = 'APPROVED', decided_at = now() WHERE tenant_id = :'tenant'::uuid;
+-- T-0237 (migration 0067): a named overtime policy (double pay) covering the tenant's employees.
+INSERT INTO time_policies (tenant_id, kind, name, position, applies_to_all, rules)
+VALUES (:'tenant'::uuid, 'OVERTIME', 'Synthetic policy', 1, false,
+        '{"money": {"enabled": true, "rate": "DOUBLE", "multiplier_bp": 20000}, "time_off_enabled": false,
+          "limits": null, "conditions": {"two_punches": false, "full_shift": false}}'::jsonb);
+INSERT INTO time_policy_targets (tenant_id, policy_id, employee_id)
+SELECT e.tenant_id, p.id, e.id FROM employees e JOIN time_policies p ON p.tenant_id = e.tenant_id
+WHERE e.tenant_id = :'tenant'::uuid;
 -- T-0121 payroll (migration 0020): a GOSI rate, a component per employee, one run with an entry and payslips.
 INSERT INTO payroll_gosi_rates (tenant_id, regime, effective_from, employee_rate_bp, employer_rate_bp, min_wage, max_wage)
 VALUES (:'tenant'::uuid, 'SAUDI_LEGACY', DATE '2000-01-01', 975, 1175, 150000, 4500000);

@@ -49,7 +49,7 @@ macro_rules! sheet_version_cte {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 103] = [
+pub const TENANT_TABLES: [TenantTable; 105] = [
     // T-0113 approvals: parents (type, request) are created in the same statement; codes derive
     // from the user id so the fixture can run once per runtime role in the same tenant.
     TenantTable {
@@ -312,6 +312,23 @@ pub const TENANT_TABLES: [TenantTable; 103] = [
         insert: "INSERT INTO time_overtime_requests (tenant_id, employee_id, work_date, minutes, reason) \
                  SELECT $1, id, DATE '2030-01-01' + (('x' || left(md5($2::text), 6))::bit(24)::int % 3000), 60, \
                  'Fixture' FROM employees LIMIT 1",
+    },
+    // T-0237: an attendance policy, and whom one covers (the policy in the same statement). The position
+    // derives from the user id, so the fixture can run once per runtime role.
+    TenantTable {
+        name: "time_policies",
+        insert: "INSERT INTO time_policies (tenant_id, kind, name, position, applies_to_all, rules) \
+                 VALUES ($1, 'EXCUSE', 'Fixture ' || left(md5($2::text), 12), \
+                 1 + (('x' || left(md5($2::text), 6))::bit(24)::int % 999), true, '{}'::jsonb)",
+    },
+    TenantTable {
+        name: "time_policy_targets",
+        insert: "WITH pol AS (INSERT INTO time_policies (tenant_id, kind, name, position, applies_to_all, rules) \
+                 VALUES ($1, 'PUNCH_CORRECTION', 'Fixture ' || left(md5($2::text), 12), \
+                 1 + (('x' || left(md5($2::text), 6))::bit(24)::int % 999), false, '{}'::jsonb) \
+                 RETURNING tenant_id, id) \
+                 INSERT INTO time_policy_targets (tenant_id, policy_id, employee_id) \
+                 SELECT pol.tenant_id, pol.id, e.id FROM pol, employees e LIMIT 1",
     },
     TenantTable {
         name: "time_punches",
@@ -1013,6 +1030,13 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          'Seed', $3 FROM employees WHERE tenant_id = $1",
         "INSERT INTO time_overtime_requests (tenant_id, employee_id, work_date, minutes, reason, requested_by_membership_id) \
          SELECT $1, id, DATE '2026-03-03', 60, 'Seed', $3 FROM employees WHERE tenant_id = $1",
+        // T-0237: an overtime policy covering the seed employee.
+        "INSERT INTO time_policies (tenant_id, kind, name, position, applies_to_all, rules) \
+         VALUES ($1, 'OVERTIME', 'Seed', 1, false, '{\"money\": {\"enabled\": true, \"rate\": \"DOUBLE\", \
+         \"multiplier_bp\": 20000}}'::jsonb)",
+        "INSERT INTO time_policy_targets (tenant_id, policy_id, employee_id) \
+         SELECT $1, p.id, e.id FROM time_policies p JOIN employees e ON e.tenant_id = p.tenant_id \
+         WHERE p.tenant_id = $1",
         // T-0144: one period of the seed shift and one special case.
         "INSERT INTO time_shift_periods (tenant_id, shift_id, weekday, seq, start_time, end_time, ends_next_day) \
          SELECT $1, id, 7, 1, TIME '08:00', TIME '17:00', false FROM time_shifts WHERE tenant_id = $1",

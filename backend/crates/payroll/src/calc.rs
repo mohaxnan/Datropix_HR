@@ -24,8 +24,11 @@ use uuid::Uuid;
 
 /// The longest day the default overtime rule divides by (the ministry's guide, T-0218).
 const EIGHT_HOURS: i128 = 8 * 60;
-/// Art. 107: the part of the basic wage paid on top for an overtime hour, in basis points.
-const OVERTIME_PREMIUM_BP: i32 = 5_000;
+/// Art. 107: the part of the basic wage paid on top for an overtime hour, in basis points: the least an
+/// overtime policy pays (T-0237).
+pub const LEGAL_OVERTIME_PREMIUM_BP: i32 = attendance::policies::LEGAL_PREMIUM_BP;
+/// A whole wage in basis points.
+const WHOLE_BP: i128 = 10_000;
 
 /// Days of the month the daily wage divides by (Saudi practice, D2).
 pub const DAYS_PER_MONTH_BASIS: i128 = 30;
@@ -168,6 +171,9 @@ pub struct EmployeeMonth {
     pub gosi: Option<GosiTerms>,
     pub late_rule: LateRule,
     pub overtime_day: OvertimeDayRule,
+    /// The part of the hourly basic wage paid on top of the hourly wage for overtime, from his overtime policy
+    /// (T-0237); never below [`LEGAL_OVERTIME_PREMIUM_BP`].
+    pub overtime_premium_bp: i32,
     /// Minutes of the attendance sheet that the company's policy deducts beside the late ones (T-0149).
     pub minutes: AttendanceMinutes,
 }
@@ -461,29 +467,31 @@ impl EmployeeMonth {
         }
     }
 
-    /// The OVERTIME line. Art. 107: the hourly wage + 50 % of the hourly basic wage.
+    /// The OVERTIME line. Art. 107: the hourly wage + at least 50 % of the hourly basic wage; the policy may
+    /// give more (T-0237).
     fn overtime_line(&self) -> PayLine {
         let wage = i128::from(self.monthly_wage());
         let basic = i128::from(self.basic);
+        let premium = self.overtime_premium_bp.max(LEGAL_OVERTIME_PREMIUM_BP);
         let (day, days) = self.overtime_day();
-        // `halves` / 2 of a monthly amount for `minutes`: one exact fraction, one rounding.
-        let priced = |halves: i128, minutes: i64| {
+        // A monthly amount in basis points for `minutes`: one exact fraction, one rounding.
+        let priced = |amount_bp: i128, minutes: i64| {
             mul_div(
-                halves,
+                amount_bp,
                 i128::from(minutes) * days,
-                DAYS_PER_MONTH_BASIS * day * 2,
+                DAYS_PER_MONTH_BASIS * day * WHOLE_BP,
             )
         };
-        let with_premium = wage * 2 + basic;
+        let with_premium = wage * WHOLE_BP + basic * i128::from(premium);
         let basis = OvertimeBasis {
             day_rule: self.overtime_day,
             month_days: i64::try_from(DAYS_PER_MONTH_BASIS).unwrap_or(30),
             day_minutes: mul_div(day, 1, days),
             monthly_wage: self.monthly_wage(),
             monthly_basic: self.basic,
-            hourly_wage: priced(wage * 2, 60),
-            hourly_basic: priced(basic * 2, 60),
-            premium_bp: OVERTIME_PREMIUM_BP,
+            hourly_wage: priced(wage * WHOLE_BP, 60),
+            hourly_basic: priced(basic * WHOLE_BP, 60),
+            premium_bp: premium,
             hour_amount: priced(with_premium, 60),
         };
         PayLine {
@@ -707,6 +715,7 @@ mod tests {
             gosi: None,
             late_rule: LateRule::default(),
             overtime_day: OvertimeDayRule::default(),
+            overtime_premium_bp: LEGAL_OVERTIME_PREMIUM_BP,
             minutes: AttendanceMinutes::default(),
         }
     }
@@ -893,6 +902,33 @@ mod tests {
         // = 2 083.33; per hour 7 500.00; 2 hours = 15 000.
         assert_eq!(amount(&result, "OVERTIME"), Some(15_000));
         assert_eq!(result.gross, 1_315_000);
+    }
+
+    #[test]
+    fn the_overtime_policy_pays_more_but_never_less_than_the_law() {
+        let mut input = month();
+        input.overtime_minutes = 120;
+        // (premium of the policy, the amount of two hours, the premium kept on the line)
+        for (premium, expected, kept) in [
+            // The default policy: today's line, to the halala.
+            (5_000, 15_000, 5_000),
+            // Double: the hourly wage + the whole hourly basic = (13 000 + 10 000) / 240 × 2 = 191.67.
+            (10_000, 19_167, 10_000),
+            // 2.5: + 1.5 × the hourly basic = (13 000 + 15 000) / 240 × 2 = 233.33.
+            (15_000, 23_333, 15_000),
+            // Below the law is paid at the law.
+            (2_000, 15_000, 5_000),
+        ] {
+            input.overtime_premium_bp = premium;
+            let result = calculate(&input);
+            assert_eq!(amount(&result, "OVERTIME"), Some(expected), "{premium}");
+            let basis = result
+                .lines
+                .iter()
+                .find_map(|l| l.overtime.clone())
+                .unwrap();
+            assert_eq!(basis.premium_bp, kept, "{premium}");
+        }
     }
 
     /// T-0218, the example of the card: basic 12 000, full wage 16 850, 48 hours over five days.

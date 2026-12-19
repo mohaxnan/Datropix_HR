@@ -514,6 +514,28 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT e.tenant_id, e.id, DATE '2026-02-01', 60, p.marker FROM e, p"
         ),
     },
+    // T-0237 (0067): an attendance policy, and whom one covers (policy and employee in the same statement).
+    // The position comes from the tag, so a second insert of the same tenant takes another one.
+    TenantTable {
+        name: "public.time_policies",
+        insert: with_params!(
+            "INSERT INTO time_policies (tenant_id, kind, name, position, applies_to_all, rules) \
+             SELECT tenant_id, 'EXCUSE', left(marker || ' ' || tag, 100), \
+             1 + (('x' || left(md5(tag), 6))::bit(24)::int % 999), true, '{}'::jsonb FROM p"
+        ),
+    },
+    TenantTable {
+        name: "public.time_policy_targets",
+        insert: with_params!(
+            employee_cte!(),
+            ", pol AS (INSERT INTO time_policies (tenant_id, kind, name, position, applies_to_all, rules) \
+                 SELECT e.tenant_id, 'PUNCH_CORRECTION', left(p.marker || ' ' || p.tag, 100), \
+                 1 + (('x' || left(md5(p.tag), 6))::bit(24)::int % 999), false, '{}'::jsonb FROM e, p \
+                 RETURNING tenant_id, id) \
+             INSERT INTO time_policy_targets (tenant_id, policy_id, employee_id) \
+             SELECT pol.tenant_id, pol.id, e.id FROM pol, e"
+        ),
+    },
     // T-0149 attendance month: the sheet, its version and the employee are created in the same statement. A
     // difference needs a confirmed version: it points at the tenant's own one (seed_tenant).
     TenantTable {
@@ -1253,6 +1275,8 @@ pub enum FkTarget {
     /// T-0200: a work location of B and a waiting employment change of B's employee.
     WorkLocation,
     EmploymentChange,
+    /// T-0237: an attendance policy of B.
+    TimePolicy,
 }
 
 /// I-SQL-7: one probe per foreign key between two tenant tables. Run as a runtime role inside tenant
@@ -1538,6 +1562,25 @@ pub const FK_PROBES: &[FkProbe] = &[
                     withdrawn_by_membership_id = $1::uuid, withdraw_reason = 'Synthetic reason' WHERE tenant_id = $2 \
                     AND id = (SELECT id FROM time_overtime_requests WHERE tenant_id = $2 AND status = 'APPROVED' \
                     ORDER BY id LIMIT 1)",
+    },
+    // T-0237 (0067): whom an attendance policy covers.
+    FkProbe {
+        constraint: "public.time_policy_targets.time_policy_targets_policy_fk",
+        target: FkTarget::TimePolicy,
+        statement: "INSERT INTO time_policy_targets (tenant_id, policy_id, employee_id) \
+                    SELECT $2, $1::uuid, e.id FROM employees e WHERE e.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.time_policy_targets.time_policy_targets_org_unit_fk",
+        target: FkTarget::OrgUnit,
+        statement: "INSERT INTO time_policy_targets (tenant_id, policy_id, org_unit_id) \
+                    SELECT $2, p.id, $1::uuid FROM time_policies p WHERE p.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.time_policy_targets.time_policy_targets_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO time_policy_targets (tenant_id, policy_id, employee_id) \
+                    SELECT $2, p.id, $1::uuid FROM time_policies p WHERE p.tenant_id = $2 LIMIT 1",
     },
     FkProbe {
         constraint: "public.time_punches.time_punches_employee_fk",

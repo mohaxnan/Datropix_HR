@@ -947,6 +947,7 @@ async fn setting_rights_follow_the_key_group_and_meta_comes_from_audit() {
             // They limit what may be asked for; each request is still approved by a person (T-0207).
             (settings::SHORT_ABSENCE_MONTH_MINUTES, true),
             (settings::SHORT_ABSENCE_OVER_LIMIT, true),
+            (settings::OVERTIME_TIME_OFF_VALID_DAYS, true),
             (settings::NOTIFY_ON_PUBLISH, true),
         ]
     );
@@ -996,6 +997,7 @@ async fn setting_rights_follow_the_key_group_and_meta_comes_from_audit() {
             settings::LATE_ROUNDING_MINUTES,
             settings::SHORT_ABSENCE_MONTH_MINUTES,
             settings::SHORT_ABSENCE_OVER_LIMIT,
+            settings::OVERTIME_TIME_OFF_VALID_DAYS,
             settings::NOTIFY_ON_PUBLISH,
         ]
     );
