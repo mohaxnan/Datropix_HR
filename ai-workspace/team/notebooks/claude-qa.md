@@ -1443,3 +1443,6 @@
 - 2026-12-19: fast lane #561 (T-0231 web + slice 2 move screens) @ 9bae8a79 → APPROVE, merged locally (noreply) onto 69b81bad; q561-1..5;
   card → done, BOARD ✅. Lesson: for a "move with expected version" dialog, check the version sent comes from the dialog's own fresh read
   (not the list row) and that every refusal that means "changed meanwhile" triggers a re-read before the next send.
+- 2026-12-19: fast lane #565 (T-0235 slice 2 web) @ 810a765f → APPROVE, merged locally (noreply) onto 3854e93c (main unmoved); q565-1..4.
+  Lesson: for an a11y description built from ids (`aria-describedby`), check each id points at text already visible in the same row for
+  that reader, and what happens when a referenced element is not rendered for a reader with fewer rights.

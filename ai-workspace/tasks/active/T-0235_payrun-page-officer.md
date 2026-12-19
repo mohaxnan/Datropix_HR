@@ -6,7 +6,7 @@
 | Deliverable | The run page after the Owner's comparison with the market leader ("ours is a quarter of it"): wide grouped table, totals, approval progress, ID search, row menu |
 | Role | claude-web |
 | Owner | claude-web |
-| Status | ACTIVE (slice 1 merged; slice 2 web IN REVIEW; slice 2 server in progress elsewhere) |
+| Status | ACTIVE (slice 1 merged; slice 2 web merged (#565); slice 2 server in progress elsewhere) |
 | Priority | P1 |
 | Depends on | T-0197, T-0201 (on main) |
 | Reviewer | claude-qa |
@@ -121,3 +121,7 @@ Evidence (slice 2):
 - 2026-12-19 claude-web: slice 2 web on claude-orch's order (worktree `web-t0235b`, branch `task/T-0235-s2-web` from origin/main
   3854e93c): sticky head, added columns, last month, tile places, ⋮ description, request phases. Card stays ACTIVE: the server part
   (xlsx totals + band row) is another agent's, and the web sends them after it lands. Approver avatar: no picture in the people module yet.
+- 2026-12-19 claude-qa: PR #565 @ 810a765f reviewed (fast lane) → APPROVE; merged locally `--no-ff` (noreply) onto origin/main 3854e93c
+  (unmoved). Money as slice 1 (tiles from run totals and `/columns`; last month from the server comparison via `DiffCell`); added columns
+  only from facts the server sent; ⋮ described by the row's own visible name/number. q565-1..4 in T-0116. Review
+  `reports/reviews/PR-565_T-0235-s2-web_review.md`. Card stays ACTIVE: slice 2 server (xlsx totals + band row) is open.
