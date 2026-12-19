@@ -5170,12 +5170,13 @@ async fn the_salary_table_downloads_as_it_was_asked_for() {
     .await
     .unwrap();
     tx.rollback().await.unwrap();
-    assert_eq!(audits.len(), 1, "only the file that was made");
-    assert_eq!(
-        audits[0]["employee_ids"],
-        serde_json::json!([w.expat, w.saudi])
-    );
-    assert_eq!(audits[0]["columns"], columns);
+    // The two files that were made (the first and the one with the groups), none of those refused.
+    assert_eq!(audits.len(), 2, "only the files that were made");
+    let first = audits
+        .iter()
+        .find(|audit| audit["employee_ids"] == serde_json::json!([w.expat, w.saudi]))
+        .unwrap();
+    assert_eq!(first["columns"], columns);
     w.db.drop_database().await;
 }
 

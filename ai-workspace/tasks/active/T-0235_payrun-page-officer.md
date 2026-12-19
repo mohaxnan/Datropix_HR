@@ -90,6 +90,8 @@ totals he checks first, who has approved and who still has to, search by ID numb
   net, column order), `run_table.rs` (group totals per row and total row, band spans = header width, merged band cell in the workbook),
   `payroll_db.rs::columns_carry_their_group_and_the_groups_add_up` (component, deleted component, entries, run totals = run summary, another
   company's component under our code changes nothing, the other company gets 404), and the Excel DB test reads the band row and the totals.
+- CI of bfc35711: red in one place only — the Excel DB test counted ONE audit row, my second download made two (all new checks passed);
+  fixed in the test (two files made, refused ones none).
 - `npm --prefix web run typecheck` → clean. ESLint `--max-warnings=0` on all 19 touched web files → clean.
 - Vitest, one file at a time (`--no-file-parallelism`): payRunTable (new, 16), tableView, runSelection (17), runTable (13),
   cellEntries, amountPanel (11), employeePanel, freeNames (15), editEntry (15), returnedRun, corrections → all green
