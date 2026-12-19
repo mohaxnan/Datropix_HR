@@ -145,6 +145,9 @@ export const FACT_LABELS = [
   'absence_hours',
   'absence_minutes',
   'absence_month',
+  'overtime_date',
+  'overtime_minutes',
+  'overtime_worked',
   'custody_kind',
   'custody_category',
 ] as const;
@@ -215,6 +218,12 @@ const SPECS: Record<string, readonly FactSpec[]> = {
       line: true,
       lineLabel: true,
     },
+  ],
+  // Which day, how much, and what attendance had counted when it was asked (T-0207 slice 2).
+  overtime_request: [
+    { key: 'work_date', label: 'overtime_date', read: date, line: true },
+    { key: 'minutes', label: 'overtime_minutes', read: (value) => (whole(value) ? { kind: 'minutes', minutes: value } : null), line: true },
+    { key: 'worked_minutes', label: 'overtime_worked', read: (value) => (whole(value) ? { kind: 'minutes', minutes: value } : null), line: true, lineLabel: true },
   ],
   loan: [
     { key: 'kind', label: 'loan_kind', read: names('loanKind') },

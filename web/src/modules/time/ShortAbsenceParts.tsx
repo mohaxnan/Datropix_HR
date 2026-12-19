@@ -43,8 +43,11 @@ export function useMayWithdraw(): (absence: ShortAbsence) => boolean {
   return (absence) => mayWithdraw(absence, who, Date.now());
 }
 
-/** Who took it back, when and why. The API names a membership only, so "you" or nobody. */
-export function WithdrawalNote({ absence }: { absence: ShortAbsence }) {
+/**
+ * Who took it back, when and why. The API names a membership only, so "you" or nobody. `words`: the short
+ * absence's sentences or the overtime request's (both records carry the same withdrawal).
+ */
+export function WithdrawalNote({ absence, words = 'short' }: { absence: Pick<ShortAbsence, 'withdrawal'>; words?: 'short' | 'overtime' }) {
   const { t } = useTimeTranslation();
   const dates = useDateFormatters();
   const me = useMyMembershipId();
@@ -53,7 +56,7 @@ export function WithdrawalNote({ absence }: { absence: ShortAbsence }) {
   const date = dates.instant(withdrawal.withdrawn_at);
   return (
     <>
-      <p>{t(me !== null && withdrawal.withdrawn_by_membership_id === me ? 'short.withdrawn.byYou' : 'short.withdrawn.at', { date })}</p>
+      <p>{t(me !== null && withdrawal.withdrawn_by_membership_id === me ? `${words}.withdrawn.byYou` : `${words}.withdrawn.at`, { date })}</p>
       <p className="break-words">{t('short.withdrawn.reason', { reason: withdrawal.reason })}</p>
     </>
   );

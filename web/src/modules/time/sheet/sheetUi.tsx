@@ -233,6 +233,7 @@ export function useSheetText() {
     if (value.overtime_accepted_minutes > 0) parts.push(t('diff.accepted', { value: duration(value.overtime_accepted_minutes) }));
     if (value.overtime_refused_minutes > 0) parts.push(t('diff.refused', { value: duration(value.overtime_refused_minutes) }));
     if (value.overtime_waiting_minutes > 0) parts.push(t('diff.waiting', { value: duration(value.overtime_waiting_minutes) }));
+    if (value.overtime_requested_minutes != null) parts.push(t('diff.requested', { value: duration(value.overtime_requested_minutes) }));
     return parts.join(' · ');
   };
   /** Who decided, and when. Only the account owner can have decided his own record, and then it says so (spec §2). */

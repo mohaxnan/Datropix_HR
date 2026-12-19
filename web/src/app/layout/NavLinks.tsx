@@ -16,6 +16,7 @@ import {
   InboxIcon,
   type LucideIcon,
   NetworkIcon,
+  TimerIcon,
   TimerOffIcon,
   TreePalmIcon,
   SettingsIcon,
@@ -119,6 +120,7 @@ const SELF_SERVICE_NAV: NavGroup[] = [
       { href: '/me/schedule', labelKey: 'nav.me.schedule', icon: CalendarClockIcon },
       { href: '/time/attendance', labelKey: 'nav.time.mine', icon: CalendarCheckIcon },
       { href: '/time/short-absences', labelKey: 'nav.time.short', icon: TimerOffIcon },
+      { href: '/time/overtime-requests', labelKey: 'nav.time.overtime', icon: TimerIcon },
       { href: '/requests', labelKey: 'nav.approvals.mine', icon: FileTextIcon },
       { href: '/letters/mine', labelKey: 'nav.approvals.letters', icon: FileBadgeIcon },
       { href: '/custody/mine', labelKey: 'nav.approvals.custody', icon: PackageCheckIcon },
@@ -176,6 +178,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { href: '/time/attendance', labelKey: 'nav.time.mine', icon: CalendarCheckIcon },
       { href: '/time/short-absences', labelKey: 'nav.time.short', icon: TimerOffIcon },
+      { href: '/time/overtime-requests', labelKey: 'nav.time.overtime', icon: TimerIcon },
       { href: '/time/board', labelKey: 'nav.time.board', icon: ClockIcon },
       { href: '/time/roster', labelKey: 'nav.time.roster', icon: CalendarRangeIcon },
       { href: '/time/punches', labelKey: 'nav.time.punches', icon: FingerprintIcon },

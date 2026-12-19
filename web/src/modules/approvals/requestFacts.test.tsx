@@ -219,6 +219,30 @@ describe('facts of the built-in request types (T-0184)', () => {
     expectNothingRaw(facts);
   });
 
+  it('overtime_request: the line has the day, the minutes asked for and what was counted when asked (T-0207)', async () => {
+    const facts = { work_date: '2026-12-14', minutes: 180, worked_minutes: 120 };
+    expect(readFacts('overtime_request', facts)).toMatchObject({
+      rows: [
+        { label: 'overtime_date', value: { kind: 'date' } },
+        { label: 'overtime_minutes', value: { kind: 'minutes', minutes: 180 } },
+        { label: 'overtime_worked', value: { kind: 'minutes', minutes: 120 } },
+      ],
+      hidden: 0,
+    });
+    // Asked before the day: nothing was counted yet, and the fact is simply not there.
+    expect(readFacts('overtime_request', { work_date: '2026-12-14', minutes: 60 }).rows).toHaveLength(2);
+    const { client, db } = mockApi();
+    const request = makeBuiltIn(db, 'overtime_request', facts);
+    renderScreen(<InboxPage />, { client, permissions: NOBODY });
+    const table = await screen.findByRole('table', { name: /بانتظار قراري|تنتظر/ });
+    const row = within(table)
+      .getAllByRole('link')
+      .find((link) => link.getAttribute('data-request-link') === request.id)!
+      .closest('tr')!;
+    expect(row).toHaveTextContent('14 ديسمبر 2026 · 3 ساعات · المحسوب وقت الطلب ساعتان');
+    expectNothingRaw(facts);
+  });
+
   it('the page says that something is missing instead of showing the key', async () => {
     const { client, db } = mockApi();
     const request = makeBuiltIn(db, 'loan', { principal: 100_000, brand_new_total: 999_999 });

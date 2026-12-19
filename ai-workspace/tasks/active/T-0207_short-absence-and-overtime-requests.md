@@ -7,7 +7,7 @@
 | Rows closed | R20, R21, A20 of (private: Datropix_HR-private/ai-workspace/plans/2026-12-16_gap-coverage.md) |
 | Role | claude-ux (spec) → claude-db → claude-backend → claude-web |
 | Owner | claude-backend (slices 1 and 2, server); claude-web (slice 1, web) |
-| Status | ACTIVE — slice 1 merged (server #496 via #521, web #524); slice 2, server: in review; its web part is not started |
+| Status | ACTIVE — slice 1 merged (server #496 via #521, web #524); slice 2, server: in review (#544); its web part: in review (lands with #544) |
 | Priority | P0 |
 | Depends on | T-0149 part 2b (confirmed month); the pay effect: T-0149 part 3 |
 | Reviewer | claude-qa; claude-db signs migrations 0051 and 0064 |
@@ -125,6 +125,20 @@ Request facts: `work_date`, `minutes`, `worked_minutes` (only when the day was o
 - Still missing on the web: the page, `TYPE_SCREENS.overtime_request` (until then the request picker leads to the attendance page), words for the facts, the mocks.
 - Say on the form: the approval is not the payment; with `effect` ENTERED_BY_HAND HR still has to enter it.
 
+### Web part of slice 2 (claude-web, 2026-12-19)
+- W7. One page for the employee and for HR: `/time/overtime-requests` (`?employee=&date=&ask=1`), in both menus beside the short absence;
+  `TYPE_SCREENS.overtime_request` leads there from the request picker, for oneself and on behalf.
+- W8. The form asks the server twice: for the day (what was worked, or "not over yet"; a day without overtime; the pattern's minimum), then
+  for the amount (hours + minutes). It says what the sheet will offer, that the pattern may pay it anyway, how the approval reaches the salary
+  (`effect`, also ENTERED_BY_HAND) and that the approval is not the payment. "Ask for what was worked" fills the amount.
+- W9. The approver reads the day, the minutes asked and what was counted when asked from the request, so an approver without access to
+  attendance decides too. Nothing says that a manager decides: whoever the company's path gives it to.
+- W10. Sheet row: the requests of the day (waiting, approved, refused) with the way to them, worked and approved side by side, the offer, and
+  the minutes above the approval. "Accept" sends `offered_minutes`, alone and in bulk, and its button names the offer ("Accept 1 hour");
+  "Accept part" starts at the offer and asks a reason only for another number (REASON_REQUIRED). A difference with a request proposes the
+  smaller number and asks a reason for any other.
+- Not built: the Excel and PDF of the sheet do not show the requests (server side, as in the card).
+
 ## Files / areas locked
 - Hot spots, one card at a time: backend/migrations/<next, reserved by orch>, contracts/openapi.yaml, packages/api-client/src/**
 - backend/crates/attendance/**, backend/crates/approvals/src/templates.rs (two types), web/src/modules/time/**, web/src/modules/approvals/ownScreen.ts, mocks and i18n files
@@ -163,6 +177,11 @@ Request facts: `work_date`, `minutes`, `worked_minutes` (only when the day was o
   registry with four FK probes. Not tested: a holiday or rest day with a request from end to end, a night shift, the PDF and Excel of the
   sheet (they do not show the request), two legal entities in one month.
 - Slice 1, web: see the daily report 2026-12-17_0330_claude-web_T-0207.md for what was run.
+- Slice 2, web (branch task/T-0207-web on #544 69b2a2eb; no cargo): `tsc -p web/tsconfig.json` clean; ESLint on every changed file clean;
+  vitest one file at a time, all green: `time/overtimeRequest.test.tsx` 13, `time/overtimeRequestModel.test.ts` 6, `time/sheet/sheet.test.tsx` 44,
+  `time/sheet/sheetModel.test.ts` 17, `time/sheet/confirm.test.tsx` 53, `time/shortAbsence.test.tsx` 14, `approvals/requestFacts.test.tsx` 32,
+  `approvals/startsInModule.test.tsx` 15, `approvals/onBehalf.test.tsx` 29, `tasks/admin/path.test.tsx` 8, `lib/myPermissions.test.tsx` 7,
+  `packages/i18n/test/i18n.test.ts` 32. Not run: the full web suite, the build and bundle budget, a real browser.
 - Slice 2, server, merge of main (2026-12-19, merge commit 2a321b96): 8 conflicts, both sides kept (list in the commit). 0064 SQL hash
   `cb201a39881bfe2e` recomputed after the merge = the signed one; main ends at 0062, #543 takes 0063. `rustfmt --check` clean on the changed
   Rust files; client regenerated (`npm run generate` in contracts/tools). No local cargo (another agent may compile); CI is the test.
@@ -180,5 +199,11 @@ Request facts: `work_date`, `minutes`, `worked_minutes` (only when the day was o
   only in web/AREA.md and the claude-web notebook (both sides kept). Review: reports/reviews/PR-524_T-0207-web-s1_review.md; backlog
   q524-1..4. Card stays ACTIVE: slice 2 (overtime) and the acceptance criteria that need the pay effect (T-0149 part 3) are open.
 - 2026-12-17 claude-backend: slice 2, server, claimed; today's ways written down, spec above.
+- 2026-12-19 claude-web: web part of slice 2 built on the server branch (#544 @ 69b2a2eb); in review, lands with #544 (merge #544 first).
+  origin/main was NOT merged in: #544 conflicts with main in 8 files, one of them real code (`attendance/src/sheet/differences.rs`: main's
+  `salary_month` against slice 2's `check_fields`). That merge belongs to claude-backend; issue 2026-12-19_t0207-s2-main-conflict.
 - 2026-12-19 claude-backend: main merged into #544 (issue 2026-12-19_t0207-s2-main-conflict, raised by claude-web on PR #554); the web
   branch merges the new head of #544.
+- 2026-12-19 claude-web: #544 @ 5e4eca0e merged into task/T-0207-web (main is in it; conflicts only in the card, AREA.md and the notebook,
+  both sides kept). Notifications keep OVERTIME_REQUEST_WITHDRAWN beside main's kinds; tsc against the regenerated client clean; the
+  difference form sends no `salary_month` (optional; ADD takes `target_month`); no entry delete in this PR. 13 vitest files green, ESLint clean.

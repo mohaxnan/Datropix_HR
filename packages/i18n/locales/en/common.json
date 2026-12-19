@@ -58,7 +58,8 @@
       "shifts": "Work patterns",
       "roster": "Roster",
       "special": "Special cases",
-      "short": "Short absence"
+      "short": "Short absence",
+      "overtime": "Overtime requests"
     },
     "payroll": {
       "group": "Payroll",

@@ -17,6 +17,15 @@ export const TIME_PATHS = {
     }).toString();
     return query ? `/time/short-absences?${query}` : '/time/short-absences';
   },
+  /** Overtime requests (T-0207 slice 2): the same query as `shortAbsences`. */
+  overtimeRequests: ({ employee, date, ask }: { employee?: string; date?: string; ask?: boolean } = {}) => {
+    const query = new URLSearchParams({
+      ...(employee ? { employee } : {}),
+      ...(date ? { date } : {}),
+      ...(ask ? { ask: '1' } : {}),
+    }).toString();
+    return query ? `/time/overtime-requests?${query}` : '/time/overtime-requests';
+  },
   /** The monthly attendance sheet of one legal entity (T-0149); `/time/summary?month=` leads here. */
   sheet: (entity?: string | null, month?: string | null) => {
     const query = new URLSearchParams({ ...(entity ? { entity } : {}), ...(month ? { month } : {}) }).toString();

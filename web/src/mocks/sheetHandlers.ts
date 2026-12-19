@@ -24,6 +24,7 @@ import type {
   TimeSheetListItem,
 } from '@/modules/time/sheet/sheetTypes';
 import { MOCK_LEGAL_ENTITIES, employeeId } from './peopleData';
+import { approvedOvertime } from './overtimeRequestHandlers';
 import { coveredMinutes } from './shortAbsenceHandlers';
 import { type TimeDb, computeDay } from './timeHandlers';
 
@@ -152,7 +153,7 @@ function seedConfirmed(db: SheetDb) {
       work_date: item.work_date,
       decision: overtime ? 'ACCEPTED' : 'CONFIRMED',
       facts_key: item.facts_key,
-      ...(overtime ? { accepted_minutes: item.overtime?.minutes ?? 0 } : {}),
+      ...(overtime ? { accepted_minutes: item.overtime?.offered_minutes ?? item.overtime?.minutes ?? 0 } : {}),
     });
   }
   confirmSheet(db, current, false, null);
@@ -315,8 +316,13 @@ interface Day {
   overtime: number;
   /** Taken out of the late and early minutes by an approved short absence (T-0207). */
   excused: number;
+  /** What an approved overtime request asks for; null = none (T-0207 slice 2). */
+  requested: number | null;
   noPattern: boolean;
 }
+
+/** The proposal: the smaller of the worked and the approved minutes, all of them without a request. */
+const offerOfDay = (day: Pick<Day, 'overtime' | 'requested'>) => (day.requested === null ? day.overtime : Math.min(day.overtime, day.requested));
 
 const DAY_END = 17 * 60;
 /** Minutes after the end of the day that count as overtime in the mock. */
@@ -360,12 +366,14 @@ function dayOf(db: SheetDb, employee: Employee, date: string): Day {
     excused: covered.late + covered.early,
     short: 0,
     overtime: !noPattern && day.status === 'PRESENT' && complete && beyond >= OVERTIME_FROM ? beyond : 0,
+    requested: approvedOvertime(db.time, employee.id, date),
     noPattern,
   };
 }
 
+// An approved or withdrawn overtime request changes the facts: the earlier answer no longer counts (T-0207).
 const factsOf = (day: Day, type: DecidableType) =>
-  [type, day.status, day.checkIn, day.checkOut, day.late, day.early, day.short, day.overtime].join('/');
+  [type, day.status, day.checkIn, day.checkOut, day.late, day.early, day.short, day.overtime, day.requested ?? '-'].join('/');
 
 function daysOf(db: SheetDb, scope: Scope, employee: Employee): Day[] {
   if (!scope.computedTo) return [];
@@ -412,6 +420,9 @@ function itemsOf(db: SheetDb, scope: Scope, employee: Employee): SheetItem[] {
       short_absences: db.time.short.rows
         .filter((row) => row.employee_id === employee.id && row.work_date === day.date && (row.status === 'PENDING' || row.status === 'APPROVED'))
         .map(({ id, approval_request_id, starts_at, ends_at, status }) => ({ id, approval_request_id, starts_at, ends_at, status })),
+      overtime_requests: db.time.overtime.rows
+        .filter((row) => row.employee_id === employee.id && row.work_date === day.date && ['PENDING', 'APPROVED', 'REJECTED'].includes(row.status))
+        .map(({ id, approval_request_id, minutes, status }) => ({ id, approval_request_id, minutes, status })),
       deducted_minutes: 0,
       overtime: null,
       correction: null,
@@ -438,6 +449,8 @@ function itemsOf(db: SheetDb, scope: Scope, employee: Employee): SheetItem[] {
           type === 'OVERTIME'
             ? {
                 minutes: day.overtime,
+                offered_minutes: offerOfDay(day),
+                requested_minutes: day.requested,
                 accepted_by_pattern: false,
                 over_cap_minutes: Math.max(0, day.overtime - 180),
                 accepted_this_year_minutes: db.decisions
@@ -656,6 +669,7 @@ function valueOf(db: SheetDb, scope: Scope, employee: Employee, day: Day): Sheet
     overtime_accepted_minutes: accepted,
     overtime_refused_minutes: overtime ? day.overtime - accepted : 0,
     overtime_waiting_minutes: overtime ? 0 : day.overtime,
+    overtime_requested_minutes: day.overtime > 0 ? day.requested : null,
   };
 }
 
@@ -722,7 +736,19 @@ function reconcile(db: SheetDb, entity: string) {
         // A month without punches has nothing to compare until a punch arrives.
         const noPunch = version.sheet.without_effect && !after.check_in && !after.check_out;
         const base = settled ? { ...settled.after, ...ACCEPTED_LATER } : before && { ...before, ...ACCEPTED_LATER };
-        const same = base ? JSON.stringify(base) === JSON.stringify({ ...after, ...ACCEPTED_LATER }) : noPunch || !hasEffect(after);
+        const plain = (value: SheetDayValue) => JSON.stringify({ ...value, ...ACCEPTED_LATER, overtime_requested_minutes: null });
+        const requestOnly = base !== null && plain(base) === plain(after);
+        const accepted = (settled ?? { after: before }).after?.overtime_accepted_minutes ?? 0;
+        // A request changes something only where the answer could change (T-0207): an approval that offers no more than
+        // was accepted, and a withdrawal on a day where nothing was accepted, change nothing.
+        const identical = base !== null && JSON.stringify(base) === JSON.stringify({ ...after, ...ACCEPTED_LATER });
+        const same = base
+          ? identical ||
+            (requestOnly &&
+              (after.overtime_requested_minutes == null
+                ? accepted === 0
+                : Math.min(after.overtime_waiting_minutes, after.overtime_requested_minutes) <= accepted))
+          : noPunch || !hasEffect(after);
         if (same) {
           if (pending) Object.assign(pending, { status: 'VOID', decided_at: db.now() });
           continue;
@@ -747,7 +773,18 @@ function reconcile(db: SheetDb, entity: string) {
           work_date: day.date,
           person: employee.id,
           employee: refOf(employee),
-          cause: before === null ? 'EXCLUSION' : (before.excused_minutes ?? 0) !== (after.excused_minutes ?? 0) ? 'SHORT_ABSENCE' : after.status === 'ON_LEAVE' ? 'LEAVE' : after.status === 'HOLIDAY' ? 'HOLIDAY' : 'PUNCH',
+          cause:
+            before === null
+              ? 'EXCLUSION'
+              : requestOnly
+                ? 'OVERTIME_REQUEST'
+                : (before.excused_minutes ?? 0) !== (after.excused_minutes ?? 0)
+                  ? 'SHORT_ABSENCE'
+                  : after.status === 'ON_LEAVE'
+                    ? 'LEAVE'
+                    : after.status === 'HOLIDAY'
+                      ? 'HOLIDAY'
+                      : 'PUNCH',
           status: 'PENDING',
           before,
           added_to_month: null,
@@ -805,7 +842,10 @@ function decideDifference(db: SheetDb, row: StoredDifference, input: SheetDiffer
   const add = input.action === 'ADD';
   if (add && waiting > 0 && minutes === null) throw invalid('accepted_minutes', 'REQUIRED');
   if (minutes !== null && (!add || waiting === 0 || minutes < 0 || minutes > waiting)) throw invalid('accepted_minutes', 'INVALID_VALUE');
-  if (!reason && (!add || (minutes !== null && minutes < waiting))) throw invalid('reason', 'REQUIRED');
+  // The proposal is the smaller of the two numbers, or the waiting one without a request (T-0207).
+  const requested = row.after.overtime_requested_minutes ?? null;
+  const proposal = requested === null ? waiting : Math.min(waiting, requested);
+  if (!reason && (!add || (minutes !== null && minutes !== proposal))) throw invalid('reason', 'REQUIRED');
   if (reason && (reason.length < 3 || reason.length > 300)) throw invalid('reason', 'INVALID_LENGTH');
   const target = targetOf(db, row);
   if (add) {
@@ -899,8 +939,9 @@ function check(db: SheetDb, scope: Scope, input: SheetDecisionInput, seen: Set<s
   const reason = input.reason?.trim() ?? '';
   const minutes = input.accepted_minutes ?? null;
   if (input.decision === 'ACCEPTED' ? minutes === null || minutes < 1 || minutes > day.overtime : minutes !== null) return 'INVALID_MINUTES';
+  // Accepting other minutes than the offer needs a reason (T-0207): fewer, or more than an approved request.
   const needs =
-    ['EXCUSED', 'REFUSED', 'NOT_A_WORK_DAY', 'WAIVED'].includes(input.decision) || (input.decision === 'ACCEPTED' && minutes! < day.overtime);
+    ['EXCUSED', 'REFUSED', 'NOT_A_WORK_DAY', 'WAIVED'].includes(input.decision) || (input.decision === 'ACCEPTED' && minutes !== offerOfDay(day));
   if (needs && reason === '') return 'REASON_REQUIRED';
   return reason !== '' && (reason.length < 3 || reason.length > 300) ? 'INVALID_REASON' : null;
 }

@@ -10,6 +10,7 @@ import { useDateFormatters } from '@/lib/date';
 import { cn } from '@/lib/utils';
 import { LeaveApprovalDetails, isLeaveApproval } from '@/modules/leave/LeaveApprovalDetails';
 import { CorrectionApprovalDetails, isCorrectionApproval } from '@/modules/time/CorrectionApprovalDetails';
+import { OvertimeRequestApprovalDetails, isOvertimeRequestApproval } from '@/modules/time/OvertimeRequestApprovalDetails';
 import { ShortAbsenceApprovalDetails, isShortAbsenceApproval } from '@/modules/time/ShortAbsenceApprovalDetails';
 import { RequestTasks } from '@/modules/tasks/RequestTasks';
 import { PayrollApprovalDetails, isPayrollApproval } from '@/modules/payroll/PayrollApprovalDetails';
@@ -134,6 +135,9 @@ export function RequestDetailPage({ id }: { id: string }) {
       {isShortAbsenceApproval(request) ? (
         <ShortAbsenceApprovalDetails request={request} employeeName={request.subject ? person(request.subject) : t('fact.noName')} />
       ) : null}
+      {isOvertimeRequestApproval(request) ? (
+        <OvertimeRequestApprovalDetails request={request} employeeName={request.subject ? person(request.subject) : t('fact.noName')} />
+      ) : null}
       {isPayrollApproval(request) ? <PayrollApprovalDetails request={request} /> : null}
       <AnswersSection
         fields={state.data.form_fields}
@@ -146,8 +150,14 @@ export function RequestDetailPage({ id }: { id: string }) {
           request={request}
           typeName={typeName}
           withheld={state.data.facts_withheld === true}
-          // A form's answers are shown above and its facts are copies of them; the payroll run and the short absence have their own cards.
-          showFacts={!isPayrollApproval(request) && !isShortAbsenceApproval(request) && (isBuiltInType(request.request_type_code) || state.data.form_fields.length === 0)}
+          // A form's answers are shown above and its facts are copies of them; the payroll run, the short absence and the
+          // overtime request have their own cards.
+          showFacts={
+            !isPayrollApproval(request) &&
+            !isShortAbsenceApproval(request) &&
+            !isOvertimeRequestApproval(request) &&
+            (isBuiltInType(request.request_type_code) || state.data.form_fields.length === 0)
+          }
         />
         <PathSection detail={state.data} onReminder={(next) => setData({ ...state.data, ...next })} onStale={reload} />
       </div>
