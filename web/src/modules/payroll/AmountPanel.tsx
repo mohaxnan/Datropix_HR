@@ -162,8 +162,8 @@ export function AmountPanel({
           ) : (
             <Lines {...parts} title={columnLabel} lines={lines} total={lines.reduce((sum, line) => sum + line.amount, 0)} />
           )}
-          {column === 'basic' && payslip.work_days ? <WorkDaysSection days={payslip.work_days} /> : null}
-          {column === 'deductions' || column === 'net' ? <CarriedForwardSection lines={carriedOf(payslip)} /> : null}
+          {(column === 'basic' || column === 'EARNING:BASIC') && payslip.work_days ? <WorkDaysSection days={payslip.work_days} /> : null}
+          {column === 'deductions' || column === 'deductionTotal' || column === 'net' ? <CarriedForwardSection lines={carriedOf(payslip)} /> : null}
           <div>
             <Button type="button" variant="outline" className="max-md:h-11" onClick={() => leaveFor(onWhole)}>
               {t('amount.whole')}

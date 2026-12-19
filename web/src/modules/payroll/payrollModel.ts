@@ -120,18 +120,26 @@ export function itemColumns(
   payslips: ReadonlyArray<Pick<Payslip, 'lines'>>,
   order: ReadonlyArray<Pick<RunColumn, 'code' | 'kind'>>,
 ): Record<ItemGroup, RunItem[]> {
+  const sorted = runItems(payslips, order);
+  return {
+    allowances: sorted.filter((item) => itemGroupOf(item) === 'allowances'),
+    deductions: sorted.filter((item) => itemGroupOf(item) === 'deductions'),
+  };
+}
+
+/** Every item that occurs in the payslips, each once, in the order of the run's `columns` (the others after them). */
+export function runItems(
+  payslips: ReadonlyArray<Pick<Payslip, 'lines'>>,
+  order: ReadonlyArray<Pick<RunColumn, 'code' | 'kind'>>,
+): RunItem[] {
   const items = new Map<string, RunItem>();
   for (const line of payslips.flatMap((payslip) => payslip.lines)) {
     if (!items.has(itemKey(line))) items.set(itemKey(line), line);
   }
   const place = new Map(order.map((column, index) => [itemKey(column), index]));
-  const sorted = [...items.entries()]
+  return [...items.entries()]
     .sort(([a], [b]) => (place.get(a) ?? order.length) - (place.get(b) ?? order.length))
     .map(([, item]) => item);
-  return {
-    allowances: sorted.filter((item) => itemGroupOf(item) === 'allowances'),
-    deductions: sorted.filter((item) => itemGroupOf(item) === 'deductions'),
-  };
 }
 
 /** One payslip's amount per {@link itemKey} (sick pay comes in several lines of one code). */

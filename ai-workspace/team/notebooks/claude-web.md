@@ -1090,3 +1090,16 @@
   `db.places` keeps `carry` / `carrySteps`; `step()` now spreads the old place (it dropped new fields before).
 - Bash here refuses `for` loops with `$f`, `$(…)`, `cd … && git`, and node `-e` with braces in quotes: one command per call, `git -C`, Edit tool.
 - Fresh worktree: own `npm ci --ignore-scripts` (~4 min); tsc ~3 min; each payroll test file 1–3 min alone.
+
+## 68. 2026-12-19 — T-0235 web slice 1: pay run page a payroll officer recognises (IN REVIEW, branch `task/T-0235-payrun-table`)
+- `TableView.layout`: `grouped` (default on a wide screen, also for old stored views without a layout) | `compact` (the T-0201 table,
+  column chooser only there). A phone never shows bands. `TOTAL_COLUMNS` = `gross`, `deductionTotal` (ColumnIds, sortable, not in the file).
+- `groupedTable.ts`: `groupedItems` (every EARNING/DEDUCTION item, `/columns` order via `runItems`), `groupedColumns` (bands, total last),
+  `salaryAndAdditions` (tiles; `lineSource` with `name_ar: null`, because every RunColumn has a printed name).
+- `approvalSteps.ts` + `ApprovalProgress.tsx`: steps of the request's current round; `useRunRequest` (ReturnedRun) reads the request for any
+  non-draft run and `runReturnOf` derives the return from it. A model file must not differ from a component only in case (`approvalProgress.ts`
+  vs `ApprovalProgress.tsx` broke tsc on Windows: TS1261).
+- `useIdSearch`: a 10-digit search asks `/v1/people/employees?q=` (exact ID match on the server, `people.employee.read` only).
+- `RunRowMenu` (⋮) in the row header on a wide screen, label without the name ("إجراءات أخرى") so `/name/` queries in old tests stay unique.
+- Tests that test the compact table on a wide screen store `layout: 'compact'` for `member-1` (session mocked) before rendering.
+- Basic's printed name in the mock is «الراتب الأساسي», not «الأساسي» (that is the compact column's name).

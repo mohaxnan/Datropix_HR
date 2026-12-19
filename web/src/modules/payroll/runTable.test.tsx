@@ -49,6 +49,8 @@ function setWidth(wide: boolean) {
 
 const rowOf = async (api: Setup) => within(await screen.findByRole('table', TABLE)).getByRole('row', { name: new RegExp(api.name) });
 const bar = () => screen.queryByRole('region', { name: 'لم يُحسب بعد' });
+/** Buttons of a row other than an amount and the row's ⋮ menu (whose items follow the rights, payRunTable.test.tsx). */
+const readOnlyButtons = (button: HTMLElement) => !button.hasAttribute('data-amount') && button.getAttribute('aria-haspopup') !== 'menu';
 
 beforeEach(() => {
   window.history.replaceState(null, '', '/');
@@ -248,8 +250,8 @@ describe('a run that cannot be changed', () => {
     api.run.status = status;
     api.show();
     expect(await screen.findByText(words)).toBeInTheDocument();
-    // Only the name and the amounts, which open a panel to read.
-    expect(within(await rowOf(api)).getAllByRole('button').filter((button) => !button.hasAttribute('data-amount')).map((button) => button.textContent)).toEqual([api.name]);
+    // Only the name, the amounts, which open a panel to read, and the row's menu (it offers nothing to change: T-0235).
+    expect(within(await rowOf(api)).getAllByRole('button').filter(readOnlyButtons).map((button) => button.textContent)).toEqual([api.name]);
     expect(screen.queryByText(/اضغط الزر «\+»/)).toBeNull();
   });
 
@@ -258,7 +260,7 @@ describe('a run that cannot be changed', () => {
     await api.calculate();
     api.show(grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead]));
     expect(await screen.findByText(/لا تملك صلاحية تعديله/)).toBeInTheDocument();
-    // Only the name and the amounts, which open a panel to read.
-    expect(within(await rowOf(api)).getAllByRole('button').filter((button) => !button.hasAttribute('data-amount')).map((button) => button.textContent)).toEqual([api.name]);
+    // Only the name, the amounts, which open a panel to read, and the row's menu.
+    expect(within(await rowOf(api)).getAllByRole('button').filter(readOnlyButtons).map((button) => button.textContent)).toEqual([api.name]);
   });
 });

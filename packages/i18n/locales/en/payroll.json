@@ -50,6 +50,8 @@
     "gosi": "GOSI (employee share)",
     "net": "Net",
     "diff": "Change from last month",
+    "gross": "Total salary",
+    "deductionTotal": "Total deductions",
     "kind": "Type",
     "code": "Code",
     "value": "Value",
@@ -179,6 +181,8 @@
   "totals": {
     "label": "Run totals",
     "employees": "Employees",
+    "salaries": "Fixed salaries",
+    "additions": "Additions this month",
     "gross": "Total earnings",
     "deductions": "Total deductions",
     "net": "Net pay",
@@ -1589,6 +1593,49 @@
     },
     "missing_one": "1 column you chose isn't shown because this run doesn't have that item. It returns when a run has it.",
     "missing_other": "{{count}} columns you chose aren't shown because this run doesn't have those items. They return when a run has them."
+  },
+  "wide": {
+    "band": {
+      "employee": "Employee details",
+      "earnings": "Salary and allowances",
+      "deductions": "Deductions",
+      "payment": "Payment"
+    },
+    "layout": {
+      "label": "Table layout",
+      "grouped": "Every item",
+      "compact": "Totals only"
+    },
+    "hint": "Select any amount to see what it is made of, and any column name to sort by it. The ⋮ menu beside each name has what you can do for that employee.",
+    "fileNote": "The Excel file has every item, the net and the payment method, but not the “Total salary” and “Total deductions” columns.",
+    "searchWithId": "Search by name, employee number, department, job title, or national ID / iqama number",
+    "idSearching": "Looking for the holder of this ID number…",
+    "idFailed": "Searching by ID number isn't possible right now. Searching by name and employee number still works."
+  },
+  "rowMenu": {
+    "label": "More actions",
+    "open": "Open this month's pay",
+    "payslip": "Payslip",
+    "file": "Employee file: pay",
+    "add": {
+      "ADDITION": "Add an addition",
+      "DEDUCTION": "Add a deduction",
+      "OVERTIME": "Add overtime"
+    }
+  },
+  "approvalProgress": {
+    "count": "Approved by {{approved}} of {{total}}",
+    "steps": "Approval steps",
+    "step": "Step {{n}}:",
+    "open": "Open the approval request",
+    "state": {
+      "approved": "Approved",
+      "waiting": "Waiting",
+      "returned": "Returned",
+      "rejected": "Rejected",
+      "skipped": "Skipped",
+      "later": "Not reached yet"
+    }
   },
   "payMonth": {
     "title": "Payroll month",

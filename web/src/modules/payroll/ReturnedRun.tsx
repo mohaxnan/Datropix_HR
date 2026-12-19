@@ -3,7 +3,7 @@ import { Link } from '@/app/router';
 import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
-import { useApiLoad } from '@/lib/apiResult';
+import { type LoadState, useApiLoad } from '@/lib/apiResult';
 import { approvalsApi } from '@/modules/approvals/approvalsApi';
 import type { HistoryEntry, RequestDetail } from '@/modules/approvals/approvalsTypes';
 import { APPROVALS_PATHS } from '@/modules/approvals/paths';
@@ -29,14 +29,27 @@ export function sentBackBy(history: readonly HistoryEntry[]): HistoryEntry | nul
   return last?.event === 'RETURN' || last?.event === 'REJECT' ? last : null;
 }
 
-/** Reads the run's request only while the answer matters: a run that is open again, or still waiting. */
-export function useRunReturn(run: Pick<PayrollRun, 'status' | 'approval_request_id'>): RunReturn {
+/** The run's last approval request as this reader may see it; `id` null = the run was never sent. */
+export interface RunRequest {
+  id: string | null;
+  state: LoadState<RequestDetail | null>;
+  reload: () => void;
+}
+
+/** Reads the run's last request, again with every new status of the run: its steps show how far the approval is (T-0235). */
+export function useRunRequest(run: Pick<PayrollRun, 'status' | 'approval_request_id'>): RunRequest {
   const client = useApiClient();
-  const id = run.status === 'CALCULATED' || run.status === 'REVIEWED' ? run.approval_request_id : null;
+  const id = run.status === 'DRAFT' ? null : run.approval_request_id;
   const { state, reload } = useApiLoad<RequestDetail | null>(
     () => (id ? approvalsApi.getRequest(client, id) : Promise.resolve({ data: null, response: new Response() })),
-    [client, id],
+    [client, id, run.status],
   );
+  return { id, state, reload };
+}
+
+/** The answer matters only for a run that is open again, or still waiting. */
+export function runReturnOf(run: Pick<PayrollRun, 'status'>, { id: requestId, state, reload }: RunRequest): RunReturn {
+  const id = run.status === 'CALCULATED' || run.status === 'REVIEWED' ? requestId : null;
   if (!id) return { kind: 'none' };
   if (state.status === 'loading') return { kind: 'loading' };
   if (state.status === 'failed') {
