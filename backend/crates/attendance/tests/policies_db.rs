@@ -267,12 +267,16 @@ async fn the_policy_higher_in_the_list_wins_and_pays_its_rate() {
         .await
         .unwrap();
     }
+    // The reordering above moved its version on.
+    let current = manage::get(&w.module, &caller(&w.hr), default.id)
+        .await
+        .unwrap();
     let error = manage::delete(
         &w.module,
         &caller(&w.owner),
         &meta,
         default.id,
-        default.version,
+        current.version,
     )
     .await
     .unwrap_err();
