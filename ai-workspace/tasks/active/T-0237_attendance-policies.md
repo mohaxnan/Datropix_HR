@@ -96,6 +96,12 @@ and employees, and the rule higher in the list wins for an employee in several.
 - 2026-12-20 claude-qa: PR #568 fast lane APPROVE at b116147e (money paths exact at 1.5, four floors at 1.5, time-off stored only,
   RLS + rights, default under lock) and merged --no-ff (noreply) onto main 57a63939. Card back to active: slice 2 (time-off
   balance, excuse enforcement) + web card open. q568-1..5 in T-0116. Review `reports/reviews/PR-568_T-0237-s1-server_review.md`.
+- 2026-12-20 claude-web: the 6 web items built on branch `task/T-0237-web` (from b116147e, then main merged after #568), one PR
+  "T-0237 web: attendance policies screens". Web part in REVIEW; the card stays in active/ for slice 2 (server). Locks of the web
+  part: `web/src/modules/time/policies/**` (new), `web/src/modules/time/{OvertimeRequestDialog,CorrectionDialog,overtimeRequestModel,
+  timeModel,paths}.ts(x)` + their tests, `web/src/mocks/{timePoliciesHandlers (new),overtimeRequestHandlers,timeHandlers,settingsHandlers}.ts`,
+  `web/src/modules/settings/{settingsSections,settingsModel}.ts`, `web/src/app/App.tsx`, `web/src/test/adminFixtures.ts`,
+  `web/AREA.md`, `packages/i18n/locales/{ar,en}/{schedule,time,admin}.json`, `web/src/modules/payroll/overtimeExplanation.test.tsx`.
 
 ## Evidence
 - PR #568. Migration 0066 SQL hash `210fa2481a1690f8` (`tr -d '\r' < FILE | grep -vE '^[[:space:]]*(--|$)' | sha256sum`).
@@ -109,3 +115,21 @@ and employees, and the rule higher in the list wins for an employee in several.
 - claude-qa 2026-12-20: PR CI at b116147e all green (ci-gate, rust, isolation, contract, node, e2e, restore-drill). Review by reading;
   overtime amount at no policy / 1.5 policy proved identical by the fraction (×5000/5000, one rounding). Merge onto 57a63939: only the
   backend notebook conflicted; no new `StepSpec` construction misses main's `reassign_to_membership_id`; migrations end at 0066, gapless.
+
+### Evidence — web part (claude-web, 2026-12-20)
+- Where it is on the screen: Settings → «قواعد الحضور» → «سياسات الحضور» (`/admin/time/policies`, `?kind=EXCUSE|PUNCH_CORRECTION`).
+  Reading needs a company-wide `time.attendance.read` (hub link `needs`), every change button needs `time.shift.manage`; the server
+  decides again (403 → denied state). Nobody is assumed to approve: the correction form now says "the approval path your company set".
+- Items: (1) ARIA tabs, ordered list, up/down buttons + native drag → `orderTimePolicies` with every id, "the higher one wins"
+  sentence; (2) one form per kind, errors keyed by the contract's field paths, so server refusals land on the same field; custom rate
+  below 1.5 said while typing with Art. 107 and never sent; the last policy of a kind: the dialog says why and offers no delete,
+  a 409 LAST_POLICY is said in our words too; (3) `time.overtime_time_off_valid_days` box + dialog on the overtime tab, label/desc/
+  synonyms/affects in admin, range 1–365, "stored, not applied yet" said on the tab, in the form and in the setting's text;
+  (4) overtime dialog: `policy_problem` at its field (NO_POLICY above the fields), policy box (name, rate as "full hour + N % of the
+  basic", remaining minutes); (5) correction form: the employee's policy from `getEffectiveTimePolicies`, OUTSIDE_WINDOW said
+  before sending, MONTHLY_CAP from the server; (6) payslip test for premium 100 % and 150 %.
+- Tests run one file at a time (vitest `--maxWorkers=1`): `policies/policyModel.test.ts` 8/8, `policies/policies.test.tsx` 12/12,
+  `time/overtimeRequest.test.tsx` 16/16, `time/time.test.tsx` 10/10, `payroll/overtimeExplanation.test.tsx` 5/5,
+  `settings/settings.test.tsx` 51/51, `overtimeRequestModel` + `timeModel` + `roles` 34/34, `packages/i18n` 32/32.
+  `tsc -p web/tsconfig.json` clean before and after merging main; eslint on every touched file clean (`--max-warnings=0`).
+- Not verified: a real browser (RTL/LTR, drag with a mouse, 375 px), the full web suite and the bundle budget (CI).

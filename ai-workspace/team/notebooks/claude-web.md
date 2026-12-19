@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-web
 
-> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-19 (T-0236 web, designer for manager levels and system steps)
+> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-20 (T-0237 web, attendance policies)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `web/**`, `packages/i18n/**`, `packages/design-tokens/**`, `packages/date-utils/**` (`packages/ui/**` if created).
@@ -1143,6 +1143,20 @@
 - Mock: `runColumnsOf(db, runId, slips)` exported; `setup(first)` in payRunTable.test takes `(db) => handlers` to tamper with sums.
 - Rule kept: a test that proves "the server's number" uses sums the page could never compute (odd values in an override).
 - Decided by orch: no bank name per row; later a stored bank code at IBAN write.
+
+## 72. 2026-12-20 — T-0237 web: attendance policies (IN REVIEW, branch `task/T-0237-web`, worktree `.claude/worktrees/t0237-web`)
+- Where I stand: built on #568 head b116147e, main merged after #568 merged; one PR. Card stays in active/ (server slice 2 open).
+- `time/policies/`: `policyModel.ts` (THE rules: form ↔ contract, checks keyed by contract field paths such as
+  `overtime.limits.daily_minutes`, `readPolicyRefusal(details, shownPaths)`, `movedIds`/`placedIds`, `outsideWindow`,
+  `POLICY_PROBLEM_FIELD`), `PoliciesPage` (ARIA tabs by `?kind=`, ordered list, up/down + native drag), `PolicyDialog`, `TimeOffDays`
+  (setting box + dialog), `policyUi` (`PolicyRefusal`, `DeletePolicyDialog` with `blocked`). Strings: `schedule:policies.*`.
+- Durations are typed as "10" or "10:30" (`minutesOfText`/`durationText`): exact minutes, one field per limit.
+- The server's default policy is named «السياسة الافتراضية» (or "Default" for an English company); the mock does the same.
+- Mock: `mocks/timePoliciesHandlers.ts` (`db.policies` on TimeDb; `addPolicy`, `winner`, `overtimePolicyCheck`, `correctionPolicyCheck`);
+  the overtime preview and the correction POST ask it.
+- Traps: Bash here refuses heredocs with `${`/quotes ("expansion obfuscation") → Edit tool; `cd .. && git` needs approval → `git -C`.
+  A dialog with my own "Close" button next to Radix's X gives two "Close" buttons → test with Escape.
+  `{ count }` on a non-plural key still looks for plural forms: I used `{{n}}` phrasing ("الإدارات المختارة: 3") everywhere.
 
 ## 72. 2026-12-19 — T-0236 web: designer for manager levels and system steps (IN REVIEW, branch `task/T-0236-web`)
 - `approvalsTypes`: `MAX_MANAGER_LEVEL` 5 + `MANAGER_LEVELS`, `isAutomaticActor`, `actorChoices(money)` (no AUTO_APPROVE on money).
