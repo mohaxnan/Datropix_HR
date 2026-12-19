@@ -208,6 +208,7 @@ fn manager() -> StepSpec {
         sla_days: 3,
         on_timeout: OnTimeout::Escalate,
         if_no_actor: None,
+        reassign_to_membership_id: None,
     }
 }
 
@@ -220,6 +221,7 @@ fn role(code: &str) -> StepSpec {
         sla_days: 3,
         on_timeout: OnTimeout::Escalate,
         if_no_actor: None,
+        reassign_to_membership_id: None,
     }
 }
 

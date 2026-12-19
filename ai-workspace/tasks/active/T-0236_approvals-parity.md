@@ -63,6 +63,29 @@ tree, nobody decides his own request, a step taken over in the approver's absenc
 - Designer dry-run lists `auto_approved` / `auto_rejected` / `auto_held`.
 - OpenAPI: `StepActor` + 2 values, descriptions; client regenerated. Web keeps working (no exhaustive map over the enum).
 
+## Slice 2 — server (branch task/T-0236-s2-server, no migration)
+- Issue 2026-12-19_2330 fixed: a timeout skip (AUTO_SKIP / AUTO_APPROVE on timeout) asks the module's decide guards first
+  (`engine::module_allows`, true `last_step`); refused → HR admin (else OWNER), history ESCALATE reason `auto_held`, audit
+  `approvals.request.timeout_rule_held`, outcome `Held`, the timeout runs again from then. Money keeps T-0160 (escalate,
+  `timeout_held`), tested again.
+- G6: `on_timeout` REASSIGN + `reassign_to_membership_id` in the step JSON. Save: required with REASSIGN (`REQUIRED`),
+  `sla_days` > 0 (`REQUIRED_FOR_REASSIGN`), named next to any other choice → `ONLY_FOR_REASSIGN` (so never with a skip),
+  automatic step → `NOT_FOR_AUTOMATIC_STEP`, unknown / inactive → `NOT_FOUND`; publish check warns `INACTIVE_PERSON`.
+  Run time: a party, someone who left, or the holder himself → ESCALATE. Money: allowed (it approves nothing).
+- G12: `request.on_behalf` (`condition::selection_facts`) set by the engine at submit, resubmit and dry-run; never stored,
+  a fact of that name is overwritten; designer + request-names checks accept it on every type (yes/no only).
+- s567-1: a guard that fails with a server error is returned (`is_server_error`), not turned into `auto_held`
+  (submit onto an automatic step and the timeout alike; the job retries).
+- s567-2 (backlog s567-3): rollback note in `backend/crates/approvals/README.md`.
+- OpenAPI: `OnTimeout` + REASSIGN, `StepSpec.reassign_to_membership_id`, condition description; client regenerated.
+- Lock extended (one line each, mechanical): `reassign_to_membership_id: None` in the built-in step literals of letters,
+  attendance, custody, discipline, eos, leave, loans, payroll, and tests of reports, people, api permission_matrix.
+
+## For claude-web (slice 2)
+Step editor: REASSIGN in "if overdue" (+ employee picker → `reassign_to_membership_id`, hide it otherwise; needs
+`sla_days` > 0); condition builder: "filed on behalf" (yes/no) as `request.on_behalf` on every type; history reason
+`auto_held` on a timeout row.
+
 ## Files / areas locked
 - backend/crates/approvals/** · contracts/openapi.yaml · packages/api-client/src/schema.d.ts
 - ai-workspace/tasks/active/T-0236_approvals-parity.md · my notebook · my daily report · one issue file (session records)
@@ -87,6 +110,12 @@ kinds (hide SLA / timeout / if-no-actor for them, send `sla_days: 0`; hide AUTO_
   44 passed, 0 failed (incl. `chain::tests::*`, `money::tests::*` new cases).
 - DB tests (`tests/approvals_db.rs`, 4 new) and the whole workspace: CI of the PR (ci-gate), see Log.
 - `npm run generate` (contracts/tools) → `packages/api-client/src/schema.d.ts` updated.
+- Slice 2, local (no other cargo running): `cargo check -p approvals --tests --features openapi` → Finished;
+  `cargo clippy -p approvals --tests --features openapi -- -D warnings` → Finished; `cargo test -p approvals --lib` → 46 passed
+  (new `chain::tests::reassign_names_its_employee_waits_and_never_goes_with_a_skip`,
+  `condition::tests::filed_on_behalf_is_a_fact_the_engine_sets_and_nobody_claims`, designer case for `request.on_behalf`).
+  DB tests (3 new: `a_timeout_skip_passes_the_module_rules_and_never_approves_money`,
+  `a_timeout_hands_the_step_to_its_named_employee`, `a_path_can_ask_whether_the_request_was_filed_on_behalf`): CI, see Log.
 
 ## Log
 - 2026-12-19 claude-backend: card created; gap list from the private live notes against our crate and
