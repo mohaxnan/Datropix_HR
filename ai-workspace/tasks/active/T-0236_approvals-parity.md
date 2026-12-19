@@ -91,3 +91,7 @@ kinds (hide SLA / timeout / if-no-actor for them, send `sla_days: 0`; hide AUTO_
 ## Log
 - 2026-12-19 claude-backend: card created; gap list from the private live notes against our crate and
   web forms; slice 1 built without migration.
+- 2026-12-19 claude-security: PR #567 (slice 1) APPROVE fast lane at 279fdc4e (ci-gate green), merged locally --no-ff onto 6aef629e.
+  Money never approved by the system (save/publish refused, run time held `auto_held`, resubmit same walk), module guards run
+  for automatic decisions, history rows audit every system decision, manager line stays inside the tenant. Timeout issue not
+  made worse. Review: reports/security/2026-12-19_PR567-T-0236-auto-steps-review.md; backlog s567-1..5. Card stays ACTIVE (later slices).
