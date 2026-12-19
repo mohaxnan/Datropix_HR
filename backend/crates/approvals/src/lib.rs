@@ -41,6 +41,7 @@ pub mod remind;
 pub mod request_files;
 pub mod request_names;
 pub mod requests;
+mod shares;
 pub mod stand_in;
 pub mod task_brief;
 mod templates;

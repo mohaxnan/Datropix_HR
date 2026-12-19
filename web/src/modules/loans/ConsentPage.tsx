@@ -124,10 +124,12 @@ function Question({
 
   async function send() {
     // He answers only his own loan, whose sum the server always sends him.
-    if (!asking || !figures || figures.together === null) return false;
+    if (!asking || !figures || figures.together === null || figures.share_bp === null) return false;
     setSaving(true);
     setFailure(null);
-    const { installment, together, share_bp } = figures;
+    const { installment } = figures;
+    const together = figures.together;
+    const share_bp = figures.share_bp;
     const answered = await callApi(() => loansApi.answerConsent(client, loan.id, { answer: asking, installment, together, share_bp }));
     const refused = answered.ok ? null : refusedWith(answered.failure, REFUSALS);
     if (answered.ok) {
@@ -253,7 +255,7 @@ function Figures({ figures, loan, before }: { figures: LoanConsentFigures; loan:
     const old = before?.[key];
     return old != null && old !== figures[key] ? `${formatSar(old)} ${t('common.sar')}` : null;
   };
-  const shareOnly = figures.together === null || figures.monthly_wage === null;
+  const shareOnly = figures.together === null || figures.monthly_wage === null || figures.share_bp === null;
   const percent = (bp: number) => t('consent.page.percent', { share: percentOf(bp) });
   const open = loan.installments.filter((item) => item.status === 'SCHEDULED');
   const first = open[0];
@@ -299,8 +301,13 @@ function Figures({ figures, loan, before }: { figures: LoanConsentFigures; loan:
               <Money halalas={figures.monthly_wage} unit />
             </Row>
           )}
-          <Row label={t('consent.page.share')} was={before && before.share_bp !== figures.share_bp ? percent(before.share_bp) : null} strong>
-            {percent(figures.share_bp)}
+          {/* T-0233b: without the payroll right only the band of the share. */}
+          <Row
+            label={t('consent.page.share')}
+            was={before?.share_bp != null && figures.share_bp !== null && before.share_bp !== figures.share_bp ? percent(before.share_bp) : null}
+            strong
+          >
+            {figures.share_bp === null ? t(`consent.band.${figures.share_band}`) : percent(figures.share_bp)}
           </Row>
         </dl>
       </section>

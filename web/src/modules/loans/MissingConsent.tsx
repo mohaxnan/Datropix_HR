@@ -115,12 +115,13 @@ function MissingCard({
             {t(refused ? 'missing.saidNo' : 'missing.noAnswer')}
           </Badge>
         </p>
-        {check.share_bp === null ? null : (
+        {check.share_band === null ? null : (
           <p>
-            {t(check.together === null ? 'consent.takes.shareOnly' : 'consent.takes.staff', {
+            {t(check.together === null || check.share_bp === null ? 'consent.takes.shareOnly' : 'consent.takes.staff', {
               amount: check.together === null ? '' : formatSar(check.together),
               month: monthLabel(check.month),
               share: percentOf(check.share_bp),
+              band: t(`consent.band.${check.share_band}`),
               limit: percentOf(check.limit_bp),
             })}
           </p>

@@ -11,6 +11,7 @@
 use std::collections::HashMap;
 
 use access::Caller;
+use approvals::money::ShareBand;
 use approvals::requests::SubmitInput;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
@@ -628,6 +629,8 @@ pub async fn request(
     });
     if let Some(share) = preview.installment_share_bp {
         facts["installment_share_bp"] = json!(share);
+        // T-0233b: what a reader without the payroll right sees in its place (approvals::shares).
+        facts["installment_share_band"] = json!(ShareBand::of(share, preview.limit_bp).code());
     }
     let warnings: Vec<&str> = preview
         .checks
@@ -707,7 +710,16 @@ pub async fn preview(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     let employee = resolve_employee(&mut tx, caller, input.employee_id).await?;
-    let preview = policy::evaluate(&mut tx, &employee, input, first_month, module.today()).await?;
+    let mut preview =
+        policy::evaluate(&mut tx, &employee, input, first_month, module.today()).await?;
+    // HR asking for him sees bands without the payroll right (T-0233b).
+    let sees = consent::PayView::of(&mut tx, caller)
+        .await?
+        .sees(&mut tx, caller, employee.id)
+        .await?;
+    if !sees {
+        preview.hide_pay();
+    }
     tx.commit().await?;
     Ok(preview)
 }

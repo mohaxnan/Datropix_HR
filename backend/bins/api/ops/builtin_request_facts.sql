@@ -21,8 +21,8 @@
 --   OTHER_REQUEST    the record exists but belongs to another request; `fact_keys` compares the two. Expected for a
 --                    payroll run that was returned and sent again (T-0185: the older request stays as history);
 --   NO_RECORD        no record of the module belongs to this request.
--- Not compared, because the record does not keep them: a loan's installment_share_bp and warnings (the values of the
--- request day), the legal entity names of a payroll run, and the answers to extra form fields (f1, f2 …).
+-- Not compared, because the record does not keep them: a loan's installment_share_bp, its band (T-0233b) and warnings
+-- (the values of the request day), the legal entity names of a payroll run, and the answers to extra form fields (f1, f2 …).
 -- A payroll request sent before T-0185 has no gross_total / deduction_total: both are listed for it.
 -- A loan request sent before T-0194 has no first_month: that alone is not listed; a wrong month is.
 -- A loan change keeps what its approver was shown in its own record (`payload.facts`, T-0193; older ones have none).
@@ -73,7 +73,7 @@ WITH record AS (
     JOIN custody_types t ON t.tenant_id = r.tenant_id AND t.id = r.type_id
 ),
 not_compared (type_code, fact_key) AS (
-    VALUES ('loan', 'installment_share_bp'), ('loan', 'warnings'),
+    VALUES ('loan', 'installment_share_bp'), ('loan', 'installment_share_band'), ('loan', 'warnings'),
            ('payroll_run', 'legal_entity_name_ar'), ('payroll_run', 'legal_entity_name_en'),
            ('payroll_run', 'above_half_count'), ('payroll_run', 'above_half_total')
 ),

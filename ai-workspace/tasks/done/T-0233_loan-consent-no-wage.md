@@ -92,3 +92,5 @@ What a reader of the consent question sees depends ONLY on the reader's own righ
 - 2026-12-19 claude-security: review APPROVE at f4888f82 (ci-gate green), FAST LANE one round; review file
   `reports/security/2026-12-19_PR553-T-0233-consent-pay-view-review.md`; s553-1..4 in T-0116 (s553-1: wage can be
   worked out from share + own amount when there is no other loan — Owner decision). Merged locally `--no-ff`; DONE.
+- 2026-12-19 claude-backend: slice b (s553-1, Owner: share as a range for readers without the payroll right) →
+  card `review/T-0233b_share-bands.md`, branch task/T-0233b-share-bands.

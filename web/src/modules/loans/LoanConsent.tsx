@@ -53,13 +53,14 @@ export function LoanConsentNote({
     <InlineMessage tone={missing || (refused && !own) ? 'warning' : 'info'} className={className}>
       <div className="flex flex-col gap-1.5">
         <p className="font-semibold">{t(own && (missing || refused || check.state === 'GIVEN') ? `consent.ownState.${check.state}` : `consent.state.${check.state}`)}</p>
-        {check.share_bp === null ? null : (
+        {check.share_band === null ? null : (
           <p>
-            {/* T-0233: the sum only for him and a payroll reader; the server leaves it out for everybody else. */}
-            {t(check.together === null ? 'consent.takes.shareOnly' : `consent.takes.${who}`, {
+            {/* T-0233: the sum and the exact share only for him and a payroll reader; everybody else gets the band. */}
+            {t(check.together === null || check.share_bp === null ? 'consent.takes.shareOnly' : `consent.takes.${who}`, {
               amount: check.together === null ? '' : formatSar(check.together),
               month: monthLabel(check.month),
               share: percentOf(check.share_bp),
+              band: t(`consent.band.${check.share_band}`),
               limit: percentOf(check.limit_bp),
             })}
           </p>

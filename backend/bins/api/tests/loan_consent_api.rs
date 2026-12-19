@@ -264,6 +264,11 @@ async fn give(db: &TestDb, who: Principal, code: &str) {
 
 /// An employee record with a wage of 5,000.00 linked to `who`.
 async fn employee_record(db: &TestDb, who: Principal, code: &str) -> Uuid {
+    employee_with_wage(db, who, code, 500_000).await
+}
+
+/// An employee record with a monthly wage of `wage` halalas linked to `who`.
+async fn employee_with_wage(db: &TestDb, who: Principal, code: &str, wage: i64) -> Uuid {
     let mut tx = db.app_user().begin_tenant(&who.tenant).await.unwrap();
     let t = *who.tenant.tenant_id.as_uuid();
     let id: Uuid = sqlx::query_scalar(
@@ -279,10 +284,11 @@ async fn employee_record(db: &TestDb, who: Principal, code: &str) -> Uuid {
     .unwrap();
     sqlx::query(
         "INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, weekly_hours, basic_salary) \
-         VALUES ($1, $2, 'INDEFINITE', DATE '2026-01-01', 48, 500000)",
+         VALUES ($1, $2, 'INDEFINITE', DATE '2026-01-01', 48, $3)",
     )
     .bind(t)
     .bind(id)
+    .bind(wage)
     .execute(&mut *tx)
     .await
     .unwrap();
@@ -329,9 +335,12 @@ fn sees_all(who: &str, question: &Value) {
     assert_eq!(f["loans"].as_array().unwrap().len(), 2, "{who}");
     assert_eq!(f["other_loans"], 1, "{who}");
     assert_eq!(f["share_bp"], 4_000, "{who}");
+    assert_eq!(f["share_band"], "ABOVE_A_THIRD", "{who}");
     assert_eq!(question["check"]["together"], 200_000, "{who}");
+    assert_eq!(question["check"]["share_bp"], 4_000, "{who}");
 }
 
+/// T-0233b: the share only as its band (2,000.00 of 5,000.00 = 40 %: more than a third).
 fn sees_share_only(who: &str, question: &Value, loan_id: &str) {
     let f = &question["figures"];
     assert_eq!(f["monthly_wage"], Value::Null, "{who}: {question}");
@@ -340,11 +349,34 @@ fn sees_share_only(who: &str, question: &Value, loan_id: &str) {
     assert_eq!(parts.len(), 1, "{who}");
     assert_eq!(parts[0]["loan_id"], loan_id, "{who}");
     assert_eq!(f["other_loans"], 1, "{who}");
-    assert_eq!(f["share_bp"], 4_000, "{who}");
+    assert_eq!(f["share_bp"], Value::Null, "{who}");
+    assert_eq!(f["share_band"], "ABOVE_A_THIRD", "{who}");
     assert_eq!(f["limit_bp"], 1_000, "{who}");
     assert_eq!(question["check"]["together"], Value::Null, "{who}");
-    assert_eq!(question["check"]["share_bp"], 4_000, "{who}");
+    assert_eq!(question["check"]["share_bp"], Value::Null, "{who}");
+    assert_eq!(question["check"]["share_band"], "ABOVE_A_THIRD", "{who}");
     assert_eq!(question["check"]["state"], "MISSING", "{who}");
+}
+
+/// The facts of the loan's approval request as `who` reads them: the instalment of 1,000.00 is 20 % of 5,000.00,
+/// above the limit; exact only with `exact`.
+async fn request_facts(db: &TestDb, who: Principal, request: Uuid, exact: bool, label: &str) {
+    let (status, body) = call(
+        db,
+        who,
+        "GET",
+        &format!("/v1/approvals/requests/{request}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{label}: {body}");
+    let facts = &body["request"]["facts"];
+    assert_eq!(
+        facts["installment_share_band"], "ABOVE_LIMIT",
+        "{label}: {facts}"
+    );
+    let expected = if exact { json!(2_000) } else { Value::Null };
+    assert_eq!(facts["installment_share_bp"], expected, "{label}: {facts}");
 }
 
 /// T-0233: what a reader of the consent question sees depends ONLY on his own rights, never on the kind of
@@ -458,9 +490,14 @@ async fn who_sees_the_wage_depends_on_his_rights_not_on_his_step() {
     let detail = format!("/v1/loans/{loan_id}");
     let (_, body) = call(&db, loan_reader, "GET", &detail, None).await;
     assert_eq!(body["consent_check"]["together"], Value::Null);
-    assert_eq!(body["consent_check"]["share_bp"], 4_000);
+    assert_eq!(body["consent_check"]["share_bp"], Value::Null);
+    assert_eq!(body["consent_check"]["share_band"], "ABOVE_A_THIRD");
     let (_, body) = call(&db, c.hr, "GET", &detail, None).await;
     assert_eq!(body["consent_check"]["together"], 200_000);
+    assert_eq!(body["consent_check"]["share_bp"], 4_000);
+    // The approval request: exact for the employee and HR with the payroll right (here the requester).
+    request_facts(&db, c.employee, request, true, "employee").await;
+    request_facts(&db, c.hr, request, true, "HR with payroll read").await;
     // Out of reach: unknown. Without any loan right and before his step: 403, as for every loan read (it says
     // nothing about the id: an unknown one answers the same).
     let (status, _) = call(&db, c.colleague, "GET", &uri, None).await;
@@ -482,10 +519,33 @@ async fn who_sees_the_wage_depends_on_his_rights_not_on_his_step() {
         let (status, q) = call(&db, approver, "GET", &uri, None).await;
         assert_eq!(status, StatusCode::OK, "{who}: {q}");
         sees_share_only(who, &q, &loan_id);
+        request_facts(&db, approver, request, false, who).await;
+        // His inbox row too.
+        let (status, inbox) = call(&db, approver, "GET", "/v1/approvals/inbox", None).await;
+        assert_eq!(status, StatusCode::OK, "{who}: {inbox}");
+        let row = inbox["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["id"] == request.to_string())
+            .unwrap_or_else(|| panic!("{who}: not in his inbox: {inbox}"));
+        assert_eq!(row["facts"]["installment_share_bp"], Value::Null, "{who}");
+        assert_eq!(
+            row["facts"]["installment_share_band"], "ABOVE_LIMIT",
+            "{who}"
+        );
         give(&db, approver, "payroll_reader").await;
         let (status, q) = call(&db, approver, "GET", &uri, None).await;
         assert_eq!(status, StatusCode::OK, "{who} with payroll read");
         sees_all(&format!("{who} with payroll read"), &q);
+        request_facts(
+            &db,
+            approver,
+            request,
+            true,
+            &format!("{who} with payroll read"),
+        )
+        .await;
         // The last approval waits for his consent.
         if step + 1 < approvers.len() {
             let decision = json!({
@@ -500,5 +560,101 @@ async fn who_sees_the_wage_depends_on_his_rights_not_on_his_step() {
     let (status, q) = call(&db, c.manager, "GET", &uri, None).await;
     assert_eq!(status, StatusCode::OK);
     sees_all("direct manager after his step", &q);
+    db.drop_database().await;
+}
+
+/// `value` without the keys that only name records (`loan_id`, `id`), at any depth.
+fn without_ids(mut value: Value) -> Value {
+    match &mut value {
+        Value::Object(map) => {
+            map.remove("loan_id");
+            map.remove("id");
+            for item in map.values_mut() {
+                *item = without_ids(item.take());
+            }
+        }
+        Value::Array(items) => {
+            for item in items.iter_mut() {
+                *item = without_ids(item.take());
+            }
+        }
+        _ => {}
+    }
+    value
+}
+
+/// T-0233b: two wages whose share falls in one band look the same to a reader without the payroll right: the
+/// same loan of 1,000.00 a month is 20 % of 5,000.00 and 16.67 % of 6,000.00, both "above the limit, up to
+/// 20 %". With the payroll right they differ.
+#[tokio::test]
+async fn two_wages_in_one_band_look_the_same_without_the_payroll_right() {
+    let db = TestDb::create().await;
+    let c = company(&db).await;
+    let tenant = c.hr.tenant;
+    let second =
+        member_with_role(db.migrator(), db.app_user(), tenant, DefaultRole::Employee).await;
+    let second_id = employee_with_wage(&db, second, "LC-SECOND", 600_000).await;
+    let reader = access::testing::member(db.migrator(), db.app_user(), tenant, &[]).await;
+    custom_role(
+        &db,
+        c.hr,
+        "loan_reader",
+        &[
+            "loans.loan.read",
+            "approvals.type.read",
+            "approvals.request.read",
+        ],
+    )
+    .await;
+    give(&db, reader, "loan_reader").await;
+
+    let mut seen = Vec::new();
+    for employee in [c.employee_id, second_id] {
+        let wanted = json!({
+            "employee_id": employee, "kind": "LOAN", "principal": 200_000, "installment_count": 2,
+            "first_month": "2099-01",
+        });
+        let (status, loan) = call(&db, c.hr, "POST", "/v1/loans", Some(&wanted)).await;
+        assert_eq!(status, StatusCode::CREATED, "{loan}");
+        let id = loan["id"].as_str().unwrap().to_owned();
+        let request = loan["approval_request_id"].as_str().unwrap().to_owned();
+        let read = |who: Principal, uri: String| {
+            let db = &db;
+            async move {
+                let (status, body) = call(db, who, "GET", &uri, None).await;
+                assert_eq!(status, StatusCode::OK, "{uri}: {body}");
+                body
+            }
+        };
+        let question = read(reader, format!("/v1/loans/{id}/consent")).await;
+        let detail = read(reader, format!("/v1/loans/{id}")).await;
+        let facts = read(reader, format!("/v1/approvals/requests/{request}")).await;
+        let exact = read(c.hr, format!("/v1/loans/{id}/consent")).await;
+        seen.push((
+            without_ids(question),
+            detail["consent_check"].clone(),
+            facts["request"]["facts"].clone(),
+            exact["figures"]["share_bp"].clone(),
+        ));
+    }
+    let (first, second) = (&seen[0], &seen[1]);
+    assert_eq!(
+        first.0["figures"]["share_band"], "ABOVE_LIMIT",
+        "{}",
+        first.0
+    );
+    assert_eq!(first.0["figures"]["share_bp"], Value::Null);
+    assert_eq!(
+        first.2["installment_share_band"], "ABOVE_LIMIT",
+        "{}",
+        first.2
+    );
+    assert_eq!(first.2["installment_share_bp"], Value::Null);
+    // Nothing he reads tells the two wages apart.
+    assert_eq!(first.0, second.0, "the consent question");
+    assert_eq!(first.1, second.1, "the consent check on the loan");
+    assert_eq!(first.2, second.2, "the facts of the approval request");
+    // With the payroll right: 20 % and 16.67 %.
+    assert_eq!((&first.3, &second.3), (&json!(2_000), &json!(1_667)));
     db.drop_database().await;
 }

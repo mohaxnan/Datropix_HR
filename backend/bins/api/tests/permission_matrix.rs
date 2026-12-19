@@ -4986,7 +4986,7 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
         "loan",
         loan,
         json!({"kind": "LOAN", "principal": 90_000, "installment_count": 3, "first_month": "2027-01",
-            "installment_share_bp": 600, "warnings": "MAX_AMOUNT"}),
+            "installment_share_bp": 600, "installment_share_band": "WITHIN_LIMIT", "warnings": "MAX_AMOUNT"}),
     )
     .await;
     let change_request = send(

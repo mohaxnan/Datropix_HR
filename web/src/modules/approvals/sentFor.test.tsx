@@ -257,7 +257,7 @@ describe('what the loan and the letter say (T-0194)', () => {
 });
 
 describe('the consent to a loan deduction (T-0228)', () => {
-  const consent_check = { state: 'MISSING', month: '2027-01', together: 200_000, share_bp: 2000, limit_bp: 1000, ticked_for_him: true };
+  const consent_check = { state: 'MISSING', month: '2027-01', together: 200_000, share_bp: 2000, share_band: 'ABOVE_LIMIT', limit_bp: 1000, ticked_for_him: true };
   const loan = http.get('*/v1/loans/:id', () => HttpResponse.json({ ...LOAN, stage: 'AWAITING_APPROVAL', consent_check }));
 
   it('the approver reads what is taken, what is missing, and that the tick of somebody else does not count', async () => {

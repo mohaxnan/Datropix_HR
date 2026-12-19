@@ -27,7 +27,8 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
-use access::{Caller, Grants, Permission, Target};
+use access::{Caller, Grants, Target};
+use approvals::money::{PAYROLL_READ, ShareBand};
 use approvals::requests::RequestStatus;
 use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
@@ -51,8 +52,6 @@ pub const CONSENT_REQUIRED: &str = "CONSENT_REQUIRED";
 pub const CONSENT_REFUSED: &str = "CONSENT_REFUSED";
 /// Art. 92(1): a tenth of the wage, in basis points.
 const LEGAL_SHARE_BP: i64 = 1_000;
-/// Declared by the payroll module (which sits above loans); loans only checks it.
-const PAYROLL_READ: Permission = Permission::new("payroll.run.read");
 
 /// Who of the caller's readable employees he may see the wage and loan amounts of (T-0233): himself, and those
 /// his `payroll.run.read` covers. Everybody else sees only the share, the limit and how many other loans.
@@ -153,9 +152,13 @@ pub struct LoanConsentCheck {
     /// is neither the employee nor holds `payroll.run.read` on him (T-0233).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub together: Option<Money>,
-    /// `together` in basis points of the monthly contract wage of today; null without a wage.
+    /// `together` in basis points of the monthly contract wage of today; null without a wage, and for a reader who
+    /// is neither the employee nor holds `payroll.run.read` on him (T-0233b: he gets `share_band`).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub share_bp: Option<i64>,
+    /// The band of the share against `limit_bp`; null without a wage.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub share_band: Option<ShareBand>,
     /// Above it the consent is needed, in basis points: the company's limit, at most 1000 (Art. 92).
     pub limit_bp: i64,
     /// Somebody else ticked the consent when the loan was requested. It does not count.
@@ -171,6 +174,7 @@ impl LoanConsentCheck {
     /// For a reader who may not see his money ([`PayView`]).
     pub(crate) fn hide_pay(&mut self) {
         self.together = None;
+        self.share_bp = None;
     }
 }
 
@@ -496,6 +500,7 @@ impl OpenLoans {
             state,
             month: format_month(month),
             together: Some(Money::from_halalas(together)),
+            share_band: share.map(|share| ShareBand::of(share, self.limit_bp)),
             share_bp: share,
             limit_bp: self.limit_bp,
             ticked_for_him: this.ticked_for_him,

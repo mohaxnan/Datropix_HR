@@ -937,8 +937,19 @@ pub async fn preview_reschedule(
         module.today(),
     )
     .await?;
+    let sees = consent::PayView::of(&mut tx, caller)
+        .await?
+        .sees(&mut tx, caller, loan.employee_id)
+        .await?;
     tx.commit().await?;
-    Ok(plan.preview(&loan))
+    let mut preview = plan.preview(&loan);
+    if !sees {
+        preview
+            .checks
+            .iter_mut()
+            .for_each(EligibilityCheck::hide_pay);
+    }
+    Ok(preview)
 }
 
 /// A checked reschedule plan.
@@ -1029,23 +1040,14 @@ pub(crate) async fn plan_reschedule(
     match people::directory::contract_terms_on(tx, employee.id, today).await? {
         Some((wage, _)) if wage > 0 => {
             let share = share_bp(together, wage);
-            let limit = consent::limit_bp(&policy);
-            checks.push(EligibilityCheck {
-                code: EligibilityCode::InstallmentShare,
-                outcome: if share.is_some_and(|s| s > limit) {
-                    CheckOutcome::Warn
-                } else {
-                    CheckOutcome::Pass
-                },
-                actual: share,
-                limit: Some(limit),
-            });
+            checks.push(EligibilityCheck::share(share, consent::limit_bp(&policy)));
         }
         _ => checks.push(EligibilityCheck {
             code: EligibilityCode::WageUnknown,
             outcome: CheckOutcome::Warn,
             actual: None,
             limit: None,
+            band: None,
         }),
     }
     if let Some(end) = employee.end_date {
@@ -1059,6 +1061,7 @@ pub(crate) async fn plan_reschedule(
             },
             actual: None,
             limit: None,
+            band: None,
         });
     }
     Ok(ReschedulePlan {
