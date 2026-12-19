@@ -1061,6 +1061,8 @@
       "employee_count": "عدد الموظفين",
       "above_half_count": "موظفون يُحسم منهم فوق نصف الأجر بحكم قضائي",
       "above_half_total": "مجموع الزيادة على النصف",
+      "earlier_salary_people": "لهم رواتب أشهر سابقة تُصرف مع هذا الراتب",
+      "earlier_salary_total": "مجموعها، وليس ضمن الصافي",
       "net_total": "الصافي",
       "letter_type": "نوع الخطاب",
       "language": "لغة الخطاب",

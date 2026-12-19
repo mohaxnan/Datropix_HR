@@ -1,5 +1,5 @@
 import { ClipboardListIcon, DownloadIcon, ListFilterIcon, UsersIcon } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { type ReactNode, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, navigate, useLocationSearch } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
@@ -110,6 +110,7 @@ function PaymentList({ run, list, onList, onReread }: { run: PayrollRun; list: R
   const against = owedBack(run.id, corrections.state.status === 'ready' ? corrections.state.data.items : []);
 
   const { items, summary } = list;
+  const earlier = list.earlier ?? [];
   const nameOf = usePaidName();
   const fact = (item: RunPaymentItem, which: FilterFact) => factText(item.employee, which, pick, t);
   const options = Object.fromEntries(
@@ -139,6 +140,9 @@ function PaymentList({ run, list, onList, onReread }: { run: PayrollRun; list: R
   const toUndo = picked.filter((item) => may(item, 'UNDO'));
   const toReceipt = picked.filter((item) => may(item, 'RECORD_RECEIPT'));
   const toReceiptUndo = picked.filter((item) => may(item, 'UNDO_RECEIPT'));
+  const toCarry = picked.filter((item) => may(item, 'CARRY'));
+  const toUncarry = picked.filter((item) => may(item, 'UNDO_CARRY'));
+  const later = items.filter((item) => item.carried);
   const denied = items.filter((item) => item.status === 'NOT_RECEIVED');
   const noAccount = toRecord.filter((item) => item.employee.payment_method === 'NO_BANK_ACCOUNT').length;
 
@@ -163,6 +167,8 @@ function PaymentList({ run, list, onList, onReread }: { run: PayrollRun; list: R
   function saved(answer: RunPayments, count: number) {
     const what = open?.what ?? 'record';
     onList(withChanged(list, answer));
+    // A salary of an earlier month that moves on from this run is no longer in the answer: read the list again.
+    if ((what === 'carry' || what === 'carryUndo') && earlier.length > 0) void onReread();
     setOpen(null);
     setChosen(new Set());
     setDone(t(`payments.${what}.${what === 'undo' ? 'doneMany' : 'done'}`, { n: count, still: answer.summary.due.people }));
@@ -180,6 +186,8 @@ function PaymentList({ run, list, onList, onReread }: { run: PayrollRun; list: R
       {may(item, 'RECORD_RECEIPT') ? step(item, 'receipt', item.status === 'NOT_RECEIVED' ? 'payments.receipt.openNew' : 'payments.receipt.open') : null}
       {may(item, 'UNDO_RECEIPT') ? step(item, 'receiptUndo', 'payments.receiptUndo.open', 'ghost') : null}
       {may(item, 'UNDO') ? step(item, 'undo', item.status === 'NOT_RECEIVED' ? 'payments.undo.open' : 'payments.undo.short', 'ghost') : null}
+      {may(item, 'CARRY') ? step(item, 'carry', 'payments.carry.open', 'ghost') : null}
+      {may(item, 'UNDO_CARRY') ? step(item, 'carryUndo', 'payments.carryUndo.open') : null}
     </span>
   );
   /** The amount of the row is still the whole net: HR decides before paying. Nothing is netted by itself. */
@@ -209,7 +217,7 @@ function PaymentList({ run, list, onList, onReread }: { run: PayrollRun; list: R
       onChange={(on) => choose(pickable.map((item) => item.payslip_id), on)}
     />
   );
-  const dialogItems = open ? items.filter((item) => open.ids.includes(item.payslip_id)) : [];
+  const dialogItems = open ? [...items, ...earlier].filter((item) => open.ids.includes(item.payslip_id)) : [];
   const Dialog = open ? DIALOGS[open.what] : null;
   const caption = t(`payments.tab.${tab}`);
   const nobody = tab === 'due' && summary.due.people === 0 ? 'payments.dueEmpty' : tab === 'denied' && denied.length === 0 ? 'payments.denied.empty' : null;
@@ -233,12 +241,18 @@ function PaymentList({ run, list, onList, onReread }: { run: PayrollRun; list: R
           </Button>
         </InlineMessage>
       ) : null}
+      {earlier.length > 0 ? (
+        <EarlierBlock run={run} items={earlier} summary={summary} nameOf={nameOf} action={action} />
+      ) : null}
       <Tiles summary={summary} tab={tab} onTab={show} />
       <FilterTabs<PayTab>
         label={t('payments.tabs')}
         value={tab}
         onChange={show}
-        tabs={PAY_TABS.filter((key) => key !== 'denied' || denied.length > 0 || tab === 'denied').map((key) => ({ key, label: `${t(`payments.tab.${key}`)} (${items.filter((item) => inTab(item, key)).length})` }))}
+        tabs={PAY_TABS.filter((key) => (key !== 'denied' || denied.length > 0 || tab === 'denied') && (key !== 'later' || later.length > 0 || tab === 'later')).map((key) => ({
+          key,
+          label: `${t(`payments.tab.${key}`)} (${items.filter((item) => inTab(item, key)).length})`,
+        }))}
       />
       <div className="mb-3 flex flex-wrap items-end gap-3">
         <Field label={t('facts.search')} className="w-72 max-md:w-full">
@@ -286,7 +300,7 @@ function PaymentList({ run, list, onList, onReread }: { run: PayrollRun; list: R
                     <Sar halalas={item.amount} />
                   </td>
                   <td className={tdClasses}>
-                    <PaymentBadge status={item.status} />
+                    <PaymentBadge status={item.status} carried={item.carried} />
                     <span className="mt-1 block text-xs text-muted-foreground">
                       <PaymentFact item={item} />
                     </span>
@@ -337,7 +351,7 @@ function PaymentList({ run, list, onList, onReread }: { run: PayrollRun; list: R
                     {fact(item, 'department') ? ` · ${fact(item, 'department')}` : null}
                   </p>
                   <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <PaymentBadge status={item.status} />
+                    <PaymentBadge status={item.status} carried={item.carried} />
                     <span className="text-xs text-muted-foreground">
                       <PaymentFact item={item} />
                     </span>
@@ -383,6 +397,16 @@ function PaymentList({ run, list, onList, onReread }: { run: PayrollRun; list: R
               {t('payments.undo.open')}
             </Button>
           ) : null}
+          {toCarry.length > 0 ? (
+            <Button type="button" size="sm" variant="outline" className="max-md:h-11" onClick={() => setOpen({ what: 'carry', ids: toCarry.map((item) => item.payslip_id) })}>
+              {t('payments.carry.open')}
+            </Button>
+          ) : null}
+          {toUncarry.length > 0 ? (
+            <Button type="button" size="sm" variant="outline" className="max-md:h-11" onClick={() => setOpen({ what: 'carryUndo', ids: toUncarry.map((item) => item.payslip_id) })}>
+              {t('payments.carryUndo.open')}
+            </Button>
+          ) : null}
           {maySheet ? (
             <Button asChild size="sm" variant="outline" className="max-md:h-11">
               <Link href={PAYROLL_PATHS.handover(run.id)} onClick={() => leaveHandoverPick(run.id, picked.map((item) => item.employee.employee_id))}>
@@ -402,8 +426,96 @@ function PaymentList({ run, list, onList, onReread }: { run: PayrollRun; list: R
         {bank.failure ? <SaveFailureMessage failure={bank.failure} /> : null}
         {bank.file ? <BankFileResult file={bank.file} /> : null}
       </SelectionBar>
-      {open && Dialog ? <Dialog methods={list.methods ?? BANK_ONLY} run={run} items={dialogItems} nameOf={nameOf} onClose={() => setOpen(null)} onSaved={saved} onReread={onReread} /> : null}
+      {open && Dialog ? (
+        <Dialog
+          methods={list.methods ?? BANK_ONLY}
+          run={run}
+          items={dialogItems}
+          nameOf={nameOf}
+          onClose={() => setOpen(null)}
+          onSaved={saved}
+          onReread={onReread}
+          onSwitch={(what) => setOpen({ what, ids: open.ids })}
+        />
+      ) : null}
     </>
+  );
+}
+
+/**
+ * «من أشهر سابقة» (spec 16 §9.6): unpaid salaries of earlier months that are paid with this one. Each has its own
+ * payslip, month and version, and its own sums: they are in none of the numbers of this run.
+ */
+function EarlierBlock({
+  run,
+  items,
+  summary,
+  nameOf,
+  action,
+}: {
+  run: PayrollRun;
+  items: readonly RunPaymentItem[];
+  summary: RunPaymentSummary;
+  nameOf: (item: RunPaymentItem) => string;
+  action: (item: RunPaymentItem) => ReactNode;
+}) {
+  const { t } = usePayrollTranslation();
+  const monthLabel = useMonthLabel();
+  const heading = useId();
+  const sums = summary.earlier;
+  return (
+    <section aria-labelledby={heading} className="mb-4 rounded-card border border-border bg-card p-4">
+      <h2 id={heading} className="text-base font-semibold">
+        {t('payments.earlier.title')}
+      </h2>
+      <p className="mb-3 text-sm text-muted-foreground">{t('payments.earlier.lead', { month: monthLabel(run.month) })}</p>
+      {sums ? (
+        <p className="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+          <span>
+            {t('payments.toPay')} <Sar halalas={sums.to_pay.amount} unit />
+          </span>
+          <span className={sums.due.people > 0 ? 'text-warning-fg' : undefined}>
+            {t('payments.tab.due')}: {sums.due.people} · <Sar halalas={sums.due.amount} unit />
+          </span>
+          <span>
+            {t('payments.tab.paid')}: {sums.paid.people} · <Sar halalas={sums.paid.amount} unit />
+          </span>
+          {sums.not_received.people > 0 ? (
+            <span className="text-danger-fg">
+              {t('payments.tab.denied')}: {sums.not_received.people} · <Sar halalas={sums.not_received.amount} unit />
+            </span>
+          ) : null}
+        </p>
+      ) : null}
+      <ul aria-label={t('payments.earlier.title')} className="flex flex-col divide-y divide-border">
+        {items.map((item) => (
+          <li key={item.payslip_id} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 py-3 text-sm">
+            <div className="min-w-0 flex-1 basis-60">
+              <Link href={PAYROLL_PATHS.payslip(item.run_id ?? run.id, item.employee.employee_id)} className={cn(linkClasses, 'font-medium')}>
+                {nameOf(item)}
+              </Link>{' '}
+              <span className="text-xs text-muted-foreground">
+                <bdi dir="ltr" className="font-mono">{item.employee.employee_code}</bdi>
+              </span>
+              <span className="block">{item.month ? t('payments.earlier.line', { month: monthLabel(item.month) }) : null}</span>
+              <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+                <PaymentBadge status={item.status} />
+                <span className="text-xs text-muted-foreground">
+                  <PaymentFact item={{ ...item, carried: null }} />
+                </span>
+              </span>
+              <span className="mt-1 block text-xs text-muted-foreground empty:hidden">
+                <ReceiptFact item={item} />
+              </span>
+            </div>
+            <span className="font-semibold">
+              <Sar halalas={item.amount} unit />
+            </span>
+            <div className="basis-full">{action(item)}</div>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -415,10 +527,12 @@ function Tiles({ summary, tab, onTab }: { summary: RunPaymentSummary; tab: PayTa
     ...(denied.people > 0 ? [{ key: 'denied' as const, sum: denied, look: 'border-danger-border bg-danger-bg text-danger-fg' }] : []),
     { key: 'due' as const, sum: summary.due, look: summary.due.people > 0 ? 'border-warning-border bg-warning-bg text-warning-fg' : 'border-success-border bg-success-bg text-success-fg' },
     { key: 'paid' as const, sum: summary.paid, look: 'border-border bg-card' },
+    // Part of what is to pay here, paid with a later salary (T-0150 slice 3).
+    ...((summary.with_later?.people ?? 0) > 0 ? [{ key: 'later' as const, sum: summary.with_later!, look: 'border-border bg-card' }] : []),
   ];
   return (
     <div className="mb-4 flex flex-wrap items-center gap-x-6 gap-y-3">
-      <div className={cn('grid gap-3 max-sm:w-full max-sm:grid-cols-2', tiles.length > 2 ? 'grid-cols-3' : 'grid-cols-2')}>
+      <div className={cn('grid gap-3 max-sm:w-full max-sm:grid-cols-2', tiles.length > 3 ? 'grid-cols-4' : tiles.length > 2 ? 'grid-cols-3' : 'grid-cols-2')}>
         {tiles.map(({ key, sum, look }) => (
           <button
             key={key}

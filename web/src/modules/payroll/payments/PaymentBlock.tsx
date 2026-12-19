@@ -5,6 +5,7 @@ import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { callApi, useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
+import { useMonthLabel } from '@/modules/time/timeUi';
 import { payrollApi } from '../payrollApi';
 import type { PayrollRun } from '../payrollTypes';
 import { Sar } from '../payrollUi';
@@ -20,6 +21,7 @@ export function PaymentBlock({ run, payslipId, onChanged }: { run: PayrollRun; p
   const dates = useDateFormatters();
   const who = useWho();
   const nameOf = usePaidName();
+  const monthLabel = useMonthLabel();
   const heading = useId();
   const ref = useRef<HTMLElement>(null);
   const { state, reload, setData } = useApiLoad(() => payrollApi.paymentHistory(client, payslipId), [client, payslipId]);
@@ -49,7 +51,7 @@ export function PaymentBlock({ run, payslipId, onChanged }: { run: PayrollRun; p
       {data ? (
         <div className="flex flex-col gap-2 text-sm">
           <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <PaymentBadge status={data.item.status} />
+            <PaymentBadge status={data.item.status} carried={data.item.carried} />
             <span>
               <PaymentFact item={data.item} />
             </span>
@@ -83,12 +85,37 @@ export function PaymentBlock({ run, payslipId, onChanged }: { run: PayrollRun; p
                 {t('payments.undo.open')}
               </Button>
             ) : null}
+            {may(data.item, 'CARRY') ? (
+              <Button type="button" size="sm" variant="outline" className="max-md:h-11" onClick={() => setOpen('carry')}>
+                {t('payments.carry.open')}
+              </Button>
+            ) : null}
+            {may(data.item, 'UNDO_CARRY') ? (
+              <Button type="button" size="sm" variant="outline" className="max-md:h-11" onClick={() => setOpen('carryUndo')}>
+                {t('payments.carryUndo.open')}
+              </Button>
+            ) : null}
           </div>
           <details>
             <summary className="cursor-pointer rounded-input py-2 font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring">{t('payments.history')}</summary>
             <ol className="flex flex-col gap-2 border-s border-border ps-3">
-              {data.events.map((event, index) => (
-                <li key={`${event.at}-${index}`}>
+              {/* The steps to a later salary and back stand between the payment steps, by time (newest first). */}
+              {[
+                ...data.events.map((event, index) => ({ at: event.at, key: `e${index}`, event, step: null })),
+                ...(data.carry_steps ?? []).map((step, index) => ({ at: step.at, key: `c${index}`, event: null, step })),
+              ]
+                .sort((a, b) => b.at.localeCompare(a.at))
+                .map(({ key, event, step }) =>
+                  step ? (
+                    <li key={key}>
+                      <span className="text-muted-foreground">{dates.instant(step.at)}</span>{' '}
+                      <span className="block">
+                        {t(`payments.carryStep.${step.kind}`, { name: who(step.by), month: step.month ? monthLabel(step.month) : t('payments.carry.nextAny') })}
+                      </span>
+                      {step.reason ? <span className="block text-muted-foreground">{t('payments.undoneWhy', { text: step.reason })}</span> : null}
+                    </li>
+                  ) : event ? (
+                <li key={key}>
                   <span className="text-muted-foreground">{dates.instant(event.at)}</span>{' '}
                   <span className="block">{event.kind === 'RECEIVED' && event.received_on
                     ? t('payments.event.RECEIVED_SHEET', { name: who(event.by), date: dates.civil(event.received_on) })
@@ -103,7 +130,8 @@ export function PaymentBlock({ run, payslipId, onChanged }: { run: PayrollRun; p
                   {event.note ? <span className="block break-words whitespace-pre-line text-muted-foreground">{t('payments.denied.wrote', { text: event.note })}</span> : null}
                   {event.reason ? <span className="block text-muted-foreground">{t('payments.undoneWhy', { text: event.reason })}</span> : null}
                 </li>
-              ))}
+                  ) : null,
+                )}
               <li>
                 <span className="text-muted-foreground">{dates.instant(data.locked_at)}</span>{' '}
                 <span className="block">
@@ -121,6 +149,7 @@ export function PaymentBlock({ run, payslipId, onChanged }: { run: PayrollRun; p
           nameOf={nameOf}
           onClose={() => setOpen(null)}
           onReread={reread}
+          onSwitch={setOpen}
           onSaved={() => {
             setNotice(t(`payments.${open}.doneOne`));
             setOpen(null);

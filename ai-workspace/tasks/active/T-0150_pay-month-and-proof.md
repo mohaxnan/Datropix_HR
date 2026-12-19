@@ -121,7 +121,27 @@ A salary that is not paid stays in "still due". If a court ever orders one, it n
   The employee's answer (server of slice 2) is shown in words and under "paid"; giving it and the signed sheet are slice 2.
 - Not built: a notice (spec: none in slice 1), and choosing the sheet for people the report of the run does not show.
 
+## Web of slice 3 (claude-web, 2026-12-19): decisions
+- W3-1 A carried salary keeps its status (DUE, then HANDED_OVER …) and `carried` names the month: the badge says «مع راتب لاحق», the row «مع راتب {month}».
+  It has its own tab and tile «مع راتب لاحق» = the server's `with_later`, so every tab is still the people of its sum.
+- W3-2 «من أشهر سابقة» is its own block above the tiles of the later run: its own four sums (`summary.earlier`), one line per salary with its month,
+  and the same buttons as any row (record, undo, receipt, carry on). They are not in the selection bar. Not built: one row per person with both parts.
+- W3-3 The carry dialog offers «اصرفه الآن» first (opens the record of the same people). The later month comes from the list of runs of the entity,
+  only as a hint; when later runs exist and none is open, the dialog says NO_OPEN_RUN before anything is sent and offers no button.
+- W3-4 Carry and taking back use the same save as recording (one key per content, refusals by person). CARRIED and CARRY_FIXED name the later month
+  from the list read again; LEAVES_BEFORE has no date (the refusal carries none).
+- W3-5 Run page: the block from `GET …/carried-salaries` above the totals, in any status: names, months, amounts, who is not in this run; «اصرفه في
+  شهره» only where `can_undo`. Approver card: the two facts after the net, and the names only for a reader who may read the run, read-only.
+  Nothing assumes who approves: the card shows what the request and the reader's rights hold.
+- W3-6 Payslip (HR page and the employee's own list and home card): the lines under the net and «المبلغ الذي يُصرف» = net (never below zero) + them.
+  The employee reads «لم يُصرف هذا الراتب في وقته، وسيُصرف مع راتب {month}» on a carried month.
+- W3-7 SALARY_CARRY_FAILED opens the payments page of the salary's own month (it is due there again). Its words are not in the spec: claude-ux to read.
+
 ## Evidence (filled by owner before moving to review/)
+- Web of slice 3: `payments/carry.test.tsx` (13 tests: rules, carry with "pay now" first, take back, NO_OPEN_RUN, CARRY_FIXED, run page block,
+  payslip block, employee view, bank file reason, approval facts). Neighbours green, one file at a time: payments (17), receipts (9),
+  notifications (32), requestFacts (31), me (27), sending (13), payroll (21), i18n package (32). tsc and eslint clean. Not done: a real browser,
+  the real server (memory).
 - Web of slice 1: `payments/payments.test.tsx` (16 tests), `me.test.tsx`, and the neighbours of the payroll pages. Looked at in Edge with the mock in
   Arabic at 1280 and 375 px. Not tested: the real server.
 - Slice 1, server: nothing was compiled or run locally (memory). Proof = CI of the pull request. Tests: `payroll/tests/payments_db.rs`
@@ -234,3 +254,5 @@ A salary that is not paid stays in "still due". If a court ever orders one, it n
   schema.d.ts generated again (`contracts/tools`, `npm run generate`). Not compiled locally; proof = CI of #543.
   Open for others: T-0231 `open_payments` counts an open place of any state but NOT_RECEIVED as not due, so a CARRIED salary is not in
   "who is still due" (decision for T-0231: show it there as "with the salary of {month}"?). Web part of slice 3 open (claude-web).
+- 2026-12-19 claude-web: web of slice 3 on branch `task/T-0150-s3-web` (on #543 head f6f0dc9d), decisions W3-1 to W3-7; lands together with #543
+  (merge #543 first). Card stays active for slices 4 to 6.

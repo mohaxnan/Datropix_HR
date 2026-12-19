@@ -109,6 +109,8 @@ export const FACT_LABELS = [
   'net_total',
   'above_half_count',
   'above_half_total',
+  'earlier_salary_people',
+  'earlier_salary_total',
   'letter_type',
   'language',
   'leave_type_code',
@@ -186,6 +188,9 @@ const SPECS: Record<string, readonly FactSpec[]> = {
     { key: 'gross_total', label: 'gross_total', read: money },
     { key: 'deduction_total', label: 'deduction_total', read: money },
     { key: 'net_total', label: 'net_total', read: money, line: true, lineLabel: true },
+    // Unpaid salaries of earlier months paid with this run, apart from its net (T-0150 slice 3).
+    { key: 'earlier_salary_people', label: 'earlier_salary_people', read: count },
+    { key: 'earlier_salary_total', label: 'earlier_salary_total', read: money },
     { key: 'above_half_count', label: 'above_half_count', read: count },
     { key: 'above_half_total', label: 'above_half_total', read: money },
   ],

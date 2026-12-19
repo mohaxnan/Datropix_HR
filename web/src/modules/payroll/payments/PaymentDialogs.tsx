@@ -30,6 +30,7 @@ import {
   undoBody,
   wholeRefusal,
 } from './paymentsModel';
+import type { PaymentStep } from './paymentSteps';
 import { useWho } from './paymentsUi';
 
 type NameOf = (item: RunPaymentItem) => string;
@@ -45,6 +46,8 @@ export interface PaymentDialogProps {
   onSaved: (answer: RunPayments, count: number) => void;
   /** Reads the list again; a refusal, or a save without an answer. */
   onReread: () => Promise<unknown>;
+  /** Another step for the same people ("pay it now" instead of later); left out, the dialog does not offer it. */
+  onSwitch?: (step: PaymentStep) => void;
 }
 
 /**
@@ -111,15 +114,21 @@ export function usePaymentSave({ items, onSaved, onReread, onClose }: Pick<Payme
   };
 }
 
-const NAMED: ReadonlySet<string> = new Set(['OWN_SALARY', 'NOTHING_TO_PAY', 'NOT_IN_RUN', 'DUPLICATE', 'RECEIPT_RECORDED', 'ALREADY_RECEIVED', 'SHEET_BEFORE_DENIAL']);
+const NAMED: ReadonlySet<string> = new Set(['OWN_SALARY', 'NOTHING_TO_PAY', 'NOT_IN_RUN', 'DUPLICATE', 'RECEIPT_RECORDED', 'ALREADY_RECEIVED', 'SHEET_BEFORE_DENIAL', 'LEAVES_BEFORE']);
 
 /** Why nothing was saved: person by person, with what is true now. */
 export function Refusals({ save, nameOf }: { save: ReturnType<typeof usePaymentSave>; nameOf: NameOf }) {
   const { t } = usePayrollTranslation();
   const dates = useDateFormatters();
+  const monthLabel = useMonthLabel();
   const who = useWho();
   const say = ({ item, code }: (typeof save.refused)[number]): ReactNode => {
     const name = nameOf(item);
+    // The later salary as the list says it now; without a month it waits for a run that does not exist yet.
+    if (code === 'CARRIED' || code === 'CARRY_FIXED') {
+      const later = item.carried?.month;
+      return later ? t(`payments.refused.${code}`, { name, month: monthLabel(later) }) : t(`payments.refused.${code}_NEXT`, { name });
+    }
     if (code === 'ALREADY_PAID' && item.payment) {
       return t('payments.refused.ALREADY_PAID', {
         name,
@@ -181,9 +190,13 @@ export function People({ items, nameOf }: { items: readonly RunPaymentItem[]; na
   );
 }
 
-export function useTitle(key: 'record' | 'undo' | 'receipt' | 'receiptUndo', items: readonly RunPaymentItem[], nameOf: NameOf, month: string): string {
+/** The month of the salary itself: a row of an earlier month on this page is not the month of the run. */
+export function useTitle(key: PaymentStep, items: readonly RunPaymentItem[], nameOf: NameOf, month: string): string {
   const { t } = usePayrollTranslation();
-  return items.length === 1 ? t(`payments.${key}.titleOne`, { name: nameOf(items[0]!), month }) : t(`payments.${key}.title`, { month });
+  const monthLabel = useMonthLabel();
+  const months = [...new Set(items.map((item) => item.month).filter(Boolean))];
+  const own = months.length === 1 ? monthLabel(months[0]!) : month;
+  return items.length === 1 ? t(`payments.${key}.titleOne`, { name: nameOf(items[0]!), month: own }) : t(`payments.${key}.title`, { month: own });
 }
 
 /** How a salary may be paid now: the bank, and cash only with the recorded exemption. */
