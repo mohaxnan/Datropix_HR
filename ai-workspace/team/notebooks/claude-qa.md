@@ -1450,3 +1450,6 @@
 - 2026-12-19: fast lane #565 (T-0235 slice 2 web) @ 810a765f → APPROVE, merged locally (noreply) onto 3854e93c (main unmoved); q565-1..4.
   Lesson: for an a11y description built from ids (`aria-describedby`), check each id points at text already visible in the same row for
   that reader, and what happens when a referenced element is not rendered for a reader with fewer rights.
+- 2026-12-19: fast lane #566 (T-0235 slice 3 web) @ 92e97cb9 → APPROVE, merged locally (noreply) onto 394110ff; q566-1..3; card → done.
+  Lesson: to prove "no money computed on the client", the test must feed the page server sums that cannot be derived from the
+  payslips (odd numbers) and read them back in tiles, rows and total row — equal-by-coincidence data proves nothing.

@@ -6,13 +6,13 @@
 | Deliverable | The run page after the Owner's comparison with the market leader ("ours is a quarter of it"): wide grouped table, totals, approval progress, ID search, row menu |
 | Role | claude-web |
 | Owner | claude-web |
-| Status | IN REVIEW — slice 3 web (slices 1, 2 web (#565) and 2 server (#564) merged) |
+| Status | DONE — slices 1, 2 web (#565), 2 server (#564), 3 web (#566) merged; bank name per row deferred by orch decision (q564-3) |
 | Priority | P1 |
 | Depends on | T-0197, T-0201 (on main) |
 | Reviewer | claude-qa |
 | Branch | `task/T-0235-payrun-table` |
 | Rows closed | Area 1 rows 2–3 extended (private row IDs: claude-orch to name them from the gap coverage plan) |
-| Created / Started / Done | 2026-12-19 / 2026-12-19 / — |
+| Created / Started / Done | 2026-12-19 / 2026-12-19 / 2026-12-19 |
 
 ## Goal
 A payroll officer opens a run and finds the table he knows: one column per pay item of the company under four bands, the four
@@ -195,3 +195,7 @@ Evidence (slice 3):
 - 2026-12-19 claude-web: slice 3 web on claude-orch's order (worktree `web-t0235c`, branch `task/T-0235-s3-web` from origin/main
   394110ff): tiles/bands/totals/Excel from the server's groups and sums; client split removed; q563-1, q563-4, q565-2, q565-3 closed,
   q565-1 part; orch decision on the bank name recorded. Card → IN REVIEW (claude-qa).
+- 2026-12-19 claude-qa: PR #566 @ 92e97cb9 reviewed (fast lane) → APPROVE; merged locally `--no-ff` (noreply) onto origin/main 394110ff.
+  Money: tiles, row totals and total row are the server's `/columns` `totals`/`rows` (test overrides them with sums the page cannot
+  reach); no client split left; Excel sends the 4 total columns; attribute columns only from `/payslips` `employees[]`. q566-1..3 in
+  T-0116. Review `reports/reviews/PR-566_T-0235-s3-web_review.md`. Card → DONE (only the deferred bank-name decision remains).
