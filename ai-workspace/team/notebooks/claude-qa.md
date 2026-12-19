@@ -1410,3 +1410,6 @@
 - 2026-12-19: #552 round 2 @ 73dcdeb0 → APPROVE, merged locally (noreply) onto c006ebbc; q552-1 closed, q552-6..8 in T-0116. Lesson: for a "refuse
   when the earlier step is unfinished" guard, check what happens when its read cannot run (not loaded, failed, list cut at a page size) — a guard
   that returns "nothing found" on a missing read is a silent path; here a failed read refuses and no runs list means no target.
+- 2026-12-19: #556 (T-0116 q552-2, DELETE entry needs `?expected_version=`) @ 774ca01d → APPROVE fast lane, merged locally (noreply) onto
+  e8691b4e; q556-1..5 in T-0116; review in reports/reviews/PR-556_T-0116-q552-2_review.md. Lesson: for an added version check, grep every
+  caller of the endpoint and trace where each version value comes from (read vs refetched); a list that is not reread after STALE keeps refusing.
