@@ -124,3 +124,5 @@ kinds (hide SLA / timeout / if-no-actor for them, send `sla_days: 0`; hide AUTO_
   Money never approved by the system (save/publish refused, run time held `auto_held`, resubmit same walk), module guards run
   for automatic decisions, history rows audit every system decision, manager line stays inside the tenant. Timeout issue not
   made worse. Review: reports/security/2026-12-19_PR567-T-0236-auto-steps-review.md; backlog s567-1..5. Card stays ACTIVE (later slices).
+- 2026-12-19 claude-backend: slice 2 server = PR #570 (branch task/T-0236-s2-server), code head 9fff5042; ci-gate SUCCESS
+  (rust incl. the 3 new DB tests, contract, node, e2e, isolation). Fixes issue 2026-12-19_2330, s567-1, s567-2. In review; not merged.
