@@ -114,6 +114,22 @@ companies keep their rule and are asked.
 - L-2 The number that could stay is filled in as a start (this entry alone, less what is too much); HR changes it. The system proposes no entry.
 - L-3 Another amount clears the consent date in the form: it was for the old amount.
 - L-4 Texts name the article and what the system does. Where the lawyer has not answered they say no more than that ("has rules of its own", "the decision is yours").
+- L-5 (q546-1, branch `task/T-0229-split-safe`) A split or move left half-way is found from the notes, without a server change: the rest in the later month gets a
+  note line "rest of an entry from <month> #from-<first 8 of this entry's id>", and the entry here, when lowered, gets "its rest is in <month> #to-<first 8 of the
+  later one>". The rest takes the free text of the old note but never its link lines (q552-1): it has one "from", the entry of this step. Half-way = a later
+  entry whose "from" is an entry here that has no "to" for it; a split or move of a rest is never read as one of the first month.
+  Notes are for HR only, never on a payslip; when 500 characters would be passed the free text is shortened with "…", the link lines stay whole.
+  A rest whose earlier entry is still half-way (its "from" entry exists in an earlier run and has no "to" for it) is never split or moved again: the dialog reads
+  the earlier runs at "Split/Move", refuses with the earlier month named ("finish it or take the rest back there first; nothing was changed"), and sends nothing;
+  a failed read refuses too. Chosen over carrying the half-way state along because it keeps one rule true everywhere — every half-way state is exactly one
+  link, seen from exactly one page — so finish/take-back never has to reason over a chain (where a wrong pick deletes money). Cost: one extra read, only for a rest. The run page (open run, payroll.run.manage, a typed
+  deduction present) reads the later runs of the company and lists each entry here that a later entry names while it does not name that one back: "Finish" (lower or
+  delete it here, from the amounts of now) or "take the rest back" (delete it in the later month, only while that run is open). Its stop row then offers no second split.
+  The check runs again when a split dialog closes, so a first call whose answer was lost shows up at once.
+- L-6 (q546-2) "Finish" never sends numbers HR has not seen: if the entry here changed since (another version or amount, also after STALE_VERSION and the list read
+  again), nothing is sent, the new amount is shown, and a button "use the new amount" must be pressed before finishing with it. When the entry here already names the
+  later one (the answer of the second call was lost), the dialog says the change is finished and sends nothing. DELETE has no version check on the server, so for
+  "move all" the guard is this client comparison only.
 
 ### Gaps of the server
 - No single call that splits or moves an entry (L-1), and its files do not go along.
@@ -139,3 +155,20 @@ companies keep their rule and are asked.
   move is safe when the second call fails (half state, retry only the second call); consent tied to the exact amount; cash only with the
   exemption (no cheque, old rows readable); court names/amounts behind payroll.run.read. Review `reports/reviews/PR-546_T-0229-web_review.md`;
   q546-1..3 in T-0116. Merged locally (noreply), clean merge onto 4555bc19. Not run locally (memory); ci-gate green at the head.
+- 2026-12-17 claude-web: q546-1 and q546-2 repaired on `task/T-0229-split-safe` (L-5, L-6). Local: tsc and eslint clean; sending, sendingModel and 18 other
+  payroll test files plus i18n green, one file at a time; a look with the mock in Arabic at 375 px (block, dialog, finished: no overflow).
+- 2026-12-19 claude-qa (independent review of #552 at 53178017): CHANGES REQUESTED, not merged. Blocker q552-1 (wrong money): the later entry's
+  note copies the old marks, so after A (Apr) → B (May) → C (Jun) the April page lists A as half-way and "finish"/"take back" removes an amount
+  that is already placed. Refused finish sends nothing, amounts are read as they are now, read only with payroll.run.manage: fine.
+  Review `reports/reviews/PR-552_T-0229-split-safe_review.md`; q552-2..5 in T-0116 (incl. server DELETE without version check).
+- 2026-12-19 claude-web: q552-1 (claude-qa CHANGES REQUESTED at 53178017) repaired: distinct `#from-`/`#to-` links, `restOf` drops the old link lines,
+  `halfMoves` reads only the rest's own "from" (L-5). Test first: the chain April→May→June (split then move; split then split) seen from April failed on
+  53178017 (3 tests: April shown half-way with June as its rest), green after. Local: sendingModel + sending tests, tsc, eslint (sending/) clean. Head 6614a384, ci-gate green.
+- 2026-12-19 claude-web (orch's word): the open case closed — April left half-way, then its May rest split or moved again: now refused (L-5, reason there).
+  Test first: `sending.test.tsx` "a rest whose own split is not finished cannot be split or moved again" failed on 6614a384 (the step went ahead), green after;
+  model `unfinishedSource` tests added. Local: sendingModel + sending (31/31), i18n (32/32), tsc, eslint (sending/) clean.
+- 2026-12-19 claude-qa (round 2, independent re-review of #552 at 73dcdeb0): APPROVE, merged locally (noreply). q552-1 closed: a rest carries only
+  its own `#from-` link (old link lines dropped), so A→B→C seen from April or May lists nothing half-way; April left half-way and its May rest split
+  or moved again is refused with the month named and nothing sent (a failed read of the earlier runs refuses too; no runs list = no target = no send).
+  Version-checked finish/take-back, HR-only notes, the payroll.run.manage read: unchanged and fine. ci-gate green; main had not moved since the PR
+  took it in (base c006ebbc). q552-6..8 in T-0116. Review `reports/reviews/PR-552_T-0229-split-safe_review.md` (round 2).

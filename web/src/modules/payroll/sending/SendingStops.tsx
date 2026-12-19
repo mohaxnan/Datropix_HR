@@ -18,6 +18,7 @@ import { usePayrollTranslation } from '../usePayrollTranslation';
 import { AllowedByCourt } from './AllowedByCourt';
 import { EntryConsentDialog } from './ConsentDialogs';
 import { CourtDecisionDialog } from './CourtDecisions';
+import type { LoadedHalves } from './HalfMoves';
 import { MoveEntryDialog } from './MoveEntryDialog';
 
 export interface LoadedStops {
@@ -78,6 +79,8 @@ interface StopsProps {
   onDeleted: (entry: RunEntry) => void;
   /** Somebody else changed an entry or the run: both are read again. */
   onStale: () => void;
+  /** Splits and moves left half-way: their entries are finished there, not split again here. */
+  halves?: LoadedHalves;
 }
 
 type Open =
@@ -155,7 +158,7 @@ export function SendingStops({ stops, ...props }: StopsProps & { stops: LoadedSt
   );
 }
 
-function List({ run, entries, editable, onEdited, onDeleted, onStale, items, onSaid }: StopsProps & { items: readonly SendingStop[]; onSaid: (text: string | null) => void }) {
+function List({ run, entries, editable, onEdited, onDeleted, onStale, halves, items, onSaid }: StopsProps & { items: readonly SendingStop[]; onSaid: (text: string | null) => void }) {
   const { t } = usePayrollTranslation();
   const pick = usePick();
   const lineLabel = useLineLabel();
@@ -198,6 +201,8 @@ function List({ run, entries, editable, onEdited, onDeleted, onStale, items, onS
                               <Act label={t('consent.open')} of={`${labelOf(entry)}, ${nameOf(stop)}`} onClick={() => setOpen({ what: 'consent', stop, entry })} />
                               <Act label={t('entries.remove')} of={`${labelOf(entry)}, ${nameOf(stop)}`} onClick={() => setOpen({ what: 'delete', stop, entry })} />
                             </>
+                          ) : halves?.found.some((half) => half.entry.id === entry.entry_id) ? (
+                            <p className="text-muted-foreground">{t('move.halfHere')}</p>
                           ) : entry.can_split || entry.can_move ? (
                             <Act
                               label={t(entry.can_split ? 'move.openSplit' : 'move.open')}
@@ -251,13 +256,17 @@ function List({ run, entries, editable, onEdited, onDeleted, onStale, items, onS
           onClose={(half) => {
             close();
             if (half) onSaid(t('move.leftHalf', { name: labelOf(open.entry) }));
+            // Also when the first step's answer was lost: the later months show whether it was saved (q546-1).
+            halves?.check();
           }}
           onEdited={onEdited}
           onDeleted={onDeleted}
           onStale={onStale}
+          onUndone={halves?.forget}
           onDone={(text) => {
             close();
             onSaid(text);
+            halves?.check();
           }}
         />
       ) : null}

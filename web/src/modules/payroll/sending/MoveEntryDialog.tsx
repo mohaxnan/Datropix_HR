@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ApiFailureState, LoadingState, SaveFailureMessage } from '@/components/states';
+import { ApiFailureState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
@@ -8,22 +8,17 @@ import { FormDialog } from '@/modules/approvals/approvalsUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { hasFiles } from '../EntryFiles';
 import { entryRefusalOf, newEntryKey } from '../entryMonth';
-import { PAYROLL_MAX_PAGE, callDelete, payrollApi } from '../payrollApi';
+import { PAYROLL_MAX_PAGE, payrollApi } from '../payrollApi';
 import { PRIOR_OVERPAYMENT, entryServerErrors, formatSar, sarInputValue } from '../payrollModel';
 import type { PayrollRun, RunEntry, StopEntry } from '../payrollTypes';
 import { usePayrollTranslation } from '../usePayrollTranslation';
-import { couldStay, laterMonths, partOf, restOf } from './sendingModel';
-
-/** The rest is in the later month; here the entry is still whole. Nothing of it is sent twice by pressing again. */
-interface Half {
-  month: string;
-  /** What stays here; null = nothing does. */
-  stays: number | null;
-}
+import { FinishPanel, type Pending, finishLabel, seenOf, useFinishMove } from './HalfMoves';
+import { cameFrom, couldStay, laterMonths, partOf, restOf, unfinishedSource } from './sendingModel';
 
 /**
  * A part of a typed deduction stays in this month, or nothing, and the rest is entered in a later one. Two steps: the
- * later month first, so that nothing is lost when the second one fails. The same dialog then finishes it.
+ * later month first, so that nothing is lost when the second one fails. The same dialog then finishes it; a note line
+ * on each half lets the run page find one left half-way after the dialog is gone (q546-1).
  */
 export function MoveEntryDialog({
   run,
@@ -36,6 +31,7 @@ export function MoveEntryDialog({
   onDeleted,
   onDone,
   onStale,
+  onUndone,
 }: {
   run: PayrollRun;
   /** As the list behind has it now: after "changed meanwhile" it is the new one. */
@@ -49,6 +45,7 @@ export function MoveEntryDialog({
   onDeleted: (entry: RunEntry) => void;
   onDone: (message: string) => void;
   onStale: () => void;
+  onUndone?: (later: RunEntry) => void;
 }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
@@ -67,7 +64,8 @@ export function MoveEntryDialog({
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const [saving, setSaving] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [half, setHalf] = useState<Half | null>(null);
+  const [half, setHalf] = useState<Pending | null>(null);
+  const finishing = useFinishMove({ run, entry, pending: half, label, onEdited, onDeleted, onDone, onStale, onUndone });
 
   const typed = part ? partOf(entry, stays) : { stays: 0 };
   const say = (value: number) => (inDays ? t('payslip.days', { count: value }) : `${formatSar(value)} ${t('common.sar')}`);
@@ -85,43 +83,38 @@ export function MoveEntryDialog({
     else setFailure(outcome.failure);
   }
 
-  /** The second step: what is in the later month must not stay here too. */
-  async function finish({ month, stays: left }: Half) {
-    const done = () => onDone(t(left === null ? 'move.doneAll' : 'move.donePart', { name: label, month: monthLabel(month) }));
-    if (left === null) {
-      const outcome = await callDelete(() => payrollApi.deleteEntry(client, run.id, entry.id));
-      if (outcome.ok || outcome.failure.code === 'NOT_FOUND') {
-        onDeleted(entry);
-        return done();
-      }
-      setFailure(outcome.failure);
-    } else {
-      const change = inDays ? { days: left } : { amount: left };
-      const outcome = await callApi(() => payrollApi.updateEntry(client, run.id, entry.id, { ...change, expected_version: entry.version ?? 0 }));
-      if (outcome.ok) {
-        onEdited(entry, { ...outcome.data, file_count: outcome.data.file_count ?? entry.file_count });
-        return done();
-      }
-      setFailure(outcome.failure);
-    }
-    onStale();
-    setHalf({ month, stays: left });
-    setSaving(false);
+  /**
+   * q552-1: this entry is the rest of a split or move whose entry in an earlier month still holds the whole amount.
+   * Read now from the earlier runs (only for an entry that is a rest); a failed read refuses too.
+   */
+  async function unfinishedSourceNow(): Promise<{ run: PayrollRun } | { failure: ApiFailure } | null> {
+    if (!cameFrom(entry) || runs.state.status !== 'ready') return null;
+    const earlier = runs.state.data.items.filter((one) => one.legal_entity_id === run.legal_entity_id && one.month < run.month);
+    const lists = await Promise.all(earlier.map((one) => callApi(() => payrollApi.listEntries(client, one.id))));
+    const failed = lists.find((one) => !one.ok);
+    if (failed && !failed.ok) return { failure: failed.failure };
+    return unfinishedSource(entry, earlier.map((one, index) => ({ run: one, entries: lists[index]!.ok ? lists[index]!.data.items : [] })));
   }
 
   async function submit() {
     setFailure(null);
     setRefused(null);
     if (half) {
-      setSaving(true);
-      await finish(half);
+      await finishing.submit();
       return false;
     }
     setError('error' in typed ? typed.error : undefined);
     if ('error' in typed) return true;
     if (!target) return false;
     setSaving(true);
-    const body = { ...restOf(entry, typed.stays), idempotency_key: key };
+    const source = await unfinishedSourceNow();
+    if (source !== null) {
+      setSaving(false);
+      if ('failure' in source) setFailure(source.failure);
+      else setRefused(t('move.sourceHalfWay', { month: monthLabel(source.run.month) }));
+      return false;
+    }
+    const body = { ...restOf(entry, typed.stays, t('move.noteFrom', { month: monthLabel(run.month) })), idempotency_key: key };
     const outcome = await callApi(() => payrollApi.addEntry(client, target.id, body));
     if (!outcome.ok) {
       setSaving(false);
@@ -133,7 +126,11 @@ export function MoveEntryDialog({
       if (refusal === 'closed') runs.reload();
       return false;
     }
-    await finish({ month: target.month, stays: part ? typed.stays : null });
+    setSaving(false);
+    // The second step at once, with the numbers HR pressed on; if it fails, the dialog stays half-way.
+    const started: Pending = { later: outcome.data, laterRun: target, seen: seenOf(entry) };
+    setHalf(started);
+    await finishing.submit(started);
     return false;
   }
 
@@ -141,19 +138,16 @@ export function MoveEntryDialog({
     <FormDialog
       title={t('move.title', { name: label })}
       description={half ? undefined : t('move.lead', { amount: say(whole), month: monthLabel(run.month) })}
-      saving={saving}
-      failure={half ? null : failure}
+      saving={saving || finishing.saving}
+      failure={half ? finishing.failure : failure}
       hasErrors={!!error}
       onClose={() => onClose(half !== null)}
       onSubmit={submit}
-      submitLabel={half ? t('move.finish') : t(part ? 'move.savePart' : 'move.saveAll')}
-      hideSubmit={!half && !target}
+      submitLabel={half ? finishLabel(finishing, t) : t(part ? 'move.savePart' : 'move.saveAll')}
+      hideSubmit={half ? !finishing.finished && !finishing.plan && !finishing.canUndo : !target}
     >
       {half ? (
-        <InlineMessage tone="danger" role="alert">
-          <p className="font-semibold">{t('move.halfTitle')}</p>
-          <p>{t(half.stays === null ? 'move.halfAll' : 'move.halfPart', { month: monthLabel(half.month), amount: say(half.stays ?? 0) })}</p>
-        </InlineMessage>
+        <FinishPanel entry={entry} pending={half} finish={finishing} />
       ) : (
         <>
           {stop.can_split ? (
@@ -222,7 +216,6 @@ export function MoveEntryDialog({
           ) : null}
         </>
       )}
-      {half && failure ? <SaveFailureMessage failure={failure} /> : null}
     </FormDialog>
   );
 }
