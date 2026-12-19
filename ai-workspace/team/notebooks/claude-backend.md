@@ -12,6 +12,12 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-19 IN REVIEW T-0235 slice 2, server (branch task/T-0235-s2-server, worktree `.claude/worktrees/be-t0235`, no migration):
+  `payroll::columns::Groups` = the one rule of a column's group (FIXED_PAY / ADDITION / DEDUCTION / EMPLOYER; PAYMENT only a band);
+  `/columns` has `group`, `totals`, `rows`; `/table/xlsx` has a merged band row and FIXED_PAY_TOTAL / ADDITIONS_TOTAL / GROSS /
+  DEDUCTIONS_TOTAL. Bank name per row NOT built (IBAN only encrypted → decryption per read or a migration). Not compiled locally.
+  LESSONS: a stored line keeps how it was made (`quantity` + DAYS = paid for the days), which outlives a deleted definition: read both;
+  a closure that borrows a struct must be done before the struct's fields are written (test helper).
 - 2026-12-19 IN REVIEW T-0231 slice 2, server (branch task/T-0231-s2-server, worktree `.claude/worktrees/be-t0231s2`, migration 0065, SQL hash
   `cbf21afd52e1d6de`, claude-db sign-off needed): `attendance::sheet::move_difference` (`POST /v1/time/sheet-differences/{id}/move`): an ADDED
   difference goes to another of its `open_months` or is SETTLED_OUTSIDE; `expected_month` = STALE_VERSION check; port

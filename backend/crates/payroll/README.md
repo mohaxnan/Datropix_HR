@@ -288,6 +288,13 @@ difference, the reason. Spec and reasons: card T-0203, slice 1.
 `GET /v1/payroll/runs/{id}/columns` (`payroll.run.read`): every code + kind on the stored payslips with its printed name, sum and
 number of payslips. EARNING / DEDUCTION / EMPLOYER add up exactly to the run's totals.
 
+**Groups (T-0235).** Each column carries `group`: FIXED_PAY (BASIC, HOUSING, OTHER, or a code only a recurring component can carry
+that the company has in `payroll_pay_components` or that the payslip paid for the days of the month: `quantity` + DAYS, so a component
+deleted since keeps its group), ADDITION (every other earning: codes of the calculation, `NAME_…`, listed entry types), DEDUCTION, EMPLOYER;
+PAYMENT is only a band (net, payment method). `columns::Groups` is the one rule, also of the Excel file. `totals` (run) and `rows` (per
+payslip) are sums of the same stored lines: `fixed_pay + additions = gross`, `gross − deductions = net`, exactly. A component given the
+code of a listed entry type (e.g. BONUS) makes that whole column FIXED_PAY: the column is per code, not per line.
+
 **Facts of a table row (T-0198).** The payslip list of a run carries `employees`: number, department, job title and payment method of the
 people on that page, as recorded today (`people::payroll::row_facts`). `BANK_TRANSFER` = an IBAN is on file, `NO_BANK_ACCOUNT` = none;
 nothing else is known about how a person is paid. Never a bank number.
@@ -299,6 +306,8 @@ item the run does not have or a table read before another calculation (`calculat
 - Amounts are number cells (halalas ÷ 100), text goes through `write_string` and is never a formula. Above the header: month, entity, whom the
   file covers, and that the amounts may still change while the run is not approved.
 - `counts_in` is the rule of web `payrollModel.payslipColumns`, the heads are `col.*` / `facts.*` of the web: change both places.
+- T-0235: a row of bands above the header (employee, fixed pay, additions, earnings for ALLOWANCES/GROSS, deductions, payment), one merged
+  cell over each run of columns of one band; columns FIXED_PAY_TOTAL, ADDITIONS_TOTAL, GROSS, DEDUCTIONS_TOTAL. The header is one row lower.
 - Countries: `people::countries`, generated from the list the web uses. One audit row `payroll.run.download_table` with the employees' ids and
   the columns, no amounts.
 

@@ -26796,6 +26796,9 @@ components:
           type: integer
           format: int64
           description: Payslips with this item.
+        group:
+          $ref: "#/components/schemas/RunColumnGroup"
+          description: FIXED_PAY, ADDITION (both of kind EARNING), DEDUCTION or EMPLOYER (T-0235). Always sent.
         kind:
           $ref: "#/components/schemas/LineKind"
         name_ar:
@@ -26818,11 +26821,76 @@ components:
           items:
             $ref: "#/components/schemas/RunColumn"
           description: |-
-            Earnings, then deductions, then the employer's share; in each the system's own lines first, the
-            others in payslip order.
+            Earnings (FIXED_PAY before ADDITION), then deductions, then the employer's share; in each the system's
+            own lines first, the others in payslip order.
+        rows:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunRowTotals"
+          description: |-
+            The sums of the groups of each payslip, by employee code (T-0235); match them to a payslip by
+            `employee_id`. Always sent.
         run_id:
           type: string
           format: uuid
+        totals:
+          $ref: "#/components/schemas/RunGroupTotals"
+          description: "The sums of the groups over the run (T-0235): equal to the run's totals. Always sent."
+    RunColumnGroup:
+      type: string
+      description: |-
+        Where an item of a run stands on the run page and in its Excel file (T-0235).
+        FIXED_PAY = an earning of the contract (BASIC, HOUSING, OTHER) or of a recurring pay component of the
+        employee; ADDITION = any other earning (overtime, entries of the month, days added, differences of earlier
+        months, corrections, refunds); DEDUCTION = every line of kind DEDUCTION; EMPLOYER = the employer's share;
+        PAYMENT = net and how it is paid, never the group of an item.
+      enum:
+        - FIXED_PAY
+        - ADDITION
+        - DEDUCTION
+        - EMPLOYER
+        - PAYMENT
+    RunGroupTotals:
+      type: object
+      description: The sums of the groups (T-0235). `fixed_pay` + `additions` = `gross`; `gross` − `deductions` = `net`.
+      required:
+        - fixed_pay
+        - additions
+        - gross
+        - deductions
+        - net
+        - employer
+      properties:
+        additions:
+          $ref: "#/components/schemas/Money"
+          description: "The items of group ADDITION: the total additions."
+        deductions:
+          $ref: "#/components/schemas/Money"
+          description: "Every deduction: the payslip's `deduction_amount`."
+        employer:
+          $ref: "#/components/schemas/Money"
+          description: "The employer's share: the payslip's `employer_contribution`."
+        fixed_pay:
+          $ref: "#/components/schemas/Money"
+          description: "The items of group FIXED_PAY: the total salary."
+        gross:
+          $ref: "#/components/schemas/Money"
+          description: "Every earning: the payslip's `gross_amount`."
+        net:
+          $ref: "#/components/schemas/Money"
+          description: The payslip's `net_amount` (may be negative).
+    RunRowTotals:
+      type: object
+      description: The sums of the groups of one payslip of the run.
+      required:
+        - employee_id
+        - totals
+      properties:
+        employee_id:
+          type: string
+          format: uuid
+        totals:
+          $ref: "#/components/schemas/RunGroupTotals"
     RunComparison:
       type: object
       description: This run against the same legal entity's run of the previous month.
@@ -27221,7 +27289,9 @@ components:
         A column of the salary table. The employee (number and name) always comes first and is not named.
         WORK_DAYS = days paid; ALLOWANCES = every earning but the basic wage and overtime; DEDUCTIONS = every
         deduction but the GOSI share; GOSI = the employee's GOSI share; DIFFERENCE = net of this month less the
-        net of the previous month; ITEM = one item of the run, `code` and `kind` as in `RunColumn`.
+        net of the previous month; ITEM = one item of the run, `code` and `kind` as in `RunColumn`;
+        FIXED_PAY_TOTAL / ADDITIONS_TOTAL = the earnings of group FIXED_PAY / ADDITION (T-0235); GROSS = every
+        earning; DEDUCTIONS_TOTAL = every deduction. Above the header the file has a row of the groups.
       enum:
         - DEPARTMENT
         - JOB_TITLE
@@ -27236,6 +27306,10 @@ components:
         - NET
         - DIFFERENCE
         - ITEM
+        - FIXED_PAY_TOTAL
+        - ADDITIONS_TOTAL
+        - GROSS
+        - DEDUCTIONS_TOTAL
     RunTableInput:
       type: object
       description: |-

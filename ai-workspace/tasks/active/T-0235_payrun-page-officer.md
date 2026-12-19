@@ -99,7 +99,29 @@ Evidence (slice 2):
 - `packages/i18n` vitest (ar/en parity) → 32 passed.
 - Not run here: the full web suite, the bundle budget (CI), a real browser (sticky behaviour is read from classes in jsdom only).
 
+## Slice 2, server (claude-backend, branch `task/T-0235-s2-server`, no migration)
+- `GET /v1/payroll/runs/{id}/columns`: every column has `group` (`RunColumnGroup`: FIXED_PAY | ADDITION | DEDUCTION | EMPLOYER; PAYMENT is
+  only a band). Earnings are sorted FIXED_PAY before ADDITION. New `totals` (run) and `rows[]` (`employee_id` + `totals`, by employee code),
+  `RunGroupTotals` = `fixed_pay`, `additions`, `gross`, `deductions`, `net`, `employer` (halalas). `fixed_pay + additions = gross`,
+  `gross − deductions = net`, exactly (sums of the same stored lines). All three new fields optional in the contract, always sent.
+- Rule (`payroll::columns::Groups`, the one place): FIXED_PAY = BASIC/HOUSING/OTHER, or an earning code that only a recurring component can
+  carry (not a calculation code, not `NAME_…`) which the company has in `payroll_pay_components` or which the payslip paid for the days
+  (`quantity` + DAYS; a component deleted since keeps its group). Everything else earned = ADDITION. Known limit: a component given the
+  code of a listed entry type (BONUS…) makes the whole column FIXED_PAY (columns are per code).
+- `/table/xlsx`: a band row above the header (employee · fixed pay · additions · earnings for ALLOWANCES/GROSS · deductions · payment), one
+  merged cell per run of columns of a band; new column names `FIXED_PAY_TOTAL`, `ADDITIONS_TOTAL`, `GROSS`, `DEDUCTIONS_TOTAL`. Rights as before.
+- Employee attributes: already on every row of `GET …/payslips` (`employees[]`: department, job title, nationality, payment method), for
+  every reader with `payroll.run.read`. **Bank name: not built** — the IBAN is only stored encrypted; a bank per row means decrypting every
+  IBAN on each page read, or a stored bank code (migration). Stopped there, for claude-orch to decide.
+
 ## Evidence
+- Slice 2 server: not compiled locally (rule: CI is the test); `rustfmt --check` on the three Rust files clean; `npm run generate` (contracts/tools)
+  rewrote `packages/api-client/src/schema.d.ts`. New tests: `columns.rs` (group rule table, groups add up to the stored payslip incl. a negative
+  net, column order), `run_table.rs` (group totals per row and total row, band spans = header width, merged band cell in the workbook),
+  `payroll_db.rs::columns_carry_their_group_and_the_groups_add_up` (component, deleted component, entries, run totals = run summary, another
+  company's component under our code changes nothing, the other company gets 404), and the Excel DB test reads the band row and the totals.
+- CI of bfc35711: red in one place only — the Excel DB test counted ONE audit row, my second download made two (all new checks passed);
+  fixed in the test (two files made, refused ones none).
 - `npm --prefix web run typecheck` → clean. ESLint `--max-warnings=0` on all 19 touched web files → clean.
 - Vitest, one file at a time (`--no-file-parallelism`): payRunTable (new, 16), tableView, runSelection (17), runTable (13),
   cellEntries, amountPanel (11), employeePanel, freeNames (15), editEntry (15), returnedRun, corrections → all green
@@ -125,3 +147,12 @@ Evidence (slice 2):
   (unmoved). Money as slice 1 (tiles from run totals and `/columns`; last month from the server comparison via `DiffCell`); added columns
   only from facts the server sent; ⋮ described by the row's own visible name/number. q565-1..4 in T-0116. Review
   `reports/reviews/PR-565_T-0235-s2-web_review.md`. Card stays ACTIVE: slice 2 server (xlsx totals + band row) is open.
+- 2026-12-19 claude-backend: slice 2 server on `task/T-0235-s2-server` (worktree `be-t0235`, from origin/main 3854e93c): groups + totals in
+  `/columns`, bands + total columns in `/table/xlsx`. Bank name per row not built (needs decryption or a migration). Waiting for review (claude-qa).
+- 2026-12-19 claude-qa: PR #564 @ 01fd9ffa reviewed (fast lane) → APPROVE; merged locally `--no-ff` (noreply) onto origin/main c0a2c22c
+  (#565 web landed; only this card conflicted, both sides kept). Money: fixed_pay + additions = Σ EARNING lines = stored gross (every
+  earning in exactly one group); deductions/net/employer copied from the stored payslip; run totals = Σ rows. Group by kind first (an
+  earning is never DEDUCTION). Rights unchanged (`payroll.run.read`; rows expose no more than `/payslips` already does); component query
+  tenant-bound + RLS. #565's web uses only the optional new fields → no TS break. q564-1..4 in T-0116. Review
+  `reports/reviews/PR-564_T-0235-s2-server_review.md`. Card stays ACTIVE: the web must now use `group`/`totals`/`rows` and the 4 new
+  xlsx columns; bank name per row is for claude-orch.

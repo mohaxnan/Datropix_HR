@@ -2136,6 +2136,205 @@ async fn another_companys_punches_do_not_count() {
     w.db.drop_database().await;
 }
 
+// --- T-0235: the groups of the run's columns ----------------------------------------------------
+
+/// Each column carries its group from the item's own definition; the sums of the groups per person and for
+/// the run add up exactly to the stored gross, deductions and net. Another company's pay components change
+/// nothing, and it reads nothing of ours.
+#[tokio::test]
+async fn columns_carry_their_group_and_the_groups_add_up() {
+    use payroll::columns::RunColumnGroup;
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let transport = payroll::components::create(
+        &w.module,
+        &hr,
+        &meta(),
+        w.saudi,
+        &PayComponentInput {
+            code: Some("TRANSPORT".into()),
+            name_ar: "بدل نقل".into(),
+            name_en: Some("Transport".into()),
+            amount: Money::from_halalas(60_000),
+            effective_from: CivilDate::from_ymd(2026, 1, 1).unwrap(),
+            effective_to: None,
+        },
+    )
+    .await
+    .unwrap();
+    // Another company pays a recurring component under the code of our bonus.
+    let stranger = tenant_with_roles(w.db.migrator(), w.db.app_user(), &REGISTRY).await;
+    let t = *stranger.tenant_id.as_uuid();
+    let mut tx = w.db.app_user().begin_tenant(&stranger).await.unwrap();
+    let entity: Uuid = sqlx::query_scalar(
+        "INSERT INTO legal_entities (tenant_id, name_ar, name_en) VALUES ($1, 'منشأة', 'Stranger') RETURNING id",
+    )
+    .bind(t)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let employee: Uuid = sqlx::query_scalar(
+        "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+         family_name_en, nationality, gender, hire_date, legal_entity_id) \
+         VALUES ($1, 'SAU01', 'موظف', 'تجريبي', 'Synthetic', 'Employee', 'SAU', 'MALE', DATE '2020-01-01', $2) \
+         RETURNING id",
+    )
+    .bind(t)
+    .bind(entity)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO payroll_pay_components (tenant_id, employee_id, code, name_ar, name_en, amount, \
+         effective_from) VALUES ($1, $2, 'BONUS', 'مكافأة ثابتة', 'Fixed bonus', 10000, DATE '2026-01-01')",
+    )
+    .bind(t)
+    .bind(employee)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    let run = calculated(&w, "2026-11").await;
+    add_bonus(&w, run, w.saudi, 50_000).await;
+    add_bonus(&w, run, w.expat, 7_001).await;
+    add(
+        &w,
+        run,
+        &named(w.saudi, EntryKind::Deduction, "عجز الصندوق", 1_234),
+    )
+    .await;
+    recalculate(&w, run).await;
+    // A component deleted since keeps its group on the payslips that paid it.
+    payroll::components::delete(&w.module, &hr, &meta(), transport.id)
+        .await
+        .unwrap();
+
+    let found = payroll::columns::run_columns(&w.module, &hr, run)
+        .await
+        .unwrap();
+    let group = |code: &str, kind: LineKind| {
+        found
+            .columns
+            .iter()
+            .find(|c| c.code == code && c.kind == kind)
+            .unwrap()
+            .group
+    };
+    assert_eq!(group("BASIC", LineKind::Earning), RunColumnGroup::FixedPay);
+    assert_eq!(
+        group("HOUSING", LineKind::Earning),
+        RunColumnGroup::FixedPay
+    );
+    assert_eq!(
+        group("TRANSPORT", LineKind::Earning),
+        RunColumnGroup::FixedPay
+    );
+    assert_eq!(group("BONUS", LineKind::Earning), RunColumnGroup::Addition);
+    assert_eq!(
+        group("GOSI_EMPLOYER", LineKind::Employer),
+        RunColumnGroup::Employer
+    );
+    for column in &found.columns {
+        match column.kind {
+            LineKind::Deduction => assert_eq!(column.group, RunColumnGroup::Deduction),
+            LineKind::Employer => assert_eq!(column.group, RunColumnGroup::Employer),
+            LineKind::Earning => assert!(matches!(
+                column.group,
+                RunColumnGroup::FixedPay | RunColumnGroup::Addition
+            )),
+        }
+    }
+    // Fixed pay stands before the additions.
+    let earnings: Vec<RunColumnGroup> = found
+        .columns
+        .iter()
+        .filter(|c| c.kind == LineKind::Earning)
+        .map(|c| c.group)
+        .collect();
+    assert!(earnings.is_sorted(), "{earnings:?}");
+
+    // Each row: its groups add up to the stored payslip, and the columns of its group to the group.
+    let slips =
+        payroll::payslips::list(&w.module, &hr, run, &PageRequest::new(None, None).unwrap())
+            .await
+            .unwrap()
+            .items;
+    assert_eq!(found.rows.len(), slips.len());
+    for (row, slip) in found.rows.iter().zip(&slips) {
+        assert_eq!(row.employee_id, slip.employee_id, "by employee code");
+        let t = &row.totals;
+        assert_eq!(
+            t.fixed_pay.halalas() + t.additions.halalas(),
+            slip.gross_amount.halalas()
+        );
+        assert_eq!(t.gross, slip.gross_amount);
+        assert_eq!(t.deductions, slip.deduction_amount);
+        assert_eq!(t.net, slip.net_amount);
+        assert_eq!(t.employer, slip.employer_contribution);
+        assert_eq!(t.gross.halalas() - t.deductions.halalas(), t.net.halalas());
+        let of = |wanted: RunColumnGroup| -> i64 {
+            slip.lines
+                .iter()
+                .filter(|l| group(&l.code, l.kind) == wanted && l.kind == LineKind::Earning)
+                .map(|l| l.amount)
+                .sum()
+        };
+        assert_eq!(t.fixed_pay.halalas(), of(RunColumnGroup::FixedPay));
+        assert_eq!(t.additions.halalas(), of(RunColumnGroup::Addition));
+    }
+    let saudi = found
+        .rows
+        .iter()
+        .find(|r| r.employee_id == w.saudi)
+        .unwrap();
+    assert_eq!(saudi.totals.additions.halalas(), 50_000);
+    let expat = found
+        .rows
+        .iter()
+        .find(|r| r.employee_id == w.expat)
+        .unwrap();
+    assert_eq!(expat.totals.additions.halalas(), 7_001);
+
+    // The run: the same sums, equal to the run's own totals.
+    let summary = payroll::runs::get(&w.module, &hr, run).await.unwrap();
+    let t = &found.totals;
+    assert_eq!(
+        t.fixed_pay.halalas() + t.additions.halalas(),
+        summary.gross_total.halalas()
+    );
+    assert_eq!(t.gross, summary.gross_total);
+    assert_eq!(t.deductions, summary.deduction_total);
+    assert_eq!(t.net, summary.net_total);
+    assert_eq!(t.employer, summary.employer_contribution_total);
+    assert_eq!(t.additions.halalas(), 57_001);
+    let by_group = |wanted: RunColumnGroup| -> i64 {
+        found
+            .columns
+            .iter()
+            .filter(|c| c.group == wanted)
+            .map(|c| c.amount.halalas())
+            .sum()
+    };
+    assert_eq!(by_group(RunColumnGroup::FixedPay), t.fixed_pay.halalas());
+    assert_eq!(by_group(RunColumnGroup::Addition), t.additions.halalas());
+    assert_eq!(by_group(RunColumnGroup::Deduction), t.deductions.halalas());
+
+    // The other company reads neither the run nor its sums.
+    let owner = member_with_role(
+        w.db.migrator(),
+        w.db.app_user(),
+        stranger,
+        DefaultRole::Owner,
+    )
+    .await;
+    let refused = payroll::columns::run_columns(&w.module, &caller(&owner), run)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, ErrorCode::NotFound);
+    w.db.drop_database().await;
+}
+
 // --- T-0198d: paid and unpaid days, days by hand -------------------------------------------------
 
 fn in_days(employee: Uuid, kind: EntryKind, days: i32) -> RunEntryInput {
@@ -4852,6 +5051,71 @@ async fn the_salary_table_downloads_as_it_was_asked_for() {
     assert_eq!(rows[head + 3][4], Data::Float(123.45));
     assert_eq!(rows.len(), head + 4);
 
+    // T-0235: the bands above the head, and the totals of the groups: fixed pay + additions = gross.
+    let grouped = serde_json::json!([
+        { "column": "ITEM", "code": "BASIC", "kind": "EARNING" },
+        { "column": "FIXED_PAY_TOTAL" },
+        { "column": "ADDITIONS_TOTAL" },
+        { "column": "GROSS" },
+        { "column": "ITEM", "code": code, "kind": "DEDUCTION" },
+        { "column": "DEDUCTIONS_TOTAL" },
+        { "column": "NET" },
+    ]);
+    let rows = table_file(&w, &w.officer, run, vec![w.saudi], grouped)
+        .await
+        .unwrap();
+    let head = rows
+        .iter()
+        .position(|row| row[0] == Data::String("Employee number".to_owned()))
+        .unwrap();
+    let text = |s: &str| Data::String(s.to_owned());
+    assert_eq!(
+        rows[head - 1],
+        [
+            text("Employee"),
+            Data::Empty,
+            text("Fixed pay"),
+            Data::Empty,
+            text("Additions"),
+            text("Earnings"),
+            text("Deductions"),
+            Data::Empty,
+            text("Payment"),
+        ]
+    );
+    assert_eq!(
+        rows[head][3..=7],
+        [
+            text("Total fixed pay"),
+            text("Total additions"),
+            text("Gross pay"),
+            text("Of deductions: =1+1"),
+            text("Total deductions"),
+        ]
+    );
+    let saudi_slip = of(w.saudi);
+    let earned = |fixed: bool| -> i64 {
+        saudi_slip
+            .lines
+            .iter()
+            .filter(|l| {
+                l.kind == LineKind::Earning
+                    && ["BASIC", "HOUSING", "OTHER"].contains(&l.code.as_str()) == fixed
+            })
+            .map(|l| l.amount)
+            .sum()
+    };
+    let (fixed, added) = (earned(true), earned(false));
+    assert_eq!(fixed + added, saudi_slip.gross_amount.halalas());
+    for line in [head + 1, head + 2] {
+        // The person, then the total of the one person shown.
+        assert_eq!(rows[line][3], riyals(fixed));
+        assert_eq!(rows[line][4], riyals(added));
+        assert_eq!(rows[line][5], riyals(saudi_slip.gross_amount.halalas()));
+        assert_eq!(rows[line][7], riyals(saudi_slip.deduction_amount.halalas()));
+        assert_eq!(rows[line][8], riyals(saudi));
+    }
+
     let refused = |people: Vec<Uuid>, columns: serde_json::Value| {
         let w = &w;
         async move {
@@ -4906,12 +5170,13 @@ async fn the_salary_table_downloads_as_it_was_asked_for() {
     .await
     .unwrap();
     tx.rollback().await.unwrap();
-    assert_eq!(audits.len(), 1, "only the file that was made");
-    assert_eq!(
-        audits[0]["employee_ids"],
-        serde_json::json!([w.expat, w.saudi])
-    );
-    assert_eq!(audits[0]["columns"], columns);
+    // The two files that were made (the first and the one with the groups), none of those refused.
+    assert_eq!(audits.len(), 2, "only the files that were made");
+    let first = audits
+        .iter()
+        .find(|audit| audit["employee_ids"] == serde_json::json!([w.expat, w.saudi]))
+        .unwrap();
+    assert_eq!(first["columns"], columns);
     w.db.drop_database().await;
 }
 

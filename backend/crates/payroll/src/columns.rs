@@ -1,20 +1,48 @@
 //! The named items of a run (card T-0180): the total columns of the run page opened into one column
 //! per line code and kind. Read from the stored payslips, nothing is calculated again, so the
 //! columns add up exactly to the run's totals. Codes are never merged by name.
+//!
+//! Each column carries its group (T-0235): the fixed pay of the contract and of the employee's recurring
+//! pay components, what was added this month, deductions, the employer's share. The group comes from the
+//! item's own definition, never from its name; the totals of the groups per person and for the run are
+//! sums of the same stored lines, so fixed pay + additions = gross, exactly.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use access::Caller;
+use db::TenantTx;
 use kernel::{AppError, Money};
 use serde::Serialize;
 use uuid::Uuid;
 
-use crate::calc::LineKind;
+use crate::calc::{LineKind, LineUnit, PayLine};
+use crate::entry_names::{is_remembered, is_reserved_code};
 use crate::payslip_pdf::SYSTEM_LABELS;
 use crate::payslips::{PayComponentName, Payslip, free_names, payslips_of};
 use crate::reporting::printed_names;
 use crate::runs::load;
 use crate::{Payroll, RUN_READ};
+
+/// Where an item of a run stands on the run page and in its Excel file (T-0235).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum RunColumnGroup {
+    /// An earning of the contract (BASIC, HOUSING, OTHER) or of a recurring pay component of the employee.
+    FixedPay,
+    /// Any other earning: overtime, entries of the month, days added, differences of earlier months,
+    /// corrections, refunds.
+    Addition,
+    /// Every line of kind DEDUCTION.
+    Deduction,
+    /// The employer's share (kind EMPLOYER): not the employee's pay.
+    Employer,
+    /// Net and how it is paid. Never the group of an item: the band of the Excel file and the page.
+    Payment,
+}
+
+/// The contract's own earnings.
+const CONTRACT_CODES: [&str; 3] = ["BASIC", "HOUSING", "OTHER"];
 
 /// One item of a run over all its payslips.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -23,6 +51,9 @@ pub struct RunColumn {
     /// The line code. An employee's cell is the sum of his payslip `lines` with this `code` and `kind`.
     pub code: String,
     pub kind: LineKind,
+    /// FIXED_PAY, ADDITION (both of kind EARNING), DEDUCTION or EMPLOYER (T-0235). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub group: RunColumnGroup,
     /// The printed name, as on the payslip PDF. Two codes may carry the same name: never merge them.
     pub name_ar: String,
     /// As `name_ar`, in English (the Arabic name when there is no English one).
@@ -33,15 +64,48 @@ pub struct RunColumn {
     pub employee_count: i64,
 }
 
+/// The sums of the groups (T-0235). `fixed_pay` + `additions` = `gross`; `gross` − `deductions` = `net`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct RunGroupTotals {
+    /// The items of group FIXED_PAY: the total salary.
+    pub fixed_pay: Money,
+    /// The items of group ADDITION: the total additions.
+    pub additions: Money,
+    /// Every earning: the payslip's `gross_amount`.
+    pub gross: Money,
+    /// Every deduction: the payslip's `deduction_amount`.
+    pub deductions: Money,
+    /// The payslip's `net_amount` (may be negative).
+    pub net: Money,
+    /// The employer's share: the payslip's `employer_contribution`.
+    pub employer: Money,
+}
+
+/// The sums of the groups of one payslip of the run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct RunRowTotals {
+    pub employee_id: Uuid,
+    pub totals: RunGroupTotals,
+}
+
 /// The named items of a run (T-0180). The amounts of kind EARNING add up exactly to the run's
 /// `gross_total`, DEDUCTION to `deduction_total`, EMPLOYER to `employer_contribution_total`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct RunColumns {
     pub run_id: Uuid,
-    /// Earnings, then deductions, then the employer's share; in each the system's own lines first, the
-    /// others in payslip order.
+    /// Earnings (FIXED_PAY before ADDITION), then deductions, then the employer's share; in each the system's
+    /// own lines first, the others in payslip order.
     pub columns: Vec<RunColumn>,
+    /// The sums of the groups over the run (T-0235): equal to the run's totals. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub totals: RunGroupTotals,
+    /// The sums of the groups of each payslip, by employee code (T-0235); match them to a payslip by
+    /// `employee_id`. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub rows: Vec<RunRowTotals>,
 }
 
 /// Needs `payroll.run.read`. 404 unknown run; no columns before the first calculation.
@@ -59,7 +123,8 @@ pub async fn run_columns(
         .await?
         .ok_or_else(AppError::not_found)?;
     let payslips = payslips_of(&mut tx, run_id, None).await?;
-    let mut columns = columns_of(&payslips);
+    let groups = Groups::read(&mut tx, &payslips).await?;
+    let mut columns = columns_of(&payslips, &groups);
     let codes: BTreeSet<String> = columns.iter().map(|c| c.code.clone()).collect();
     let codes: Vec<String> = codes.into_iter().collect();
     let names: HashMap<String, PayComponentName> =
@@ -75,11 +140,144 @@ pub async fn run_columns(
             column.name_en.clone_from(&name.name_en);
         }
     }
-    Ok(RunColumns { run_id, columns })
+    let rows: Vec<RunRowTotals> = payslips
+        .iter()
+        .map(|slip| RunRowTotals {
+            employee_id: slip.employee_id,
+            totals: groups.totals_of(slip),
+        })
+        .collect();
+    let totals = sum_of_rows(&rows);
+    Ok(RunColumns {
+        run_id,
+        columns,
+        totals,
+        rows,
+    })
+}
+
+/// The group of every item (code and kind) of some payslips.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Groups(HashMap<(String, LineKind), RunColumnGroup>);
+
+impl Groups {
+    /// Reads which codes of these payslips are the company's recurring pay components.
+    pub(crate) async fn read(tx: &mut TenantTx, payslips: &[Payslip]) -> Result<Self, AppError> {
+        let codes: BTreeSet<&str> = payslips
+            .iter()
+            .flat_map(|slip| &slip.lines)
+            .filter(|line| line.kind == LineKind::Earning)
+            .map(|line| line.code.as_str())
+            .collect();
+        let codes: Vec<String> = codes.into_iter().map(str::to_owned).collect();
+        let components: Vec<(String,)> = sqlx::query_as(
+            "SELECT DISTINCT code FROM payroll_pay_components WHERE tenant_id = $1 AND code = ANY($2)",
+        )
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(&codes)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(crate::query_failed("read pay component codes"))?;
+        let components: HashSet<String> = components.into_iter().map(|(code,)| code).collect();
+        Ok(Self::of(payslips, &components))
+    }
+
+    /// `components` = the codes the company has recurring pay components of.
+    pub(crate) fn of(payslips: &[Payslip], components: &HashSet<String>) -> Self {
+        let mut counted: HashMap<(String, LineKind), bool> = HashMap::new();
+        for line in payslips.iter().flat_map(|slip| &slip.lines) {
+            *counted.entry((line.code.clone(), line.kind)).or_default() |= by_month_days(line);
+        }
+        Groups(
+            counted
+                .into_iter()
+                .map(|((code, kind), counted)| {
+                    let group = group_of(&code, kind, counted, components);
+                    ((code, kind), group)
+                })
+                .collect(),
+        )
+    }
+
+    pub(crate) fn of_line(&self, line: &PayLine) -> RunColumnGroup {
+        self.get(&line.code, line.kind)
+    }
+
+    pub(crate) fn get(&self, code: &str, kind: LineKind) -> RunColumnGroup {
+        self.0
+            .get(&(code.to_owned(), kind))
+            .copied()
+            .unwrap_or_else(|| group_of(code, kind, false, &HashSet::new()))
+    }
+
+    /// The sums of the groups of one payslip.
+    pub(crate) fn totals_of(&self, slip: &Payslip) -> RunGroupTotals {
+        let earnings_of = |group: RunColumnGroup| -> i64 {
+            slip.lines
+                .iter()
+                .filter(|line| line.kind == LineKind::Earning && self.of_line(line) == group)
+                .map(|line| line.amount)
+                .sum()
+        };
+        RunGroupTotals {
+            fixed_pay: Money::from_halalas(earnings_of(RunColumnGroup::FixedPay)),
+            additions: Money::from_halalas(earnings_of(RunColumnGroup::Addition)),
+            gross: slip.gross_amount,
+            deductions: slip.deduction_amount,
+            net: slip.net_amount,
+            employer: slip.employer_contribution,
+        }
+    }
+}
+
+/// A line the calculation pays for the days of the employment: how it writes the contract's earnings and the
+/// recurring components. An entry of the month is never written so, so a component deleted since keeps its
+/// group on the payslips that paid it.
+fn by_month_days(line: &PayLine) -> bool {
+    line.quantity.is_some() && line.unit == Some(LineUnit::Days)
+}
+
+/// The group of an item. An earning is fixed pay when it is the contract's own, or a code that only a
+/// recurring pay component can carry (no code of the calculation, no remembered entry name) and either the
+/// company has such a component or the calculation paid it for the days of the month.
+fn group_of(
+    code: &str,
+    kind: LineKind,
+    by_month_days: bool,
+    components: &HashSet<String>,
+) -> RunColumnGroup {
+    match kind {
+        LineKind::Employer => RunColumnGroup::Employer,
+        LineKind::Deduction => RunColumnGroup::Deduction,
+        LineKind::Earning if CONTRACT_CODES.contains(&code) => RunColumnGroup::FixedPay,
+        LineKind::Earning
+            if !is_reserved_code(code)
+                && !is_remembered(code)
+                && (by_month_days || components.contains(code)) =>
+        {
+            RunColumnGroup::FixedPay
+        }
+        LineKind::Earning => RunColumnGroup::Addition,
+    }
+}
+
+/// The sums of the groups over `rows`.
+fn sum_of_rows(rows: &[RunRowTotals]) -> RunGroupTotals {
+    let sum = |pick: fn(&RunGroupTotals) -> Money| {
+        Money::from_halalas(rows.iter().map(|row| pick(&row.totals).halalas()).sum())
+    };
+    RunGroupTotals {
+        fixed_pay: sum(|t| t.fixed_pay),
+        additions: sum(|t| t.additions),
+        gross: sum(|t| t.gross),
+        deductions: sum(|t| t.deductions),
+        net: sum(|t| t.net),
+        employer: sum(|t| t.employer),
+    }
 }
 
 /// The columns without their names.
-fn columns_of(payslips: &[Payslip]) -> Vec<RunColumn> {
+fn columns_of(payslips: &[Payslip], groups: &Groups) -> Vec<RunColumn> {
     let mut columns: Vec<RunColumn> = Vec::new();
     let mut place: HashMap<(&str, LineKind), usize> = HashMap::new();
     for payslip in payslips {
@@ -91,6 +289,7 @@ fn columns_of(payslips: &[Payslip]) -> Vec<RunColumn> {
                     columns.push(RunColumn {
                         code: line.code.clone(),
                         kind: line.kind,
+                        group: groups.of_line(line),
                         name_ar: String::new(),
                         name_en: String::new(),
                         amount: Money::from_halalas(0),
@@ -112,7 +311,7 @@ fn columns_of(payslips: &[Payslip]) -> Vec<RunColumn> {
             .unwrap_or(usize::MAX)
     };
     // Stable: what has no place of its own keeps the payslip order.
-    columns.sort_by_key(|c| (c.kind, system(&c.code)));
+    columns.sort_by_key(|c| (c.kind, c.group, system(&c.code)));
     columns
 }
 
@@ -171,10 +370,158 @@ mod tests {
         }
     }
 
+    /// As the calculation stores it: amounts by kind, the earnings of the contract and of components paid
+    /// for the days of the month.
+    fn stored(lines: &[(&str, LineKind, i64)], by_days: &[&str]) -> Payslip {
+        let mut slip = payslip(lines);
+        for line in &mut slip.lines {
+            if by_days.contains(&line.code.as_str()) {
+                line.quantity = Some(30);
+                line.unit = Some(LineUnit::Days);
+            }
+        }
+        let of = |kind: LineKind| -> i64 {
+            slip.lines
+                .iter()
+                .filter(|l| l.kind == kind)
+                .map(|l| l.amount)
+                .sum()
+        };
+        let (gross, deductions, employer) = (
+            of(LineKind::Earning),
+            of(LineKind::Deduction),
+            of(LineKind::Employer),
+        );
+        slip.gross_amount = Money::from_halalas(gross);
+        slip.deduction_amount = Money::from_halalas(deductions);
+        slip.net_amount = Money::from_halalas(gross - deductions);
+        slip.employer_contribution = Money::from_halalas(employer);
+        slip
+    }
+
+    #[test]
+    fn the_group_comes_from_the_definition_of_the_item() {
+        use LineKind::{Deduction, Earning, Employer};
+        use RunColumnGroup::{Addition, Deduction as Taken, Employer as Company, FixedPay};
+        let components: HashSet<String> = ["TRANSPORT", "PAY_1A2B", "BONUS", "OVERTIME", "NAME_X"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        let none: HashSet<String> = HashSet::new();
+        for (code, kind, by_days, known, group) in [
+            ("BASIC", Earning, false, &none, FixedPay),
+            ("HOUSING", Earning, true, &none, FixedPay),
+            ("OTHER", Earning, true, &none, FixedPay),
+            // A recurring component: the company has it, or the calculation paid it for the days.
+            ("TRANSPORT", Earning, true, &components, FixedPay),
+            ("PAY_1A2B", Earning, false, &components, FixedPay),
+            ("PAY_DELETED", Earning, true, &none, FixedPay),
+            // An entry of the month: never paid for the days, the company has no component of it.
+            ("BONUS", Earning, false, &none, Addition),
+            ("COMMISSION", Earning, false, &components, Addition),
+            // Codes of the calculation and remembered names are never a component, whatever else is known.
+            ("OVERTIME", Earning, false, &components, Addition),
+            ("WORK_DAYS_ADDED", Earning, true, &none, Addition),
+            (
+                "ATTENDANCE_DIFFERENCE_2026_10",
+                Earning,
+                true,
+                &none,
+                Addition,
+            ),
+            ("CORRECTION_ADDED", Earning, false, &none, Addition),
+            ("DISCIPLINARY_REFUND", Earning, false, &none, Addition),
+            ("NAME_X", Earning, true, &components, Addition),
+            ("TRANSPORT", Deduction, true, &components, Taken),
+            ("ABSENCE", Deduction, true, &none, Taken),
+            ("GOSI_EMPLOYER", Employer, false, &none, Company),
+        ] {
+            assert_eq!(group_of(code, kind, by_days, known), group, "{code}");
+        }
+    }
+
+    #[test]
+    fn the_groups_add_up_to_the_stored_payslip() {
+        use LineKind::{Deduction, Earning, Employer};
+        let slips = [
+            stored(
+                &[
+                    ("BASIC", Earning, 1_000_001),
+                    ("HOUSING", Earning, 250_000),
+                    ("TRANSPORT", Earning, 60_003),
+                    ("OVERTIME", Earning, 7_934),
+                    ("BONUS", Earning, 10),
+                    ("BONUS", Earning, 5),
+                    ("GOSI_EMPLOYEE", Deduction, 121_875),
+                    ("ABSENCE", Deduction, 33_334),
+                    ("GOSI_EMPLOYER", Employer, 146_875),
+                ],
+                &["BASIC", "HOUSING", "TRANSPORT"],
+            ),
+            // Deductions above the gross: a negative net stays as stored.
+            stored(
+                &[("BASIC", Earning, 0), ("NAME_LOAN", Deduction, 9)],
+                &["BASIC"],
+            ),
+            stored(&[], &[]),
+        ];
+        let groups = Groups::of(&slips, &HashSet::new());
+        let rows: Vec<RunRowTotals> = slips
+            .iter()
+            .map(|slip| RunRowTotals {
+                employee_id: slip.employee_id,
+                totals: groups.totals_of(slip),
+            })
+            .collect();
+        let first = rows[0].totals;
+        assert_eq!(first.fixed_pay.halalas(), 1_310_004);
+        assert_eq!(first.additions.halalas(), 7_949);
+        assert_eq!(first.deductions.halalas(), 155_209);
+        assert_eq!(first.employer.halalas(), 146_875);
+        assert_eq!(rows[1].totals.net.halalas(), -9);
+        assert_eq!(rows[2].totals, RunGroupTotals::default());
+        for (row, slip) in rows.iter().zip(&slips) {
+            let t = row.totals;
+            assert_eq!(
+                t.fixed_pay.halalas() + t.additions.halalas(),
+                t.gross.halalas()
+            );
+            assert_eq!(t.gross, slip.gross_amount);
+            assert_eq!(t.gross.halalas() - t.deductions.halalas(), t.net.halalas());
+        }
+        let run = sum_of_rows(&rows);
+        assert_eq!(run.fixed_pay.halalas(), 1_310_004);
+        assert_eq!(run.gross.halalas(), 1_317_953);
+        assert_eq!(run.net.halalas(), 1_317_953 - 155_218);
+        // The columns of a group add up to the group.
+        let columns = columns_of(&slips, &groups);
+        let of = |group: RunColumnGroup| -> i64 {
+            columns
+                .iter()
+                .filter(|c| c.group == group)
+                .map(|c| c.amount.halalas())
+                .sum()
+        };
+        assert_eq!(of(RunColumnGroup::FixedPay), run.fixed_pay.halalas());
+        assert_eq!(of(RunColumnGroup::Addition), run.additions.halalas());
+        assert_eq!(of(RunColumnGroup::Deduction), run.deductions.halalas());
+        assert_eq!(of(RunColumnGroup::Employer), run.employer.halalas());
+        // Fixed pay first, then the additions, the system's own lines first in each.
+        let earnings: Vec<&str> = columns
+            .iter()
+            .filter(|c| c.kind == Earning)
+            .map(|c| c.code.as_str())
+            .collect();
+        assert_eq!(
+            earnings,
+            ["BASIC", "HOUSING", "TRANSPORT", "OVERTIME", "BONUS"]
+        );
+    }
+
     #[test]
     fn one_column_per_code_and_kind() {
         use LineKind::{Deduction, Earning, Employer};
-        let columns = columns_of(&[
+        let slips = [
             payslip(&[
                 ("BASIC", Earning, 1_000),
                 ("NAME_B", Deduction, 10),
@@ -189,7 +536,8 @@ mod tests {
                 ("BASIC", Earning, 2_000),
             ]),
             payslip(&[]),
-        ]);
+        ];
+        let columns = columns_of(&slips, &Groups::of(&slips, &HashSet::new()));
         let found: Vec<_> = columns
             .iter()
             .map(|c| {
@@ -213,6 +561,6 @@ mod tests {
                 ("GOSI_EMPLOYER", Employer, 90, 1),
             ]
         );
-        assert!(columns_of(&[]).is_empty());
+        assert!(columns_of(&[], &Groups::default()).is_empty());
     }
 }

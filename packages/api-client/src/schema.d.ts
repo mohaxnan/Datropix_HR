@@ -13748,6 +13748,8 @@ export interface components {
              * @description Payslips with this item.
              */
             employee_count: number;
+            /** @description FIXED_PAY, ADDITION (both of kind EARNING), DEDUCTION or EMPLOYER (T-0235). Always sent. */
+            group?: components["schemas"]["RunColumnGroup"];
             kind: components["schemas"]["LineKind"];
             /** @description The printed name, as on the payslip PDF. Two codes may carry the same name: never merge them. */
             name_ar: string;
@@ -13755,17 +13757,33 @@ export interface components {
             name_en: string;
         };
         /**
+         * @description Where an item of a run stands on the run page and in its Excel file (T-0235).
+         *     FIXED_PAY = an earning of the contract (BASIC, HOUSING, OTHER) or of a recurring pay component of the
+         *     employee; ADDITION = any other earning (overtime, entries of the month, days added, differences of earlier
+         *     months, corrections, refunds); DEDUCTION = every line of kind DEDUCTION; EMPLOYER = the employer's share;
+         *     PAYMENT = net and how it is paid, never the group of an item.
+         * @enum {string}
+         */
+        RunColumnGroup: "FIXED_PAY" | "ADDITION" | "DEDUCTION" | "EMPLOYER" | "PAYMENT";
+        /**
          * @description The named items of a run (T-0180). The amounts of kind EARNING add up exactly to the run's
          *     `gross_total`, DEDUCTION to `deduction_total`, EMPLOYER to `employer_contribution_total`.
          */
         RunColumns: {
             /**
-             * @description Earnings, then deductions, then the employer's share; in each the system's own lines first, the
-             *     others in payslip order.
+             * @description Earnings (FIXED_PAY before ADDITION), then deductions, then the employer's share; in each the system's
+             *     own lines first, the others in payslip order.
              */
             columns: components["schemas"]["RunColumn"][];
+            /**
+             * @description The sums of the groups of each payslip, by employee code (T-0235); match them to a payslip by
+             *     `employee_id`. Always sent.
+             */
+            rows?: components["schemas"]["RunRowTotals"][];
             /** Format: uuid */
             run_id: string;
+            /** @description The sums of the groups over the run (T-0235): equal to the run's totals. Always sent. */
+            totals?: components["schemas"]["RunGroupTotals"];
         };
         /** @description This run against the same legal entity's run of the previous month. */
         RunComparison: {
@@ -13970,6 +13988,21 @@ export interface components {
              */
             overtime_minutes?: number | null;
         };
+        /** @description The sums of the groups (T-0235). `fixed_pay` + `additions` = `gross`; `gross` − `deductions` = `net`. */
+        RunGroupTotals: {
+            /** @description The items of group ADDITION: the total additions. */
+            additions: components["schemas"]["Money"];
+            /** @description Every deduction: the payslip's `deduction_amount`. */
+            deductions: components["schemas"]["Money"];
+            /** @description The employer's share: the payslip's `employer_contribution`. */
+            employer: components["schemas"]["Money"];
+            /** @description The items of group FIXED_PAY: the total salary. */
+            fixed_pay: components["schemas"]["Money"];
+            /** @description Every earning: the payslip's `gross_amount`. */
+            gross: components["schemas"]["Money"];
+            /** @description The payslip's `net_amount` (may be negative). */
+            net: components["schemas"]["Money"];
+        };
         /** @description The salaries of earlier months that are paid with a run. Always `to_pay` = `due` + `paid` + `not_received`. */
         RunPaymentEarlier: {
             due: components["schemas"]["RunPaymentSum"];
@@ -14065,6 +14098,12 @@ export interface components {
             /** @description Salaries of this month that go with a later one, whether they are paid there yet or not. They do not keep this month open. */
             with_later?: components["schemas"]["RunPaymentSum"];
         };
+        /** @description The sums of the groups of one payslip of the run. */
+        RunRowTotals: {
+            /** Format: uuid */
+            employee_id: string;
+            totals: components["schemas"]["RunGroupTotals"];
+        };
         /** @enum {string} */
         RunStatus: "DRAFT" | "CALCULATED" | "REVIEWED" | "APPROVED" | "LOCKED";
         RunTableColumn: {
@@ -14077,10 +14116,12 @@ export interface components {
          * @description A column of the salary table. The employee (number and name) always comes first and is not named.
          *     WORK_DAYS = days paid; ALLOWANCES = every earning but the basic wage and overtime; DEDUCTIONS = every
          *     deduction but the GOSI share; GOSI = the employee's GOSI share; DIFFERENCE = net of this month less the
-         *     net of the previous month; ITEM = one item of the run, `code` and `kind` as in `RunColumn`.
+         *     net of the previous month; ITEM = one item of the run, `code` and `kind` as in `RunColumn`;
+         *     FIXED_PAY_TOTAL / ADDITIONS_TOTAL = the earnings of group FIXED_PAY / ADDITION (T-0235); GROSS = every
+         *     earning; DEDUCTIONS_TOTAL = every deduction. Above the header the file has a row of the groups.
          * @enum {string}
          */
-        RunTableColumnName: "DEPARTMENT" | "JOB_TITLE" | "NATIONALITY" | "PAYMENT_METHOD" | "WORK_DAYS" | "BASIC" | "ALLOWANCES" | "OVERTIME" | "DEDUCTIONS" | "GOSI" | "NET" | "DIFFERENCE" | "ITEM";
+        RunTableColumnName: "DEPARTMENT" | "JOB_TITLE" | "NATIONALITY" | "PAYMENT_METHOD" | "WORK_DAYS" | "BASIC" | "ALLOWANCES" | "OVERTIME" | "DEDUCTIONS" | "GOSI" | "NET" | "DIFFERENCE" | "ITEM" | "FIXED_PAY_TOTAL" | "ADDITIONS_TOTAL" | "GROSS" | "DEDUCTIONS_TOTAL";
         /**
          * @description The table to download (card T-0201). Nothing is written when anything is refused: 409 `calculated_at` STALE
          *     (the run was calculated again since the table was read); 400 `employee_ids` OUT_OF_RANGE, `employee_ids[n]`

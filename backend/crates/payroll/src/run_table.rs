@@ -22,6 +22,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::calc::{LineKind, PayLine};
+use crate::columns::{Groups, RunColumnGroup};
 use crate::payslip_pdf::{PayslipLanguage, month_name};
 use crate::payslips::{Payslip, free_names, payslips_of, previous_run_id};
 use crate::reporting::printed_names;
@@ -59,6 +60,14 @@ pub enum RunTableColumnName {
     Difference,
     /// One item of the run: `code` and `kind`, as in `RunColumn`.
     Item,
+    /// The earnings of group FIXED_PAY (T-0235): the total salary.
+    FixedPayTotal,
+    /// The earnings of group ADDITION (T-0235): the total additions.
+    AdditionsTotal,
+    /// Every earning: the payslip's gross (T-0235).
+    Gross,
+    /// Every deduction: the payslip's deduction amount (T-0235).
+    DeductionsTotal,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -114,6 +123,8 @@ struct Table {
     ar: bool,
     /// Above the header: what the file is, whom it covers, what may still change.
     notes: Vec<String>,
+    /// The row of the groups above the header: a name and how many columns it spans, from the first.
+    bands: Vec<(String, usize)>,
     headers: Vec<(String, f64)>,
     rows: Vec<Vec<Cell>>,
     total: Vec<Cell>,
@@ -128,6 +139,8 @@ struct Source<'a> {
     /// The net of each employee in the previous month's run; `None` = there is no such run, or it was
     /// never calculated (q514-1).
     previous: Option<&'a HashMap<Uuid, i64>>,
+    /// The group of each item of the run (T-0235).
+    groups: &'a Groups,
 }
 
 /// Needs `payroll.run.read` (company-wide), as the table itself. 404 unknown run; 409 `status`
@@ -173,6 +186,7 @@ pub async fn xlsx(
     let payslips = payslips_of(&mut tx, run_id, None).await?;
     let shown = chosen(&payslips, &input.employee_ids)?;
     check_columns(&payslips, &input.columns)?;
+    let groups = Groups::read(&mut tx, &payslips).await?;
 
     let codes: BTreeSet<String> = input
         .columns
@@ -221,12 +235,14 @@ pub async fn xlsx(
         names: &names,
         facts: &facts,
         previous: previous.as_ref(),
+        groups: &groups,
     };
     let table = Table {
         ar,
         notes: notes(&run, &entity, shown.len(), payslips.len(), language),
+        bands: bands(&input.columns, &groups, ar),
         headers: headers(&input.columns, &items, ar),
-        total: total(&shown, &input.columns, ar),
+        total: total(&shown, &input.columns, &groups, ar),
         rows: shown
             .iter()
             .map(|slip| row(slip, &input.columns, &source))
@@ -322,8 +338,9 @@ fn check_columns(payslips: &[Payslip], columns: &[RunTableColumn]) -> Result<(),
     }
 }
 
-/// The line is counted in this column (the same rule as web `payrollModel.payslipColumns`).
-fn counts_in(line: &PayLine, column: &RunTableColumn) -> bool {
+/// The line is counted in this column (the same rule as web `payrollModel.payslipColumns`; the totals of the
+/// groups as `/columns` counts them).
+fn counts_in(line: &PayLine, column: &RunTableColumn, groups: &Groups) -> bool {
     let code = line.code.as_str();
     let earning = line.kind == LineKind::Earning;
     let deduction = line.kind == LineKind::Deduction;
@@ -333,6 +350,12 @@ fn counts_in(line: &PayLine, column: &RunTableColumn) -> bool {
         RunTableColumnName::Allowances => earning && code != "BASIC" && code != "OVERTIME",
         RunTableColumnName::Gosi => deduction && code == "GOSI_EMPLOYEE",
         RunTableColumnName::Deductions => deduction && code != "GOSI_EMPLOYEE",
+        RunTableColumnName::FixedPayTotal => {
+            earning && groups.of_line(line) == RunColumnGroup::FixedPay
+        }
+        RunTableColumnName::AdditionsTotal => {
+            earning && groups.of_line(line) == RunColumnGroup::Addition
+        }
         RunTableColumnName::Item => {
             column.kind == Some(line.kind) && column.code.as_deref() == Some(code)
         }
@@ -341,27 +364,31 @@ fn counts_in(line: &PayLine, column: &RunTableColumn) -> bool {
 }
 
 /// The amount of a money column; `None`: not a sum of lines, or an item this person does not have.
-fn amount(slip: &Payslip, column: &RunTableColumn) -> Option<i64> {
+fn amount(slip: &Payslip, column: &RunTableColumn, groups: &Groups) -> Option<i64> {
     match column.column {
         RunTableColumnName::Net => Some(slip.net_amount.halalas()),
+        RunTableColumnName::Gross => Some(slip.gross_amount.halalas()),
+        RunTableColumnName::DeductionsTotal => Some(slip.deduction_amount.halalas()),
         RunTableColumnName::Basic
         | RunTableColumnName::Allowances
         | RunTableColumnName::Overtime
         | RunTableColumnName::Deductions
-        | RunTableColumnName::Gosi => Some(sum_of(slip, column)),
+        | RunTableColumnName::Gosi
+        | RunTableColumnName::FixedPayTotal
+        | RunTableColumnName::AdditionsTotal => Some(sum_of(slip, column, groups)),
         RunTableColumnName::Item => slip
             .lines
             .iter()
-            .any(|line| counts_in(line, column))
-            .then(|| sum_of(slip, column)),
+            .any(|line| counts_in(line, column, groups))
+            .then(|| sum_of(slip, column, groups)),
         _ => None,
     }
 }
 
-fn sum_of(slip: &Payslip, column: &RunTableColumn) -> i64 {
+fn sum_of(slip: &Payslip, column: &RunTableColumn, groups: &Groups) -> i64 {
     slip.lines
         .iter()
-        .filter(|line| counts_in(line, column))
+        .filter(|line| counts_in(line, column, groups))
         .map(|line| line.amount)
         .sum()
 }
@@ -399,7 +426,7 @@ fn row(slip: &Payslip, columns: &[RunTableColumn], source: &Source<'_>) -> Vec<C
             })),
             RunTableColumnName::WorkDays => Cell::Int(slip.work_days.days_paid),
             RunTableColumnName::Difference => difference(slip, facts, source),
-            _ => amount(slip, column).map_or(Cell::Empty, Cell::Money),
+            _ => amount(slip, column, source.groups).map_or(Cell::Empty, Cell::Money),
         });
     }
     cells
@@ -435,19 +462,79 @@ fn difference(slip: &Payslip, facts: Option<&PayrollRowFacts>, source: &Source<'
 }
 
 /// The last row: sums of the rows above it, in halalas, for the columns of money only.
-fn total(shown: &[&Payslip], columns: &[RunTableColumn], ar: bool) -> Vec<Cell> {
+fn total(shown: &[&Payslip], columns: &[RunTableColumn], groups: &Groups, ar: bool) -> Vec<Cell> {
     let label = if ar { "الإجمالي" } else { "Total" };
     let mut cells = vec![Cell::Text(label.to_owned()), Cell::Empty];
-    cells.extend(columns.iter().map(|column| match column.column {
-        RunTableColumnName::Department
-        | RunTableColumnName::JobTitle
-        | RunTableColumnName::Nationality
-        | RunTableColumnName::PaymentMethod
-        | RunTableColumnName::WorkDays
-        | RunTableColumnName::Difference => Cell::Empty,
-        _ => Cell::Money(shown.iter().filter_map(|slip| amount(slip, column)).sum()),
+    cells.extend(columns.iter().map(|column| {
+        match column.column {
+            RunTableColumnName::Department
+            | RunTableColumnName::JobTitle
+            | RunTableColumnName::Nationality
+            | RunTableColumnName::PaymentMethod
+            | RunTableColumnName::WorkDays
+            | RunTableColumnName::Difference => Cell::Empty,
+            _ => Cell::Money(
+                shown
+                    .iter()
+                    .filter_map(|slip| amount(slip, column, groups))
+                    .sum(),
+            ),
+        }
     }));
     cells
+}
+
+/// The band of a column in the row above the header (T-0235).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Band {
+    Employee,
+    Group(RunColumnGroup),
+    /// ALLOWANCES and GROSS: fixed pay and additions together.
+    Earnings,
+}
+
+fn band_of(column: &RunTableColumn, groups: &Groups) -> Band {
+    use RunTableColumnName as C;
+    match column.column {
+        C::Department | C::JobTitle | C::Nationality | C::WorkDays => Band::Employee,
+        C::Basic | C::FixedPayTotal => Band::Group(RunColumnGroup::FixedPay),
+        C::Overtime | C::AdditionsTotal => Band::Group(RunColumnGroup::Addition),
+        C::Allowances | C::Gross => Band::Earnings,
+        C::Deductions | C::Gosi | C::DeductionsTotal => Band::Group(RunColumnGroup::Deduction),
+        C::Net | C::PaymentMethod | C::Difference => Band::Group(RunColumnGroup::Payment),
+        C::Item => {
+            let kind = column.kind.unwrap_or(LineKind::Earning);
+            Band::Group(groups.get(column.code.as_deref().unwrap_or_default(), kind))
+        }
+    }
+}
+
+/// The row of the bands: the employee's two columns first, then one cell over each run of columns of one band.
+fn bands(columns: &[RunTableColumn], groups: &Groups, ar: bool) -> Vec<(String, usize)> {
+    let pick = |ar_text: &str, en_text: &str| {
+        let text = if ar { ar_text } else { en_text };
+        text.to_owned()
+    };
+    let name = |band: Band| match band {
+        Band::Employee => pick("الموظف", "Employee"),
+        Band::Earnings => pick("الاستحقاقات", "Earnings"),
+        Band::Group(RunColumnGroup::FixedPay) => pick("الراتب الثابت", "Fixed pay"),
+        Band::Group(RunColumnGroup::Addition) => pick("الإضافات", "Additions"),
+        Band::Group(RunColumnGroup::Deduction) => pick("الحسميات", "Deductions"),
+        Band::Group(RunColumnGroup::Employer) => pick("حصة المنشأة", "Employer's share"),
+        Band::Group(RunColumnGroup::Payment) => pick("الصرف", "Payment"),
+    };
+    let mut runs: Vec<(Band, usize)> = vec![(Band::Employee, 2)];
+    for column in columns {
+        let band = band_of(column, groups);
+        match runs.last_mut() {
+            Some((last, span)) if *last == band => *span += 1,
+            _ => runs.push((band, 1)),
+        }
+    }
+    runs.into_iter()
+        .map(|(band, span)| (name(band), span))
+        .collect()
 }
 
 /// The heads of the screen (`packages/i18n` payroll `col.*` and `facts.*`), with their widths.
@@ -483,6 +570,14 @@ fn headers(
                 18.0,
             ),
             RunTableColumnName::Net => (pick("الصافي", "Net"), 14.0),
+            RunTableColumnName::FixedPayTotal => {
+                (pick("مجموع الراتب الثابت", "Total fixed pay"), 16.0)
+            }
+            RunTableColumnName::AdditionsTotal => (pick("مجموع الإضافات", "Total additions"), 16.0),
+            RunTableColumnName::Gross => (pick("إجمالي الراتب", "Gross pay"), 16.0),
+            RunTableColumnName::DeductionsTotal => {
+                (pick("مجموع الحسميات", "Total deductions"), 16.0)
+            }
             RunTableColumnName::Difference => (
                 pick("الفرق عن الشهر السابق", "Change from last month"),
                 20.0,
@@ -574,7 +669,20 @@ fn build(table: &Table) -> Result<Vec<u8>, XlsxError> {
     for (index, note) in table.notes.iter().enumerate() {
         sheet.write_string_with_format(row_num(index)?, 0, note, &bold)?;
     }
-    let header = row_num(table.notes.len())?;
+    // The bands over the columns they span (T-0235); a merged cell holds text only.
+    let band_row = row_num(table.notes.len())?;
+    let mut first = 0usize;
+    for (text, span) in &table.bands {
+        let span = (*span).max(1);
+        let (from, to) = (col_num(first)?, col_num(first + span - 1)?);
+        if from == to {
+            sheet.write_string_with_format(band_row, from, text, &head)?;
+        } else {
+            sheet.merge_range(band_row, from, band_row, to, text, &head)?;
+        }
+        first += span;
+    }
+    let header = band_row + 1;
     for (index, (text, width)) in table.headers.iter().enumerate() {
         let col = col_num(index)?;
         sheet.write_string_with_format(header, col, text, &head)?;
@@ -763,12 +871,14 @@ mod tests {
         )]);
         let facts = HashMap::new();
         let previous = HashMap::from([(Uuid::from_u128(1), 1_136_002_i64)]);
+        let groups = Groups::of(&slips, &HashSet::new());
         let source = Source {
             month: "2026-11",
             ar: true,
             names: &names,
             facts: &facts,
             previous: Some(&previous),
+            groups: &groups,
         };
         assert_eq!(
             row(&slips[0], &columns, &source),
@@ -800,13 +910,122 @@ mod tests {
         };
         assert_eq!(nets_of(&[]), None);
         assert_eq!(row(&slips[1], &columns, &source)[10], Cell::Empty);
-        let sums = total(&shown, &columns, true);
+        let sums = total(&shown, &columns, &groups, true);
         assert_eq!(sums[2], Cell::Money(1_736_003));
         assert_eq!(sums[3], Cell::Money(1_600_001));
         assert_eq!(sums[7], Cell::Money(67));
         assert_eq!(sums[9..], [Cell::Empty, Cell::Empty]);
         // Only those shown.
-        assert_eq!(total(&shown[1..], &columns, true)[2], Cell::Money(600_000));
+        assert_eq!(
+            total(&shown[1..], &columns, &groups, true)[2],
+            Cell::Money(600_000)
+        );
+    }
+
+    /// T-0235: the totals of the groups per row and under the rows; fixed pay + additions = gross, exactly.
+    #[test]
+    fn the_totals_of_the_groups_add_up_to_gross() {
+        let slips = slips();
+        let shown: Vec<&Payslip> = slips.iter().collect();
+        let groups = Groups::of(&slips, &HashSet::new());
+        let columns = [
+            column(RunTableColumnName::FixedPayTotal),
+            column(RunTableColumnName::AdditionsTotal),
+            column(RunTableColumnName::Gross),
+            column(RunTableColumnName::DeductionsTotal),
+            column(RunTableColumnName::Net),
+        ];
+        let money = |slip: &Payslip| -> Vec<Cell> {
+            columns
+                .iter()
+                .map(|c| amount(slip, c, &groups).map_or(Cell::Empty, Cell::Money))
+                .collect()
+        };
+        // BASIC + HOUSING; OVERTIME + BONUS; all earnings; GOSI + LATE; net.
+        assert_eq!(
+            money(&slips[0]),
+            [
+                Cell::Money(1_250_001),
+                Cell::Money(7_944),
+                Cell::Money(1_257_945),
+                Cell::Money(121_942),
+                Cell::Money(1_136_003),
+            ]
+        );
+        assert_eq!(
+            money(&slips[1]),
+            [
+                Cell::Money(600_000),
+                Cell::Money(0),
+                Cell::Money(600_000),
+                Cell::Money(0),
+                Cell::Money(600_000),
+            ]
+        );
+        for slip in &slips {
+            let cells: Vec<i64> = columns
+                .iter()
+                .map(|c| amount(slip, c, &groups).unwrap())
+                .collect();
+            assert_eq!(cells[0] + cells[1], cells[2]);
+            assert_eq!(cells[2] - cells[3], cells[4]);
+            assert_eq!(cells[2], slip.gross_amount.halalas());
+        }
+        assert_eq!(
+            total(&shown, &columns, &groups, true)[2..],
+            [
+                Cell::Money(1_850_001),
+                Cell::Money(7_944),
+                Cell::Money(1_857_945),
+                Cell::Money(121_942),
+                Cell::Money(1_736_003),
+            ]
+        );
+    }
+
+    /// T-0235: the row above the header names the group of each run of columns.
+    #[test]
+    fn the_band_row_spans_the_columns_of_each_group() {
+        let slips = slips();
+        let groups = Groups::of(&slips, &HashSet::new());
+        let columns = [
+            column(RunTableColumnName::Department),
+            item("BASIC", LineKind::Earning),
+            item("HOUSING", LineKind::Earning),
+            column(RunTableColumnName::FixedPayTotal),
+            item("OVERTIME", LineKind::Earning),
+            item("BONUS", LineKind::Earning),
+            column(RunTableColumnName::AdditionsTotal),
+            column(RunTableColumnName::Gross),
+            item("GOSI_EMPLOYEE", LineKind::Deduction),
+            item("LATE", LineKind::Deduction),
+            column(RunTableColumnName::DeductionsTotal),
+            column(RunTableColumnName::Net),
+            column(RunTableColumnName::PaymentMethod),
+        ];
+        let row = bands(&columns, &groups, true);
+        let found: Vec<(&str, usize)> = row.iter().map(|(t, s)| (t.as_str(), *s)).collect();
+        assert_eq!(
+            found,
+            [
+                ("الموظف", 3),
+                ("الراتب الثابت", 3),
+                ("الإضافات", 3),
+                ("الاستحقاقات", 1),
+                ("الحسميات", 3),
+                ("الصرف", 2),
+            ]
+        );
+        assert_eq!(
+            row.iter().map(|(_, span)| span).sum::<usize>(),
+            headers(&columns, &BTreeMap::new(), true).len(),
+            "as wide as the header"
+        );
+        let english: Vec<String> = bands(&[], &groups, false)
+            .into_iter()
+            .map(|(text, _)| text)
+            .collect();
+        assert_eq!(english, ["Employee"]);
     }
 
     #[test]
@@ -883,6 +1102,7 @@ mod tests {
         let table = Table {
             ar: true,
             notes: vec!["=ملاحظة".to_owned(), "ب".to_owned()],
+            bands: vec![("=الموظف".to_owned(), 2)],
             headers: vec![("الرقم".to_owned(), 10.0), ("الصافي".to_owned(), 10.0)],
             rows: vec![
                 vec![Cell::Text("=1+1".to_owned()), Cell::Money(1_234_567)],
@@ -907,11 +1127,13 @@ mod tests {
         for value in ["<v>12345.67</v>", "<v>-0.01</v>", "<v>12345.66</v>"] {
             assert!(sheet.contains(value), "{value} missing");
         }
-        // Two notes, the header in row 3, two people, then the total outside the filter.
-        assert!(sheet.contains("<autoFilter ref=\"A3:B5\"/>"));
-        assert!(sheet.contains("<c r=\"B6\""));
+        // Two notes, the bands in row 3, the header in row 4, two people, then the total outside the filter.
+        assert!(sheet.contains("<autoFilter ref=\"A4:B6\"/>"));
+        assert!(sheet.contains("<c r=\"B7\""));
+        assert!(sheet.contains("<c r=\"A3\""));
+        assert!(sheet.contains("<mergeCell ref=\"A3:B3\"/>"));
         let strings = part("xl/sharedStrings.xml");
-        for text in ["=ملاحظة", "=1+1", "@SUM(A1)"] {
+        for text in ["=ملاحظة", "=1+1", "@SUM(A1)", "=الموظف"] {
             assert!(
                 strings.contains(&format!("<t>{text}</t>")),
                 "{text} missing"
