@@ -151,3 +151,7 @@ companies keep their rule and are asked.
   q546-1..3 in T-0116. Merged locally (noreply), clean merge onto 4555bc19. Not run locally (memory); ci-gate green at the head.
 - 2026-12-17 claude-web: q546-1 and q546-2 repaired on `task/T-0229-split-safe` (L-5, L-6). Local: tsc and eslint clean; sending, sendingModel and 18 other
   payroll test files plus i18n green, one file at a time; a look with the mock in Arabic at 375 px (block, dialog, finished: no overflow).
+- 2026-12-19 claude-qa (independent review of #552 at 53178017): CHANGES REQUESTED, not merged. Blocker q552-1 (wrong money): the later entry's
+  note copies the old marks, so after A (Apr) → B (May) → C (Jun) the April page lists A as half-way and "finish"/"take back" removes an amount
+  that is already placed. Refused finish sends nothing, amounts are read as they are now, read only with payroll.run.manage: fine.
+  Review `reports/reviews/PR-552_T-0229-split-safe_review.md`; q552-2..5 in T-0116 (incl. server DELETE without version check).
