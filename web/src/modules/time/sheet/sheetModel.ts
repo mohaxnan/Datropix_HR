@@ -3,6 +3,7 @@ import { isTimeOfDay, saudiDateOf, saudiTimeOf, toSaudiInstant } from '../timeMo
 import type { PunchInput } from '../timeTypes';
 import type {
   SheetCounts,
+  SheetDayValue,
   SheetDecisionCode,
   SheetDecisionInput,
   SheetItem,
@@ -142,7 +143,37 @@ export interface DecisionFields {
   readonly minutes?: number;
 }
 
-/** A row + an action → the body row. The facts key is the one the reader saw. */
+/**
+ * What the sheet proposes to accept (T-0207): the smaller of the worked and the approved minutes, all worked
+ * minutes without an approved request. An older server that does not send it: all of them.
+ */
+export function offeredOf(item: Pick<SheetItem, 'overtime'>): number {
+  const overtime = item.overtime;
+  if (!overtime) return 0;
+  return overtime.offered_minutes ?? overtime.minutes;
+}
+
+/** An approved request asks for other minutes than were worked: "accept" takes the offer, not all of them. */
+export function offerDiffers(item: Pick<SheetItem, 'overtime'>): boolean {
+  return item.overtime !== null && offeredOf(item) !== item.overtime.minutes;
+}
+
+/** Accepting any other number than the offer needs a reason (REASON_REQUIRED on the server). */
+export function acceptNeedsReason(item: Pick<SheetItem, 'overtime'>, minutes: number): boolean {
+  return minutes !== offeredOf(item);
+}
+
+/**
+ * The proposal on a difference (T-0207): the smaller of the waiting minutes and an approved request's, or the
+ * waiting ones without a request. Any other number needs a reason.
+ */
+export function differenceProposal(after: Pick<SheetDayValue, 'overtime_waiting_minutes' | 'overtime_requested_minutes'>): number {
+  const waiting = after.overtime_waiting_minutes;
+  const requested = after.overtime_requested_minutes ?? null;
+  return requested === null ? waiting : Math.min(waiting, requested);
+}
+
+/** A row + an action → the body row. The facts key is the one the reader saw. "Accept" sends the offer. */
 export function toDecision(item: SheetItem, action: ActionCode, fields: DecisionFields = {}): SheetDecisionInput {
   const decision = DECISION_OF[action];
   if (!decision) throw new Error(`${action} is not a decision`);
@@ -151,7 +182,7 @@ export function toDecision(item: SheetItem, action: ActionCode, fields: Decision
     work_date: item.work_date,
     decision,
     facts_key: item.facts_key,
-    ...(decision === 'ACCEPTED' ? { accepted_minutes: fields.minutes ?? item.overtime?.minutes ?? 0 } : {}),
+    ...(decision === 'ACCEPTED' ? { accepted_minutes: fields.minutes ?? offeredOf(item) } : {}),
     ...(fields.reason?.trim() ? { reason: fields.reason.trim() } : {}),
   };
 }

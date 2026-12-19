@@ -1062,6 +1062,10 @@
       "absence_month": "Total of the month",
       "absence_minutes_number": "Short absence in minutes",
       "absence_month_number": "The month's short absences in minutes",
+      "overtime_date": "Day of the overtime",
+      "overtime_minutes": "Asked for",
+      "overtime_worked": "Counted when asked",
+      "overtime_minutes_number": "Overtime asked for, in minutes",
       "custody_kind": "Request",
       "custody_category": "Category",
       "custody_type": "Requested type",
@@ -1186,6 +1190,7 @@
       "discipline_penalty": "After that, record the violation again; the employee gets a new notice. A violation discovered more than 30 days ago can't be recorded.",
       "eos_settlement": "After that, the settlement is a draft again: correct and recalculate it on its page, then send it for approval as a new request.",
       "short_absence": "After that, ask for a new short absence with the right time from the short absence page.",
+      "overtime_request": "After that, ask for the overtime again with the right length from the overtime requests page.",
       "custody_request": "After that, send a new custody request from the My custody page."
     },
     "typeFailed": "The request type couldn't be loaded, so the details can't be changed now. If you send the request, it goes with its current details.",

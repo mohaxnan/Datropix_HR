@@ -16,11 +16,12 @@ import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/field';
 import type { FieldControlProps } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
-import { useApiLoad } from '@/lib/apiResult';
+import { type ClientResult, useApiLoad } from '@/lib/apiResult';
 import { Badge, Ltr, usePick } from '@/modules/approvals/approvalsUi';
 import { leaveApi } from '@/modules/leave/leaveApi';
 import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
 import { type DirectoryEmployee, useVisibleEmployees } from '@/modules/people/employeeDirectory';
+import { peopleApi } from '@/modules/people/peopleApi';
 import { type BoardBucket, saudiTimeOf } from './timeModel';
 import { timeApi } from './timeApi';
 import type { AttendanceDay, CorrectionStatus, DayStatus, Shift } from './timeTypes';
@@ -159,6 +160,20 @@ export function useEmployeeDirectory({ activeOnly = false }: { activeOnly?: bool
     return employee ? pick(employee.full_name_ar, employee.full_name_en) : '';
   };
   return { people, list, byId, name, truncated: people.state.status === 'ready' && people.state.data.truncated };
+}
+
+const NOBODY: ClientResult<null> = { data: null, response: new Response() };
+
+/** The name of somebody else, from the list the pickers use or his own record; '' until it is known. */
+export function usePersonName(id: string, isMe: boolean): { name: string; failed: boolean } {
+  const client = useApiClient();
+  const pick = usePick();
+  const directory = useEmployeeDirectory();
+  const known = directory.name(id);
+  const ask = !isMe && !known && directory.people.state.status !== 'loading';
+  const person = useApiLoad(() => (ask ? peopleApi.getEmployee(client, id) : Promise.resolve(NOBODY)), [client, id, ask]);
+  const read = person.state.status === 'ready' && person.state.data ? pick(person.state.data.full_name_ar, person.state.data.full_name_en) : '';
+  return { name: known || read, failed: ask && person.state.status === 'failed' };
 }
 
 /** An employee `<select>` (name · code). */

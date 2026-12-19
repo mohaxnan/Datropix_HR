@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils';
 import { Ltr } from '@/modules/approvals/approvalsUi';
 import { APPROVALS_PATHS } from '@/modules/approvals/paths';
 import { ClockRange } from '../timeUi';
-import { type ActionCode, REFUSAL_CODES, actionsOf, hasMinutes, isBulkRow, itemKey, opinionsFor } from './sheetModel';
+import { type ActionCode, REFUSAL_CODES, actionsOf, hasMinutes, isBulkRow, itemKey, offerDiffers, offeredOf, opinionsFor } from './sheetModel';
 import type { SheetEmployee, SheetItem, SheetOpinionCode } from './sheetTypes';
 import { useSheetAccess, useSheetText } from './sheetUi';
 import type { RowNote } from './useItemActions';
@@ -73,6 +73,9 @@ function ItemActions({ item, busy, gone, run, giveOpinion }: ItemActionsProps) {
   if (!canDecide) return null;
   const [main, ...others] = actionsOf(item, rights);
   if (!main) return null;
+  // With an approved request "accept" takes the offer, so the button names it (T-0207).
+  const label = (action: ActionCode) =>
+    action === 'ACCEPT' && offerDiffers(item) ? t('act.ACCEPT_OFFER', { value: text.duration(offeredOf(item)) }) : t(`act.${action}`);
   return (
     <div className="flex flex-wrap items-center gap-2">
       {item.own_record ? <p className="w-full text-xs text-muted-foreground">{t('own.owner')}</p> : null}
@@ -83,10 +86,10 @@ function ItemActions({ item, busy, gone, run, giveOpinion }: ItemActionsProps) {
         variant={main === 'UNDO' || item.type === 'POLICY' || item.state === 'SETTLED' ? 'outline' : 'default'}
         data-main=""
         disabled={busy}
-        aria-label={t('act.for', { action: t(`act.${main}`), subject })}
+        aria-label={t('act.for', { action: label(main), subject })}
         onClick={() => run(main, item)}
       >
-        {busy ? t('act.saving') : t(`act.${main}`)}
+        {busy ? t('act.saving') : label(main)}
       </Button>
       {others.length > 0 ? (
         // Not modal: its items open dialogs, which take the focus themselves.
@@ -107,7 +110,7 @@ function ItemActions({ item, busy, gone, run, giveOpinion }: ItemActionsProps) {
           <DropdownMenuContent align="end">
             {others.map((action) => (
               <DropdownMenuItem key={action} className="max-sm:min-h-11" onSelect={() => run(action, item)}>
-                {t(`act.${action}`)}
+                {label(action)}
               </DropdownMenuItem>
             ))}
           </DropdownMenuContent>
@@ -210,6 +213,52 @@ function ItemShortAbsences({ item }: { item: SheetItem }) {
   );
 }
 
+const REQUEST_WORDS = { PENDING: 'ot.request.pending', APPROVED: 'ot.request.approved', REJECTED: 'ot.request.rejected' } as const;
+
+/**
+ * The overtime requests of the day beside the worked minutes (T-0207 slice 2): what was asked, its state, the
+ * way to it, and what the sheet offers. A refused one stays in sight; the decision is still HR's.
+ */
+function ItemOvertimeRequests({ item }: { item: SheetItem }) {
+  const { t } = useSheetTranslation();
+  const text = useSheetText();
+  const requests = (item.overtime_requests ?? []).filter(
+    (request): request is typeof request & { status: keyof typeof REQUEST_WORDS } => request.status in REQUEST_WORDS,
+  );
+  const requested = item.overtime?.requested_minutes ?? null;
+  if (requests.length === 0 && requested === null) return null;
+  const worked = item.overtime?.minutes ?? 0;
+  const offered = offeredOf(item);
+  return (
+    <div className="flex flex-col gap-1 border-s-2 border-border ps-3 text-xs">
+      {requests.map((request) => (
+        <p key={request.id} className="flex flex-wrap items-center gap-x-2">
+          <span>{t(REQUEST_WORDS[request.status], { value: text.duration(request.minutes) })}</span>
+          {request.approval_request_id ? (
+            <Link
+              href={APPROVALS_PATHS.request(request.approval_request_id)}
+              className="inline-flex min-h-11 items-center text-primary underline-offset-4 hover:underline sm:min-h-0"
+              aria-label={t('act.for', { action: t('ot.request.open'), subject: text.subject(item) })}
+            >
+              {t('ot.request.open')}
+            </Link>
+          ) : null}
+        </p>
+      ))}
+      {item.overtime && requested !== null ? (
+        <>
+          <p>{t('ot.request.sideBySide', { worked: text.duration(worked), requested: text.duration(requested) })}</p>
+          <p className="font-medium">{t('ot.request.offered', { value: text.duration(offered) })}</p>
+          {worked > requested ? <p className="text-muted-foreground">{t('ot.request.more', { value: text.duration(worked - requested) })}</p> : null}
+        </>
+      ) : null}
+      {requests.some((request) => request.status === 'REJECTED') && requested === null ? (
+        <p className="text-muted-foreground">{t('ot.request.rejectedNote')}</p>
+      ) : null}
+    </div>
+  );
+}
+
 function ItemWarning({ item, note }: { item: SheetItem; note: RowNote | undefined }) {
   const { t } = useSheetTranslation();
   if (!note && !item.day_changed) return null;
@@ -282,6 +331,7 @@ export const ItemRow = memo(function ItemRow({ item, note, selected, onSelect, o
           <p className="text-sm">{text.facts(item)}</p>
           <ItemDetails item={item} />
           <ItemShortAbsences item={item} />
+          {item.type === 'OVERTIME' ? <ItemOvertimeRequests item={item} /> : null}
           <ItemWarning item={item} note={note} />
         </div>
       </div>

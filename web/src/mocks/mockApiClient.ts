@@ -34,6 +34,7 @@ import { createSheetDb, createSheetHandlers } from './sheetHandlers';
 import { createTaskRulesDb, createTaskRulesHandlers } from './taskRulesMock';
 import { linkTaskRules } from './taskRunsMock';
 import { createTasksDb, createTasksHandlers, seedAnswerTasks } from './tasksHandlers';
+import { seedOvertimeRequests } from './overtimeRequestHandlers';
 import { seedShortAbsences } from './shortAbsenceHandlers';
 import { createTimeDb, createTimeHandlers } from './timeHandlers';
 import { createTodayHandlers } from './todayHandlers';
@@ -89,6 +90,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   seedOnBehalf(approvals, { loan: loans.loans[0]!, letter: letters.letters[1]! });
   const time = createTimeDb({ employees: people.employees, approvals, days: 75 });
   seedShortAbsences(time);
+  seedOvertimeRequests(time);
   approvals.departmentHead = (subjectRef, requester) => departmentHeadFor(people, subjectRef, requester);
   const tasks = createTasksDb({ people });
   seedAnswerTasks(tasks);

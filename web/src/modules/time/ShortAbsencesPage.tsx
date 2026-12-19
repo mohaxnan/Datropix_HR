@@ -6,14 +6,13 @@ import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
-import { type ClientResult, useApiLoad } from '@/lib/apiResult';
+import { useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { CancelDialog } from '@/modules/approvals/RequestDialogs';
-import { LoadMore, Notice, useMyMembershipId, usePick } from '@/modules/approvals/approvalsUi';
+import { LoadMore, Notice, useMyMembershipId } from '@/modules/approvals/approvalsUi';
 import { APPROVALS_PATHS } from '@/modules/approvals/paths';
 import { usePaged } from '@/modules/approvals/usePaged';
-import { peopleApi } from '@/modules/people/peopleApi';
 import { EmployeePicker } from './EmployeePicker';
 import { ShortAbsenceDialog } from './ShortAbsenceDialog';
 import { ShortAbsenceStatusBadge, WithdrawShortAbsenceDialog, WithdrawalNote, useMayWithdraw } from './ShortAbsenceParts';
@@ -22,7 +21,7 @@ import { monthUse } from './shortAbsenceModel';
 import { timeApi } from './timeApi';
 import { isoWeekday } from './timeModel';
 import type { ShortAbsence } from './timeTypes';
-import { ClockRange, useDuration, useEmployeeDirectory, useMonthLabel, useMyEmployee } from './timeUi';
+import { ClockRange, useDuration, useMonthLabel, useMyEmployee, usePersonName } from './timeUi';
 import { useTimeTranslation } from './useTimeTranslation';
 
 /**
@@ -57,20 +56,6 @@ export function ShortAbsencesPage() {
       )}
     </>
   );
-}
-
-const NOBODY: ClientResult<null> = { data: null, response: new Response() };
-
-/** The name of somebody else, from the list the pickers use or his own record; '' until it is known. */
-function usePersonName(id: string, isMe: boolean): { name: string; failed: boolean } {
-  const client = useApiClient();
-  const pick = usePick();
-  const directory = useEmployeeDirectory();
-  const known = directory.name(id);
-  const ask = !isMe && !known && directory.people.state.status !== 'loading';
-  const person = useApiLoad(() => (ask ? peopleApi.getEmployee(client, id) : Promise.resolve(NOBODY)), [client, id, ask]);
-  const read = person.state.status === 'ready' && person.state.data ? pick(person.state.data.full_name_ar, person.state.data.full_name_en) : '';
-  return { name: known || read, failed: ask && person.state.status === 'failed' };
 }
 
 function Absences({ employeeId, isMe, date, ask }: { employeeId: string; isMe: boolean; date: string | null; ask: boolean }) {

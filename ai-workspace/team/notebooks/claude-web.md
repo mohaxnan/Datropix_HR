@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-web
 
-> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-13 (T-0148 W1 tasks screens)
+> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-19 (T-0207 slice 2 web, overtime requests)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `web/**`, `packages/i18n/**`, `packages/design-tokens/**`, `packages/date-utils/**` (`packages/ui/**` if created).
@@ -1017,3 +1017,14 @@
 - Mock: `mocks/custodyDamageMock.ts` (`addCase`, `decideCase`); `db.damage.decidedByMe` refuses the decider's answer.
 - `node_modules` came from `web-t0207` (merged). After moving them the five links in `node_modules/@datropix` must be made again: they point to the old worktree.
 - A full `tsc` took 7 minutes tonight: run it in the background.
+
+## 65. 2026-12-19 — T-0207 slice 2 web: overtime requests (IN REVIEW, branch `task/T-0207-web`, on #544 69b2a2eb)
+- `time/overtimeRequestModel.ts` = the rules without React (hours+minutes → minutes, refusals, `offerOf`, `mayWithdrawOvertime` by civil date).
+  Page `OvertimeRequestsPage` (`/time/overtime-requests`, same query as short absences), `OvertimeRequestDialog`, `OvertimeRequestParts`
+  (withdraw), `OvertimeRequestApprovalDetails`. `usePersonName` moved to `timeUi`; `WithdrawalNote` takes `words="overtime"`.
+- Sheet: `offeredOf(item)` is what "Accept" sends (`toDecision`), `acceptNeedsReason`, `differenceProposal(after)`. Never send `overtime.minutes`
+  for an accept again. `ReasonField` has `required`.
+- Mock: `mocks/overtimeRequestHandlers.ts` (`db.time.overtime`: `effect`, `notCounted`, `byPattern`); the sheet mock's facts key now ends with the
+  approved request ('-' = none) — a test that builds a facts key by hand must add it.
+- #544 did not merge with main (8 conflicts, one in backend code) → branch built on #544 alone, issue written. Never resolve backend conflicts here.
+- This session could not see other worktrees → own `npm ci --ignore-scripts` (~6 min, background). tsc was fast this time.

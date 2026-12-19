@@ -42,3 +42,14 @@ export type ShortAbsenceStatus = Schemas['ShortAbsenceStatus'];
 
 /** The approvals request type of short absences (backend `attendance::short_absence::APPROVAL_TYPE_CODE`). */
 export const SHORT_ABSENCE_TYPE_CODE = 'short_absence';
+
+// Overtime requests (T-0207 slice 2): overtime of one day, asked before or after it is worked.
+export type OvertimeRequest = Schemas['OvertimeRequest'];
+export type OvertimeRequestInput = Schemas['OvertimeRequestInput'];
+export type OvertimeRequestPreview = Schemas['OvertimeRequestPreview'];
+export type OvertimeRequestProblem = Schemas['OvertimeRequestProblem'];
+export type OvertimeRequestStatus = Schemas['OvertimeRequestStatus'];
+export type OvertimeRequestEffect = Schemas['OvertimeRequestEffect'];
+
+/** The approvals request type of overtime requests (backend `attendance::overtime_request`). */
+export const OVERTIME_REQUEST_TYPE_CODE = 'overtime_request';

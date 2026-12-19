@@ -19,6 +19,7 @@ import type {
 } from '@/modules/time/timeTypes';
 import { CORRECTION_APPROVAL_TYPE_CODE } from '@/modules/time/timeTypes';
 import { type ApprovalsDb, MOCK_ME, MOCK_TYPE_DEFAULTS, submitMockRequest } from './approvalsHandlers';
+import { type OvertimeRequestDb, addOvertimeRequestType, createOvertimeRequestDb, createOvertimeRequestHandlers } from './overtimeRequestHandlers';
 import { createPeopleDb, employeeId } from './peopleData';
 import { type ShortAbsenceDb, addShortAbsenceType, coveredMinutes, createShortAbsenceDb, createShortAbsenceHandlers } from './shortAbsenceHandlers';
 
@@ -41,6 +42,8 @@ export interface TimeDb {
   corrections: AttendanceCorrection[];
   /** Short absences and the company's limit (T-0207). */
   short: ShortAbsenceDb;
+  /** Overtime requests (T-0207 slice 2). */
+  overtime: OvertimeRequestDb;
   /** `employee|date` → leave type code (approved leave, as the leave port would answer). */
   leave: Map<string, string>;
   holidays: Set<string>;
@@ -84,6 +87,7 @@ export function createTimeDb({
     punches: [],
     corrections: [],
     short: createShortAbsenceDb(),
+    overtime: createOvertimeRequestDb(),
     leave: new Map(),
     holidays: new Set(),
     approvals,
@@ -121,6 +125,7 @@ export function createTimeDb({
     });
   }
   addShortAbsenceType(db);
+  addOvertimeRequestType(db);
   if (!withPunches) return db;
   employees.forEach((employee, i) => {
     if (employee.status !== 'ACTIVE') return;
@@ -385,6 +390,11 @@ export function createTimeHandlers(db: TimeDb = createTimeDb()): RequestHandler[
   };
   return [
     ...createShortAbsenceHandlers(db, (person, date) => shiftFor(db, person, date)),
+    ...createOvertimeRequestHandlers(
+      db,
+      (person, date) => shiftFor(db, person, date),
+      (person, date) => computeDay(db, person, date),
+    ),
     http.get('*/v1/time/shifts', () => HttpResponse.json({ items: [...db.shifts].sort((a, b) => a.code.localeCompare(b.code)) })),
     http.post('*/v1/time/shifts', ({ request }) =>
       guard(async () => {
