@@ -12,6 +12,10 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-19 PR #556 T-0116 q552-2 (branch task/T-0116-q552-2-delete-version, worktree `.claude/worktrees/be-q5522`, no migration):
+  `DELETE …/runs/{run_id}/entries/{entry_id}?expected_version=` required, stale → 409 STALE_VERSION (as PATCH); `delete_entry` has a
+  6th argument. Web callers updated in the same PR. LESSON: `contracts/tools npm run check` runs cargo (dump-openapi) — never on
+  low memory; the permission matrix runs its cases in order per role, so a later row sees what an earlier row changed.
 - 2026-12-17 IN REVIEW T-0154, time to object to a custody charge (branch task/T-0154-told-and-periods, worktree `.claude/worktrees/be-told`, migration
   0062, contains #530): starts when he was told (`damage::seen` / `tell`), setting `custody.objection_days`, `damage_files`, `may_answer`, `without_case`.
   LESSON: a legal period counts from the day the person was told, not from the decision; a notice sent is not a person told.
