@@ -848,3 +848,10 @@
 - Open: s558-1 preview on behalf is an active oracle (outcome flips at band edges) — not a regression, card proposed.
 - Lesson: hiding a derived number from passive readers is not enough when the same reader can call a dry-run with his own
   inputs; check every "preview" endpoint for a bisection oracle at the edges.
+
+## 7z25. 2026-12-19 — PR #559 T-0233c preview oracle closed (reviewer + merger)
+- APPROVE @ 8e52178a (ci-gate green), merged locally --no-ff. Static only. Review file
+  reports/security/2026-12-19_PR559-T-0233c-preview-oracle-review.md; backlog s559-1..3.
+- Loan + reschedule previews drop INSTALLMENT_SHARE / MAX_WAGE_MULTIPLE lines, share, band, consent flags for a reader
+  outside `PayView`; eligible/ok recomputed. s558-5 (write-side refusal edge) accepted as P1 backlog.
+- Lesson: when hiding an oracle, recompute every aggregate (eligible/ok) from the kept lines, or the aggregate leaks the edge.

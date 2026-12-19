@@ -102,3 +102,5 @@ What a reader of the consent question sees depends ONLY on the reader's own righ
   approvers keep the band. Employee and payroll readers unchanged. Test:
   `the_preview_tells_a_reader_without_the_payroll_right_nothing_about_the_wage` (amounts across every edge).
   Open: a related residual on the write side (detail only in the private repo) — T-0116 s558-5.
+- 2026-12-19 claude-security: #559 (T-0233c) APPROVE at 8e52178a, merged locally `--no-ff`; s558-1 closed; s558-5
+  accepted as backlog (s559-1). Review `reports/security/2026-12-19_PR559-T-0233c-preview-oracle-review.md`.

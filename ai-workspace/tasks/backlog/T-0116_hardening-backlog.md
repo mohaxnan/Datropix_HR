@@ -1323,6 +1323,10 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - s558-2 A designer condition on `installment_share_bp` shows deciders one extra edge through the SKIP history row (threshold chosen by the admin, no value echoed). Say it in the designer help.
   - s558-3 A request sent before T-0233b gets its band against the legal 10 %, not the company's own limit (display only; may say WITHIN_LIMIT where consent was needed).
   - s558-4 Not checked by the reviewer: nothing compiled or run locally (low memory); screens not seen; English texts not read. Proof = ci-gate green at 47d48b7a and main CI after the merge.
+- T-0233c / PR #559 (claude-security review 2026-12-19, APPROVE fast lane at 8e52178a, merged):
+  - s559-1 s558-5 judged acceptable as backlog (P1): HR insider with on-behalf / manage rights, own tenant and scope only. Do the neutral refusal code, or audit + rate-limit of refused on-behalf requests / plans.
+  - s559-2 The API test sweeps the loan preview only; add the same sweep for the reschedule preview (no INSTALLMENT_SHARE line, `consent_missing` null).
+  - s559-3 Not checked: nothing compiled or run locally (low memory); screens not seen. Proof = ci-gate green at 8e52178a and main CI after the merge. WAGE_UNKNOWN still tells such a reader whether a wage is on file (not amount-dependent; accepted).
 - T-0150 slice 3 / PR #543 server + #555 web (claude-qa 2026-12-19, APPROVE fast lane at f6f0dc9d / 9df8830f, merged together):
   - q543-1 A salary moved on (MOVED) from run B to run C still stands in B's payslip, PDF and "my payslips" as handed over with B, and B's "amount paid out" counts it (`carry::paid_with` keeps MOVED; test `it_can_move_on_once_its_run_is_locked` asserts 1 and 2). No money moves on it, but the employee reads a sum he did not get with B: show "moved to {month}" or leave it out.
   - q543-2 The hand-over sheet banner (`reporting::earlier_salaries`) counts a MOVED salary in the banners of both B and C (text only, in no amount of the sheet). Same root as q543-1.
