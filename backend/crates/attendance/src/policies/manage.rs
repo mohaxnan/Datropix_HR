@@ -147,6 +147,7 @@ pub struct EffectiveTimePolicies {
 // --- checks ---------------------------------------------------------------------------------------
 
 /// What is stored of an input.
+#[derive(Debug)]
 struct Normalized {
     name: String,
     applies_to_all: bool,
