@@ -1101,3 +1101,7 @@
   `db.held` takes `attendance_differences`, sheet mock `open_months` + `salary_month` + `db.closedMonths`. `setup.time.today` moves "today" in sheet tests.
 - s3 rule: `openRowsOf(sheet)` — with STOP every open row is a must. s5: the comparison failure is said, never an empty place.
 - The other worktree was outside this session's reach (sandbox): own `npm ci --ignore-scripts` (~5 min). tsc ~3 min, each test file 15–30 s.
+- Slice 2 (same PR): `waiting/MoveDifference.tsx` (`MoveActions` in `DifferenceItem.actions`, dialog reads the difference first, `MovedNotice`
+  with the stale-run link). The string group `move` was taken (entry moves): mine is `moveDiff`. The session has no employee id: an own
+  record is known only from the read difference (`own_record`). `move.test.tsx` models the server with msw over `db.openDifferences`.
+- Heredoc appends here fail ("Parser skipped input"): use the Edit tool.

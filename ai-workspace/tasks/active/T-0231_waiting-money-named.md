@@ -158,7 +158,20 @@ Evidence (web, run here one file at a time): `waiting/waiting.test.tsx` 10/10 (n
 `payments/payments.test.tsx` 17/17, `payroll.test.tsx` 21/21, `editEntry.test.tsx` 15/15, `time/sheet/sheet.test.tsx` 44/44, `app/App.test.tsx` 18/18,
 `packages/i18n` 32/32; `tsc -p web/tsconfig.json` 0 errors; eslint `--max-warnings=0` on every touched path clean.
 Not verified here: `npm run build` (bundle budget: the payroll chunk now imports `time/sheet/sheetUi` for s1), the full web suite, a real browser, the real server.
-Not done: s1 for the employee himself (`/v1/me/attendance-months/{month}` → `differences`), slice 2 screens, the CARRIED row (waits for the server).
+Not done: s1 for the employee himself (`/v1/me/attendance-months/{month}` → `differences`).
+
+### Web part, slice 2 (claude-web, 2026-12-19, same PR #561, main with #560 merged in)
+| # | Where on the screen | Files |
+|---|---|---|
+| m1 | Open-differences list: on every ADDED row (salary set, not IN_RUN) "انقله إلى راتب آخر" (one of `open_months` as read now, the current month left out) and "سُوّي خارج المسير" (reason 3–300), only with `time.sheet.manage` | `waiting/MoveDifference.tsx`, `waiting/OpenDifferences.tsx` |
+| m2 | `expected_month` = the `added_to_month` the dialog read. STALE_VERSION / SAME_MONTH / MONTH_NOT_OPEN / NOT_ADDED: the difference is read again and said; IN_RUN, ALREADY_PAID, PAYROLL_BUSY (try again), RECOVERY_OFF, NOT_ON_SHEET, OWN_RECORD in plain words; anything else as the standard failure | `waitingModel.ts` (`moveRefusal`, `READ_AGAIN`), `MoveDifference.tsx` |
+| m3 | No actions on IN_RUN and UNDECIDED rows nor without the right. Own record: the session has no employee id, so the dialog reads `own_record` and says a colleague does it, without a send button (account owner may) | `waitingModel.ts` (`mayMove`), `MoveDifference.tsx` |
+| q560-2 | After a move into a month whose run is open and calculated: "مسير {month} حُسب قبل النقل بدون هذا الفرق: أعد حسابه…" with a link to that run | `MoveDifference.tsx` (`staleRun`, `MovedNotice`) |
+| c1 | "لم يُصرف بعد": CARRIED row "يُصرف مع راتب {with_month}" / "يُصرف مع الراتب القادم", own `carried` sum, filter CARRIED, never in the due sum; the line on the payroll page counts it as not paid | `waiting/OpenSalaries.tsx`, `waitingModel.ts` |
+
+Evidence (slice 2, one file at a time): `waiting/move.test.tsx` 7/7 (new), `waiting/waiting.test.tsx` 10/10 (carried row now shown), `time/sheet/salaryMonth.test.tsx` 3/3,
+`time/sheet/confirm.test.tsx` 53/53, `payments/carry.test.tsx` 14/14, `packages/i18n` 32/32; tsc 0 errors; eslint clean on touched paths.
+Not verified: the real server and browser; the move from the month page block (it links to the list, where the actions are).
 
 ## Review log
 - 2026-12-17 claude-qa (fast lane, reading only, no cargo) @ 066ec1d2, ci-gate green → **APPROVE**, merged locally with `--no-ff` (noreply identity).

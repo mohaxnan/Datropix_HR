@@ -27,7 +27,36 @@ export const DIFFERENCE_STATES: readonly OpenDifferenceState[] = [
   'IN_RUN',
   'NOT_PRICED',
 ];
-export const SALARY_STATUSES: readonly OpenSalaryStatus[] = ['DUE', 'NOT_RECEIVED'];
+export const SALARY_STATUSES: readonly OpenSalaryStatus[] = ['DUE', 'NOT_RECEIVED', 'CARRIED'];
+
+/**
+ * Slice 2: an ADDED difference may go to another salary or be marked settled outside. Not while a run holds it (IN_RUN: the
+ * server refuses), and not before HR decided it (UNDECIDED has no salary). The right is checked beside it; the own record in the dialog.
+ */
+export const mayMove = ({ state, salary_month }: Pick<OpenDifference, 'state' | 'salary_month'>): boolean =>
+  salary_month !== null && state !== 'IN_RUN' && state !== 'UNDECIDED';
+
+/** Why the server refused a move, as `move.refused.<code>`; null = another failure, said as it is. */
+export const MOVE_REFUSALS = [
+  'STALE_VERSION',
+  'SAME_MONTH',
+  'NOT_ADDED',
+  'IN_RUN',
+  'ALREADY_PAID',
+  'PAYROLL_BUSY',
+  'MONTH_NOT_OPEN',
+  'RECOVERY_OFF',
+  'NOT_ON_SHEET',
+  'OWN_RECORD',
+] as const;
+export type MoveRefusal = (typeof MOVE_REFUSALS)[number];
+
+export function moveRefusal(details: ReadonlyArray<{ code: string }>): MoveRefusal | null {
+  return MOVE_REFUSALS.find((code) => details.some((detail) => detail.code === code)) ?? null;
+}
+
+/** These refusals mean the difference changed under the dialog: it is read again before anything else. */
+export const READ_AGAIN: ReadonlySet<MoveRefusal> = new Set(['STALE_VERSION', 'SAME_MONTH', 'MONTH_NOT_OPEN']);
 
 /** Below zero = taken from the employee; null = it cannot be priced (yet). */
 export type Side = 'pay' | 'take' | 'none';

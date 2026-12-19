@@ -1,4 +1,4 @@
-import type { ApiClient } from '@datropix/api-client';
+import type { ApiClient, Schemas } from '@datropix/api-client';
 import type {
   SheetConfirmInput,
   SheetDecisionInput,
@@ -109,6 +109,9 @@ export const sheetApi = {
     client.GET('/v1/time/sheet-differences/{difference_id}', { params: { path: { difference_id: id } } }),
   decideDifference: (client: ApiClient, id: string, body: SheetDifferenceInput) =>
     client.POST('/v1/time/sheet-differences/{difference_id}/decide', { params: { path: { difference_id: id } }, body }),
+  /** An ADDED difference to another salary, or settled outside payroll (T-0231 slice 2); `expected_month` = the `added_to_month` shown. */
+  moveDifference: (client: ApiClient, id: string, body: Schemas['SheetDifferenceMoveInput']) =>
+    client.POST('/v1/time/sheet-differences/{difference_id}/move', { params: { path: { difference_id: id } }, body }),
   /** The caller's own month: the person comes from the session. */
   myMonth: (client: ApiClient, month: string) => client.GET('/v1/me/attendance-months/{month}', { params: { path: { month } } }),
 };

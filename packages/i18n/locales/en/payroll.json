@@ -2079,7 +2079,8 @@
       "allStatuses": "All",
       "status": {
         "DUE": "No payment recorded yet",
-        "NOT_RECEIVED": "Recorded as paid; the employee says nothing arrived"
+        "NOT_RECEIVED": "Recorded as paid; the employee says nothing arrived",
+        "CARRIED": "Paid with a later salary"
       },
       "minDays": "Waiting at least (days)",
       "due_one": "Not paid: 1 salary",
@@ -2091,7 +2092,11 @@
       "own": "Your own salary: a colleague records its payment.",
       "emptyTitle": "No salaries waiting",
       "empty": "Every salary of a locked month has a recorded payment, and nobody says it did not arrive.",
-      "noneFoundTitle": "No salaries for this choice"
+      "noneFoundTitle": "No salaries for this choice",
+      "withMonth": "Paid with the salary of {{month}}",
+      "withNext": "Paid with the next salary",
+      "carried_one": "With a later salary: 1 salary",
+      "carried_other": "With a later salary: {{count}} salaries"
     }
   },
   "court": {
@@ -2172,5 +2177,51 @@
     "emptyTitle": "No payslips to check",
     "empty": "No locked payslip took more for sick leave than is counted now, or all of them are corrected.",
     "correct": "Correct payslip"
+  },
+  "moveDiff": {
+    "open": {
+      "move": "Move to another salary",
+      "outside": "Settled outside the run"
+    },
+    "title": {
+      "move": "Move the difference of {{name}} to another salary",
+      "outside": "The difference of {{name}} was settled outside the run"
+    },
+    "about": {
+      "move": "The difference is now recorded for the salary of {{month}}. The decision stays as it is: who decided and when, the day, the accepted overtime. The employee is told when the run that takes it is locked.",
+      "outside": "The difference is now recorded for the salary of {{month}}. Choose this when it was paid or taken outside payroll, for example in the final settlement. No run takes it afterwards."
+    },
+    "submit": {
+      "move": "Move it",
+      "outside": "Record that it was settled outside"
+    },
+    "month": "New salary",
+    "monthHint": "The months whose salary still takes it, without the month it has now.",
+    "pickMonth": "Choose the month",
+    "pickMonthError": "Choose the salary it moves to.",
+    "noMonth": "No other salary takes it now. If it was settled with the employee another way, choose \"Settled outside the run\".",
+    "reason": "Reason",
+    "reasonHint": "How it was settled, for example in the final settlement. The employee may see it.",
+    "reasonLength": "Write a reason of {{min}} to {{max}} characters.",
+    "own": "This difference is on your own record, so a colleague moves or settles it.",
+    "notAdded": "This difference is no longer recorded for a salary: it was decided or moved meanwhile. The list was read again.",
+    "done": {
+      "move": "The difference of {{name}} moved to the salary of {{month}}.",
+      "outside": "The difference of {{name}} is recorded as settled outside the run; no run takes it."
+    },
+    "stale": "The run of {{month}} was calculated before the move, without this difference: calculate it again so it is in, or it is a month late.",
+    "openRun": "Open the run of {{month}}",
+    "refused": {
+      "STALE_VERSION": "Somebody moved it meanwhile, so it was read again and nothing was saved. Check what is shown now, then try again.",
+      "SAME_MONTH": "The difference is already recorded for that month. It was read again: choose another month.",
+      "NOT_ADDED": "This difference is no longer recorded for a salary, so nothing was saved.",
+      "IN_RUN": "Calculated in the run of {{runMonth}}, which is not locked: delete that run or calculate it again first, then move it.",
+      "ALREADY_PAID": "A locked salary already paid or took it, so it is not moved or settled again.",
+      "PAYROLL_BUSY": "A run of this legal entity is being processed. Try again in a moment.",
+      "MONTH_NOT_OPEN": "That salary no longer takes the difference, so the months were read again. Choose once more.",
+      "RECOVERY_OFF": "The company setting does not take differences against employees back through pay, so it is not moved to a salary.",
+      "NOT_ON_SHEET": "The employee is not on the attendance sheet of that month, so its salary does not take it. Choose another month.",
+      "OWN_RECORD": "This difference is on your own record, so a colleague moves or settles it."
+    }
   }
 }

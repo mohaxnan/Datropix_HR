@@ -55,7 +55,8 @@ function SalariesLine() {
   const client = useApiClient();
   const { state } = useApiLoad(() => payrollApi.openSalaries(client, ONE), [client]);
   const page = state.status === 'ready' ? state.data : null;
-  const count = page ? page.due.salaries + page.not_received.salaries : null;
+  // Carried ones are not paid either: counted here, never in the due sum.
+  const count = page ? page.due.salaries + page.not_received.salaries + page.carried.salaries : null;
   if (state.status === 'loading' || (state.status === 'failed' && state.failure.kind === 'denied') || count === 0) return null;
   return (
     <InlineMessage tone="warning" className="mb-3">
@@ -156,7 +157,6 @@ function AllSalaries() {
           <LoadMore hasMore={list.hasMore} loading={list.loadingMore} failure={list.moreFailure} onClick={() => void list.loadMore()} />
         </>
       )}
-      {/* A salary that goes with a later one (T-0150 slice 3) is in no row and no sum here; slice 2 of T-0231 names it. */}
     </>
   );
 }
@@ -174,6 +174,12 @@ function SalarySums({ page }: { page: OpenSalaryPage }) {
         <div>
           <dt className="text-xs text-muted-foreground">{t('waiting.pay.notReceived', { count: page.not_received.salaries })}</dt>
           <dd className="font-semibold"><Sar halalas={page.not_received.amount} unit /></dd>
+        </div>
+      ) : null}
+      {page.carried.salaries > 0 ? (
+        <div>
+          <dt className="text-xs text-muted-foreground">{t('waiting.pay.carried', { count: page.carried.salaries })}</dt>
+          <dd className="font-semibold"><Sar halalas={page.carried.amount} unit /></dd>
         </div>
       ) : null}
       <div>
@@ -204,7 +210,13 @@ function SalaryItem({ item }: { item: OpenSalary }) {
           </Link>
           <span className="font-semibold"><Sar halalas={item.amount} unit /></span>
         </p>
-        <p className={item.status === 'NOT_RECEIVED' ? 'font-medium text-warning-fg' : 'font-medium'}>{t(`waiting.pay.status.${item.status}`)}</p>
+        <p className={item.status === 'NOT_RECEIVED' ? 'font-medium text-warning-fg' : 'font-medium'}>
+          {item.status === 'CARRIED'
+            ? item.with_month
+              ? t('waiting.pay.withMonth', { month: monthLabel(item.with_month) })
+              : t('waiting.pay.withNext')
+            : t(`waiting.pay.status.${item.status}`)}
+        </p>
         <p className="text-xs text-muted-foreground">{t('waiting.days', { count: item.days_waiting })}</p>
         {item.is_own ? <p className="text-xs text-muted-foreground">{t('waiting.pay.own')}</p> : null}
       </div>

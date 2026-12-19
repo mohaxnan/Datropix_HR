@@ -265,7 +265,7 @@ const daysSince = (db: PayrollDb, at: string) => Math.max(0, Math.round((Date.pa
 
 /**
  * As `open_payments.rs` (T-0231): the net pay of every followed locked payslip that its owner does not have, the oldest
- * month first. A salary that goes with a later one is in no row (T-0150 slice 3).
+ * month first. A salary that goes with a later one is a CARRIED row with `with_month` (T-0231 slice 2).
  */
 export function openSalariesOf(db: PayrollDb, facts: Facts): OpenSalary[] {
   return db.runs
@@ -273,12 +273,19 @@ export function openSalariesOf(db: PayrollDb, facts: Facts): OpenSalary[] {
     .sort((a, b) => a.month.localeCompare(b.month))
     .flatMap((run) =>
       (db.payslips.get(run.id) ?? [])
-        .filter((slip) => !placeOf(db, slip).carry && ['DUE', 'NOT_RECEIVED'].includes(statusOf(db, slip)))
+        .filter((slip) => ['DUE', 'NOT_RECEIVED'].includes(statusOf(db, slip)))
         .sort((a, b) => a.employee_code.localeCompare(b.employee_code))
         .map((slip): OpenSalary => {
           const place = placeOf(db, slip);
-          const status = statusOf(db, slip) as OpenSalary['status'];
-          const since = status === 'DUE' ? (place.since ?? run.locked_at ?? `${db.today}T00:00:00Z`) : (place.receipt?.at ?? `${db.today}T00:00:00Z`);
+          // T-0231 slice 2: a salary that goes with a later one is a row of its own, never in `due`.
+          const carried = place.carry && statusOf(db, slip) === 'DUE' ? carriedOf(db, slip) : null;
+          const status: OpenSalary['status'] = carried ? 'CARRIED' : (statusOf(db, slip) as 'DUE' | 'NOT_RECEIVED');
+          const since =
+            status === 'CARRIED'
+              ? (place.carrySteps?.[0]?.at ?? `${db.today}T00:00:00Z`)
+              : status === 'DUE'
+                ? (place.since ?? run.locked_at ?? `${db.today}T00:00:00Z`)
+                : (place.receipt?.at ?? `${db.today}T00:00:00Z`);
           return {
             payslip_id: slip.id,
             run_id: run.id,
@@ -290,6 +297,7 @@ export function openSalariesOf(db: PayrollDb, facts: Facts): OpenSalary[] {
             since,
             days_waiting: daysSince(db, since),
             is_own: isOwn(db, slip),
+            with_month: carried?.month ?? null,
           };
         }),
     );
@@ -320,6 +328,7 @@ function openSalaryPage(db: PayrollDb, facts: Facts, url: URL) {
   return HttpResponse.json({
     due: sum('DUE'),
     not_received: sum('NOT_RECEIVED'),
+    carried: sum('CARRIED'),
     people: new Set(rows.map((item) => item.employee.employee_id)).size,
     items: rows.slice(from, from + limit),
     page: { has_more: more, next_cursor: more ? String(from + limit) : null },

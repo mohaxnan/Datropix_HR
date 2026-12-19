@@ -12,6 +12,7 @@ import { renderScreen } from '@/test/fakeApi';
 import { MonthPage } from '../MonthPage';
 import { PAYROLL_PATHS } from '../paths';
 import { PayrollRunsPage } from '../PayrollRunsPage';
+import { formatSar } from '../payrollModel';
 import { OpenDifferencesPage } from './OpenDifferences';
 import { OpenSalariesPage } from './OpenSalaries';
 import { type OpenDifference, readDifferenceFilters, readSalaryFilters, salaryQuery, sideOf, stepOf } from './waitingModel';
@@ -193,7 +194,7 @@ describe('salaries not paid yet', () => {
     return { ...api, slips, nameOf };
   }
 
-  it('one list over the months: due and "nothing arrived" apart, a carried salary in no row, each row to its payments page', async () => {
+  it('one list over the months: due, "nothing arrived" and carried apart, each row to its payments page', async () => {
     const api = locked();
     paidByColleague(api.db, api.locked, api.slips[0]!);
     paidByColleague(api.db, api.locked, api.slips[1]!);
@@ -202,14 +203,19 @@ describe('salaries not paid yet', () => {
     const due = api.slips.length - 3;
 
     const home = api.show(<PayrollRunsPage />, PAYROLL_PATHS.runs);
-    expect(await screen.findByRole('link', { name: new RegExp(`راتب.* من شهو?ر? مقفلة? لم`) })).toHaveAttribute('href', PAYROLL_PATHS.openSalaries);
+    expect(await screen.findByRole('link', { name: /من شهو?ر? مقفلة? لم/ })).toHaveAttribute('href', PAYROLL_PATHS.openSalaries);
     home.unmount();
 
     api.show(<OpenSalariesPage />, PAYROLL_PATHS.openSalaries);
     const list = within(await screen.findByRole('list', { name: 'لم يُصرف بعد' }));
-    expect(list.getAllByRole('listitem')).toHaveLength(due + 1);
+    expect(list.getAllByRole('listitem')).toHaveLength(due + 2);
     expect(list.queryByText(api.nameOf(0))).toBeNull();
-    expect(list.queryByText(api.nameOf(2))).toBeNull();
+    // c1: a carried salary is a row of its own with the month it goes with, and its own sum, never in "not paid".
+    const carried = within(list.getByText(api.nameOf(2)).closest('li')!);
+    expect(carried.getByText(/^يُصرف مع (راتب .+|الراتب القادم)$/)).toBeInTheDocument();
+    expect(screen.getByText('مع راتب لاحق: راتب واحد')).toBeInTheDocument();
+    const dueSum = api.slips.slice(3).reduce((total, slip) => total + slip.net_amount, 0);
+    expect(screen.getByText(/^لم يُصرف: /).nextElementSibling).toHaveTextContent(formatSar(dueSum));
     const denied = within(list.getByText(api.nameOf(1)).closest('li')!);
     expect(denied.getByText('سُجّل صرفه، ويقول الموظف إنه لم يصله')).toBeInTheDocument();
     expect(denied.getByRole('link', { name: new RegExp(`^راتب .*\\(${api.nameOf(1)}\\)$`) })).toHaveAttribute('href', PAYROLL_PATHS.payments(api.locked.id));

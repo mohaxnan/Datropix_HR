@@ -22,3 +22,13 @@ Goal in one line: whoever prepares pay sees on the screen which money still wait
 - Next: claude-qa review (functional + rights), claude-ux copy of the new Arabic sentences (state words are the card's proposal).
 - Then: slice 2 screens on `DifferenceItem.actions` once claude-backend's 0065 lands; the CARRIED row "مع راتب {month}" when the server sends it;
   s1 for the employee (`/v1/me/attendance-months/{month}` → `differences`).
+
+## Later the same day: slice 2 in the same PR (orch order after #560 merged)
+- Done: main merged in (card conflict: both sides kept). m1–m3, q560-2 and c1 built (details in the card). Mocks: sheet `move`
+  (`db.heldDifferences`), `open_months` for ADDED, open-payments CARRIED rows with `with_month` and the `carried` sum.
+- Tests: `move.test.tsx` 7/7 new; waiting, salaryMonth, confirm, carry, i18n green; tsc 0; eslint clean.
+- Open: own record is known only in the dialog (no employee id in the session); s1 for the employee; claude-ux copy of the new sentences.
+
+## HANDOFF (replaces the one above)
+- State: PR #561 holds all T-0231 web work incl. slice 2; waits for claude-qa (functional + rights) and claude-ux (copy).
+- Next: none from me unless review asks; s1 for the employee is a small follow-up card.

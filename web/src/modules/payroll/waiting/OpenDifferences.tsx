@@ -16,6 +16,7 @@ import { PAYROLL_PATHS, isMonth } from '../paths';
 import { payrollApi } from '../payrollApi';
 import { Sar, useLegalEntities } from '../payrollUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
+import { type Moved, MoveActions, MovedNotice } from './MoveDifference';
 import {
   DIFFERENCE_STATES,
   type DifferenceFilters,
@@ -111,7 +112,6 @@ export function DifferenceItem({ item, actions }: { item: OpenDifference; action
                 </Link>
               </Button>
             ) : null}
-            {/* T-0231 slice 2: "move to another salary" and "settled outside" join here, beside the step. */}
             {actions}
           </div>
         ) : null}
@@ -120,11 +120,11 @@ export function DifferenceItem({ item, actions }: { item: OpenDifference; action
   );
 }
 
-function DifferenceList({ items, label }: { items: readonly OpenDifference[]; label: string }) {
+function DifferenceList({ items, label, onMoved }: { items: readonly OpenDifference[]; label: string; onMoved?: (moved: Moved) => void }) {
   return (
     <ul aria-label={label} className="divide-y divide-border rounded-card border border-border bg-card">
       {items.map((item) => (
-        <DifferenceItem key={item.difference_id} item={item} />
+        <DifferenceItem key={item.difference_id} item={item} actions={onMoved ? <MoveActions item={item} onMoved={onMoved} /> : undefined} />
       ))}
     </ul>
   );
@@ -178,6 +178,7 @@ function AllDifferences() {
   // The sums of the first page cover every page (the contract).
   const first = list.state.status === 'ready' ? (list.state.data as OpenDifferencePage) : null;
   const person = filters.employee ? list.items[0]?.employee : undefined;
+  const [moved, setMoved] = useState<Moved | null>(null);
   return (
     <>
       <PageHeader title={t('waiting.diff.title')} subtitle={t('waiting.diff.subtitle')} />
@@ -186,6 +187,7 @@ function AllDifferences() {
           {t('run.back')}
         </Link>
       </p>
+      <MovedNotice moved={moved} />
       {filters.employee ? (
         <InlineMessage tone="info" className="mb-4">
           {person ? t('waiting.diff.ofPerson', { name: pick(person.full_name_ar, person.full_name_en) }) : t('waiting.diff.ofOnePerson')}{' '}
@@ -233,7 +235,14 @@ function AllDifferences() {
       ) : (
         <>
           {first ? <DifferenceSums sum={first.sum} /> : null}
-          <DifferenceList items={list.items} label={t('waiting.diff.title')} />
+          <DifferenceList
+            items={list.items}
+            label={t('waiting.diff.title')}
+            onMoved={(next) => {
+              setMoved(next);
+              list.reload();
+            }}
+          />
           <LoadMore hasMore={list.hasMore} loading={list.loadingMore} failure={list.moreFailure} onClick={() => void list.loadMore()} />
         </>
       )}
