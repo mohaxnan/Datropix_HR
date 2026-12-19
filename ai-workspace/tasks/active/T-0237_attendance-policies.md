@@ -6,7 +6,7 @@
 | Deliverable | Slice 1 (server): named, ordered policies of three kinds; overtime requests, punch corrections and payroll read the employee's policy |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | REVIEW (slice 1 server, PR #568; claude-db signs 0066, claude-qa reviews) |
+| Status | ACTIVE (slice 1 server merged: PR #568, 0066 signed by claude-db, claude-qa APPROVE 2026-12-20; slice 2 + web open) |
 | Priority | P1 |
 | Depends on | T-0207 slice 2 (migration 0064, merged) |
 | Reviewer | claude-qa; claude-db signs migration 0066 |
@@ -93,6 +93,9 @@ and employees, and the rule higher in the list wins for an employee in several.
 - 2026-12-19 claude-backend: card written from the brief of claude-orch, started.
 - 2026-12-19 claude-backend: on claude-orch's decision the migration is 0066 (main ends at 0065; gapless test). T-0232 takes the next
   free number when it starts (no T-0232 card exists yet; claude-orch notes it on the board). SQL hash unchanged by the rename.
+- 2026-12-20 claude-qa: PR #568 fast lane APPROVE at b116147e (money paths exact at 1.5, four floors at 1.5, time-off stored only,
+  RLS + rights, default under lock) and merged --no-ff (noreply) onto main 57a63939. Card back to active: slice 2 (time-off
+  balance, excuse enforcement) + web card open. q568-1..5 in T-0116. Review `reports/reviews/PR-568_T-0237-s1-server_review.md`.
 
 ## Evidence
 - PR #568. Migration 0066 SQL hash `210fa2481a1690f8` (`tr -d '\r' < FILE | grep -vE '^[[:space:]]*(--|$)' | sha256sum`).
@@ -103,3 +106,6 @@ and employees, and the rule higher in the list wins for an employee in several.
 - Tests: `attendance::policies::tests` (order wins, default = today, legal minimum, compensation, limits, excuse, correction),
   `policies::manage::tests`, `overtime_request::tests` (limits, conditions, week start), `payroll::calc::tests::the_overtime_policy_pays_more_but_never_less_than_the_law`,
   `attendance/tests/policies_db.rs` (3 DB tests), permission matrix rows (7 operations), isolation registry + FK probes.
+- claude-qa 2026-12-20: PR CI at b116147e all green (ci-gate, rust, isolation, contract, node, e2e, restore-drill). Review by reading;
+  overtime amount at no policy / 1.5 policy proved identical by the fraction (×5000/5000, one rounding). Merge onto 57a63939: only the
+  backend notebook conflicted; no new `StepSpec` construction misses main's `reassign_to_membership_id`; migrations end at 0066, gapless.
