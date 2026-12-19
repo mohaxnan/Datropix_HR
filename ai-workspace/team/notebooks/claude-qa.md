@@ -9,6 +9,10 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-19 (newest): worktree qa543 (detached 9df8830f) + qa543-merge (origin/main 721fd0ed). #543 + #555 T-0150 slice 3 (carried salary,
+  0063) fast lane APPROVE + merged --no-ff (noreply). 0063 hash reproduced (sed strip comments + blank lines | sha256sum). q543-1..6.
+  Review `reports/reviews/PR-543-555_T-0150-s3_review.md`. LESSON: a PR's CI is not proof once main moved after its last main merge:
+  grep the PR's code for every function whose signature main changed since (here `delete_entry` + version → carry_db.rs fixed in the merge).
 - 2026-12-19 (newest): PR #557 (claude-devops, CI `rust` timeout 25 → 40) APPROVE + merged locally in worktree qa557
   (noreply, --no-ff). Only `timeout-minutes` of `rust` changed in ci.yml; d-ci-1 in T-0116. Review
   reviews/2026-12-19_claude-qa_PR557_ci-rust-timeout.md. Lesson: a 2nd worktree under .claude/worktrees is NOT in the

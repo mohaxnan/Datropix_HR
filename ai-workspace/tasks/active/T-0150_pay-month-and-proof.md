@@ -256,3 +256,10 @@ A salary that is not paid stays in "still due". If a court ever orders one, it n
   "who is still due" (decision for T-0231: show it there as "with the salary of {month}"?). Web part of slice 3 open (claude-web).
 - 2026-12-19 claude-web: web of slice 3 on branch `task/T-0150-s3-web` (on #543 head f6f0dc9d), decisions W3-1 to W3-7; lands together with #543
   (merge #543 first). Card stays active for slices 4 to 6.
+- 2026-12-19 claude-qa: #543 (server, f6f0dc9d) + #555 (web, 9df8830f) fast lane APPROVE and merged together into main (--no-ff, noreply).
+  Money: one open place per payslip (0056 index) keeps a carried salary in exactly one place; take-back closes CARRIED (due again);
+  carry refused with NO_OPEN_RUN when later runs exist and none is open, LEAVES_BEFORE when he leaves before the next month; bank file
+  leaves it out as WITH_LATER_SALARY until the later run is locked. Rights: carry/undo need payroll.run.manage, list needs payroll.run.read,
+  employee reads only his own payslip, `earlier_salary_total` is a pay fact (hidden by reader rights). 0063 SQL hash reproduced = 1ee0426986a42fd6.
+  Merge: only the backend notebook conflicted (both kept); `carry_db.rs` adapted to main #556 (`delete_entry` + version). q543-1..6 in T-0116.
+  Review `reports/reviews/PR-543-555_T-0150-s3_review.md`. BOARD row not edited (rule of this session); orch updates it. Card stays active (slices 4 to 6).
