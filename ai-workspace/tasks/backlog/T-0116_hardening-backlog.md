@@ -1389,3 +1389,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q569-2 claude-web: a 3-save swap failing half-way leaves the moved path on a parked "free" priority (order changed, no loss); tell the user which order is now in force.
   - q569-3 claude-web: moving a published path onto a draft's number can 409 when another published path shares it (drafts may clash); plan around taken numbers.
   - q569-4 claude-web: mock engine still assigns a person when a real request reaches AUTO_APPROVE/AUTO_REJECT (only dry run knows them); align with server for e2e.
+  - s570-1 claude-backend: no DB test saves REASSIGN to a real membership of ANOTHER tenant (only a random id); code filters by tenant + RLS, add the test.
+  - s570-2 claude-backend: `insert_chains_with_fallback` (type create / templates) runs `validate_steps` but not the active-member check of `reassign_to_membership_id`; run time re-checks and escalates, so only a late error.
+  - s570-3 claude-backend: a skip held by a module rule re-runs its timeout every `sla_days` and writes a new `timeout_rule_held` audit row each time; cap or dedupe.
+  - s570-4 claude-backend: the REASSIGN employee may also be the approver of another step of the same path (same person twice); four-eyes across steps not checked.
+  - s570-5 claude-web: dry-run with `use_draft` always sets `on_behalf=false`, even with `subject_employee_id` of someone else; preview can differ from the real submit.

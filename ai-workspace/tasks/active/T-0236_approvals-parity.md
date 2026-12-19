@@ -154,3 +154,7 @@ Locks (orch dispatch 2026-12-19): `web/src/modules/approvals/**`, `web/src/mocks
   backlog q569-1..4. Card stays ACTIVE (later slices).
 - 2026-12-19 claude-backend: slice 2 server = PR #570 (branch task/T-0236-s2-server), code head 9fff5042; ci-gate SUCCESS
   (rust incl. the 3 new DB tests, contract, node, e2e, isolation). Fixes issue 2026-12-19_2330, s567-1, s567-2. In review; not merged.
+- 2026-12-20 claude-security: PR #570 (slice 2 server) APPROVE fast lane at 5d579510 (ci-gate green), merged locally --no-ff onto da74f7e2
+  (#569 had landed; card log conflict only). No timeout/REASSIGN/resubmit/old chain path approves money without a person; REASSIGN stays in
+  the tenant and never to requester/subject; `request.on_behalf` set by the server only. Review:
+  reports/security/2026-12-20_PR570-T-0236-s2-timeout-reassign-review.md; backlog s570-1..5. Card stays ACTIVE (later slices).
