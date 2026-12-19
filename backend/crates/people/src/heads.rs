@@ -7,7 +7,7 @@
 //! a person on notice no longer counts. Nothing is removed from the unit then: it is listed by
 //! [`without_head`] until HR names another.
 //!
-//! [`approver_for`]: per kind (`candidates_query`), the first head who can approve and is neither
+//! [`approver_for`]: per kind (`CANDIDATES`), the first head who can approve and is neither
 //! the requester nor the subject. The walk up the tree remembers the units it has seen, so a loop in
 //! `parent_id` (two edits at the same moment) ends it instead of running forever.
 
@@ -250,27 +250,21 @@ type HeadRow = (Uuid, Uuid, NaiveDate, bool, Option<Uuid>);
 /// A table whose rows may have a head (`head_employee_id`, `head_since`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Headed {
-    OrgUnit,
+    OrgUnit = 0,
     /// T-0236 (migration 0067).
-    WorkLocation,
+    WorkLocation = 1,
 }
 
-impl Headed {
-    const fn heads_query(self) -> &'static str {
-        match self {
-            Headed::OrgUnit => {
-                "SELECT u.id, e.id, u.head_since, e.status = 'ACTIVE', e.membership_id \
-                 FROM org_units u JOIN employees e ON e.tenant_id = u.tenant_id AND e.id = u.head_employee_id \
-                 WHERE u.tenant_id = $1 AND u.id = ANY($2)"
-            }
-            Headed::WorkLocation => {
-                "SELECT l.id, e.id, l.head_since, e.status = 'ACTIVE', e.membership_id \
-                 FROM work_locations l JOIN employees e ON e.tenant_id = l.tenant_id AND e.id = l.head_employee_id \
-                 WHERE l.tenant_id = $1 AND l.id = ANY($2)"
-            }
-        }
-    }
-}
+/// The heads of the rows $2 of a table (tenant $1), indexed by `Headed as usize`. Static text only
+/// (isolation rule I-SQL-10).
+const HEADS_OF: [&str; 2] = [
+    "SELECT u.id, e.id, u.head_since, e.status = 'ACTIVE', e.membership_id \
+     FROM org_units u JOIN employees e ON e.tenant_id = u.tenant_id AND e.id = u.head_employee_id \
+     WHERE u.tenant_id = $1 AND u.id = ANY($2)",
+    "SELECT l.id, e.id, l.head_since, e.status = 'ACTIVE', e.membership_id \
+     FROM work_locations l JOIN employees e ON e.tenant_id = l.tenant_id AND e.id = l.head_employee_id \
+     WHERE l.tenant_id = $1 AND l.id = ANY($2)",
+];
 
 /// Fills `head` of these units (read without it).
 pub(crate) async fn attach(tx: &mut TenantTx, units: &mut [OrgUnit]) -> Result<(), AppError> {
@@ -288,7 +282,7 @@ pub(crate) async fn read_heads(
     table: Headed,
     ids: &[Uuid],
 ) -> Result<HashMap<Uuid, OrgUnitHead>, AppError> {
-    let rows: Vec<HeadRow> = sqlx::query_as(table.heads_query())
+    let rows: Vec<HeadRow> = sqlx::query_as(HEADS_OF[table as usize])
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(ids)
         .fetch_all(&mut **tx)
@@ -352,39 +346,47 @@ macro_rules! can_answer {
     };
 }
 
-/// The heads who may answer a step of kind `of` for employee $2 (tenant $1), nearest first. THE
-/// lookup per kind (T-0236): a new kind of [`HeadOf`] = one row here.
-const fn candidates_query(of: HeadOf) -> &'static str {
-    match of {
-        // His unit, else the nearest unit above.
-        HeadOf::Department => concat!(
+/// The heads who may answer a step of each kind for employee $2 (tenant $1), nearest first. THE
+/// lookup per kind (T-0236): a new kind of [`HeadOf`] = one row here (a unit test checks every
+/// kind has exactly one). Static text only (isolation rule I-SQL-10).
+const CANDIDATES: [(HeadOf, &str); 3] = [
+    // His unit, else the nearest unit above.
+    (
+        HeadOf::Department,
+        concat!(
             units_up!(),
             "SELECT e.membership_id FROM up \
              JOIN employees e ON e.tenant_id = $1 AND e.id = up.head_employee_id WHERE ",
             can_answer!(),
             " ORDER BY up.depth"
         ),
-        // Only the top unit of his tree (none when the walk meets a loop before the top).
-        HeadOf::MainDepartment => concat!(
+    ),
+    // Only the top unit of his tree (none when the walk meets a loop before the top).
+    (
+        HeadOf::MainDepartment,
+        concat!(
             units_up!(),
             "SELECT e.membership_id FROM up \
              JOIN employees e ON e.tenant_id = $1 AND e.id = up.head_employee_id \
              WHERE up.parent_id IS NULL AND ",
             can_answer!()
         ),
-        // Only the head of his work location (also an archived one: he still works there).
-        HeadOf::Branch => concat!(
+    ),
+    // Only the head of his work location (also an archived one: he still works there).
+    (
+        HeadOf::Branch,
+        concat!(
             "SELECT e.membership_id FROM employees s \
              JOIN work_locations l ON l.tenant_id = s.tenant_id AND l.id = s.work_location_id \
              JOIN employees e ON e.tenant_id = l.tenant_id AND e.id = l.head_employee_id \
              WHERE s.tenant_id = $1 AND s.id = $2 AND ",
             can_answer!()
         ),
-    }
-}
+    ),
+];
 
 /// The membership that answers a head step of kind `of` for this employee: the first candidate
-/// ([`candidates_query`]) with an active user. `None`: not an employee, no unit / location, or no
+/// ([`CANDIDATES`]) with an active user. `None`: not an employee, no unit / location, or no
 /// such head. `excluded` (requester, subject) never answers.
 pub(crate) async fn approver_for(
     tx: &mut TenantTx,
@@ -392,7 +394,11 @@ pub(crate) async fn approver_for(
     employee_id: Uuid,
     excluded: &[Uuid],
 ) -> Result<Option<Uuid>, AppError> {
-    let heads: Vec<Uuid> = sqlx::query_scalar(candidates_query(of))
+    let at = CANDIDATES
+        .iter()
+        .position(|(kind, _)| *kind == of)
+        .ok_or_else(AppError::internal)?;
+    let heads: Vec<Uuid> = sqlx::query_scalar(CANDIDATES[at].1)
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(employee_id)
         .bind(excluded)
@@ -427,6 +433,17 @@ mod tests {
         assert_eq!(covering_unit(&tree, middle), Some(root));
         assert_eq!(covering_unit(&tree, root), None);
         assert_eq!(covering_unit(&tree, a), None);
+    }
+
+    #[test]
+    fn every_head_kind_has_exactly_one_lookup() {
+        for of in HeadOf::ALL {
+            let rows = CANDIDATES.iter().filter(|(kind, _)| *kind == of).count();
+            assert_eq!(rows, 1, "{of:?}");
+        }
+        assert_eq!(CANDIDATES.len(), HeadOf::ALL.len());
+        assert!(HEADS_OF[Headed::OrgUnit as usize].contains("FROM org_units"));
+        assert!(HEADS_OF[Headed::WorkLocation as usize].contains("FROM work_locations"));
     }
 
     #[test]

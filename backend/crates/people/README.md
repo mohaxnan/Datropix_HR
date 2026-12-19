@@ -31,7 +31,7 @@ contract block in `contracts/openapi.yaml`).
   «branch manager» = only the manager of his work location, set by `PUT /v1/people/work-locations/{id}/head` with
   `expected_version` (409 STALE_VERSION; `work_locations.version` moves on every change; migration 0067). Same
   rules (can approve, never a party); nobody = the step's own rule with history line `no_actor`. One lookup per kind:
-  `heads::candidates_query`. Regions, business units and groups do not exist as entities yet (card T-0236).
+  `heads::CANDIDATES`. Regions, business units and groups do not exist as entities yet (card T-0236).
 - Probation at most 180 days (Labor Law Art. 53). Money = integer halalas. Hijri dates kept as written.
 - `demo::seed_tenant` = SYNTHETIC local demo data only (40 employees), used by `scripts/demo-up.sh`
   through the api's `demo-seed-people` bin (refuses unless `APP_ENV=local`).

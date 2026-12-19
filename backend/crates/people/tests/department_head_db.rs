@@ -1090,13 +1090,13 @@ async fn the_main_department_head_decides_never_a_head_below_and_never_a_party()
     );
 
     // The head is a party (requester, or the person it is about): nobody, the step rule applies
-    // (HR admin); the head below is not asked instead.
-    for request in [
-        w.submit(boss.user, "main", None).await,
-        w.submit(w.hr, "main", Some(boss.employee)).await,
+    // (HR admin; OWNER when HR admin filed it, never a party either); the head below is not asked.
+    for (request, fallback) in [
+        (w.submit(boss.user, "main", None).await, "hr_admin"),
+        (w.submit(w.hr, "main", Some(boss.employee)).await, "owner"),
     ] {
         assert_eq!(request.assignee_membership_id, None);
-        assert_eq!(request.assignee_role_code.as_deref(), Some("hr_admin"));
+        assert_eq!(request.assignee_role_code.as_deref(), Some(fallback));
         assert_eq!(
             w.system_lines(request.id).await,
             [(Some(1), HistoryEvent::Escalate, "no_actor".to_owned())]

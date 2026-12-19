@@ -92,7 +92,7 @@ business unit or group entity (`work_locations.city` is free text). So:
 - Built: `MAIN_DEPARTMENT_HEAD` (only the head of the top unit of the employee's tree) and `BRANCH_MANAGER` (only the
   manager of his work location). Same rules as DEPARTMENT_HEAD; nobody / a party → `if_no_actor`, reason `no_actor`.
 - One table: `StepActor::head_of` → `org::HeadOf` (+ `missing_reason`) → `OrgDirectory::head(of, …)` (replaces
-  `department_head`) → people `heads::candidates_query(of)`.
+  `department_head`) → people `heads::CANDIDATES (one row per kind)`.
 - 0067: `work_locations.head_employee_id` (composite FK same company), `head_since`, `version`; SQL hash `53649397af92f441`.
   `PUT /v1/people/work-locations/{id}/head` with `expected_version` (409 STALE_VERSION), `people.employee.write` company-wide,
   audited `people.work_location.set_head`. `WorkLocation.head` / `.version` always sent (not required in the contract).
@@ -101,7 +101,7 @@ business unit or group entity (`work_locations.city` is free text). So:
 ### G7a — follow-up (NOT built: the entities do not exist)
 Region manager, business unit manager, group manager: each needs its own entity in people first (table, admin screen,
 employee assignment, RLS, isolation test) — a people card per entity, then one variant + one row per kind here
-(`StepActor`, `HeadOf`, `candidates_query`). Jisr semantics of each to be checked with claude-jisr before building.
+(`StepActor`, `HeadOf`, `heads::CANDIDATES`). Jisr semantics of each to be checked with claude-jisr before building.
 
 ### For claude-web (slice 3)
 Designer: offer MAIN_DEPARTMENT_HEAD / BRANCH_MANAGER (`STEP_ACTORS`, `useStepActorLabel` — today they fall to "department

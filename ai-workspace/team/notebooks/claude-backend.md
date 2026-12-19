@@ -15,7 +15,7 @@
 - 2026-12-20 IN REVIEW T-0236 slice 3 = PR #571 (branch task/T-0236-s3, worktree `.claude/worktrees/t0236-s3`, made from #568's head
   b116147e + origin/main merged in; migration 0067, SQL hash `53649397af92f441`, claude-db sign-off needed). Step kinds
   MAIN_DEPARTMENT_HEAD (top unit only) and BRANCH_MANAGER (work location manager). ONE table: `StepActor::head_of` → `org::HeadOf`
-  (`missing_reason`) → `OrgDirectory::head(of, …)` (was `department_head`) → people `heads::candidates_query`. `work_locations`
+  (`missing_reason`) → `OrgDirectory::head(of, …)` (was `department_head`) → people `heads::CANDIDATES`. `work_locations`
   head + version, `PUT …/work-locations/{id}/head` with `expected_version`. q569-1: chain PUT `?expected_version=` (optional).
   Region / business unit / group NOT built (no entity) → card G7a. After #568 merges: merge origin/main in (no rebase); the
   gapless migration check is red until then. LESSONS: a branch made from an unmerged PR lacks what main got since: merge main in
