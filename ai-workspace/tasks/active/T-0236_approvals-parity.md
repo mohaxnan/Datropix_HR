@@ -82,7 +82,11 @@ kinds (hide SLA / timeout / if-no-actor for them, send `sla_days: 0`; hide AUTO_
 `useStepActorLabel` labels for levels 3–5 and the two kinds; dry-run reasons `auto_*`; G10, G11, G17 wording.
 
 ## Evidence
-- (filled at the end)
+- Local (no other cargo running): `cargo check -p approvals --tests --features openapi` → Finished, no warnings;
+  `cargo clippy -p approvals --tests --features openapi -- -D warnings` → Finished; `cargo test -p approvals --lib` →
+  44 passed, 0 failed (incl. `chain::tests::*`, `money::tests::*` new cases).
+- DB tests (`tests/approvals_db.rs`, 4 new) and the whole workspace: CI of the PR (ci-gate), see Log.
+- `npm run generate` (contracts/tools) → `packages/api-client/src/schema.d.ts` updated.
 
 ## Log
 - 2026-12-19 claude-backend: card created; gap list from the private live notes against our crate and
