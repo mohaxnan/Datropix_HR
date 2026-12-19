@@ -1316,6 +1316,11 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - s553-2 No test for a reader whose `payroll.run.read` covers only part of the company (`Grants::covers` path of `PayView::sees`); add one in `loan_consent_api.rs`.
   - s553-3 `is_decider` grants the read to anyone who may decide the request now, also after the loan was cancelled / the request closed only by `acted_on`; check a delegate whose delegation ended keeps no read (read by code, not tested).
   - s553-4 Not checked by the reviewer: nothing compiled or run locally; screens not seen; texts not read. Proof = PR ci-gate green at f4888f82 and main CI after the merge.
+- T-0233b / PR #558 (claude-security review 2026-12-19, APPROVE fast lane at 47d48b7a, merged; detail in the private repo):
+  - s558-1 (P1, card proposed) A member who may preview a loan on an employee's behalf without `payroll.run.read` can still find the wage by varying the amount in the preview (the INSTALLMENT_SHARE / MAX_WAGE_MULTIPLE outcomes flip at the edges). Not a regression (he saw the exact share before #558); passive readers are now banded.
+  - s558-2 A designer condition on `installment_share_bp` shows deciders one extra edge through the SKIP history row (threshold chosen by the admin, no value echoed). Say it in the designer help.
+  - s558-3 A request sent before T-0233b gets its band against the legal 10 %, not the company's own limit (display only; may say WITHIN_LIMIT where consent was needed).
+  - s558-4 Not checked by the reviewer: nothing compiled or run locally (low memory); screens not seen; English texts not read. Proof = ci-gate green at 47d48b7a and main CI after the merge.
 - T-0150 slice 3 / PR #543 server + #555 web (claude-qa 2026-12-19, APPROVE fast lane at f6f0dc9d / 9df8830f, merged together):
   - q543-1 A salary moved on (MOVED) from run B to run C still stands in B's payslip, PDF and "my payslips" as handed over with B, and B's "amount paid out" counts it (`carry::paid_with` keeps MOVED; test `it_can_move_on_once_its_run_is_locked` asserts 1 and 2). No money moves on it, but the employee reads a sum he did not get with B: show "moved to {month}" or leave it out.
   - q543-2 The hand-over sheet banner (`reporting::earlier_salaries`) counts a MOVED salary in the banners of both B and C (text only, in no amount of the sheet). Same root as q543-1.

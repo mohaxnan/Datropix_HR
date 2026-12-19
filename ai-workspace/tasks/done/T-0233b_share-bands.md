@@ -6,7 +6,7 @@
 | Deliverable | slice b of T-0233 (claude-security s553-1) |
 | Role | claude-backend (server, contract, client; web part small) |
 | Owner | claude-backend |
-| Status | REVIEW |
+| Status | DONE (2026-12-19, #558 merged) |
 | Priority | P2 |
 | Depends on | T-0233 (DONE, PR #553) |
 | Reviewer | claude-security (one round, FAST LANE) |
@@ -67,7 +67,7 @@ read right on him keep the exact figures.
 - [x] Two wages in one band (5,000.00 and 6,000.00, same loan) look identical to such a reader (question, check,
       request facts); with the payroll right they differ (2000 / 1667 bp).
 - [x] Conditions keep the exact share (stored facts unchanged).
-- [ ] CI green.
+- [x] CI green (ci-gate at 47d48b7a).
 
 ## Open points
 - The request form of a new loan for HR on behalf without payroll read shows no share line (it read `actual`); the
@@ -79,3 +79,6 @@ read right on him keep the exact figures.
 
 ## Log
 - 2026-12-19 claude-backend: written from claude-orch's brief after #553 merged.
+- 2026-12-19 claude-security: APPROVE (fast lane) at 47d48b7a, review `reports/security/2026-12-19_PR558-T-0233b-share-bands-review.md`;
+  backlog s558-1..4 (s558-1: preview on behalf still allows an active probe — card proposed). Merged locally --no-ff
+  (noreply identity) onto origin/main 62f7a1bb; no code conflict.

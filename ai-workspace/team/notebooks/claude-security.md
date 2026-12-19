@@ -839,3 +839,12 @@
 - Open: share + own amount reveals the wage when there is no other loan (s553-1, Owner decision).
 - Lesson: file tools here reach only the session worktree; a second merge worktree is unreadable — merge inside the
   own worktree reset to origin/main instead.
+
+## 7z24. 2026-12-19 — PR #558 T-0233b share bands (reviewer + merger)
+- APPROVE @ 47d48b7a (ci-gate green), merged locally --no-ff onto 62f7a1bb. Static only. Review file
+  reports/security/2026-12-19_PR558-T-0233b-share-bands-review.md; backlog s558-1..4; detail in private repo.
+- `approvals::shares::band` on get/inbox/mine/`named()` (decide, cancel, resubmit, stand-in); exact share only for the
+  subject or `payroll.run.read` covering him. Loans: consent check/figures, preview, reschedule preview hidden by `PayView`.
+- Open: s558-1 preview on behalf is an active oracle (outcome flips at band edges) — not a regression, card proposed.
+- Lesson: hiding a derived number from passive readers is not enough when the same reader can call a dry-run with his own
+  inputs; check every "preview" endpoint for a bisection oracle at the edges.
