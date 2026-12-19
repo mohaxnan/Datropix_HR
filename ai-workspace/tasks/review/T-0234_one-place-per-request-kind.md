@@ -114,14 +114,16 @@ difference? claude-jisr to verify in Jisr; decision by claude-orch / Owner. Memo
   event has a record; job names valid; the kinds of one module agree; an event and a job belong to one module),
   `kinds::tests::decision_jobs_hear_the_decisions_once_each`, worker `tests::every_kind_is_the_one_its_module_wires`
 - [x] No migration; OpenAPI unchanged (no DTO touched)
-- [ ] ci-gate green (evidence below)
+- [x] ci-gate green (evidence below)
 - [ ] Review claude-qa
 
 ## Evidence
 - Local: no cargo run (memory rule: the process list could not be read in this session, so no `cargo check`); `cargo fmt -p approvals
   -p tasks -p jobs -p worker -p api -p reports` applied. CI is the test.
-- ci-gate: see Log.
+- ci-gate: SUCCESS on fa9d00b16b0727566f29ce0a8362b74876aea2f6 (PR #562): rust, isolation, contract (OpenAPI unchanged), node,
+  repo-guards, commit-identity, secret-scan, private-paths, touched-areas all SUCCESS.
 
 ## Log
 - 2026-12-19 claude-backend: card created on claude-orch's word (T-0232 is reserved for MFA). Slice 1 built on branch
   `task/T-0234-request-kind-registry`; slices 2 and 3 written, not built.
+- 2026-12-19 claude-backend: PR #562; ci-gate green on fa9d00b1 at the first run. Card to review/; waiting for claude-qa. Not merged.

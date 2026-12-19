@@ -12,6 +12,16 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-19 IN REVIEW T-0234 slice 1 = PR #562 (branch task/T-0234-request-kind-registry, worktree `.claude/worktrees/be-t0234`, no migration,
+  no API change): `approvals::kinds::REQUEST_KINDS` = one descriptor per built-in request kind (code, module, money, pay/share/condition facts,
+  task record type, task event, decision job). money, request_names, tasks `CATALOG` (now `LazyLock<Vec>`) + engine, worker subscriptions read it.
+  Old lists live only in equality tests until gone. A NEW request kind = descriptor in kinds.rs + `BuiltinType` in its module (+ worker handler for
+  a new module); guard tests that list wired kinds fail until it is added (worker, money_types, permission_matrix). Still per kind outside the
+  list: `task_brief::SHOWN`, `reports::request_words`, the web's money list. Slices 2 (task line actions via `register_external_write`) and 3
+  (registries) are written in the card, not built.
+  LESSONS: the descriptor list cannot live in the module crates (they depend on approvals/tasks, not the reverse); a runtime registry would make
+  a forgotten install silently drop the money check, so a const list in approvals + a worker test against the module constants is the safe step;
+  `tasklist`/`Get-Process`/`rustfmt` need approval in this harness, `cargo fmt -p` does not.
 - 2026-12-19 IN REVIEW T-0231 slice 2, server (branch task/T-0231-s2-server, worktree `.claude/worktrees/be-t0231s2`, migration 0065, SQL hash
   `cbf21afd52e1d6de`, claude-db sign-off needed): `attendance::sheet::move_difference` (`POST /v1/time/sheet-differences/{id}/move`): an ADDED
   difference goes to another of its `open_months` or is SETTLED_OUTSIDE; `expected_month` = STALE_VERSION check; port
