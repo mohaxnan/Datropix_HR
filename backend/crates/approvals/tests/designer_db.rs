@@ -366,6 +366,7 @@ fn role_step(code: &str, sla_days: u16, on_timeout: OnTimeout) -> StepSpec {
         sla_days,
         on_timeout,
         if_no_actor: None,
+        reassign_to_membership_id: None,
     }
 }
 
@@ -737,6 +738,7 @@ async fn answers_are_validated_shown_only_to_the_right_people_and_never_leak() {
             sla_days: 0,
             on_timeout: OnTimeout::Escalate,
             if_no_actor: None,
+            reassign_to_membership_id: None,
         }],
     )
     .await;

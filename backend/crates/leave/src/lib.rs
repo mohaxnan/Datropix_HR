@@ -116,6 +116,7 @@ pub fn approval_type() -> BuiltinType {
                 sla_days: 3,
                 on_timeout: OnTimeout::Escalate,
                 if_no_actor: None,
+                reassign_to_membership_id: None,
             },
             StepSpec {
                 actor: StepActor::Role,
@@ -125,6 +126,7 @@ pub fn approval_type() -> BuiltinType {
                 sla_days: 0,
                 on_timeout: OnTimeout::Escalate,
                 if_no_actor: None,
+                reassign_to_membership_id: None,
             },
         ],
     }

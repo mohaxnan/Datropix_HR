@@ -377,7 +377,8 @@ pub(crate) async fn first_active(
 /// May the system take `decision` on a request of this path by itself? Never an approval of a money
 /// type (T-0160), and never a decision a rule of the owning module refuses now (the same
 /// [`crate::DecideGuard`]s a person's decision passes, e.g. the employee's statement window of a
-/// penalty).
+/// penalty). A guard that FAILS (database down, a server error) is not a refusal: the error goes back
+/// to the caller, so a job retries later instead of handing the step to HR admin for nothing (s567-1).
 async fn system_may_decide(
     engine: &Approvals,
     tx: &mut TenantTx,
@@ -388,6 +389,18 @@ async fn system_may_decide(
     if decision == Decision::Approve && crate::money::is_money_type(of.type_code, of.module) {
         return Ok(false);
     }
+    module_allows(engine, tx, of, decision, last).await
+}
+
+/// Do the owning module's [`crate::DecideGuard`]s let the system take `decision` now, as they would
+/// let a person? Refused → `Ok(false)`; a guard that fails (a server error) → `Err` (s567-1).
+pub(crate) async fn module_allows(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    of: PathOf<'_>,
+    decision: Decision,
+    last: bool,
+) -> Result<bool, AppError> {
     let attempt = crate::DecideAttempt {
         request_type_code: of.type_code,
         module: of.module,
@@ -395,7 +408,11 @@ async fn system_may_decide(
         decision,
         last_step: last,
     };
-    Ok(engine.check_decide(tx, attempt).await.is_ok())
+    match engine.check_decide(tx, attempt).await {
+        Ok(()) => Ok(true),
+        Err(error) if error.is_server_error() => Err(error),
+        Err(_) => Ok(false),
+    }
 }
 
 /// The history rows of the steps a walk passed (system rows: no actor).

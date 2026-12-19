@@ -186,7 +186,10 @@ impl RequestNames {
                 items.iter().all(|item| self.fit(item))
             }
             Condition::Leaf(leaf) if leaf.source == Source::Request && !self.any => {
-                if form::is_field_key(&leaf.key) {
+                if crate::condition::SYSTEM_REQUEST_FACTS.contains(&leaf.key.as_str()) {
+                    // The engine's own fact (T-0236 G12): every type has it.
+                    crate::condition::system_fact_fits(leaf)
+                } else if form::is_field_key(&leaf.key) {
                     self.forms.iter().any(|fields| {
                         crate::designer::source_fits(condition, Source::Request, fields, true)
                     })

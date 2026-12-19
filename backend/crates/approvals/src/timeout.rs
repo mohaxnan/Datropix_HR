@@ -8,6 +8,11 @@
 //! - AUTO_APPROVE → like AUTO_SKIP, also on the last step of a company-defined type (explicit choice).
 //! - Money types (payroll, loans, end of service — [`crate::money`]): AUTO_APPROVE anywhere and
 //!   AUTO_SKIP on the last step ESCALATE instead, with an audit row (T-0160).
+//! - A skip passes the step like an approval: the owning module's [`crate::DecideGuard`]s must
+//!   allow it now, as for a person; refused → HR admin (reason `auto_held`, audit row), never an
+//!   approval behind the rule's back (T-0236). A guard that fails (database) retries the job.
+//! - REASSIGN  → the step's named employee (`reassign_to_membership_id`, T-0236); when he is a
+//!   party, has left or holds the step already, ESCALATE.
 //! - DELEGATE  → the assigned person's active delegate today; without one, ESCALATE.
 //! - ESCALATE  → the next manager above the assignee in the subject's chain, else HR_ADMIN, else
 //!   OWNER; an OWNER assignment stays where it is.
@@ -21,14 +26,18 @@ use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::chain::OnTimeout;
+use crate::chain::{OnTimeout, StepSpec};
 use crate::engine::{self, Assignee, HR_ADMIN, History, OWNER, Parties, RequestRow, Resolution};
-use crate::requests::{HistoryEvent, RequestStatus};
+use crate::requests::{Decision, HistoryEvent, RequestStatus};
 use crate::{Approvals, query_failed, saudi_date};
 
 /// Audited when a stored path would let the clock approve a money request and the job escalates
 /// instead (T-0160).
 pub const MONEY_TIMEOUT_HELD: Action = Action::new("approvals.request.timeout_held");
+
+/// Audited when a timeout was to skip a step but a rule of the owning module refuses the approval
+/// now ([`crate::DecideGuard`]): the step goes to HR admin instead (T-0236, issue 2026-12-19_2330).
+pub const RULE_TIMEOUT_HELD: Action = Action::new("approvals.request.timeout_rule_held");
 
 /// What a timeout run did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,6 +47,10 @@ pub enum TimeoutOutcome {
     Skipped,
     Delegated,
     Escalated,
+    /// REASSIGN: the step's named employee holds it now (T-0236).
+    Reassigned,
+    /// The skip was refused by a rule of the owning module: HR admin holds the step now.
+    Held,
     /// Already at the top (OWNER): left as it is.
     Unchanged,
 }
@@ -139,9 +152,30 @@ pub async fn handle(
     };
     match on_timeout {
         OnTimeout::AutoSkip | OnTimeout::AutoApprove => {
+            // The skip passes the step as an approval would (on the last step it approves the
+            // request): the owning module's rules must allow it now, as they must a person's
+            // approval. Refused → HR admin, like an automatic step (`auto_held`).
+            let of = engine::PathOf::of(&request);
+            if !engine::module_allows(engine, tx, of, Decision::Approve, last).await? {
+                return hold(tx, &request, &parties, &spec, now).await;
+            }
             engine::insert_history(tx, system_row(&request, HistoryEvent::Skip, None)).await?;
             engine::advance(engine, tx, &request, now).await?;
             Ok(TimeoutOutcome::Skipped)
+        }
+        OnTimeout::Reassign => {
+            // The named employee of the step (T-0236 G6); never a party, never the one who holds
+            // it already, never someone who left: then up the line as ESCALATE does.
+            if let Some(to) = spec.reassign_to_membership_id
+                && request.assignee != Some(Assignee::Member(to))
+                && !parties.is_excluded(to)
+                && crate::org::is_active_member(tx, to).await?
+            {
+                let row = system_row(&request, HistoryEvent::Escalate, None);
+                reassign(tx, &request, Assignee::Member(to), now, row).await?;
+                return Ok(TimeoutOutcome::Reassigned);
+            }
+            escalate(tx, &request, &parties, now).await
         }
         OnTimeout::Delegate => {
             if let Some(Assignee::Member(assigned)) = &request.assignee
@@ -158,6 +192,38 @@ pub async fn handle(
         }
         OnTimeout::Escalate => escalate(tx, &request, &parties, now).await,
     }
+}
+
+/// A skip the owning module's rules refuse now: the step goes to HR admin (else OWNER) with the
+/// reason `auto_held`, as an automatic step the system may not decide, and an audit row records it.
+/// Its timeout runs again from now, so the rules are asked again later.
+async fn hold(
+    tx: &mut TenantTx,
+    request: &RequestRow,
+    parties: &Parties,
+    spec: &StepSpec,
+    now: DateTime<Utc>,
+) -> Result<TimeoutOutcome, AppError> {
+    let resolution = engine::fallback(tx, parties, engine::AUTO_HELD).await?;
+    audit::record(
+        tx,
+        &Actor::System,
+        &RequestMeta::default(),
+        AuditEvent {
+            action: RULE_TIMEOUT_HELD,
+            entity_type: "approval_request",
+            entity_id: Some(request.id),
+            before: Some(json!({"step": request.current_step, "on_timeout": spec.on_timeout})),
+            after: Some(
+                json!({"to_role": engine::split(&resolution.assignee).1, "status": "IN_APPROVAL"}),
+            ),
+        },
+    )
+    .await?;
+    let mut row = system_row(request, HistoryEvent::Escalate, None);
+    row.reason = Some(engine::AUTO_HELD);
+    reassign(tx, request, resolution.assignee, now, row).await?;
+    Ok(TimeoutOutcome::Held)
 }
 
 async fn escalate(

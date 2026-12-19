@@ -12,6 +12,15 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-19 IN REVIEW T-0236 slice 2, server (branch task/T-0236-s2-server, worktree `.claude/worktrees/be-t0236b`, no migration):
+  timeout skip asks the decide guards (`engine::module_allows`; refused → `timeout::hold` = HR admin, `auto_held`, audit
+  `approvals.request.timeout_rule_held`); `OnTimeout::Reassign` + `StepSpec.reassign_to_membership_id`; `request.on_behalf`
+  (`condition::selection_facts`, never stored); a guard's server error is returned, not held (s567-1); rollback note in the crate README.
+  Slice 1 = #567 merged. Next for the card: claude-web (REASSIGN picker, on-behalf condition), slice 3 needs a migration.
+  LESSONS: a new field in a widely built struct = one mechanical `sed` after each `if_no_actor: None,` (+ the shorthand
+  `if_no_actor,` ones), then grep the count; "is it a refusal or a failure" = `AppError::is_server_error`; a new rule on a
+  shared path (timeout skip) must keep the older rule's exceptions (money mid-step skip) — split the check (`module_allows`
+  vs `system_may_decide`) instead of reusing the stricter one.
 - 2026-12-19 IN REVIEW T-0236 slice 1, approvals parity (branch task/T-0236-approvals-parity, worktree `.claude/worktrees/be-t0236`, no migration):
   manager levels 1–5; `StepActor::{AutoApprove, AutoReject}` = the system decides when the step becomes active
   (`engine::first_active` → `Path`/`Landing`, `record_passed`, `conclude`); never on money, never past a `DecideGuard` (`auto_held`).
