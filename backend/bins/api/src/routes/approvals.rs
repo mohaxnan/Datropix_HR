@@ -138,6 +138,15 @@ pub struct ChainPath {
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct ChainVersionQuery {
+    /// The `version` of the chain the person saw (q569-1). Another one now: 409 `expected_version`
+    /// STALE_VERSION and nothing changes. Omitted = not checked; a path reorder always sends it.
+    pub expected_version: Option<i32>,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Path)]
 pub struct RequestPath {
     pub request_id: Uuid,
@@ -685,10 +694,10 @@ pub async fn create_chain(
     path = "/v1/approvals/chains/{chain_id}",
     tag = "approvals",
     operation_id = "updateApprovalChain",
-    params(ChainPath),
+    params(ChainPath, ChainVersionQuery),
     request_body = ChainInput,
     responses(
-        (status = 200, description = "The updated chain (version + 1).", body = Chain),
+        (status = 200, description = "The updated chain (version + 1). 409 `expected_version` STALE_VERSION when the chain changed since the version named (q569-1).", body = Chain),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -697,6 +706,7 @@ pub async fn update_chain(
     Authenticated(principal): Authenticated,
     Meta(meta): Meta,
     ApiPath(path): ApiPath<ChainPath>,
+    ApiQuery(query): ApiQuery<ChainVersionQuery>,
     ApiJson(input): ApiJson<ChainInput>,
 ) -> Result<ApiJson<Chain>, ApiError> {
     let chain = approvals::config::update_chain(
@@ -704,6 +714,7 @@ pub async fn update_chain(
         &caller(&state, principal),
         &meta,
         path.chain_id,
+        query.expected_version,
         &input,
     )
     .await?;

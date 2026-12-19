@@ -2105,6 +2105,13 @@ pub const FK_PROBES: &[FkProbe] = &[
         statement: "UPDATE org_units SET head_employee_id = $1::uuid, head_since = DATE '2026-01-01' WHERE tenant_id = $2 \
                     AND id = (SELECT id FROM org_units WHERE tenant_id = $2 ORDER BY id LIMIT 1)",
     },
+    // T-0236 (0067): the manager of a work location is only UPDATE-able too.
+    FkProbe {
+        constraint: "public.work_locations.work_locations_head_employee_fk",
+        target: FkTarget::Employee,
+        statement: "UPDATE work_locations SET head_employee_id = $1::uuid, head_since = DATE '2026-01-01' WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM work_locations WHERE tenant_id = $2 ORDER BY id LIMIT 1)",
+    },
     FkProbe {
         constraint: "public.org_units.org_units_tenant_id_parent_id_fkey",
         target: FkTarget::OrgUnit,

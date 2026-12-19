@@ -9,6 +9,7 @@ use uuid::Uuid;
 
 use crate::condition::{Condition, Facts};
 use crate::field_error;
+use crate::org::HeadOf;
 use kernel::AppError;
 
 pub const MAX_STEPS: usize = 20;
@@ -36,8 +37,14 @@ pub enum StepActor {
     Role,
     /// The subject's line manager at `manager_level` (1 = direct manager).
     DirectManager,
-    /// The head of the subject's department.
+    /// The head of the subject's department, else of the nearest unit above with one (T-0171).
     DepartmentHead,
+    /// The head of the subject's main department: the top unit of the tree his department is in
+    /// (T-0236). Only that unit's head; nobody → the step's `if_no_actor`.
+    MainDepartmentHead,
+    /// The manager of the subject's branch: the head of his work location (T-0236). Nobody → the
+    /// step's `if_no_actor`.
+    BranchManager,
     /// Nobody: the system approves the step the moment it becomes active and the path goes on; after
     /// the last step the request is approved (T-0236). Never on a money type ([`crate::money`]), and
     /// never past a rule of the owning module ([`crate::DecideGuard`]): then the step goes to HR
@@ -52,6 +59,21 @@ impl StepActor {
     /// The system decides the step: no person, no timeout.
     pub const fn is_automatic(self) -> bool {
         matches!(self, StepActor::AutoApprove | StepActor::AutoReject)
+    }
+
+    /// The unit whose head answers the step: THE table of head kinds (T-0236). A new kind = a
+    /// variant here, its row here and its lookup in the directory ([`crate::OrgDirectory::head`]).
+    pub const fn head_of(self) -> Option<HeadOf> {
+        match self {
+            StepActor::DepartmentHead => Some(HeadOf::Department),
+            StepActor::MainDepartmentHead => Some(HeadOf::MainDepartment),
+            StepActor::BranchManager => Some(HeadOf::Branch),
+            StepActor::Person
+            | StepActor::Role
+            | StepActor::DirectManager
+            | StepActor::AutoApprove
+            | StepActor::AutoReject => None,
+        }
     }
 }
 
@@ -134,9 +156,12 @@ pub fn validate_steps(steps: &[StepSpec]) -> Result<(), AppError> {
             StepActor::Person => person && !role && !level,
             StepActor::Role => role && !person && !level,
             StepActor::DirectManager => level && !person && !role,
-            StepActor::DepartmentHead | StepActor::AutoApprove | StepActor::AutoReject => {
-                !person && !role && !level
-            }
+            // A head kind or the system: the step names nobody.
+            StepActor::DepartmentHead
+            | StepActor::MainDepartmentHead
+            | StepActor::BranchManager
+            | StepActor::AutoApprove
+            | StepActor::AutoReject => !person && !role && !level,
         };
         if !shape_ok {
             problems.push(field_error(at("actor"), "FIELDS_DO_NOT_MATCH_ACTOR"));
@@ -467,6 +492,57 @@ mod tests {
         assert_eq!(json["on_timeout"], "REASSIGN");
         assert_eq!(json["reassign_to_membership_id"], json!(to));
         assert_eq!(serde_json::from_value::<StepSpec>(json).unwrap(), base);
+    }
+
+    #[test]
+    fn every_head_kind_names_nobody_and_has_its_row() {
+        let head = |actor| StepSpec {
+            actor,
+            membership_id: None,
+            role_code: None,
+            manager_level: None,
+            sla_days: 2,
+            on_timeout: OnTimeout::Escalate,
+            if_no_actor: Some(IfNoActor::Skip),
+            reassign_to_membership_id: None,
+        };
+        for (actor, code, of) in [
+            (
+                StepActor::DepartmentHead,
+                "DEPARTMENT_HEAD",
+                HeadOf::Department,
+            ),
+            (
+                StepActor::MainDepartmentHead,
+                "MAIN_DEPARTMENT_HEAD",
+                HeadOf::MainDepartment,
+            ),
+            (StepActor::BranchManager, "BRANCH_MANAGER", HeadOf::Branch),
+        ] {
+            assert_eq!(actor.head_of(), Some(of));
+            assert_eq!(serde_json::to_value(actor).unwrap(), json!(code));
+            assert!(validate_steps(&[head(actor)]).is_ok(), "{actor:?}");
+            let named = StepSpec {
+                manager_level: Some(1),
+                ..head(actor)
+            };
+            assert!(validate_steps(&[named]).is_err(), "{actor:?}");
+        }
+        let kinds = [
+            StepActor::Person,
+            StepActor::Role,
+            StepActor::DirectManager,
+            StepActor::DepartmentHead,
+            StepActor::MainDepartmentHead,
+            StepActor::BranchManager,
+            StepActor::AutoApprove,
+            StepActor::AutoReject,
+        ];
+        // Every unit kind is answered by exactly one step kind.
+        for of in HeadOf::ALL {
+            let found = kinds.iter().filter(|kind| kind.head_of() == Some(of));
+            assert_eq!(found.count(), 1, "{of:?}");
+        }
     }
 
     #[test]

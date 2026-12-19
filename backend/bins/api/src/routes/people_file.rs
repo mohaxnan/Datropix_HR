@@ -19,7 +19,9 @@ use people::employment_changes::{
 };
 use people::home::{EmployeeHome, EmployeeHomeInput};
 use people::qualifications::{Qualification, QualificationInput, QualificationList};
-use people::work_locations::{WorkLocation, WorkLocationInput, WorkLocationList};
+use people::work_locations::{
+    WorkLocation, WorkLocationHeadInput, WorkLocationInput, WorkLocationList,
+};
 use serde::Deserialize;
 use utoipa::IntoParams;
 use uuid::Uuid;
@@ -569,6 +571,37 @@ pub async fn update_work_location(
     Ok(ApiJson(
         people::work_locations::update(&ctx(&state, &caller), &meta, path.work_location_id, &input)
             .await?,
+    ))
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/people/work-locations/{work_location_id}/head",
+    tag = "people",
+    operation_id = "setWorkLocationHead",
+    params(WorkLocationPath),
+    request_body = WorkLocationHeadInput,
+    responses(
+        (status = 200, description = "The work location with its manager (approval step BRANCH_MANAGER, T-0236); version + 1 when something changed. Needs people.employee.write for the whole company. 404 unknown location; 409 `expected_version` STALE_VERSION; 400 `employee_id` NOT_FOUND (also another company's employee) / INACTIVE, `since` IN_THE_FUTURE / BEFORE_HIRE_DATE / NOT_ALLOWED. Audited.", body = WorkLocation),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn set_work_location_head(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<WorkLocationPath>,
+    ApiJson(input): ApiJson<WorkLocationHeadInput>,
+) -> Result<ApiJson<WorkLocation>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        people::work_locations::set_head(
+            &ctx(&state, &caller),
+            &meta,
+            path.work_location_id,
+            &input,
+        )
+        .await?,
     ))
 }
 

@@ -162,8 +162,9 @@ pub struct DryRunStep {
     pub assignee_membership_id: Option<Uuid>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub assignee_role_code: Option<String>,
-    /// `no_actor` (missing manager, inactive person …), `no_department_head` (nobody heads the unit
-    /// or a unit above it) or `self_actor`: the step goes to HR admin. `skipped`: the step is passed
+    /// `no_actor` (missing manager, inactive person, no main department head or branch manager …),
+    /// `no_department_head` (nobody heads the unit or a unit above it) or `self_actor`: the step goes
+    /// to HR admin. `skipped`: the step is passed
     /// over. `auto_approved` / `auto_rejected`: the system decides the step (T-0236; after a
     /// rejection no further step is listed); `auto_held`: the system may not approve it (money type),
     /// so HR admin decides.

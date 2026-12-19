@@ -27,6 +27,11 @@ contract block in `contracts/openapi.yaml`).
   «department head» goes to the nearest such head from the employee's unit up, never to the requester or the subject;
   a loop in the tree ends the search. Nobody found = the step's own rule (HR admin or skip), always with a history
   line `no_department_head`. `GET /v1/people/org-units/without-head` lists the units that need one.
+- **Other heads** (T-0236 slice 3): «main department head» = only the head of the TOP unit of the employee's tree;
+  «branch manager» = only the manager of his work location, set by `PUT /v1/people/work-locations/{id}/head` with
+  `expected_version` (409 STALE_VERSION; `work_locations.version` moves on every change; migration 0067). Same
+  rules (can approve, never a party); nobody = the step's own rule with history line `no_actor`. One lookup per kind:
+  `heads::CANDIDATES`. Regions, business units and groups do not exist as entities yet (card T-0236).
 - Probation at most 180 days (Labor Law Art. 53). Money = integer halalas. Hijri dates kept as written.
 - `demo::seed_tenant` = SYNTHETIC local demo data only (40 employees), used by `scripts/demo-up.sh`
   through the api's `demo-seed-people` bin (refuses unless `APP_ENV=local`).
