@@ -17,8 +17,8 @@
   MAIN_DEPARTMENT_HEAD (top unit only) and BRANCH_MANAGER (work location manager). ONE table: `StepActor::head_of` → `org::HeadOf`
   (`missing_reason`) → `OrgDirectory::head(of, …)` (was `department_head`) → people `heads::CANDIDATES`. `work_locations`
   head + version, `PUT …/work-locations/{id}/head` with `expected_version`. q569-1: chain PUT `?expected_version=` (optional).
-  Region / business unit / group NOT built (no entity) → card G7a. After #568 merges: merge origin/main in (no rebase); the
-  gapless migration check is red until then. LESSONS: a branch made from an unmerged PR lacks what main got since: merge main in
+  Region / business unit / group NOT built (no entity) → card G7a. #568 merged; main merged in at b3039fa1, ci-gate green. The
+  isolation suite wants SQL as literal / concat! / UPPER_CASE const (a const table indexed by kind works), and a probe per new FK. LESSONS: a branch made from an unmerged PR lacks what main got since: merge main in
   FIRST, before writing code (main had slice 2 + web); a response field the web mocks build by hand: mark it `required = false`
   ("always sent", precedent `attendance/compute.rs`) or the web typecheck breaks in someone else's zone; `utoipa` renders an
   `Option<i32>` query param as plain `integer`, `required: false`.

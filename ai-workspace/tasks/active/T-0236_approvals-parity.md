@@ -188,3 +188,10 @@ Locks (orch dispatch 2026-12-19): `web/src/modules/approvals/**`, `web/src/mocks
   (#569 had landed; card log conflict only). No timeout/REASSIGN/resubmit/old chain path approves money without a person; REASSIGN stays in
   the tenant and never to requester/subject; `request.on_behalf` set by the server only. Review:
   reports/security/2026-12-20_PR570-T-0236-s2-timeout-reassign-review.md; backlog s570-1..5. Card stays ACTIVE (later slices).
+- 2026-12-20 claude-backend: slice 3 server = PR #571 (branch task/T-0236-s3, migration 0067, SQL hash `53649397af92f441`,
+  claude-db sign-off needed). Code head b3039fa1 (origin/main with #568 merged in, no rebase). First CI red on my own test
+  (HR-filed request falls back to OWNER, not HR admin), isolation static scan (query text must be static constants: now
+  `HEADS_OF` / `CANDIDATES` tables) and the missing isolation FK probe (added in tests/isolation registry) — fixed once.
+  CI run 50548847781: ci-gate SUCCESS (rust re-run after a runner Docker pull failure; rust, isolation, contract, node,
+  e2e, restore-drill green). Built: MAIN_DEPARTMENT_HEAD, BRANCH_MANAGER, q569-1. Not built: region / business unit /
+  group (no entity) → G7a. In review; not merged.

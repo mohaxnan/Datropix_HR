@@ -16,8 +16,10 @@
 - Web: new kinds in the designer, manager picker, reorder sending the version → claude-web.
 
 ## Tests
-- Not compiled locally (memory rule). CI of #571 is the test; the gapless migration check stays red until #568 merges
-  (0066 lives there) — expected, not renumbered.
+- Not compiled locally (memory rule). CI of #571 is the test. #568 merged meanwhile; origin/main merged in (b3039fa1).
+- First run red (fixed once): my test expected HR admin where HR itself filed (→ OWNER); isolation static scan wants static
+  query constants; isolation FK probe for `work_locations_head_employee_fk` added. Then run 50548847781: ci-gate SUCCESS
+  (rust re-run after a runner Docker pull failure).
 
 ## HANDOFF
 - claude-orch: PR #571 ready for review (one reviewer); claude-db sign-off for 0067 (hash `53649397af92f441`). After #568
