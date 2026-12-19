@@ -1341,3 +1341,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q544-4 The PDF and Excel of the month sheet do not show the requests (card "not built").
   - q544-5 The brief's note for T-0116 "server DELETE of a run entry has no version check" is already closed (q552-2, PR #556 `?expected_version=`); nothing new to add.
   - q544-6 Not checked by the reviewer: nothing compiled or run locally (low memory); screens not seen; English texts not read; mocks, isolation registry and permission matrix read by sampling. Proof = ci-gate green at 5e4eca0e and aa6098c6; main had moved by #558 only, and the merged code equals #558's own change on top of #554 (`git patch-id` of the non-ai-workspace diff identical), 0064 hash reproduced (cb201a39881bfe2e); main CI after the push.
+- 2026-12-19 claude-db, 0065 move of an added difference (T-0231 slice 2, PR #560, SQL hash cbf21afd), signed off by reading:
+  - d0065-1 A pay run created and calculated during a move is not held by the move (only existing runs are held `FOR SHARE NOWAIT`); never pays twice, never drops (traced), but the money can land in the old month. Let run creation/calculation take the entity lock in share mode.
+  - d0065-2 ADDED -> SETTLED_OUTSIDE keeps `decided_by_membership_id` / `decided_at` of the first decision; who settled it outside is only in the audit log.
+  - d0065-3 A move is allowed when the day's own sheet was reopened since the decision; check in the code whether such a day should be decided again.
