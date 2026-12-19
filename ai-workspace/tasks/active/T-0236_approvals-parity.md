@@ -63,6 +63,29 @@ tree, nobody decides his own request, a step taken over in the approver's absenc
 - Designer dry-run lists `auto_approved` / `auto_rejected` / `auto_held`.
 - OpenAPI: `StepActor` + 2 values, descriptions; client regenerated. Web keeps working (no exhaustive map over the enum).
 
+## Slice 2 — server (branch task/T-0236-s2-server, no migration)
+- Issue 2026-12-19_2330 fixed: a timeout skip (AUTO_SKIP / AUTO_APPROVE on timeout) asks the module's decide guards first
+  (`engine::module_allows`, true `last_step`); refused → HR admin (else OWNER), history ESCALATE reason `auto_held`, audit
+  `approvals.request.timeout_rule_held`, outcome `Held`, the timeout runs again from then. Money keeps T-0160 (escalate,
+  `timeout_held`), tested again.
+- G6: `on_timeout` REASSIGN + `reassign_to_membership_id` in the step JSON. Save: required with REASSIGN (`REQUIRED`),
+  `sla_days` > 0 (`REQUIRED_FOR_REASSIGN`), named next to any other choice → `ONLY_FOR_REASSIGN` (so never with a skip),
+  automatic step → `NOT_FOR_AUTOMATIC_STEP`, unknown / inactive → `NOT_FOUND`; publish check warns `INACTIVE_PERSON`.
+  Run time: a party, someone who left, or the holder himself → ESCALATE. Money: allowed (it approves nothing).
+- G12: `request.on_behalf` (`condition::selection_facts`) set by the engine at submit, resubmit and dry-run; never stored,
+  a fact of that name is overwritten; designer + request-names checks accept it on every type (yes/no only).
+- s567-1: a guard that fails with a server error is returned (`is_server_error`), not turned into `auto_held`
+  (submit onto an automatic step and the timeout alike; the job retries).
+- s567-2 (backlog s567-3): rollback note in `backend/crates/approvals/README.md`.
+- OpenAPI: `OnTimeout` + REASSIGN, `StepSpec.reassign_to_membership_id`, condition description; client regenerated.
+- Lock extended (one line each, mechanical): `reassign_to_membership_id: None` in the built-in step literals of letters,
+  attendance, custody, discipline, eos, leave, loans, payroll, and tests of reports, people, api permission_matrix.
+
+## For claude-web (slice 2)
+Step editor: REASSIGN in "if overdue" (+ employee picker → `reassign_to_membership_id`, hide it otherwise; needs
+`sla_days` > 0); condition builder: "filed on behalf" (yes/no) as `request.on_behalf` on every type; history reason
+`auto_held` on a timeout row.
+
 ## Files / areas locked
 - backend/crates/approvals/** · contracts/openapi.yaml · packages/api-client/src/schema.d.ts
 - ai-workspace/tasks/active/T-0236_approvals-parity.md · my notebook · my daily report · one issue file (session records)
@@ -87,6 +110,33 @@ kinds (hide SLA / timeout / if-no-actor for them, send `sla_days: 0`; hide AUTO_
   44 passed, 0 failed (incl. `chain::tests::*`, `money::tests::*` new cases).
 - DB tests (`tests/approvals_db.rs`, 4 new) and the whole workspace: CI of the PR (ci-gate), see Log.
 - `npm run generate` (contracts/tools) → `packages/api-client/src/schema.d.ts` updated.
+- Slice 2, local (no other cargo running): `cargo check -p approvals --tests --features openapi` → Finished;
+  `cargo clippy -p approvals --tests --features openapi -- -D warnings` → Finished; `cargo test -p approvals --lib` → 46 passed
+  (new `chain::tests::reassign_names_its_employee_waits_and_never_goes_with_a_skip`,
+  `condition::tests::filed_on_behalf_is_a_fact_the_engine_sets_and_nobody_claims`, designer case for `request.on_behalf`).
+  DB tests (3 new: `a_timeout_skip_passes_the_module_rules_and_never_approves_money`,
+  `a_timeout_hands_the_step_to_its_named_employee`, `a_path_can_ask_whether_the_request_was_filed_on_behalf`): CI, see Log.
+
+### Web slice (claude-web, branch `task/T-0236-web`, rows G1 G2 G3 G10 G11 on the screen)
+Locks (orch dispatch 2026-12-19): `web/src/modules/approvals/**`, `web/src/mocks/approvalsHandlers.ts`,
+`packages/i18n/locales/{ar,en}/approvals.json`, this card's Log/Evidence, my notebook, my daily report.
+- Step editor (`ChainDialog`): manager levels 1–5 (`MANAGER_LEVELS`), hint "counted up the line", the "if no approver" rule
+  says it covers a line shorter than the level (last step: goes to HR admin). Step kinds «يعتمدها النظام تلقائياً» /
+  «يرفضها النظام تلقائياً»: no time limit / overdue / if-nobody fields, a sentence saying what happens, sent as
+  `{actor, sla_days: 0, on_timeout: 'ESCALATE'}`. Money type: AUTO_APPROVE not offered (`actorChoices`), hint says why,
+  a stored one stays visible and is refused on the step kind (client rule + server `NOT_ALLOWED_FOR_MONEY` on `actor`).
+- Paths tab: column «الترتيب» with ↑/↓ per path (`reorderPlan`: two published paths swap through a free number, a draft
+  moves first; saves one after another, the list follows each answer), sentence "first matching path applies",
+  warning + row note when a published path without condition hides later ones (`shadowedChains`). The priority number
+  is no longer asked for in the dialog (a new path goes first; a clash is said at the top of the dialog).
+- G11: draft / published as a radio pair in the dialog and as the badge in the list (data unchanged: `active`).
+- Dry run (Test tab): reasons `auto_approved` (success), `auto_rejected` (danger), `auto_held` (warning), and a line
+  shorter than the level (`no_manager`, `skipped_manager`). Labels: «المدير في المستوى الثاني … الخامس», the two kinds.
+- Mock: dry run lists system steps (stops after a rejection; money → `auto_held`); save refuses AUTO_APPROVE on money.
+  NOT done in the mock: submitting a real request through an automatic step (the mock engine still assigns a person).
+- Local (worktree, one file at a time): `vitest run approvalsForms.test.ts` 20/20 · `approvals.test.tsx` 21/21 ·
+  `designer/designer.test.tsx` 14/14 · `departmentHead.test.tsx` 10/10 · `packages/i18n` 32/32 ·
+  `tsc -p tsconfig.json` exit 0 · `eslint --max-warnings=0` (13 touched files) exit 0. CI: see Log.
 
 ## Log
 - 2026-12-19 claude-backend: card created; gap list from the private live notes against our crate and
@@ -95,3 +145,16 @@ kinds (hide SLA / timeout / if-no-actor for them, send `sla_days: 0`; hide AUTO_
   Money never approved by the system (save/publish refused, run time held `auto_held`, resubmit same walk), module guards run
   for automatic decisions, history rows audit every system decision, manager line stays inside the tenant. Timeout issue not
   made worse. Review: reports/security/2026-12-19_PR567-T-0236-auto-steps-review.md; backlog s567-1..5. Card stays ACTIVE (later slices).
+- 2026-12-19 claude-web: designer screen for slice 1 (levels 1–5, system steps, money guard, dry-run reasons, path order
+  G10, draft/published G11) on `task/T-0236-web`; PR "T-0236 web: designer for manager levels and system steps". Evidence above.
+  Card stays ACTIVE (slices 2–5 open). G17 (reason + attachment on every built-in form) not in this PR.
+- 2026-12-20 claude-qa: PR #569 APPROVE fast lane at 8d92ad30 (ci-gate green); money types cannot get AUTO_APPROVE from the
+  screen (not offered + client refusal + server mapping), automatic step sent as #567 expects, levels 1–5, reasons match
+  engine, no assumed approver. Merged locally --no-ff onto eed5bff6 (main unmoved). Review: reports/reviews/PR-569_T-0236-web_review.md;
+  backlog q569-1..4. Card stays ACTIVE (later slices).
+- 2026-12-19 claude-backend: slice 2 server = PR #570 (branch task/T-0236-s2-server), code head 9fff5042; ci-gate SUCCESS
+  (rust incl. the 3 new DB tests, contract, node, e2e, isolation). Fixes issue 2026-12-19_2330, s567-1, s567-2. In review; not merged.
+- 2026-12-20 claude-security: PR #570 (slice 2 server) APPROVE fast lane at 5d579510 (ci-gate green), merged locally --no-ff onto da74f7e2
+  (#569 had landed; card log conflict only). No timeout/REASSIGN/resubmit/old chain path approves money without a person; REASSIGN stays in
+  the tenant and never to requester/subject; `request.on_behalf` set by the server only. Review:
+  reports/security/2026-12-20_PR570-T-0236-s2-timeout-reassign-review.md; backlog s570-1..5. Card stays ACTIVE (later slices).

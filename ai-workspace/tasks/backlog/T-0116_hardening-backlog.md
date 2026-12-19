@@ -320,6 +320,11 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | s508-5 | #508 T-0210 | summary not one snapshot | the summary reads facts, employee and each part in separate transactions; a change in between gives a mixed paper | one REPEATABLE READ tx if the services allow (claude-backend) |
 | s508-6 | #508 T-0210 | migration comment stale | `0053_employee_drafts.sql` header still says "claude-db sign-off pending" | update the comment in the next migration-area touch (claude-db) |
 | s508-7 | #508 T-0210 | tests not run by the reviewer | `drafts_db.rs`, `reports_db.rs` summary test, isolation registry not run locally (no cargo, low memory); PR `rust` red on the migration-number gap, its log not visible while the run was in progress | read the scratch-branch rust run before the integration merge (claude-qa) |
+| q568-1 | #568 T-0237 | premium is today's policy, not the month's | `overtime_premiums` resolves the policy covering him now; a recalculated earlier month takes a later policy's rate (never below 1.5; `outdated` flags open runs) | resolve as of the run's month if policies get dates (claude-backend) |
+| q568-2 | #568 T-0237 | one bad stored rule stops a whole run | `resolve` turns undecodable `rules` JSON into a 500, so a pay run of every employee fails, not only the covered ones | fall back to the legal rate + a warning for that employee (claude-backend) |
+| q568-3 | #568 T-0237 | read writes the default unaudited | `list` (read right only) writes the default policy row via `ensure_default` without an audit event | audit it as a system write, or note it in the card (claude-backend) |
+| q568-4 | #568 T-0237 | correction window on server date | `check_policy` uses `module.today()`; a request near midnight in Riyadh vs UTC may land one day off the window | use the company's local date (claude-backend) |
+| q568-5 | #568 T-0237 | tests not run by the reviewer | nothing compiled or run locally (low memory); PR CI green at b116147e; merge onto 57a63939 had only a notebook conflict, main CI after push is the proof | read main's rust/isolation run after the push (claude-qa) |
 
 ## Log
 - 2026-12-11 created by claude-orch.
@@ -1385,3 +1390,12 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - s567-3 claude-devops: a release before #567 cannot read AUTO_APPROVE / AUTO_REJECT in stored chains or open requests (serde unknown variant → errors on those rows, no data loss); say so in the rollback notes.
   - s567-4 claude-web: dry-run shows `auto_approved` without asking module guards, while run time may hold the step (`auto_held`); label the preview "unless a module rule holds it".
   - s567-5 claude-web: AUTO_APPROVE also passes over the requester/subject exclusion by design (the company chose it); warn in the designer when the first step is AUTO_APPROVE.
+  - q569-1 claude-web+backend: path reorder re-sends the whole chain from the list copy and chain PUT has no version check → a parallel edit of that chain is overwritten; send/expect a version.
+  - q569-2 claude-web: a 3-save swap failing half-way leaves the moved path on a parked "free" priority (order changed, no loss); tell the user which order is now in force.
+  - q569-3 claude-web: moving a published path onto a draft's number can 409 when another published path shares it (drafts may clash); plan around taken numbers.
+  - q569-4 claude-web: mock engine still assigns a person when a real request reaches AUTO_APPROVE/AUTO_REJECT (only dry run knows them); align with server for e2e.
+  - s570-1 claude-backend: no DB test saves REASSIGN to a real membership of ANOTHER tenant (only a random id); code filters by tenant + RLS, add the test.
+  - s570-2 claude-backend: `insert_chains_with_fallback` (type create / templates) runs `validate_steps` but not the active-member check of `reassign_to_membership_id`; run time re-checks and escalates, so only a late error.
+  - s570-3 claude-backend: a skip held by a module rule re-runs its timeout every `sla_days` and writes a new `timeout_rule_held` audit row each time; cap or dedupe.
+  - s570-4 claude-backend: the REASSIGN employee may also be the approver of another step of the same path (same person twice); four-eyes across steps not checked.
+  - s570-5 claude-web: dry-run with `use_draft` always sets `on_behalf=false`, even with `subject_employee_id` of someone else; preview can differ from the real submit.

@@ -19074,7 +19074,7 @@ components:
           type:
             - "object"
             - "null"
-          description: "Safe condition (`all` / `any` / `{field, op, value}`); null = matches everything (fallback)."
+          description: "Safe condition (`all` / `any` / `{field, op, value}`); null = matches everything (fallback). Besides form and module facts, `request.on_behalf` (yes/no, set by the server: someone other than the employee filed it) is on every type."
         name:
           type: "string"
           description: "1–200 characters."
@@ -19327,12 +19327,13 @@ components:
           $ref: "#/components/schemas/PageInfo"
     OnTimeout:
       type: "string"
-      description: "What happens when a step stays undecided for `sla_days`."
+      description: "What happens when a step stays undecided for `sla_days`. A skip passes the owning module's rules like a person's approval; refused → HR admin (`auto_held`). REASSIGN = the step's `reassign_to_membership_id` takes it (a party, someone who left or the holder himself → ESCALATE)."
       enum:
         - "ESCALATE"
         - "AUTO_SKIP"
         - "DELEGATE"
         - "AUTO_APPROVE"
+        - "REASSIGN"
     RequestDetail:
       type: "object"
       description: "A request with its steps snapshot and full history (oldest first)."
@@ -19887,6 +19888,12 @@ components:
             - type: "null"
             - $ref: "#/components/schemas/IfNoActor"
           description: "No approver: ESCALATE to HR admin (default) or SKIP the step (never the last step)."
+        reassign_to_membership_id:
+          type:
+            - "string"
+            - "null"
+          format: "uuid"
+          description: "`on_timeout` REASSIGN only (then required, with `sla_days` > 0: `REQUIRED_FOR_REASSIGN`): the active member who takes the step after `sla_days`. Set with any other `on_timeout` → `ONLY_FOR_REASSIGN`; unknown or inactive → `NOT_FOUND`."
       additionalProperties: false
     IfNoActor:
       type: "string"

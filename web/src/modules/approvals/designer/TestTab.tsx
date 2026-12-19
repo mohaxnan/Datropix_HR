@@ -1,4 +1,4 @@
-import { CircleAlertIcon, CircleCheckIcon, CircleXIcon } from 'lucide-react';
+import { BotIcon, CircleAlertIcon, CircleCheckIcon, CircleXIcon } from 'lucide-react';
 import { useState } from 'react';
 import { SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
@@ -8,11 +8,11 @@ import { type ApiFailure, callApi } from '@/lib/apiResult';
 import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
 import { useVisibleEmployees } from '@/modules/people/employeeDirectory';
 import { approvalsApi } from '../approvalsApi';
-import { type DryRun, asApiObject } from '../approvalsTypes';
+import { type DryRun, type DryRunStep, asApiObject } from '../approvalsTypes';
 import { Badge, useChainName, usePersonLabel, usePick } from '../approvalsUi';
 import { useDirectory } from '../pickers';
 import { useApprovalsTranslation } from '../useApprovalsTranslation';
-import { fallbackKey, useDryRunStepLabel } from './dryRunUi';
+import { fallbackKey, fallbackTone, useDryRunStepLabel } from './dryRunUi';
 import { type AnswerErrors, type FormValues, initialValues, serverAnswerErrors, toAnswers } from './formModel';
 import { RequestFormFields } from './RequestFormFields';
 import type { DesignerContext } from './RequestTypeDesigner';
@@ -134,12 +134,7 @@ export function TestTab({ context }: { context: DesignerContext }) {
                     <span>
                       {t('detail.stepLabel', { n: index + 1 })} — <bdi>{stepLabel(step)}</bdi>
                     </span>
-                    {step.fallback_reason ? (
-                      <span className="inline-flex items-center gap-1 text-xs text-warning-fg">
-                        <CircleAlertIcon className="size-3.5" aria-hidden="true" />
-                        {t(`rd.test.fallback.${fallbackKey(step)}`)}
-                      </span>
-                    ) : null}
+                    {step.fallback_reason ? <StepReason step={step} /> : null}
                   </li>
                 ))}
               </ol>
@@ -149,5 +144,20 @@ export function TestTab({ context }: { context: DesignerContext }) {
         <p className="text-xs text-muted-foreground">{t('rd.test.writes_nothing', { name: pick(type.name_ar, type.name_en) })}</p>
       </section>
     </div>
+  );
+}
+
+const REASON_CLASSES = { success: 'text-success-fg', danger: 'text-danger-fg', warning: 'text-warning-fg' } as const;
+
+/** Why a step has no approver of its own, or how the system decides it (T-0236: auto_approved / auto_rejected / auto_held). */
+function StepReason({ step }: { step: DryRunStep }) {
+  const { t } = useApprovalsTranslation();
+  const key = fallbackKey(step);
+  const Icon = key === 'auto_approved' || key === 'auto_rejected' ? BotIcon : CircleAlertIcon;
+  return (
+    <span className={`inline-flex items-center gap-1 text-xs ${REASON_CLASSES[fallbackTone(key)]}`}>
+      <Icon className="size-3.5 shrink-0" aria-hidden="true" />
+      {t(`rd.test.fallback.${key}`)}
+    </span>
   );
 }

@@ -9,6 +9,11 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-20 (newest): worktree qa-568. #568 T-0237 slice 1 server (named attendance policies, 0066) fast lane APPROVE @ b116147e +
+  merged --no-ff (noreply) onto 57a63939 (#569/#570 in; only claude-backend notebook conflicted, both kept). 0066 hash reproduced,
+  AREA.md row → signed. Card → active (slice 2 + web open). q568-1..5. Review `reports/reviews/PR-568_T-0237-s1-server_review.md`.
+  LESSON: a changed money constant (halves → basis points) is safe when the new fraction is the old one times k/k with one rounding;
+  check every floor of a legal minimum (API, DB CHECK, decode, calc) and that "off" switches are read by no pay path.
 - 2026-12-19 (newest): worktree qa564. #564 T-0235 slice 2 server (column groups, group totals per row/run, xlsx band row + 4 total
   columns) fast lane APPROVE @ 01fd9ffa + merged --no-ff (noreply) onto c0a2c22c (#565 web in; only the T-0235 card conflicted, both
   kept). q564-1..4. Review `reports/reviews/PR-564_T-0235-s2-server_review.md`. LESSON: for "group totals", check that every line of a
@@ -1453,3 +1458,7 @@
 - 2026-12-19: fast lane #566 (T-0235 slice 3 web) @ 92e97cb9 → APPROVE, merged locally (noreply) onto 394110ff; q566-1..3; card → done.
   Lesson: to prove "no money computed on the client", the test must feed the page server sums that cannot be derived from the
   payslips (odd numbers) and read them back in tiles, rows and total row — equal-by-coincidence data proves nothing.
+- 2026-12-20: fast lane #569 (T-0236 web designer: levels 1–5, AUTO_APPROVE/AUTO_REJECT, order arrows, draft/published) @ 8d92ad30
+  → APPROVE, merged locally (noreply) onto eed5bff6 (main unmoved); q569-1..4. Lesson: for a "system may not do X on money" rule on a
+  screen, check three layers — not offered, a stored value still shown and refused on the same field, and the server error mapped to
+  that field — then diff the sent shape against the server validator line by line (here `chain.rs` shape + NOT_FOR_AUTOMATIC_STEP).

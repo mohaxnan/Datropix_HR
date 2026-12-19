@@ -20,7 +20,7 @@ import { cn } from '@/lib/utils';
 import { useOptionalSession } from '@/modules/auth/session';
 import { approvalsApi } from './approvalsApi';
 import { shortRef } from './approvalsForms';
-import type { EmployeeRef, RequestStatus, RoleView, StepSpec } from './approvalsTypes';
+import { type EmployeeRef, MAX_MANAGER_LEVEL, type RequestStatus, type RoleView, type StepSpec } from './approvalsTypes';
 import { useApprovalsTranslation } from './useApprovalsTranslation';
 
 export const thClasses = 'px-4 py-3 text-start font-medium';
@@ -168,12 +168,13 @@ export function useStepActorLabel(roles?: readonly RoleView[] | null) {
         return member(step.membership_id);
       case 'ROLE':
         return t('actor.roleNamed', { role: roleName(step.role_code) });
-      case 'DIRECT_MANAGER':
-        return (step.manager_level ?? 1) >= 3
-          ? t('actor.DIRECT_MANAGER_3')
-          : (step.manager_level ?? 1) === 2
-            ? t('actor.DIRECT_MANAGER_2')
-            : t('actor.DIRECT_MANAGER');
+      case 'DIRECT_MANAGER': {
+        const level = Math.min(Math.max(step.manager_level ?? 1, 1), MAX_MANAGER_LEVEL);
+        return level === 1 ? t('actor.DIRECT_MANAGER') : t(`actor.DIRECT_MANAGER_${level as 2 | 3 | 4 | 5}`);
+      }
+      case 'AUTO_APPROVE':
+      case 'AUTO_REJECT':
+        return t(`actor.${step.actor}`);
       default:
         return t('actor.DEPARTMENT_HEAD');
     }

@@ -318,6 +318,7 @@ fn step(actor: StepActor, sla_days: u16, on_timeout: OnTimeout) -> StepSpec {
         sla_days,
         on_timeout,
         if_no_actor: None,
+        reassign_to_membership_id: None,
     }
 }
 
@@ -1540,4 +1541,345 @@ async fn the_system_never_approves_money_or_past_a_module_rule() {
         Some("auto_held")
     );
     assert!(w.outbox("request.approved").await.is_empty());
+}
+
+/// A module's rule that cannot answer: its database read fails (s567-1).
+struct BrokenGuard;
+
+impl approvals::DecideGuard for BrokenGuard {
+    fn check<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        attempt: approvals::DecideAttempt<'a>,
+    ) -> approvals::GuardFuture<'a> {
+        Box::pin(async move {
+            if attempt.request_type_code.starts_with("broken") {
+                return Err(AppError::internal());
+            }
+            Ok(())
+        })
+    }
+}
+
+impl World {
+    /// [`Self::timeout`] on `engine`, returning the error instead of unwrapping it.
+    async fn timeout_with(
+        &self,
+        engine: &Approvals,
+        id: Uuid,
+        activation: i32,
+    ) -> Result<TimeoutOutcome, AppError> {
+        let mut tx = self.db.app_worker().begin_tenant(&self.tenant).await?;
+        let outcome = approvals::timeout::handle(engine, &mut tx, id, activation).await?;
+        tx.commit().await?;
+        Ok(outcome)
+    }
+
+    /// Rows of `audit_events` of this tenant with this action, read as the table owner.
+    async fn audit_rows(&self, action: &str) -> i64 {
+        let mut tx = self.db.migrator().begin().await.unwrap();
+        sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+            .bind(self.tenant.tenant_id.as_uuid().to_string())
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        let count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM audit_events WHERE tenant_id = $1 AND action = $2",
+        )
+        .bind(self.tenant.tenant_id.as_uuid())
+        .bind(action)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        count
+    }
+
+    /// Writes `steps` into every path of a type, around the save checks (a path stored before a rule).
+    async fn store_steps(&self, type_id: Uuid, steps: serde_json::Value) {
+        let mut tx = self.db.migrator().begin().await.unwrap();
+        sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+            .bind(self.tenant.tenant_id.as_uuid().to_string())
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query(
+            "UPDATE approval_chains SET steps = $2 WHERE tenant_id = $1 AND request_type_id = $3",
+        )
+        .bind(self.tenant.tenant_id.as_uuid())
+        .bind(steps)
+        .bind(type_id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_timeout_skip_passes_the_module_rules_and_never_approves_money() {
+    let w = World::new().await;
+    // The last step of a built-in type skips after 2 days, but the module's rule refuses the
+    // approval now: HR admin holds the step, nothing is approved, an audit row tells why.
+    w.request_type(
+        "guarded",
+        vec![(0, None, vec![manager_step(1, 2, OnTimeout::AutoSkip)])],
+    )
+    .await;
+    let guarded = w.engine().with_decide_guard(Arc::new(RefuseApproval));
+    let request = w
+        .submit_with(&guarded, w.employee, &new_request("guarded", json!({})))
+        .await
+        .unwrap();
+    w.clock.advance(TimeDelta::days(2));
+    assert_eq!(
+        w.timeout_with(&guarded, request.id, request.activation)
+            .await
+            .unwrap(),
+        TimeoutOutcome::Held
+    );
+    let detail = approvals::requests::get(&guarded, &w.caller(w.hr), request.id)
+        .await
+        .unwrap();
+    assert_eq!(detail.request.status, RequestStatus::InApproval);
+    assert_eq!(detail.request.current_step, Some(1));
+    assert_eq!(
+        detail.request.assignee_role_code.as_deref(),
+        Some("hr_admin")
+    );
+    let last = detail.history.last().unwrap();
+    assert_eq!(last.event, HistoryEvent::Escalate);
+    assert_eq!(last.reason.as_deref(), Some("auto_held"));
+    assert_eq!(last.actor_membership_id, None);
+    assert!(w.outbox("request.approved").await.is_empty());
+    assert_eq!(w.audit_rows("approvals.request.timeout_rule_held").await, 1);
+    // The timeout runs again from now: the rule is asked again (still refusing: held again).
+    assert!(detail.request.step_due_at.is_some());
+    w.clock.advance(TimeDelta::days(2));
+    assert_eq!(
+        w.timeout_with(&guarded, request.id, detail.request.activation)
+            .await
+            .unwrap(),
+        TimeoutOutcome::Held
+    );
+    // Without the refusing rule the same path is approved by the skip.
+    let free = w.submit(w.employee, "guarded", json!({})).await.unwrap();
+    w.clock.advance(TimeDelta::days(2));
+    assert_eq!(
+        w.timeout(free.id, free.activation).await,
+        TimeoutOutcome::Skipped
+    );
+    assert_eq!(w.outbox("request.approved").await.len(), 1);
+
+    // s567-1: a rule that FAILS (its database read) is not a refusal: the error goes back (the job
+    // retries), nothing is written, nobody is handed the step.
+    w.request_type(
+        "broken",
+        vec![(0, None, vec![manager_step(1, 2, OnTimeout::AutoSkip)])],
+    )
+    .await;
+    let broken = w.engine().with_decide_guard(Arc::new(BrokenGuard));
+    let failing = w
+        .submit_with(&broken, w.employee, &new_request("broken", json!({})))
+        .await
+        .unwrap();
+    w.clock.advance(TimeDelta::days(2));
+    let error = w
+        .timeout_with(&broken, failing.id, failing.activation)
+        .await
+        .unwrap_err();
+    assert!(error.is_server_error());
+    let still = approvals::requests::get(&w.engine(), &w.caller(w.hr), failing.id)
+        .await
+        .unwrap();
+    assert_eq!(
+        still.request.assignee_membership_id,
+        Some(w.manager.membership_id)
+    );
+    assert_eq!(still.request.activation, failing.activation);
+    // The same at submit onto an automatic step: the submit fails, no request is held for HR.
+    w.request_type(
+        "broken_auto",
+        vec![(0, None, vec![system_step(StepActor::AutoApprove)])],
+    )
+    .await;
+    let error = w
+        .submit_with(&broken, w.employee, &new_request("broken_auto", json!({})))
+        .await
+        .unwrap_err();
+    assert!(error.is_server_error());
+
+    // Money: a stored path whose last step skips (written around the save rule) never approves by
+    // the clock, whatever the module's rules say: it escalates.
+    let loan = w
+        .request_type_of(
+            Some("loans"),
+            "loan",
+            vec![(0, None, vec![manager_step(1, 2, OnTimeout::Escalate)])],
+        )
+        .await;
+    w.store_steps(
+        loan,
+        json!([{"actor": "DIRECT_MANAGER", "manager_level": 1, "sla_days": 2, "on_timeout": "AUTO_SKIP"}]),
+    )
+    .await;
+    let money = w.submit(w.employee, "loan", json!({})).await.unwrap();
+    w.clock.advance(TimeDelta::days(2));
+    assert_eq!(
+        w.timeout(money.id, money.activation).await,
+        TimeoutOutcome::Escalated
+    );
+    let after = approvals::requests::get(&w.engine(), &w.caller(w.hr), money.id)
+        .await
+        .unwrap()
+        .request;
+    assert_eq!(after.status, RequestStatus::InApproval);
+    assert_eq!(w.outbox("request.approved").await.len(), 1);
+}
+
+#[tokio::test]
+async fn a_timeout_hands_the_step_to_its_named_employee() {
+    let w = World::new().await;
+    let reassign = |to: Uuid| StepSpec {
+        reassign_to_membership_id: Some(to),
+        ..manager_step(1, 2, OnTimeout::Reassign)
+    };
+    let handover = w
+        .request_type(
+            "handover",
+            vec![(0, None, vec![reassign(w.other.membership_id)])],
+        )
+        .await;
+    // After 2 days the named employee holds the step; he may decide it.
+    let request = w.submit(w.employee, "handover", json!({})).await.unwrap();
+    assert_eq!(
+        w.timeout(request.id, request.activation).await,
+        TimeoutOutcome::Ignored
+    );
+    w.clock.advance(TimeDelta::days(2));
+    assert_eq!(
+        w.timeout(request.id, request.activation).await,
+        TimeoutOutcome::Reassigned
+    );
+    let detail = approvals::requests::get(&w.engine(), &w.caller(w.hr), request.id)
+        .await
+        .unwrap();
+    assert_eq!(
+        detail.request.assignee_membership_id,
+        Some(w.other.membership_id)
+    );
+    let last = detail.history.last().unwrap();
+    assert_eq!(last.event, HistoryEvent::Escalate);
+    assert_eq!(last.actor_membership_id, None);
+    // Undecided again: he holds it already, so it goes up as ESCALATE does (HR admin).
+    w.clock.advance(TimeDelta::days(2));
+    assert_eq!(
+        w.timeout(request.id, detail.request.activation).await,
+        TimeoutOutcome::Escalated
+    );
+    let detail = approvals::requests::get(&w.engine(), &w.caller(w.hr), request.id)
+        .await
+        .unwrap();
+    assert_eq!(
+        detail.request.assignee_role_code.as_deref(),
+        Some("hr_admin")
+    );
+    let done = w
+        .decide(
+            w.hr,
+            request.id,
+            Decision::Approve,
+            detail.request.activation,
+        )
+        .await
+        .unwrap();
+    assert_eq!(done.status, RequestStatus::Approved);
+
+    // The named employee files his own request: never his own decider, it escalates instead.
+    let own = w.submit(w.other, "handover", json!({})).await.unwrap();
+    w.clock.advance(TimeDelta::days(2));
+    assert_eq!(
+        w.timeout(own.id, own.activation).await,
+        TimeoutOutcome::Escalated
+    );
+
+    // Saving: the named employee must be an active member; one named next to a skip is refused.
+    let save = |steps: Vec<StepSpec>| {
+        let engine = w.engine();
+        let hr = w.caller(w.hr);
+        async move {
+            approvals::config::create_chain(
+                &engine,
+                &hr,
+                &RequestMeta::default(),
+                handover,
+                &ChainInput {
+                    name: "more".into(),
+                    priority: 7,
+                    condition: None,
+                    steps,
+                    active: true,
+                },
+            )
+            .await
+            .unwrap_err()
+        }
+    };
+    let unknown = save(vec![reassign(Uuid::now_v7())]).await;
+    assert_eq!(
+        unknown.details[0].field,
+        "steps[0].reassign_to_membership_id"
+    );
+    assert_eq!(unknown.details[0].code, "NOT_FOUND");
+    let both = save(vec![StepSpec {
+        on_timeout: OnTimeout::AutoSkip,
+        ..reassign(w.other.membership_id)
+    }])
+    .await;
+    assert_eq!(both.details[0].field, "steps[0].reassign_to_membership_id");
+    assert_eq!(both.details[0].code, "ONLY_FOR_REASSIGN");
+}
+
+#[tokio::test]
+async fn a_path_can_ask_whether_the_request_was_filed_on_behalf() {
+    let w = World::new().await;
+    let on_behalf = json!({"field": "request.on_behalf", "op": "eq", "value": true});
+    w.request_type(
+        "filed",
+        vec![
+            (0, None, vec![manager_step(1, 0, OnTimeout::Escalate)]),
+            (
+                10,
+                Some(on_behalf),
+                vec![person_step(
+                    w.manager2.membership_id,
+                    0,
+                    OnTimeout::Escalate,
+                )],
+            ),
+        ],
+    )
+    .await;
+    // For himself: the general path (his manager).
+    let own = w.submit(w.employee, "filed", json!({})).await.unwrap();
+    assert_eq!(own.assignee_membership_id, Some(w.manager.membership_id));
+    // A fact that claims it changes nothing: the engine sets it.
+    let claimed = w
+        .submit(w.employee, "filed", json!({"on_behalf": true}))
+        .await
+        .unwrap();
+    assert_eq!(
+        claimed.assignee_membership_id,
+        Some(w.manager.membership_id)
+    );
+    // HR files it for him: the on-behalf path.
+    let input = SubmitInput {
+        subject_ref: Some(w.employee.membership_id),
+        ..new_request("filed", json!({}))
+    };
+    let for_him = w.submit_with(&w.engine(), w.hr, &input).await.unwrap();
+    assert_eq!(
+        for_him.assignee_membership_id,
+        Some(w.manager2.membership_id)
+    );
 }

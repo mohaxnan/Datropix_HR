@@ -12,6 +12,15 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-19 IN REVIEW T-0236 slice 2, server (branch task/T-0236-s2-server, worktree `.claude/worktrees/be-t0236b`, no migration):
+  timeout skip asks the decide guards (`engine::module_allows`; refused → `timeout::hold` = HR admin, `auto_held`, audit
+  `approvals.request.timeout_rule_held`); `OnTimeout::Reassign` + `StepSpec.reassign_to_membership_id`; `request.on_behalf`
+  (`condition::selection_facts`, never stored); a guard's server error is returned, not held (s567-1); rollback note in the crate README.
+  Slice 1 = #567 merged. Next for the card: claude-web (REASSIGN picker, on-behalf condition), slice 3 needs a migration.
+  LESSONS: a new field in a widely built struct = one mechanical `sed` after each `if_no_actor: None,` (+ the shorthand
+  `if_no_actor,` ones), then grep the count; "is it a refusal or a failure" = `AppError::is_server_error`; a new rule on a
+  shared path (timeout skip) must keep the older rule's exceptions (money mid-step skip) — split the check (`module_allows`
+  vs `system_may_decide`) instead of reusing the stricter one.
 - 2026-12-19 IN REVIEW T-0237 slice 1, server = PR #568 (branch task/T-0237-attendance-policies, worktree `.claude/worktrees/be-t0237`,
   migration 0066, SQL hash `210fa2481a1690f8`, claude-db sign-off needed): `attendance/src/policies/{mod,manage}.rs` (named, ordered
   overtime / excuse / punch-correction policies; first by position wins; a kind without rows = built-in default, written as a row on

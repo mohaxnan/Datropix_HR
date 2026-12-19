@@ -512,7 +512,7 @@ async fn submit_core(
     } = facts_and_answers(engine, tx, &request_type, input, subject.as_ref(), today).await?;
     let subject_membership = subject.as_ref().and_then(|subject| subject.membership_id);
     let (chain_id, chain_version, steps) =
-        select(engine, tx, &request_type, subject_ref, &facts).await?;
+        select(engine, tx, &request_type, subject_ref, &facts, on_behalf).await?;
     let parties = engine::parties(engine, tx, me, subject_ref, subject_membership).await?;
     let of = engine::PathOf {
         type_code: &request_type.code,
@@ -619,17 +619,20 @@ async fn submittable_type(
 }
 
 /// Selects the chain for these facts (design delta D3) and returns its id, version and steps.
+/// `on_behalf`: someone other than the subject filed it (`request.on_behalf`, T-0236 G12).
 async fn select(
     engine: &Approvals,
     tx: &mut TenantTx,
     request_type: &RequestType,
     subject_ref: Uuid,
     facts: &Facts,
+    on_behalf: bool,
 ) -> Result<(Uuid, i32, Vec<StepSpec>), AppError> {
     let chains = chains_of(tx, request_type.id).await?;
     let candidates: Vec<_> = chains.iter().map(candidate).collect();
     let employee = engine.org.facts(tx, subject_ref).await?;
-    let chosen = crate::chain::select_chain(&candidates, facts, &employee).ok_or_else(|| {
+    let facts = crate::condition::selection_facts(facts, on_behalf);
+    let chosen = crate::chain::select_chain(&candidates, &facts, &employee).ok_or_else(|| {
         AppError::validation(vec![field_error("request_type_code", "NO_MATCHING_CHAIN")])
     })?;
     let chain = chains
@@ -1039,8 +1042,15 @@ pub async fn resubmit(
         }
         new_answers = Some(Value::Object(answers.values));
     }
-    let (chain_id, chain_version, steps) =
-        select(engine, &mut tx, &request_type, request.subject_ref, &facts).await?;
+    let (chain_id, chain_version, steps) = select(
+        engine,
+        &mut tx,
+        &request_type,
+        request.subject_ref,
+        &facts,
+        request.subject_membership != Some(request.requester),
+    )
+    .await?;
     let parties = engine::parties(
         engine,
         &mut tx,

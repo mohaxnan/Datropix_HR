@@ -332,6 +332,7 @@ fn head_step(if_no_actor: Option<IfNoActor>) -> StepSpec {
         sla_days: 0,
         on_timeout: OnTimeout::Escalate,
         if_no_actor,
+        reassign_to_membership_id: None,
     }
 }
 

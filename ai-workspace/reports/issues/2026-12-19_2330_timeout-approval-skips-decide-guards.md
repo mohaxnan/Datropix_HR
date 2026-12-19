@@ -6,6 +6,7 @@
 | Severity | medium (hardening; no default path is affected) |
 | Area | backend/crates/approvals/src/timeout.rs |
 | Proposed home | T-0116 hardening backlog (or T-0236 slice 2) |
+| Status | FIXED in T-0236 slice 2 (branch task/T-0236-s2-server): every timeout skip asks the guards; refused → HR admin (`auto_held`, audit `approvals.request.timeout_rule_held`); test `approvals_db.rs::a_timeout_skip_passes_the_module_rules_and_never_approves_money` |
 
 ## What
 `timeout::handle` with AUTO_SKIP (built-in type, last step) or AUTO_APPROVE (any type) calls `engine::advance`, which can

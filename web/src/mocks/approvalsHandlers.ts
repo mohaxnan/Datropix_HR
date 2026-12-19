@@ -19,7 +19,7 @@ import type {
   StepSpec,
   SubmitInput,
 } from '@/modules/approvals/approvalsTypes';
-import { asApiObject } from '@/modules/approvals/approvalsTypes';
+import { asApiObject, isAutomaticActor, isMoneyType } from '@/modules/approvals/approvalsTypes';
 import type { MockHead } from './departmentHeads';
 import { type FilesDb, takeFiles } from './filesHandlers';
 import {
@@ -812,20 +812,34 @@ function seedDesignerTypes(db: ApprovalsDb) {
   seedType(db, 3, ['طلب تغيير دوام', 'Shift change request'], 'SHIFT_CHANGE', { published: false });
 }
 
-function dryRunSteps(db: ApprovalsDb, steps: readonly StepSpec[], subjectRef: string) {
-  return steps.map((step, index) => {
+function dryRunSteps(db: ApprovalsDb, steps: readonly StepSpec[], subjectRef: string, money = false) {
+  // After a rejection by the system no further step is listed (like the server, T-0236).
+  const rejectedAt = steps.findIndex((step) => step.actor === 'AUTO_REJECT');
+  const listed = rejectedAt < 0 ? steps : steps.slice(0, rejectedAt + 1);
+  return listed.map((step, index) => {
+    const base = { actor: step.actor, role_code: step.role_code ?? null, manager_level: step.manager_level ?? null };
+    if (isAutomaticActor(step.actor)) {
+      // The system never approves money: that step goes to the HR admin instead.
+      const held = step.actor === 'AUTO_APPROVE' && money;
+      const reason = held ? 'auto_held' : step.actor === 'AUTO_APPROVE' ? 'auto_approved' : 'auto_rejected';
+      return { ...base, assignee_membership_id: null, assignee_role_code: held ? 'hr_admin' : null, fallback_reason: reason, assignee: null };
+    }
     const resolution = resolveStep(db, step, subjectRef, db.me);
     const skipped = isPassedOver(steps, index, resolution);
     return {
-      actor: step.actor,
-      role_code: step.role_code ?? null,
-      manager_level: step.manager_level ?? null,
+      ...base,
       assignee_membership_id: resolution.membershipId,
       assignee_role_code: skipped ? null : resolution.roleCode,
       fallback_reason: skipped ? 'skipped' : resolution.reason,
       assignee: resolution.person,
     };
   });
+}
+
+/** `approvals::money::step_problems` for the step kind (T-0236): the system may not approve a step of a money type. */
+function moneyStepProblems(type: RequestType | undefined, steps: readonly StepSpec[]) {
+  if (!type || !isMoneyType(type)) return [];
+  return steps.flatMap((step, index) => (step.actor === 'AUTO_APPROVE' ? [{ field: `steps[${index}].actor`, code: 'NOT_ALLOWED_FOR_MONEY' }] : []));
 }
 
 function createDesignerHandlers(db: ApprovalsDb): RequestHandler[] {
@@ -1007,7 +1021,7 @@ function createDesignerHandlers(db: ApprovalsDb): RequestHandler[] {
           next_allowed_on: limit.next,
           chain_id: chain?.id ?? null,
           chain_name: chain?.name ?? null,
-          steps: dryRunSteps(db, chain?.steps ?? [HR_STEP], input.subject_employee_id ?? db.me),
+          steps: dryRunSteps(db, chain?.steps ?? [HR_STEP], input.subject_employee_id ?? db.me, isMoneyType(type)),
           answer_errors: answerErrors(fields, answers, today()),
         });
       }),
@@ -1136,6 +1150,8 @@ export function createApprovalsHandlers(db: ApprovalsDb = createApprovalsDb()): 
       guard(async () => {
         const input = (await request.json()) as ChainInput;
         const typeId = params.id as string;
+        const refused = moneyStepProblems(db.types.find((type) => type.id === typeId), input.steps);
+        if (refused.length > 0) throw new MockError(400, 'VALIDATION_FAILED', refused);
         if (input.active && db.chains.some((c) => c.request_type_id === typeId && c.active && c.priority === input.priority)) {
           throw new MockError(409, 'CONFLICT', [{ field: 'priority', code: 'DUPLICATE' }]);
         }
@@ -1157,6 +1173,8 @@ export function createApprovalsHandlers(db: ApprovalsDb = createApprovalsDb()): 
         const chain = db.chains.find((candidate) => candidate.id === params.id);
         if (!chain) throw new MockError(404, 'NOT_FOUND');
         const input = (await request.json()) as ChainInput;
+        const refused = moneyStepProblems(db.types.find((type) => type.id === chain.request_type_id), input.steps);
+        if (refused.length > 0) throw new MockError(400, 'VALIDATION_FAILED', refused);
         if (
           input.active &&
           db.chains.some((c) => c.id !== chain.id && c.request_type_id === chain.request_type_id && c.active && c.priority === input.priority)

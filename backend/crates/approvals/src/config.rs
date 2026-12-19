@@ -947,6 +947,7 @@ pub(crate) fn fallback_chain(priority: i32) -> ChainInput {
             sla_days: 0,
             on_timeout: crate::chain::OnTimeout::Escalate,
             if_no_actor: None,
+            reassign_to_membership_id: None,
         }],
         active: true,
     }
@@ -1326,6 +1327,15 @@ async fn validate_chain(
                 problems.push(field_error(format!("steps[{i}].role_code"), "NOT_FOUND"));
             }
             _ => {}
+        }
+        // REASSIGN (T-0236): the named employee is an active member of this company.
+        if let Some(to) = step.reassign_to_membership_id
+            && !org::is_active_member(tx, to).await?
+        {
+            problems.push(field_error(
+                format!("steps[{i}].reassign_to_membership_id"),
+                "NOT_FOUND",
+            ));
         }
     }
     if problems.is_empty() {

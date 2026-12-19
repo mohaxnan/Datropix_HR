@@ -26,6 +26,13 @@ How a request flows:
    without a descriptor is refused)
    never reach APPROVED by the clock: AUTO_APPROVE anywhere and AUTO_SKIP / SKIP on the last step are refused on save
    and publish; an older stored path escalates instead, with the audit row `approvals.request.timeout_held` (T-0160).
+   A skip passes the step like an approval, so the owning module's decide guards are asked first (as for a person, with
+   the true `last_step`); refused → HR admin (else OWNER), history reason `auto_held`, audit row
+   `approvals.request.timeout_rule_held`, and the timeout runs again from then. A guard that FAILS (server error) is not a
+   refusal: the error goes back and the job retries (T-0236, s567-1).
+   REASSIGN (T-0236): the step's `reassign_to_membership_id` takes it after `sla_days`; a party of the request, someone
+   who left, or the holder himself → ESCALATE. Refused on save without its employee, with `sla_days` 0, or with the
+   employee named on another choice (`ONLY_FOR_REASSIGN`, so never with a skip).
 5. Terminal states publish `request.approved` / `request.rejected` / `request.cancelled` through the outbox in the
    same transaction; the owning module (payload `module`, `entity_ref`) applies the effect. A return publishes
    `request.returned`; only payroll subscribes to it.
@@ -66,6 +73,18 @@ People come through the `org::OrgDirectory` port (this crate may not call `peopl
 **After the approval** (T-0230): a module that can take back what was approved answers through the port `TakenBack` (`taken_back_at`; the status stays
 APPROVED). **Notices that ask** for a decision count as read in the transaction that ends the step (`notices::settle`). **A task for a request**
 tells its doer only what `task_brief` lists, and a free text only when HR allowed it on the question (`FormField.show_in_tasks`): a new built-in type shows nothing until it is added there.
+
+**Rollback note** (T-0236; s567-3 / orch item s567-2). Steps are stored as JSON in `approval_chains.steps` and copied into
+every request (`approval_requests.steps`); `StepSpec` reads them with `deny_unknown_fields` and closed enums. So a release
+older than the one that wrote them cannot read:
+- before PR #567: `actor` AUTO_APPROVE / AUTO_REJECT, `manager_level` 4–5 (4–5 read, but the older save check refuses them);
+- before T-0236 slice 2: `on_timeout` REASSIGN and the field `reassign_to_membership_id`.
+Such a row fails to decode in the older release: the request, its type's paths, the designer and the inbox entries that
+read it answer 500, and its `approvals.step.timeout` job fails until it gives up. Nothing is lost or changed: rolling
+forward again reads everything. Before an app-only rollback, list the rows (claude-db: `steps::text LIKE '%AUTO_APPROVE%'`
+etc. in both tables), change those paths in the designer to older kinds and let the open requests finish, or accept that
+they wait until the roll-forward. A path condition on `request.on_behalf` is read by an older release, but it never sets
+that fact: the leaf is false (`is_not_set` true), so such a path is never chosen there (no error, a different approver).
 
 Must NOT go here: business effects of a request (the owning module applies them on the event), names or free text in
 `facts` / conditions / outbox payloads, any eval of expressions, any other workflow technology.
