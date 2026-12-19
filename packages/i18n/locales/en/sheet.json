@@ -153,6 +153,7 @@
     "EXCUSE": "Excuse the absence",
     "KEEP": "Keep the day as it is",
     "ACCEPT": "Accept the hours",
+    "ACCEPT_OFFER": "Accept {{value}}",
     "ACCEPT_PART": "Accept part",
     "REFUSE": "Refuse the hours",
     "OPEN_REQUEST": "Open the request",
@@ -224,13 +225,15 @@
   },
   "reason": {
     "label": "Reason",
-    "hint": "The employee sees this reason in their record."
+    "hint": "The employee sees this reason in their record.",
+    "hintOffer": "No reason is needed to accept the offer as it is. If you write one, the employee sees it in their record."
   },
   "form": {
     "reasonRequired": "Write the reason.",
     "reasonLength": "Write 3 to 300 characters.",
     "minutes": "Accepted minutes",
     "minutesHint": "From 1 to {{n}} minutes",
+    "minutesHintOffer": "From 1 to {{n}} minutes. {{offer}} minutes are offered; any other number needs a reason.",
     "minutesRange": "Enter a whole number from 1 to the computed minutes.",
     "in": "Check-in time",
     "out": "Check-out time",
@@ -243,7 +246,18 @@
     "changedWhileOpen": "This day changed after you opened it. It now reads: {{facts}}. Check your choice, then save."
   },
   "ot": {
-    "refuseNote": "If these hours were worked on assignment, the employee may be entitled to their pay. Check before refusing."
+    "refuseNote": "If these hours were worked on assignment, the employee may be entitled to their pay. Check before refusing.",
+    "bulkOffer": "On days with an approved overtime request only the offer is accepted: the smaller of the approved and the worked minutes.",
+    "request": {
+      "pending": "Overtime request waiting for approval: {{value}}",
+      "approved": "Approved overtime request: {{value}}",
+      "rejected": "Rejected overtime request: {{value}}",
+      "open": "Open the request",
+      "sideBySide": "Worked {{worked}} · approved {{requested}}",
+      "offered": "Offered to accept: {{value}}",
+      "more": "{{value}} worked above the approval; accepted only with a reason.",
+      "rejectedNote": "The request was rejected; the decision on the worked hours is yours."
+    }
   },
   "refused": {
     "NOT_FOUND": "This person is no longer on the sheet.",
@@ -286,7 +300,8 @@
     "oneType": "To select several rows together, choose one type above.",
     "title": "{{action}}: {{rows}}",
     "summary": "{{action}}: {{days}}, {{people}}.",
-    "minutes": "Total computed time: {{value}}"
+    "minutes": "Total computed time: {{value}}",
+    "accepting": "Total to accept: {{value}}"
   },
   "people": {
     "state": {
@@ -484,6 +499,7 @@
       "AFTER_CLOSE": "A day after the sheet closed",
       "EXCLUSION": "Was left out of the sheet",
       "SHORT_ABSENCE": "A short absence was approved or taken back",
+      "OVERTIME_REQUEST": "An overtime request was approved or taken back",
       "other": "The day changed after the confirmation",
       "EMPLOYMENT": "The hire date or the end of service changed"
     },
@@ -504,6 +520,7 @@
     "accepted": "accepted overtime {{value}}",
     "refused": "refused overtime {{value}}",
     "waiting": "overtime waiting for a decision {{value}}",
+    "requested": "approved overtime request {{value}}",
     "act": {
       "ADD": "Record for the {{month}} salary",
       "IGNORE": "Do not count",
@@ -519,9 +536,11 @@
     "final": "This decision is final and cannot be undone. If the day changes again, a new difference appears.",
     "minutes": "Accepted overtime minutes",
     "minutesHint": "From 0 to {{n}} minutes. The rest counts as refused and needs a reason.",
+    "minutesHintRequest": "From 0 to {{n}} minutes. A request approved {{requested}} minutes, and {{proposal}} is proposed: any other number needs a reason.",
     "minutesRange": "Enter a whole number from 0 to {{n}}.",
     "reasonHint": "The employee may see this reason.",
     "reasonPart": "Write why not all minutes are accepted.",
+    "reasonMore": "Write why more than the request approved is accepted.",
     "saved": {
       "ADD": "The difference is recorded for the {{month}} salary: {{subject}}. It enters when the run is calculated.",
       "IGNORE": "The difference is not counted: {{subject}}",

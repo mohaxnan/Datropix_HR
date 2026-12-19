@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 use super::{SheetDecisionCode, SheetItemGroup, SheetItemType, SheetOpinionCode};
 use crate::compute::DayStatus;
+use crate::overtime_request::offered;
 use crate::report::ComputedDay;
 
 /// What can be decided on a day; the `item` column of `time_sheet_decisions`.
@@ -131,13 +132,17 @@ pub struct Facts {
     pub early: i64,
     pub short: i64,
     pub overtime: i64,
+    /// The minutes of an approved overtime request (T-0207). Left out without one, as in the decisions made
+    /// before there were such requests.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requested: Option<i64>,
 }
 
 impl Facts {
     /// The text a client sends back with a decision.
     pub fn key(&self) -> String {
         let side = |value: Option<i64>| value.map_or_else(|| "x".to_owned(), |v| v.to_string());
-        format!(
+        let mut key = format!(
             "{:?}.{}.{}.{}.{}.{}.{}",
             self.status,
             side(self.check_in),
@@ -146,7 +151,11 @@ impl Facts {
             self.early,
             self.short,
             self.overtime
-        )
+        );
+        if let Some(requested) = self.requested {
+            key.push_str(&format!(".r{requested}"));
+        }
+        key
     }
 }
 
@@ -177,6 +186,8 @@ pub struct SheetDay {
     pub over_cap_minutes: i64,
     /// Minutes an approved short absence covers (T-0207): not in the minutes above.
     pub excused_minutes: i64,
+    /// Overtime minutes an approved request asks for (T-0207), worked or not.
+    pub overtime_requested_minutes: Option<i64>,
 }
 
 impl From<&ComputedDay> for SheetDay {
@@ -216,6 +227,7 @@ impl From<&ComputedDay> for SheetDay {
             overtime_accepted_by_pattern: accepted,
             over_cap_minutes: result.over_cap_minutes,
             excused_minutes: if absent { 0 } else { result.excused_minutes },
+            overtime_requested_minutes: day.overtime_requested_minutes,
         }
     }
 }
@@ -245,7 +257,15 @@ impl SheetDay {
             early: only(policy, self.early_leave_minutes),
             short: only(policy, self.short_minutes),
             overtime: only(item == Decidable::Overtime, self.overtime_minutes),
+            requested: self
+                .overtime_requested_minutes
+                .filter(|_| item == Decidable::Overtime),
         }
+    }
+
+    /// The overtime HR is offered to accept: the smaller of the approved and the worked minutes (T-0207).
+    pub fn offered_minutes(&self) -> i64 {
+        offered(self.overtime_requested_minutes, self.overtime_minutes)
     }
 
     /// The minutes company policy deducts (before the monthly late allowance).
@@ -319,6 +339,7 @@ mod tests {
             exact_late_minutes: result.late_minutes,
             result,
             with_absence: None,
+            overtime_requested_minutes: None,
         })
     }
 
@@ -380,6 +401,33 @@ mod tests {
         );
     }
 
+    /// T-0207: the request stands in the facts of the overtime row and of no other; without one the facts read
+    /// and write as before.
+    #[test]
+    fn an_approved_request_is_a_fact_of_the_overtime_row_only() {
+        let without = day(DayResult {
+            unapproved_overtime_minutes: 120,
+            ..result(DayStatus::Present)
+        });
+        assert_eq!(without.offered_minutes(), 120);
+        let mut with = without.clone();
+        with.overtime_requested_minutes = Some(90);
+        assert_eq!(with.offered_minutes(), 90);
+        let (before, after) = (
+            without.facts(Decidable::Overtime),
+            with.facts(Decidable::Overtime),
+        );
+        assert_ne!(before, after);
+        assert_eq!(after.key(), format!("{}.r90", before.key()));
+        assert_eq!(
+            without.facts(Decidable::Policy),
+            with.facts(Decidable::Policy)
+        );
+        let stored = serde_json::to_value(&before).unwrap();
+        assert!(stored.get("requested").is_none());
+        assert_eq!(serde_json::from_value::<Facts>(stored).unwrap(), before);
+    }
+
     #[test]
     fn overtime_waits_unless_the_pattern_accepts_it() {
         let waiting = day(DayResult {
@@ -420,6 +468,7 @@ mod tests {
                     ..result(DayStatus::NotScheduled)
                 },
                 with_absence: None,
+                overtime_requested_minutes: None,
             })
         };
         assert_eq!(rows(&unscheduled(None, false)), vec![Decidable::NoPattern]);

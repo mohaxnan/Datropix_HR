@@ -161,6 +161,8 @@ pub const OTHER_BUILTIN_TYPES: &[&str] = &[
     "leave",
     "attendance_correction",
     "short_absence",
+    // Overtime asked for (crate attendance, T-0207): HR accepts the minutes on the sheet, approval pays nothing.
+    "overtime_request",
     "letter",
     "discipline_penalty",
     // An employee's request for a custody item (crate custody, T-0154).

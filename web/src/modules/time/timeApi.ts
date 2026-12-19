@@ -2,6 +2,8 @@ import type { ApiClient } from '@datropix/api-client';
 import type {
   CorrectionInput,
   CorrectionStatus,
+  OvertimeRequestInput,
+  OvertimeRequestStatus,
   PunchInput,
   ShiftAssignmentInput,
   ShiftDetails,
@@ -54,4 +56,19 @@ export const timeApi = {
   submitShortAbsence: (client: ApiClient, body: ShortAbsenceInput) => client.POST('/v1/time/short-absences', { body }),
   withdrawShortAbsence: (client: ApiClient, id: string, reason: string) =>
     client.POST('/v1/time/short-absences/{short_absence_id}/withdrawal', { params: { path: { short_absence_id: id } }, body: { reason } }),
+  listOvertimeRequests: (
+    client: ApiClient,
+    query: { employee_id?: string; status?: OvertimeRequestStatus; limit?: number; cursor?: string } = {},
+  ) => client.GET('/v1/time/overtime-requests', { params: { query: compact({ limit: TIME_PAGE_SIZE, ...query }) } }),
+  getOvertimeRequest: (client: ApiClient, id: string) =>
+    client.GET('/v1/time/overtime-requests/{overtime_request_id}', { params: { path: { overtime_request_id: id } } }),
+  /** Nothing is stored. Without `minutes` only the day is answered. */
+  previewOvertimeRequest: (client: ApiClient, query: { work_date: string; minutes?: number; employee_id?: string }) =>
+    client.GET('/v1/time/overtime-requests/preview', { params: { query: compact(query) } }),
+  submitOvertimeRequest: (client: ApiClient, body: OvertimeRequestInput) => client.POST('/v1/time/overtime-requests', { body }),
+  withdrawOvertimeRequest: (client: ApiClient, id: string, reason: string) =>
+    client.POST('/v1/time/overtime-requests/{overtime_request_id}/withdrawal', {
+      params: { path: { overtime_request_id: id } },
+      body: { reason },
+    }),
 };

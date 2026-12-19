@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { readRosterLink, readSheetQuery, TIME_PATHS } from '../paths';
 import {
+  acceptNeedsReason,
   actionsOf,
+  differenceProposal,
   isBulkRow,
   minutesProblem,
   missingPunches,
+  offerDiffers,
+  offeredOf,
   opinionsFor,
   outIsNextDay,
   reasonProblem,
@@ -105,6 +109,30 @@ describe('what is sent', () => {
     expect(toDecision(item, 'ACCEPT')).toMatchObject({ decision: 'ACCEPTED', accepted_minutes: 120 });
     expect(toDecision(item, 'ACCEPT_PART', { minutes: 45, reason: '  Half only ' })).toMatchObject({ accepted_minutes: 45, reason: 'Half only' });
     expect(toDecision(item, 'REFUSE', { reason: 'Not assigned' })).not.toHaveProperty('accepted_minutes');
+  });
+
+  it('"accept" sends the offer of an approved overtime request, alone and in bulk (T-0207)', () => {
+    const asked = row('OVERTIME', { overtime: { ...overtime(120), requested_minutes: 60, offered_minutes: 60 } });
+    expect(toDecision(asked, 'ACCEPT')).toMatchObject({ decision: 'ACCEPTED', accepted_minutes: 60 });
+    expect(toDecision(asked, 'ACCEPT', { reason: '' })).not.toHaveProperty('reason');
+    expect(offerDiffers(asked)).toBe(true);
+    expect(acceptNeedsReason(asked, 60)).toBe(false);
+    expect(acceptNeedsReason(asked, 120)).toBe(true);
+    expect(acceptNeedsReason(asked, 30)).toBe(true);
+    // Worked less than approved: the offer is all that was worked.
+    const less = row('OVERTIME', { overtime: { ...overtime(45), requested_minutes: 60, offered_minutes: 45 } });
+    expect(offerDiffers(less)).toBe(false);
+    expect(toDecision(less, 'ACCEPT')).toMatchObject({ accepted_minutes: 45 });
+    // A server that does not send the offer yet: all of them, as before.
+    expect(offeredOf(row('OVERTIME', { overtime: overtime(90) }))).toBe(90);
+    expect(offeredOf(row('ABSENCE'))).toBe(0);
+  });
+
+  it('a difference proposes the smaller of the waiting and the approved minutes, or the waiting ones (T-0207)', () => {
+    expect(differenceProposal({ overtime_waiting_minutes: 120, overtime_requested_minutes: 60 })).toBe(60);
+    expect(differenceProposal({ overtime_waiting_minutes: 30, overtime_requested_minutes: 60 })).toBe(30);
+    expect(differenceProposal({ overtime_waiting_minutes: 120, overtime_requested_minutes: null })).toBe(120);
+    expect(differenceProposal({ overtime_waiting_minutes: 120 })).toBe(120);
   });
 
   it('checks reasons and minutes as the server does', () => {

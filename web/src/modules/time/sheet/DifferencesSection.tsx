@@ -11,7 +11,7 @@ import { Badge, FormDialog, LoadMore, Ltr } from '@/modules/approvals/approvalsU
 import { useMonthLabel } from '../timeUi';
 import { acceptedMinutes } from './confirmModel';
 import { sheetApi } from './sheetApi';
-import { REASON_MAX, reasonProblem } from './sheetModel';
+import { REASON_MAX, differenceProposal, reasonProblem } from './sheetModel';
 import type { SheetDifference, SheetDifferenceAction, SheetDifferenceStatus } from './sheetTypes';
 import { useFollowChanges, useSheet, useSheetAccess, useSheetList, useSheetText } from './sheetUi';
 import { useSheetTranslation } from './useSheetTranslation';
@@ -249,23 +249,31 @@ function DifferenceDialog({
   const monthLabel = useMonthLabel();
   const [item, setItem] = useState(opened);
   const [changedMeanwhile, setChangedMeanwhile] = useState(false);
-  const [minutes, setMinutes] = useState('');
+  const waiting = action === 'ADD' ? item.after.overtime_waiting_minutes : 0;
+  const requested = item.after.overtime_requested_minutes ?? null;
+  const proposal = differenceProposal(item.after);
+  // With an approved request behind it, its proposal is where HR starts (T-0207).
+  const [minutes, setMinutes] = useState(waiting > 0 && requested !== null ? String(proposal) : '');
   const [reason, setReason] = useState('');
   const [errors, setErrors] = useState<{ minutes?: string; reason?: string }>({});
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const [saving, setSaving] = useState(false);
-  const waiting = action === 'ADD' ? item.after.overtime_waiting_minutes : 0;
   const month = item.target_month ? monthLabel(item.target_month) : '';
   const label = action === 'ADD' ? t('diff.act.ADD', { month }) : t(`diff.act.${action}`);
+  const typed = waiting > 0 ? acceptedMinutes(minutes, waiting) : null;
+  // Only the proposal is accepted without a reason.
+  const reasonNeeded = action !== 'ADD' || (typed !== null && typed !== proposal);
 
   async function submit(): Promise<boolean> {
-    const accepted = waiting > 0 ? acceptedMinutes(minutes, waiting) : null;
-    const part = waiting > 0 && accepted !== null && accepted < waiting;
+    const accepted = typed;
+    const part = waiting > 0 && accepted !== null && accepted !== proposal;
     const needed = action !== 'ADD' || part;
     const problem = needed || reason.trim() !== '' ? reasonProblem(reason) : null;
     const found = {
       ...(waiting > 0 && accepted === null ? { minutes: t('diff.minutesRange', { n: waiting }) } : {}),
-      ...(problem ? { reason: part && reason.trim() === '' ? t('diff.reasonPart') : t(problem as 'form.reasonRequired') } : {}),
+      ...(problem
+        ? { reason: part && reason.trim() === '' ? t(accepted! > proposal ? 'diff.reasonMore' : 'diff.reasonPart') : t(problem as 'form.reasonRequired') }
+        : {}),
     };
     setErrors(found);
     setFailure(null);
@@ -334,7 +342,12 @@ function DifferenceDialog({
       {item.own_record ? <InlineMessage tone="warning">{t('own.owner')}</InlineMessage> : null}
       {action === 'ADD' && item.against_employee ? <InlineMessage tone="warning">{t('diff.againstNote')}</InlineMessage> : null}
       {waiting > 0 ? (
-        <Field label={t('diff.minutes')} required hint={t('diff.minutesHint', { n: waiting })} error={errors.minutes}>
+        <Field
+          label={t('diff.minutes')}
+          required
+          hint={requested !== null ? t('diff.minutesHintRequest', { n: waiting, requested, proposal }) : t('diff.minutesHint', { n: waiting })}
+          error={errors.minutes}
+        >
           {(control) => (
             <Input
               {...control}
@@ -349,7 +362,7 @@ function DifferenceDialog({
           )}
         </Field>
       ) : null}
-      <Field label={t('reason.label')} required={action !== 'ADD'} hint={t('diff.reasonHint')} error={errors.reason}>
+      <Field label={t('reason.label')} required={reasonNeeded} hint={t('diff.reasonHint')} error={errors.reason}>
         {(control) => (
           <Input {...control} name="reason" autoComplete="off" maxLength={REASON_MAX} value={reason} onChange={(event) => setReason(event.target.value)} />
         )}

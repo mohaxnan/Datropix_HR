@@ -12,6 +12,16 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-19 IN REVIEW T-0207 slice 2, server = PR #544 (branch task/T-0207-s2-server, worktree `.claude/worktrees/t0207-s2`, migration 0064, claude-db
+  signed, SQL hash `cb201a39881bfe2e`): overtime requests, `attendance/src/overtime_request.rs`. 2026-12-19: main merged in twice (c006ebbc, then
+  62f7a1bb with 0063, #556, #557); in `sheet/differences.rs::decide_difference` both stand: `check_fields(input, waiting, offered)` of #544 AND
+  main's `salary_month` check (T-0231). Second merge: `NotificationKind::ALL` auto-merged to a WRONG 56 (both sides raised to 56) → 57;
+  `delete_entry` takes the entry version. Web part = PR #554 (task/T-0207-web) must merge the new head of #544.
+  An approved request pays nothing: it is a fact of the OVERTIME row and changes what HR is offered. Payroll source code is untouched.
+  LESSONS: a thing that explains an answer of the sheet belongs into `days::Facts` (it ends the answer by itself) AND into the confirmed day (to tell
+  later changes); `npm --prefix contracts/tools run check` starts cargo: run only `generate` on this machine; after a merge, a new field of main's
+  input struct (`SheetDifferenceInput.salary_month`) breaks my test literals without a conflict: grep every literal of every struct main widened
+  (I checked one file and missed the second: grep ALL crates, `tests/` included).
 - 2026-12-19 PR #556 T-0116 q552-2 (branch task/T-0116-q552-2-delete-version, worktree `.claude/worktrees/be-q5522`, no migration):
   `DELETE …/runs/{run_id}/entries/{entry_id}?expected_version=` required, stale → 409 STALE_VERSION (as PATCH); `delete_entry` has a
   6th argument. Web callers updated in the same PR. LESSON: `contracts/tools npm run check` runs cargo (dump-openapi) — never on

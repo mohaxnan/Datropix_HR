@@ -3,6 +3,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
+import { storeOvertimeRequest } from '@/mocks/overtimeRequestHandlers';
 import { monthOf } from '@/modules/leave/leaveModel';
 import { saveBlob } from '@/modules/letters/lettersModel';
 import { renderScreen } from '@/test/fakeApi';
@@ -429,6 +430,46 @@ describe('differences after the confirmation', () => {
     await user.click(submit);
     expect(await screen.findByText(/^The difference is recorded /)).toBeInTheDocument();
     expect(posts(setup, '/decide').at(-1)!.body).toMatchObject({ action: 'ADD', accepted_minutes: 60, reason: 'One hour was assigned' });
+  });
+
+  /** Employee 1 worked two hours more on a day, HR refused them, the month was confirmed, then one hour was approved. */
+  async function approvedLater() {
+    const setup = setUp();
+    setup.punch(1, DAYS[2]!, '19:00', 'OUT');
+    const items = await sheetApi.items(setup.client, KEY, { type: 'OVERTIME' });
+    const day = items.data!.items[0]!;
+    await sheetApi.decide(setup.client, KEY, [
+      { employee_id: day.employee.id, work_date: day.work_date, decision: 'REFUSED', facts_key: day.facts_key, reason: 'Not assigned' },
+    ]);
+    await confirmNow(setup);
+    const row = storeOvertimeRequest(setup.time, setup.people.employees[1]!, { work_date: DAYS[2]!, minutes: 60, reason: 'Stock count' }, 120);
+    row.status = 'APPROVED';
+    return setup;
+  }
+
+  it('an overtime request approved after the confirmation: its offer is proposed and needs no reason (T-0207)', async () => {
+    const setup = await approvedLater();
+    const { user } = await open(setup);
+    const list = await screen.findByRole('list', { name: 'Changes after the confirmation' });
+    expect(within(list).getByText('An overtime request was approved or taken back')).toBeInTheDocument();
+    expect(within(list).getByText(/approved overtime request 1 hour$/)).toBeInTheDocument();
+    const dialog = await choose(user, /^Record for the /);
+    expect(within(dialog).getByLabelText(/Accepted overtime minutes/)).toHaveValue('60');
+    expect(within(dialog).getByText(/^From 0 to 120 minutes\. A request approved 60 minutes, and 60 is proposed/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: /^Record for the / }));
+    expect(await screen.findByText(/^The difference is recorded /)).toBeInTheDocument();
+    expect(posts(setup, '/decide').at(-1)!.body).toEqual({ action: 'ADD', facts_key: expect.any(String), accepted_minutes: 60 });
+  });
+
+  it('accepting more than the request approved needs a reason (T-0207)', async () => {
+    const setup = await approvedLater();
+    const { user } = await open(setup);
+    const dialog = await choose(user, /^Record for the /);
+    await user.clear(within(dialog).getByLabelText(/Accepted overtime minutes/));
+    await user.type(within(dialog).getByLabelText(/Accepted overtime minutes/), '120');
+    await user.click(within(dialog).getByRole('button', { name: /^Record for the / }));
+    expect(within(dialog).getByText('Write why more than the request approved is accepted.')).toBeInTheDocument();
+    expect(posts(setup, '/decide')).toHaveLength(0);
   });
 
   it('nobody but the account owner settles his own day', async () => {

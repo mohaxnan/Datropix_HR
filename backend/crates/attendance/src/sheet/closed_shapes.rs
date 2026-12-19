@@ -155,6 +155,10 @@ pub struct SheetDayValue {
     #[serde(default)]
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub excused_minutes: i64,
+    /// Overtime minutes an approved request asks for; null = none (T-0207). With `overtime_waiting_minutes` the
+    /// smaller of the two is the proposal.
+    #[serde(default)]
+    pub overtime_requested_minutes: Option<i64>,
 }
 
 /// Why a closed day changed.
@@ -174,10 +178,12 @@ pub enum SheetDifferenceCause {
     Employment,
     /// A short absence was approved, or taken back (T-0207).
     ShortAbsence,
+    /// An overtime request was approved, or taken back (T-0207).
+    OvertimeRequest,
 }
 
 impl SheetDifferenceCause {
-    pub const ALL: [SheetDifferenceCause; 8] = [
+    pub const ALL: [SheetDifferenceCause; 9] = [
         SheetDifferenceCause::Punch,
         SheetDifferenceCause::Correction,
         SheetDifferenceCause::Leave,
@@ -186,6 +192,7 @@ impl SheetDifferenceCause {
         SheetDifferenceCause::Exclusion,
         SheetDifferenceCause::Employment,
         SheetDifferenceCause::ShortAbsence,
+        SheetDifferenceCause::OvertimeRequest,
     ];
 
     pub const fn db_value(self) -> &'static str {
@@ -198,6 +205,7 @@ impl SheetDifferenceCause {
             SheetDifferenceCause::Exclusion => "EXCLUSION",
             SheetDifferenceCause::Employment => "EMPLOYMENT",
             SheetDifferenceCause::ShortAbsence => "SHORT_ABSENCE",
+            SheetDifferenceCause::OvertimeRequest => "OVERTIME_REQUEST",
         }
     }
 
@@ -314,8 +322,9 @@ pub struct SheetDifferenceInput {
     /// allowed otherwise.
     #[serde(default)]
     pub accepted_minutes: Option<i64>,
-    /// 3-300 characters; required with IGNORE and SETTLE_OUTSIDE, and with ADD when not all waiting
-    /// overtime is accepted. The employee may see it.
+    /// 3-300 characters; required with IGNORE and SETTLE_OUTSIDE, and with ADD when other overtime is accepted
+    /// than offered: the waiting minutes, or fewer when an approved request asked for fewer. The employee may
+    /// see it.
     #[serde(default)]
     pub reason: Option<String>,
     /// The `facts_key` of the difference.

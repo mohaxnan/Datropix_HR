@@ -49,7 +49,7 @@ macro_rules! sheet_version_cte {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 102] = [
+pub const TENANT_TABLES: [TenantTable; 103] = [
     // T-0113 approvals: parents (type, request) are created in the same statement; codes derive
     // from the user id so the fixture can run once per runtime role in the same tenant.
     TenantTable {
@@ -305,6 +305,13 @@ pub const TENANT_TABLES: [TenantTable; 102] = [
                  month_minutes, reason) \
                  SELECT $1, id, DATE '2030-01-01' + (('x' || left(md5($2::text), 6))::bit(24)::int % 3000), now(), \
                  now() + interval '1 hour', 60, 60, 'Fixture' FROM employees LIMIT 1",
+    },
+    // T-0207 slice 2: overtime asked for on one day.
+    TenantTable {
+        name: "time_overtime_requests",
+        insert: "INSERT INTO time_overtime_requests (tenant_id, employee_id, work_date, minutes, reason) \
+                 SELECT $1, id, DATE '2030-01-01' + (('x' || left(md5($2::text), 6))::bit(24)::int % 3000), 60, \
+                 'Fixture' FROM employees LIMIT 1",
     },
     TenantTable {
         name: "time_punches",
@@ -1004,6 +1011,8 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          reason, requested_by_membership_id) \
          SELECT $1, id, DATE '2026-03-03', TIMESTAMPTZ '2026-03-03 05:00Z', TIMESTAMPTZ '2026-03-03 06:00Z', 60, 60, \
          'Seed', $3 FROM employees WHERE tenant_id = $1",
+        "INSERT INTO time_overtime_requests (tenant_id, employee_id, work_date, minutes, reason, requested_by_membership_id) \
+         SELECT $1, id, DATE '2026-03-03', 60, 'Seed', $3 FROM employees WHERE tenant_id = $1",
         // T-0144: one period of the seed shift and one special case.
         "INSERT INTO time_shift_periods (tenant_id, shift_id, weekday, seq, start_time, end_time, ends_next_day) \
          SELECT $1, id, 7, 1, TIME '08:00', TIME '17:00', false FROM time_shifts WHERE tenant_id = $1",

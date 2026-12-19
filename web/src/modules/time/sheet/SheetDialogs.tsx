@@ -14,9 +14,12 @@ import {
   REASON_MAX,
   REFUSAL_CODES,
   type TimeErrors,
+  acceptNeedsReason,
   minutesProblem,
   missingPunches,
   missingTimes,
+  offerDiffers,
+  offeredOf,
   opinionsFor,
   outIsNextDay,
   reasonProblem,
@@ -33,10 +36,21 @@ export function useRefusalText() {
     code && REFUSAL_CODES.has(code) ? t(`refused.${code as 'OWN_RECORD'}`) : undefined;
 }
 
-function ReasonField({ value, error, onChange }: { value: string; error?: string; onChange: (value: string) => void }) {
+function ReasonField({
+  value,
+  error,
+  onChange,
+  required = true,
+}: {
+  value: string;
+  error?: string;
+  onChange: (value: string) => void;
+  /** False only where the offered overtime is accepted as it is (T-0207). */
+  required?: boolean;
+}) {
   const { t } = useSheetTranslation();
   return (
-    <Field label={t('reason.label')} required hint={t('reason.hint')} error={error}>
+    <Field label={t('reason.label')} required={required} hint={required ? t('reason.hint') : t('reason.hintOffer')} error={error}>
       {(control) => (
         <Input {...control} name="reason" autoComplete="off" maxLength={REASON_MAX} value={value} onChange={(event) => onChange(event.target.value)} />
       )}
@@ -69,17 +83,22 @@ export function ReasonDialog({
   const [item, setItem] = useState(opened);
   const [changed, setChanged] = useState(false);
   const [reason, setReason] = useState('');
-  const [minutes, setMinutes] = useState('');
+  const part = action === 'ACCEPT_PART';
+  const computed = item.overtime?.minutes ?? 0;
+  const offered = offeredOf(item);
+  // With an approved request the offer is where HR starts (T-0207); without one nothing is proposed.
+  const [minutes, setMinutes] = useState(part && offerDiffers(item) ? String(offered) : '');
   const [errors, setErrors] = useState<{ reason?: string; minutes?: string }>({});
   const [refusal, setRefusal] = useState<string | null>(null);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const [saving, setSaving] = useState(false);
-  const part = action === 'ACCEPT_PART';
-  const computed = item.overtime?.minutes ?? 0;
+  const badMinutesNow = part ? minutesProblem(minutes, computed) : null;
+  // Only the offer may be accepted without a reason.
+  const needsReason = !part || badMinutesNow !== null || acceptNeedsReason(item, Number(minutes));
 
   async function submit(): Promise<boolean> {
-    const badReason = reasonProblem(reason);
-    const badMinutes = part ? minutesProblem(minutes, computed) : null;
+    const badReason = needsReason || reason.trim() ? reasonProblem(reason) : null;
+    const badMinutes = badMinutesNow;
     setErrors({
       ...(badReason ? { reason: t(badReason as 'form.reasonRequired') } : {}),
       ...(badMinutes ? { minutes: t(badMinutes as 'form.minutesRange') } : {}),
@@ -126,7 +145,12 @@ export function ReasonDialog({
       {item.own_record ? <InlineMessage tone="warning">{t('own.owner')}</InlineMessage> : null}
       {action === 'REFUSE' ? <InlineMessage tone="warning">{t('ot.refuseNote')}</InlineMessage> : null}
       {part ? (
-        <Field label={t('form.minutes')} required hint={t('form.minutesHint', { n: computed })} error={errors.minutes}>
+        <Field
+          label={t('form.minutes')}
+          required
+          hint={offerDiffers(item) ? t('form.minutesHintOffer', { n: computed, offer: offered }) : t('form.minutesHint', { n: computed })}
+          error={errors.minutes}
+        >
           {(control) => (
             <Input
               {...control}
@@ -141,7 +165,7 @@ export function ReasonDialog({
           )}
         </Field>
       ) : null}
-      <ReasonField value={reason} error={errors.reason} onChange={setReason} />
+      <ReasonField value={reason} error={errors.reason} onChange={setReason} required={needsReason} />
       <p className="text-xs text-muted-foreground">{t(`pay.note.${sheet.policy.attendance_source}`)}</p>
     </FormDialog>
   );
@@ -387,7 +411,9 @@ export function BulkDialog({
   const [asked, setAsked] = useState(false);
   const days = new Set(items.map((item) => `${item.employee.id}|${item.work_date}`)).size;
   const people = new Set(items.map((item) => item.employee.id)).size;
-  const minutes = items.reduce((sum, item) => sum + (item.overtime?.minutes ?? 0), 0);
+  // "Accept" takes the offer of each row (T-0207), so the sum is of the offers.
+  const minutes = items.reduce((sum, item) => sum + (action === 'ACCEPT' ? offeredOf(item) : (item.overtime?.minutes ?? 0)), 0);
+  const limited = action === 'ACCEPT' && items.some(offerDiffers);
   const suspicious =
     action === 'CONFIRM_ABSENCE'
       ? sheet.suspicious_days.map((day) => day.date).filter((date) => items.some((item) => item.work_date === date))
@@ -430,7 +456,8 @@ export function BulkDialog({
           {refusal}
         </InlineMessage>
       ) : null}
-      {minutes > 0 ? <p className="text-sm">{t('bulk.minutes', { value: text.duration(minutes) })}</p> : null}
+      {minutes > 0 ? <p className="text-sm">{t(action === 'ACCEPT' ? 'bulk.accepting' : 'bulk.minutes', { value: text.duration(minutes) })}</p> : null}
+      {limited ? <p className="text-sm text-muted-foreground">{t('ot.bulkOffer')}</p> : null}
       {action === 'REFUSE' ? <InlineMessage tone="warning">{t('ot.refuseNote')}</InlineMessage> : null}
       {asked ? (
         <InlineMessage tone="warning" role="alert">

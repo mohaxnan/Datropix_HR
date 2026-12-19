@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ROUTES } from '@/app/App';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import type { SheetDb } from '@/mocks/sheetHandlers';
+import { storeOvertimeRequest } from '@/mocks/overtimeRequestHandlers';
 import { storeShortAbsence } from '@/mocks/shortAbsenceHandlers';
 import { shiftMonth } from '@/modules/leave/leaveModel';
 import { renderScreen } from '@/test/fakeApi';
@@ -533,7 +534,8 @@ describe('others working on the same sheet', () => {
     const { user } = await open(setup);
     const button = await screen.findByRole('button', { name: /^Confirm absence: / });
     const db: SheetDb = setup.sheet;
-    const facts = ['ABSENCE', 'ABSENT', null, null, 0, 0, 0, 0].join('/');
+    // The mock's facts key; the last part is an approved overtime request ('-' = none, T-0207).
+    const facts = ['ABSENCE', 'ABSENT', null, null, 0, 0, 0, 0, '-'].join('/');
     db.decisions.push({
       id: '86000000-0000-4000-8000-0000000000ff', sheet: `${ENTITY}|${MONTH}`, employee: setup.people.employees[1]!.id, date: DAYS[2]!,
       item: 'ABSENCE', facts, decision: 'EXCUSED', accepted: null, reason: 'Ill', at: `${addDays(DAYS[2]!, 1)}T08:00:00Z`, ended: false,
@@ -605,5 +607,85 @@ describe('short absences on the sheet (T-0207)', () => {
     expect(row).toHaveTextContent('Short absence waiting for approval: 15:00 – 17:00');
     expect(row).toHaveTextContent('Left early 2 hours');
     expect(row).not.toHaveTextContent('covers');
+  });
+});
+
+describe('overtime requests on the sheet (T-0207 slice 2)', () => {
+  const REQUEST = '89000000-0000-4000-8000-00000000abcd';
+  /** Person `who` leaves at `out` on `date`, with a request of `minutes` in that state. */
+  function withRequest(setup: Setup, who: number, date: string, out: string, minutes: number | null, status: 'APPROVED' | 'REJECTED' | 'PENDING' = 'APPROVED') {
+    setup.drop(who, date, 'OUT');
+    setup.punch(who, date, out, 'OUT');
+    if (minutes === null) return;
+    const row = storeOvertimeRequest(setup.time, setup.people.employees[who]!, { work_date: date, minutes, reason: 'Stock count' }, null);
+    Object.assign(row, { status, approval_request_id: REQUEST });
+  }
+
+  it('worked more than approved: both side by side, "accept" takes the approved hour without a reason', async () => {
+    const setup = setUp();
+    withRequest(setup, 1, DAYS[2]!, '19:00', 60);
+    const { user } = await open(setup);
+    await waitFor(() => expect(rowOf(setup.name(1))).toHaveLength(1));
+    const row = rowOf(setup.name(1))[0]!;
+    expect(row).toHaveTextContent('Approved overtime request: 1 hour');
+    expect(row).toHaveTextContent('Worked 2 hours · approved 1 hour');
+    expect(row).toHaveTextContent('Offered to accept: 1 hour');
+    expect(row).toHaveTextContent('1 hour worked above the approval; accepted only with a reason.');
+    expect(within(row).getByRole('link', { name: /^Open the request: / })).toHaveAttribute('href', `/requests/${REQUEST}`);
+    await user.click(within(row).getByRole('button', { name: /^Accept 1 hour: / }));
+    expect(await screen.findByText(/^Saved: Accepted 1 hour/)).toBeInTheDocument();
+    expect(decisions(setup)[0]!.body).toMatchObject({ decisions: [{ decision: 'ACCEPTED', accepted_minutes: 60 }] });
+    expect(decisions(setup)[0]!.body).not.toHaveProperty('decisions.0.reason');
+  });
+
+  it('a part starts at the offer: as it is no reason is needed, all the worked hours need one', async () => {
+    const setup = setUp();
+    withRequest(setup, 1, DAYS[2]!, '19:00', 60);
+    const { user } = await open(setup);
+    await user.click(await screen.findByRole('button', { name: /^Other options: / }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Accept part' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByLabelText(/Accepted minutes/)).toHaveValue('60');
+    expect(within(dialog).getByText('From 1 to 120 minutes. 60 minutes are offered; any other number needs a reason.')).toBeInTheDocument();
+    await user.clear(within(dialog).getByLabelText(/Accepted minutes/));
+    await user.type(within(dialog).getByLabelText(/Accepted minutes/), '120');
+    await user.click(within(dialog).getByRole('button', { name: 'Accept part' }));
+    expect(within(dialog).getByText('Write the reason.')).toBeInTheDocument();
+    expect(decisions(setup)).toHaveLength(0);
+    await user.type(within(dialog).getByLabelText(/Reason/), 'Asked to stay for the audit');
+    await user.click(within(dialog).getByRole('button', { name: 'Accept part' }));
+    expect(await screen.findByText(/^Saved: Accepted 2 hours/)).toBeInTheDocument();
+    expect(setup.sheet.decisions[0]).toMatchObject({ accepted: 120, reason: 'Asked to stay for the audit' });
+  });
+
+  it('in bulk every row takes its own offer', async () => {
+    const setup = setUp();
+    withRequest(setup, 1, DAYS[2]!, '19:00', 60);
+    withRequest(setup, 2, DAYS[3]!, '18:30', null);
+    const { user } = await open(setup);
+    await user.click(await screen.findByRole('button', { name: 'Overtime (2)' }));
+    await user.click(await screen.findByRole('checkbox', { name: 'Select all rows shown' }));
+    await user.click(within(screen.getByRole('group', { name: 'Actions on the selected rows' })).getByRole('button', { name: 'Accept the hours' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Total to accept: 2 hours 30 minutes')).toBeInTheDocument();
+    expect(within(dialog).getByText(/^On days with an approved overtime request only the offer is accepted/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Accept the hours' }));
+    expect(await screen.findByText(/^Saved 2/)).toBeInTheDocument();
+    const sent = (decisions(setup)[0]!.body as { decisions: Array<{ employee_id: string; accepted_minutes: number }> }).decisions;
+    expect(Object.fromEntries(sent.map((row) => [row.employee_id, row.accepted_minutes]))).toEqual({
+      [setup.people.employees[1]!.id]: 60,
+      [setup.people.employees[2]!.id]: 90,
+    });
+  });
+
+  it('a refused request stays in sight beside the worked hours; the decision is still HR\'s', async () => {
+    const setup = setUp();
+    withRequest(setup, 1, DAYS[2]!, '19:00', 120, 'REJECTED');
+    await open(setup);
+    await waitFor(() => expect(rowOf(setup.name(1))).toHaveLength(1));
+    const row = rowOf(setup.name(1))[0]!;
+    expect(row).toHaveTextContent('Rejected overtime request: 2 hours');
+    expect(row).toHaveTextContent('The request was rejected; the decision on the worked hours is yours.');
+    expect(within(row).getByRole('button', { name: /^Accept the hours: / })).toBeInTheDocument();
   });
 });

@@ -441,5 +441,94 @@
       "others_other": "{{count}} other requests of his in this month",
       "all": "All short absences of the employee"
     }
+  },
+  "overtime": {
+    "title": "Overtime requests",
+    "subtitle": "Ask for the overtime of one day, before or after you work it, and follow your request.",
+    "myself": "My overtime requests",
+    "mine": "My requests",
+    "of": "Overtime requests of {{name}}",
+    "requests": "Overtime requests",
+    "ask": "Ask for overtime",
+    "notLinked": "Choose an employee to see his requests, or ask HR to link your user.",
+    "notAllowed": "Your access does not include asking for overtime. Contact HR.",
+    "notAllowedFor": "Your access does not include asking for overtime for another employee.",
+    "howPaid": "An approval is not a payment: the monthly attendance sheet offers HR the smaller of the approved and the worked minutes, and what HR accepts there is paid.",
+    "emptyTitle": "No overtime requests",
+    "empty": "Press \"Ask for overtime\" to send the first one.",
+    "emptyRead": "No request was sent yet.",
+    "sent": "The overtime request was sent for approval.",
+    "cancelled": "The request was withdrawn before a decision.",
+    "row": {
+      "asked": "Asked for: {{value}}",
+      "worked": "Counted when asked: {{value}}",
+      "offer": "The sheet offers only {{value}}, because fewer were worked than approved."
+    },
+    "form": {
+      "title": "Ask for overtime",
+      "titleFor": "Ask for overtime for {{name}}",
+      "description": "For one day, past or within the next 62 days. One request a day.",
+      "submit": "Send request",
+      "work_date": "Day",
+      "readingDay": "Reading the day's attendance…",
+      "dayFailed": "The attendance of this day couldn't be read. You can still send the request; it is checked then.",
+      "notOver": "This day is not over yet, so it is not known how much was worked.",
+      "worked": "Attendance counted as overtime on this day: {{value}}",
+      "useWorked": "Ask for what was worked: {{value}}",
+      "amount": "Length of the overtime",
+      "hours": "Hours",
+      "minutes": "Minutes",
+      "amountHint": "From one minute to 24 hours.",
+      "amountHintMin": "From one minute to 24 hours. Less than {{min}} a day is not counted as overtime by his work pattern.",
+      "range": "Enter a length from one minute to 24 hours.",
+      "minutesInvalid": "Enter the minutes as a whole number from 0 to 59.",
+      "reason": "Reason",
+      "reasonHint": "Up to {{max}} characters. Whoever decides can read it.",
+      "offer": "Once approved, the sheet offers HR to accept {{offer}}.",
+      "offerLess": "Less than asked for was worked on the day, so once approved the sheet offers {{offer}} of {{asked}}.",
+      "offerLater": "Once approved, after the day the sheet offers the smaller of {{asked}} and what was really worked.",
+      "byPattern": "The employee's work pattern accepts overtime by itself, so what is worked is paid with or without a request.",
+      "notPayment": "An approval is not a payment: what HR accepts on the attendance sheet is paid."
+    },
+    "effect": {
+      "SHEET": "Once approved, the monthly attendance sheet offers HR the smaller of the approved and the really worked minutes; more is accepted only with a reason.",
+      "LATER_DIFFERENCE": "This month's attendance sheet is confirmed, so an approval does not change its numbers. If it shows as a difference, HR decides whether to add it to a later salary.",
+      "PAY_RUN_CLOSED": "This month's payroll was sent before its attendance sheet was confirmed. The request is recorded, but an approval changes nothing by itself. Contact HR.",
+      "ENTERED_BY_HAND": "The company's salaries do not read the attendance sheet, so an approval alone does not reach the salary: HR enters the overtime in the payroll run."
+    },
+    "refused": {
+      "TOO_FAR_AHEAD": "Choose a day within 62 days from today.",
+      "NOT_COUNTED": "No overtime is counted for the employee on this day: he has no work time on it, he is exempt from punching, or his work pattern counts none.",
+      "ON_LEAVE": "The employee has an approved leave on this day.",
+      "BELOW_MINIMUM": "Less than his work pattern counts as overtime in a day.",
+      "ALREADY_ASKED": "Another overtime request already waits or is approved for this day.",
+      "NOT_LINKED": "The user is not linked to an employee, so the request cannot be sent. Contact HR.",
+      "REASON": "Write the reason, up to 500 characters."
+    },
+    "withdraw": {
+      "action": "Cancel the approved request",
+      "actionOf": "Cancel the overtime request of {{date}}",
+      "title": "Cancel an approved overtime request",
+      "confirm": "Cancel the request",
+      "effect": "What the sheet accepted because of this request is not paid once it is cancelled; the day waits for HR's answer again. If the month's sheet is confirmed, a difference may show, which HR decides.",
+      "begun": "The day of the overtime has come, so its owner cannot cancel it. Ask HR to cancel it.",
+      "notApproved": "This request is no longer approved. Close this window to see its state now.",
+      "done": "The overtime request was cancelled. Its day waits for a decision on the sheet again."
+    },
+    "withdrawn": {
+      "byYou": "You cancelled this request after its approval, on {{date}}.",
+      "at": "This request was cancelled after its approval, on {{date}}.",
+      "effect": "The request itself stays approved in its history, but what was accepted because of it is not paid until HR answers again."
+    },
+    "detail": {
+      "title": "Overtime request details",
+      "asked": "Asked for",
+      "worked": "Counted when asked",
+      "notOver": "The day was not over yet",
+      "offerLess": "Fewer minutes were worked than asked for: once approved, the sheet offers {{offer}} of {{asked}}.",
+      "unavailable": "The reason and the attendance record couldn't be shown. The other details come from the request itself.",
+      "effect": "An approval pays nothing by itself: the attendance sheet offers HR the smaller of the approved and the really worked minutes, and what HR accepts there is paid.",
+      "all": "All overtime requests of the employee"
+    }
   }
 }

@@ -1421,3 +1421,8 @@
 - 2026-12-19: #556 (T-0116 q552-2, DELETE entry needs `?expected_version=`) @ 774ca01d → APPROVE fast lane, merged locally (noreply) onto
   e8691b4e; q556-1..5 in T-0116; review in reports/reviews/PR-556_T-0116-q552-2_review.md. Lesson: for an added version check, grep every
   caller of the endpoint and trace where each version value comes from (read vs refetched); a list that is not reread after STALE keeps refusing.
+- 2026-12-19: fast lane #544 + #554 (T-0207 slice 2 overtime requests, 0064 hash cb201a39881bfe2e) @ 5e4eca0e / aa6098c6 → APPROVE, merged
+  locally (noreply) onto bf0cf02b; q544-1..6; card → done, BOARD ✅. SQL hash = `sed 's/--.*$//' | grep -v '^[[:space:]]*$' | sha256sum`
+  on `git show HEAD:file` (not the CRLF working copy). Lesson: when main moved after the PR's last merge of main, prove the merge changes no PR
+  code with `git diff -U0 base mainNow -- . ':!ai-workspace' | git patch-id` = `git diff -U0 prHead merge -- . ':!ai-workspace' | git patch-id`,
+  then grep only for signature changes in main (here `named(.., caller, ..)`) that the PR could call.

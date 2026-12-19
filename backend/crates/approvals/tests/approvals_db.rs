@@ -643,6 +643,11 @@ fn builtin_facts(code: &str) -> (&'static str, serde_json::Value, &'static str) 
                 "month_minutes": 120}),
             "minutes",
         ),
+        "overtime_request" => (
+            "time",
+            json!({"work_date": "2026-12-01", "minutes": 180, "worked_minutes": 120}),
+            "minutes",
+        ),
         "letter" => (
             "letters",
             json!({"letter_type": "SALARY_TRANSFER", "language": "AR"}),

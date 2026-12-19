@@ -123,6 +123,8 @@ pub enum NotificationKind {
     CustodyRequestClosed,
     /// HR took back an approved short absence of yours (`due_date` = its day, T-0207).
     ShortAbsenceWithdrawn,
+    /// HR took back an approved overtime request of yours (`due_date` = its day, T-0207).
+    OvertimeRequestWithdrawn,
     /// Your salary of `period` was recorded as paid: say whether it arrived (T-0150).
     SalaryPaid,
     /// You have not said yet whether that salary arrived (daily scan, once, T-0150).
@@ -139,7 +141,7 @@ pub enum NotificationKind {
 }
 
 impl NotificationKind {
-    pub const ALL: [NotificationKind; 56] = [
+    pub const ALL: [NotificationKind; 57] = [
         NotificationKind::ApprovalWaiting,
         NotificationKind::RequestApproved,
         NotificationKind::RequestRejected,
@@ -190,6 +192,7 @@ impl NotificationKind {
         NotificationKind::CustodyChargeDecided,
         NotificationKind::CustodyRequestClosed,
         NotificationKind::ShortAbsenceWithdrawn,
+        NotificationKind::OvertimeRequestWithdrawn,
         NotificationKind::SalaryPaid,
         NotificationKind::SalaryReceiptReminder,
         NotificationKind::SalaryNotReceived,
@@ -250,6 +253,7 @@ impl NotificationKind {
             NotificationKind::CustodyChargeDecided => "CUSTODY_CHARGE_DECIDED",
             NotificationKind::CustodyRequestClosed => "CUSTODY_REQUEST_CLOSED",
             NotificationKind::ShortAbsenceWithdrawn => "SHORT_ABSENCE_WITHDRAWN",
+            NotificationKind::OvertimeRequestWithdrawn => "OVERTIME_REQUEST_WITHDRAWN",
             NotificationKind::SalaryPaid => "SALARY_PAID",
             NotificationKind::SalaryReceiptReminder => "SALARY_RECEIPT_REMINDER",
             NotificationKind::SalaryNotReceived => "SALARY_NOT_RECEIVED",
@@ -359,7 +363,7 @@ pub struct NotificationParams {
     /// CUSTODY_REQUEST_WAITING / _CLOSED: the day wanted, CUSTODY_RETURN_*: the expected return;
     /// VIOLATION_RECORDED: the last day of the statement window; OBJECTION_*: the answer deadline;
     /// LEAVE_CANCELLED: the first day of the leave; APPROVAL_REMINDER: the time limit of the step;
-    /// SHORT_ABSENCE_WITHDRAWN: the day of the absence.
+    /// SHORT_ABSENCE_WITHDRAWN: the day of the absence; OVERTIME_REQUEST_WITHDRAWN: the day of the overtime.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub due_date: Option<CivilDate>,
     /// Scan alerts: the lead-days threshold reached (0 = the date has come).

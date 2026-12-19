@@ -62,6 +62,7 @@ const KIND_ICONS: Record<string, LucideIcon> = {
   ATTENDANCE_CONFIRMED: CalendarCheckIcon,
   ATTENDANCE_DIFFERENCE_ADDED: CalendarClockIcon,
   SHORT_ABSENCE_WITHDRAWN: CalendarClockIcon,
+  OVERTIME_REQUEST_WITHDRAWN: CalendarClockIcon,
   LOAN_CONSENT_ASKED: HandCoinsIcon,
   LOAN_CONSENT_ANSWERED: HandCoinsIcon,
 };

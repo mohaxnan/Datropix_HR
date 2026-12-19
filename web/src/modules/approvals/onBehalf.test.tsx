@@ -28,6 +28,7 @@ const TYPES = [
   ['leave', 'leave', PERMISSION.leaveSubmitOnBehalf, (id: string) => `/leave/balances?for=${id}`],
   ['attendance_correction', 'time', PERMISSION.timeCorrectionSubmitOnBehalf, (id: string) => `/time/attendance?employee=${id}`],
   ['short_absence', 'time', PERMISSION.timeCorrectionSubmitOnBehalf, (id: string) => `/time/short-absences?employee=${id}&ask=1`],
+  ['overtime_request', 'time', PERMISSION.timeCorrectionSubmitOnBehalf, (id: string) => `/time/overtime-requests?employee=${id}&ask=1`],
   ['letter', 'letters', PERMISSION.lettersRequestOnBehalf, (id: string) => `/letters/manage?for=${id}`],
   ['loan', 'loans', PERMISSION.loansRequestOnBehalf, (id: string) => `/loans/manage?for=${id}`],
 ] as const;

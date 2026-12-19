@@ -46,6 +46,12 @@ const TYPE_SCREENS: Readonly<Record<string, ModuleScreens>> = {
     // The server has no right of its own for it (T-0207).
     onBehalf: PERMISSION.timeCorrectionSubmitOnBehalf,
   },
+  overtime_request: {
+    mine: TIME_PATHS.overtimeRequests({ ask: true }),
+    forEmployee: (id) => TIME_PATHS.overtimeRequests({ employee: id, ask: true }),
+    // The same rights as a short absence (T-0207 slice 2).
+    onBehalf: PERMISSION.timeCorrectionSubmitOnBehalf,
+  },
 };
 
 /** Built-in types that start on a record (a change starts on the loan itself), not on their module's request page. */

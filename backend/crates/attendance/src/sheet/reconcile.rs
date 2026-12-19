@@ -82,7 +82,7 @@ macro_rules! value_columns {
     () => {
         "status, leave_type_code, check_in_at, check_out_at, missing_punch, absence_excused, minutes_waived, \
          late_minutes, early_leave_minutes, short_minutes, overtime_accepted_minutes, overtime_refused_minutes, \
-         excused_minutes"
+         excused_minutes, overtime_requested_minutes"
     };
 }
 pub(super) use value_columns;
@@ -95,6 +95,7 @@ pub(super) fn to_value(row: &sqlx::postgres::PgRow) -> Result<SheetDayValue, App
     let status: String = row.try_get("status").map_err(read())?;
     let check_in: Option<DateTime<Utc>> = row.try_get("check_in_at").map_err(read())?;
     let check_out: Option<DateTime<Utc>> = row.try_get("check_out_at").map_err(read())?;
+    let requested: Option<i32> = row.try_get("overtime_requested_minutes").map_err(read())?;
     Ok(SheetDayValue {
         status: serde_json::from_value(serde_json::Value::String(status))
             .map_err(|_| AppError::internal())?,
@@ -111,6 +112,7 @@ pub(super) fn to_value(row: &sqlx::postgres::PgRow) -> Result<SheetDayValue, App
         overtime_refused_minutes: minutes("overtime_refused_minutes")?,
         overtime_waiting_minutes: 0,
         excused_minutes: minutes("excused_minutes")?,
+        overtime_requested_minutes: requested.map(i64::from),
     })
 }
 
@@ -796,6 +798,7 @@ mod tests {
             overtime_accepted_by_pattern: false,
             over_cap_minutes: 0,
             excused_minutes: 0,
+            overtime_requested_minutes: None,
         }
     }
 

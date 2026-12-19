@@ -397,6 +397,10 @@ pub struct SheetItem {
     /// The short absences of the day that wait for approval or were approved (T-0207). Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub short_absences: Vec<SheetShortAbsence>,
+    /// The overtime requests of the day that wait for approval, were approved or were refused (T-0207). Always
+    /// sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub overtime_requests: Vec<SheetOvertimeRequest>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub overtime: Option<SheetOvertime>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
@@ -433,6 +437,12 @@ pub struct SheetOvertime {
     pub over_cap_minutes: i64,
     /// Minutes of this person accepted by decisions in the calendar year of the sheet.
     pub accepted_this_year_minutes: i64,
+    /// What an approved request asks for; null = no approved request (T-0207).
+    pub requested_minutes: Option<i64>,
+    /// The proposal: the smaller of `minutes` and `requested_minutes`, all of them without a request. Accepting
+    /// any other number needs a reason (T-0207). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub offered_minutes: i64,
 }
 
 /// A correction request that waits for a decision.
@@ -459,6 +469,19 @@ pub struct SheetShortAbsence {
     pub ends_at: Timestamp,
     /// PENDING or APPROVED.
     pub status: crate::short_absence::ShortAbsenceStatus,
+}
+
+/// An overtime request on the day of a row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct SheetOvertimeRequest {
+    pub id: Uuid,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub approval_request_id: Option<Uuid>,
+    /// The minutes asked for.
+    pub minutes: i64,
+    /// PENDING, APPROVED or REJECTED.
+    pub status: crate::overtime_request::OvertimeRequestStatus,
 }
 
 /// A leave request that waits for approval and covers the day.
@@ -499,8 +522,8 @@ pub struct SheetDecisionInput {
     /// Required with ACCEPTED (1 to the computed minutes); not allowed with any other decision.
     #[serde(default)]
     pub accepted_minutes: Option<i64>,
-    /// 3-300 characters; required with EXCUSED, REFUSED, NOT_A_WORK_DAY, WAIVED and when only a
-    /// part of the overtime is accepted.
+    /// 3-300 characters; required with EXCUSED, REFUSED, NOT_A_WORK_DAY, WAIVED and when other overtime
+    /// than the offered minutes is accepted.
     #[serde(default)]
     pub reason: Option<String>,
     /// The `facts_key` of the row.
