@@ -1043,6 +1043,12 @@
 - `node_modules` came from `web-t0207` (merged). After moving them the five links in `node_modules/@datropix` must be made again: they point to the old worktree.
 - A full `tsc` took 7 minutes tonight: run it in the background.
 
+## 65. 2026-12-17 — T-0154 web for 0062: the time to object starts when he was told (branch `task/T-0154-told-web`)
+- Where I stand: PR #550 holds server 2d1148c7 (main up to #548) + screens; pushed a 2nd time (orch's word). Waits for review and claude-db.
+- `notTold(item)` / stage `NOT_TOLD` (`damageModel.ts`): the server sends `may_object: true` with no last day before he was told. Ask the stage, never `may_object` alone.
+- `DamageCasePage` calls `/seen` once when the case is his own and not told; the list does not. A failed call keeps the page usable and shows no day.
+- No text names a number of days. `CUSTODY_CHARGED` has no date. A carried `OBJECTION_WINDOW` without `until` is `NOT_TOLD` (`carryWhy`).
+- Mock: `decideCase(item, …)` starts no time, `tellCase(item, day, via)` does; `linkDamageFiles(db, files)` for the papers.
 ## 65. 2026-12-17 — T-0229 web: payroll keeps to the law (IN REVIEW, branch `task/T-0229-web`)
 - `payroll/sending/`: `sendingModel.ts` (rules), `SendingStops` (`useSendingStops`: `refuse(at)` takes the focus to the list), `MoveEntryDialog` (two steps, later
   month first), `ConsentDialogs`, `WaitingDifferences`, `CourtDecisions`.

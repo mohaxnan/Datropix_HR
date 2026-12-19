@@ -12,6 +12,9 @@
 - Never review my own work.
 
 ## 2. Current state of my area (true today)
+- **2026-12-17 PR #550 T-0154 0062 (told → objection period) @ 89c8e8d0: APPROVED + merged** (local --no-ff, noreply,
+  worktree merge-550). s550-1..5 in T-0116. Review `reports/security/2026-12-17_PR550-T-0154-told-review.md`.
+  LESSON: the claude-db "SQL hash" = SHA-256 of the migration after `sed 's/--.*$//' | grep -v '^[[:space:]]*$'`.
 - **2026-12-17 PR #528 integration 0055-0058 @ 7f150761: APPROVED + merged** (local --no-ff, noreply, in my own worktree
   sec-528 checked out at origin/main: a second worktree outside the allowed folder is blocked for git). Joining code
   (held_by_run, wage_due_of, makers_of_run) checked with numbers; 0055/0056 identical to signed heads, 0057/0058 comment-only.

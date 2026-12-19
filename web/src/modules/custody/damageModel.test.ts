@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { refusalOf, serverFieldError } from './custodyModel';
 import type { Assignment, DamageCase } from './custodyTypes';
-import { damageStageOf, needsDamageCase, validateAnswer, validateDecision, validateFacts, validateObjection, validatePayment } from './damageModel';
+import { damageStageOf, needsDamageCase, validateAnswer, validateDecision, validateFacts, validateObjection, validatePayment, validateTold } from './damageModel';
 
 // Damage cases (T-0154 B3): when one is needed, where it stands, and what is sent.
 
 const returned = (over: Partial<Assignment>) => ({ status: 'RETURNED', condition_in: 'GOOD', accessories_missing: [], damage_case: null, ...over }) as Assignment;
-const charge = (over: Partial<DamageCase>) => ({ status: 'CHARGED', objection: null, may_object: false, ...over }) as DamageCase;
+const charge = (over: Partial<DamageCase>) => ({ status: 'CHARGED', objection: null, may_object: false, told_on: '2026-12-10', ...over }) as DamageCase;
 
 describe('a damage case', () => {
   it('is for an item returned damaged, lost or incomplete, once', () => {
@@ -22,6 +22,8 @@ describe('a damage case', () => {
     const objection = { status: 'SUBMITTED', text: 'x', submitted_at: '', answered_at: null, answer_reason: null } as const;
     expect(damageStageOf(charge({ status: 'OPEN' }))).toBe('UNDECIDED');
     expect(damageStageOf(charge({ may_object: true }))).toBe('CAN_OBJECT');
+    // Not told: the server already says he may object, but no time runs.
+    expect(damageStageOf(charge({ may_object: true, told_on: null }))).toBe('NOT_TOLD');
     expect(damageStageOf(charge({ objection }))).toBe('OBJECTED');
     expect(damageStageOf(charge({ objection: { ...objection, status: 'REJECTED' } }))).toBe('DUE');
     // Let go while the objection waited: the case is closed, nobody is asked for an answer.
@@ -56,10 +58,18 @@ describe('what is sent', () => {
     expect(validatePayment({ paid_on: '2026-12-17', reference: ' TR-1 ' }, now).body).toEqual({ amount: 45_000, paid_on: '2026-12-17', reference: 'TR-1' });
   });
 
+  it('that he was told: the day and the way, neither filled in nor in the future', () => {
+    expect(validateTold({ told_on: '', told_via: '' }, '2026-12-17').errors).toEqual({ told_on: 'form.required', told_via: 'damage.error.choose' });
+    expect(validateTold({ told_on: '2026-12-18', told_via: 'EMAIL' }, '2026-12-17').errors).toEqual({ told_on: 'error.future' });
+    expect(validateTold({ told_on: '2026-12-17', told_via: 'EMAIL' }, '2026-12-17').body).toEqual({ told_on: '2026-12-17', told_via: 'EMAIL' });
+  });
+
   it('the refusals of the server have words of their own', () => {
     const of = (field: string, code: string) => refusalOf([{ field, code }]);
     expect(of('status', 'DECIDER_CANNOT_ANSWER')).toBe('decider');
     expect(of('objection_deadline', 'OBJECTION_DEADLINE_PASSED')).toBe('objectionLate');
+    expect(of('told_on', 'ALREADY_TOLD')).toBe('toldAlready');
+    expect(serverFieldError({ field: 'told_on', code: 'BEFORE_DECISION' })).toEqual({ field: 'told_on', key: 'damage.error.toldBeforeDecision' });
     expect(of('amount', 'STALE')).toBe('amountMoved');
     expect(of('outstanding', 'DAMAGE_CASE_OPEN')).toBe('damageOpen');
     expect(serverFieldError({ field: 'estimated_cost', code: 'OUT_OF_RANGE' })).toEqual({ field: 'estimated_cost', key: 'damage.error.amount' });

@@ -111,7 +111,7 @@ pub enum NotificationKind {
     CustodyReturnDue,
     /// An item was expected back on `due_date` and is still with the employee (daily scan, T-0154).
     CustodyReturnOverdue,
-    /// You were charged for a damaged or lost item (`due_date` = the last day to object, T-0154).
+    /// You were charged for a damaged or lost item: your time to object starts when you open the case (T-0154).
     CustodyCharged,
     /// An employee objected to a charge for a custody item (never his text, T-0154).
     CustodyChargeObjected,
@@ -351,8 +351,7 @@ pub struct NotificationParams {
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub letter_type: Option<String>,
     /// Expiry / contract end / probation end date; CUSTODY_*: the date the asset was handed over,
-    /// CUSTODY_REQUEST_WAITING / _CLOSED: the day wanted, CUSTODY_RETURN_*: the expected return,
-    /// CUSTODY_CHARGED: the last day to object;
+    /// CUSTODY_REQUEST_WAITING / _CLOSED: the day wanted, CUSTODY_RETURN_*: the expected return;
     /// VIOLATION_RECORDED: the last day of the statement window; OBJECTION_*: the answer deadline;
     /// LEAVE_CANCELLED: the first day of the leave; APPROVAL_REMINDER: the time limit of the step;
     /// SHORT_ABSENCE_WITHDRAWN: the day of the absence.

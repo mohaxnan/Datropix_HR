@@ -12,6 +12,9 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-17 IN REVIEW T-0154, time to object to a custody charge (branch task/T-0154-told-and-periods, worktree `.claude/worktrees/be-told`, migration
+  0062, contains #530): starts when he was told (`damage::seen` / `tell`), setting `custody.objection_days`, `damage_files`, `may_answer`, `without_case`.
+  LESSON: a legal period counts from the day the person was told, not from the decision; a notice sent is not a person told.
 - 2026-12-17 T-0228 second part (branch task/T-0228-consent-in-app on top of #534, migration 0061): `loans/src/consent_answer.rs`, table `loan_consents`
   (insert-only). `consent::OpenLoan::consent` decides what still holds for the figures of today. Two more notice kinds.
 - 2026-12-17 IN REVIEW T-0228 (branch task/T-0228-sick-year-loan-consent, worktree `.claude/worktrees/be-t0228`, no migration, not compiled locally):

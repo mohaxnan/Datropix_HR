@@ -223,7 +223,12 @@ pub(crate) async fn changed_since_calculation(
     let stored = payslips_of(tx, run.id, None).await?;
     let counted_to = attendance_counted_to(&stored, run.period_end.as_naive());
     let basis = Basis {
-        objections_on: Some(crate::custody_damage::compared_on(&stored, module.today())),
+        objections_on: Some(crate::custody_damage::compared_on(
+            &stored,
+            run.calculated_at
+                .map(|at| approvals::saudi_date(at.as_datetime())),
+            module.today(),
+        )),
         ..Basis::of(run, &stored, counted_to)
     };
     sqlx::query("SAVEPOINT payroll_inputs")

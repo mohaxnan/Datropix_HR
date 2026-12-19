@@ -112,3 +112,6 @@ NOT_PRICED "لا يمكن حسابه آليًا: سوّه يدويًا".
   a later chosen month is not taken by an earlier run (`due` keeps `salary_month == month` or a locked month); `held_elsewhere` unchanged;
   CONSENT_MISSING/OVER_LIMIT read exactly the two reasons `deduction_limit` writes (#538); ATTENDANCE_DIFFERENCES_OPEN only adds a warning;
   no personal data in errors/logs. Backlog q545-1..5 in T-0116. Review: `reports/reviews/PR-545_T-0231-server_review.md`.
+- 2026-12-17 claude-qa @ 97824785, ci-gate green → **APPROVE**, merged #551 locally (`--no-ff`, noreply): main did not compile because #547
+  (merged after #545) built a `SheetDifferenceInput` without `salary_month`. Only change: `salary_month: None,` in
+  `payroll/tests/sheet_pay_db.rs`; `None` = earliest open month, the test's meaning before #545. Reading only, no cargo.

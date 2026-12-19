@@ -8,8 +8,11 @@
 //! frees it, whoever decided it prepared the run; a run calculated early takes nothing inside the window;
 //! a waiver and the lock at the same moment.
 //!
-//! Basic 4 500 SAR: daily wage 150 SAR, Art. 91 cap 750 SAR a month. Custody stands on 2026-12-11, so the
-//! last day to object is 2026-12-31 and January is the first month that deducts; payroll stands on
+//! Since 0062 the time to object starts when he was told: he opens the case, or HR records a paper.
+//!
+//! Basic 4 500 SAR: daily wage 150 SAR, Art. 91 cap 750 SAR a month. Custody stands on 2026-12-11. The company
+//! of these tests gives 15 days, which is never less than the 15 working days for the court: the last day to
+//! object is 2026-12-31 and January is the first month that deducts; payroll stands on
 //! 2027-02-05 unless a test says otherwise. Synthetic data
 //! only. (Lives in the payroll crate: it has custody, approvals and payroll together.)
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -24,17 +27,19 @@ use audit::RequestMeta;
 use chrono::{TimeZone, Utc};
 use custody::Custody;
 use custody::assets::{AssetCategory, AssetInput};
-use custody::assignments::{AssignmentInput, Condition, ReturnInput};
+use custody::assignments::{AssignmentFilter, AssignmentInput, Condition, ReturnInput};
 use custody::damage::{
     CustodyDamageCase, CustodyDamageDecisionInput, CustodyDamageFilter, CustodyDamageInput,
     CustodyDamageOutcome, CustodyDamageStatus, CustodyPaymentInput, CustodyRecovery,
-    CustodyWaiveInput,
+    CustodyToldInput, CustodyToldVia, CustodyWaiveInput,
 };
+use custody::damage_files::DamageFiles;
 use custody::objections::{
     CustodyObjectionAnswerInput, CustodyObjectionInput, CustodyObjectionOutcome,
 };
 use custody::receipts::CustodyPrintLanguage;
 use db::testing::TestDb;
+use files::{FileAction, FileOwner};
 use jobs::{Registry as JobRegistry, Retry, Worker, WorkerConfig};
 use kernel::{AppError, CivilDate, ErrorCode, FakeClock, Money, PageRequest, TenantContext};
 use payroll::Payroll;
@@ -156,7 +161,8 @@ async fn world() -> World {
     // These runs take attendance live: no sheet has to be confirmed before they are sent (T-0149).
     sqlx::query(
         "INSERT INTO tenant_settings (tenant_id, key, value_type, value) \
-         VALUES ($1, 'payroll.attendance_source', 'string', '\"LIVE\"')",
+         VALUES ($1, 'payroll.attendance_source', 'string', '\"LIVE\"'), \
+                ($1, 'custody.objection_days', 'integer', '15')",
     )
     .bind(t)
     .execute(&mut *tx)
@@ -248,12 +254,25 @@ async fn open(w: &World, code: &str) -> CustodyDamageCase {
         .unwrap()
 }
 
-/// `hr` charges the whole cost, 1 200 SAR.
+/// `hr` charges the whole cost, 1 200 SAR, and the employee opens the case.
 async fn charge(w: &World, case: Uuid, recovery: CustodyRecovery) -> CustodyDamageCase {
     charge_by(w, &w.hr, case, recovery).await
 }
 
 async fn charge_by(
+    w: &World,
+    who: &Principal,
+    case: Uuid,
+    recovery: CustodyRecovery,
+) -> CustodyDamageCase {
+    decide_charge(w, who, case, recovery).await;
+    custody::damage::seen(&w.custody, &caller(&w.staff), &meta(), case)
+        .await
+        .unwrap()
+}
+
+/// The charge alone: the employee does not know of it yet.
+async fn decide_charge(
     w: &World,
     who: &Principal,
     case: Uuid,
@@ -995,6 +1014,198 @@ async fn a_window_that_ends_before_the_lock_does_not_refuse_the_run() {
     );
 }
 
+async fn tell(
+    w: &World,
+    case: Uuid,
+    told_on: CivilDate,
+    told_via: CustodyToldVia,
+) -> Result<CustodyDamageCase, AppError> {
+    let input = CustodyToldInput { told_on, told_via };
+    custody::damage::tell(&w.custody, &caller(&w.hr), &meta(), case, &input).await
+}
+
+/// Law check of the objection period: it starts when he was told, 30 days inside the company by default and 15
+/// working days for the court. Until then nothing is deducted, however late the run is.
+#[tokio::test]
+async fn the_time_to_object_starts_when_he_was_told() {
+    let w = world().await;
+    let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap();
+    sqlx::query(
+        "DELETE FROM tenant_settings WHERE tenant_id = $1 AND key = 'custody.objection_days'",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    let case = open(&w, "LT-1").await;
+    let error = tell(&w, case.id, day(11), CustodyToldVia::SignedPaper)
+        .await
+        .unwrap_err();
+    assert_eq!(problem(&error), ("status", "NOT_CHARGED"));
+    let untold = decide_charge(&w, &w.hr, case.id, CustodyRecovery::Payroll).await;
+    assert!(untold.may_object);
+    assert_eq!(
+        (
+            untold.told_on,
+            untold.objection_deadline,
+            untold.deduct_from
+        ),
+        (None, None, None)
+    );
+    // Reading the case is not being told, and HR cannot open it for him.
+    assert_eq!(seen(&w, case.id).await.told_on, None);
+    let error = custody::damage::seen(&w.custody, &caller(&w.hr), &meta(), case.id)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::NotFound);
+    let page = PageRequest::new(None, None).unwrap();
+    let not_told = CustodyDamageFilter {
+        not_told: true,
+        ..CustodyDamageFilter::default()
+    };
+    let listed = custody::damage::list(&w.custody, &caller(&w.hr), not_told, &page)
+        .await
+        .unwrap();
+    assert_eq!(listed.items.len(), 1);
+
+    // Payroll stands in February: still nothing.
+    let january = run_for(&w, "2027-01").await;
+    let waits = (None, vec![(120_000, "OBJECTION_WINDOW".to_owned())]);
+    assert_eq!(on_payslip(&w, january).await, waits);
+    let shown = slip(&w, january).await;
+    assert_eq!(shown.facts.carried_forward[0].until, None);
+    assert!(shown.warnings.iter().any(|w| w == "CUSTODY_CHARGE_WAITS"));
+
+    for (on, via, expected) in [
+        (day(11), CustodyToldVia::Opened, ("told_via", "NOT_ALLOWED")),
+        (
+            day(10),
+            CustodyToldVia::Email,
+            ("told_on", "BEFORE_DECISION"),
+        ),
+        (day(12), CustodyToldVia::Email, ("told_on", "IN_THE_FUTURE")),
+    ] {
+        let error = tell(&w, case.id, on, via).await.unwrap_err();
+        assert_eq!(problem(&error), expected);
+    }
+    let told = tell(&w, case.id, day(11), CustodyToldVia::SignedPaper)
+        .await
+        .unwrap();
+    assert_eq!(told.told_on, Some(day(11)));
+    assert_eq!(told.court_deadline, Some(day(31)));
+    assert_eq!(told.objection_deadline, CivilDate::from_ymd(2027, 1, 10));
+    assert_eq!(told.deduct_from, CivilDate::from_ymd(2027, 2, 1));
+    let error = tell(&w, case.id, day(11), CustodyToldVia::Email)
+        .await
+        .unwrap_err();
+    assert_eq!(problem(&error), ("told_on", "ALREADY_TOLD"));
+    // He opens it later: the day stays.
+    let opened = custody::damage::seen(&w.custody, &caller(&w.staff), &meta(), case.id)
+        .await
+        .unwrap();
+    assert_eq!(opened.told_via, Some(CustodyToldVia::SignedPaper));
+
+    // That he was told meanwhile does not refuse the run: it never took the charge. February does.
+    approve(&w, january).await;
+    assert_eq!(lock(&w, january).await.unwrap(), RunStatus::Locked);
+    let february = run_for(&w, "2027-02").await;
+    assert_eq!(on_payslip(&w, february).await.0, Some(75_000));
+}
+
+/// Who objects knows of the charge, so his time is counted from that day; and the case tells each reader
+/// whether he may answer.
+#[tokio::test]
+async fn an_objection_tells_who_may_answer_it() {
+    let w = world().await;
+    let case = open(&w, "LT-1").await;
+    decide_charge(&w, &w.hr, case.id, CustodyRecovery::Payroll).await;
+    let objected = object(&w.custody, &w, case.id).await.unwrap();
+    assert_eq!(objected.told_via, Some(CustodyToldVia::Opened));
+    assert_eq!(objected.objection_deadline, Some(day(31)));
+    for (who, may) in [(&w.staff, false), (&w.hr, false), (&w.owner, true)] {
+        let read = custody::damage::get(&w.custody, &caller(who), case.id)
+            .await
+            .unwrap();
+        assert_eq!(read.may_answer, may);
+    }
+}
+
+#[tokio::test]
+async fn returns_without_a_case_are_found() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let page = PageRequest::new(None, None).unwrap();
+    let filter = AssignmentFilter {
+        without_case: true,
+        ..AssignmentFilter::default()
+    };
+    returned(&w, "LT-0", Condition::Good).await;
+    let damaged = returned(&w, "LT-1", Condition::Damaged).await;
+    let found = custody::assignments::list(&w.custody, &hr, filter, &page)
+        .await
+        .unwrap();
+    let ids: Vec<Uuid> = found.items.iter().map(|a| a.id).collect();
+    assert_eq!(ids, [damaged]);
+    let summary = custody::assignments::summary(&w.custody, &hr)
+        .await
+        .unwrap();
+    assert_eq!(summary.returns_without_case, 1);
+    custody::damage::open(&w.custody, &hr, &meta(), &opening(damaged))
+        .await
+        .unwrap();
+    let found = custody::assignments::list(&w.custody, &hr, filter, &page)
+        .await
+        .unwrap();
+    assert!(found.items.is_empty());
+}
+
+/// The papers of a case: the employee opens them, only who decides adds them, and none is removed once the
+/// case is decided.
+#[tokio::test]
+async fn the_papers_of_a_case_are_for_him_and_for_who_decides() {
+    let w = world().await;
+    let case = open(&w, "LT-1").await;
+    let officer = member_with_role(
+        w.db.migrator(),
+        w.db.app_user(),
+        w.tenant,
+        DefaultRole::HrOfficer,
+    )
+    .await;
+    let ask = |who: Principal, action: FileAction| {
+        let w = &w;
+        async move {
+            let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+            DamageFiles
+                .authorize(&mut tx, &caller(&who), case.id, action)
+                .await
+                .map_err(|error| error.code)
+        }
+    };
+    assert_eq!(ask(w.staff, FileAction::Open).await, Ok(()));
+    assert_eq!(
+        ask(w.staff, FileAction::Attach).await,
+        Err(ErrorCode::Forbidden)
+    );
+    assert_eq!(
+        ask(officer, FileAction::Open).await,
+        Err(ErrorCode::NotFound)
+    );
+    for action in [FileAction::Open, FileAction::Attach, FileAction::Remove] {
+        assert_eq!(ask(w.hr, action).await, Ok(()));
+    }
+    charge(&w, case.id, CustodyRecovery::Payroll).await;
+    assert_eq!(ask(w.hr, FileAction::Attach).await, Ok(()));
+    assert_eq!(
+        ask(w.hr, FileAction::Remove).await,
+        Err(ErrorCode::Conflict)
+    );
+}
+
 /// Waits until `count` sessions of this database stand in front of a lock.
 async fn waiting(w: &World, count: i64) {
     let admin = w.db.admin_pool().await;
@@ -1013,6 +1224,38 @@ async fn waiting(w: &World, count: i64) {
         tokio::time::sleep(std::time::Duration::from_millis(25)).await;
     }
     panic!("the sessions never met at the lock");
+}
+
+/// d0062-4: he opens the case just before midnight and waits behind a lock until after it: his time starts on the
+/// day he got through, so he never loses one.
+#[tokio::test]
+async fn opening_the_case_at_midnight_counts_the_new_day() {
+    let w = world().await;
+    let case = open(&w, "LT-1").await;
+    decide_charge(&w, &w.hr, case.id, CustodyRecovery::Payroll).await;
+    let midnight = Arc::new(FakeClock::new(
+        Utc.with_ymd_and_hms(2026, 12, 11, 20, 59, 0).unwrap(),
+    ));
+    let late = Custody::new(w.db.app_user().clone(), midnight.clone());
+    let mut gate = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap();
+    sqlx::query("SELECT id FROM custody_damage_cases WHERE tenant_id = $1 AND id = $2 FOR UPDATE")
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(case.id)
+        .execute(&mut *gate)
+        .await
+        .unwrap();
+    let (staff, request) = (caller(&w.staff), meta());
+    let (opened, ()) = tokio::join!(
+        custody::damage::seen(&late, &staff, &request, case.id),
+        async {
+            waiting(&w, 1).await;
+            midnight.advance(chrono::TimeDelta::minutes(2));
+            gate.commit().await.unwrap();
+        }
+    );
+    assert_eq!(opened.unwrap().told_on, Some(day(12)));
 }
 
 /// d530-1: the waiver and the lock of the run stand in front of the charge together. Whoever comes first,
