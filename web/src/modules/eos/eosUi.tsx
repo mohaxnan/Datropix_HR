@@ -1,7 +1,10 @@
 import { CircleCheckIcon, CircleMinusIcon, ClockIcon, FileEditIcon, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { Link } from '@/app/router';
 import { InlineMessage } from '@/components/ui/field';
 import { useDateFormatters } from '@/lib/date';
+import { PERMISSION, usePermissions } from '@/lib/permissions';
+import { PAYROLL_PATHS } from '@/modules/payroll/paths';
 import { Badge } from '@/modules/approvals/approvalsUi';
 import { formatDaysX100 } from '@/modules/leave/leaveModel';
 import { useCustodyTranslation } from '@/modules/custody/useCustodyTranslation';
@@ -76,6 +79,7 @@ export function EosBreakdown({ settlement, hireDate, print = false }: { settleme
   const { t } = useEosTranslation();
   const dates = useDateFormatters();
   const serviceText = useServiceText();
+  const { can } = usePermissions();
   const s = settlement;
   const periods = s.lines.filter((line) => PERIOD_CODES.includes(line.code));
   const share = fractionKey(s.award_fraction);
@@ -194,7 +198,18 @@ export function EosBreakdown({ settlement, hireDate, print = false }: { settleme
         <InlineMessage tone="warning">
           <ul className="list-disc ps-5">
             {s.warnings.map((warning) => (
-              <li key={warning}>{t(`warning.${warning}`, { defaultValue: warning })}</li>
+              <li key={warning}>
+                {t(`warning.${warning}`, { defaultValue: warning })}
+                {/* The changed days themselves are in payroll's list, for whoever may read payroll (T-0231). */}
+                {warning === 'ATTENDANCE_DIFFERENCES_OPEN' && can(PERMISSION.payrollRunRead) ? (
+                  <>
+                    {' '}
+                    <Link href={PAYROLL_PATHS.openDifferences(s.employee_id)} className="font-medium underline underline-offset-4">
+                      {t('warning.openDifferencesLink')}
+                    </Link>
+                  </>
+                ) : null}
+              </li>
             ))}
           </ul>
         </InlineMessage>

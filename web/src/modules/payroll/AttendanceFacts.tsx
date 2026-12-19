@@ -1,4 +1,5 @@
 import { useMonthLabel } from '@/modules/time/timeUi';
+import { PaidDifferenceDays } from './PaidDifferenceDays';
 import { formatHours } from './payrollModel';
 import type { Payslip } from './payrollTypes';
 import { usePayrollTranslation } from './usePayrollTranslation';
@@ -38,6 +39,7 @@ export function AttendanceFacts({ payslip }: { payslip: Pick<Payslip, 'facts'> }
             {t('fact.noAmount', { month: monthLabel(month) })}
           </p>
         ))}
+      <PaidDifferenceDays differences={attendance.differences} />
     </div>
   );
 }

@@ -41,6 +41,7 @@ function EntityRow({ entity, month }: { entity: Entity; month: string }) {
   const { last, busy, failure, check } = useMonthCheck(entity.id, month, false);
   const stopped = last?.data.stopped_count ?? 0;
   const others = (last?.data.items.length ?? 0) - stopped;
+  const waiting = last?.data.open_differences?.length ?? 0;
   return (
     <li className="flex flex-wrap items-center justify-between gap-3 py-2 text-sm">
       <div className="min-w-0 flex-1 basis-60">
@@ -52,6 +53,7 @@ function EntityRow({ entity, month }: { entity: Entity; month: string }) {
             <>
               <p className={stopped > 0 ? 'font-semibold text-danger-fg' : undefined}>{t('payMonth.stopped', { count: stopped })}</p>
               {others > 0 ? <p>{t('payMonth.changed', { count: others })}</p> : null}
+              {waiting > 0 ? <p>{t('waiting.diff.monthTitle', { count: waiting })}</p> : null}
               <p className="text-xs text-muted-foreground">{t('payMonth.check.at', { time: dates.instant(last.at) })}</p>
             </>
           ) : (

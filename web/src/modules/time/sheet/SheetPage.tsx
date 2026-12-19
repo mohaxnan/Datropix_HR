@@ -27,7 +27,7 @@ import { EmployeePanel } from './EmployeePanel';
 import { EmployeesSection } from './EmployeesSection';
 import { ItemsSection, type UnitOption } from './ItemsSection';
 import { ConfirmedNote, SheetFiles, SheetHistory } from './SheetRecord';
-import { confirmBlockers, isPaySent, isWithoutPunches } from './confirmModel';
+import { confirmBlockers, isPaySent, isWithoutPunches, openRowsOf } from './confirmModel';
 import { sheetApi } from './sheetApi';
 import { unsetPolicies } from './sheetModel';
 import type { SheetEmployee, SheetKey, TimeSheet, TimeSheetListItem } from './sheetTypes';
@@ -594,6 +594,7 @@ function SheetHead() {
   const { sheet } = useSheet();
   const dates = useDateFormatters();
   const { counts, no_punches } = sheet;
+  const rows = openRowsOf(sheet);
   const isConfirmed = sheet.status === 'CONFIRMED';
   const status = isConfirmed ? (isPaySent(sheet.pay_run_state) ? 'sent' : 'confirmed') : sheet.reopened ? 'reopened' : sheet.month_running ? 'running' : 'open';
   return (
@@ -605,7 +606,8 @@ function SheetHead() {
       {counts.excluded > 0 ? <span>{t('head.excluded', { count: counts.excluded })}</span> : null}
       {sheet.computed_to && !no_punches && !isConfirmed ? (
         <span role="status" className="font-medium">
-          {t('decide.count', { count: counts.open_items })}
+          {t('decide.count', { count: rows.must })}
+          {rows.mayStay > 0 ? <span className="block text-xs font-normal text-muted-foreground">{t('decide.mayStay', { count: rows.mayStay })}</span> : null}
         </span>
       ) : null}
     </div>
@@ -616,7 +618,8 @@ function SheetHead() {
 function Steps() {
   const { t } = useSheetTranslation();
   const { sheet } = useSheet();
-  const current = sheet.status === 'CONFIRMED' ? (isPaySent(sheet.pay_run_state) ? 3 : 2) : sheet.counts.open_items === 0 && sheet.computed_to !== null ? 1 : 0;
+  // Rows that may stay open do not keep the review step current (T-0231 s3).
+  const current = sheet.status === 'CONFIRMED' ? (isPaySent(sheet.pay_run_state) ? 3 : 2) : openRowsOf(sheet).must === 0 && sheet.computed_to !== null ? 1 : 0;
   return (
     <ol aria-label={t('steps.label')} className="flex flex-col gap-2 text-sm sm:flex-row sm:gap-6">
       {(['review', 'confirm', 'payroll'] as const).map((step, index) => {

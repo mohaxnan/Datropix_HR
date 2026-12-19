@@ -1,3 +1,4 @@
+import type { Schemas } from '@datropix/api-client';
 import { addDays, daysBetween } from '@datropix/date-utils';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import type { Employee } from '@/modules/people/peopleTypes';
@@ -92,6 +93,10 @@ export interface SheetDb {
   /** Cases a test switches on: a narrow reach, a pay run at work, too long a file. */
   narrowReach: boolean;
   payrollBusy: boolean;
+  /** Months whose salary takes no difference any more, although their sheet is open (a test closes one meanwhile, T-0231). */
+  closedMonths?: Set<string>;
+  /** An ADDED difference a payslip holds, by id: what a move answers (T-0231 slice 2). */
+  heldDifferences?: Map<string, 'IN_RUN' | 'ALREADY_PAID'>;
   tooManyRows: boolean;
   now: () => string;
   seq: number;
@@ -817,18 +822,53 @@ const nextMonth = (month: string) => addDays(`${month}-28`, 5).slice(0, 7);
 
 /** The first later month whose sheet is open and whose pay run was not sent. */
 function targetOf(db: SheetDb, row: Pick<StoredDifference, 'legal_entity_id' | 'month'>): string | null {
+  return openMonthsOf(db, row)[0] ?? null;
+}
+
+/** Every later month whose salary may still take it, the earliest first (= `targetOf`); `db.closedMonths` are taken out. */
+function openMonthsOf(db: SheetDb, row: Pick<StoredDifference, 'legal_entity_id' | 'month'>): string[] {
+  const months: string[] = [];
   for (let month = nextMonth(row.month); month <= db.time.today.slice(0, 7); month = nextMonth(month)) {
     const key = `${row.legal_entity_id}|${month}`;
-    if (!db.records.get(key)?.confirmed && !isSent(db.payRuns.get(key))) return month;
+    if (!db.records.get(key)?.confirmed && !isSent(db.payRuns.get(key)) && !db.closedMonths?.has(month)) months.push(month);
   }
-  return null;
+  return months;
 }
 
 function differenceOf(db: SheetDb, { person, ...row }: StoredDifference): SheetDifference {
-  return { ...row, own_record: person === db.me, target_month: row.status === 'PENDING' ? targetOf(db, row) : null };
+  const pending = row.status === 'PENDING';
+  // ADDED: the other months it may move to, without the one it has (slice 2).
+  const open = pending ? openMonthsOf(db, row) : row.status === 'ADDED' ? openMonthsOf(db, row).filter((month) => month !== row.added_to_month) : [];
+  return { ...row, own_record: person === db.me, target_month: pending ? targetOf(db, row) : null, open_months: open };
 }
 
 const DECIDED_AS = { ADD: 'ADDED', IGNORE: 'IGNORED', SETTLE_OUTSIDE: 'SETTLED_OUTSIDE' } as const satisfies Record<string, SheetDifferenceStatus>;
+
+type SheetDifferenceMoveInput = Schemas['SheetDifferenceMoveInput'];
+
+/** As `attendance::sheet::differences::move` (T-0231 slice 2): the decision stays, only its salary or "settled outside" changes. */
+function moveDifference(db: SheetDb, row: StoredDifference, input: SheetDifferenceMoveInput): SheetDifference {
+  const invalid = (field: string, code: string) => new Refused(400, 'VALIDATION_FAILED', [{ field, code }]);
+  if (row.person === db.me && !db.owner) throw new Refused(403, 'FORBIDDEN', [{ field: 'difference_id', code: 'OWN_RECORD' }]);
+  if (row.status !== 'ADDED') throw conflict('difference_id', 'NOT_ADDED');
+  if (input.expected_month !== row.added_to_month) throw conflict('expected_month', 'STALE_VERSION');
+  const held = db.heldDifferences?.get(row.id);
+  if (held) throw conflict('difference_id', held);
+  if (db.payrollBusy) throw conflict('difference_id', 'PAYROLL_BUSY');
+  const reason = input.reason?.trim() ?? '';
+  if (input.settled_outside) {
+    if (input.salary_month) throw invalid('salary_month', 'NOT_ALLOWED');
+    if (reason.length < 3 || reason.length > 300) throw invalid('reason', reason ? 'INVALID_LENGTH' : 'REQUIRED');
+    Object.assign(row, { status: 'SETTLED_OUTSIDE', added_to_month: null, reason });
+    return differenceOf(db, row);
+  }
+  if (reason) throw invalid('reason', 'NOT_ALLOWED');
+  if (!input.salary_month) throw invalid('salary_month', 'REQUIRED');
+  if (input.salary_month === row.added_to_month) throw invalid('salary_month', 'SAME_MONTH');
+  if (!openMonthsOf(db, row).includes(input.salary_month)) throw conflict('salary_month', 'MONTH_NOT_OPEN');
+  row.added_to_month = input.salary_month;
+  return differenceOf(db, row);
+}
 
 function decideDifference(db: SheetDb, row: StoredDifference, input: SheetDifferenceInput): SheetDifference {
   if (row.person === db.me && !db.owner) throw new Refused(403, 'FORBIDDEN', [{ field: 'difference_id', code: 'OWN_RECORD' }]);
@@ -847,7 +887,11 @@ function decideDifference(db: SheetDb, row: StoredDifference, input: SheetDiffer
   const proposal = requested === null ? waiting : Math.min(waiting, requested);
   if (!reason && (!add || (minutes !== null && minutes !== proposal))) throw invalid('reason', 'REQUIRED');
   if (reason && (reason.length < 3 || reason.length > 300)) throw invalid('reason', 'INVALID_LENGTH');
-  const target = targetOf(db, row);
+  // T-0231: HR may choose another open month; one that cannot take it any more is refused.
+  const open = openMonthsOf(db, row);
+  if (input.salary_month && !add) throw invalid('salary_month', 'NOT_ALLOWED');
+  if (input.salary_month && !open.includes(input.salary_month)) throw conflict('salary_month', 'MONTH_NOT_OPEN');
+  const target = input.salary_month ?? targetOf(db, row);
   if (add) {
     if (!target) throw conflict('action', 'NO_OPEN_SHEET');
     if (!scopeOf(db, row.legal_entity_id, target).people.some((employee) => employee.id === row.person)) throw conflict('action', 'NOT_ON_SHEET');
@@ -1101,6 +1145,14 @@ export function createSheetHandlers(db: SheetDb): RequestHandler[] {
         if (!row) throw new Refused(404, 'NOT_FOUND');
         reconcile(db, row.legal_entity_id);
         return HttpResponse.json(decideDifference(db, row, input));
+      }),
+    ),
+    http.post('*/v1/time/sheet-differences/:difference/move', ({ params, request }) =>
+      guard(async () => {
+        const input = (await request.json()) as SheetDifferenceMoveInput;
+        const row = db.differences.find((item) => item.id === params.difference);
+        if (!row) throw new Refused(404, 'NOT_FOUND');
+        return HttpResponse.json(moveDifference(db, row, input));
       }),
     ),
     http.get('*/v1/me/attendance-months/:month', ({ params }) => guard(() => HttpResponse.json(myMonth(db, String(params.month))))),

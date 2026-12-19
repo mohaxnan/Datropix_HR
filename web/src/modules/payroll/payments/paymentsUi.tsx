@@ -251,7 +251,14 @@ export function useBankFile(run: PayrollRun) {
 }
 
 /** What went into the bank file, and who was left out, by reason: whoever is paid already must not be paid again. */
-export function BankFileResult({ file }: { file: WpsFile }) {
+export function BankFileResult({
+  file,
+  names,
+}: {
+  file: WpsFile;
+  /** Names by employee id, when the page has them: people left out are named, not only numbered (T-0231 s4). */
+  names?: ReadonlyMap<string, string>;
+}) {
   const { t } = usePayrollTranslation();
   const reasons = [...new Set(file.skipped.map((item) => item.reason))];
   return (
@@ -259,20 +266,27 @@ export function BankFileResult({ file }: { file: WpsFile }) {
       <InlineMessage tone={file.skipped.length > 0 ? 'warning' : 'success'}>
         {file.record_count > 0 ? (
           <p>
-            {t('wps.done', { n: file.record_count })} <Sar halalas={file.total_amount} unit />
+            {t('wps.done', { count: file.record_count })} <Sar halalas={file.total_amount} unit />
           </p>
         ) : (
           <p>{t('wps.nobody')}</p>
         )}
         {file.skipped.length > 0 ? (
           <>
-            <p className="mt-1">{t('wps.skipped', { n: file.skipped.length })}</p>
+            <p className="mt-1">{t('wps.skipped', { count: file.skipped.length })}</p>
             <ul className="mt-1 list-disc ps-5">
               {reasons.map((reason) => {
-                const codes = file.skipped.filter((item) => item.reason === reason).map((item) => item.employee_code);
+                const left = file.skipped.filter((item) => item.reason === reason);
                 return (
                   <li key={reason}>
-                    {t(`wps.reason.${reason}`)} ({codes.length}): <bdi dir="ltr" className="font-mono">{codes.join(', ')}</bdi>
+                    {t(`wps.reason.${reason}`)} ({left.length}):{' '}
+                    {left.map((item, index) => (
+                      <span key={item.employee_id}>
+                        {index > 0 ? t('common.comma') : null}
+                        {names?.get(item.employee_id) ? <>{names.get(item.employee_id)} </> : null}
+                        <bdi dir="ltr" className="font-mono">{item.employee_code}</bdi>
+                      </span>
+                    ))}
                   </li>
                 );
               })}

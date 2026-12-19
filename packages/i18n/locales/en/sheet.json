@@ -58,7 +58,9 @@
     "count_other": "{{count}} rows need a decision",
     "rows_one": "{{count}} row",
     "rows_other": "{{count}} rows",
-    "shown": "Showing {{shown}} of {{total}}"
+    "shown": "Showing {{shown}} of {{total}}",
+    "mayStay_one": "and 1 open row that does not stop the confirmation, such as a missing punch",
+    "mayStay_other": "and {{count}} open rows that do not stop the confirmation, such as a missing punch"
   },
   "open": {
     "none": "Nothing needs your decision.",
@@ -557,7 +559,10 @@
       "PAYROLL_BUSY": "The pay run of that month is being processed. Wait a moment, then try again.",
       "OUT_OF_REACH": "This person is outside your access.",
       "SHEET_REOPENED": "The sheet of this day was reopened, so the day counts there again and the difference no longer waits. The list is updated."
-    }
+    },
+    "salaryMonth": "Salary that takes it",
+    "salaryMonthHint": "The earliest is chosen. Choose another month if the earliest will never have a run.",
+    "monthGone": "That salary no longer takes the difference, so the months were read again. Choose the salary once more."
   },
   "me": {
     "title": "My monthly sheet",

@@ -191,6 +191,12 @@ function Effects({ effects }: { effects: PayrollRunDeletion }) {
           ))}
           {free.length > 0 ? <dd className="text-muted-foreground">{t('drop.freeHelp')}</dd> : null}
         </div>
+        {(effects.attendance_differences ?? 0) > 0 ? (
+          <div>
+            <dt className="font-semibold">{t('drop.differences', { count: effects.attendance_differences })}</dt>
+            <dd>{t('drop.differencesHelp', { month: monthLabel(effects.month) })}</dd>
+          </div>
+        ) : null}
         <div>
           <dt className="font-semibold">{t('drop.stays')}</dt>
           <dd>{t('drop.staysText')}</dd>

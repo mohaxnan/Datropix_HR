@@ -4,7 +4,7 @@ import { http, HttpResponse, type RequestHandler } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { createMockApiClient } from '@/mocks/mockApiClient';
-import { approveRun, createPayrollDb, createPayrollHandlers } from '@/mocks/payrollHandlers';
+import { approveRun, createPayrollDb, createPayrollHandlers, sendRun } from '@/mocks/payrollHandlers';
 import { createPeopleDb } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
 import { type ConfirmedSheet, createAttendanceMock } from '@/mocks/runAttendanceMock';
@@ -374,13 +374,57 @@ describe('locking', () => {
   });
 });
 
+describe('walk 10, the small ones', () => {
+  it('a sent run no longer asks to review attendance before sending (s2)', async () => {
+    const api = await setup({ calculated: false });
+    api.confirm();
+    await api.calculate();
+    const slip = api.slip();
+    Object.assign(slip.facts, { missing_punch_days: 2 });
+    Object.assign(slip.facts.attendance!, { not_priced: ['MISSING_PUNCH'] });
+    slip.warnings = ['ATTENDANCE_NOT_PRICED'];
+    const open = api.show();
+    expect(await screen.findByText(/^Some attendance changed no pay\. Employees: 1\..*Review it before sending the run for approval\.$/)).toBeInTheDocument();
+    open.unmount();
+    sendRun(api.db, api.run);
+    api.show();
+    expect(await screen.findByText(/^Some attendance changed no pay\. Employees: 1\..*The run was sent without it.*settle it by hand\.$/)).toBeInTheDocument();
+    expect(screen.queryByText(/Review it before sending the run/)).toBeNull();
+  });
+
+  it('the comparison with last month failed once: said so with "try again", which then shows it (s5)', async () => {
+    let fail = true;
+    const api = await setup({
+      extra: [
+        http.get('*/v1/payroll/runs/:runId/comparison', () => {
+          if (!fail) return undefined;
+          fail = false;
+          return HttpResponse.json({ error: { code: 'INTERNAL', message: 'x', request_id: null, details: [] } }, { status: 500 });
+        }),
+      ],
+    });
+    const { user } = api.show();
+    const again = await screen.findByRole('button', { name: 'Try again' });
+    expect(screen.getByText('The comparison with the previous month failed.')).toBeInTheDocument();
+    await user.click(again);
+    await waitFor(() => expect(screen.queryByText('The comparison with the previous month failed.')).toBeNull());
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+});
+
 describe('adding overtime', () => {
   it('warns before saving when the sheet already pays overtime of this employee', async () => {
     const api = await setup();
     const { user } = api.show();
     const buttons = await screen.findAllByRole('button', { name: new RegExp(`^Add: Hours .*${api.first.full_name_en}`) });
     await user.click(buttons.find((button) => button.dataset.add === 'OVERTIME')!);
-    expect(await within(await screen.findByRole('dialog')).findByText(/has overtime accepted on the attendance sheet \(2:00 h\)/)).toBeInTheDocument();
+    const dialog = within(await screen.findByRole('dialog'));
+    const warning = await dialog.findByText(/has overtime accepted on the attendance sheet \(2:00 h\)/);
+    // Beside the hours, before the note and the files: in sight before saving (walk 10, fault 5).
+    const hours = dialog.getByLabelText(/^Overtime hours/);
+    const note = dialog.getByLabelText(/^Note/);
+    expect(hours.compareDocumentPosition(warning) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(warning.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('for somebody without it: only the hint; from live attendance: nothing', async () => {
@@ -426,6 +470,51 @@ describe('the payslip', () => {
     expect(screen.getByText(/^Some attendance changed no pay\./)).toHaveTextContent(
       'Some attendance changed no pay. Days with a missing punch: 2 · Overtime not paid: 1:30 h. Review it before approval.',
     );
+  });
+
+  it('the line of a difference opens its days and reasons, for whoever may read the sheet (walk 10, s1)', async () => {
+    const day = (status: 'PRESENT' | 'ABSENT') => ({
+      status,
+      absence_excused: false,
+      check_in: null,
+      check_out: null,
+      early_leave_minutes: 0,
+      late_minutes: 0,
+      leave_type_code: null,
+      minutes_waived: false,
+      missing_punch: false,
+      overtime_accepted_minutes: 0,
+      overtime_refused_minutes: 0,
+      overtime_waiting_minutes: 0,
+      short_minutes: 0,
+    });
+    const read = vi.fn();
+    const api = await setup({
+      calculated: false,
+      extra: [
+        http.get('*/v1/time/sheet-differences/:id', ({ params }) => {
+          read(params.id);
+          return HttpResponse.json({ id: params.id, work_date: '2026-10-14', before: day('ABSENT'), after: day('PRESENT'), cause: 'LEAVE_APPROVED', reason: 'إجازة اعتُمدت بعد التأكيد', employee: api.first });
+        }),
+      ],
+    });
+    api.confirm();
+    api.db.attendance.differences.set(api.first.id, [{ month: '2026-10', amount: 20_000 }]);
+    await api.calculate();
+    const page = <PayslipPage runId={api.run.id} employeeId={api.first.id} />;
+    const without = renderScreen(page, { client: api.client, permissions: ALL, locale: 'en' });
+    await screen.findByText('Attendance comes from the confirmed sheet.');
+    expect(screen.queryByText(/^The 1 day of the difference of/)).toBeNull();
+    without.unmount();
+
+    const { user } = renderScreen(page, { client: api.client, permissions: grantedPermissions([...READ, PERMISSION.timeSheetReview]), locale: 'en' });
+    const fold = await screen.findByText(/^The 1 day of the difference of October 2026/);
+    expect(read).not.toHaveBeenCalled();
+    await user.click(fold);
+    expect(await screen.findByText(/^Was: Absent/)).toBeInTheDocument();
+    expect(screen.getByText(/^Now: Present/)).toBeInTheDocument();
+    expect(screen.getByText(/إجازة اعتُمدت بعد التأكيد/)).toBeInTheDocument();
+    expect(read).toHaveBeenCalledTimes(1);
   });
 
   it('a payslip from before says nothing about a sheet', () => {

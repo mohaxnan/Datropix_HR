@@ -598,7 +598,25 @@ export function EntryDialog({
               {(control) => <Input {...control} ref={valueRef} inputMode="decimal" dir="ltr" value={values.amount} onChange={(event) => setAmount(event.target.value)} />}
             </Field>
           )}
-          {overtime ? null : (
+          {/*
+            Beside the hours, before saving (walk 10, fault 5): at the end of the dialog it stood below the files and
+            the preview, out of sight. Always mounted, so a screen reader announces it when the answer comes.
+          */}
+          {overtime ? (
+            <div role="status" aria-live="polite" className="-mt-2 flex flex-col gap-2 empty:hidden">
+              {fromSheet && !saved ? (
+                alsoOnSheet.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">{t('runAttendance.hint')}</p>
+                ) : (
+                  <InlineMessage tone="warning">
+                    {people
+                      ? t('runAttendance.warnMany', { names: namesOf(alsoOnSheet) })
+                      : t('runAttendance.warnOne', { h: t('payslip.hours', { h: formatHours(fromSheet.get(values.employee_id) ?? 0) }) })}
+                  </InlineMessage>
+                )
+              ) : null}
+            </div>
+          ) : (
             <Button type="button" variant="ghost" size="sm" className="-mt-2 self-start text-primary max-sm:h-11" onClick={switchUnit}>
               {t(inDays ? 'entries.useAmount' : 'entries.useDays')}
             </Button>
@@ -666,17 +684,6 @@ export function EntryDialog({
               </p>
             ) : null}
           </InlineMessage>
-        ) : null}
-        {fromSheet && !saved ? (
-          alsoOnSheet.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{t('runAttendance.hint')}</p>
-          ) : (
-            <InlineMessage tone="warning">
-              {people
-                ? t('runAttendance.warnMany', { names: namesOf(alsoOnSheet) })
-                : t('runAttendance.warnOne', { h: t('payslip.hours', { h: formatHours(fromSheet.get(values.employee_id) ?? 0) }) })}
-            </InlineMessage>
-          )
         ) : null}
         {twice.length > 0 && !saved ? (
           <InlineMessage tone="warning">{people ? t('many.dup', { names: namesOf(twice) }) : t('pre.dup')}</InlineMessage>
