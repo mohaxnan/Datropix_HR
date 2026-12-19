@@ -36,13 +36,39 @@ export interface RunRequest {
   reload: () => void;
 }
 
-/** Reads the run's last request, again with every new status of the run: its steps show how far the approval is (T-0235). */
+/**
+ * Where the run stands towards its approval, as far as reading the request goes (q563-3). `none`: nothing to read (a
+ * draft, or a run that was never sent). `back`: sent and open again; only the request says whether it was returned or
+ * rejected and with which note. `waiting`: sent, not decided. `decided`: approved or locked; the request no longer changes.
+ */
+export type RequestPhase = 'none' | 'back' | 'waiting' | 'decided';
+
+export function requestPhase(run: Pick<PayrollRun, 'status' | 'approval_request_id'>): RequestPhase {
+  if (!run.approval_request_id) return 'none';
+  switch (run.status) {
+    case 'DRAFT':
+      return 'none';
+    case 'CALCULATED':
+      return 'back';
+    case 'REVIEWED':
+      return 'waiting';
+    case 'APPROVED':
+    case 'LOCKED':
+      return 'decided';
+  }
+}
+
+/**
+ * Reads the run's last request only while it is waiting for its approval or past it, or came back from it: its steps
+ * show how far the approval is (T-0235). Read again when the phase changes, not when an approved run is locked.
+ */
 export function useRunRequest(run: Pick<PayrollRun, 'status' | 'approval_request_id'>): RunRequest {
   const client = useApiClient();
-  const id = run.status === 'DRAFT' ? null : run.approval_request_id;
+  const phase = requestPhase(run);
+  const id = phase === 'none' ? null : run.approval_request_id;
   const { state, reload } = useApiLoad<RequestDetail | null>(
     () => (id ? approvalsApi.getRequest(client, id) : Promise.resolve({ data: null, response: new Response() })),
-    [client, id, run.status],
+    [client, id, phase],
   );
   return { id, state, reload };
 }

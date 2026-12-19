@@ -184,6 +184,7 @@
     "employees": "Employees",
     "salaries": "Fixed salaries",
     "additions": "Additions this month",
+    "splitLoading": "Loading…",
     "gross": "Total earnings",
     "deductions": "Total deductions",
     "net": "Net pay",

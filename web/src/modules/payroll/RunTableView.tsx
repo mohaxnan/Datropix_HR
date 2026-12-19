@@ -7,6 +7,7 @@ import { useOptionalSession } from '@/modules/auth/session';
 import {
   type ColumnId,
   DEFAULT_VIEW,
+  type ExtraColumn,
   FILTER_FACTS,
   type FilterFact,
   type FilterOption,
@@ -85,6 +86,7 @@ export function TableTools({
   wide,
   view,
   offered,
+  extraOffered,
   labelOf,
   onView,
   filters,
@@ -94,6 +96,8 @@ export function TableTools({
   wide: boolean;
   view: TableView;
   offered: readonly ColumnId[];
+  /** What this run lets the reader add to the grouped table (only what the server sends). */
+  extraOffered: readonly ExtraColumn[];
   labelOf: (id: ColumnId) => string;
   onView: (next: TableView) => void;
   filters: Filters;
@@ -118,7 +122,7 @@ export function TableTools({
       {wide ? <LayoutSwitch layout={view.layout} onLayout={(layout) => onView({ ...view, layout })} /> : null}
       {!wide ? (
         <PhoneSort sort={view.sort} offered={offered} labelOf={labelOf} onSort={(sort) => onView({ ...view, sort })} />
-      ) : view.layout === 'compact' ? (
+      ) : view.layout === 'compact' || extraOffered.length > 0 ? (
         <Button type="button" variant="outline" aria-expanded={open === 'columns'} onClick={() => toggle('columns')}>
           <Columns3Icon aria-hidden="true" />
           {t('facts.choose')}
@@ -126,6 +130,16 @@ export function TableTools({
       ) : null}
       {open === 'filters' && options ? (
         <FilterFields filters={filters} options={options} onFilters={onFilters} />
+      ) : null}
+      {wide && view.layout === 'grouped' && open === 'columns' && extraOffered.length > 0 ? (
+        // The items and the totals are the table itself; the reader adds what he wants to read beside them.
+        <ColumnPanel
+          columns={view.extra}
+          offered={extraOffered}
+          labelOf={labelOf}
+          onChange={(extra, hidden) => onView({ ...view, extra, sort: hidden && view.sort?.by === hidden ? null : view.sort })}
+          onReset={() => onView({ ...view, extra: DEFAULT_VIEW.extra })}
+        />
       ) : null}
       {wide && view.layout === 'compact' && open === 'columns' ? (
         <ColumnPanel
@@ -138,7 +152,7 @@ export function TableTools({
           ]}
           // Nobody can see any more what the table is sorted by when that column is hidden.
           onChange={(columns, hidden) => onView({ ...view, columns, sort: hidden && view.sort?.by === hidden ? null : view.sort })}
-          onReset={() => onView({ ...DEFAULT_VIEW, layout: view.layout })}
+          onReset={() => onView({ ...DEFAULT_VIEW, layout: view.layout, extra: view.extra })}
         />
       ) : null}
       {options && active.length > 0 ? (

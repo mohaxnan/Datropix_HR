@@ -170,7 +170,7 @@ describe('columns', () => {
   });
 
   it('a remembered item this run does not have is left out with a note, and stays remembered', async () => {
-    saveView(ME, { layout: 'compact', columns: ['net', 'DEDUCTION:TRAFFIC_FINE'], sort: { by: 'DEDUCTION:TRAFFIC_FINE', down: true } });
+    saveView(ME, { ...DEFAULT_VIEW, layout: 'compact', columns: ['net', 'DEDUCTION:TRAFFIC_FINE'], sort: { by: 'DEDUCTION:TRAFFIC_FINE', down: true } });
     const page = await setup();
     const { user } = await page.open();
     expect(page.heads()).toHaveLength(2);
@@ -181,9 +181,11 @@ describe('columns', () => {
   });
 
   it('each person has his own view; only column ids are stored, and broken storage gives the standard table', () => {
-    saveView('a', { layout: 'compact', columns: ['net', 'EARNING:HOUSING'], sort: { by: 'net', down: true } });
-    expect(window.localStorage.getItem(viewKey('a'))).toBe('{"layout":"compact","columns":["net","EARNING:HOUSING"],"sort":{"by":"net","down":true}}');
-    expect(loadView('a')).toEqual({ layout: 'compact', columns: ['net', 'EARNING:HOUSING'], sort: { by: 'net', down: true } });
+    saveView('a', { layout: 'compact', columns: ['net', 'EARNING:HOUSING'], extra: ['jobTitle', 'diff'], sort: { by: 'net', down: true } });
+    expect(window.localStorage.getItem(viewKey('a'))).toBe(
+      '{"layout":"compact","columns":["net","EARNING:HOUSING"],"extra":["jobTitle","diff"],"sort":{"by":"net","down":true}}',
+    );
+    expect(loadView('a')).toEqual({ layout: 'compact', columns: ['net', 'EARNING:HOUSING'], extra: ['jobTitle', 'diff'], sort: { by: 'net', down: true } });
     expect(loadView('b')).toEqual(DEFAULT_VIEW);
     expect(DEFAULT_VIEW.layout).toBe('grouped');
     // Nobody signed in: nothing is written, so nothing is shared (q493-2).
@@ -193,7 +195,11 @@ describe('columns', () => {
     expect(loadView(undefined)).toEqual(DEFAULT_VIEW);
     // A view kept before T-0235 has no layout: it opens grouped, with the columns kept for the compact table.
     window.localStorage.setItem(viewKey('a'), '{"columns":["net","net","x y",5],"sort":{"by":"nothing"}}');
-    expect(loadView('a')).toEqual({ layout: 'grouped', columns: ['net'], sort: null });
+    // ... and, kept before slice 2, with the standard additions of the grouped table (last month's difference).
+    expect(loadView('a')).toEqual({ layout: 'grouped', columns: ['net'], extra: ['diff'], sort: null });
+    // Only known additions are kept, each once; the payment method is in the table already and never one of them.
+    window.localStorage.setItem(viewKey('a'), '{"columns":[],"extra":["department","department","payment","net",7]}');
+    expect(loadView('a').extra).toEqual(['department']);
     window.localStorage.setItem(viewKey('a'), '{');
     expect(loadView('a')).toEqual(DEFAULT_VIEW);
   });

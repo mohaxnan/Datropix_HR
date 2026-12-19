@@ -15,14 +15,15 @@ import { usePayrollTranslation } from './usePayrollTranslation';
 export function RunRowMenu({
   runId,
   employeeId,
-  name,
+  whoseIds,
   hasPayslip,
   onOpen,
   onAdd,
 }: {
   runId: string;
   employeeId: string;
-  name: string;
+  /** The ids of the elements in the row that show whose row it is (his name, his employee number). */
+  whoseIds: string;
   hasPayslip: boolean;
   onOpen: () => void;
   /** Null: the reader may not add to this run, or it is closed. */
@@ -32,8 +33,10 @@ export function RunRowMenu({
   const permissions = usePermissions();
   return (
     <DropdownMenu>
+      {/* Name and number are the button's description, not its label: a screen reader tells the rows' menus apart (also
+          for a reader who sees no names), and the name stays the label of one button only, the one that opens his pay. */}
       <DropdownMenuTrigger asChild>
-        <Button type="button" variant="ghost" size="icon" className="size-8 shrink-0" aria-label={t('rowMenu.label', { name })}>
+        <Button type="button" variant="ghost" size="icon" className="size-8 shrink-0" aria-label={t('rowMenu.label')} aria-describedby={whoseIds}>
           <EllipsisVerticalIcon aria-hidden="true" />
         </Button>
       </DropdownMenuTrigger>

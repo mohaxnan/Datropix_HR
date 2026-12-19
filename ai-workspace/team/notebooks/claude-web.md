@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-web
 
-> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-19 (T-0231 web, money that waits is named)
+> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-19 (T-0235 web slice 2, sticky head and added columns)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `web/**`, `packages/i18n/**`, `packages/design-tokens/**`, `packages/date-utils/**` (`packages/ui/**` if created).
@@ -1118,3 +1118,16 @@
 - `RunRowMenu` (⋮) in the row header on a wide screen, label without the name ("إجراءات أخرى") so `/name/` queries in old tests stay unique.
 - Tests that test the compact table on a wide screen store `layout: 'compact'` for `member-1` (session mocked) before rendering.
 - Basic's printed name in the mock is «الراتب الأساسي», not «الأساسي» (that is the compact column's name).
+
+## 70. 2026-12-19 — T-0235 web slice 2: sticky head, added columns, last month (IN REVIEW, branch `task/T-0235-s2-web`)
+- `TableView.extra` (`EXTRA_COLUMNS` = department, jobTitle, nationality, workDays, diff; default `['diff']`): what the reader adds to
+  the grouped table. `extraOffered(facts, previous)` in `groupedTable.ts`; `groupedColumns(..., { diff })` puts it after the net.
+  A `TableView` literal in a test must now carry `extra` (spread `DEFAULT_VIEW`).
+- Sticky head needs a frame that scrolls vertically itself: `RunTableRegion bounded` (`max-h-dvh overflow-auto`, print unbounded) +
+  `thead sticky top-0 z-20`. Arbitrary values (`max-h-[…]`) are refused by our lint: use scale utilities.
+- Row ⋮: `aria-describedby` = ids of the name button and the code (`rowNameId`, `rowCodeId`). Never a hidden copy of the name: old
+  tests use `getByText(name)`, which also finds hidden text.
+- `requestPhase(run)` in `ReturnedRun.tsx` decides whether the request is read; the load key is the phase, not the status.
+- Tiles: `splitting` keeps salaries/additions with a placeholder while `/columns` loads; without a split the gross tile is `col-span-2`.
+- This sandbox: no `for` loops/`$?` in Bash, no `cd … && git` (use `git -C`), eslint must run with cwd = `web/` (else "outside base path").
+  Own `npm ci --ignore-scripts` at the worktree root (~5 min); tsc ~2 min; payroll files 15–35 s each.
