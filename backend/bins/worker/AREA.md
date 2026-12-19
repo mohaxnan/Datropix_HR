@@ -12,7 +12,7 @@ it until a shutdown signal.
 | Item | Where | Notes |
 |------|-------|-------|
 | `main` | `src/main.rs` | `WorkerProcessConfig` → `runtime::telemetry::init` → lazy pool → `jobs::Worker::run(shutdown_signal)` → close pool → exit 0 |
-| `registry()` | `src/main.rs` | composition root: modules register job kinds, external writes, subscriptions, system tasks (today: built-ins + `approvals.step.timeout`, T-0113) |
+| `registry()` | `src/main.rs` | composition root: modules register job kinds, external writes, subscriptions, system tasks (today: built-ins + `approvals.step.timeout`, T-0113). The decision jobs of the request kinds are subscribed from `approvals::kinds::decision_jobs()` (T-0234); each module's handler is still registered here by hand (own ports) |
 | `WorkerProcessConfig` | `src/config.rs` | `RuntimeConfig` + `DATABASE_URL` (required; role `app_worker` — the deploy injects the worker's own secret, infra/modules/platform/ecs.tf) |
 | Environment | root `.env.example` (T-0008 + T-0035 blocks) | `APP_ENV`, `LOG_LEVEL`, `SHUTDOWN_TIMEOUT_SECONDS` (= job grace period), `DATABASE_URL` |
 

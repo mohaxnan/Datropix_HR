@@ -46,10 +46,7 @@ fn every_builtin_type_is_classified_and_money_types_never_auto_approve() {
     );
     // Every classified code is a real built-in type (no stale entry).
     let codes: Vec<&str> = types.iter().map(|t| t.code).collect();
-    for code in approvals::money::MONEY_TYPES
-        .iter()
-        .chain(approvals::money::OTHER_BUILTIN_TYPES)
-    {
+    for code in approvals::kinds::codes() {
         assert!(codes.contains(code), "{code} listed but not wired");
     }
 }
