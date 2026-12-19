@@ -1,0 +1,368 @@
+import { BanIcon } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link } from '@/app/router';
+import { Button } from '@/components/ui/button';
+import { InlineMessage } from '@/components/ui/field';
+import { useApiClient } from '@/lib/api';
+import { callApi } from '@/lib/apiResult';
+import { useDateFormatters } from '@/lib/date';
+import { PERMISSION, usePermissions } from '@/lib/permissions';
+import { Notice, usePick } from '@/modules/approvals/approvalsUi';
+import { EOS_PATHS } from '@/modules/eos/paths';
+import { PEOPLE_PATHS } from '@/modules/people/paths';
+import { DeleteEntryDialog } from '../EntryDialog';
+import { payrollApi } from '../payrollApi';
+import type { AllowedByCourt as Allowed, PayrollRun, RunEntry, SendingStop, StopEntry } from '../payrollTypes';
+import { Sar, useLineLabel } from '../payrollUi';
+import { usePayrollTranslation } from '../usePayrollTranslation';
+import { AllowedByCourt } from './AllowedByCourt';
+import { EntryConsentDialog } from './ConsentDialogs';
+import { CourtDecisionDialog } from './CourtDecisions';
+import { MoveEntryDialog } from './MoveEntryDialog';
+
+export interface LoadedStops {
+  /** Null while not known: not read yet, or it could not be read. */
+  items: readonly SendingStop[] | null;
+  /** Above half with a court decision; nobody is stopped by these. */
+  allowed: readonly Allowed[];
+  failed: boolean;
+  /** Where and how often the run was refused because of them; each refusal takes the focus. */
+  refused: { at: 'send' | 'lock'; count: number } | null;
+  refresh: () => Promise<readonly SendingStop[] | null>;
+  refuse: (at: 'send' | 'lock') => void;
+}
+
+/** Who stops this run from being sent. Asked once it was calculated, and again when it moves. */
+export function useSendingStops({ id, status, calculated_at, needs_recalculation }: PayrollRun): LoadedStops {
+  const client = useApiClient();
+  const [items, setItems] = useState<readonly SendingStop[] | null>(null);
+  const [allowed, setAllowed] = useState<readonly Allowed[]>([]);
+  const [failed, setFailed] = useState(false);
+  const [refused, setRefused] = useState<LoadedStops['refused']>(null);
+  const turn = useRef(0);
+  const calculated = calculated_at !== null;
+  const refresh = useCallback(async () => {
+    turn.current += 1;
+    const mine = turn.current;
+    const outcome = await callApi(() => payrollApi.sendingStops(client, id));
+    if (mine === turn.current) {
+      setFailed(!outcome.ok);
+      setItems(outcome.ok ? outcome.data.items : null);
+      setAllowed(outcome.ok ? (outcome.data.allowed_by_court ?? []) : []);
+    }
+    return outcome.ok ? outcome.data.items : null;
+  }, [client, id]);
+  useEffect(() => {
+    if (calculated) void refresh();
+    else {
+      setItems([]);
+      setAllowed([]);
+      setFailed(false);
+    }
+    return () => {
+      turn.current += 1;
+    };
+  }, [refresh, calculated, status, calculated_at, needs_recalculation]);
+  // Calculated again: the refusal was about the old numbers.
+  useEffect(() => setRefused(null), [calculated_at]);
+  const refuse = useCallback((at: 'send' | 'lock') => setRefused((prev) => ({ at, count: (prev?.count ?? 0) + 1 })), []);
+  return { items, allowed, failed, refused, refresh, refuse };
+}
+
+interface StopsProps {
+  run: PayrollRun;
+  /** The entries of the run. */
+  entries: readonly RunEntry[];
+  editable: boolean;
+  onEdited: (before: RunEntry, after: RunEntry) => void;
+  onDeleted: (entry: RunEntry) => void;
+  /** Somebody else changed an entry or the run: both are read again. */
+  onStale: () => void;
+}
+
+type Open =
+  | { what: 'move'; stop: SendingStop; entry: StopEntry }
+  | { what: 'consent'; stop: SendingStop; entry: StopEntry }
+  | { what: 'delete'; stop: SendingStop; entry: StopEntry }
+  | { what: 'court'; stop: SendingStop };
+
+/** Before the run is sent: each person who stops it, why, how much, and each way to repair it. */
+export function SendingStops({ stops, ...props }: StopsProps & { stops: LoadedStops }) {
+  const { t } = usePayrollTranslation();
+  const box = useRef<HTMLElement>(null);
+  const [said, setSaid] = useState<string | null>(null);
+  const { items, refused, failed } = stops;
+  const count = refused?.count ?? 0;
+  useEffect(() => {
+    if (count > 0) box.current?.focus();
+  }, [count]);
+  // After the new calculation the message about the last step is history.
+  useEffect(() => setSaid(null), [props.run.calculated_at]);
+  const list = items ?? [];
+  const unknown = failed && props.run.status === 'CALCULATED';
+  const byCourt = <AllowedByCourt items={stops.allowed} />;
+  if (list.length === 0 && !unknown) {
+    return (
+      <>
+        <Notice text={said} />
+        {byCourt}
+      </>
+    );
+  }
+  return (
+    <section
+      ref={box}
+      tabIndex={-1}
+      aria-labelledby="sending-stops"
+      className="mb-6 rounded-card outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+    >
+      <InlineMessage tone={unknown && !refused ? 'warning' : 'danger'} role={refused ? 'alert' : undefined}>
+        <h2 id="sending-stops" className="flex items-center gap-2 font-semibold">
+          <BanIcon className="size-4 shrink-0" aria-hidden="true" />
+          {t(refused?.at === 'lock' ? 'lock.refusedTitle' : refused ? 'send.refusedTitle' : unknown ? 'stops.unknownTitle' : 'stops.title')}
+        </h2>
+        {unknown ? (
+          <>
+            <p>{t('stops.unknown')}</p>
+            <Button type="button" size="sm" variant="outline" className="mt-2 max-md:h-11" onClick={() => void stops.refresh()}>
+              {t('approval.retry')}
+            </Button>
+          </>
+        ) : (
+          <p>{t(refused?.at === 'lock' ? 'stops.lockLead' : 'stops.lead', { count: new Set(list.map((stop) => stop.employee.id)).size })}</p>
+        )}
+      </InlineMessage>
+      {list.length > 0 ? (
+        <div className="mt-3">
+          <Notice text={said} />
+          {props.run.needs_recalculation ? (
+            <InlineMessage tone="info" className="mb-3">
+              {t('stops.recalculate')}
+            </InlineMessage>
+          ) : null}
+          <List
+            {...props}
+            items={list}
+            onSaid={(text) => {
+              setSaid(text);
+              void stops.refresh();
+            }}
+          />
+        </div>
+      ) : null}
+      {byCourt}
+    </section>
+  );
+}
+
+function List({ run, entries, editable, onEdited, onDeleted, onStale, items, onSaid }: StopsProps & { items: readonly SendingStop[]; onSaid: (text: string | null) => void }) {
+  const { t } = usePayrollTranslation();
+  const pick = usePick();
+  const lineLabel = useLineLabel();
+  const [open, setOpen] = useState<Open | null>(null);
+  const nameOf = ({ employee }: SendingStop) => pick(employee.full_name_ar, employee.full_name_en);
+  const labelOf = (entry: StopEntry) => lineLabel(entry);
+  const close = () => setOpen(null);
+  /** The stored entry behind the stop: its version and note. Gone meanwhile = nothing to open. */
+  const stored = open && open.what !== 'court' ? entries.find((entry) => entry.id === open.entry.entry_id) : undefined;
+  const stale = () => {
+    onStale();
+    onSaid(null);
+  };
+  return (
+    <>
+      <ul className="divide-y divide-border rounded-card border border-border bg-card">
+        {items.map((stop) => (
+          <li key={`${stop.employee.id}-${stop.code}`} className="flex flex-col gap-3 p-4 text-sm">
+            <h3 className="font-semibold">
+              {nameOf(stop)} <bdi dir="ltr" className="font-mono text-xs font-normal text-muted-foreground">{stop.employee.employee_code}</bdi>
+            </h3>
+            {stop.code === 'CONTRACT_ENDED' ? (
+              <ContractEnded stop={stop} />
+            ) : (
+              <>
+                {stop.code === 'DEDUCTIONS_OVER_HALF' ? <OverHalf stop={stop} /> : <p>{t('stops.consent')}</p>}
+                <ul className="flex flex-col gap-3">
+                  {stop.entries.map((entry) => (
+                    <li key={entry.entry_id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-input border border-border p-3">
+                      <p className="min-w-0 wrap-anywhere">
+                        <span className="font-medium">{labelOf(entry)}</span>
+                        {entry.days ? ` · ${t('payslip.days', { count: entry.days })}` : null}
+                        {' · '}
+                        <Sar halalas={entry.amount} unit />
+                      </p>
+                      {editable ? (
+                        <div className="flex flex-wrap gap-2">
+                          {stop.code === 'CONSENT_MISSING' ? (
+                            <>
+                              <Act label={t('consent.open')} of={`${labelOf(entry)}, ${nameOf(stop)}`} onClick={() => setOpen({ what: 'consent', stop, entry })} />
+                              <Act label={t('entries.remove')} of={`${labelOf(entry)}, ${nameOf(stop)}`} onClick={() => setOpen({ what: 'delete', stop, entry })} />
+                            </>
+                          ) : entry.can_split || entry.can_move ? (
+                            <Act
+                              label={t(entry.can_split ? 'move.openSplit' : 'move.open')}
+                              of={`${labelOf(entry)}, ${nameOf(stop)}`}
+                              onClick={() => setOpen({ what: 'move', stop, entry })}
+                            />
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+                {stop.code === 'DEDUCTIONS_OVER_HALF' && editable ? (
+                  <p>
+                    {t('stops.court')}{' '}
+                    <button type="button" className="inline-flex min-h-11 items-center text-primary underline underline-offset-4 sm:min-h-0" onClick={() => setOpen({ what: 'court', stop })}>
+                      {t('court.add')} <span className="sr-only">({nameOf(stop)})</span>
+                    </button>
+                  </p>
+                ) : null}
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+      {editable ? null : <p className="mt-2 text-sm text-muted-foreground">{t('stops.who')}</p>}
+      {open && open.what !== 'court' && !stored ? (
+        <InlineMessage tone="warning" role="alert" className="mt-3">
+          <p>{t('stops.entryGone')}</p>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="mt-2 max-md:h-11"
+            onClick={() => {
+              close();
+              stale();
+            }}
+          >
+            {t('approval.retry')}
+          </Button>
+        </InlineMessage>
+      ) : null}
+      {open?.what === 'move' && stored ? (
+        <MoveEntryDialog
+          run={run}
+          entry={stored}
+          stop={open.entry}
+          overBy={open.stop.over_by ?? 0}
+          label={labelOf(open.entry)}
+          onClose={(half) => {
+            close();
+            if (half) onSaid(t('move.leftHalf', { name: labelOf(open.entry) }));
+          }}
+          onEdited={onEdited}
+          onDeleted={onDeleted}
+          onStale={onStale}
+          onDone={(text) => {
+            close();
+            onSaid(text);
+          }}
+        />
+      ) : null}
+      {open?.what === 'consent' && stored ? (
+        <EntryConsentDialog
+          run={run}
+          entry={stored}
+          name={nameOf(open.stop)}
+          onClose={close}
+          onRefused={stale}
+          onSaved={(before, after) => {
+            close();
+            onEdited(before, after);
+            onSaid(t('consent.saved'));
+          }}
+        />
+      ) : null}
+      {open?.what === 'delete' && stored ? (
+        <DeleteEntryDialog
+          entry={stored}
+          month={run.month}
+          onClose={close}
+          onRefused={stale}
+          onDeleted={() => {
+            close();
+            onDeleted(stored);
+            onSaid(t('saved.deleted'));
+          }}
+        />
+      ) : null}
+      {open?.what === 'court' ? (
+        <CourtDecisionDialog
+          employeeId={open.stop.employee.id}
+          name={nameOf(open.stop)}
+          onClose={close}
+          onSaved={() => {
+            close();
+            onSaid(t('court.saved'));
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function Act({ label, of, onClick }: { label: string; of: string; onClick: () => void }) {
+  return (
+    <Button type="button" size="sm" variant="outline" className="max-md:h-11" onClick={onClick}>
+      {label} <span className="sr-only">({of})</span>
+    </Button>
+  );
+}
+
+function OverHalf({ stop }: { stop: SendingStop }) {
+  const { t } = usePayrollTranslation();
+  const sum = (label: string, halalas: number | null, strong = false) => (
+    <div>
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className={strong ? 'font-semibold text-danger-fg' : 'font-semibold'}>
+        <Sar halalas={halalas ?? 0} unit />
+      </dd>
+    </div>
+  );
+  return (
+    <>
+      <p>{t('stops.overHalf')}</p>
+      <dl className="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-3">
+        {sum(t('stops.taken'), stop.amount)}
+        {sum(t('stops.limit'), stop.limit)}
+        {sum(t('stops.overBy'), stop.over_by, true)}
+      </dl>
+      {stop.entries.length > 0 ? <p>{t('stops.repair')}</p> : <p>{t('stops.noEntries')}</p>}
+    </>
+  );
+}
+
+/** Renew, or his last day. What Art. 37 means for a non-Saudi is for HR to decide. */
+function ContractEnded({ stop }: { stop: SendingStop }) {
+  const { t } = usePayrollTranslation();
+  const dates = useDateFormatters();
+  const { can } = usePermissions();
+  const { id } = stop.employee;
+  const link = 'inline-flex min-h-11 items-center text-primary underline underline-offset-4 sm:min-h-0';
+  return (
+    <>
+      <p>{t('stops.contractEnded', { date: stop.contract_ended_on ? dates.civil(stop.contract_ended_on) : '' })}</p>
+      <ul className="flex list-disc flex-col gap-1 ps-5">
+        <li>
+          {t('stops.stayed')}{' '}
+          {can(PERMISSION.employeeRead) ? (
+            <Link href={PEOPLE_PATHS.employeeContract(id)} className={link}>
+              {t('payMonth.fix.contract')}
+            </Link>
+          ) : null}
+        </li>
+        <li>
+          {t('stops.left')}{' '}
+          {can(PERMISSION.eosManage) ? (
+            <Link href={`${EOS_PATHS.calculator}?employee=${encodeURIComponent(id)}`} className={link}>
+              {t('stops.endService')}
+            </Link>
+          ) : null}
+        </li>
+      </ul>
+      {stop.article_37 ? <InlineMessage tone="info">{t('stops.article37')}</InlineMessage> : null}
+    </>
+  );
+}

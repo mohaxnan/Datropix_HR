@@ -689,6 +689,26 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT r.tenant_id, r.id, e.id, 'QA1', 31, 31, 100, 0, 100, 0, '[]', '{}' FROM r, e"
         ),
     },
+    // T-0229: a court decision and a consent, each with an employee of its own.
+    TenantTable {
+        name: "public.payroll_court_decisions",
+        insert: with_params!(
+            employee_cte!(),
+            " INSERT INTO payroll_court_decisions (tenant_id, employee_id, reference, decided_on, share_bp, \
+             created_by_membership_id) \
+             SELECT e.tenant_id, e.id, p.marker, DATE '2026-01-01', 6000, p.membership_id FROM e, p"
+        ),
+    },
+    TenantTable {
+        name: "public.payroll_difference_consents",
+        insert: with_params!(
+            employee_cte!(),
+            " INSERT INTO payroll_difference_consents (tenant_id, employee_id, month, amount, difference_ids, \
+             consent_on, created_by_membership_id) \
+             SELECT e.tenant_id, e.id, DATE '2026-01-01', -100, ARRAY[e.id], DATE '2026-02-01', p.membership_id \
+             FROM e, p"
+        ),
+    },
     // T-0203: the corrected payslip and its run are created in the same statement.
     TenantTable {
         name: "public.payroll_payslip_corrections",
@@ -762,6 +782,18 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                     SELECT tenant_id, id, 'LOAN', 1000, 1, DATE '2027-01-01' FROM e RETURNING tenant_id, id, employee_id) \
              INSERT INTO loan_change_requests (tenant_id, loan_id, employee_id, kind, reason, requested_by_membership_id) \
              SELECT n.tenant_id, n.id, n.employee_id, 'POSTPONE', p.marker, p.membership_id FROM n, p"
+        ),
+    },
+    TenantTable {
+        name: "public.loan_consents",
+        insert: with_params!(
+            employee_cte!(),
+            ", n AS (INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month) \
+                    SELECT tenant_id, id, 'LOAN', 1000, 1, DATE '2027-01-01' FROM e RETURNING tenant_id, id) \
+             INSERT INTO loan_consents (tenant_id, loan_id, seq, answer, principal, installment, month, together, \
+             monthly_wage, share_bp, limit_bp, loans, answered_by_membership_id) \
+             SELECT n.tenant_id, n.id, 1, 'AGREED', 1000, 1000, DATE '2027-01-01', 1000, 5000, 2000, 1000, \
+                    jsonb_build_array(p.marker), p.membership_id FROM n, p"
         ),
     },
     TenantTable {
@@ -1855,6 +1887,42 @@ pub const FK_PROBES: &[FkProbe] = &[
                     by_membership_id) SELECT $2, s.id, s.run_id, s.employee_id, 99, 'NOT_RECEIVED', $1::uuid \
                     FROM payroll_salary_places s WHERE s.tenant_id = $2 ORDER BY s.id LIMIT 1",
     },
+    // T-0229: one decision in force per employee, so the probes take somebody without one.
+    FkProbe {
+        constraint: "public.payroll_court_decisions.payroll_court_decisions_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO payroll_court_decisions (tenant_id, employee_id, reference, decided_on, share_bp, \
+                    created_by_membership_id) VALUES ($2, $1::uuid, 'probe', DATE '2026-01-01', 6000, $3)",
+    },
+    FkProbe {
+        constraint: "public.payroll_court_decisions.payroll_court_decisions_created_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO payroll_court_decisions (tenant_id, employee_id, reference, decided_on, share_bp, \
+                    created_by_membership_id) SELECT $2, e.id, 'probe', DATE '2026-01-01', 6000, $1::uuid \
+                    FROM employees e WHERE e.tenant_id = $2 AND NOT EXISTS (SELECT 1 FROM payroll_court_decisions d \
+                    WHERE d.tenant_id = e.tenant_id AND d.employee_id = e.id AND d.ended_at IS NULL) \
+                    ORDER BY e.id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_court_decisions.payroll_court_decisions_ended_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE payroll_court_decisions SET ended_at = now(), ended_by_membership_id = $1::uuid \
+                    WHERE tenant_id = $2 AND id = (SELECT id FROM payroll_court_decisions WHERE tenant_id = $2 \
+                    AND ended_at IS NULL ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.payroll_difference_consents.payroll_difference_consents_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO payroll_difference_consents (tenant_id, employee_id, month, amount, difference_ids, \
+                    created_by_membership_id) VALUES ($2, $1::uuid, DATE '2026-01-01', -100, ARRAY[$2::uuid], $3)",
+    },
+    FkProbe {
+        constraint: "public.payroll_difference_consents.payroll_difference_consents_created_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO payroll_difference_consents (tenant_id, employee_id, month, amount, difference_ids, \
+                    created_by_membership_id) SELECT $2, e.id, DATE '2026-01-01', -100, ARRAY[e.id], $1::uuid \
+                    FROM employees e WHERE e.tenant_id = $2 ORDER BY e.id LIMIT 1",
+    },
     // T-0203: the correction of a payslip. Its run and employee are one key; A's own payslip is made beside
     // the probe of the other key.
     FkProbe {
@@ -2162,6 +2230,22 @@ pub const FK_PROBES: &[FkProbe] = &[
                     AND status = 'APPROVED' ORDER BY id LIMIT 1)",
     },
     FkProbe {
+        constraint: "public.loan_consents.loan_consents_loan_fk",
+        target: FkTarget::Loan,
+        statement: "INSERT INTO loan_consents (tenant_id, loan_id, seq, answer, principal, installment, month, together, \
+                    monthly_wage, share_bp, limit_bp, loans, answered_by_membership_id) VALUES ($2, $1::uuid, 99, \
+                    'AGREED', 1000, 1000, DATE '2027-01-01', 1000, 5000, 2000, 1000, '[]', $3)",
+    },
+    // seq 100: the loan picked may already have an answer.
+    FkProbe {
+        constraint: "public.loan_consents.loan_consents_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO loan_consents (tenant_id, loan_id, seq, answer, principal, installment, month, together, \
+                    monthly_wage, share_bp, limit_bp, loans, answered_by_membership_id) SELECT $2, id, 100, 'AGREED', \
+                    1000, 1000, DATE '2027-01-01', 1000, 5000, 2000, 1000, '[]', $1::uuid \
+                    FROM loans WHERE tenant_id = $2 ORDER BY id LIMIT 1",
+    },
+    FkProbe {
         constraint: "public.loan_disbursement_corrections.loan_disbursement_corrections_loan_fk",
         target: FkTarget::Loan,
         statement: "INSERT INTO loan_disbursement_corrections (tenant_id, loan_id, seq, paid_on, method, reason, \
@@ -2386,6 +2470,15 @@ pub const FK_PROBES: &[FkProbe] = &[
                     objection_deadline = DATE '2027-01-01', deduct_month = DATE '2027-02-01', objection_status = 'REJECTED', \
                     objection_text = 'probe', objected_at = now(), answered_at = now(), \
                     answered_by_membership_id = $1::uuid, answer_reason = 'probe' WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM custody_damage_cases WHERE tenant_id = $2 AND status = 'OPEN' ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.custody_damage_cases.custody_damage_cases_told_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE custody_damage_cases SET status = 'CHARGED', decided_at = now(), decided_by_membership_id = $3, \
+                    decision_reason = 'probe', charge_amount = 1000, due_amount = 1000, recovery = 'DIRECT', \
+                    told_on = DATE '2026-12-01', told_via = 'SIGNED_PAPER', told_recorded_by_membership_id = $1::uuid, \
+                    court_deadline = DATE '2026-12-22', objection_deadline = DATE '2026-12-31' WHERE tenant_id = $2 \
                     AND id = (SELECT id FROM custody_damage_cases WHERE tenant_id = $2 AND status = 'OPEN' ORDER BY id LIMIT 1)",
     },
     FkProbe {

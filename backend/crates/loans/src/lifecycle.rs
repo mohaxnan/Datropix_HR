@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
+use crate::consent;
 use crate::loans::{
     CompletedVia, EarlySettlement, InstallmentStatus, LOAN_SETTLED, Loan, LoanInstallment,
     LoanStage, LoanStatus, PayoutMethod, complete_if_done, format_month, load, lock, parse_month,
@@ -127,6 +128,10 @@ pub struct ReschedulePreview {
     pub after: Vec<PlannedInstallment>,
     pub checks: Vec<EligibilityCheck>,
     pub ok: bool,
+    /// HR cannot save this plan: it takes more than before, above the limit, and the employee's consent is
+    /// missing (409 `consent` CONSENT_REQUIRED, T-0228). He can ask for the plan himself.
+    #[serde(default)]
+    pub consent_missing: bool,
 }
 
 /// A partial payment settles the LAST installments first or lowers every remaining one.
@@ -363,7 +368,8 @@ async fn audit_change(
 // --- disburse -----------------------------------------------------------------------------------
 
 /// Records the payment of an approved loan (spec 13 §4.2). Needs `loans.loan.disburse` on the
-/// employee, never on one's own loan. 409 NOT_APPROVED / ALREADY_DISBURSED / NO_PAYOUT_NEEDED.
+/// employee, never on one's own loan. 409 NOT_APPROVED / ALREADY_DISBURSED / NO_PAYOUT_NEEDED, and
+/// `consent` CONSENT_REQUIRED ([`crate::consent`], T-0228).
 /// When the first installment's month passed (or is locked), the schedule shifts by whole months
 /// to the first open month of the payment and the employee is told (LOAN_SHIFTED). Audited; event
 /// `loan.disbursed`; notice LOAN_DISBURSED.
@@ -444,6 +450,8 @@ pub async fn disburse(
     )
     .await?;
     let shifted = shift_after_payment(&mut tx, module, &loan, &employee, paid_on, actor).await?;
+    // With the months he will really pay in (T-0228).
+    consent::require(&mut tx, loan.employee_id, id, module.today()).await?;
     audit_change(
         &mut tx,
         &Actor::from_principal(&caller.principal),
@@ -733,7 +741,8 @@ pub(crate) struct ChangeBy<'a> {
 
 /// Moves free SCHEDULED installments to the months after the last one (balance unchanged). Needs
 /// `loans.loan.manage`; never one's own loan. 409 IN_PAYROLL / POSTPONE_LIMIT / AFTER_EXIT /
-/// STALE. Audited.
+/// STALE, and `consent` CONSENT_REQUIRED when the new months take more than before and the employee's
+/// consent is missing (T-0228). Audited.
 pub async fn postpone(
     module: &Loans,
     caller: &Caller<'_>,
@@ -848,6 +857,7 @@ pub(crate) async fn apply_postpone(
         .max()
         .ok_or_else(AppError::internal)?;
     let mut next = add_months(last, 1);
+    let together = consent::before_change(tx, loan, by.today).await?;
     let mut moved = Vec::new();
     for (seq, from) in chosen {
         let to = first_open_month(tx, months, employee.legal_entity_id, next).await?;
@@ -894,6 +904,8 @@ pub(crate) async fn apply_postpone(
         moved.push((seq, from, to));
         next = add_months(to, 1);
     }
+    // With his other loans in the months they fall into (T-0228).
+    consent::refuse_heavier(tx, loan, together, by.today).await?;
     bump_version(tx, loan.id).await?;
     Ok(moved)
 }
@@ -934,6 +946,7 @@ pub(crate) struct ReschedulePlan {
     pub free_balance: i64,
     pub planned: Vec<Planned>,
     pub checks: Vec<EligibilityCheck>,
+    pub consent_missing: bool,
 }
 
 impl ReschedulePlan {
@@ -944,6 +957,7 @@ impl ReschedulePlan {
             after: with_balances(&self.planned),
             ok: self.checks.iter().all(|c| c.outcome != CheckOutcome::Fail),
             checks: self.checks.clone(),
+            consent_missing: self.consent_missing,
         }
     }
 
@@ -1007,13 +1021,15 @@ pub(crate) async fn plan_reschedule(
     if planned.is_empty() {
         return Err(invalid("installment_count", "TOO_MANY_FOR_PRINCIPAL"));
     }
-    let largest = planned.iter().map(|p| p.amount).max().unwrap_or(0);
+    let (together, consent_missing) = consent::read(tx, &[employee.id], today)
+        .await?
+        .with_schedule(loan, &planned)?;
     let last = planned.last().map(|p| p.due_month);
     let mut checks = Vec::new();
     match people::directory::contract_terms_on(tx, employee.id, today).await? {
         Some((wage, _)) if wage > 0 => {
-            let share = share_bp(largest, wage);
-            let limit = policy.max_installment_pct * 100;
+            let share = share_bp(together, wage);
+            let limit = consent::limit_bp(&policy);
             checks.push(EligibilityCheck {
                 code: EligibilityCode::InstallmentShare,
                 outcome: if share.is_some_and(|s| s > limit) {
@@ -1049,11 +1065,13 @@ pub(crate) async fn plan_reschedule(
         free_balance,
         planned,
         checks,
+        consent_missing,
     })
 }
 
 /// Cancels the free installments (RESCHEDULED) and appends a new schedule version for the same
-/// free balance. Needs `loans.loan.manage`; never one's own loan. Audited.
+/// free balance. Needs `loans.loan.manage`; never one's own loan. 409 `consent` CONSENT_REQUIRED when the
+/// new plan takes more than before and needs a consent that is missing (T-0228). Audited.
 pub async fn reschedule(
     module: &Loans,
     caller: &Caller<'_>,
@@ -1115,8 +1133,13 @@ pub(crate) async fn apply_reschedule(
     input: &ReschedulePlanInput,
     by: ChangeBy<'_>,
 ) -> Result<usize, AppError> {
+    crate::loans::lock_employee(tx, loan.employee_id).await?;
     let plan = plan_reschedule(tx, months, loan, employee, input, by.today).await?;
     plan.refuse_failures()?;
+    // His own request for this plan is his consent.
+    if plan.consent_missing && by.change_request_id.is_none() {
+        return Err(consent::required());
+    }
     let first_old = loan.free().first().map(|i| month_of(i)).transpose()?;
     replace_free(tx, loan, &plan.planned, None).await?;
     record_event(

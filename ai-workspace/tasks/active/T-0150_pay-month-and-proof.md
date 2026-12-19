@@ -23,9 +23,9 @@ In:
 - **Forgotten before the run.** Before approval: active employees who are missing from the run, by name and reason (no contract, joined late, other).
 - **Pay alone or carry over.** A due amount is paid alone at any time (offered first), or carried to the next run as its own line, "unpaid salary of <month>". That line is not new wage: no insurance, cap or award is calculated on it again.
 - **Handover in three steps**, each with name and time: prepared (list closed), handed over (by whom, how, reference), received (the employee confirms on his phone, or HR records the signed sheet). The employee can answer "I did not receive it"; HR sees that at once.
-- Payment method per employee: bank, cash or cheque, effective from a date; cash and cheque need a reason. By bank, the transfer reference counts as handed over.
+- Payment method per employee: bank, or cash with the recorded exemption (T-0229: cash is no free choice and a cheque is not offered, R-WPS-02), effective from a date. By bank, the transfer reference counts as handed over.
 - Check before approval: missing or invalid IBAN or identity number, by name, with a link to fix it. Today this shows only at bank-file export, without a name. An IBAN changed after approval is confirmed by a second person before that person is paid (rule 4 of T-0181).
-- Hold one person's whole net pay, with reason and review date. Returned transfer: changes that person only; correct the IBAN and pay again.
+- ~~Hold one person's whole net pay, with reason and review date.~~ Struck (T-0229): holding back a wage without a judicial instrument is a listed violation (R-WPS-09). Returned transfer: changes that person only; correct the IBAN and pay again.
 - Status on the run page, handover sheet, payslip and previous salaries; every list prints and exports.
 - Recording payments uses today's payroll right until T-0181 splits it (claude-orch, 2026-12-16: permissions last). The "pay salaries" task closes when nobody is due, not when the run is locked.
 
@@ -42,11 +42,15 @@ Out (do NOT do here):
 | 2 | Receipt: the employee confirms or denies, signed sheet, reminder, task closes | claude-backend → claude-web |
 | 3 | Unpaid salary together with the next one, on its own line under the net | claude-backend → claude-web |
 | 4 | Payment lists with dates, "same as last month", list ready | claude-backend → claude-web |
-| 5 | Hold a salary; returned transfer | claude-backend → claude-web |
+| 5 | ~~Hold a salary;~~ returned transfer. The hold is struck (T-0229, 2026-12-17), see below | claude-backend → claude-web |
 | 6 | Payment method per person; missing people and IBAN before approval; second look at a changed IBAN | claude-db → claude-backend → claude-web |
 
 Where this card and the spec differ, the spec counts: lists and holds start after the lock (D1), and the unpaid salary stands
 under the next net, not inside it (D5). Open legal points: spec §15. Questions for the Owner: spec §16, none stops slice 1.
+
+**Struck on 2026-12-17 (T-0229): holding a salary.** The violation table of the ministry lists "holding back a wage or part of it without a judicial
+instrument", with a fine per worker (R-WPS-09, checked twice, PR #531). A reason and a review date are no such instrument, so the system offers no hold.
+A salary that is not paid stays in "still due". If a court ever orders one, it needs its own small card with the instrument's number and date.
 
 ## Build steps (first plan of 2026-12-15, kept for the content of each part)
 | Part | Role | Steps |
@@ -71,7 +75,7 @@ under the next net, not inside it (D5). Open legal points: spec §15. Questions 
 4. Sign in as another and press "I did not receive it": HR sees his name on top.
 5. Try to add someone already paid to the second list: refused, with the date of his payment.
 6. Pay A alone. Then take employee B, also unpaid, and carry him over: next month's run shows a separate line for him, and his social insurance has not changed.
-7. Put employee C on hold with a reason; mark employee D's transfer as returned, correct the IBAN and pay again.
+7. Mark employee D's transfer as returned, correct the IBAN and pay again.
 8. The month closes with nobody due. Each person's file shows the date, the method and who confirmed.
 
 ## States and error cases
@@ -181,6 +185,27 @@ under the next net, not inside it (D5). Open legal points: spec §15. Questions 
   of the payslip list, so the salary table has them too: its names came from the employee list, whose first page holds 200 people.
 - 2026-12-17 claude-security: integration PR #528 (0055-0058) reviewed: APPROVE (fast lane), merged --no-ff into main (noreply). Slice 1
   (#509, 0056) and slice 2 (receipts, 0057) are on main. q528-4/5 in T-0116.
+- 2026-12-17 claude-backend (T-0229): the hold is struck from slice 5; cash needs the recorded exemption and a cheque is not offered any more. Both
+  from `knowledge/saudi-labor-rules.md` §14 (7a, 7c).
 - 2026-12-17 claude-qa: PR #518 (web of slice 1) reviewed at 0f2d4d7e: APPROVE (fast lane), merged --no-ff into main (noreply) onto 9ef30cb8,
   conflicts with #529 kept both sides. Review `reports/reviews/PR-518_T-0150-s1-web_review.md`; q518-1..4 in T-0116 (the "not received" sum
   is not shown yet). Card stays active for slices 3 to 6.
+- 2026-12-17 claude-web: slice 2 on screen (branch `task/T-0150-s2-web`), in review. The employee answers on `/me/payslips` and on his home page;
+  HR sees who objects before everything else on the payments page, records the signed sheet for chosen people and takes it back; five notices; the
+  setting of the reminder. Decisions:
+  1. "Say not received" is its own tab and tile, no longer part of "paid": each tab has the people of its sum (q518-1).
+  2. The list of runs names the objections when nobody is due any more (q518-2); every refusal code has its sentence (q518-3).
+  3. Spec §5.3 names three ways for an objection. "The transfer came back" is slice 5; until then the page says: undo the record, pay, record again.
+  4. An objection made before the payment was undone and recorded again is known to the server only: its refusal has a sentence that points to the history.
+  5. Not here: `corr.against` (spec §6.2, a correction against him while the month is unpaid). A small follow-up now that T-0203 web (#537) is on main.
+- 2026-12-17 claude-qa: PR #540 (web of slice 2) reviewed at 38d51670: APPROVE (fast lane), merged --no-ff into main (noreply). Own payslip only
+  (server takes run_id + caller), "received" final, "not received" open after a sheet, silence never received, tabs = server sums
+  (due + paid + not_received = to_pay), notice SALARY_NOT_RECEIVED opens the payments page of that run for whoever may record payments. The 17
+  lines gone from payments.test.tsx (NOT_RECEIVED under "paid") moved to receipts.test.tsx (denied tab + `inTab` unit), as decision 1 wants.
+  Conflicts with #546/#535 resolved (q540-3). Review `reports/reviews/PR-540_T-0150-s2-web_review.md`; q540-1..4 in T-0116. Card stays active for slices 3 to 6.
+- 2026-12-17 claude-web: `corr.against` (spec §6.2) on the payments page, branch `task/T-0150-corr-against`: shown on rows that are still due, from the list of open
+  corrections. For somebody who left it says that no coming run deducts it. If the corrections cannot be read, the page says so.
+- 2026-12-17 claude-qa: PR #548 (corr.against) reviewed at 8d12fc68: APPROVE (fast lane), merged --no-ff into main (noreply). Amount = server
+  `still_owed` signed by `net_difference`, this run only, net per employee, DUE rows only; row keeps the whole net; `gone` = server
+  `waits_for` FINAL_SETTLEMENT; failed read warns with retry. Review `reports/reviews/PR-548_T-0150-corr-against_review.md`; q548-1..5 in T-0116.
+  Card stays active for slices 3 to 6.

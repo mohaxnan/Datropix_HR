@@ -18,6 +18,7 @@ export type CheckReason = Schemas['PayrollCheckReason'];
 export const REASON_CODES = [
   'NO_CONTRACT',
   'CONTRACT_ENDED',
+  'CONSENT_MISSING',
   'CONTRACT_ENDS_IN_MONTH',
   'NO_IBAN',
   'NO_ID_NUMBER',
@@ -32,6 +33,7 @@ export const REASON_CODES = [
   'OVERTIME_TWICE',
   'ADDED_DAYS_MAY_REPEAT',
   'ATTENDANCE_DIFFERENCE_NOT_PAID',
+  'ATTENDANCE_DIFFERENCE_NEEDS_CONSENT',
   'PENALTIES_OVER_MONTHLY_CAP',
   'DEDUCTIONS_OVER_HALF_WAGE',
   'MANUAL_DEDUCTIONS_OVER_HALF_WAGE',
@@ -100,10 +102,14 @@ const hasReason = (person: CheckPerson, wanted: string): boolean =>
 
 const stops = (person: CheckPerson) => person.reasons.some((reason) => reason.effect === 'STOPS');
 
-/** Who is not paid, then who is paid but maybe not rightly; `wanted` '' = every reason. */
-export function groupsOf(items: readonly CheckPerson[], wanted: string): { stopped: CheckPerson[]; changed: CheckPerson[] } {
+/** The run of the month cannot be sent before he is repaired (T-0229). */
+export const blocks = (person: CheckPerson) => person.reasons.some((reason) => reason.blocks_sending);
+
+/** Who stops the whole run, then who is not paid, then who is paid but maybe not rightly; `wanted` '' = every reason. */
+export function groupsOf(items: readonly CheckPerson[], wanted: string): { blocking: CheckPerson[]; stopped: CheckPerson[]; changed: CheckPerson[] } {
   const shown = wanted ? items.filter((person) => hasReason(person, wanted)) : items;
-  return { stopped: shown.filter(stops), changed: shown.filter((person) => !stops(person)) };
+  const rest = shown.filter((person) => !blocks(person));
+  return { blocking: shown.filter(blocks), stopped: rest.filter(stops), changed: rest.filter((person) => !stops(person)) };
 }
 
 /** The reasons that occur, with how many people have each; what stops a salary first. */

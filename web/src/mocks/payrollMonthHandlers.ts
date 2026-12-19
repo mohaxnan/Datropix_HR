@@ -35,6 +35,8 @@ export const mockReason = (code: string, effect: CheckReason['effect'], place: C
   approval_request_id: null,
   from: null,
   until: null,
+  blocks_sending: false,
+  article_37: false,
   ...over,
 });
 
@@ -75,7 +77,7 @@ function check(db: PayrollDb, entity: string, month: string): MonthCheck {
   const items: CheckPerson[] = people
     .map((employee) => ({ employee: ref(employee), reasons: found(employee) }))
     .filter(({ reasons }) => reasons.length > 0)
-    .sort((a, b) => a.employee.employee_code.localeCompare(b.employee.employee_code));
+    .sort((a, b) => Number(!!b.reasons[0]?.blocks_sending) - Number(!!a.reasons[0]?.blocks_sending) || a.employee.employee_code.localeCompare(b.employee.employee_code));
   const notes = new Set(slips.flatMap((slip) => slip.warnings).filter((code) => ABOUT_THE_MONTH.has(code)));
   if (db.today <= calculated.period_end) notes.add('ATTENDANCE_PARTIAL');
   return {

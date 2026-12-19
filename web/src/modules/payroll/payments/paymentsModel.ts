@@ -1,4 +1,6 @@
 import type { Schemas } from '@datropix/api-client';
+import { instantToCivilDate } from '@datropix/date-utils';
+import type { PayslipCorrection } from '../payrollTypes';
 
 // Who was paid from a locked run (T-0150 slice 1, specs/ux/16). The system records payments; it sends none.
 
@@ -9,10 +11,12 @@ export type SalaryPayment = Schemas['SalaryPayment'];
 export type SalaryPaymentHistory = Schemas['SalaryPaymentHistory'];
 export type SalaryPaymentInput = Schemas['SalaryPaymentInput'];
 export type SalaryPaymentUndoInput = Schemas['SalaryPaymentUndoInput'];
+export type SalaryReceiptInput = Schemas['SalaryReceiptInput'];
 export type PayoutMethod = Schemas['PayoutMethod'];
 type Details = ReadonlyArray<{ field: string; code: string }>;
 
-export const PAY_METHODS: readonly PayoutMethod[] = ['BANK_TRANSFER', 'CASH', 'CHEQUE'];
+/** Until the server says what it offers (`methods`): a salary goes through a bank (T-0229). Old records keep cash and cheque. */
+export const BANK_ONLY: readonly PayoutMethod[] = ['BANK_TRANSFER'];
 /** One save takes this many people (contract `SalaryPaymentInput.payslips`). */
 export const MAX_PAYMENTS = 500;
 const REFERENCE_MAX = 60;
@@ -21,14 +25,15 @@ const REASON_MIN = 10;
 
 // --- the list ---------------------------------------------------------------------------------------
 
-export const PAY_TABS = ['due', 'paid', 'none', 'all'] as const;
+/** Who says that nothing arrived stands first: HR must act (spec 16 §9.2). */
+export const PAY_TABS = ['denied', 'due', 'paid', 'none', 'all'] as const;
 export type PayTab = (typeof PAY_TABS)[number];
-/** Every status stands in one tab; whatever HR recorded as paid is under "paid", with the employee's answer beside it. */
+/** Every status stands in one tab, so that a tab is always the same people as its sum. */
 const TAB_OF: Record<RunPaymentItem['status'], Exclude<PayTab, 'all'>> = {
   DUE: 'due',
   HANDED_OVER: 'paid',
   RECEIVED: 'paid',
-  NOT_RECEIVED: 'paid',
+  NOT_RECEIVED: 'denied',
   NOTHING_TO_PAY: 'none',
 };
 
@@ -46,6 +51,33 @@ export const sumOf = (items: readonly RunPaymentItem[]) => items.reduce((sum, it
 export function withChanged(list: RunPayments, answer: RunPayments): RunPayments {
   const changed = new Map(answer.items.map((item) => [item.payslip_id, item]));
   return { ...list, summary: answer.summary, items: list.items.map((item) => changed.get(item.payslip_id) ?? item) };
+}
+
+/** The first day a signed sheet can have for all of them: not before the payment, and not before somebody said that nothing arrived. */
+export function earliestSheet(items: readonly RunPaymentItem[]): string | null {
+  const days = items.flatMap(({ status, payment, receipt }) => [
+    ...(payment ? [payment.paid_on] : []),
+    ...(status === 'NOT_RECEIVED' && receipt ? [instantToCivilDate(receipt.at)] : []),
+  ]);
+  return days.sort().at(-1) ?? null;
+}
+
+export function receiptProblem(signedOn: string, items: readonly RunPaymentItem[], today: string): string | undefined {
+  if (!signedOn) return 'form.required';
+  if (signedOn > today) return 'payments.error.SHEET_FUTURE';
+  const earliest = earliestSheet(items);
+  return earliest && signedOn < earliest ? 'payments.error.SHEET_EARLY' : undefined;
+}
+
+/** What open corrections of this run still take from a person, by employee id (spec 16 §6.2); `gone` = no coming run will. */
+export function owedBack(runId: string, corrections: readonly PayslipCorrection[]): Map<string, { amount: number; gone: boolean }> {
+  const net = new Map<string, { amount: number; gone: boolean }>();
+  for (const one of corrections) {
+    if (one.run_id !== runId) continue;
+    const owed = Math.sign(one.figures.net_difference) * one.still_owed;
+    net.set(one.employee.id, { amount: (net.get(one.employee.id)?.amount ?? 0) + owed, gone: one.waits_for === 'FINAL_SETTLEMENT' });
+  }
+  return new Map([...net].flatMap(([id, { amount, gone }]) => (amount < 0 ? [[id, { amount: -amount, gone }] as const] : [])));
 }
 
 const targets = (items: readonly RunPaymentItem[]) => items.map(({ payslip_id, version }) => ({ payslip_id, expected_version: version }));
@@ -130,6 +162,12 @@ export const undoBody = (items: readonly RunPaymentItem[], reason: string, key: 
   idempotency_key: key,
 });
 
+export const receiptBody = (items: readonly RunPaymentItem[], signedOn: string, key: string): SalaryReceiptInput => ({
+  payslips: targets(items),
+  received_on: signedOn,
+  idempotency_key: key,
+});
+
 /** What the server says about a field of the form. */
 export function payServerErrors(details: Details): PayErrors {
   const fields: ReadonlyArray<keyof PayValues> = ['paid_on', 'method', 'reference', 'method_reason', 'note'];
@@ -139,7 +177,7 @@ export function payServerErrors(details: Details): PayErrors {
       if (!name) return [];
       if (code === 'TOO_LONG') return [[name, 'form.tooLong']];
       if (code === 'LENGTH') return [[name, 'payments.error.reasonShort']];
-      const own = ['FUTURE_DATE', 'DATE_BEFORE_MONTH', 'REFERENCE_REQUIRED', 'METHOD_REASON_REQUIRED'].includes(code);
+      const own = ['FUTURE_DATE', 'DATE_BEFORE_MONTH', 'REFERENCE_REQUIRED', 'METHOD_REASON_REQUIRED', 'CASH_NOT_EXEMPT', 'NOT_OFFERED'].includes(code);
       return [[name, own ? `payments.error.${code}` : 'form.invalid']];
     }),
   );

@@ -7,6 +7,7 @@ import { type ApiFailure, type CallOutcome, callApi } from '@/lib/apiResult';
 import { approvalsApi } from './approvalsApi';
 import type { ApprovalRequest, Decision, Member, RequestDetail } from './approvalsTypes';
 import { FormDialog, useMemberLabel, useMyMembershipId, usePersonLabel, useRoleName, useRoleNamesFor } from './approvalsUi';
+import { LoanPaperLink } from './requestFactsUi';
 import { REASON_MAX, REASON_MIN, type Refusal, allMembers, reasonError, refusalOf } from './standIn';
 import { useApprovalsTranslation } from './useApprovalsTranslation';
 
@@ -101,12 +102,14 @@ function useStandIn(who: 'you' | 'them') {
 }
 
 /** A refusal about the step or the one who acts; with the way to the present state when the request moved on. */
-function RefusalMessage({ refusal, onStale }: { refusal: Refusal | null; onStale: () => void }) {
+function RefusalMessage({ refusal, request, onStale }: { refusal: Refusal | null; request: ApprovalRequest; onStale: () => void }) {
   const { t } = useApprovalsTranslation();
   if (refusal?.at !== 'form') return null;
   return (
     <InlineMessage tone="warning" role="alert" className="flex flex-wrap items-center gap-3">
-      <span className="flex-1 basis-48">{t(refusal.key)}</span>
+      <span className="flex-1 basis-48">
+        {t(refusal.key)} {refusal.consent ? <LoanPaperLink request={request} /> : null}
+      </span>
       {refusal.stale ? (
         <Button type="button" size="sm" variant="outline" onClick={onStale}>
           {t('remind.refresh')}
@@ -189,7 +192,7 @@ function HandOverDialog({ request, approver, onClose, onDone, onStale }: DialogP
       submitLabel={t('away.handOver.action')}
       hideSubmit={people !== null && !people.ok}
     >
-      <RefusalMessage refusal={refusal} onStale={onStale} />
+      <RefusalMessage refusal={refusal} request={request} onStale={onStale} />
       {people !== null && !people.ok ? (
         <InlineMessage tone="warning" role="alert" className="flex flex-wrap items-center gap-3">
           <span className="flex-1 basis-48">{t(people.failure.kind === 'denied' ? 'away.handOver.listDenied' : 'away.handOver.listFailed')}</span>
@@ -281,7 +284,7 @@ function DecideForDialog({ request, approver, onClose, onDone, onStale }: Dialog
       submitLabel={t('away.decideFor.confirm')}
       submitVariant={decision === 'REJECT' ? 'destructive' : 'default'}
     >
-      <RefusalMessage refusal={refusal} onStale={onStale} />
+      <RefusalMessage refusal={refusal} request={request} onStale={onStale} />
       <fieldset aria-describedby={errors.decision ? errorId : undefined} className="flex flex-col gap-1">
         <legend className="mb-1 text-sm font-medium">
           {t('away.decideFor.decision')}

@@ -10,6 +10,8 @@ export const PAYROLL_PATHS = {
   },
   /** The company's own names for additions and deductions (T-0170). */
   names: '/payroll/names',
+  /** Locked payslips that took too much for a sick leave (T-0228). */
+  underpaidSick: '/payroll/underpaid-sick-leave',
   run: (runId: string) => `/payroll/runs/${encodeURIComponent(runId)}`,
   /** The differences no locked run has settled yet (T-0203). */
   corrections: '/payroll/corrections',

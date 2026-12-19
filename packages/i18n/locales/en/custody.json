@@ -248,7 +248,8 @@
     "objectionWaits": "The employee objected to the amount. Answer him before a payment is recorded.",
     "decider": "You decided this amount, so you cannot answer the objection, and nothing was sent. A second person with the right “Open and decide damage or loss of custody items” is needed. If there is none, give it to somebody else under roles and permissions. Nothing is deducted until the objection is answered.",
     "belowDeducted": "More than this amount was already deducted, so the answer was not sent.",
-    "amountMoved": "What is left to pay changed a moment ago, so nothing was recorded. Close this window to see the amount now."
+    "amountMoved": "What is left to pay changed a moment ago, so nothing was recorded. Close this window to see the amount now.",
+    "toldAlready": "It was recorded before that the employee was told, so nothing was changed. Close this window to see the recorded day."
   },
   "own": {
     "note": "This is your own custody: someone else who may manage custody hands it to you or takes it back."
@@ -544,16 +545,33 @@
     "decision": "The decision",
     "reason": "Reason",
     "how": "How it is paid",
-    "lastDay": "Last day to object",
+    "lastDay": "Last day to object inside the company",
+    "courtDay": "Last day to go to the labour court",
+    "twoWays": "Objecting inside the company and the labour court are two separate ways, each with its own last day.",
+    "toldOn": {
+      "hr": "Employee told on",
+      "own": "You were told on",
+      "notYet": "Not recorded yet"
+    },
+    "via": {
+      "OPENED": "He opened the case himself",
+      "OPENED_OWN": "When you opened the case",
+      "SIGNED_PAPER": "Signed paper",
+      "REGISTERED_MAIL": "Registered mail",
+      "EMAIL": "E-mail"
+    },
     "decidedAt": "Decided on",
     "openedAt": "Case opened on",
     "waived": "The rest was let go",
     "until": "The employee may object until {{date}}",
     "untilOwn": "You may object until {{date}}",
+    "startsOwn": "Your time to object starts when you open the case.",
+    "openFailed": "We could not confirm that your opening of the case was recorded. Try again to see the last day to object. You can also read the decision and object to it now.",
     "mineTitle": "Damaged or lost items",
     "employeeReads": "The employee reads it.",
     "secondPerson": "Who decides the amount does not answer the objection to it. A second person with the right “Open and decide damage or loss of custody items” is needed. If only one person in your company has it, give it to somebody else; otherwise the objection stays unanswered and nothing is deducted.",
     "toRoles": "Open roles and permissions",
+    "toSettings": "Open the setting",
     "held": "A part of the amount is in a payroll run that is not locked yet. After this step the run must be calculated again before it is sent or locked. Amount in it:",
     "title": {
       "DAMAGED": "Damage: {{name}}",
@@ -584,6 +602,7 @@
     "stage": {
       "hr": {
         "UNDECIDED": "Waits for the decision",
+        "NOT_TOLD": "Employee not told yet",
         "CAN_OBJECT": "The employee may object",
         "OBJECTED": "Objection waits for an answer",
         "DUE": "Not paid in full",
@@ -593,6 +612,7 @@
       },
       "own": {
         "UNDECIDED": "Being looked into",
+        "NOT_TOLD": "Decided, please read",
         "CAN_OBJECT": "You may object",
         "OBJECTED": "Your objection waits for an answer",
         "DUE": "Not paid in full",
@@ -604,7 +624,8 @@
     "now": {
       "hr": {
         "UNDECIDED": "Nothing is decided yet, and no amount was asked of the employee.",
-        "CAN_OBJECT": "The employee may object until {{date}}. Nothing is deducted before that.",
+        "NOT_TOLD": "It is not recorded yet that the employee was told of the amount, so his time to object has not started and nothing is deducted. It starts when he opens the case from his account. If he has no account or does not open it, tell him by a paper he signs, registered mail or e-mail, then record it here.",
+        "CAN_OBJECT": "The employee may object inside the company until {{date}}. Nothing is deducted before that day is over.",
         "OBJECTED": "The employee objected. Nothing is deducted until he is answered.",
         "DUE": "The employee can no longer object. The case stays open until the amount is paid or the rest is let go.",
         "NOT_CHARGED": "The case is closed with nothing for the employee to pay.",
@@ -613,7 +634,8 @@
       },
       "own": {
         "UNDECIDED": "The company is looking into what happened. Nothing is decided, and no amount is asked of you now.",
-        "CAN_OBJECT": "The company decided that you pay the amount below. If you do not agree, you may object until {{date}}. Nothing is deducted before that.",
+        "NOT_TOLD": "The company decided that you pay the amount below. If you do not agree, you may object. The time starts on the day you are told of the amount, and nothing is deducted before that.",
+        "CAN_OBJECT": "The company decided that you pay the amount below. If you do not agree, you may object inside the company until {{date}}. Nothing is deducted before that day is over.",
         "OBJECTED": "Your objection arrived. Somebody else than the person who decided the amount answers it. Nothing is deducted until you have the answer.",
         "DUE": "The amount below stands. Read the reason and how it is paid.",
         "NOT_CHARGED": "No amount is asked of you, and the case is closed.",
@@ -623,6 +645,7 @@
     },
     "step": {
       "decide": "Decide",
+      "tell": "Record that he was told",
       "correct": "Correct the details",
       "answer": "Answer the objection",
       "waive": "Let the rest go",
@@ -656,6 +679,17 @@
       "reason": "Reason for the decision",
       "submit": "Save the decision"
     },
+    "tell": {
+      "title": "Record that the employee was told",
+      "hint": "For when you told him outside the system, because he has no account or did not open the case. The system sends him nothing by this step.",
+      "how": "How was he told?",
+      "on": "Day he was told",
+      "onHint": "The day it reached him, not the day it was written.",
+      "submit": "Record it",
+      "effectStart": "His time to object starts on this day, and the system counts the last day. Nothing is deducted before it is over.",
+      "effectAccount": "An objection is sent from the employee’s account. If he has none, give him one before the last day.",
+      "effectOnce": "The day and the way cannot be changed once they are saved. Add the proof to the papers of the case."
+    },
     "choice": {
       "PAYROLL": "The employee pays an amount, from the salary",
       "DIRECT": "The employee pays an amount directly",
@@ -667,8 +701,9 @@
     },
     "effect": {
       "title": "What will happen?",
-      "told": "The employee is notified if he has an account; otherwise tell him yourself. He may object once inside the company, within {{days}} working days.",
-      "payrollStart": "Nothing is deducted before the last day to object, or while an objection is unanswered. The first salary that can be touched is that of the month after the last day to object.",
+      "told": "The employee is notified if he has an account. His time to object starts on the day he is told: when he opens the case, or when you tell him yourself and record it here. He may object once.",
+      "period": "The number of days is a company setting.",
+      "payrollStart": "Nothing is deducted before he was told and his time is over, or while an objection is unanswered. The first salary that can be touched is that of the month after the last day to object, or of the month of the answer if he objects.",
       "payrollCap": "At most five days' basic wage is deducted in a month, and less when the deductions reach half the wage. The rest is carried to the following months.",
       "direct": "Nothing is deducted from the salary. The employee pays the company outside the system, and you record the payment here.",
       "noCharge": "The case is closed and nothing is asked of the employee. He is not notified, but he can read the decision and its reason.",
@@ -692,7 +727,6 @@
     },
     "answer": {
       "title": "Answer the objection",
-      "notDecider": "If you decided the amount yourself, you cannot answer; somebody else with the right does.",
       "what": "What is the answer?",
       "outcome": {
         "ACCEPTED": "Accept the objection: nothing to pay",
@@ -751,8 +785,18 @@
         "REJECTED": "The amount stayed as it was"
       }
     },
+    "paper": {
+      "title": "Photos and papers of the case",
+      "about": "The employee and those who may decide cases can open them.",
+      "aboutOwn": "Photos and papers the company added to the case. You and those who may decide cases can open them.",
+      "of": "Papers of the case: {{name}}",
+      "removes": "The employee can open them too. You can add or remove a paper before the decision; after it they stay as they are.",
+      "addOnly": "The employee can open them too. You can add a paper; papers of a decided case are not removed.",
+      "closed": "The case is closed, so its papers do not change."
+    },
     "done": {
-      "charged": "The decision is saved. The employee is notified that he may object if he has an account; otherwise tell him yourself.",
+      "charged": "The decision is saved. The time to object starts when the employee opens the case, or on the day you tell him yourself and record it here.",
+      "tell": "It is recorded, and the time to object started on that day.",
       "notCharged": "The decision is saved and the case is closed with nothing for the employee to pay.",
       "correct": "The details are saved.",
       "answer": "The answer was sent to the employee.",
@@ -767,11 +811,12 @@
       "aboveCost": "The amount is above the estimated cost.",
       "notReduced": "The new amount must be below the amount now.",
       "choose": "Choose one.",
-      "beforeDecision": "The payment is dated before the decision."
+      "beforeDecision": "The payment is dated before the decision.",
+      "toldBeforeDecision": "The day is before the decision."
     },
     "exit": {
       "title": "Damage or loss cases still open",
-      "hint": "The settlement does not take these amounts by itself. Record the payment or let the rest go; the clearance is not issued until they are closed.",
+      "hint": "The settlement does not take these amounts by itself, and the clearance is not issued until these cases are closed. A case may first need a decision or an answer to an objection. What is left of an amount is then recorded as paid or let go.",
       "failed": "Damage and loss cases could not be checked."
     },
     "list": {
@@ -783,17 +828,22 @@
       "due": "For the employee",
       "view": {
         "undecided": "Wait for the decision",
+        "notTold": "Employee not told",
         "objections": "Objections to answer",
         "due": "Not paid in full",
+        "withoutCase": "Came back, no case yet",
         "all": "All cases"
       },
       "empty": {
         "undecided": "No case waits for a decision",
+        "notTold": "Every employee was told of his amount",
         "objections": "No objection waits for an answer",
         "due": "Every amount is paid",
+        "withoutCase": "Everything that came back damaged, incomplete or lost has a case",
         "all": "No cases yet"
       },
-      "emptyHint": "A case is opened from the record of an item, after its return was recorded as damaged, incomplete or lost."
+      "emptyHint": "A case is opened from the record of an item, after its return was recorded as damaged, incomplete or lost.",
+      "withoutCaseHint": "Items recorded as damaged, incomplete or lost when they came back, for which nobody opened a case. Nothing was asked of the employee."
     }
   },
   "settled": {

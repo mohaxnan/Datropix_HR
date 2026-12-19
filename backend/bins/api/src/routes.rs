@@ -23,7 +23,9 @@ pub mod loans;
 pub mod me;
 pub mod payroll;
 pub mod payroll_corrections;
+pub mod payroll_limits;
 pub mod payroll_month;
+pub mod payroll_open;
 pub mod payroll_payments;
 pub mod people;
 pub mod people_file;
@@ -407,6 +409,15 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(payroll_month::get_payroll_month_check))
         .routes(routes!(payroll_month::get_payroll_month_state))
         .routes(routes!(payroll_month::get_payroll_run_attendance))
+        .routes(routes!(payroll_limits::list_payroll_sending_stops))
+        .routes(routes!(
+            payroll_limits::record_attendance_difference_consent
+        ))
+        .routes(routes!(
+            payroll_limits::list_court_decisions,
+            payroll_limits::create_court_decision
+        ))
+        .routes(routes!(payroll_limits::end_court_decision))
         .routes(routes!(
             payroll::get_payroll_run,
             payroll::delete_payroll_run
@@ -436,6 +447,7 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         ))
         .routes(routes!(payroll_corrections::preview_payslip_correction))
         .routes(routes!(payroll_corrections::list_open_payslip_corrections))
+        .routes(routes!(payroll_corrections::list_underpaid_sick_leave))
         .routes(routes!(payroll_corrections::cancel_payslip_correction))
         .routes(routes!(
             payroll_corrections::download_payslip_correction_pdf
@@ -452,6 +464,8 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(payroll_payments::record_signed_salary_sheet))
         .routes(routes!(payroll_payments::undo_signed_salary_sheet))
         .routes(routes!(payroll_payments::get_payslip_payment_history))
+        .routes(routes!(payroll_open::list_open_attendance_differences))
+        .routes(routes!(payroll_open::list_open_salaries))
 }
 
 fn benefit_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
@@ -461,12 +475,15 @@ fn benefit_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(loans::settle_loan_early))
         .routes(routes!(loans::preview_loan))
         .routes(routes!(loans::get_loan_summary))
+        .routes(routes!(loans::list_loans_missing_consent))
         .routes(routes!(loans::disburse_loan))
         .routes(routes!(loans::correct_loan_disbursement))
         .routes(routes!(loans::postpone_loan_installments))
         .routes(routes!(loans::reschedule_loan))
         .routes(routes!(loans::preview_loan_reschedule))
         .routes(routes!(loans::cancel_loan))
+        .routes(routes!(loans::get_loan_consent, loans::answer_loan_consent))
+        .routes(routes!(loans::ask_loan_consent))
         .routes(routes!(
             loans::list_loan_change_requests,
             loans::request_loan_change
@@ -559,6 +576,8 @@ fn custody_damage_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppSt
             custody::update_custody_damage_case
         ))
         .routes(routes!(custody::decide_custody_damage_case))
+        .routes(routes!(custody::open_custody_charge))
+        .routes(routes!(custody::record_custody_charge_told))
         .routes(routes!(custody::object_to_custody_charge))
         .routes(routes!(custody::withdraw_custody_objection))
         .routes(routes!(custody::answer_custody_objection))

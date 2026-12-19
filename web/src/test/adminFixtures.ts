@@ -73,6 +73,9 @@ export function allSettings(): Schemas['SettingView'][] {
     setting('security.password_min_length', 'SECURITY', 'INTEGER', 12),
     // The other groups (backend tenancy SETTINGS, T-0146): every key the server can return.
     setting('leave.annual_carry_over_max_days', 'LEAVE', 'INTEGER', 30),
+    setting('payroll.cash_exemption_reference', 'PAYROLL', 'STRING', ''),
+    setting('payroll.cash_exemption_date', 'PAYROLL', 'STRING', ''),
+    setting('leave.sick_paper_less_chosen', 'LEAVE', 'BOOLEAN', false),
     setting('today.show_birthdays', 'TODAY', 'BOOLEAN', false),
     setting('payroll.late_deduction', 'ATTENDANCE', 'STRING', 'NONE'),
     setting('payroll.late_allowance_minutes', 'ATTENDANCE', 'INTEGER', 0),
@@ -92,6 +95,7 @@ export function allSettings(): Schemas['SettingView'][] {
     setting('approvals.remind_before_days', 'ALERTS', 'INTEGER', 1),
     setting('alerts.disabled_kinds', 'ALERTS', 'STRING_LIST', []),
     setting('discipline.statement_window_days', 'DISCIPLINE', 'INTEGER', 5),
+    setting('custody.objection_days', 'DISCIPLINE', 'INTEGER', 30),
     // T-0144 keys (T-0158: notify moved to ATTENDANCE).
     setting('work.ramadan_ranges', 'WORK_DAYS', 'STRING_LIST', []),
     setting('time.notify_on_publish', 'ATTENDANCE', 'BOOLEAN', true),

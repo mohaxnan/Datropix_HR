@@ -686,6 +686,7 @@
 
 - 2026-12-17 PR #483 (T-0206 s1 server) reviewed APPROVE and merged locally (--no-ff, noreply). One WHERE for rows/total/search/file; amounts withheld only for non-parties; T-0116 q483-1..4. Lesson: a merge worktree outside the allowed dirs is blocked; merge inside the own review worktree (checkout --detach origin/main).
 - 2026-12-17 PR #514 (T-0201 s2: amount parts, table xlsx, print shown) APPROVE on `e1eae9e8` by reading + CI green; merged --no-ff, noreply. Code conflict in PayrollRunPage.tsx (main's money-in-doubt checkbox vs PR moving print-all into RunTableActions): kept both intents. Card stays active (slice 3), BOARD 🔨. Backlog q514-1..2.
+- 2026-12-17 PR #540 (T-0150 s2 web: employee answers "received / not received", HR sheet + undo, objections first) APPROVE on `38d51670` by reading + PR CI green; merged --no-ff, noreply. Code conflict in PaymentsPage.tsx (main's `methods` prop vs PR's `DIALOGS` union): kept both, all dialogs share `PaymentDialogProps`. i18n conflicts kept both, checked with a node JSON + duplicate-key script. Removed payments test moved to receipts.test.tsx. Card stays active (slices 3–6). Backlog q540-1..4. Lesson: shell reads of a sibling worktree are blocked, the Read/Edit tools are not.
 ## 3. Decisions that bind my area
 - PROTOCOL §6 Definition of Done, §7 review rules; QUALITY §G checklist.
 - ADR-0003 repo layout (visibility: ADR-0015 public repo + private companion); architecture/repo-structure.md (APPROVED).
@@ -1392,3 +1393,14 @@
   card log + BOARD row (card stays active for 0062). Lesson: when two PRs add the same line to a shared list (CUSTODY_DAMAGE in
   MODULE_LINE_CODES by #541 and #535), grep the merged file for exactly one entry; check a legal-cap text against the server's formula
   (here basic daily wage via discipline::rules::daily_wage), not against the law alone.
+- 2026-12-17: fast lane #545 (T-0231 server, open differences + open salaries) @ 066ec1d2 → APPROVE, merged locally (noreply); q545-1..5;
+  card → active (web part open), BOARD row added. Lesson: when a read-only list maps stored reasons to states (`_ => OVER_LIMIT`), grep every
+  writer of that JSON field for the reasons it can hold; and check a "chosen month" is not picked up early by the `due` filter of an earlier run.
+  Harness: a new worktree outside the session dir is blocked for git -C/Read → merge in the session's own worktree (checkout --detach origin/main).
+- 2026-12-17: fast lane #546 (T-0229 web, payroll keeps to the labor law) @ 20e0ca0b → APPROVE, merged locally (noreply) onto 4555bc19;
+  q546-1..3; card log + BOARD row. Lesson: for a two-call change (add later, then shrink/delete here), check three failures separately:
+  2nd call fails (here held by a "half" state), 1st call's answer lost (idempotency key only helps if HR presses again), and a stale
+  version between the two (the retry must not reuse numbers computed from the old entry).
+- 2026-12-17: fast lane #548 (T-0150 corr.against, payments page) @ 8d12fc68 → APPROVE, merged locally (noreply) onto b08ea85d; q548-1..5;
+  card log + BOARD row. Lesson: a web line built from a server list must use the server's own owed figure (`still_owed`) and its own
+  "who settles" flag (`waits_for`), never recompute; and check the list's LIMIT, since a cut list hides a line silently.

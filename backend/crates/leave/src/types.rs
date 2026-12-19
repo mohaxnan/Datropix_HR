@@ -48,7 +48,7 @@ pub struct LeaveType {
     pub annual_days_after: Option<i32>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub threshold_years: Option<i32>,
-    /// SICK_TIERS: consecutive pay tiers within a rolling year.
+    /// SICK_TIERS: consecutive pay tiers within a sick year, which starts with the first sick day (T-0228).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub pay_tiers: Option<Vec<PayTier>>,
     /// Pay of the other types in basis points (10000 = full pay, 0 = unpaid).
@@ -65,6 +65,11 @@ pub struct LeaveType {
     /// A paper must come with a request of more counted days than this (0 = always). Left out = never.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub paper_after_days: Option<i32>,
+    /// A sick leave type that asks for no paper, and nobody has said yet that the company wants it so: the law gives
+    /// the right to a worker who proves his illness (Art. 117). Ask HR, then save a version with
+    /// `paper_after_days` 0 (or another number), or set `leave.sick_paper_less_chosen` to true (T-0229).
+    #[serde(default)]
+    pub paper_choice_open: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -107,9 +112,27 @@ pub async fn list(leave: &Leave, caller: &Caller<'_>) -> Result<LeaveTypeList, A
         .await?;
     caller.grants(&mut tx, LEAVE_READ).await?;
     ensure_setup(&mut tx).await?;
-    let items = current_versions(&mut tx, leave.today()).await?;
+    let mut items = current_versions(&mut tx, leave.today()).await?;
+    ask_for_the_paper_rule(&mut tx, &mut items).await?;
     tx.commit().await?;
     Ok(LeaveTypeList { items })
+}
+
+/// Fills [`LeaveType::paper_choice_open`]. A company that existed before T-0229 is asked, never switched.
+async fn ask_for_the_paper_rule(
+    tx: &mut TenantTx,
+    types: &mut [LeaveType],
+) -> Result<(), AppError> {
+    let asks = |one: &LeaveType| {
+        one.enabled && one.balance_rule == BalanceRule::SickTiers && one.paper_after_days.is_none()
+    };
+    if !types.iter().any(asks) || tenancy::settings::sick_paper_less_chosen(tx).await? {
+        return Ok(());
+    }
+    for one in types {
+        one.paper_choice_open = asks(one);
+    }
+    Ok(())
 }
 
 /// Needs `leave.manage` (company-wide). 404 for an unknown code; 409 when a version with the same
@@ -174,7 +197,8 @@ pub async fn create_version(
             details: vec![field_error("effective_from", "DUPLICATE")],
         });
     };
-    let created = to_type(&row).map_err(query_failed("read leave type"))?;
+    let mut created = to_type(&row).map_err(query_failed("read leave type"))?;
+    ask_for_the_paper_rule(&mut tx, std::slice::from_mut(&mut created)).await?;
     audit::record(
         &mut tx,
         &Actor::from_principal(&caller.principal),
@@ -353,5 +377,6 @@ pub(crate) fn to_type(row: &sqlx::postgres::PgRow) -> Result<LeaveType, sqlx::Er
         min_service_days: row.try_get("min_service_days")?,
         gender: row.try_get("gender")?,
         paper_after_days: row.try_get("paper_after_days")?,
+        paper_choice_open: false,
     })
 }

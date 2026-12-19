@@ -754,6 +754,7 @@ mod tests {
                 against_employee: false,
                 facts_key: "k".to_owned(),
                 target_month: Some("2026-11".to_owned()),
+                open_months: vec!["2026-11".to_owned()],
                 added_to_month: None,
                 reason: None,
                 decided_by: None,

@@ -10,6 +10,9 @@ import type { Schemas } from '@datropix/api-client';
 export type RunStatus = 'DRAFT' | 'CALCULATED' | 'REVIEWED' | 'APPROVED' | 'LOCKED';
 export const RUN_STATUSES: readonly RunStatus[] = ['DRAFT', 'CALCULATED', 'REVIEWED', 'APPROVED', 'LOCKED'];
 
+/** A locked payslip that took too much for a sick leave (T-0228). */
+export type UnderpaidSickLeave = Schemas['UnderpaidSickLeave'];
+
 export interface PageInfo {
   has_more: boolean;
   next_cursor?: string | null;
@@ -71,6 +74,8 @@ export interface RunEntry {
   /** Grows with every change (T-0198 item 3). An entry without it cannot be edited. */
   version?: number;
   note: string | null;
+  /** PRIOR_OVERPAYMENT only: the date of the employee's written consent to this amount (T-0229). */
+  consent_on?: string | null;
   /** Files that can be opened or are still being checked; one that failed the check is not counted (T-0111 F3). */
   file_count: number;
   /** Files nobody can open: harmful, or their check could not be done (T-0222). Not in `file_count`. */
@@ -102,6 +107,8 @@ export interface RunEntryInput {
   /** 1–31 work days instead of amount, code and name; the note is then required (T-0198d, PR #447). */
   days?: number | null;
   note?: string | null;
+  /** Only with PRIOR_OVERPAYMENT: the date on the paper he signed (T-0229). */
+  consent_on?: string | null;
   /** One per opened form, sent again with every retry: the server stores the entry once (q406-1). */
   idempotency_key?: string | null;
 }
@@ -317,6 +324,16 @@ export interface WpsFile {
   /** Employees left out of the file. */
   skipped: WpsSkipped[];
 }
+
+/** Who stops a calculated run from being sent, and why (T-0229). */
+export type SendingStop = Schemas['PayrollSendingStop'];
+export type StopEntry = Schemas['PayrollStopEntry'];
+/** An attendance difference against an employee that the run does not take yet. */
+export type WaitingDifference = Schemas['RunWaitingDifference'];
+/** Above half with a court decision, in every status of the run. */
+export type AllowedByCourt = Schemas['PayrollAllowedByCourt'];
+export type CourtDecision = Schemas['CourtDecision'];
+export type CourtDecisionInput = Schemas['CourtDecisionInput'];
 
 /** The approvals request type every run goes through (backend `payroll::APPROVAL_TYPE_CODE`). */
 export const RUN_APPROVAL_TYPE_CODE = 'payroll_run';

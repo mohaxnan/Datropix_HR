@@ -1,5 +1,5 @@
 import { ChevronDownIcon, SearchIcon } from 'lucide-react';
-import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { type KeyboardEvent, Suspense, lazy, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, navigate } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, LoadingState } from '@/components/states';
@@ -8,7 +8,7 @@ import { InlineMessage, Input } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
-import { usePermissions } from '@/lib/permissions';
+import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { useAdminTranslation } from '@/lib/useAdminTranslation';
 import { cn } from '@/lib/utils';
 import { SetupChecklist } from './SetupChecklist';
@@ -28,6 +28,9 @@ import {
   sectionOfGroup,
 } from './settingsSections';
 import { ForwardChevron, useChangerName } from './settingsUi';
+
+// With the texts of the leave module: read only here, and shown only to a company that has not answered yet (T-0229).
+const SickPaperQuestion = lazy(() => import('@/modules/leave/SickPaperQuestion').then((m) => ({ default: m.SickPaperQuestionLoader })));
 
 type Visible = { def: SectionDef; hub: Omit<HubSection, 'section'> };
 
@@ -92,6 +95,11 @@ export function SettingsHubPage() {
   return (
     <>
       <PageHeader title={t('hub.title')} subtitle={t('hub.subtitle')} />
+      {can(PERMISSION.leaveManage) ? (
+        <Suspense fallback={null}>
+          <SickPaperQuestion />
+        </Suspense>
+      ) : null}
       <SettingsSearch visible={visible} settingKeys={settings.map((s) => ({ key: s.key, group: s.group }))} />
       <RecentSections visible={visible} />
       {showSetupBar ? (

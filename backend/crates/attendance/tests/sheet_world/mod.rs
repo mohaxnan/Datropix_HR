@@ -705,6 +705,7 @@ pub fn action(difference: &SheetDifference, action: SheetDifferenceAction) -> Sh
         accepted_minutes: (add && waiting > 0).then_some(waiting),
         reason: (!add).then(|| REASON.to_owned()),
         facts_key: difference.facts_key.clone(),
+        salary_month: None,
     }
 }
 

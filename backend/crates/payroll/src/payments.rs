@@ -385,6 +385,35 @@ pub struct RunPayments {
     /// By employee code. The full list: everybody in the run, not in pages. After a change: the
     /// changed people. Empty when `summary.state` is NOT_TRACKED.
     pub items: Vec<RunPaymentItem>,
+    /// How a salary may be paid now (Art. 90): BANK_TRANSFER, and CASH with a recorded exemption. Payments recorded
+    /// before keep their method.
+    #[serde(default)]
+    pub methods: Vec<PayoutMethod>,
+}
+
+/// How this company may pay a salary (T-0229).
+async fn offered_methods(tx: &mut TenantTx) -> Result<Vec<PayoutMethod>, AppError> {
+    let mut methods = vec![PayoutMethod::BankTransfer];
+    if tenancy::settings::pays_wages_in_cash(tx).await? {
+        methods.push(PayoutMethod::Cash);
+    }
+    Ok(methods)
+}
+
+/// 400 `method` for a new payment in another way. Cash handed out without the exemption, or a cheque, is a listed
+/// violation: the money then goes through the bank.
+async fn check_method(tx: &mut TenantTx, method: PayoutMethod) -> Result<(), AppError> {
+    if offered_methods(tx).await?.contains(&method) {
+        return Ok(());
+    }
+    Err(invalid(
+        "method",
+        if method == PayoutMethod::Cash {
+            "CASH_NOT_EXEMPT"
+        } else {
+            "NOT_OFFERED"
+        },
+    ))
 }
 
 /// What the owner of a payslip may know about its payment (also shown to HR beside the payslip).
@@ -511,6 +540,9 @@ pub struct SalaryPaymentInput {
     pub payslips: Vec<SalaryPaymentTarget>,
     /// From the first day of the salary month (DATE_BEFORE_MONTH) to today in Saudi Arabia (FUTURE_DATE).
     pub paid_on: CivilDate,
+    /// One of `methods` of the run's payments, else 400 `method`: CHEQUE is NOT_OFFERED, CASH is CASH_NOT_EXEMPT while the
+    /// company has not recorded the exemption from paying wages through a bank (settings
+    /// `payroll.cash_exemption_reference` and `payroll.cash_exemption_date`, T-0229).
     pub method: PayoutMethod,
     /// The transfer or cheque number, up to 60 characters (TOO_LONG). Required unless CASH
     /// (REFERENCE_REQUIRED). The bank's batch number is enough for everybody.
@@ -927,6 +959,7 @@ pub async fn list(
             month: run.month,
             summary,
             items: Vec::new(),
+            methods: offered_methods(&mut tx).await?,
         }
     } else {
         rows_now(&mut tx, caller, &run, None).await?
@@ -953,6 +986,7 @@ pub(crate) async fn rows_now(
         month: run.month.clone(),
         summary,
         items: items_of(tx, &viewer, run, amounts).await?,
+        methods: offered_methods(tx).await?,
     })
 }
 
@@ -1383,6 +1417,7 @@ pub async fn record(
     };
     let key = input.idempotency_key;
     if !is_repeat(&mut tx, key, &save).await? {
+        check_method(&mut tx, fields.method).await?;
         let action = SalaryPaymentAction::Record;
         let amounts = pick(&mut tx, caller, run_id, &input.payslips, action).await?;
         let places = hand_over(&mut tx, run_id, &amounts, &fields).await?;

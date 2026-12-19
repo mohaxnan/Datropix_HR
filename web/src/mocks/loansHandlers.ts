@@ -5,7 +5,8 @@ import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
 import type { Loan, LoanInput, LoanInstallment } from '@/modules/loans/loanTypes';
 import { MAX_INSTALLMENTS, MAX_PRINCIPAL, MIN_PRINCIPAL, NOTE_MAX, installmentPlan } from '@/modules/loans/loansModel';
 import { type FilesDb, fileCounts } from './filesHandlers';
-import { Refusal, actOnLoan, isFree, record, refresh, sumOf } from './loansRules';
+import { consentCheck, consentProblem, putAnswer, stops } from './loansConsent';
+import { Refusal, actOnLoan, isFree, previewLoan, record, refresh, sumOf } from './loansRules';
 import { type PeopleDb, createPeopleDb } from './peopleData';
 
 /**
@@ -28,6 +29,14 @@ export interface LoansDb {
   events: Map<string, Schemas['LoanTimelineEntry'][]>;
   /** Months whose payroll is approved or locked: nothing can be planned in them. */
   lockedMonths: Set<string>;
+  /** The largest installment the employee agreed to with his own request, by loan (T-0228). */
+  consents: Map<string, number>;
+  /** What he answered to the question about a loan, the last answer first. */
+  answers: Map<string, Schemas['LoanConsentAnswer'][]>;
+  /** Employees without a user: nobody can ask them in the app. */
+  withoutAccount: Set<string>;
+  /** The notices HR sent him: "loan day", one a day. */
+  asked: Set<string>;
   /** The employee a request without `employee_id` is for (the signed-in user; `/v1/leave/me`). */
   meEmployeeId: string;
   today: string;
@@ -106,6 +115,10 @@ export function createLoansDb({
     changes: [],
     events: new Map(),
     lockedMonths: new Set(),
+    consents: new Map(),
+    answers: new Map(),
+    withoutAccount: new Set(),
+    asked: new Set(),
     meEmployeeId: people.employees[0]?.id ?? '',
     today,
     seq: 0,
@@ -119,6 +132,34 @@ export function createLoansDb({
   if (fourth) build(db, fourth.id, { kind: 'LOAN', principal: 500_000, installment_count: 5, first_month: shiftMonth(current, 1) }, true, false);
   return db;
 }
+
+/** A loan HR requested for an employee: it waits for the approval, or is approved and waits for its payout. */
+export function seedLoanFor(db: LoansDb, employeeId: string, input: Omit<LoanInput, 'employee_id'>, approved = false): Loan {
+  return build(db, employeeId, input, approved, false);
+}
+
+/**
+ * For the demo (T-0228): HR requested a loan for the signed-in employee, who has not answered yet; a colleague said no,
+ * and another one has no account. The first loan of the seeds runs above the limit and is asked about too.
+ */
+export function seedConsents(db: LoansDb): { mine: Loan; refused: Loan } {
+  const people = db.people.employees;
+  const from = shiftMonth(monthOf(db.today), 1);
+  const mine = seedLoanFor(db, people[0]!.id, { kind: 'LOAN', principal: 360_000, installment_count: 6, first_month: from, note: null });
+  const refused = seedLoanFor(db, people[4]!.id, { kind: 'LOAN', principal: 900_000, installment_count: 6, first_month: from, note: null }, true);
+  putAnswer(db, refused, 'REFUSED', T0);
+  seedLoanFor(db, people[5]!.id, { kind: 'ADVANCE', principal: 400_000, installment_count: 2, first_month: from, note: null }, true);
+  db.withoutAccount.add(people[5]!.id);
+  return { mine, refused };
+}
+
+/** The guard of the last approval (`loans::decide_guard`): no loan above the limit without the employee's consent. */
+export const loanGuard =
+  (db: LoansDb) =>
+  ({ request_type_code, entity_ref }: { request_type_code: string; entity_ref: string | null }) => {
+    const loan = request_type_code === 'loan' ? db.loans.find((candidate) => candidate.id === entity_ref) : undefined;
+    return loan ? consentProblem(db, loan) : null;
+  };
 
 /** Who adds and removes signed papers: nobody removes one of his own loan, a closed loan takes no change. */
 export function linkLoanPapers(db: LoansDb, files: FilesDb): void {
@@ -178,8 +219,26 @@ const ON_ONE_LOAN = [
   ['post', '/change-requests', 201],
   ['post', '/change-requests/:requestId/close', 200],
   ['post', '/change-requests/:requestId/withdraw', 200],
+  ['get', '/consent', 200],
+  ['post', '/consent', 200],
+  ['post', '/consent/ask', 200],
   ['get', '/timeline', 200],
 ] as const;
+
+/** The checks of a request, the same for its preview. */
+function problemsOf(db: LoansDb, input: LoanInput): Array<{ field: string; code: string }> {
+  const employee = db.people.employees.find((candidate) => candidate.id === (input.employee_id ?? db.meEmployeeId));
+  if (!employee) return [{ field: 'employee_id', code: input.employee_id ? 'NOT_FOUND' : 'NOT_LINKED' }];
+  if (employee.status !== 'ACTIVE') return [{ field: 'employee_id', code: 'INACTIVE' }];
+  const problems: Array<{ field: string; code: string }> = [];
+  if (!(input.principal >= MIN_PRINCIPAL && input.principal <= MAX_PRINCIPAL)) problems.push({ field: 'principal', code: 'OUT_OF_RANGE' });
+  if (!(input.installment_count >= 1 && input.installment_count <= MAX_INSTALLMENTS)) problems.push({ field: 'installment_count', code: 'OUT_OF_RANGE' });
+  else if (input.principal < input.installment_count) problems.push({ field: 'installment_count', code: 'TOO_MANY_FOR_PRINCIPAL' });
+  if (!/^\d{4}-\d{2}$/.test(input.first_month ?? '')) problems.push({ field: 'first_month', code: 'INVALID_FORMAT' });
+  else if (input.first_month < monthOf(db.today)) problems.push({ field: 'first_month', code: 'IN_THE_PAST' });
+  if ((input.note ?? '').length > NOTE_MAX) problems.push({ field: 'note', code: 'TOO_LONG' });
+  return problems;
+}
 
 export function createLoansHandlers(db: LoansDb): RequestHandler[] {
   const matching = (request: Request) => {
@@ -189,8 +248,28 @@ export function createLoansHandlers(db: LoansDb): RequestHandler[] {
       (loan) => is('status', loan.status) && is('stage', loan.stage) && is('kind', loan.kind) && is('employee_id', loan.employee_id),
     );
   };
+  const withCheck = (loan: Loan): Loan => {
+    const check = consentCheck(db, loan);
+    return check ? { ...loan, consent_check: check } : loan;
+  };
   return [
-    http.get('*/v1/loans', ({ request }) => HttpResponse.json({ items: matching(request).reverse(), page: { has_more: false, next_cursor: null } })),
+    http.post('*/v1/loans/preview', async ({ request }) => {
+      const input = (await request.json()) as LoanInput;
+      const problems = problemsOf(db, input);
+      return problems.length > 0 ? error(422, 'VALIDATION_FAILED', problems) : HttpResponse.json(previewLoan(db, input.employee_id ?? db.meEmployeeId, input));
+    }),
+    http.get('*/v1/loans/missing-consent', () => {
+      const items = db.loans.flatMap((loan): Schemas['LoanMissingConsent'][] => {
+        const check = loan.status === 'ACTIVE' ? consentCheck(db, loan) : undefined;
+        const employee = db.people.employees.find((one) => one.id === loan.employee_id);
+        if (!check || !stops(check) || !employee) return [];
+        const { id, employee_code, full_name_ar, full_name_en } = employee;
+        const open_amount = sumOf(loan.installments.filter((item) => item.status === 'SCHEDULED'));
+        return [{ loan_id: loan.id, employee: { id, employee_code, full_name_ar, full_name_en }, kind: loan.kind, stage: loan.stage, open_amount, check }];
+      });
+      return HttpResponse.json({ items });
+    }),
+    http.get('*/v1/loans', ({ request }) => HttpResponse.json({ items: matching(request).reverse().map(withCheck), page: { has_more: false, next_cursor: null } })),
     http.get('*/v1/loans/summary', ({ request }) => {
       const loans = matching(request);
       const unpaid = loans.filter((loan) => loan.stage === 'AWAITING_PAYOUT');
@@ -210,19 +289,16 @@ export function createLoansHandlers(db: LoansDb): RequestHandler[] {
     }),
     http.post('*/v1/loans', async ({ request }) => {
       const input = (await request.json()) as LoanInput;
-      const employeeId = input.employee_id ?? db.meEmployeeId;
-      const employee = db.people.employees.find((candidate) => candidate.id === employeeId);
-      if (!employee) return error(422, 'VALIDATION_FAILED', [{ field: 'employee_id', code: input.employee_id ? 'NOT_FOUND' : 'NOT_LINKED' }]);
-      if (employee.status !== 'ACTIVE') return error(422, 'VALIDATION_FAILED', [{ field: 'employee_id', code: 'INACTIVE' }]);
-      const problems: Array<{ field: string; code: string }> = [];
-      if (!(input.principal >= MIN_PRINCIPAL && input.principal <= MAX_PRINCIPAL)) problems.push({ field: 'principal', code: 'OUT_OF_RANGE' });
-      if (!(input.installment_count >= 1 && input.installment_count <= MAX_INSTALLMENTS)) problems.push({ field: 'installment_count', code: 'OUT_OF_RANGE' });
-      else if (input.principal < input.installment_count) problems.push({ field: 'installment_count', code: 'TOO_MANY_FOR_PRINCIPAL' });
-      if (!/^\d{4}-\d{2}$/.test(input.first_month ?? '')) problems.push({ field: 'first_month', code: 'INVALID_FORMAT' });
-      else if (input.first_month < monthOf(db.today)) problems.push({ field: 'first_month', code: 'IN_THE_PAST' });
-      if ((input.note ?? '').length > NOTE_MAX) problems.push({ field: 'note', code: 'TOO_LONG' });
+      const problems = problemsOf(db, input);
       if (problems.length > 0) return error(422, 'VALIDATION_FAILED', problems);
-      return HttpResponse.json(build(db, employeeId, input, false), { status: 201 });
+      const employeeId = input.employee_id ?? db.meEmployeeId;
+      const loan = build(db, employeeId, input, false);
+      // Nobody agrees for somebody else.
+      if (input.consent === true && employeeId === db.meEmployeeId) {
+        db.consents.set(loan.id, Math.max(...loan.installments.map((item) => item.amount)));
+        loan.consent_at = new Date().toISOString();
+      }
+      return HttpResponse.json({ ...loan, consent_check: consentCheck(db, loan) }, { status: 201 });
     }),
     ...ON_ONE_LOAN.map(([method, path, status]) =>
       http[method](`*/v1/loans/:loanId${path}`, async ({ params, request }) => {
@@ -232,7 +308,8 @@ export function createLoansHandlers(db: LoansDb): RequestHandler[] {
         try {
           const answer = actOnLoan(db, loan, `${method} ${path}`, text ? JSON.parse(text) : null, String((params as Record<string, unknown>).requestId ?? ''));
           const counts = 'principal' in answer && 'installments' in answer ? fileCounts(db.files, 'loan_paper', loan.id) : {};
-          return HttpResponse.json({ ...answer, ...counts }, { status });
+          const check = 'principal' in answer && 'installments' in answer ? consentCheck(db, loan) : undefined;
+          return HttpResponse.json({ ...answer, ...counts, ...(check ? { consent_check: check } : {}) }, { status });
         } catch (refused) {
           if (!(refused instanceof Refusal)) throw refused;
           return error(refused.status, CODES[refused.status]!, refused.details);

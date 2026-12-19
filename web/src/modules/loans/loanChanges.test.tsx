@@ -137,7 +137,7 @@ describe('HR reschedules what is left', () => {
     const after = within(await dialog.findByRole('table', { name: 'Installments after the change' }));
     expect(after.getAllByText('1,500.00')).toHaveLength(4 + 1); // four amounts and one balance
     expect(within(dialog.getByRole('table', { name: 'Installments now' })).getAllByText('2,000.00')).toHaveLength(3);
-    expect(dialog.getByText(/^The largest installment is 15% of the monthly wage; the limit in the loan settings is 10%/)).toBeInTheDocument();
+    expect(dialog.getByText(/^With all open loans, up to 15% of the monthly wage is deducted in a month\. .* above 10%/)).toBeInTheDocument();
     expect(loan.schedule_version).toBe(1);
 
     await user.click(dialog.getByRole('button', { name: 'Save the new plan' }));

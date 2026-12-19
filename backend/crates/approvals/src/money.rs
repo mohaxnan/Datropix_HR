@@ -52,7 +52,12 @@ pub fn pay_facts(code: &str) -> Option<PayFacts> {
         "payroll_run" => pay(
             "payroll.run.read",
             true,
-            &["gross_total", "deduction_total", "net_total"],
+            &[
+                "gross_total",
+                "deduction_total",
+                "net_total",
+                "above_half_total",
+            ],
         ),
         "eos_settlement" => pay("eos.settlement.read", true, &["net_amount"]),
         "loan" => pay(

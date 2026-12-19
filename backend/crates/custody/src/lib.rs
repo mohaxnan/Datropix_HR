@@ -23,6 +23,7 @@ pub mod assets;
 pub mod assignments;
 pub mod clearance;
 pub mod damage;
+pub mod damage_files;
 pub mod decision;
 pub mod demo;
 pub mod exit;

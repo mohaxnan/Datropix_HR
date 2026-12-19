@@ -458,12 +458,20 @@ pub fn layout_inputs(
                 }
                 (CarryReason::Art93HalfWageCap, true) => "حد نصف الأجر (المادة 93)",
                 (CarryReason::Art93HalfWageCap, false) => "half-wage cap (Labour Law Art. 93)",
+                (CarryReason::ObjectionWindow, true) if c.until.is_none() => {
+                    "لم يُبلَّغ الموظف بالمبلغ بعد"
+                }
+                (CarryReason::ObjectionWindow, false) if c.until.is_none() => {
+                    "the employee was not told of it yet"
+                }
                 (CarryReason::ObjectionWindow, true) => "يمكن الاعتراض عليه حتى",
                 (CarryReason::ObjectionWindow, false) => "objection possible until",
                 (CarryReason::ObjectionPending, true) => "اعتراض قيد النظر",
                 (CarryReason::ObjectionPending, false) => "objection pending",
                 (CarryReason::NoContract, true) => "لا يوجد عقد سارٍ في هذا الشهر",
                 (CarryReason::NoContract, false) => "no contract in force this month",
+                (CarryReason::ConsentMissing, true) => "بانتظار موافقة خطية",
+                (CarryReason::ConsentMissing, false) => "waiting for written consent",
             };
             let until = c.until.map_or_else(String::new, |day| {
                 format!(" {}", documents::format_date(day.as_naive()))
@@ -896,6 +904,7 @@ mod tests {
             facts: PayslipFacts {
                 employment: None,
                 attendance: None,
+                deduction_limit: None,
                 absent_days: 0,
                 late_minutes: 0,
                 unpaid_leave_days: 0,

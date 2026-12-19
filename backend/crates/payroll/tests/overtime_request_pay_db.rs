@@ -447,6 +447,7 @@ async fn a_request_approved_after_the_salary_is_paid_once_in_the_next_one() {
         accepted_minutes: Some(120),
         reason: None,
         facts_key: found[0].facts_key.clone(),
+        salary_month: None,
     };
     sheet::decide_difference(&w.time, &caller(&w.owner), &meta(), found[0].id, &add)
         .await
