@@ -194,6 +194,7 @@ export const RANGES: Readonly<Record<string, { min: number; max: number }>> = {
   'leave.annual_carry_over_max_days': { min: 0, max: 366 },
   'payroll.late_allowance_minutes': { min: 0, max: 600 },
   'time.short_absence_month_minutes': { min: 0, max: 6000 },
+  'time.overtime_time_off_valid_days': { min: 1, max: 365 },
   'alerts.custody_ack_days': { min: 1, max: 90 },
   'alerts.approval_pending_days': { min: 1, max: 90 },
   // 0 = no automatic reminder (T-0206).

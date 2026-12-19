@@ -311,6 +311,10 @@
       "payroll_receipt_reminder_days": {
         "label": "Reminder to confirm the salary (in days)",
         "desc": "When a salary is recorded as paid and the employee does not answer \"received\" or \"not received\", one reminder is sent after this many days (1–30). Silence never counts as received."
+      },
+      "time_overtime_time_off_valid_days": {
+        "label": "Days time off for overtime stays valid",
+        "desc": "How many days time off given instead of overtime pay can be used, counted from the day of the overtime. 1 to 365, default 90. Saved now, not applied yet: this time-off balance is not built so far, and approved overtime is paid in money."
       }
     },
     "ramadan": {
@@ -689,7 +693,8 @@
       "alert_schedule": "Alert days and alert types",
       "work_locations": "Work locations",
       "special_cases": "Special cases",
-      "custody_types": "Custody types and undertaking"
+      "custody_types": "Custody types and undertaking",
+      "time_policies": "Attendance policies"
     },
     "syn": {
       "COMPANY": "company profile, logo, commercial registration, unified number, establishment, الشركة، الشعار، السجل التجاري، الرقم الموحد، المنشأة",
@@ -727,7 +732,8 @@
       "work_locations": "branches, sites, offices, الفروع، المواقع، مقر العمل",
       "special_cases": "special cases, punch exempt, ramadan reduced hours, حالات خاصة، معفى من البصمة، دوام رمضان المخفض، الساعات المخفضة",
       "TASK_RULES": "مهام، قواعد المهام، سير العمل، أتمتة، ماذا يحدث بعد الاعتماد، متابعة، tasks, rules, workflow, automation, after approval, follow-up",
-      "custody_types": "custody types, undertaking, accessories, أنواع العهد، نص التعهد، ملحقات"
+      "custody_types": "custody types, undertaking, accessories, أنواع العهد، نص التعهد، ملحقات",
+      "time_policies": "attendance policies, overtime, excuse, punch correction, hour rate, سياسات الحضور، العمل الإضافي"
     },
     "key_syn": {
       "work_weekend_days": "weekend, days off, rest days, الويكند، العطلة الأسبوعية، الإجازة الأسبوعية، أيام الراحة",
@@ -770,7 +776,8 @@
       "payroll_cash_exemption_reference": "نقد، كاش، cash, exemption, wage protection, WPS",
       "payroll_cash_exemption_date": "نقد، كاش، cash, exemption",
       "leave_sick_paper_less_chosen": "تقرير طبي، sick leave, medical report, paper",
-      "payroll_receipt_reminder_days": "salary receipt, confirm salary, reminder, received, استلام الراتب، تأكيد الراتب، تذكير"
+      "payroll_receipt_reminder_days": "salary receipt, confirm salary, reminder, received, استلام الراتب، تأكيد الراتب، تذكير",
+      "time_overtime_time_off_valid_days": "time off, overtime, valid days, إجازة بديلة"
     },
     "perm": {
       "platform_company_update": "Change company profile",
@@ -810,7 +817,8 @@
       "roster_notify": "employee notifications when a roster is published",
       "ramadan": "Ramadan times of work patterns · late minutes in Ramadan",
       "cash_exemption": "Ways of payment when salary payments are recorded",
-      "sick_paper": "The question about the sick leave paper"
+      "sick_paper": "The question about the sick leave paper",
+      "time_off": "The time-off balance for overtime once it is turned on later. No effect today"
     },
     "setup": {
       "title": "Company setup",

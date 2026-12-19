@@ -22,6 +22,7 @@ import { type ApprovalsDb, MOCK_ME, MOCK_TYPE_DEFAULTS, submitMockRequest } from
 import { type OvertimeRequestDb, addOvertimeRequestType, createOvertimeRequestDb, createOvertimeRequestHandlers } from './overtimeRequestHandlers';
 import { createPeopleDb, employeeId } from './peopleData';
 import { type ShortAbsenceDb, addShortAbsenceType, coveredMinutes, createShortAbsenceDb, createShortAbsenceHandlers } from './shortAbsenceHandlers';
+import { type PoliciesDb, correctionPolicyCheck, createPoliciesDb, createTimePoliciesHandlers } from './timePoliciesHandlers';
 
 /**
  * MSW handlers for the T-0120 time & attendance API (same paths and shapes as `contracts/openapi.yaml`):
@@ -44,6 +45,8 @@ export interface TimeDb {
   short: ShortAbsenceDb;
   /** Overtime requests (T-0207 slice 2). */
   overtime: OvertimeRequestDb;
+  /** Overtime, excuse and punch-correction policies (T-0237). */
+  policies: PoliciesDb;
   /** `employee|date` → leave type code (approved leave, as the leave port would answer). */
   leave: Map<string, string>;
   holidays: Set<string>;
@@ -88,6 +91,7 @@ export function createTimeDb({
     corrections: [],
     short: createShortAbsenceDb(),
     overtime: createOvertimeRequestDb(),
+    policies: createPoliciesDb(),
     leave: new Map(),
     holidays: new Set(),
     approvals,
@@ -395,6 +399,7 @@ export function createTimeHandlers(db: TimeDb = createTimeDb()): RequestHandler[
       (person, date) => shiftFor(db, person, date),
       (person, date) => computeDay(db, person, date),
     ),
+    ...createTimePoliciesHandlers(db.policies, () => db.employees),
     http.get('*/v1/time/shifts', () => HttpResponse.json({ items: [...db.shifts].sort((a, b) => a.code.localeCompare(b.code)) })),
     http.post('*/v1/time/shifts', ({ request }) =>
       guard(async () => {
@@ -538,6 +543,12 @@ export function createTimeHandlers(db: TimeDb = createTimeDb()): RequestHandler[
         if (db.corrections.some((c) => c.employee_id === person.id && c.work_date === body.work_date && c.status === 'PENDING')) {
           throw new MockError(409, 'CONFLICT', [{ field: 'work_date', code: 'PENDING_EXISTS' }]);
         }
+        const month = body.work_date.slice(0, 7);
+        const requests = db.corrections.filter(
+          (c) => c.employee_id === person.id && c.work_date.startsWith(month) && (c.status === 'PENDING' || c.status === 'APPROVED'),
+        ).length;
+        const refused = correctionPolicyCheck(db.policies, person, { workDate: body.work_date, today: db.today, requests });
+        if (refused) throw new MockError(refused.status, refused.status === 400 ? 'VALIDATION_FAILED' : 'CONFLICT', [{ field: refused.field, code: refused.code }]);
         db.seq += 1;
         const id = uuid('83000000', db.seq);
         let approvalId: string | null = null;

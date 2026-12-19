@@ -13,8 +13,10 @@ import {
   type Shift,
 } from '@/modules/time/timeTypes';
 import { MOCK_COLLEAGUE, MOCK_ME, MOCK_TYPE_DEFAULTS, assignMock, submitMockRequest } from './approvalsHandlers';
+import type { OvertimePolicyProblem } from '@/modules/time/policies/policyModel';
 import { employeeId } from './peopleData';
 import type { TimeDb } from './timeHandlers';
+import { overtimePolicyCheck } from './timePoliciesHandlers';
 
 /**
  * The T-0207 slice 2 overtime request API as the server answers it (same paths, shapes and refusals as the
@@ -100,6 +102,17 @@ const REFUSED: Record<OvertimeRequestProblem, () => Refusal> = {
   ALREADY_ASKED: () => new Refusal(409, 'CONFLICT', [{ field: 'work_date', code: 'ALREADY_ASKED' }]),
 };
 
+/** The field of each policy refusal (backend `OvertimePolicyProblem::refusal`). */
+const POLICY_PROBLEM_SERVER_FIELD: Record<OvertimePolicyProblem, string> = {
+  NO_POLICY: 'employee_id',
+  DAY_NOT_OVER: 'work_date',
+  TWO_PUNCHES_MISSING: 'work_date',
+  SHIFT_NOT_COMPLETE: 'work_date',
+  OVER_DAILY_LIMIT: 'minutes',
+  OVER_WEEKLY_LIMIT: 'minutes',
+  OVER_MONTHLY_LIMIT: 'minutes',
+};
+
 export function createOvertimeRequestHandlers(
   db: TimeDb,
   shiftFor: (employee: Employee, date: string) => Shift | null,
@@ -124,6 +137,13 @@ export function createOvertimeRequestHandlers(
     else if (db.leave.has(`${employee.id}|${date}`)) problem = 'ON_LEAVE';
     else if (asked) problem = 'ALREADY_ASKED';
     else if (minutes !== null && minutes < OVERTIME_MIN_MINUTES) problem = 'BELOW_MINIMUM';
+    const askedBetween = (from: string, to: string) =>
+      db.overtime.rows
+        .filter((row) => row.employee_id === employee.id && row.work_date >= from && row.work_date <= to && (row.status === 'PENDING' || row.status === 'APPROVED'))
+        .reduce((sum, row) => sum + row.minutes, 0);
+    const policyAnswer = problem
+      ? { problem: null, policy: null }
+      : overtimePolicyCheck(db.policies, employee, { date, minutes, today: db.today, day: date < db.today ? dayOf(employee, date) : null, asked: askedBetween });
     return {
       employee_id: employee.id,
       work_date: date,
@@ -132,6 +152,8 @@ export function createOvertimeRequestHandlers(
       counted_without_request: db.overtime.byPattern.has(employee.id),
       problem,
       effect: db.overtime.effect(date),
+      policy_problem: policyAnswer.problem,
+      policy: policyAnswer.policy,
     };
   }
 
@@ -171,6 +193,7 @@ export function createOvertimeRequestHandlers(
         if (!body.reason.trim() || body.reason.trim().length > 500) throw invalid('reason', 'INVALID_VALUE');
         const checked = preview(employee, body.work_date, body.minutes);
         if (checked.problem) throw REFUSED[checked.problem]();
+        if (checked.policy_problem) throw invalid(POLICY_PROBLEM_SERVER_FIELD[checked.policy_problem], checked.policy_problem);
         return HttpResponse.json(storeOvertimeRequest(db, employee, body, checked.worked_minutes), { status: 201 });
       }),
     ),

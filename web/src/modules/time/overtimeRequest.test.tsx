@@ -7,6 +7,7 @@ import { MOCK_COLLEAGUE, MOCK_ME, assignMock, createApprovalsDb, createApprovals
 import { createLeaveDb, createLeaveHandlers } from '@/mocks/leaveHandlers';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { storeOvertimeRequest } from '@/mocks/overtimeRequestHandlers';
+import { DEFAULT_OVERTIME, addPolicy } from '@/mocks/timePoliciesHandlers';
 import { createPeopleDb } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
 import { createTimeDb, createTimeHandlers } from '@/mocks/timeHandlers';
@@ -263,5 +264,64 @@ describe('deciding', () => {
     const details = await card();
     expect(await details.findByText(/^The reason and the attendance record couldn't be shown/)).toBeInTheDocument();
     expect(details.getByText('Counted when asked', { selector: 'dt' }).nextElementSibling).toHaveTextContent('The day was not over yet');
+  });
+});
+
+describe('his overtime policy (T-0237)', () => {
+  const limited = (api: Setup, monthly: number) =>
+    addPolicy(api.time.policies, 'OVERTIME', {
+      name: 'Warehouse overtime',
+      overtime: {
+        ...DEFAULT_OVERTIME,
+        money: { enabled: true, rate: 'DOUBLE', multiplier_bp: 20_000 },
+        limits: { daily_minutes: null, weekly_minutes: null, monthly_minutes: monthly },
+      },
+    });
+  /** Another day of the month of DAY. */
+  const sameMonth = () => (DAY.endsWith('-01') ? `${DAY.slice(0, 8)}02` : `${DAY.slice(0, 8)}01`);
+
+  it('names the policy, what an hour pays and what is left; more than the monthly limit is said at the amount and nothing is sent', async () => {
+    const api = setup();
+    limited(api, 180);
+    api.store(0, sameMonth(), 120);
+    const { user } = open(api, `/time/overtime-requests?date=${DAY}&ask=1`);
+    const dialog = await form();
+    const policy = await within(dialog).findByRole('region', { name: 'Overtime policy' });
+    expect(within(policy).getByText('Policy that applies: Warehouse overtime')).toBeInTheDocument();
+    expect(within(policy).getByText('Rate 2: the hour pays its full wage plus 100% of its basic wage.')).toBeInTheDocument();
+    expect(within(policy).getByText(/^Left within the policy's limits before this request: 1 hour/)).toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText(/^Hours/), '2');
+    expect(await within(dialog).findByText('This passes the monthly limit of the overtime policy.')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/^Hours/)).toHaveAttribute('aria-invalid', 'true');
+    await user.type(within(dialog).getByLabelText(/^Reason/), 'Stock count');
+    await user.click(within(dialog).getByRole('button', { name: 'Send request' }));
+    expect(posted(api)).toEqual([]);
+  });
+
+  it('nobody covered: the sentence stands above the fields; a day not over is refused when the policy has conditions', async () => {
+    const api = setup();
+    addPolicy(api.time.policies, 'OVERTIME', { name: 'Drivers', applies_to_all: false, employee_ids: [api.people.employees[3]!.id] });
+    const first = open(api, `/time/overtime-requests?date=${DAY}&ask=1`);
+    const refused = await form();
+    expect(await within(refused).findByText(/^No overtime policy of the company covers this employee/)).toBeInTheDocument();
+    expect(within(refused).queryByRole('region', { name: 'Overtime policy' })).toBeNull();
+    first.unmount();
+    api.time.policies.items = [];
+    addPolicy(api.time.policies, 'OVERTIME', { overtime: { ...DEFAULT_OVERTIME, conditions: { two_punches: true, full_shift: false } } });
+    open(api, `/time/overtime-requests?date=${DAY}&ask=1`);
+    const dialog = await form();
+    expect(await within(dialog).findByText("The employee's overtime policy asks for the day to be over first.")).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/^Day/)).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('a refusal of the policy that comes only when sending is said too', async () => {
+    const none = { error: { code: 'VALIDATION_FAILED', message: 'x', request_id: null, details: [{ field: 'employee_id', code: 'NO_POLICY' }] } };
+    const api = setup([http.post('*/v1/time/overtime-requests', () => HttpResponse.json(none, { status: 400 }))]);
+    const { user } = open(api, `/time/overtime-requests?date=${DAY}&ask=1`);
+    const dialog = await form();
+    await user.type(within(dialog).getByLabelText(/^Hours/), '1');
+    await user.type(within(dialog).getByLabelText(/^Reason/), 'Stock count');
+    await user.click(within(dialog).getByRole('button', { name: 'Send request' }));
+    expect(await within(dialog).findByText(/^No overtime policy of the company covers this employee/)).toBeInTheDocument();
   });
 });

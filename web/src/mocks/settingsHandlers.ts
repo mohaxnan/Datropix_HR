@@ -54,6 +54,7 @@ function defaults(): SettingView[] {
     row('time.late_rounding_minutes', 'ATTENDANCE', 'INTEGER', 0),
     row('time.short_absence_month_minutes', 'ATTENDANCE', 'INTEGER', 0),
     row('time.short_absence_over_limit', 'ATTENDANCE', 'STRING', 'WARN'),
+    row('time.overtime_time_off_valid_days', 'ATTENDANCE', 'INTEGER', 90),
     row('alerts.lead_days', 'ALERTS', 'INTEGER_LIST', [60, 30, 7]),
     row('alerts.custody_ack_days', 'ALERTS', 'INTEGER', 3),
     row('alerts.approval_pending_days', 'ALERTS', 'INTEGER', 3),

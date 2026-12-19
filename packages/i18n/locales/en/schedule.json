@@ -615,5 +615,183 @@
       "open": "Open my schedule",
       "tomorrow": "Tomorrow"
     }
+  },
+  "policies": {
+    "title": "Attendance policies",
+    "subtitle": "Rules for overtime, excuses and punch corrections, and whom each rule covers.",
+    "tabs": "Kinds of policy",
+    "kind": {
+      "overtime": "Overtime",
+      "excuse": "Excuses",
+      "correction": "Punch corrections"
+    },
+    "order": "When several policies cover one employee, only the highest one in the list applies to him.",
+    "orderHow": "Change the order with the up and down buttons, or drag a policy into place.",
+    "add": {
+      "overtime": "New overtime policy",
+      "excuse": "New excuse policy",
+      "correction": "New punch-correction policy"
+    },
+    "list": {
+      "overtime": "Overtime policies in order",
+      "excuse": "Excuse policies in order",
+      "correction": "Punch-correction policies in order"
+    },
+    "moved": "“{{name}}” is now number {{position}}.",
+    "emptyTitle": "No policies",
+    "empty": "Add a policy to set the rules of this kind.",
+    "up": "Move {{name}} up",
+    "down": "Move {{name}} down",
+    "edit": "Edit {{name}}",
+    "delete": "Delete {{name}}",
+    "saved": "Policy “{{name}}” saved.",
+    "deleted": "Policy “{{name}}” deleted.",
+    "deleteTitle": "Delete policy “{{name}}”",
+    "deleteDo": "Delete policy",
+    "deleteConfirm": "Employees it applies to today: {{n}}. After deleting, the next policy in the list that covers them applies.",
+    "count": "Employees it applies to today: {{n}}",
+    "covers": {
+      "all": "All employees",
+      "units": "Chosen departments: {{n}}",
+      "people": "Chosen employees: {{n}}"
+    },
+    "fact": {
+      "rate": "Hour rate {{rate}}",
+      "timeOff": "Time off allowed instead",
+      "noLimits": "No limits",
+      "limit": {
+        "daily_minutes": "Daily limit {{value}}",
+        "weekly_minutes": "Weekly limit {{value}}",
+        "monthly_minutes": "Monthly limit {{value}}"
+      },
+      "kinds": "Kinds of excuse allowed: {{n}}",
+      "noCap": "No monthly cap on requests",
+      "cap": "Requests a month: {{n}}",
+      "noWindow": "No deadline to send",
+      "window": "Days after the work day to send: {{n}}"
+    },
+    "reasons": {
+      "PERSONAL_AND_WORK": "For personal or work reasons",
+      "PERSONAL_ONLY": "For personal reasons only",
+      "WORK_ONLY": "For work reasons only"
+    },
+    "rate": {
+      "NORMAL": "Legal rate 1.5 (the minimum)",
+      "DOUBLE": "Double 2",
+      "CUSTOM": "Another rate you set"
+    },
+    "excuseKind": {
+      "FULL_DAY": "A whole day",
+      "LATE_ARRIVAL": "Arriving late",
+      "EARLY_LEAVE": "Leaving before the end of the shift",
+      "MID_DAY": "Out during the shift and back"
+    },
+    "refused": {
+      "NO_TARGETS": "Choose whom the policy covers: at least one department or employee, or all employees.",
+      "TARGETS_WITH_ALL": "The policy covers all employees, so choose no departments or employees with it.",
+      "UNKNOWN_ID": "One of the chosen departments or employees no longer exists. Update the choice.",
+      "TOO_MANY": "The highest number allowed is reached. Choose fewer and save.",
+      "NO_COMPENSATION": "Choose at least one way to make up for overtime: money, or time off instead.",
+      "BELOW_LEGAL_MINIMUM": "The rate cannot be below 1.5: an overtime hour pays its full wage plus at least half of its basic wage (Labor Law, Article 107).",
+      "TOO_HIGH": "The highest rate accepted is 5.",
+      "NOT_THE_RATE": "The rate does not match the chosen option. Choose the rate again.",
+      "AT_LEAST_ONE": "With limits on, enter at least one limit: daily, weekly or monthly.",
+      "REASON_NOT_ALLOWED": "Limits cannot be set for a reason this policy does not allow.",
+      "NAME_TAKEN": "Another policy of the same kind has this name. Choose another.",
+      "STALE_VERSION": "Someone else changed this policy or its order a moment ago. Close and open it again to see the latest version.",
+      "LAST_POLICY": "This is the last policy of its kind and cannot be deleted: every employee needs a policy that applies to him. Edit it instead.",
+      "NOT_THE_SAME_SET": "The list of policies changed while you were ordering it. It was reloaded; order it again.",
+      "KIND_FIXED": "The kind of a policy cannot change after it is created."
+    },
+    "err": {
+      "required": "This field is required.",
+      "nameLong": "The name is 1 to 100 characters.",
+      "number": "Enter a whole number.",
+      "range": "The value is out of the allowed range.",
+      "multiplier": "Enter the rate as a number, such as 1.75.",
+      "duration": "Enter hours, such as 10 or 10:30.",
+      "kinds": "Choose at least one kind."
+    },
+    "timeOff": {
+      "title": "How long time off for overtime stays valid",
+      "reading": "Reading the setting…",
+      "unknown": "This setting could not be read.",
+      "value": "Days the time off can be used: {{n}}. One number for the whole company.",
+      "notYet": "The time-off choice is saved now but not applied yet: no leave balance is added, and all approved overtime is paid in money as today.",
+      "change": "Change the days",
+      "range": "1 to 365 days.",
+      "help": "Counted from the day of the overtime; it applies to every overtime policy.",
+      "label": "Days"
+    },
+    "form": {
+      "editTitle": "Edit policy “{{name}}”",
+      "description": {
+        "overtime": "How overtime is made up for, its limits, and when it may be asked for.",
+        "excuse": "Which excuses are allowed, for which reason, and the limits of each reason.",
+        "correction": "How many punch corrections are accepted a month, and how long after the work day."
+      },
+      "name": "Policy name",
+      "nameHint": "Up to {{max}} characters, unique among policies of the same kind.",
+      "who": "Whom it covers",
+      "whoHint": "A department includes its sub-departments.",
+      "everybody": "All employees",
+      "chosen": "Departments or employees I choose",
+      "units": "Departments",
+      "unitsHint": "Choose one or more departments.",
+      "reading": "Loading…",
+      "unitsFailed": "The departments could not be loaded. You can still choose employees by name.",
+      "people": "Employees by name",
+      "unknownPerson": "Employee",
+      "removePerson": "Remove {{name}}",
+      "pickPerson": "Employee",
+      "choosePerson": "Choose an employee",
+      "addPerson": "Add the employee",
+      "pay": "Making up for it",
+      "payHint": "Choose at least one way.",
+      "money": "Paid in money",
+      "rate": "Hour rate",
+      "custom": "Rate",
+      "customHint": "1.5 to 5, such as 1.75. The hour pays its full wage plus (rate minus 1) of its basic wage.",
+      "timeOff": "The employee may ask for time off instead",
+      "limits": "Request limits",
+      "limitsHint": "Waiting and approved requests count together. The week starts on the company's first work day; the month is a calendar month.",
+      "limitsOn": "Cap the overtime hours",
+      "limit": {
+        "daily_minutes": "A day",
+        "weekly_minutes": "A week",
+        "monthly_minutes": "A month"
+      },
+      "durationHint": "In hours, such as 10 or 10:30. Leave empty for no limit.",
+      "conditions": "Conditions before asking",
+      "conditionsHint": "With either one, overtime can be asked for only after the day is over.",
+      "twoPunches": "A check-in and a check-out on the day",
+      "fullShift": "Every hour of that day's assigned shift worked",
+      "kinds": "Kinds of excuse allowed",
+      "reasons": "Reasons allowed",
+      "limitsOf": {
+        "personal": "Limits of personal reasons",
+        "work": "Limits of work reasons"
+      },
+      "reasonLimitsHint": "Each limit is optional. Empty means no limit.",
+      "reasonLimit": {
+        "monthly_requests": "Requests a month",
+        "monthly_minutes": "Hours a month",
+        "daily_minutes": "Hours a day",
+        "past_days": "Past days a request may reach"
+      },
+      "reasonLimitHint": {
+        "monthly_requests": "1 to 100.",
+        "past_days": "0 to 365. Zero means today and later only."
+      },
+      "lateness": "Lateness",
+      "wholeLateness": "Lateness beyond the grace counts in full from the start of the shift",
+      "wholeLatenessHint": "Without this, only the minutes beyond the grace count.",
+      "correctionRules": "Punch-correction rules",
+      "emptyIsFree": "An empty field means no limit.",
+      "cap": "Requests a month",
+      "capHint": "1 to 100 requests for days of one month, waiting and approved.",
+      "window": "Days to send",
+      "windowHint": "0 to 365 days after the work day. Zero means on the day itself."
+    }
   }
 }

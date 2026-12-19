@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Field, InlineMessage, Input } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
-import { type ApiFailure, callApi } from '@/lib/apiResult';
+import { type ApiFailure, type ClientResult, callApi, useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
 import { FormDialog } from '@/modules/approvals/approvalsUi';
 import {
@@ -14,11 +14,42 @@ import {
   toCorrectionInput,
   validateCorrectionForm,
 } from './timeModel';
+import { policiesApi } from './policies/policiesApi';
+import { type EffectiveTimePolicies, type PunchCorrectionRules, outsideWindow } from './policies/policyModel';
 import { timeApi } from './timeApi';
 import type { AttendanceCorrection, AttendanceDay } from './timeTypes';
+import { useMyEmployee } from './timeUi';
 import { useTimeTranslation } from './useTimeTranslation';
 
 const FIELDS = ['work_date', 'check_in', 'check_out', 'reason', 'employee_id'] as const;
+
+const NOTHING: ClientResult<null> = { data: null, response: new Response() };
+
+/** The punch-correction policy of the employee (his own when `employeeId` is not given); null data = none known. */
+function useCorrectionPolicy(employeeId: string | undefined) {
+  const client = useApiClient();
+  const me = useMyEmployee();
+  const target = employeeId ?? (me.state.status === 'ready' ? me.state.data.employee_id : null);
+  return useApiLoad<EffectiveTimePolicies | null>(
+    () => (target ? policiesApi.effective(client, target) : Promise.resolve(NOTHING)),
+    [client, target],
+  );
+}
+
+/** What his policy allows, said before he sends (T-0237): how many days after the day, how many a month. */
+function CorrectionPolicyNote({ name, rules }: { name: string | null; rules: PunchCorrectionRules }) {
+  const { t } = useTimeTranslation();
+  if (rules.submit_within_days === null && rules.monthly_requests === null) return null;
+  return (
+    <InlineMessage tone="info">
+      <p>{t('correction.policy.name', { name: name ?? t('correction.policy.default') })}</p>
+      {rules.submit_within_days !== null ? (
+        <p>{rules.submit_within_days === 0 ? t('correction.policy.sameDay') : t('correction.policy.window', { n: rules.submit_within_days })}</p>
+      ) : null}
+      {rules.monthly_requests !== null ? <p>{t('correction.policy.cap', { n: rules.monthly_requests })}</p> : null}
+    </InlineMessage>
+  );
+}
 
 /**
  * Request an attendance correction: the real check-in / check-out of a day and why. It becomes an
@@ -57,6 +88,8 @@ export function CorrectionDialog({
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const [personError, setPersonError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const rules = useCorrectionPolicy(employeeId);
+  const policy = rules.state.status === 'ready' ? (rules.state.data?.punch_correction ?? null) : null;
 
   function set<K extends keyof CorrectionFormValues>(field: K, value: CorrectionFormValues[K]) {
     setValues((prev) => ({ ...prev, [field]: value }));
@@ -65,6 +98,8 @@ export function CorrectionDialog({
 
   async function submit(): Promise<boolean> {
     const found = validateCorrectionForm(values, today);
+    // The policy's window is said before sending; the server checks it again (and the monthly cap).
+    if (!found.work_date && outsideWindow(policy?.rules, values.work_date, today)) found.work_date = 'time:error.OUTSIDE_WINDOW';
     setErrors(found);
     setFailure(null);
     setPersonError(null);
@@ -99,6 +134,7 @@ export function CorrectionDialog({
       submitLabel={t('correction.submit')}
     >
       {note ? <InlineMessage tone="info">{note}</InlineMessage> : null}
+      {policy ? <CorrectionPolicyNote name={policy.name} rules={policy.rules} /> : null}
       {personError ? (
         <InlineMessage tone="danger" role="alert">
           {t(personError)}
