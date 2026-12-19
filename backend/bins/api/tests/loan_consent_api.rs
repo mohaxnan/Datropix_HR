@@ -296,7 +296,7 @@ async fn employee_record(db: &TestDb, who: Principal, code: &str) -> Uuid {
 /// Runs `sql` in the company's transaction: `$1` the tenant, then `binds` as text (cast in the SQL).
 async fn exec(db: &TestDb, who: Principal, sql: &str, binds: &[&str]) {
     let mut tx = db.app_user().begin_tenant(&who.tenant).await.unwrap();
-    // Fixed test SQL; the values go as binds.
+    // Audited: every caller passes a string literal; all values go as bind parameters.
     let mut query =
         sqlx::query(sqlx::AssertSqlSafe(sql.to_owned())).bind(who.tenant.tenant_id.as_uuid());
     for bind in binds {
@@ -369,7 +369,6 @@ async fn who_sees_the_wage_depends_on_his_rights_not_on_his_step() {
     let head_id = employee_record(&db, head, "LC-HEAD").await;
     employee_record(&db, named, "LC-NAMED").await;
     // The employee's department is headed by `head`.
-    let unit = "(SELECT id FROM org_units WHERE tenant_id = $1 AND name_en = 'Unit')";
     exec(
         &db,
         c.hr,
@@ -380,19 +379,17 @@ async fn who_sees_the_wage_depends_on_his_rights_not_on_his_step() {
     exec(
         &db,
         c.hr,
-        &format!(
-            "UPDATE org_units SET head_employee_id = $2::uuid, head_since = DATE '2026-01-01' \
-             WHERE tenant_id = $1 AND id = {unit}"
-        ),
+        "UPDATE org_units SET head_employee_id = $2::uuid, head_since = DATE '2026-01-01' \
+         WHERE tenant_id = $1 AND name_en = 'Unit'",
         &[&head_id.to_string()],
     )
     .await;
     exec(
         &db,
         c.hr,
-        &format!(
-            "UPDATE employees SET org_unit_id = {unit} WHERE tenant_id = $1 AND id = $2::uuid"
-        ),
+        "UPDATE employees SET org_unit_id = \
+         (SELECT id FROM org_units WHERE tenant_id = $1 AND name_en = 'Unit') \
+         WHERE tenant_id = $1 AND id = $2::uuid",
         &[&c.employee_id.to_string()],
     )
     .await;
@@ -419,24 +416,20 @@ async fn who_sees_the_wage_depends_on_his_rights_not_on_his_step() {
         {"actor": "PERSON", "membership_id": named.membership_id, "sla_days": 0, "on_timeout": "ESCALATE"},
     ])
     .to_string();
-    let loan_type =
-        "(SELECT id FROM approval_request_types WHERE tenant_id = $1 AND code = 'loan')";
     exec(
         &db,
         c.hr,
-        &format!(
-            "UPDATE approval_chains SET active = false WHERE tenant_id = $1 AND request_type_id = {loan_type}"
-        ),
+        "UPDATE approval_chains SET active = false WHERE tenant_id = $1 AND request_type_id = \
+         (SELECT id FROM approval_request_types WHERE tenant_id = $1 AND code = 'loan')",
         &[],
     )
     .await;
     exec(
         &db,
         c.hr,
-        &format!(
-            "INSERT INTO approval_chains (tenant_id, request_type_id, name, priority, steps) \
-             VALUES ($1, {loan_type}, 'Four kinds', 1, $2::jsonb)"
-        ),
+        "INSERT INTO approval_chains (tenant_id, request_type_id, name, priority, steps) \
+         VALUES ($1, (SELECT id FROM approval_request_types WHERE tenant_id = $1 AND code = 'loan'), \
+         'Four kinds', 1, $2::jsonb)",
         &[&steps],
     )
     .await;
