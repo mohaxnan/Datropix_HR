@@ -126,6 +126,9 @@ struct Handover {
     choice: Choice,
     /// By employee code, as everywhere else.
     rows: Vec<Row>,
+    /// Unpaid salaries of earlier months handed over with this one (T-0150): people of `rows` and halalas. They are in
+    /// no amount of this sheet.
+    earlier: (usize, i64),
     today: NaiveDate,
 }
 
@@ -226,6 +229,24 @@ impl Handover {
                 "The sheet covers {n} of {total} in the run. Check your access or the missing employees' records before handing over."
             )
         }
+    }
+
+    /// Who also gets an older salary signs for it on the sheet of that month: there the amount has its month.
+    fn earlier_note(&self, ar: bool) -> Option<String> {
+        let (people, amount) = self.earlier;
+        if people == 0 {
+            return None;
+        }
+        let amount = format_money(amount);
+        Some(if ar {
+            format!(
+                "يُصرف مع هذا الراتب أيضًا {amount} ريال عن أشهر سابقة (عدد الموظفين: {people}). ليس ضمن مبالغ هذا الكشف: اطبع لهم كشف ذلك الشهر."
+            )
+        } else {
+            format!(
+                "SAR {amount} of earlier months is also handed over with this salary (employees: {people}). It is not in the amounts of this sheet: print the sheet of that month for them."
+            )
+        })
     }
 
     fn file_name(&self, extension: &str) -> String {
@@ -356,6 +377,7 @@ async fn read(
     .into_iter()
     .map(|employee| (employee.id, employee))
     .collect();
+    let mut people = Vec::new();
     // By employee code already (`run_with_payslips`).
     let rows: Vec<Row> = payslips
         .into_iter()
@@ -366,6 +388,7 @@ async fn read(
         })
         .filter_map(|slip| {
             let employee = employees.get(&slip.employee_id)?;
+            people.push(slip.employee_id);
             Some(Row {
                 // The code frozen when the run was calculated, as on the payslip.
                 code: slip.employee_code,
@@ -392,6 +415,7 @@ async fn read(
         };
         return Err(invalid(field, "NO_EMPLOYEES"));
     }
+    let earlier = payroll::reporting::earlier_salaries(&mut opened.tx, run.id, &people).await?;
     let choice = match (chosen.is_some(), input.org_unit_id) {
         (true, _) => Choice::Chosen,
         (false, None) => Choice::All,
@@ -416,6 +440,7 @@ async fn read(
         entity_en,
         choice,
         rows,
+        earlier,
         today,
     })
 }
@@ -529,6 +554,8 @@ fn layout_inputs(data: &Handover, language: PayslipLanguage, layout: HandoverLay
     if data.partial() && !per_employee {
         banners.push(data.partial_note(ar));
     }
+    // Not on the paper of one person: it would tell him about others.
+    banners.extend(data.earlier_note(ar).filter(|_| !per_employee));
     let covers = if per_employee {
         pick("موظف واحد في كل ورقة", "One employee on each page")
     } else {
@@ -623,6 +650,9 @@ fn info_sheet(data: &Handover) -> Sheet {
     }
     if data.partial() {
         note(&data.partial_note(true));
+    }
+    if let Some(earlier) = data.earlier_note(true) {
+        note(&earlier);
     }
     note(NOT_PAID_AR);
     note("المبالغ بالريال السعودي.");
@@ -750,12 +780,33 @@ mod tests {
             entity_en: "Example Trading Co".to_owned(),
             choice: Choice::All,
             rows: (0..people).map(row).collect(),
+            earlier: (0, 0),
             today: NaiveDate::from_ymd_opt(2026, 12, 15).unwrap(),
         }
     }
 
     fn inputs(data: &Handover) -> Value {
         layout_inputs(data, PayslipLanguage::Ar, HandoverLayout::List)
+    }
+
+    /// T-0150: the sheet says that older salaries are handed over too, and adds them to no amount of its own.
+    #[test]
+    fn earlier_salaries_are_named_beside_the_amounts() {
+        let mut data = data(3, RunStatus::Locked);
+        let before = inputs(&data);
+        data.earlier = (2, 700_000);
+        let with = inputs(&data);
+        assert_eq!(before["banners"].as_array().unwrap().len(), 0);
+        assert!(
+            with["banners"][0]
+                .as_str()
+                .unwrap()
+                .contains(&format_money(700_000))
+        );
+        assert_eq!(with["total"], before["total"]);
+        assert_eq!(with["due"], before["due"]);
+        let alone = layout_inputs(&data, PayslipLanguage::Ar, HandoverLayout::PerEmployee);
+        assert_eq!(alone["banners"].as_array().unwrap().len(), 0);
     }
 
     #[test]

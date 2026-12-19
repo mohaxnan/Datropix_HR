@@ -1,12 +1,14 @@
 //! Who was paid from a locked run (card T-0150 slice 1, specs/ux/16-pay-the-month.md): HR records the
 //! payment it made, for one person or a chosen group, sees who is still due, and undoes a wrong record.
-//! Whether the money arrived is in [`crate::receipts`] (slice 2).
+//! Whether the money arrived is in [`crate::receipts`] (slice 2); an unpaid salary that goes with the next one is
+//! in [`crate::carry`] (slice 3).
 //!
 //! The system RECORDS payments; it never sends money. Nothing here writes into a run or a payslip.
 //! - One locked payslip with a net above zero is one whole amount. It has one open row in
 //!   `payroll_salary_places`, or none: then it is still due (migration 0056, partial unique index).
-//! - Every change takes the run's row lock first, so two people recording the same person wait for each
-//!   other: the second one is refused and nothing of his save is stored.
+//! - Every change locks the runs of its payslips first ([`lock_runs`]), so two people recording the same person
+//!   wait for each other: the second one is refused and nothing of his save is stored.
+//! - A carried amount stands at one run only ([`Standing`]): it is paid at the later run once that one is locked.
 //! - [`moves`] is the one table of what may be done in which status: the server checks it and the
 //!   answer lists it (`allowed_actions`).
 //! - Runs locked before migration 0056 are not tracked: nobody in them is shown as unpaid.
@@ -15,7 +17,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use access::{Caller, Permission, Target};
 use audit::{Action, Actor, AuditEvent, RequestMeta};
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use db::TenantTx;
 use jobs::{DomainEvent, EventType};
 use kernel::{AppError, CivilDate, ErrorCode, FieldError, Money, Timestamp};
@@ -26,9 +28,11 @@ use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
+use crate::carry::SalaryCarryStep;
 use crate::payslips::PayslipEmployee;
 use crate::receipts;
-use crate::runs::{PayrollRun, RunStatus, load, lock_status};
+use crate::runs::{PayrollRun, RunStatus, load};
+use crate::wps::SkipReason;
 use crate::{Payroll, RUN_MANAGE, RUN_READ, conflict, field_error, invalid, query_failed};
 
 /// Who may record and undo payments: one constant, so that T-0181 can split the right.
@@ -96,6 +100,8 @@ impl SalaryPaymentStatus {
             Some("HANDED_OVER") => Ok(SalaryPaymentStatus::HandedOver),
             Some("RECEIVED") => Ok(SalaryPaymentStatus::Received),
             Some("NOT_RECEIVED") => Ok(SalaryPaymentStatus::NotReceived),
+            // Not paid yet: with which salary it goes is said beside the status.
+            Some("CARRIED") => Ok(SalaryPaymentStatus::Due),
             Some(_) => Err(sqlx::Error::Decode("unknown salary place".into())),
             None if payable => Ok(SalaryPaymentStatus::Due),
             None => Ok(SalaryPaymentStatus::NothingToPay),
@@ -114,17 +120,40 @@ pub enum SalaryPaymentAction {
     RecordReceipt,
     /// Take the recorded sheet back.
     UndoReceipt,
+    /// Pay it together with the next salary (`…/payments/carry`).
+    Carry,
+    /// Do not pay it with the next salary: it is due in its own month again (`…/payments/carry/undo`).
+    UndoCarry,
+}
+
+/// Where an amount is, seen from the run whose page is asked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Standing {
+    /// A payslip of this run, paid with it.
+    Own,
+    /// A payslip of this run that goes with a later salary. `fixed`: that run was sent for approval or locked.
+    Later { fixed: bool },
+    /// A payslip of an earlier month that is paid with this LOCKED run.
+    Earlier,
 }
 
 /// Every allowed move (spec §4); what is not here is refused.
 /// The employee's own answer: [`can_answer`].
 const fn moves(
+    standing: Standing,
     status: SalaryPaymentStatus,
     via: Option<SalaryReceiptVia>,
 ) -> &'static [SalaryPaymentAction] {
+    if let Standing::Later { fixed } = standing {
+        // Paid, and everything after that, only where it is paid: at the later run.
+        return match (status, fixed) {
+            (SalaryPaymentStatus::Due, false) => &[SalaryPaymentAction::UndoCarry],
+            _ => &[],
+        };
+    }
     match (status, via) {
         (SalaryPaymentStatus::NothingToPay, _) => &[],
-        (SalaryPaymentStatus::Due, _) => &[SalaryPaymentAction::Record],
+        (SalaryPaymentStatus::Due, _) => &[SalaryPaymentAction::Record, SalaryPaymentAction::Carry],
         (SalaryPaymentStatus::HandedOver | SalaryPaymentStatus::NotReceived, _) => &[
             SalaryPaymentAction::Undo,
             SalaryPaymentAction::RecordReceipt,
@@ -184,8 +213,18 @@ impl RunPaymentSum {
     }
 }
 
-/// The payment of a whole run. Always `to_pay` = `due` + `paid` + `not_received`, and the run's `net_total` =
-/// `to_pay` + `below_zero`. All zero when `state` is NOT_TRACKED.
+/// The salaries of earlier months that are paid with a run. Always `to_pay` = `due` + `paid` + `not_received`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct RunPaymentEarlier {
+    pub to_pay: RunPaymentSum,
+    pub due: RunPaymentSum,
+    pub paid: RunPaymentSum,
+    pub not_received: RunPaymentSum,
+}
+
+/// The payment of a whole run. Always `to_pay` = `due` + `paid` + `not_received` + `with_later`, and the run's
+/// `net_total` = `to_pay` + `below_zero`. `earlier` is in none of them. All zero when `state` is NOT_TRACKED.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct RunPaymentSummary {
@@ -205,14 +244,22 @@ pub struct RunPaymentSummary {
     /// Net pay below zero: nothing is paid, and the system never deducts it later by itself. The amount
     /// is the negative sum.
     pub below_zero: RunPaymentSum,
+    /// Salaries of this month that go with a later one, whether they are paid there yet or not. They do not keep
+    /// this month open.
+    #[serde(default)]
+    pub with_later: RunPaymentSum,
+    /// Unpaid salaries of earlier months that are paid with this one: apart from all the other numbers, but this
+    /// month is DONE only when they are paid too. Two unpaid months of one person count as two.
+    #[serde(default)]
+    pub earlier: RunPaymentEarlier,
 }
+
+/// People of one status: where they stand, the status, how many, their amounts.
+type Part = (Standing, SalaryPaymentStatus, i64, i64);
 
 /// The one place that adds up a run: the payments page passes its rows, the list of runs passes the
 /// same rows grouped (status, people, amount). Amounts below zero come apart from zero.
-fn summarize(
-    tracked: bool,
-    parts: impl IntoIterator<Item = (SalaryPaymentStatus, i64, i64)>,
-) -> RunPaymentSummary {
+fn summarize(tracked: bool, parts: impl IntoIterator<Item = Part>) -> RunPaymentSummary {
     let mut summary = RunPaymentSummary {
         state: RunPaymentState::NotTracked,
         to_pay: RunPaymentSum::default(),
@@ -221,11 +268,35 @@ fn summarize(
         not_received: RunPaymentSum::default(),
         awaiting_receipt: 0,
         below_zero: RunPaymentSum::default(),
+        with_later: RunPaymentSum::default(),
+        earlier: RunPaymentEarlier::default(),
     };
     if !tracked {
         return summary;
     }
-    for (status, people, amount) in parts {
+    for (standing, status, people, amount) in parts {
+        match standing {
+            Standing::Own => {}
+            Standing::Later { .. } => {
+                summary.with_later.add(people, amount);
+                summary.to_pay.add(people, amount);
+                continue;
+            }
+            Standing::Earlier => {
+                let earlier = &mut summary.earlier;
+                match status {
+                    // Nothing to pay is never carried.
+                    SalaryPaymentStatus::NothingToPay => continue,
+                    SalaryPaymentStatus::Due => earlier.due.add(people, amount),
+                    SalaryPaymentStatus::HandedOver | SalaryPaymentStatus::Received => {
+                        earlier.paid.add(people, amount);
+                    }
+                    SalaryPaymentStatus::NotReceived => earlier.not_received.add(people, amount),
+                }
+                earlier.to_pay.add(people, amount);
+                continue;
+            }
+        }
         match status {
             SalaryPaymentStatus::NothingToPay => {
                 if amount < 0 {
@@ -243,8 +314,10 @@ fn summarize(
         }
         summary.to_pay.add(people, amount);
     }
-    let recorded = summary.paid.people + summary.not_received.people;
-    summary.state = if summary.due.people == 0 && summary.not_received.people == 0 {
+    let earlier = &summary.earlier;
+    let denied = summary.not_received.people + earlier.not_received.people;
+    let recorded = summary.paid.people + earlier.paid.people + denied;
+    summary.state = if summary.due.people + earlier.due.people + denied == 0 {
         RunPaymentState::Done
     } else if recorded == 0 {
         RunPaymentState::NotStarted
@@ -267,16 +340,16 @@ pub(crate) async fn fill_summaries(
     if locked.is_empty() {
         return Ok(());
     }
-    type Group = (Uuid, bool, Option<String>, Option<bool>, i64, i64);
+    type Group = (Uuid, bool, Option<String>, Option<bool>, bool, i64, i64);
     let groups: Vec<Group> = sqlx::query_as(
         "SELECT r.id, r.payments_tracked, s.state, p.net_amount > 0 AS payable, \
-                count(p.id) AS people, COALESCE(sum(p.net_amount), 0)::bigint AS amount \
+                (s.state = 'CARRIED' OR s.home_run_id IS NOT NULL) IS TRUE AS goes_later, count(p.id) AS people, COALESCE(sum(p.net_amount), 0)::bigint AS amount \
          FROM payroll_runs r \
          LEFT JOIN payroll_payslips p ON r.payments_tracked AND p.tenant_id = r.tenant_id AND p.run_id = r.id \
          LEFT JOIN payroll_salary_places s ON s.tenant_id = p.tenant_id AND s.run_id = p.run_id \
                 AND s.employee_id = p.employee_id AND s.closed_at IS NULL \
          WHERE r.tenant_id = $1 AND r.id = ANY($2) \
-         GROUP BY r.id, r.payments_tracked, s.state, p.net_amount > 0, p.net_amount < 0",
+         GROUP BY r.id, r.payments_tracked, s.state, p.net_amount > 0, p.net_amount < 0, goes_later",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(&locked)
@@ -284,12 +357,33 @@ pub(crate) async fn fill_summaries(
     .await
     .map_err(query_failed("sum the payments of runs"))?;
     let mut tracked: HashMap<Uuid, bool> = HashMap::new();
-    let mut parts: HashMap<Uuid, Vec<(SalaryPaymentStatus, i64, i64)>> = HashMap::new();
-    for (run, is_tracked, state, payable, people, amount) in groups {
+    let mut parts: HashMap<Uuid, Vec<Part>> = HashMap::new();
+    for (run, is_tracked, state, payable, goes_later, people, amount) in groups {
         tracked.insert(run, is_tracked);
         let status = SalaryPaymentStatus::of(payable == Some(true), state.as_deref())
             .map_err(query_failed("decode the payments of runs"))?;
-        parts.entry(run).or_default().push((status, people, amount));
+        let standing = if goes_later {
+            Standing::Later { fixed: true }
+        } else {
+            Standing::Own
+        };
+        let part = (standing, status, people, amount);
+        parts.entry(run).or_default().push(part);
+    }
+    let earlier: Vec<(Uuid, String, i64, i64)> = sqlx::query_as(
+        "SELECT home_run_id, state, count(*), COALESCE(sum(amount), 0)::bigint FROM payroll_salary_places \
+         WHERE tenant_id = $1 AND home_run_id = ANY($2) AND closed_at IS NULL GROUP BY home_run_id, state",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(&locked)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("sum the earlier salaries of runs"))?;
+    for (run, state, people, amount) in earlier {
+        let status = SalaryPaymentStatus::of(true, Some(&state))
+            .map_err(query_failed("decode the earlier salaries of runs"))?;
+        let part = (Standing::Earlier, status, people, amount);
+        parts.entry(run).or_default().push(part);
     }
     for run in runs {
         if let Some(is_tracked) = tracked.get(&run.id) {
@@ -343,6 +437,22 @@ pub struct SalaryReceipt {
     pub by: Option<EmployeeRef>,
 }
 
+/// The salary of a later month that this one is paid with. Not part of that net pay: no insurance, limit or
+/// deduction is calculated on it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct SalaryCarry {
+    /// The later run; null while the legal entity has no open one.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub run_id: Option<Uuid>,
+    /// Its month, `YYYY-MM`; null with `run_id`.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub month: Option<String>,
+    /// That run was sent for approval or locked: this is no longer taken back, and once it is locked the salary is
+    /// paid on the payments page of that run.
+    pub fixed: bool,
+}
+
 /// One person of a run and where his net pay is.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -371,6 +481,15 @@ pub struct RunPaymentItem {
     pub allowed_actions: Vec<SalaryPaymentAction>,
     /// The caller's own salary: somebody else records it.
     pub is_own: bool,
+    /// The run of this payslip: for a row of `earlier` not the run that was asked for.
+    #[serde(default)]
+    pub run_id: Uuid,
+    /// The month of this payslip, `YYYY-MM`.
+    #[serde(default)]
+    pub month: String,
+    /// It goes with a later salary; null = it is paid in its own month. With DUE it is not paid yet.
+    #[serde(default)]
+    pub carried: Option<SalaryCarry>,
 }
 
 /// The payments of a run.
@@ -385,10 +504,24 @@ pub struct RunPayments {
     /// By employee code. The full list: everybody in the run, not in pages. After a change: the
     /// changed people. Empty when `summary.state` is NOT_TRACKED.
     pub items: Vec<RunPaymentItem>,
+    /// Unpaid salaries of earlier months that are paid with this one, by employee code. Record them here, in the same
+    /// save as `items` or apart: each has its own payslip and version. After a change: the changed ones.
+    #[serde(default)]
+    pub earlier: Vec<RunPaymentItem>,
     /// How a salary may be paid now (Art. 90): BANK_TRANSFER, and CASH with a recorded exemption. Payments recorded
     /// before keep their method.
     #[serde(default)]
     pub methods: Vec<PayoutMethod>,
+}
+
+/// An unpaid salary of an earlier month that is paid together with this one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayslipEarlierSalary {
+    pub run_id: Uuid,
+    /// `YYYY-MM`.
+    pub month: String,
+    pub amount: Money,
 }
 
 /// How this company may pay a salary (T-0229).
@@ -437,6 +570,13 @@ pub struct PayslipPayment {
     /// Sent back with the answer as `expected_version`.
     #[serde(default)]
     pub version: i32,
+    /// It goes with a later salary; null = it is paid in its own month.
+    #[serde(default)]
+    pub carried: Option<SalaryCarry>,
+    /// Unpaid salaries of earlier months that are handed over with this one, as they were when this run was locked:
+    /// under the net pay and not part of it.
+    #[serde(default)]
+    pub earlier: Vec<PayslipEarlierSalary>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -512,6 +652,9 @@ pub struct SalaryPaymentHistory {
     pub item: RunPaymentItem,
     /// Newest first.
     pub events: Vec<SalaryPaymentEvent>,
+    /// The steps that put it with a later salary or took it back, newest first. Sort them between `events` by `at`.
+    #[serde(default)]
+    pub carry_steps: Vec<SalaryCarryStep>,
 }
 
 // --- what is sent -------------------------------------------------------------------------------
@@ -521,7 +664,7 @@ pub struct SalaryPaymentHistory {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(deny_unknown_fields)]
 pub struct SalaryPaymentTarget {
-    /// A payslip of this run.
+    /// A payslip of this run, or of a row of `earlier` in its payments.
     pub payslip_id: Uuid,
     /// `version` of the row on the screen.
     pub expected_version: i32,
@@ -530,8 +673,8 @@ pub struct SalaryPaymentTarget {
 /// One payment, or the same payment for several people: one date, one method, one reference. The money was
 /// given or sent BEFORE this is saved; the system sends nothing. Refusals name the person as
 /// `payslips[n]`, and then nothing is stored: 400 OWN_SALARY, NOT_IN_RUN, DUPLICATE; 409 ALREADY_PAID,
-/// NOTHING_TO_PAY, STALE (the row changed since it was read). 400 `payslips` REQUIRED (an empty list) or
-/// TOO_MANY.
+/// NOTHING_TO_PAY, CARRIED (it goes with a later salary), STALE (the row changed since it was read). 400 `payslips`
+/// REQUIRED (an empty list) or TOO_MANY.
 #[derive(Debug, Clone, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(deny_unknown_fields)]
@@ -692,8 +835,26 @@ struct StoredAnswer {
     by: Uuid,
 }
 
+/// The later run an amount goes with: the one it was sent with, else the earliest later run that is open.
+struct Home {
+    run_id: Uuid,
+    month: String,
+    status: RunStatus,
+}
+
 /// One payslip of a tracked run and its open place.
 pub(crate) struct Amount {
+    /// The run of the payslip.
+    pub(crate) run_id: Uuid,
+    /// `YYYY-MM` of that run.
+    pub(crate) month: String,
+    /// When that run was locked.
+    locked_at: Option<DateTime<Utc>>,
+    /// Seen from the run that was asked for.
+    standing: Standing,
+    /// Not paid yet, and it goes with a later salary.
+    pub(crate) waits: bool,
+    home: Option<Home>,
     pub(crate) payslip_id: Uuid,
     pub(crate) employee_id: Uuid,
     net: i64,
@@ -743,7 +904,57 @@ fn to_answer(row: &sqlx::postgres::PgRow) -> Result<StoredAnswer, sqlx::Error> {
     })
 }
 
-fn to_amount(row: &sqlx::postgres::PgRow) -> Result<Amount, sqlx::Error> {
+impl Amount {
+    pub(crate) const fn net(&self) -> i64 {
+        self.net
+    }
+
+    /// The later run it goes with or was paid with.
+    pub(crate) fn home_run(&self) -> Option<Uuid> {
+        self.home.as_ref().map(|home| home.run_id)
+    }
+}
+
+fn carry_of(waits: bool, home: Option<&Home>) -> Option<SalaryCarry> {
+    (waits || home.is_some()).then(|| SalaryCarry {
+        run_id: home.map(|home| home.run_id),
+        month: home.map(|home| home.month.clone()),
+        fixed: home.is_some_and(|home| !home.status.is_open()),
+    })
+}
+
+/// The later run `h` of a payslip's open place `s`; `r` is the payslip's own run.
+macro_rules! home_join {
+    () => {
+        " LEFT JOIN payroll_runs h ON h.tenant_id = s.tenant_id AND h.id = COALESCE(s.home_run_id, \
+            CASE WHEN s.state = 'CARRIED' THEN (SELECT n.id FROM payroll_runs n WHERE n.tenant_id = r.tenant_id \
+              AND n.legal_entity_id = r.legal_entity_id AND n.period_start > r.period_start \
+              AND n.status IN ('DRAFT', 'CALCULATED') ORDER BY n.period_start LIMIT 1) END) "
+    };
+}
+
+pub(crate) use home_join;
+
+/// `YYYY-MM` of a month's first day.
+pub(crate) fn month_of(start: NaiveDate) -> String {
+    format!("{:04}-{:02}", start.year(), start.month())
+}
+
+fn to_home(row: &sqlx::postgres::PgRow) -> Result<Option<Home>, sqlx::Error> {
+    let Some(run_id) = row.try_get::<Option<Uuid>, _>("home_id")? else {
+        return Ok(None);
+    };
+    let status: String = row.try_get("home_status")?;
+    Ok(Some(Home {
+        run_id,
+        month: month_of(row.try_get("home_start")?),
+        status: RunStatus::from_db(&status)
+            .ok_or_else(|| sqlx::Error::Decode("unknown run status".into()))?,
+    }))
+}
+
+/// `asked` = the run whose page it is.
+fn to_amount(row: &sqlx::postgres::PgRow, asked: Uuid) -> Result<Amount, sqlx::Error> {
     let net: i64 = row.try_get("net_amount")?;
     let state: Option<String> = row.try_get("state")?;
     let status = SalaryPaymentStatus::of(net > 0, state.as_deref())?;
@@ -752,7 +963,25 @@ fn to_amount(row: &sqlx::postgres::PgRow) -> Result<Amount, sqlx::Error> {
         status,
         SalaryPaymentStatus::Received | SalaryPaymentStatus::NotReceived
     );
+    let run_id: Uuid = row.try_get("run_id")?;
+    let home = to_home(row)?;
+    let waits = state.as_deref() == Some("CARRIED");
+    let standing = if run_id != asked {
+        Standing::Earlier
+    } else if waits || home.is_some() {
+        Standing::Later {
+            fixed: home.as_ref().is_some_and(|home| !home.status.is_open()),
+        }
+    } else {
+        Standing::Own
+    };
     Ok(Amount {
+        run_id,
+        month: month_of(row.try_get("period_start")?),
+        locked_at: row.try_get("locked_at")?,
+        standing,
+        waits,
+        home,
         payslip_id: row.try_get("payslip_id")?,
         employee_id: row.try_get("employee_id")?,
         net,
@@ -761,7 +990,7 @@ fn to_amount(row: &sqlx::postgres::PgRow) -> Result<Amount, sqlx::Error> {
         version: row.try_get("version")?,
         changed_at: row.try_get("changed_at")?,
         place_id: row.try_get("place_id")?,
-        payment: if state.is_some() {
+        payment: if state.is_some() && !waits {
             Some(to_stored(row)?)
         } else {
             None
@@ -776,14 +1005,17 @@ fn to_amount(row: &sqlx::postgres::PgRow) -> Result<Amount, sqlx::Error> {
     })
 }
 
-/// The amounts of a run (or of one person in it), by employee code.
+/// The amounts of a LOCKED run and those of earlier months that are paid with it, by employee code. With
+/// `employee_id`: only his payslip of this run.
 pub(crate) async fn amounts_of(
     tx: &mut TenantTx,
     run_id: Uuid,
     employee_id: Option<Uuid>,
 ) -> Result<Vec<Amount>, AppError> {
     let rows = sqlx::query(
-        "SELECT p.id AS payslip_id, p.employee_id, p.net_amount, s.id AS place_id, s.state, s.paid_on, s.method, \
+        concat!("SELECT p.id AS payslip_id, p.run_id, r.period_start, r.locked_at, h.id AS home_id, \
+                h.period_start AS home_start, h.status AS home_status, \
+                p.employee_id, p.net_amount, s.id AS place_id, s.state, s.paid_on, s.method, \
                 s.reference, s.method_reason, s.note, rec.by_membership_id AS recorded_by, rec.at AS recorded_at, \
                 COALESCE(newest.seq, 0) AS version, newest.at AS changed_at, s.receipt_via, \
                 answer.received_on, answer.note AS answer_note, answer.at AS answered_at, \
@@ -792,10 +1024,17 @@ pub(crate) async fn amounts_of(
                     AND d.employee_id = s.employee_id AND d.place_id = s.id AND d.kind = 'NOT_RECEIVED') AS denied, \
                 (SELECT max(d.at) FROM payroll_payment_events d WHERE d.tenant_id = p.tenant_id AND d.run_id = p.run_id \
                     AND d.employee_id = p.employee_id AND d.kind = 'NOT_RECEIVED') AS denied_at \
-         FROM payroll_payslips p \
+         FROM (SELECT id FROM payroll_payslips \
+                WHERE tenant_id = $1 AND run_id = $2 AND ($3::uuid IS NULL OR employee_id = $3) \
+               UNION SELECT e.id FROM payroll_salary_places c \
+                JOIN payroll_payslips e ON e.tenant_id = c.tenant_id AND e.run_id = c.run_id \
+                 AND e.employee_id = c.employee_id \
+                WHERE c.tenant_id = $1 AND c.home_run_id = $2 AND c.closed_at IS NULL AND $3::uuid IS NULL) asked \
+         JOIN payroll_payslips p ON p.tenant_id = $1 AND p.id = asked.id \
+         JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
          LEFT JOIN payroll_salary_places s ON s.tenant_id = p.tenant_id AND s.run_id = p.run_id \
-                AND s.employee_id = p.employee_id AND s.closed_at IS NULL \
-         LEFT JOIN payroll_payment_events rec ON rec.tenant_id = s.tenant_id AND rec.run_id = s.run_id \
+                AND s.employee_id = p.employee_id AND s.closed_at IS NULL", home_join!(),
+         "LEFT JOIN payroll_payment_events rec ON rec.tenant_id = s.tenant_id AND rec.run_id = s.run_id \
                 AND rec.employee_id = s.employee_id AND rec.place_id = s.id AND rec.kind = 'RECORDED' \
          LEFT JOIN LATERAL (SELECT e.seq, e.at FROM payroll_payment_events e \
                              WHERE e.tenant_id = p.tenant_id AND e.run_id = p.run_id AND e.employee_id = p.employee_id \
@@ -804,8 +1043,7 @@ pub(crate) async fn amounts_of(
                              WHERE e.tenant_id = s.tenant_id AND e.run_id = s.run_id AND e.employee_id = s.employee_id \
                                AND e.place_id = s.id AND e.kind = s.state \
                              ORDER BY e.seq DESC LIMIT 1) answer ON true \
-         WHERE p.tenant_id = $1 AND p.run_id = $2 AND ($3::uuid IS NULL OR p.employee_id = $3) \
-         ORDER BY p.employee_code",
+         ORDER BY p.employee_code, r.period_start, p.id"),
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(run_id)
@@ -814,7 +1052,7 @@ pub(crate) async fn amounts_of(
     .await
     .map_err(query_failed("read the payments of a run"))?;
     rows.iter()
-        .map(to_amount)
+        .map(|row| to_amount(row, run_id))
         .collect::<Result<Vec<_>, _>>()
         .map_err(query_failed("decode the payments of a run"))
 }
@@ -837,7 +1075,7 @@ impl Viewer {
     }
 }
 
-async fn names_of(
+pub(crate) async fn names_of(
     tx: &mut TenantTx,
     memberships: BTreeSet<Uuid>,
 ) -> Result<HashMap<Uuid, EmployeeRef>, AppError> {
@@ -852,11 +1090,10 @@ async fn names_of(
 async fn items_of(
     tx: &mut TenantTx,
     viewer: &Viewer,
-    run: &PayrollRun,
     amounts: Vec<Amount>,
 ) -> Result<Vec<RunPaymentItem>, AppError> {
     let employees: Vec<Uuid> = amounts.iter().map(|a| a.employee_id).collect();
-    let mut facts: HashMap<Uuid, PayslipEmployee> = people::payroll::row_facts(tx, &employees)
+    let facts: HashMap<Uuid, PayslipEmployee> = people::payroll::row_facts(tx, &employees)
         .await?
         .into_iter()
         .map(|facts| (facts.employee_id, PayslipEmployee::from(facts)))
@@ -876,16 +1113,20 @@ async fn items_of(
     for amount in amounts {
         let is_own = viewer.own == Some(amount.employee_id);
         let due_since = match amount.status {
+            // Moving it to another month did not pay him: he waits since the lock.
             SalaryPaymentStatus::Due => amount
                 .changed_at
-                .map(Timestamp::from_datetime)
-                .or(run.locked_at),
+                .filter(|_| !amount.waits)
+                .or(amount.locked_at)
+                .map(Timestamp::from_datetime),
             _ => None,
         };
+        let carried = carry_of(amount.waits, amount.home.as_ref());
         items.push(RunPaymentItem {
             payslip_id: amount.payslip_id,
             employee: facts
-                .remove(&amount.employee_id)
+                .get(&amount.employee_id)
+                .cloned()
                 .ok_or_else(AppError::internal)?,
             amount: Money::from_halalas(amount.net),
             status: amount.status,
@@ -904,11 +1145,14 @@ async fn items_of(
                 .get(&amount.employee_id)
                 .is_some_and(|membership| active.contains(membership)),
             allowed_actions: if viewer.records && !is_own {
-                moves(amount.status, amount.via).to_vec()
+                moves(amount.standing, amount.status, amount.via).to_vec()
             } else {
                 Vec::new()
             },
             is_own,
+            run_id: amount.run_id,
+            month: amount.month,
+            carried,
         });
     }
     Ok(items)
@@ -959,6 +1203,7 @@ pub async fn list(
             month: run.month,
             summary,
             items: Vec::new(),
+            earlier: Vec::new(),
             methods: offered_methods(&mut tx).await?,
         }
     } else {
@@ -977,15 +1222,23 @@ pub(crate) async fn rows_now(
 ) -> Result<RunPayments, AppError> {
     let viewer = Viewer::of(tx, caller).await?;
     let mut amounts = amounts_of(tx, run.id, None).await?;
-    let summary = summarize(true, amounts.iter().map(|a| (a.status, 1, a.net)));
+    let summary = summarize(
+        true,
+        amounts.iter().map(|a| (a.standing, a.status, 1, a.net)),
+    );
     if let Some(only) = only {
         amounts.retain(|amount| only.contains(&amount.payslip_id));
     }
+    let (earlier, items): (Vec<_>, Vec<_>) = items_of(tx, &viewer, amounts)
+        .await?
+        .into_iter()
+        .partition(|item| item.run_id != run.id);
     Ok(RunPayments {
         run_id: run.id,
         month: run.month.clone(),
         summary,
-        items: items_of(tx, &viewer, run, amounts).await?,
+        items,
+        earlier,
         methods: offered_methods(tx).await?,
     })
 }
@@ -1017,11 +1270,12 @@ pub async fn history(
     require_tracked(&run)?;
     let viewer = Viewer::of(&mut tx, caller).await?;
     let amounts = amounts_of(&mut tx, run_id, Some(employee_id)).await?;
-    let item = items_of(&mut tx, &viewer, &run, amounts)
+    let item = items_of(&mut tx, &viewer, amounts)
         .await?
         .pop()
         .ok_or_else(AppError::internal)?;
     let events = events_of(&mut tx, run_id, employee_id).await?;
+    let carry_steps = crate::carry::steps_of(&mut tx, run_id, employee_id).await?;
     tx.commit().await?;
     Ok(SalaryPaymentHistory {
         run_id,
@@ -1029,11 +1283,12 @@ pub async fn history(
         locked_at: run.locked_at.ok_or_else(AppError::internal)?,
         item,
         events,
+        carry_steps,
     })
 }
 
 /// An event as stored, nobody named yet.
-struct Step {
+struct StoredStep {
     kind: SalaryPaymentEventKind,
     at: DateTime<Utc>,
     by: Uuid,
@@ -1043,9 +1298,9 @@ struct Step {
     payment: StoredPayment,
 }
 
-fn to_step(row: &sqlx::postgres::PgRow) -> Result<Step, sqlx::Error> {
+fn to_step(row: &sqlx::postgres::PgRow) -> Result<StoredStep, sqlx::Error> {
     let kind: String = row.try_get("kind")?;
-    Ok(Step {
+    Ok(StoredStep {
         kind: SalaryPaymentEventKind::from_db(&kind)?,
         at: row.try_get("at")?,
         by: row.try_get("by_membership_id")?,
@@ -1109,69 +1364,118 @@ pub(crate) async fn of_employee(
     employee_id: Uuid,
     runs: &[Uuid],
 ) -> Result<HashMap<Uuid, PayslipPayment>, AppError> {
-    type Found = (
-        Uuid,
-        i64,
-        Option<String>,
-        Option<NaiveDate>,
-        Option<String>,
-        Option<String>,
-        i32,
-    );
-    let rows: Vec<Found> = sqlx::query_as(
-        "SELECT r.id, p.net_amount, s.state, s.paid_on, s.method, s.receipt_via, \
+    let rows = sqlx::query(concat!(
+        "SELECT r.id, p.net_amount, s.state, s.paid_on, s.method, s.receipt_via, h.id AS home_id, \
+                h.period_start AS home_start, h.status AS home_status, \
                 COALESCE((SELECT max(e.seq) FROM payroll_payment_events e WHERE e.tenant_id = p.tenant_id \
                             AND e.run_id = p.run_id AND e.employee_id = p.employee_id), 0) AS version \
          FROM payroll_runs r \
          JOIN payroll_payslips p ON p.tenant_id = r.tenant_id AND p.run_id = r.id AND p.employee_id = $2 \
          LEFT JOIN payroll_salary_places s ON s.tenant_id = p.tenant_id AND s.run_id = p.run_id \
-                AND s.employee_id = p.employee_id AND s.closed_at IS NULL \
-         WHERE r.tenant_id = $1 AND r.id = ANY($3) AND r.payments_tracked",
-    )
+                AND s.employee_id = p.employee_id AND s.closed_at IS NULL",
+        home_join!(),
+        "WHERE r.tenant_id = $1 AND r.id = ANY($3) AND r.payments_tracked"
+    ))
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employee_id)
     .bind(runs)
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("read the payments of an employee"))?;
-    rows.into_iter()
-        .map(|(run, net, state, paid_on, method, via, version)| {
-            let status = SalaryPaymentStatus::of(net > 0, state.as_deref())?;
-            let receipt_via = via.as_deref().map(SalaryReceiptVia::from_db).transpose()?;
-            let payment = PayslipPayment {
-                status,
-                paid_on: paid_on.map(CivilDate::from_naive),
-                method: method.as_deref().map(method_from_db).transpose()?,
-                receipt_via,
-                can_answer: can_answer(status, receipt_via),
-                version,
-            };
-            Ok((run, payment))
+    let mut earlier = crate::carry::paid_with(tx, runs, &[employee_id]).await?;
+    rows.iter()
+        .map(|row| {
+            let run: Uuid = row.try_get("id")?;
+            let earlier = earlier.remove(&(run, employee_id)).unwrap_or_default();
+            Ok((run, to_payslip_payment(row, earlier)?))
         })
         .collect::<Result<HashMap<_, _>, sqlx::Error>>()
         .map_err(query_failed("decode the payments of an employee"))
 }
 
-/// The employees of a run whose money must not be sent again (the bank file leaves them out). Empty for a
-/// run that is not tracked.
-pub(crate) async fn paid_in(tx: &mut TenantTx, run_id: Uuid) -> Result<BTreeSet<Uuid>, AppError> {
-    let paid: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT employee_id FROM payroll_salary_places \
-         WHERE tenant_id = $1 AND run_id = $2 AND closed_at IS NULL",
+fn to_payslip_payment(
+    row: &sqlx::postgres::PgRow,
+    earlier: Vec<PayslipEarlierSalary>,
+) -> Result<PayslipPayment, sqlx::Error> {
+    let net: i64 = row.try_get("net_amount")?;
+    let state: Option<String> = row.try_get("state")?;
+    let paid_on: Option<NaiveDate> = row.try_get("paid_on")?;
+    let method: Option<String> = row.try_get("method")?;
+    let via: Option<String> = row.try_get("receipt_via")?;
+    let status = SalaryPaymentStatus::of(net > 0, state.as_deref())?;
+    let receipt_via = via.as_deref().map(SalaryReceiptVia::from_db).transpose()?;
+    Ok(PayslipPayment {
+        status,
+        paid_on: paid_on.map(CivilDate::from_naive),
+        method: method.as_deref().map(method_from_db).transpose()?,
+        receipt_via,
+        can_answer: can_answer(status, receipt_via),
+        version: row.try_get("version")?,
+        carried: carry_of(state.as_deref() == Some("CARRIED"), to_home(row)?.as_ref()),
+        earlier,
+    })
+}
+
+/// The employees of a run whose money must not be sent again, and why (the bank file leaves them out). A salary that
+/// goes with a later one can be sent once that run is locked, in the file of its own month. Empty for a run that is
+/// not tracked.
+pub(crate) async fn not_to_send(
+    tx: &mut TenantTx,
+    run_id: Uuid,
+) -> Result<HashMap<Uuid, SkipReason>, AppError> {
+    let rows: Vec<(Uuid, bool)> = sqlx::query_as(
+        "SELECT s.employee_id, s.state = 'CARRIED' FROM payroll_salary_places s \
+         LEFT JOIN payroll_runs h ON h.tenant_id = s.tenant_id AND h.id = s.home_run_id \
+         WHERE s.tenant_id = $1 AND s.run_id = $2 AND s.closed_at IS NULL \
+           AND (s.state <> 'CARRIED' OR h.status IS DISTINCT FROM 'LOCKED')",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(run_id)
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("read who is paid in a run"))?;
-    Ok(paid.into_iter().collect())
+    Ok(rows
+        .into_iter()
+        .map(|(employee, waits)| {
+            let reason = if waits {
+                SkipReason::WithLaterSalary
+            } else {
+                SkipReason::AlreadyPaid
+            };
+            (employee, reason)
+        })
+        .collect())
 }
 
 // --- change -------------------------------------------------------------------------------------
 
+/// The asked run as it is now, with the rows of its payslips' runs locked: a salary of an earlier month is paid here,
+/// and the employee answers at its own run. Always in the order of the months and before any open run
+/// ([`crate::runs::lock_later_open`]), so two changes never wait for each other. 404 unknown run.
+pub(crate) async fn lock_runs(
+    tx: &mut TenantTx,
+    run_id: Uuid,
+    payslips: &[SalaryPaymentTarget],
+) -> Result<PayrollRun, AppError> {
+    let payslips: Vec<Uuid> = payslips.iter().map(|target| target.payslip_id).collect();
+    sqlx::query(
+        "SELECT r.id FROM payroll_runs r WHERE r.tenant_id = $1 AND (r.id = $2 OR (r.status = 'LOCKED' \
+           AND r.id IN (SELECT p.run_id FROM payroll_payslips p WHERE p.tenant_id = $1 AND p.id = ANY($3)))) \
+         ORDER BY r.period_start, r.id FOR UPDATE",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run_id)
+    .bind(&payslips)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("lock the runs of payments"))?;
+    load(tx, run_id).await?.ok_or_else(AppError::not_found)
+}
+
 /// One save, as its events tell it: what makes a repeat the same save.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Save {
+    /// The run it was made at: for a salary of an earlier month the one it is paid with.
     pub(crate) run_id: Uuid,
     pub(crate) kind: SalaryPaymentEventKind,
     pub(crate) payslips: BTreeSet<Uuid>,
@@ -1224,7 +1528,8 @@ fn to_save(row: &sqlx::postgres::PgRow) -> Result<Save, sqlx::Error> {
 /// True when this very save is stored already; 409 KEY_REUSED when its key was used for another one.
 pub(crate) async fn is_repeat(tx: &mut TenantTx, key: Uuid, save: &Save) -> Result<bool, AppError> {
     let rows = sqlx::query(
-        "SELECT e.run_id, e.kind, e.reason, e.received_on, e.note AS answer_note, p.id AS payslip_id, \
+        "SELECT COALESCE(s.home_run_id, e.run_id) AS run_id, e.kind, e.reason, e.received_on, e.note AS answer_note, \
+                p.id AS payslip_id, e.kind IN ('CARRIED', 'CARRY_UNDONE') AS of_carry, \
                 s.paid_on, s.method, s.reference, s.method_reason, s.note \
          FROM payroll_payment_events e \
          JOIN payroll_salary_places s ON s.tenant_id = e.tenant_id AND s.id = e.place_id \
@@ -1236,6 +1541,14 @@ pub(crate) async fn is_repeat(tx: &mut TenantTx, key: Uuid, save: &Save) -> Resu
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("find the save of a key"))?;
+    for row in &rows {
+        if row
+            .try_get::<bool, _>("of_carry")
+            .map_err(query_failed("decode the save of a key"))?
+        {
+            return Err(key_reused());
+        }
+    }
     // Every event of one save says the same; only the person differs.
     let stored = rows
         .iter()
@@ -1250,12 +1563,16 @@ pub(crate) async fn is_repeat(tx: &mut TenantTx, key: Uuid, save: &Save) -> Resu
     match stored {
         None => Ok(false),
         Some(stored) if stored == *save => Ok(true),
-        Some(_) => Err(conflict(
-            "This key was already used for something else.",
-            "idempotency_key",
-            "KEY_REUSED",
-        )),
+        Some(_) => Err(key_reused()),
     }
+}
+
+pub(crate) fn key_reused() -> AppError {
+    conflict(
+        "This key was already used for something else.",
+        "idempotency_key",
+        "KEY_REUSED",
+    )
 }
 
 /// Why `action` is refused for this amount, or None. The codes are those of the spec §4.1.
@@ -1264,11 +1581,19 @@ fn refusal(
     action: SalaryPaymentAction,
     expected_version: i32,
 ) -> Option<&'static str> {
-    if !moves(amount.status, amount.via).contains(&action) {
+    if !moves(amount.standing, amount.status, amount.via).contains(&action) {
+        use SalaryPaymentAction::{Carry, Record, UndoCarry};
+        let later = matches!(amount.standing, Standing::Later { .. });
         return Some(match (action, amount.status) {
             (_, SalaryPaymentStatus::NothingToPay) => "NOTHING_TO_PAY",
+            // Its run was sent or locked: it is paid there.
+            (UndoCarry, SalaryPaymentStatus::Due) if later => "CARRY_FIXED",
+            (_, SalaryPaymentStatus::Due) if later => "CARRIED",
             // Here the status is not DUE: it was recorded, answered or not.
-            (SalaryPaymentAction::Record, _) => "ALREADY_PAID",
+            (Record | Carry, _) => "ALREADY_PAID",
+            (UndoCarry, _) => "STALE",
+            // Paid with the later salary: what follows is done there.
+            _ if later => "CARRIED",
             (SalaryPaymentAction::RecordReceipt, SalaryPaymentStatus::Received) => {
                 "ALREADY_RECEIVED"
             }
@@ -1331,16 +1656,22 @@ pub(crate) async fn pick(
     Ok(picked)
 }
 
-/// The history and the audit row of a save, in the transaction of the change. The audit row says who was
-/// paid (ids) and how much in all; no reference, reason or note.
-pub(crate) async fn log_save(
+/// One step in the history.
+pub(crate) struct Step<'a> {
+    pub(crate) kind: &'a str,
+    pub(crate) reason: Option<&'a str>,
+    pub(crate) key: Option<Uuid>,
+    /// None = no person did it.
+    pub(crate) by: Option<Uuid>,
+    pub(crate) received_on: Option<NaiveDate>,
+    pub(crate) note: Option<&'a str>,
+}
+
+/// Writes `step` for each of `places`. The caller holds what keeps others from adding a step to these payslips.
+pub(crate) async fn add_steps(
     tx: &mut TenantTx,
-    caller: &Caller<'_>,
-    meta: &RequestMeta,
-    save: &Save,
-    key: Option<Uuid>,
     places: &[Uuid],
-    amounts: &[Amount],
+    step: Step<'_>,
 ) -> Result<(), AppError> {
     sqlx::query(
         "INSERT INTO payroll_payment_events \
@@ -1354,15 +1685,38 @@ pub(crate) async fn log_save(
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(places)
-    .bind(save.kind.db_value())
-    .bind(save.reason.as_deref())
-    .bind(key)
-    .bind(caller.principal.membership_id)
-    .bind(save.received_on)
-    .bind(save.note.as_deref())
+    .bind(step.kind)
+    .bind(step.reason)
+    .bind(step.key)
+    .bind(step.by)
+    .bind(step.received_on)
+    .bind(step.note)
     .execute(&mut **tx)
     .await
     .map_err(query_failed("add payment events"))?;
+    Ok(())
+}
+
+/// The history and the audit row of a save, in the transaction of the change. The audit row says who was
+/// paid (ids) and how much in all; no reference, reason or note.
+pub(crate) async fn log_save(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    save: &Save,
+    key: Option<Uuid>,
+    places: &[Uuid],
+    amounts: &[Amount],
+) -> Result<(), AppError> {
+    let step = Step {
+        kind: save.kind.db_value(),
+        reason: save.reason.as_deref(),
+        key,
+        by: Some(caller.principal.membership_id),
+        received_on: save.received_on,
+        note: save.note.as_deref(),
+    };
+    add_steps(tx, places, step).await?;
     let employees: Vec<Uuid> = amounts.iter().map(|a| a.employee_id).collect();
     let total: i64 = amounts.iter().map(|a| a.net).sum();
     audit::record(
@@ -1407,7 +1761,7 @@ pub async fn record(
         .await?;
     caller.require(&mut tx, PAYMENT_RECORD).await?;
     check_targets(&input.payslips)?;
-    let run = lock_status(&mut tx, run_id).await?;
+    let run = lock_runs(&mut tx, run_id, &input.payslips).await?;
     require_tracked(&run)?;
     let fields = check_payment(input, module.today(), run.period_start.as_naive())?;
     let chosen = input.payslips.iter().map(|t| t.payslip_id);
@@ -1422,9 +1776,9 @@ pub async fn record(
         let amounts = pick(&mut tx, caller, run_id, &input.payslips, action).await?;
         let places = hand_over(&mut tx, run_id, &amounts, &fields).await?;
         log_save(&mut tx, caller, meta, &save, Some(key), &places, &amounts).await?;
-        receipts::tell_paid(&mut tx, &run, &places).await?;
+        receipts::tell_paid(&mut tx, &places).await?;
     }
-    receipts::finish(tx, caller, &run, &save).await
+    receipts::finish(tx, caller, &run, &save.payslips).await
 }
 
 /// Tells the task engine when the payment of a run is complete, or open again after it was. The caller holds
@@ -1455,7 +1809,8 @@ pub(crate) async fn announce(
 
 /// The run is locked: there are salaries to pay (unless nobody has a net pay above zero).
 pub(crate) async fn announce_locked(tx: &mut TenantTx, run: &PayrollRun) -> Result<(), AppError> {
-    if run.payment.is_some_and(|payment| payment.due.people > 0) {
+    let open = |payment: RunPaymentSummary| payment.due.people + payment.earlier.due.people;
+    if run.payment.is_some_and(|payment| open(payment) > 0) {
         publish_state(tx, run, "LOCKED", None, None).await?;
     }
     Ok(())
@@ -1479,7 +1834,7 @@ async fn publish_state(
     Ok(())
 }
 
-/// The new places of `amounts`, handed over.
+/// The new places of `amounts`, handed over with `run_id`. A salary of an earlier month leaves its carried place first.
 async fn hand_over(
     tx: &mut TenantTx,
     run_id: Uuid,
@@ -1487,12 +1842,13 @@ async fn hand_over(
     fields: &PaymentFields,
 ) -> Result<Vec<Uuid>, AppError> {
     let payslips: Vec<Uuid> = amounts.iter().map(|a| a.payslip_id).collect();
+    crate::carry::close(tx, amounts, "PAID").await?;
     sqlx::query_scalar(
         "INSERT INTO payroll_salary_places \
-           (tenant_id, run_id, employee_id, amount, state, paid_on, method, reference, method_reason, note) \
+           (tenant_id, run_id, employee_id, amount, state, paid_on, method, reference, method_reason, note, home_run_id) \
          SELECT tenant_id, run_id, employee_id, net_amount, 'HANDED_OVER', $4::date, $5::text, $6::text, $7::text, \
-                $8::text \
-         FROM payroll_payslips WHERE tenant_id = $1 AND run_id = $2 AND id = ANY($3) RETURNING id",
+                $8::text, NULLIF($2::uuid, run_id) \
+         FROM payroll_payslips WHERE tenant_id = $1 AND id = ANY($3) RETURNING id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(run_id)
@@ -1536,7 +1892,7 @@ pub async fn undo(
     if !REASON.contains(&reason.chars().count()) {
         return Err(invalid("reason", "LENGTH"));
     }
-    let run = lock_status(&mut tx, run_id).await?;
+    let run = lock_runs(&mut tx, run_id, &input.payslips).await?;
     require_tracked(&run)?;
     let chosen = input.payslips.iter().map(|t| t.payslip_id);
     let save = Save {
@@ -1557,10 +1913,11 @@ pub async fn undo(
         .execute(&mut *tx)
         .await
         .map_err(query_failed("undo payments"))?;
+        crate::carry::reopen(&mut tx, &places).await?;
         log_save(&mut tx, caller, meta, &save, Some(key), &places, &amounts).await?;
-        receipts::tell_undone(&mut tx, &run, &amounts).await?;
+        receipts::tell_undone(&mut tx, &amounts).await?;
     }
-    receipts::finish(tx, caller, &run, &save).await
+    receipts::finish(tx, caller, &run, &save.payslips).await
 }
 
 #[cfg(test)]
@@ -1569,6 +1926,12 @@ mod tests {
 
     fn amount(status: SalaryPaymentStatus, via: Option<SalaryReceiptVia>, version: i32) -> Amount {
         Amount {
+            run_id: Uuid::from_u128(3),
+            month: "2026-11".to_owned(),
+            locked_at: None,
+            standing: Standing::Own,
+            waits: false,
+            home: None,
             payslip_id: Uuid::from_u128(1),
             employee_id: Uuid::from_u128(2),
             net: 100,
@@ -1586,24 +1949,26 @@ mod tests {
 
     #[test]
     fn every_move_that_is_not_in_the_table_is_refused_with_its_code() {
-        use SalaryPaymentAction::{Record, RecordReceipt, Undo, UndoReceipt};
+        use SalaryPaymentAction::{Carry, Record, RecordReceipt, Undo, UndoCarry, UndoReceipt};
         use SalaryPaymentStatus::{Due, HandedOver, NotReceived, NothingToPay, Received};
         let himself = Some(SalaryReceiptVia::Employee);
         let sheet = Some(SalaryReceiptVia::SignedSheet);
         let nothing = Some("NOTHING_TO_PAY");
         let (stale, paid) = (Some("STALE"), Some("ALREADY_PAID"));
         let (received, his) = (Some("ALREADY_RECEIVED"), Some("RECEIVED_BY_EMPLOYEE"));
-        let actions = [Record, Undo, RecordReceipt, UndoReceipt];
+        let (carried, fixed) = (Some("CARRIED"), Some("CARRY_FIXED"));
+        let sheeted = Some("RECEIPT_RECORDED");
+        let actions = [Record, Undo, RecordReceipt, UndoReceipt, Carry, UndoCarry];
         for (status, via, expected) in [
-            (NothingToPay, None, [nothing; 4]),
-            (Due, None, [None, stale, stale, stale]),
-            (HandedOver, None, [paid, None, None, stale]),
-            (NotReceived, None, [paid, None, None, stale]),
-            (Received, himself, [paid, his, received, his]),
+            (NothingToPay, None, [nothing; 6]),
+            (Due, None, [None, stale, stale, stale, None, stale]),
+            (HandedOver, None, [paid, None, None, stale, paid, stale]),
+            (NotReceived, None, [paid, None, None, stale, paid, stale]),
+            (Received, himself, [paid, his, received, his, paid, stale]),
             (
                 Received,
                 sheet,
-                [paid, Some("RECEIPT_RECORDED"), received, None],
+                [paid, sheeted, received, None, paid, stale],
             ),
         ] {
             let now = amount(status, via, 3);
@@ -1613,47 +1978,91 @@ mod tests {
                 assert!(refusal(&now, action, 1).is_some(), "{status:?} {action:?}");
             }
         }
+        // A salary that goes with a later one: at its own month it can only be taken back, and only while that run
+        // is open. At the later run it is like any other.
+        let open = Standing::Later { fixed: false };
+        let sent = Standing::Later { fixed: true };
+        let here = Standing::Earlier;
+        let elsewhere = [paid, carried, carried, carried, paid, stale];
+        for (standing, status, expected) in [
+            (
+                open,
+                Due,
+                [carried, carried, carried, carried, carried, None],
+            ),
+            (
+                sent,
+                Due,
+                [carried, carried, carried, carried, carried, fixed],
+            ),
+            (sent, HandedOver, elsewhere),
+            (sent, Received, elsewhere),
+            (here, Due, [None, stale, stale, stale, None, stale]),
+            (here, HandedOver, [paid, None, None, stale, paid, stale]),
+        ] {
+            let now = Amount {
+                standing,
+                ..amount(status, None, 3)
+            };
+            for (action, expected) in actions.into_iter().zip(expected) {
+                let code = refusal(&now, action, 3);
+                assert_eq!(code, expected, "{standing:?} {status:?} {action:?}");
+            }
+        }
     }
 
     #[test]
     fn the_numbers_add_up_and_name_the_state() {
         use SalaryPaymentStatus::{Due, HandedOver, NotReceived, NothingToPay, Received};
+        use Standing::{Earlier, Later, Own};
         let sum = |part: RunPaymentSum| (part.people, part.amount.halalas());
         // The example of the spec §7.
         let mut rows = vec![
-            (Due, 1, 526_500),
-            (Due, 1, 406_125),
-            (Due, 1, 300_000),
-            (Due, 1, 720_000),
-            (NothingToPay, 1, 0),
-            (NothingToPay, 1, -15_000),
+            (Own, Due, 1, 526_500),
+            (Own, Due, 1, 406_125),
+            (Own, Due, 1, 300_000),
+            (Own, Due, 1, 720_000),
+            (Own, NothingToPay, 1, 0),
+            (Own, NothingToPay, 1, -15_000),
         ];
         let before = summarize(true, rows.clone());
         assert_eq!(before.state, RunPaymentState::NotStarted);
         assert_eq!(sum(before.to_pay), (4, 1_952_625));
         assert_eq!(sum(before.below_zero), (1, -15_000));
-        rows[0].0 = HandedOver;
-        rows[3].0 = HandedOver;
+        rows[0].1 = HandedOver;
+        rows[3].1 = HandedOver;
         let partly = summarize(true, rows.clone());
         assert_eq!(partly.state, RunPaymentState::Partly);
         assert_eq!(sum(partly.paid), (2, 1_246_500));
         assert_eq!(sum(partly.due), (2, 706_125));
         assert_eq!(partly.to_pay, before.to_pay);
-        rows[1].0 = HandedOver;
-        rows[2].0 = HandedOver;
+        rows[1].1 = HandedOver;
+        rows[2].1 = HandedOver;
         let done = summarize(true, rows.clone());
         assert_eq!(
             (done.state, done.awaiting_receipt),
             (RunPaymentState::Done, 4)
         );
         // Answers: a confirmed salary stays paid; one that did not arrive opens the month again.
-        rows[0].0 = Received;
-        rows[1].0 = NotReceived;
+        rows[0].1 = Received;
+        rows[1].1 = NotReceived;
         let denied = summarize(true, rows.clone());
         assert_eq!(denied.state, RunPaymentState::Partly);
         assert_eq!(sum(denied.not_received), (1, 406_125));
         assert_eq!((denied.paid.people, denied.awaiting_receipt), (3, 2));
         assert_eq!(denied.to_pay, before.to_pay);
+        // What goes with a later salary is no longer due here; what comes from an earlier month stands apart from
+        // this month's numbers, but the month is not complete without it.
+        rows[1] = (Later { fixed: true }, NotReceived, 1, 406_125);
+        let later = summarize(true, rows.clone());
+        assert_eq!(later.state, RunPaymentState::Done);
+        assert_eq!(sum(later.with_later), (1, 406_125));
+        assert_eq!(later.to_pay, before.to_pay);
+        rows.push((Earlier, Due, 1, 300_000));
+        let earlier = summarize(true, rows.clone());
+        assert_eq!(earlier.state, RunPaymentState::Partly);
+        assert_eq!(sum(earlier.earlier.due), (1, 300_000));
+        assert_eq!((earlier.to_pay, earlier.due), (later.to_pay, later.due));
         // Nobody to pay is complete; a run without records says nothing.
         assert_eq!(
             summarize(true, std::iter::empty()).state,

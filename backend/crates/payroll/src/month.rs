@@ -335,7 +335,7 @@ async fn salary_reasons(
                 SkipReason::NoIban => Some(stops("NO_IBAN", PayrollCheckPlace::BankAccount)),
                 SkipReason::NoIdNumber => Some(stops("NO_ID_NUMBER", PayrollCheckPlace::Identity)),
                 // Only after the lock; [`skip_reasons`] never says it.
-                SkipReason::AlreadyPaid => None,
+                SkipReason::AlreadyPaid | SkipReason::WithLaterSalary => None,
                 // Without a contract there is nothing to pay anyway.
                 SkipReason::NetNotPositive => has_contract.then(|| {
                     let negative = payslip.net_amount.halalas() < 0;

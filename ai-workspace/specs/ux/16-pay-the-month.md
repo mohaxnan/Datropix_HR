@@ -125,6 +125,7 @@ Errors use the existing format: HTTP status, `field`, `code`. A bulk call is **a
 | 400 `METHOD_REASON_REQUIRED` | اكتب لماذا لم يُصرف عن طريق البنك. | Say why it was not paid through a bank. |
 | 400 `SHEET_BEFORE_DENIAL` | قال {name} في {at} إنه لم يستلم. يلزم كشف موقّع في ذلك اليوم أو بعده. | {name} said on {at} that nothing was received. A sheet signed that day or later is needed. |
 | 409 `NO_OPEN_RUN` | راتب {month} أُرسل للاعتماد أو أُقفل، ولا يقبل إضافة. اصرف هذا المبلغ وحده الآن. | The salary of {month} was sent for approval or locked. Pay this amount on its own now. |
+| 409 `CARRY_FIXED` | راتب {month} أُرسل للاعتماد أو أُقفل، فلا يُتراجع عن هذا. يُصرف المبلغ معه. | The salary of {month} was sent for approval or locked, so this can't be taken back. The amount is paid with it. |
 | 409 `LEAVES_BEFORE` | آخر يوم عمل لـ {name} هو {date}، فلا راتب قادم له. اصرف المبلغ وحده. | The last working day of {name} is {date}, so there is no next salary. Pay the amount on its own. |
 | 409 `LIST_EMPTY` · `LIST_STARTED` | أضف موظفًا واحدًا على الأقل. · صُرف لبعض من في القائمة، فلا تُفتح من جديد. | Add at least one employee. · Some people on the list were paid, so it can't be reopened. |
 | 409 `BANK_CHANGED` | تغيّر الحساب البنكي لـ {name} بعد اعتماد المسير. يراجعه شخص آخر قبل التحويل. | The bank account of {name} changed after the run was approved. Another person must check it before the transfer. |
@@ -141,9 +142,10 @@ Another company's ids, or an employee outside the run: 404 / `NOT_IN_RUN`, as to
 | A records, B holds or carries over | first one wins; the second gets `ALREADY_PAID`, `HELD` or `CARRIED` |
 | HR undoes while the employee confirms | employee first: HR gets `RECEIVED_BY_EMPLOYEE`. HR first: he reads `me.gone` |
 | A carries over while B sends that next run for approval | carry first: it is in the run. Send first: `NO_OPEN_RUN` |
+| A takes a carried salary back while B sends that run | taken back first: due again. Send first: `CARRY_FIXED` |
 | the page is simply old | every change sends `expected_version` per amount; different → `STALE`, the row is read again and focus goes to it |
 
-Locking order for the server: the run the amount would go with (only moves 8, 9, 11), then the amounts by payslip id. The partial unique key (§10) is the second layer: a key violation is answered as 409, never 500.
+Locking order for the server: the locked runs of the payslips in the order of their months, then the open runs it could go with (only moves 8, 9, 11). The partial unique key (§10) is the second layer: a key violation is answered as 409, never 500.
 
 ## 5. Recording and proof
 ### 5.1 Record a payment (moves 1, 10, 14)

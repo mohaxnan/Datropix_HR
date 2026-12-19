@@ -16,6 +16,13 @@
   `DELETE …/runs/{run_id}/entries/{entry_id}?expected_version=` required, stale → 409 STALE_VERSION (as PATCH); `delete_entry` has a
   6th argument. Web callers updated in the same PR. LESSON: `contracts/tools npm run check` runs cargo (dump-openapi) — never on
   low memory; the permission matrix runs its cases in order per role, so a later row sees what an earlier row changed.
+- 2026-12-19 IN REVIEW T-0150 slice 3, an unpaid salary with the next one (branch task/T-0150-s3, worktree `.claude/worktrees/T-0150-s3`, migration 0063):
+  `payroll/src/carry.rs`, `Standing` and `lock_runs` in `payments.rs`, one call of `carry::attach` in `runs::review_once`. Not compiled locally.
+  WHERE I STAND: main (with 0061, 0062) merged into #543, 0063 keeps its number and its signed SQL hash `1ee0426986a42fd6` (records/db-0063);
+  d0063-3 (attach only open places) pushed; proof = CI of #543. Web part of slice 3 open (claude-web). Next: review of #543.
+  LESSONS: do not store which open run something goes with, look it up until the run is sent: deleting and recalculating then need no care;
+  an enum value in an answer breaks the exhaustive maps of the web, an optional field does not; a format script needs its own temp file: two runs at
+  once mixed up the contents of 80 files (git checkout + scripted edits brought them back).
 - 2026-12-17 IN REVIEW T-0154, time to object to a custody charge (branch task/T-0154-told-and-periods, worktree `.claude/worktrees/be-told`, migration
   0062, contains #530): starts when he was told (`damage::seen` / `tell`), setting `custody.objection_days`, `damage_files`, `may_answer`, `without_case`.
   LESSON: a legal period counts from the day the person was told, not from the decision; a notice sent is not a person told.

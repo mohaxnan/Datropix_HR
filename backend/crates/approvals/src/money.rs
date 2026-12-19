@@ -56,6 +56,7 @@ pub fn pay_facts(code: &str) -> Option<PayFacts> {
                 "gross_total",
                 "deduction_total",
                 "net_total",
+                "earlier_salary_total",
                 "above_half_total",
             ],
         ),

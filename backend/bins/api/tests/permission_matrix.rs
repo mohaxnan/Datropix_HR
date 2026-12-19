@@ -1715,6 +1715,34 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             })),
             ADMINS,
         ),
+        // T-0150 slice 3, on the salary that the case before made due again: with the next one, and back.
+        case(
+            "POST",
+            "/v1/payroll/runs/{run_id}/payments/carry",
+            format!("/v1/payroll/runs/{paid}/payments/carry"),
+            Some(json!({
+                "payslips": [{"payslip_id": paid_payslip, "expected_version": 4}],
+                "reason": "Synthetic reason", "idempotency_key": Uuid::now_v7()
+            })),
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/payroll/runs/{run_id}/payments/carry/undo",
+            format!("/v1/payroll/runs/{paid}/payments/carry/undo"),
+            Some(json!({
+                "payslips": [{"payslip_id": paid_payslip, "expected_version": 5}],
+                "reason": "Synthetic reason", "idempotency_key": Uuid::now_v7()
+            })),
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/carried-salaries",
+            format!("/v1/payroll/runs/{calculated}/carried-salaries"),
+            None,
+            HR,
+        ),
         case(
             "GET",
             "/v1/payroll/payslips/{payslip_id}/payment-history",

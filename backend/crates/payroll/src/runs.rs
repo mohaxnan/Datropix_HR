@@ -2256,6 +2256,11 @@ async fn review_once(
         "deduction_total": run.deduction_total.halalas(),
         "net_total": run.net_total.halalas(),
     });
+    // T-0150: unpaid salaries of earlier months go with this run from here on, beside its totals.
+    if let Some(earlier) = crate::carry::attach(&mut tx, caller, meta, &run).await? {
+        facts["earlier_salary_people"] = json!(earlier.people);
+        facts["earlier_salary_total"] = json!(earlier.amount);
+    }
     // Somebody is deducted more than half of his wage, with a court decision: the approver is told (s538-1).
     let (above, above_total) = crate::sending::above_half_of_run(&mut tx, run_id).await?;
     if above > 0 {
