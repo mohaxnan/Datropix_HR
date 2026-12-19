@@ -9,7 +9,13 @@ import type {
   SalaryPaymentInput,
   SalaryPaymentUndoInput,
   SalaryReceiptInput,
+  CarriedSalary,
+  RunCarriedSalaries,
+  SalaryCarry,
+  SalaryCarryInput,
+  SalaryCarryStep,
 } from '@/modules/payroll/payments/paymentsModel';
+import { OPEN_RUN } from '@/modules/payroll/payments/paymentsModel';
 import type { PayrollDb } from './payrollHandlers';
 
 /** Who was paid from a locked run, as backend `payments.rs` (T-0150): SYNTHETIC data, the server's rules. */
@@ -25,6 +31,9 @@ export interface MockPlace {
   deniedOn?: string | null;
   since: string | null;
   events: SalaryPaymentHistory['events'];
+  /** It goes with a later salary (T-0150 slice 3); `to` = the later run once it was sent, else the earliest later run. */
+  carry?: { to: string | null } | null;
+  carrySteps?: SalaryCarryStep[];
 }
 
 const COLLEAGUE = { id: '0c0000aa-0000-4000-8000-000000000001', employee_code: 'E0900', full_name_ar: 'زميل الرواتب', full_name_en: 'Payroll Colleague' };
@@ -45,13 +54,67 @@ const statusOf = (db: PayrollDb, slip: Payslip): RunPaymentItem['status'] =>
 
 type Facts = (db: PayrollDb, slip: Payslip) => PayslipEmployee;
 
+// --- with the next salary (as `carry.rs`) ------------------------------------------------------------
+
+const runOfSlip = (db: PayrollDb, slip: Payslip) => db.runs.find((run) => run.id === slip.run_id);
+/** Later runs of the same legal entity, the earliest first. */
+function laterRuns(db: PayrollDb, run: PayrollRun): PayrollRun[] {
+  return db.runs.filter((one) => one.legal_entity_id === run.legal_entity_id && one.month > run.month).sort((a, b) => a.month.localeCompare(b.month));
+}
+/** The run a carried salary goes with: the one it was fixed to, else the earliest later open run, else none yet. */
+function targetOf(db: PayrollDb, slip: Payslip): PayrollRun | null {
+  const carry = placeOf(db, slip).carry;
+  if (!carry) return null;
+  if (carry.to) return db.runs.find((run) => run.id === carry.to) ?? null;
+  const own = runOfSlip(db, slip);
+  return (own && laterRuns(db, own).find((run) => OPEN_RUN.has(run.status))) ?? null;
+}
+export function carriedOf(db: PayrollDb, slip: Payslip): SalaryCarry | null {
+  if (!placeOf(db, slip).carry) return null;
+  const target = targetOf(db, slip);
+  return { run_id: target?.id ?? null, month: target?.month ?? null, fixed: !!target && !OPEN_RUN.has(target.status) };
+}
+/** Unpaid salaries of earlier months that go with `run`. */
+function earlierOf(db: PayrollDb, run: PayrollRun): Payslip[] {
+  return [...db.payslips.entries()]
+    .filter(([runId]) => runId !== run.id)
+    .flatMap(([, slips]) => slips)
+    .filter((slip) => targetOf(db, slip)?.id === run.id);
+}
+const versionOf = (place: MockPlace) => place.events.length + (place.carrySteps?.length ?? 0);
+
+/**
+ * The mock ties a carried salary to the open run it goes with at once, so that sending that run fixes it (the server
+ * writes the run when it is sent, which the mock has no hook for). Without a later run it waits for the next one.
+ */
+function tie(db: PayrollDb, slip: Payslip): { to: string | null } {
+  const own = runOfSlip(db, slip);
+  return { to: (own && laterRuns(db, own).find((run) => OPEN_RUN.has(run.status))?.id) ?? null };
+}
+
+/** Puts one salary with the next one, as HR does on the payments page (tests and the demo). */
+export function carrySalary(db: PayrollDb, slip: Payslip, reason = 'لا حساب بنكي صالح حتى الآن'): void {
+  const before = placeOf(db, slip);
+  db.places.set(slip.id, { ...before, carry: tie(db, slip) });
+  const target = targetOf(db, slip);
+  const step: SalaryCarryStep = { kind: 'CARRIED', at: CHANGED_AT(), by: COLLEAGUE, reason, month: target?.month ?? null };
+  db.places.set(slip.id, { ...placeOf(db, slip), carrySteps: [step, ...(before.carrySteps ?? [])] });
+  const run = runOfSlip(db, slip);
+  if (run) run.payment = summaryOfRun(db, run);
+}
+
 const shownReceipt = ({ receipt }: MockPlace): Receipt | null =>
   receipt ? { via: receipt.via, received_on: receipt.received_on, note: receipt.note, at: receipt.at, by_membership_id: receipt.by_membership_id, by: receipt.by } : null;
 
 /** As `receipts.rs`: his own "received" ends it, and a payment with a sheet is undone only after the sheet. */
-function actionsOf(status: RunPaymentItem['status'], { receipt }: MockPlace): RunPaymentItem['allowed_actions'] {
-  if (status === 'DUE') return ['RECORD'];
-  if (status === 'HANDED_OVER' || status === 'NOT_RECEIVED') return ['RECORD_RECEIPT', 'UNDO'];
+/**
+ * As `receipts.rs` and `carry.rs`: his own "received" ends it, a payment with a sheet is undone only after the sheet. A
+ * carried salary is taken back while its later run is open, and paid on the page of that run once it is locked.
+ */
+function actionsOf(status: RunPaymentItem['status'], { receipt }: MockPlace, carried: SalaryCarry | null, onLater = false): RunPaymentItem['allowed_actions'] {
+  if (status === 'DUE' && carried) return onLater ? ['RECORD'] : carried.fixed ? [] : ['UNDO_CARRY'];
+  if (status === 'DUE') return ['RECORD', 'CARRY'];
+  if (status === 'HANDED_OVER' || status === 'NOT_RECEIVED') return carried && !onLater ? [] : ['RECORD_RECEIPT', 'UNDO'];
   return status === 'RECEIVED' && receipt?.via === 'SIGNED_SHEET' ? ['UNDO_RECEIPT'] : [];
 }
 
@@ -59,18 +122,23 @@ function itemOf(db: PayrollDb, run: PayrollRun, slip: Payslip, facts: Facts): Ru
   const place = placeOf(db, slip);
   const status = statusOf(db, slip);
   const own = isOwn(db, slip);
+  const carried = carriedOf(db, slip);
+  const home = runOfSlip(db, slip) ?? run;
   return {
     payslip_id: slip.id,
     employee: facts(db, slip),
     amount: slip.net_amount,
     status,
-    version: place.events.length,
-    due_since: status === 'DUE' ? (place.since ?? run.locked_at) : null,
+    version: versionOf(place),
+    due_since: status === 'DUE' ? (place.since ?? home.locked_at) : null,
     payment: place.open,
     receipt: shownReceipt(place),
     has_login: !db.withoutLogin?.has(slip.employee_id),
-    allowed_actions: own ? [] : actionsOf(status, place),
+    allowed_actions: own ? [] : actionsOf(status, place, carried, home.id !== run.id),
     is_own: own,
+    run_id: home.id,
+    month: home.month,
+    carried,
   };
 }
 
@@ -81,17 +149,32 @@ export function summaryOfRun(db: PayrollDb, run: PayrollRun): RunPaymentSummary 
     const found = isTracked(db, run) ? slips.filter(wanted) : [];
     return { people: found.length, amount: found.reduce((total, slip) => total + slip.net_amount, 0) };
   };
-  const due = sum((slip) => statusOf(db, slip) === 'DUE');
-  const paid = sum((slip) => ['HANDED_OVER', 'RECEIVED'].includes(statusOf(db, slip)));
-  const denied = sum((slip) => statusOf(db, slip) === 'NOT_RECEIVED');
+  const here = (slip: Payslip) => !placeOf(db, slip).carry;
+  const due = sum((slip) => here(slip) && statusOf(db, slip) === 'DUE');
+  const paid = sum((slip) => here(slip) && ['HANDED_OVER', 'RECEIVED'].includes(statusOf(db, slip)));
+  const denied = sum((slip) => here(slip) && statusOf(db, slip) === 'NOT_RECEIVED');
+  const withLater = sum((slip) => !here(slip) && slip.net_amount > 0);
+  // Apart from all the other numbers: salaries of earlier months that go with this one.
+  const earlier = isTracked(db, run) ? earlierOf(db, run) : [];
+  const sumOf = (wanted: (slip: Payslip) => boolean) => {
+    const found = earlier.filter(wanted);
+    return { people: found.length, amount: found.reduce((total, slip) => total + slip.net_amount, 0) };
+  };
+  const earlierDue = sumOf((slip) => statusOf(db, slip) === 'DUE');
+  const earlierDenied = sumOf((slip) => statusOf(db, slip) === 'NOT_RECEIVED');
+  const open = due.people + denied.people + earlierDue.people + earlierDenied.people;
   return {
-    state: !isTracked(db, run) ? 'NOT_TRACKED' : due.people + denied.people === 0 ? 'DONE' : paid.people + denied.people > 0 ? 'PARTLY' : 'NOT_STARTED',
+    state: !isTracked(db, run) ? 'NOT_TRACKED' : open === 0 ? 'DONE' : paid.people + denied.people > 0 ? 'PARTLY' : 'NOT_STARTED',
     to_pay: sum((slip) => slip.net_amount > 0),
     due,
     paid,
     not_received: denied,
-    awaiting_receipt: sum((slip) => statusOf(db, slip) === 'HANDED_OVER').people,
+    with_later: withLater,
+    awaiting_receipt: sum((slip) => here(slip) && statusOf(db, slip) === 'HANDED_OVER').people,
     below_zero: sum((slip) => slip.net_amount < 0),
+    ...(earlier.length > 0
+      ? { earlier: { to_pay: sumOf(() => true), due: earlierDue, paid: sumOf((slip) => ['HANDED_OVER', 'RECEIVED'].includes(statusOf(db, slip))), not_received: earlierDenied } }
+      : {}),
   };
 }
 
@@ -99,7 +182,11 @@ export function summaryOfRun(db: PayrollDb, run: PayrollRun): RunPaymentSummary 
 export function paymentOfSlip(db: PayrollDb, run: PayrollRun, slip: Payslip) {
   if (!isTracked(db, run)) return undefined;
   const { open } = placeOf(db, slip);
-  return { status: statusOf(db, slip), paid_on: open?.paid_on ?? null, method: open?.method ?? null };
+  // The block under the net (the server keeps it as it was at the lock; here it is read now).
+  const earlier = earlierOf(db, run)
+    .filter((one) => one.employee_id === slip.employee_id)
+    .map((one) => ({ run_id: one.run_id, month: runOfSlip(db, one)?.month ?? '', amount: one.net_amount }));
+  return { status: statusOf(db, slip), paid_on: open?.paid_on ?? null, method: open?.method ?? null, carried: carriedOf(db, slip), earlier };
 }
 
 /** From the lock on, the payments of a run are followed. Tests and the demo use it for a run locked earlier. */
@@ -158,11 +245,12 @@ function step(db: PayrollDb, slip: Payslip, by: Actor, change: { pay: Omit<Salar
   const before = placeOf(db, slip);
   const who = { by_membership_id: '44444444-4444-4444-8444-444444444444', by: person };
   if ('undo' in change) {
-    db.places.set(slip.id, { open: null, deniedOn: before.deniedOn, since: at, events: [{ kind: 'UNDONE', at, ...who, reason: change.undo, payment: before.open! }, ...before.events] });
+    // A carried salary stays with its later run (carry.rs decision 2).
+    db.places.set(slip.id, { ...before, open: null, receipt: null, since: at, events: [{ kind: 'UNDONE', at, ...who, reason: change.undo, payment: before.open! }, ...before.events] });
     return;
   }
   const payment: SalaryPayment = { ...change.pay, recorded_at: at, recorded_by: person, recorded_by_membership_id: who.by_membership_id };
-  db.places.set(slip.id, { open: payment, deniedOn: before.deniedOn, since: null, events: [{ kind: 'RECORDED', at, ...who, reason: null, payment }, ...before.events] });
+  db.places.set(slip.id, { ...before, open: payment, receipt: null, since: null, events: [{ kind: 'RECORDED', at, ...who, reason: null, payment }, ...before.events] });
 }
 
 /** Somebody else records a transfer (the second browser of a test, or the demo). */
@@ -182,28 +270,33 @@ export function paymentHandlers(db: PayrollDb, facts: Facts): RequestHandler[] {
     month: run.month,
     summary: summaryOfRun(db, run)!,
     methods: db.cashExempt ? ['BANK_TRANSFER', 'CASH'] : ['BANK_TRANSFER'],
-    items: isTracked(db, run) ? slips.map((slip) => itemOf(db, run, slip, facts)) : [],
+    items: isTracked(db, run) ? slips.filter((slip) => slip.run_id === run.id).map((slip) => itemOf(db, run, slip, facts)) : [],
+    earlier: isTracked(db, run) ? earlierOf(db, run).filter((slip) => slips.includes(slip)).map((slip) => itemOf(db, run, slip, facts)) : [],
   });
 
   type Action = RunPaymentItem['allowed_actions'][number];
   /** Why one person is refused: the codes of `payments.rs` and `receipts.rs`. */
-  function refusalOf(slip: Payslip, action: Action, input: object, version: number): string | null {
+  function refusalOf(run: PayrollRun, slip: Payslip, action: Action, input: object, version: number): string | null {
     const status = statusOf(db, slip);
     const place = placeOf(db, slip);
     const sheet = place.receipt?.via === 'SIGNED_SHEET';
+    const carried = carriedOf(db, slip);
+    const onLater = slip.run_id !== run.id;
     if (status === 'NOTHING_TO_PAY') return status;
-    if (action === 'RECORD' && status !== 'DUE') return 'ALREADY_PAID';
+    if ((action === 'RECORD' || action === 'CARRY') && status !== 'DUE') return 'ALREADY_PAID';
+    if ((action === 'RECORD' || action === 'CARRY') && carried && !onLater) return 'CARRIED';
+    if (action === 'UNDO_CARRY' && carried?.fixed) return 'CARRY_FIXED';
     if (action === 'RECORD_RECEIPT' && status === 'RECEIVED') return 'ALREADY_RECEIVED';
     if ((action === 'UNDO' || action === 'UNDO_RECEIPT') && status === 'RECEIVED' && !sheet) return 'RECEIVED_BY_EMPLOYEE';
     if (action === 'UNDO' && status === 'RECEIVED') return 'RECEIPT_RECORDED';
-    if (!actionsOf(status, place).includes(action) || place.events.length !== version) return 'STALE';
+    if (!actionsOf(status, place, carried, onLater).includes(action) || versionOf(place) !== version) return 'STALE';
     if (action !== 'RECORD_RECEIPT') return null;
     const signed = (input as SalaryReceiptInput).received_on;
     if (signed < place.open!.paid_on) return 'SHEET_BEFORE_PAYMENT';
     return place.deniedOn && signed < place.deniedOn ? 'SHEET_BEFORE_DENIAL' : null;
   }
 
-  async function change<T extends SalaryPaymentInput | SalaryPaymentUndoInput | SalaryReceiptInput>(
+  async function change<T extends SalaryPaymentInput | SalaryPaymentUndoInput | SalaryReceiptInput | SalaryCarryInput>(
     runId: unknown,
     request: Request,
     action: Action,
@@ -217,7 +310,8 @@ export function paymentHandlers(db: PayrollDb, facts: Facts): RequestHandler[] {
     if ('method' in input && input.method !== 'BANK_TRANSFER' && !(db.cashExempt && input.method === 'CASH')) {
       return refused(400, [{ field: 'method', code: input.method === 'CASH' ? 'CASH_NOT_EXEMPT' : 'NOT_OFFERED' }]);
     }
-    const slips = db.payslips.get(run.id) ?? [];
+    // A salary of an earlier month that goes with this run is named by its own payslip here.
+    const slips = [...(db.payslips.get(run.id) ?? []), ...earlierOf(db, run)];
     const chosen = input.payslips.map(({ payslip_id }) => slips.find((slip) => slip.id === payslip_id));
     const sent = JSON.stringify(input);
     const known = db.paymentKeys.get(input.idempotency_key);
@@ -227,15 +321,55 @@ export function paymentHandlers(db: PayrollDb, facts: Facts): RequestHandler[] {
     }
     const bad = chosen.flatMap((slip, index) => (slip ? (isOwn(db, slip) ? [{ field: `payslips[${index}]`, code: 'OWN_SALARY' }] : []) : [{ field: `payslips[${index}]`, code: 'NOT_IN_RUN' }]));
     if (bad.length > 0) return refused(400, bad);
+    // Later runs exist and none is open: nothing can go with them (NO_OPEN_RUN).
+    if (action === 'CARRY' && laterRuns(db, run).length > 0 && !laterRuns(db, run).some((one) => OPEN_RUN.has(one.status))) {
+      return refused(409, [{ field: 'status', code: 'NO_OPEN_RUN' }]);
+    }
     const late = (chosen as Payslip[]).flatMap((slip, index) => {
-      const code = refusalOf(slip, action, input, input.payslips[index]!.expected_version);
+      const code = refusalOf(run, slip, action, input, input.payslips[index]!.expected_version);
       return code ? [{ field: `payslips[${index}]`, code }] : [];
     });
     if (late.length > 0) return refused(late.every(({ code }) => code.startsWith('SHEET_')) ? 400 : 409, late);
     for (const slip of chosen as Payslip[]) apply(slip, input);
     db.paymentKeys.set(input.idempotency_key, sent);
     run.payment = summaryOfRun(db, run);
+    for (const slip of chosen as Payslip[]) {
+      const home = runOfSlip(db, slip);
+      if (home && home !== run) home.payment = summaryOfRun(db, home);
+    }
     return HttpResponse.json(listOf(run, chosen as Payslip[]));
+  }
+
+  /** One step to a later salary or back, by me. */
+  function carryStep(slip: Payslip, kind: 'CARRIED' | 'UNDONE', reason: string) {
+    const before = placeOf(db, slip);
+    const carry = kind === 'CARRIED' ? tie(db, slip) : null;
+    const month = (carry?.to ? db.runs.find((run) => run.id === carry.to)?.month : targetOf(db, slip)?.month) ?? null;
+    const step: SalaryCarryStep = { kind, at: CHANGED_AT(), by: me(), reason, month };
+    db.places.set(slip.id, { ...before, carry, carrySteps: [step, ...(before.carrySteps ?? [])] });
+  }
+
+  /** As `GET …/carried-salaries`: any status of the run; for a locked one only those not paid yet. */
+  function carriedList(run: PayrollRun): RunCarriedSalaries {
+    const calculated = (db.payslips.get(run.id)?.length ?? 0) > 0;
+    const items: CarriedSalary[] = earlierOf(db, run)
+      .filter((slip) => run.status !== 'LOCKED' || statusOf(db, slip) === 'DUE')
+      .map((slip) => {
+        const carried = carriedOf(db, slip)!;
+        return {
+          payslip_id: slip.id,
+          run_id: slip.run_id,
+          month: runOfSlip(db, slip)?.month ?? '',
+          employee: facts(db, slip),
+          amount: slip.net_amount,
+          version: versionOf(placeOf(db, slip)),
+          in_run: calculated ? (db.payslips.get(run.id) ?? []).some((one) => one.employee_id === slip.employee_id) : null,
+          can_undo: !carried.fixed && !isOwn(db, slip),
+        };
+      })
+      .sort((a, b) => a.employee.employee_code.localeCompare(b.employee.employee_code) || a.month.localeCompare(b.month));
+    const counted = items.filter((item) => item.in_run !== false);
+    return { run_id: run.id, month: run.month, people: counted.length, amount: counted.reduce((sum, item) => sum + item.amount, 0), items };
   }
 
   return [
@@ -261,6 +395,17 @@ export function paymentHandlers(db: PayrollDb, facts: Facts): RequestHandler[] {
     http.post('*/v1/payroll/runs/:runId/payments/received/undo', ({ params, request }) =>
       change<SalaryPaymentUndoInput>(params.runId, request, 'UNDO_RECEIPT', (slip, input) => receiptStep(db, slip, me(), { undo: input.reason })),
     ),
+    http.post('*/v1/payroll/runs/:runId/payments/carry', ({ params, request }) =>
+      change<SalaryCarryInput>(params.runId, request, 'CARRY', (slip, input) => carryStep(slip, 'CARRIED', input.reason)),
+    ),
+    http.post('*/v1/payroll/runs/:runId/payments/carry/undo', ({ params, request }) =>
+      change<SalaryPaymentUndoInput>(params.runId, request, 'UNDO_CARRY', (slip, input) => carryStep(slip, 'UNDONE', input.reason)),
+    ),
+    http.get('*/v1/payroll/runs/:runId/carried-salaries', ({ params }) => {
+      const run = findRun(params.runId);
+      if (!run) return refused(404);
+      return HttpResponse.json(carriedList(run));
+    }),
     http.get('*/v1/payroll/payslips/:payslipId/payment-history', ({ params }) => {
       const slip = [...db.payslips.values()].flat().find((candidate) => candidate.id === params.payslipId);
       const run = findRun(slip?.run_id);
@@ -273,6 +418,7 @@ export function paymentHandlers(db: PayrollDb, facts: Facts): RequestHandler[] {
         locked_at: run.locked_at!,
         item: itemOf(db, run, slip, facts),
         events: placeOf(db, slip).events,
+        carry_steps: placeOf(db, slip).carrySteps ?? [],
       };
       return HttpResponse.json(body);
     }),

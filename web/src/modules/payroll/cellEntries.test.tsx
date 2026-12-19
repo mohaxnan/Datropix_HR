@@ -131,6 +131,22 @@ describe('taking a wrong entry back from the table', () => {
     expect(api.db.entries).toHaveLength(1);
   });
 
+  it('somebody changed it after it was opened: nothing is deleted and the words say why (q552-2)', async () => {
+    const api = setup();
+    await api.add();
+    await api.calculate();
+    const { user } = api.show();
+    await user.click(await screen.findByRole('button', { name: /أُدخل هذا الشهر/ }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /^حذف/ }));
+    const confirm = within(await screen.findByRole('dialog', { name: /^حذف/ }));
+    // Changed in another tab while the confirmation was open.
+    api.db.entries[0]!.version = 2;
+    await user.click(confirm.getByRole('button', { name: 'حذف' }));
+    expect(await confirm.findByText('غيّر شخص آخر هذا البند بعد أن فتحته، فلم يُحذف. أغلق النافذة لترى البند كما هو الآن.')).toBeInTheDocument();
+    expect(confirm.queryByRole('button', { name: 'حذف' })).toBeNull();
+    expect(api.db.entries).toHaveLength(1);
+  });
+
   it('a closed run, or a reader: the list can be read, nothing can be deleted', async () => {
     const api = setup();
     await api.add({ note: 'فاتورة أكتوبر' });

@@ -61,6 +61,9 @@ describe('notification model', () => {
     expect(href({ kind: 'PAYSLIP_AVAILABLE', entity_type: 'PAYSLIP', employee: null })).toBe('/me/payslips');
     // T-0150: to HR the people who say that nothing arrived; to the employee his own payslip.
     expect(href({ kind: 'SALARY_NOT_RECEIVED', entity_type: 'PAYSLIP', params: { run_id: 'run1' } })).toBe('/payroll/runs/run1/payments?tab=denied');
+    // T-0150 slice 3: to who records payments, the payments page of the salary's own month, where it is due again.
+    expect(href({ kind: 'SALARY_CARRY_FAILED', entity_type: 'PAYSLIP', params: { run_id: 'run1' } })).toBe('/payroll/runs/run1/payments');
+    expect(href({ kind: 'SALARY_CARRY_FAILED', entity_type: 'PAYSLIP', params: {} })).toBe('/payroll/runs');
     for (const kind of ['SALARY_PAID', 'SALARY_RECEIPT_REMINDER', 'SALARY_SHEET_RECORDED', 'SALARY_RECORD_UNDONE'] as const) {
       expect(href({ kind, entity_type: 'PAYSLIP', params: { run_id: 'run1' } })).toBe('/me/payslips');
     }

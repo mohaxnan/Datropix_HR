@@ -135,10 +135,13 @@ pub enum NotificationKind {
     SalarySheetRecorded,
     /// The payment record of your salary of `period` was withdrawn (T-0150).
     SalaryRecordUndone,
+    /// An unpaid salary of `period` could not go with the next one, because the employee is not in that run: it is
+    /// due in its own month again. To everybody who can record payments (T-0150).
+    SalaryCarryFailed,
 }
 
 impl NotificationKind {
-    pub const ALL: [NotificationKind; 56] = [
+    pub const ALL: [NotificationKind; 57] = [
         NotificationKind::ApprovalWaiting,
         NotificationKind::RequestApproved,
         NotificationKind::RequestRejected,
@@ -195,6 +198,7 @@ impl NotificationKind {
         NotificationKind::SalaryNotReceived,
         NotificationKind::SalarySheetRecorded,
         NotificationKind::SalaryRecordUndone,
+        NotificationKind::SalaryCarryFailed,
     ];
 
     pub const fn db_value(self) -> &'static str {
@@ -255,6 +259,7 @@ impl NotificationKind {
             NotificationKind::SalaryNotReceived => "SALARY_NOT_RECEIVED",
             NotificationKind::SalarySheetRecorded => "SALARY_SHEET_RECORDED",
             NotificationKind::SalaryRecordUndone => "SALARY_RECORD_UNDONE",
+            NotificationKind::SalaryCarryFailed => "SALARY_CARRY_FAILED",
         }
     }
 

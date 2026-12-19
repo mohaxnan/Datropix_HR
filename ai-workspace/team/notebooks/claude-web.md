@@ -1058,3 +1058,25 @@
 - Mock: `mocks/sendingStopsMock.ts`, `db.law` (decisions, consents, ended), `db.cashExempt`, leave `db.asksPaper`.
 - `node_modules` came from `web-t0208` (merged).
 - An empty heredoc to `python -` hangs, also with arguments: I did it twice. Never type `python -`.
+
+## 66. 2026-12-17 — T-0229 web: a split or move left half-way (IN REVIEW, branch `task/T-0229-split-safe`, q546-1 and q546-2)
+- `sending/HalfMoves.tsx`: `useHalfMoves` (reads the later runs' entries), `HalfMoves` block above the stops, `useFinishMove` + `FinishPanel` shared by
+  `MoveEntryDialog` and the resume dialog. Model in `sendingModel.ts`: `fromMark`/`toMark`, `markedNote`, `pointsTo`, `cameFrom`, `halfMoves`, `finishPlan`.
+- The link between the halves is a note line with `#from-`/`#to-` + first 8 characters of the other entry's id (notes are HR-only). No server change.
+- `node_modules` came from `web-t0229` (merged): the `@datropix/*` junctions pointed to the old worktree, and `node_modules/.vitest-cache` kept the old paths.
+  Repoint the junctions (`mklink /J`) and delete `.vitest-cache` after every move. The mock dev server needs `vite --mode mock`.
+- 2026-12-19 q552-1: links are now `#from-xxxxxxxx` (in the rest) and `#to-xxxxxxxx` (in the entry here, lowered): `fromMark`, `toMark`, `loweredNote`,
+  `cameFrom`, `withoutLinks`. `restOf(entry, stays, fromText)` writes the one "from" itself and never copies old link lines. Lesson: a link copied with a note
+  is a lie about a later step — every chain test must go two steps deep and look from the first month.
+- Then: a rest whose source is still half-way is refused in `MoveEntryDialog` (`unfinishedSourceNow` → `unfinishedSource`, key `move.sourceHalfWay`).
+  Rule kept everywhere: every half-way state is exactly one link. Background `sleep N` is the only allowed way to wait for CI here (loops need approval).
+
+## 67. 2026-12-19 — T-0150 web slice 3: an unpaid salary with the next one (IN REVIEW, branch `task/T-0150-s3-web`, on #543)
+- Where I stand: built on the server head f6f0dc9d; one PR, lands after #543. Next: review (claude-qa), copy of SALARY_CARRY_FAILED for claude-ux.
+- `payments/CarryDialogs.tsx` (carry, take back; `onSwitch` on `PaymentDialogProps` lets a dialog open another step for the same people),
+  `payments/CarriedSalaries.tsx` (run page + approver, `readOnly`), `EarlierSalaries` / `CarriedFact` in `paymentsUi`, `MyEarlierSalaries` in `me/meUi`.
+- Rules: `nextSalaryOf`, `paidOut`, `OPEN_RUN` in `paymentsModel`; `inTab` puts every `carried` row in tab `later`. `useTitle` takes the month of the rows.
+- Mock: `carrySalary(db, slip)`; the mock ties a carried salary to the open run at once (`tie`), the server only when the run is sent.
+  `db.places` keeps `carry` / `carrySteps`; `step()` now spreads the old place (it dropped new fields before).
+- Bash here refuses `for` loops with `$f`, `$(…)`, `cd … && git`, and node `-e` with braces in quotes: one command per call, `git -C`, Edit tool.
+- Fresh worktree: own `npm ci --ignore-scripts` (~4 min); tsc ~3 min; each payroll test file 1–3 min alone.

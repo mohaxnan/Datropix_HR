@@ -14,7 +14,9 @@ import type { ApprovalRequest } from '@/modules/approvals/approvalsTypes';
 import { PayrollApprovalDetails } from '../PayrollApprovalDetails';
 import { PayrollRunPage } from '../PayrollRunPage';
 import { payrollApi } from '../payrollApi';
+import type { RunEntryInput } from '../payrollTypes';
 import { CourtDecisionsSection } from './CourtDecisions';
+import { restOf } from './sendingModel';
 
 // The run cannot be sent while the law does not allow what it does to somebody (T-0229).
 vi.setConfig({ testTimeout: 40_000 });
@@ -109,6 +111,99 @@ describe('more than half of the wage', () => {
     broken = false;
     await user.click(within(dialog).getByRole('button', { name: 'Finish' }));
     await waitFor(() => expect(api.typed().map((one) => one.amount)).toEqual([amount - 10_000, 10_000]));
+  });
+
+  it('the first step saved but its answer lost: after closing, the page finds it and finishes it once (q546-1)', async () => {
+    let lose = false;
+    const lost = http.post('*/v1/payroll/runs/:run/entries', async ({ request, params }) => {
+      if (!lose || params.run === api.run.id) return undefined;
+      lose = false;
+      // Saved on the server; the answer never arrives.
+      await payrollApi.addEntry(api.client, String(params.run), (await request.json()) as RunEntryInput);
+      return HttpResponse.error();
+    });
+    // The handler runs only after the page is shown, when `api` is set.
+    const api = await setup({ extra: [lost] });
+    const amount = await api.tooMuch();
+    await payrollApi.createRun(api.client, { legal_entity_id: api.run.legal_entity_id, month: shiftMonth(MONTH, 1) });
+    const { user } = api.show();
+    await user.click(within(await stops()).getByRole('button', { name: /^Split or move/ }));
+    const dialog = await screen.findByRole('dialog');
+    lose = true;
+    await user.click(await within(dialog).findByRole('button', { name: 'Split the entry' }));
+    expect(await within(dialog).findByRole('alert')).toBeVisible();
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    // Both months hold it now; the page says so although the dialog never knew.
+    const half = await screen.findByRole('region', { name: 'A split or move was not finished' }, { timeout: 10_000 });
+    expect(within(half).getByText(/100\.00 SAR was entered in .*, and the entry here is still/)).toBeVisible();
+    expect(within(await stops()).queryByRole('button', { name: /^Split or move/ })).toBeNull();
+    await user.click(within(half).getByRole('button', { name: /^Finish or take back/ }));
+    const resume = await screen.findByRole('dialog');
+    expect(within(resume).getByRole('radio', { name: /^Finish: .* stays here$/ })).toBeChecked();
+    await user.click(within(resume).getByRole('button', { name: 'Finish' }));
+    await waitFor(() => expect(api.typed().map((one) => one.amount)).toEqual([amount - 10_000, 10_000]));
+    expect(await screen.findByText(/was split, and the rest is in/)).toBeVisible();
+    // The entry here names where its rest went: nothing is left half-way.
+    await waitFor(() => expect(screen.queryByText(/, and the entry here is still/)).toBeNull());
+  });
+
+  it('a rest whose own split is not finished cannot be split or moved again: the earlier month is named, nothing is entered', async () => {
+    const api = await setup();
+    const amount = await api.tooMuch();
+    const here = api.typed()[0]!;
+    // This month's entry was not lowered: the whole amount is here and again, as its "rest", in the next month.
+    const next = (await payrollApi.createRun(api.client, { legal_entity_id: api.run.legal_entity_id, month: shiftMonth(MONTH, 1) })).data!;
+    await payrollApi.createRun(api.client, { legal_entity_id: api.run.legal_entity_id, month: shiftMonth(MONTH, 2) });
+    await payrollApi.addEntry(api.client, next.id, restOf(here, 0, `from ${MONTH}`));
+    await payrollApi.calculate(api.client, next.id);
+    const before = api.typed().map((one) => [one.run_id, one.amount]);
+    const { user } = renderScreen(<PayrollRunPage runId={next.id} />, { client: api.client, permissions: ALL, locale: 'en' });
+    await user.click(within(await stops()).getByRole('button', { name: /^Split or move/ }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(await within(dialog).findByRole('button', { name: /^(Split|Move) the entry$/ }));
+    expect(await within(dialog).findByText(/is the rest of a split or move from .* that was not finished/)).toBeVisible();
+    expect(api.typed().map((one) => [one.run_id, one.amount])).toEqual(before);
+    expect(before).toEqual([[api.run.id, amount], [next.id, amount]]);
+  });
+
+  it('found again when the page is opened later, and the rest can be taken back instead', async () => {
+    const api = await setup();
+    const amount = await api.tooMuch();
+    const next = (await payrollApi.createRun(api.client, { legal_entity_id: api.run.legal_entity_id, month: shiftMonth(MONTH, 1) })).data!;
+    const here = api.typed()[0]!;
+    await payrollApi.addEntry(api.client, next.id, { ...restOf(here, amount - 10_000, `from ${MONTH}`) });
+    const { user } = api.show();
+    const half = await screen.findByRole('region', { name: 'A split or move was not finished' }, { timeout: 10_000 });
+    await user.click(within(half).getByRole('button', { name: /^Finish or take back/ }));
+    const resume = await screen.findByRole('dialog');
+    await user.click(within(resume).getByRole('radio', { name: /^Take back what was entered in/ }));
+    await user.click(within(resume).getByRole('button', { name: 'Take the rest back' }));
+    await waitFor(() => expect(api.typed().map((one) => [one.run_id, one.amount])).toEqual([[api.run.id, amount]]));
+    expect(await screen.findByText(/The rest was deleted from .*; “.*” stays whole here\./)).toBeVisible();
+  });
+
+  it('"Finish" after somebody changed the entry: refused, the new amount shown, finished only when asked again (q546-2)', async () => {
+    let broken = true;
+    const api = await setup({ extra: [http.patch('*/v1/payroll/runs/:run/entries/:entry', () => (broken ? HttpResponse.json({ error: { code: 'INTERNAL', message: 'x', request_id: 'r', details: [] } }, { status: 500 }) : undefined))] });
+    const amount = await api.tooMuch();
+    await payrollApi.createRun(api.client, { legal_entity_id: api.run.legal_entity_id, month: shiftMonth(MONTH, 1) });
+    const { user } = api.show();
+    await user.click(within(await stops()).getByRole('button', { name: /^Split or move/ }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(await within(dialog).findByRole('button', { name: 'Split the entry' }));
+    expect(await within(dialog).findByText(/the entry here is still whole/)).toBeVisible();
+    broken = false;
+    // Somebody else lowers the entry here meanwhile.
+    const here = api.typed()[0]!;
+    await payrollApi.updateEntry(api.client, api.run.id, here.id, { amount: 50_000, expected_version: here.version ?? 0 });
+    await user.click(within(dialog).getByRole('button', { name: 'Finish' }));
+    expect(await within(dialog).findByText(/Somebody changed this entry meanwhile; it is now 500\.00 SAR\. Nothing was saved\./, undefined, { timeout: 10_000 })).toBeVisible();
+    expect(api.typed().map((one) => one.amount)).toEqual([50_000, 10_000]);
+    await user.click(within(dialog).getByRole('button', { name: 'Use the new amount' }));
+    expect(within(dialog).getByText(/Press “Finish” to make it 400\.00 SAR\./)).toBeVisible();
+    await user.click(within(dialog).getByRole('button', { name: 'Finish' }));
+    await waitFor(() => expect(api.typed().map((one) => one.amount)).toEqual([40_000, 10_000]));
+    expect(amount).toBeGreaterThan(50_000);
   });
 
   it('a court decision lifts the limit for him', async () => {

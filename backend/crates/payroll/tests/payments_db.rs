@@ -420,12 +420,13 @@ async fn a_month_is_paid_in_two_parts_and_a_wrong_record_is_undone() {
     assert!(net(BELOW) < 0 && net(ZERO) == 0);
     let actions = |item: &RunPaymentItem| (item.status, item.allowed_actions.clone(), item.is_own);
     use SalaryPaymentStatus::{Due, HandedOver, NothingToPay};
+    let due = vec![SalaryPaymentAction::Record, SalaryPaymentAction::Carry];
     assert_eq!(
         start.items.iter().map(actions).collect::<Vec<_>>(),
         [
             (NothingToPay, vec![], false),
-            (Due, vec![SalaryPaymentAction::Record], false),
-            (Due, vec![SalaryPaymentAction::Record], false),
+            (Due, due.clone(), false),
+            (Due, due.clone(), false),
             (Due, vec![], true),
             (NothingToPay, vec![], false),
         ]

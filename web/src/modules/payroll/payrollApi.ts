@@ -1,6 +1,6 @@
 import type { ApiClient, Schemas } from '@datropix/api-client';
 import { type CallOutcome, type ClientResult, NETWORK_FAILURE, failureFromResponse } from '@/lib/apiResult';
-import type { SalaryPaymentInput, SalaryPaymentUndoInput, SalaryReceiptInput } from './payments/paymentsModel';
+import type { SalaryCarryInput, SalaryPaymentInput, SalaryPaymentUndoInput, SalaryReceiptInput } from './payments/paymentsModel';
 import type {
   CompanyEntryNamePatch,
   CourtDecisionInput,
@@ -176,9 +176,10 @@ export const payrollApi = {
       params: { path: { run_id: runId, entry_id: entryId } },
       body,
     }),
-  deleteEntry: (client: ApiClient, runId: string, entryId: string) =>
+  /** `expectedVersion` = the entry's `version` as it was read: one changed since is refused (409 STALE_VERSION). */
+  deleteEntry: (client: ApiClient, runId: string, entryId: string, expectedVersion: number) =>
     draft(client).DELETE<unknown>('/v1/payroll/runs/{run_id}/entries/{entry_id}', {
-      params: { path: { run_id: runId, entry_id: entryId } },
+      params: { path: { run_id: runId, entry_id: entryId }, query: { expected_version: expectedVersion } },
     }),
   listPayslips: (client: ApiClient, runId: string, query: { limit?: number; cursor?: string } = {}) =>
     draft(client).GET<PayslipPage>('/v1/payroll/runs/{run_id}/payslips', {
@@ -227,6 +228,14 @@ export const payrollApi = {
     client.POST('/v1/payroll/runs/{run_id}/payments/received', { params: run(runId), body }),
   undoReceipt: (client: ApiClient, runId: string, body: SalaryPaymentUndoInput) =>
     client.POST('/v1/payroll/runs/{run_id}/payments/received/undo', { params: run(runId), body }),
+  /** Unpaid salaries go with the next one, beside its net (T-0150 slice 3). `runId` is always the run where HR stands. */
+  carrySalaries: (client: ApiClient, runId: string, body: SalaryCarryInput) =>
+    client.POST('/v1/payroll/runs/{run_id}/payments/carry', { params: run(runId), body }),
+  /** Due in its own month again: sent to the run of the salary itself. */
+  undoCarry: (client: ApiClient, runId: string, body: SalaryPaymentUndoInput) =>
+    client.POST('/v1/payroll/runs/{run_id}/payments/carry/undo', { params: run(runId), body }),
+  /** Unpaid salaries of earlier months that go with this run: any status, in none of its totals. */
+  carriedSalaries: (client: ApiClient, runId: string) => client.GET('/v1/payroll/runs/{run_id}/carried-salaries', { params: run(runId) }),
   paymentHistory: (client: ApiClient, payslipId: string) =>
     client.GET('/v1/payroll/payslips/{payslip_id}/payment-history', { params: { path: { payslip_id: payslipId } } }),
 };

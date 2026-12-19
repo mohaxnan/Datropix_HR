@@ -8122,6 +8122,31 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/carried-salaries:
+    get:
+      tags:
+        - payroll
+      operationId: listCarriedSalaries
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "Unpaid salaries of earlier months that are paid with this run, for the run page and the approver: in none of the totals of the run, and no reason to calculate it again. Any status of the run. Needs payroll.run.read. 404 unknown run."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunCarriedSalaries"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/runs/{run_id}/columns:
     get:
       tags:
@@ -8430,9 +8455,16 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: expected_version
+          in: query
+          description: The `version` of the entry that the person saw.
+          required: true
+          schema:
+            type: integer
+            format: int32
       responses:
         "204":
-          description: Deleted, with its files.
+          description: "Deleted, with its files. 404 unknown run or entry; 409 `status` RUN_NOT_OPEN; 409 `expected_version` STALE_VERSION (someone else changed it: read it again). Audited."
         default:
           description: Any error, in the standard error format.
           content:
@@ -8515,6 +8547,68 @@ paths:
       responses:
         "200":
           description: "Who was paid and who is still due in a LOCKED run, everybody in one answer, with the sums of these rows. Needs payroll.run.read. 404 unknown run; 409 `status` RUN_NOT_LOCKED. A run locked before payments were recorded answers `summary.state` NOT_TRACKED and nobody."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunPayments"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/payments/carry:
+    post:
+      tags:
+        - payroll
+      operationId: carryRunSalaries
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SalaryCarryInput"
+        required: true
+      responses:
+        "200":
+          description: "Puts unpaid salaries with the next one: they are paid together with the next open run of the legal entity, beside its net pay and in none of its totals. The changed rows and the new sums; a salary of an earlier month that moves on from this run is no longer in the answer. All of them or nobody. Needs payroll.run.manage; nobody does it for his own salary. 404 unknown run; 409 `status` RUN_NOT_LOCKED / NOT_TRACKED / NO_OPEN_RUN (the next run was sent or locked: pay it alone); the other refusals are in SalaryCarryInput. Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunPayments"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/payments/carry/undo:
+    post:
+      tags:
+        - payroll
+      operationId: undoCarriedRunSalaries
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SalaryPaymentUndoInput"
+        required: true
+      responses:
+        "200":
+          description: "Takes salaries of this run back from the next one, with a reason: due again in this month. The changed rows and the new sums; all of them or none. Needs payroll.run.manage. 409 `payslips[n]` CARRY_FIXED when the later run was sent for approval or locked, STALE when the salary does not go with a later one. The other refusals as for recording. Audited."
           content:
             application/json:
               schema:
@@ -9717,7 +9811,7 @@ paths:
             format: uuid
       responses:
         "200":
-          description: "The figures the employee is asked to agree to, whether his consent is missing, and his answers so far. `can_answer` is true only for the employee himself. Needs `loans.loan.read` on the employee."
+          description: "The figures the employee is asked to agree to, whether his consent is missing, and his answers so far. `can_answer` is true only for the employee himself. Needs `loans.loan.read` on the employee, or to decide (or to have decided) the loan's approval request at a step of any kind. 404 for an unknown loan and one out of the reader's reach. What it shows depends only on the reader's own rights, never on his step: the monthly wage, `together` and the amounts of his other loans only for the employee himself and a reader with `payroll.run.read` on him; for anyone else they are null / left out, and the share, the limit and `other_loans` stay (T-0233)."
           content:
             application/json:
               schema:
@@ -9747,7 +9841,7 @@ paths:
         required: true
       responses:
         "200":
-          description: "The employee answers on his OWN loan (`loans.loan.request`), once, with the figures he saw. 403 for anyone else, whatever his role. 409 `together` STALE when the figures changed meanwhile, `answer` ALREADY_ANSWERED when his other answer stands, `answer` NOT_ASKED when no consent is missing, `answer` TOO_MANY after 100 answers; the same answer again changes nothing. Figures that get worse ask him again. Audited; whoever requested the loan for him gets LOAN_CONSENT_ANSWERED."
+          description: "The employee answers on his OWN loan (`loans.loan.request`), once, with the figures he saw. 403 for anyone else who may read the loan, whatever his role; 404 out of reach. 409 `together` STALE when the figures changed meanwhile, `answer` ALREADY_ANSWERED when his other answer stands, `answer` NOT_ASKED when no consent is missing, `answer` TOO_MANY after 100 answers; the same answer again changes nothing. Figures that get worse ask him again. Audited; whoever requested the loan for him gets LOAN_CONSENT_ANSWERED."
           content:
             application/json:
               schema:
@@ -23443,7 +23537,9 @@ components:
         month): SALARY_PAID (to the employee: recorded as paid, did it arrive?), SALARY_RECEIPT_REMINDER (daily
         scan, once, to the employee who has not answered), SALARY_NOT_RECEIVED (to HR: an employee says that
         nothing arrived), SALARY_SHEET_RECORDED (to the employee: HR recorded that he signed for it; he can say
-        that nothing arrived), SALARY_RECORD_UNDONE (to the employee: the record was withdrawn).
+        that nothing arrived), SALARY_RECORD_UNDONE (to the employee: the record was withdrawn),
+        SALARY_CARRY_FAILED (to who can record payments: an unpaid salary could not go with the next one, because the
+        employee is not in that run; it is due in its own month again).
       enum:
         - APPROVAL_WAITING
         - REQUEST_APPROVED
@@ -23501,6 +23597,7 @@ components:
         - SALARY_NOT_RECEIVED
         - SALARY_SHEET_RECORDED
         - SALARY_RECORD_UNDONE
+        - SALARY_CARRY_FAILED
     NotificationEntityType:
       type: string
       description: The kind of record `entity_id` points to (the screen the UI opens). SCHEDULE = a roster
@@ -27117,12 +27214,13 @@ components:
         - LOCKED
     SkipReason:
       type: string
-      description: "Why an employee is left out of the file. ALREADY_PAID: his payment is already recorded (T-0150)."
+      description: "Why an employee is left out of the file. ALREADY_PAID: his payment is already recorded (T-0150). WITH_LATER_SALARY: His salary goes with a later one that is not locked yet. Once it is, this month's file has him again (T-0150)."
       enum:
         - NET_NOT_POSITIVE
         - NO_IBAN
         - NO_ID_NUMBER
         - ALREADY_PAID
+        - WITH_LATER_SALARY
     WpsFileInput:
       type: object
       description: "Whom the bank file is for."
@@ -27189,12 +27287,14 @@ components:
           description: "The employee himself, or who recorded the sheet; null for a user without an employee record."
     SalaryPaymentAction:
       type: string
-      description: "What the caller may do with one amount now. RECORD_RECEIPT: Record the sheet the employee signed. UNDO_RECEIPT: Take the recorded sheet back."
+      description: "What the caller may do with one amount now. RECORD_RECEIPT: Record the sheet the employee signed. UNDO_RECEIPT: Take the recorded sheet back. CARRY: Pay it together with the next salary (`…/payments/carry`). UNDO_CARRY: Do not pay it with the next salary: it is due in its own month again (`…/payments/carry/undo`)."
       enum:
         - RECORD
         - UNDO
         - RECORD_RECEIPT
         - UNDO_RECEIPT
+        - CARRY
+        - UNDO_CARRY
     RunPaymentState:
       type: string
       description: "How far the payment of a locked run is. Calculated, never set by hand. NOT_TRACKED: Locked before payments were recorded in the system: no record, and nothing can be recorded. NOT_STARTED: Nobody is paid yet. PARTLY: Some are paid, somebody is still due or says that nothing arrived. DONE: Nobody is due and nobody says that nothing arrived. Employees who have not answered do not count."
@@ -27442,9 +27542,26 @@ components:
           format: int64
         amount:
           $ref: "#/components/schemas/Money"
+    RunPaymentEarlier:
+      type: object
+      description: "The salaries of earlier months that are paid with a run. Always `to_pay` = `due` + `paid` + `not_received`."
+      required:
+        - to_pay
+        - due
+        - paid
+        - not_received
+      properties:
+        to_pay:
+          $ref: "#/components/schemas/RunPaymentSum"
+        due:
+          $ref: "#/components/schemas/RunPaymentSum"
+        paid:
+          $ref: "#/components/schemas/RunPaymentSum"
+        not_received:
+          $ref: "#/components/schemas/RunPaymentSum"
     RunPaymentSummary:
       type: object
-      description: "The payment of a whole run. Always `to_pay` = `due` + `paid` + `not_received`, and the run's `net_total` = `to_pay` + `below_zero`. All zero when `state` is NOT_TRACKED."
+      description: "The payment of a whole run. Always `to_pay` = `due` + `paid` + `not_received` + `with_later`, and the run's `net_total` = `to_pay` + `below_zero`. `earlier` is in none of them. All zero when `state` is NOT_TRACKED."
       required:
         - state
         - to_pay
@@ -27473,6 +27590,12 @@ components:
         below_zero:
           $ref: "#/components/schemas/RunPaymentSum"
           description: "Net pay below zero: nothing is paid, and the system never deducts it later by itself. The amount is the negative sum."
+        with_later:
+          $ref: "#/components/schemas/RunPaymentSum"
+          description: "Salaries of this month that go with a later one, whether they are paid there yet or not. They do not keep this month open."
+        earlier:
+          $ref: "#/components/schemas/RunPaymentEarlier"
+          description: "Unpaid salaries of earlier months that are paid with this one: apart from all the other numbers, but this month is DONE only when they are paid too. Two unpaid months of one person count as two."
     SalaryPayment:
       type: object
       description: "A recorded payment. For HR only: the employee sees PayslipPayment."
@@ -27547,7 +27670,7 @@ components:
           oneOf:
             - $ref: "#/components/schemas/Timestamp"
             - type: "null"
-          description: "DUE only: since when, that is since the lock or since the last undo."
+          description: "DUE only: since when, that is since the lock of its month or since the last undo."
         payment:
           oneOf:
             - $ref: "#/components/schemas/SalaryPayment"
@@ -27569,6 +27692,40 @@ components:
         is_own:
           type: boolean
           description: "The caller's own salary: somebody else records it."
+        run_id:
+          type: string
+          format: uuid
+          description: "The run of this payslip: for a row of `earlier` not the run that was asked for."
+        month:
+          type: string
+          description: "The month of this payslip, `YYYY-MM`."
+        carried:
+          oneOf:
+            - $ref: "#/components/schemas/SalaryCarry"
+            - type: "null"
+          description: "It goes with a later salary; null = it is paid in its own month. With DUE it is not paid yet."
+    SalaryCarry:
+      type: object
+      description: "The salary of a later month that this one is paid with. Not part of that net pay: no insurance, limit or deduction is calculated on it."
+      required:
+        - run_id
+        - month
+        - fixed
+      properties:
+        run_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "The later run; null while the legal entity has no open one."
+        month:
+          type:
+            - string
+            - "null"
+          description: "Its month, `YYYY-MM`; null with `run_id`."
+        fixed:
+          type: boolean
+          description: "That run was sent for approval or locked: this is no longer taken back, and once it is locked the salary is paid on the payments page of that run."
     RunPayments:
       type: object
       description: "The payments of a run."
@@ -27598,9 +27755,12 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/RunPaymentItem"
-          description: |-
-            By employee code. The full list: everybody in the run, not in pages. After a change: the
-            changed people. Empty when `summary.state` is NOT_TRACKED.
+          description: "By employee code. The full list: everybody in the run, not in pages. After a change: the changed people. Empty when `summary.state` is NOT_TRACKED."
+        earlier:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunPaymentItem"
+          description: "Unpaid salaries of earlier months that are paid with this one, by employee code. Record them here, in the same save as `items` or apart: each has its own payslip and version. After a change: the changed ones."
     PayslipPayment:
       type: object
       description: "What the owner of a payslip may know about its payment (also shown to HR beside the payslip)."
@@ -27633,6 +27793,32 @@ components:
           type: integer
           format: int32
           description: "Sent back with the answer as `expected_version`."
+        carried:
+          oneOf:
+            - $ref: "#/components/schemas/SalaryCarry"
+            - type: "null"
+          description: "It goes with a later salary; null = it is paid in its own month."
+        earlier:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayslipEarlierSalary"
+          description: "Unpaid salaries of earlier months that are handed over with this one, as they were when this run was locked: under the net pay and not part of it."
+    PayslipEarlierSalary:
+      type: object
+      description: "An unpaid salary of an earlier month that is paid together with this one."
+      required:
+        - run_id
+        - month
+        - amount
+      properties:
+        run_id:
+          type: string
+          format: uuid
+        month:
+          type: string
+          description: "`YYYY-MM`."
+        amount:
+          $ref: "#/components/schemas/Money"
     SalaryPaymentEventKind:
       type: string
       description: "RECEIVED: By the employee himself, or with `received_on` by HR from the signed sheet. NOT_RECEIVED: By the employee himself. RECEIPT_UNDONE: The recorded sheet was taken back."
@@ -27710,6 +27896,47 @@ components:
           items:
             $ref: "#/components/schemas/SalaryPaymentEvent"
           description: "Newest first."
+        carry_steps:
+          type: array
+          items:
+            $ref: "#/components/schemas/SalaryCarryStep"
+          description: "The steps that put it with a later salary or took it back, newest first. Sort them between `events` by `at`."
+    SalaryCarryStepKind:
+      type: string
+      description: "CARRIED: HR put it with the next salary. UNDONE: HR took that back: due in its own month again. NOT_IN_RUN: The later run was sent and he had no payslip in it: due in its own month again. Nobody pressed it."
+      enum:
+        - CARRIED
+        - UNDONE
+        - NOT_IN_RUN
+    SalaryCarryStep:
+      type: object
+      description: "One step of an unpaid salary to a later one, or back."
+      required:
+        - kind
+        - at
+        - by
+        - reason
+        - month
+      properties:
+        kind:
+          $ref: "#/components/schemas/SalaryCarryStepKind"
+        at:
+          $ref: "#/components/schemas/Timestamp"
+        by:
+          oneOf:
+            - $ref: "#/components/schemas/EmployeeRef"
+            - type: "null"
+          description: "Null for NOT_IN_RUN, and for a user without an employee record."
+        reason:
+          type:
+            - string
+            - "null"
+          description: "CARRIED, UNDONE: why."
+        month:
+          type:
+            - string
+            - "null"
+          description: "The month of the later salary, `YYYY-MM`; null when it was never tied to one."
     SalaryPaymentTarget:
       type: object
       description: "One amount of a change, as the caller saw it."
@@ -27720,7 +27947,7 @@ components:
         payslip_id:
           type: string
           format: uuid
-          description: "A payslip of this run."
+          description: "A payslip of this run, or of a row of `earlier` in its payments."
         expected_version:
           type: integer
           format: int32
@@ -27728,7 +27955,7 @@ components:
       additionalProperties: false
     SalaryPaymentInput:
       type: object
-      description: "One payment, or the same payment for several people: one date, one method, one reference. The money was given or sent BEFORE this is saved; the system sends nothing. Refusals name the person as `payslips[n]`, and then nothing is stored: 400 OWN_SALARY, NOT_IN_RUN, DUPLICATE; 409 ALREADY_PAID, NOTHING_TO_PAY, STALE (the row changed since it was read). 400 `payslips` REQUIRED (an empty list) or TOO_MANY."
+      description: "One payment, or the same payment for several people: one date, one method, one reference. The money was given or sent BEFORE this is saved; the system sends nothing. Refusals name the person as `payslips[n]`, and then nothing is stored: 400 OWN_SALARY, NOT_IN_RUN, DUPLICATE; 409 ALREADY_PAID, NOTHING_TO_PAY, CARRIED (it goes with a later salary), STALE (the row changed since it was read). 400 `payslips` REQUIRED (an empty list) or TOO_MANY."
       required:
         - payslips
         - paid_on
@@ -27771,7 +27998,7 @@ components:
       additionalProperties: false
     SalaryPaymentUndoInput:
       type: object
-      description: "Takes recorded payments back: the amounts are due again and the history keeps both steps. It brings no money back. Refusals as in SalaryPaymentInput; 409 STALE also when nothing is recorded any more, 409 RECEIVED_BY_EMPLOYEE when he confirmed it himself, RECEIPT_RECORDED when a signed sheet must be taken back first."
+      description: "Takes recorded payments back: the amounts are due again where they were and the history keeps both steps. It brings no money back. Refusals as in SalaryPaymentInput; 409 STALE also when nothing is recorded any more, 409 RECEIVED_BY_EMPLOYEE when he confirmed it himself, RECEIPT_RECORDED when a signed sheet must be taken back first."
       required:
         - payslips
         - reason
@@ -27790,6 +28017,94 @@ components:
           format: uuid
           description: "As in SalaryPaymentInput."
       additionalProperties: false
+    SalaryCarryInput:
+      type: object
+      description: "These unpaid salaries are paid together with the next one. Paying later means paying late: offer \"pay now\" first. Refusals name the person as `payslips[n]`, and then nothing is stored: 400 OWN_SALARY, NOT_IN_RUN, DUPLICATE; 409 ALREADY_PAID, CARRIED (it already goes with a later salary), NOTHING_TO_PAY, LEAVES_BEFORE (his last day is before the next month: pay it alone), STALE. 400 `payslips` REQUIRED or TOO_MANY."
+      required:
+        - payslips
+        - reason
+        - idempotency_key
+      properties:
+        payslips:
+          type: array
+          items:
+            $ref: "#/components/schemas/SalaryPaymentTarget"
+          description: "1–500 people who are not paid yet."
+        reason:
+          type: string
+          description: "10–300 characters (LENGTH). HR only."
+        idempotency_key:
+          type: string
+          format: uuid
+          description: "As in SalaryPaymentInput."
+      additionalProperties: false
+    CarriedSalary:
+      type: object
+      description: "An unpaid salary of an earlier month, as the later run shows it."
+      required:
+        - payslip_id
+        - run_id
+        - month
+        - employee
+        - amount
+        - version
+        - in_run
+        - can_undo
+      properties:
+        payslip_id:
+          type: string
+          format: uuid
+        run_id:
+          type: string
+          format: uuid
+          description: "Its own run: `POST /v1/payroll/runs/{run_id}/payments/carry/undo` is sent there."
+        month:
+          type: string
+          description: "Its own month, `YYYY-MM`."
+        employee:
+          $ref: "#/components/schemas/PayslipEmployee"
+        amount:
+          $ref: "#/components/schemas/Money"
+        version:
+          type: integer
+          format: int32
+          description: "Sent back as `expected_version`."
+        in_run:
+          type:
+            - boolean
+            - "null"
+          description: "False: he has no payslip in this run, so sending it makes this salary due in its own month again. Null while this run is not calculated."
+        can_undo:
+          type: boolean
+          description: "The caller may take it back now (an open run, not his own salary)."
+    RunCarriedSalaries:
+      type: object
+      description: "The unpaid salaries of earlier months that are paid with a run. They are in none of its totals."
+      required:
+        - run_id
+        - month
+        - people
+        - amount
+        - items
+      properties:
+        run_id:
+          type: string
+          format: uuid
+        month:
+          type: string
+          description: "`YYYY-MM`."
+        people:
+          type: integer
+          format: int64
+          description: "People of `items`, without those who are not in the run (`in_run` false)."
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: "The sum of their amounts."
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/CarriedSalary"
+          description: "By employee code, then month. For a LOCKED run only those not paid yet: its payments page has them all."
     SalaryAnswer:
       type: string
       description: "What the employee says about his salary. RECEIVED: It arrived. He cannot take this back. NOT_RECEIVED: Nothing arrived, also when HR recorded a signed sheet. HR is told at once; he can still confirm later."
@@ -28256,8 +28571,10 @@ components:
           type: string
           description: "`YYYY-MM`: the month of this loan in which his loans take the most."
         together:
-          $ref: "#/components/schemas/Money"
-          description: The installments of all his approved loans in that month, this loan included.
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: The installments of all his approved loans in that month, this loan included. Null for a reader who is neither the employee nor holds `payroll.run.read` on him (T-0233).
         share_bp:
           type:
             - integer
@@ -28293,7 +28610,7 @@ components:
           $ref: "#/components/schemas/Money"
     LoanConsentFigures:
       type: object
-      description: What the employee is asked to agree to.
+      description: "What the employee is asked to agree to. The wage, the sum and his other loans' amounts only for the employee himself and a reader with `payroll.run.read` on him; for everybody else (his manager too) they are null / left out, and the share, the limit and `other_loans` stay (T-0233)."
       required:
         - principal
         - installment
@@ -28302,6 +28619,7 @@ components:
         - monthly_wage
         - share_bp
         - limit_bp
+        - other_loans
         - loans
       properties:
         principal:
@@ -28314,10 +28632,15 @@ components:
           type: string
           description: "`YYYY-MM`: the month in which his running loans take the most."
         together:
-          $ref: "#/components/schemas/Money"
-          description: "What they take in that month, this loan included: the sum of `loans`."
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: "What they take in that month, this loan included: the sum of `loans`. Null when hidden."
         monthly_wage:
-          $ref: "#/components/schemas/Money"
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: Null when hidden.
         share_bp:
           type: integer
           format: int64
@@ -28325,11 +28648,15 @@ components:
         limit_bp:
           type: integer
           format: int64
+        other_loans:
+          type: integer
+          format: int32
+          description: How many of his other running loans have an installment in that month.
         loans:
           type: array
           items:
             $ref: "#/components/schemas/LoanConsentPart"
-          description: Every running loan of his with an installment in that month, this one included.
+          description: Every running loan of his with an installment in that month, this one included; only this one when hidden.
     LoanConsentAnswer:
       type: object
       description: An answer the employee gave, with the figures he saw.

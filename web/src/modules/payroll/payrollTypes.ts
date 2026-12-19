@@ -302,7 +302,8 @@ export interface EmployeePay {
 
 export type PayComponentInput = Schemas['PayComponentInput'];
 
-export type WpsSkipReason = 'NET_NOT_POSITIVE' | 'NO_IBAN' | 'NO_ID_NUMBER' | 'ALREADY_PAID';
+/** Contract `SkipReason`; WITH_LATER_SALARY: it goes with a later salary that is not locked yet (T-0150 slice 3). */
+export type WpsSkipReason = 'NET_NOT_POSITIVE' | 'NO_IBAN' | 'NO_ID_NUMBER' | 'ALREADY_PAID' | 'WITH_LATER_SALARY';
 
 export interface WpsSkipped {
   employee_id: string;

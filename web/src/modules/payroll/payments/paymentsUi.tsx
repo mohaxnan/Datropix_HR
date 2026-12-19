@@ -1,17 +1,18 @@
 import { daysBetween, instantToCivilDate } from '@datropix/date-utils';
-import { BanIcon, CircleAlertIcon, CircleCheckIcon, ClockIcon, type LucideIcon } from 'lucide-react';
+import { BanIcon, CalendarClockIcon, CircleAlertIcon, CircleCheckIcon, ClockIcon, type LucideIcon } from 'lucide-react';
 import { useState } from 'react';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
 import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
 import { Badge, usePick } from '@/modules/approvals/approvalsUi';
 import { InlineMessage } from '@/components/ui/field';
+import { useMonthLabel } from '@/modules/time/timeUi';
 import { downloadText } from '../payrollModel';
 import { payrollApi } from '../payrollApi';
 import type { PayrollRun, Payslip, WpsFile } from '../payrollTypes';
 import { Sar } from '../payrollUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
-import type { RunPaymentItem, RunPaymentSummary, SalaryPayment } from './paymentsModel';
+import { type RunPaymentItem, type RunPaymentSummary, type SalaryCarry, type SalaryPayment, paidOut } from './paymentsModel';
 
 const LOOK: Record<RunPaymentItem['status'], { tone: 'success' | 'warning' | 'danger' | 'muted'; icon: LucideIcon }> = {
   DUE: { tone: 'warning', icon: ClockIcon },
@@ -21,14 +22,66 @@ const LOOK: Record<RunPaymentItem['status'], { tone: 'success' | 'warning' | 'da
   NOT_RECEIVED: { tone: 'danger', icon: CircleAlertIcon },
 };
 
-/** Where one salary is, as icon and word. */
-export function PaymentBadge({ status }: { status: RunPaymentItem['status'] }) {
+/** Where one salary is, as icon and word. Not paid yet and going with a later salary has its own word (spec 16 §3). */
+export function PaymentBadge({ status, carried }: { status: RunPaymentItem['status']; carried?: SalaryCarry | null }) {
   const { t } = usePayrollTranslation();
+  if (status === 'DUE' && carried) {
+    return (
+      <Badge tone="muted" icon={CalendarClockIcon}>
+        {t('payments.status.CARRIED')}
+      </Badge>
+    );
+  }
   const look = LOOK[status] ?? LOOK.DUE;
   return (
     <Badge tone={look.tone} icon={look.icon}>
       {t(`payments.status.${status}`)}
     </Badge>
+  );
+}
+
+/**
+ * "With the salary of December 2026": the later salary this one goes with; without a month it waits for the next
+ * run of the legal entity. Once that run is sent it can no longer be taken back.
+ */
+export function CarriedFact({ carried, status }: { carried: SalaryCarry | null | undefined; status: RunPaymentItem['status'] }) {
+  const { t } = usePayrollTranslation();
+  const monthLabel = useMonthLabel();
+  if (!carried) return null;
+  const text = carried.month ? t(status === 'DUE' ? 'payments.carry.with' : 'payments.carry.paidWith', { month: monthLabel(carried.month) }) : t('payments.carry.waiting');
+  return (
+    <>
+      {text}
+      {status === 'DUE' && carried.fixed ? ` ${t('payments.carry.fixed')}` : null}
+    </>
+  );
+}
+
+/**
+ * The block under one net pay (spec 16 §6.1): salaries of earlier months that are handed over with it, each on its
+ * own line, and what is paid out in all. They are not part of the net.
+ */
+export function EarlierSalaries({ net, earlier }: { net: number; earlier: ReadonlyArray<{ run_id: string; month: string; amount: number }> | undefined }) {
+  const { t } = usePayrollTranslation();
+  const monthLabel = useMonthLabel();
+  if (!earlier || earlier.length === 0) return null;
+  return (
+    <dl className="flex flex-col gap-1 rounded-card border border-border p-4 text-sm break-inside-avoid">
+      {earlier.map((one) => (
+        <div key={one.run_id} className="flex flex-wrap justify-between gap-2">
+          <dt>{t('payments.earlier.line', { month: monthLabel(one.month) })}</dt>
+          <dd className="font-medium">
+            <Sar halalas={one.amount} unit />
+          </dd>
+        </div>
+      ))}
+      <div className="mt-1 flex flex-wrap justify-between gap-2 border-t border-border pt-2 text-base font-semibold">
+        <dt>{t('payments.earlier.total')}</dt>
+        <dd>
+          <Sar halalas={paidOut(net, earlier)} unit />
+        </dd>
+      </div>
+    </dl>
   );
 }
 
@@ -80,14 +133,16 @@ export function PaymentFact({ item }: { item: RunPaymentItem }) {
   const { t } = usePayrollTranslation();
   const dates = useDateFormatters();
   const waiting = useWaiting();
+  const carried = item.carried ? <CarriedFact carried={item.carried} status={item.status} /> : null;
   if (item.payment) {
     return (
       <>
         {t('payments.paidOn', { date: dates.civil(item.payment.paid_on) })} · <PaidHow payment={item.payment} />
+        {carried ? <> · {carried}</> : null}
       </>
     );
   }
-  if (item.status === 'DUE') return <>{item.is_own ? t('payments.own') : waiting(item.due_since)}</>;
+  if (item.status === 'DUE') return <>{carried ?? (item.is_own ? t('payments.own') : waiting(item.due_since))}</>;
   return item.amount < 0 ? <>{t('payments.below')}</> : null;
 }
 
@@ -156,7 +211,9 @@ export function PaidLine({ payment }: { payment: Payslip['payment'] }) {
     <span className="block text-xs font-normal text-muted-foreground">
       {payment.paid_on && payment.method
         ? `${t('payments.paidOn', { date: dates.civil(payment.paid_on) })} · ${t(`payments.method.${payment.method}`)}`
-        : t(`payments.status.${payment.status}`)}
+        : payment.carried
+          ? <CarriedFact carried={payment.carried} status={payment.status} />
+          : t(`payments.status.${payment.status}`)}
     </span>
   );
 }

@@ -830,3 +830,12 @@
   "No" beats a paper in `OpenLoan::consent`; ConsentGuard (approval) + `consent::require` (payout) stop on REFUSED/MISSING.
 - Backlog s547-1..5 (manager sees `monthly_wage` on the question; colleague 403 vs 404; rollback before 0061 ignores a "no").
 - Lesson: in this shell, `git -C <dir> diff <rev>` with a rev argument is blocked by the sandbox; read merged files with Read/Grep instead.
+
+## 7z23. 2026-12-19 — PR #553 T-0233 consent question by the reader's own rights (reviewer + merger)
+- APPROVE @ f4888f82 (ci-gate green), merged locally --no-ff into main. Static only. Review file
+  reports/security/2026-12-19_PR553-T-0233-consent-pay-view-review.md; backlog s553-1..4.
+- `PayView` (own employee, or `payroll.run.read` covering his subject) hides wage/together/other amounts on every path
+  (question, check, answers, loan get/list/request, missing). Deciders of any step kind read via `is_decider`.
+- Open: share + own amount reveals the wage when there is no other loan (s553-1, Owner decision).
+- Lesson: file tools here reach only the session worktree; a second merge worktree is unreadable — merge inside the
+  own worktree reset to origin/main instead.

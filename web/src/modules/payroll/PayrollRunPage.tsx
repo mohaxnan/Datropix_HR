@@ -90,9 +90,11 @@ import {
 } from './payrollUi';
 import { useReturnToRow } from './returnToRow';
 import { MoneyWarnings, generalWarnings, moneyWarnings } from './MoneyWarnings';
+import { CarriedSalaries } from './payments/CarriedSalaries';
 import { PaidTwiceDialog } from './PaidTwiceDialog';
 import { type LoadedRunAttendance, readRepeats, sheetRefusalOf, twiceRefusalOf, useRunAttendance } from './runAttendance';
 import { RunAttendanceBlock, SheetLinks, SheetOvertime } from './RunAttendanceBlock';
+import { HalfMoves, useHalfMoves } from './sending/HalfMoves';
 import { type LoadedStops, SendingStops, useSendingStops } from './sending/SendingStops';
 import { isOverHalfAtLock, isSendingStopped } from './sending/sendingModel';
 import { hasDayChanges, paidDaysText } from './WorkDays';
@@ -140,6 +142,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   const mayManage = permissions.can(PERMISSION.payrollRunManage);
   const open = isOpenRun(run);
   const items = entries.state.status === 'ready' ? entries.state.data.items : [];
+  const halves = useHalfMoves(run, items, open && mayManage && entries.state.status === 'ready');
   const changes = uncalculatedChanges(items, changedEntries, run.calculated_at);
   const changed = run.needs_recalculation || changes.added + changes.edited + changes.removed > 0;
   // A run that was never calculated has its own button above until something is entered.
@@ -270,7 +273,18 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
       <RunSteps run={run} />
       <Notice text={notice} />
       <RunAttendanceBlock run={run} attendance={attendance} editable={open && mayManage} onRun={onRun} />
+      <HalfMoves
+        halves={halves}
+        run={run}
+        onEdited={edited}
+        onDeleted={removed}
+        onStale={() => {
+          void refreshEntries();
+          void reread(null);
+        }}
+      />
       <SendingStops
+        halves={halves}
         stops={stops}
         run={run}
         entries={items}
@@ -307,6 +321,8 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
           setNotice(message);
         }}
       />
+      {/* Above the totals and in none of them (spec 16 §6.3); read again with every new state of the run. */}
+      <CarriedSalaries key={`${run.status}-${run.calculated_at ?? ''}`} run={run} className="mb-4" />
       <RunTotals run={run} outdated={open && changed} />
       {run.warning_count > 0 ? (
         <InlineMessage tone="warning" role="status" className="mb-4">

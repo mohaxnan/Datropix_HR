@@ -46,9 +46,9 @@ function ownConsent(db: LoansDb, loan: Loan, due: Due): State | null {
   const last = db.answers.get(loan.id)?.[0];
   if (last?.answer === 'AGREED') {
     const earlier = heaviest(due, others.filter((one) => isBefore(db, one, loan))).together;
-    if (own <= last.figures.installment && earlier <= last.figures.together) return 'GIVEN';
+    if (own <= last.figures.installment && earlier <= (last.figures.together ?? 0)) return 'GIVEN';
   }
-  if (last?.answer === 'REFUSED' && own >= last.figures.installment && heaviest(due, others).together >= last.figures.together) return 'REFUSED';
+  if (last?.answer === 'REFUSED' && own >= last.figures.installment && heaviest(due, others).together >= (last.figures.together ?? 0)) return 'REFUSED';
   if (own <= (db.consents.get(loan.id) ?? -1)) return 'GIVEN';
   return fileCounts(db.files, 'loan_paper', loan.id).file_count > 0 ? 'SIGNED_PAPER' : null;
 }
@@ -89,6 +89,7 @@ function figuresOf(db: LoansDb, loan: Loan): Figures | null {
     monthly_wage: WAGE,
     share_bp: check.share_bp!,
     limit_bp: check.limit_bp,
+    other_loans: Math.max(0, loans.length - 1),
     loans,
   };
 }

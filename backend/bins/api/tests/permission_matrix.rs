@@ -51,7 +51,7 @@ const SELF_LINKED: [(&str, &str); 21] = [
         "POST",
         "/v1/custody/damage-cases/{case_id}/objection/answer",
     ),
-    // T-0228: one's OWN answer about a loan (403 for anyone else's), and HR's question, which needs an employee
+    // T-0228: one's OWN answer about a loan (403 for anyone else who may read it, 404 out of reach: T-0233), and HR's question, which needs an employee
     // with a user; both with every refused caller in crates/eos tests/loans_lifecycle_db.rs.
     ("POST", "/v1/loans/{loan_id}/consent"),
     ("POST", "/v1/loans/{loan_id}/consent/ask"),
@@ -123,6 +123,12 @@ const CUSTODY_HIDDEN: [(&str, &str); 6] = [
     ("GET", "/v1/custody/requests/{request_id}"),
     ("POST", "/v1/custody/requests/{request_id}/cancel"),
 ];
+
+/// T-0233 (s547-2): the consent question of ONE loan, for a role that reads loans of other people but not of the
+/// fixture employee (manager: TEAM, employee: SELF; he is in no team and nobody's own): the loan does not exist
+/// for him, 404, like `CUSTODY_HIDDEN`. A caller with no loan right at all still gets 403 (tested in
+/// `callers_without_a_usable_membership_are_refused_everywhere`).
+const LOAN_HIDDEN: [(&str, &str); 1] = [("GET", "/v1/loans/{loan_id}/consent")];
 
 /// T-0148: operations on ONE task / series / template / rule. Who may act depends on the caller's
 /// relation to that task (assignee, creator, pool member, reach on its subject — D3, D5, D6), so
@@ -1565,10 +1571,11 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             Some(json!({"expected_version": 1, "note": "Corrected"})),
             ADMINS,
         ),
+        // q552-2: the version the PATCH above left (each role has its own tenant).
         case(
             "DELETE",
             "/v1/payroll/runs/{run_id}/entries/{entry_id}",
-            format!("/v1/payroll/runs/{draft}/entries/{entry}"),
+            format!("/v1/payroll/runs/{draft}/entries/{entry}?expected_version=2"),
             None,
             ADMINS,
         ),
@@ -1747,6 +1754,34 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
                 "reason": "Synthetic reason", "idempotency_key": Uuid::now_v7()
             })),
             ADMINS,
+        ),
+        // T-0150 slice 3, on the salary that the case before made due again: with the next one, and back.
+        case(
+            "POST",
+            "/v1/payroll/runs/{run_id}/payments/carry",
+            format!("/v1/payroll/runs/{paid}/payments/carry"),
+            Some(json!({
+                "payslips": [{"payslip_id": paid_payslip, "expected_version": 4}],
+                "reason": "Synthetic reason", "idempotency_key": Uuid::now_v7()
+            })),
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/payroll/runs/{run_id}/payments/carry/undo",
+            format!("/v1/payroll/runs/{paid}/payments/carry/undo"),
+            Some(json!({
+                "payslips": [{"payslip_id": paid_payslip, "expected_version": 5}],
+                "reason": "Synthetic reason", "idempotency_key": Uuid::now_v7()
+            })),
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/carried-salaries",
+            format!("/v1/payroll/runs/{calculated}/carried-salaries"),
+            None,
+            HR,
         ),
         case(
             "GET",
@@ -4827,13 +4862,56 @@ async fn every_default_role_against_every_endpoint() {
         let principal = member_with_role(db.migrator(), db.app_user(), tenant, role).await;
         for case in cases(&fixture) {
             let allowed = case.allowed.contains(&role.code());
-            if !allowed && CUSTODY_HIDDEN.contains(&(case.method, case.template)) {
+            let hidden = CUSTODY_HIDDEN.contains(&(case.method, case.template))
+                || LOAN_HIDDEN.contains(&(case.method, case.template));
+            if !allowed && hidden {
                 check_hidden(db.app_user(), role.code(), principal, &case).await;
             } else {
                 check(db.app_user(), role.code(), principal, &case, allowed).await;
             }
         }
     }
+    db.drop_database().await;
+}
+
+/// q552-2: deleting an entry names the version that was read, as changing it does; the fixture's
+/// entry was never changed (version 1).
+#[tokio::test]
+async fn an_entry_is_deleted_only_in_the_version_that_was_read() {
+    let db = TestDb::create().await;
+    let (tenant, fixture) = make_fixture(&db).await;
+    let hr = member_with_role(db.migrator(), db.app_user(), tenant, DefaultRole::HrAdmin).await;
+    let (draft, entry) = (fixture.payroll.draft, fixture.payroll.entry);
+    let delete = async |query: &str| {
+        let uri = format!("/v1/payroll/runs/{draft}/entries/{entry}{query}");
+        let response = common::send(
+            common::matrix::app_as(db.app_user().clone(), hr),
+            common::matrix::request("DELETE", &uri, None),
+        )
+        .await;
+        let status = response.status();
+        let body = if status == axum::http::StatusCode::NO_CONTENT {
+            Value::Null
+        } else {
+            common::json_body(response).await
+        };
+        (status, body)
+    };
+
+    let (status, _) = delete("").await;
+    assert_eq!(
+        status,
+        axum::http::StatusCode::BAD_REQUEST,
+        "the version is required"
+    );
+    let (status, body) = delete("?expected_version=2").await;
+    assert_eq!(status, axum::http::StatusCode::CONFLICT);
+    assert_eq!(body["error"]["details"][0]["field"], "expected_version");
+    assert_eq!(body["error"]["details"][0]["code"], "STALE_VERSION");
+    let (status, _) = delete("?expected_version=1").await;
+    assert_eq!(status, axum::http::StatusCode::NO_CONTENT);
+    let (status, _) = delete("?expected_version=1").await;
+    assert_eq!(status, axum::http::StatusCode::NOT_FOUND);
     db.drop_database().await;
 }
 

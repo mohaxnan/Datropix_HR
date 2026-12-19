@@ -1361,14 +1361,16 @@ async fn entry_of(
     .map_err(query_failed("decode payroll entry"))
 }
 
-/// Needs `payroll.run.manage`. 404 unknown run or entry; 409 RUN_NOT_OPEN. The entry's files go with it,
-/// in the same transaction. Audited.
+/// Needs `payroll.run.manage`. 404 unknown run or entry; 409 RUN_NOT_OPEN; 409 STALE_VERSION when someone
+/// else changed it since it was read (as [`update_entry`]). The entry's files go with it, in the same
+/// transaction. Audited.
 pub async fn delete_entry(
     module: &Payroll,
     caller: &Caller<'_>,
     meta: &RequestMeta,
     run_id: Uuid,
     entry_id: Uuid,
+    expected_version: i32,
 ) -> Result<(), AppError> {
     let mut tx = module
         .database()
@@ -1381,16 +1383,27 @@ pub async fn delete_entry(
     }
     let row = sqlx::query(concat!(
         "DELETE FROM payroll_run_entries WHERE tenant_id = $1 AND run_id = $2 AND id = $3 \
-         RETURNING idempotency_key, ",
+         AND version = $4 RETURNING idempotency_key, ",
         entry_columns!()
     ))
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(run_id)
     .bind(entry_id)
+    .bind(expected_version)
     .fetch_optional(&mut *tx)
     .await
-    .map_err(query_failed("delete payroll entry"))?
-    .ok_or_else(AppError::not_found)?;
+    .map_err(query_failed("delete payroll entry"))?;
+    let Some(row) = row else {
+        // The run's row lock holds its entries still: the entry is either gone or changed since.
+        return Err(match entry_of(&mut tx, run_id, entry_id).await? {
+            None => AppError::not_found(),
+            Some(_) => conflict(
+                "Someone else changed this entry. Read it again.",
+                "expected_version",
+                "STALE_VERSION",
+            ),
+        });
+    };
     let deleted = to_entry(&row).map_err(query_failed("decode payroll entry"))?;
     let key: Option<Uuid> = row
         .try_get("idempotency_key")
@@ -2243,6 +2256,11 @@ async fn review_once(
         "deduction_total": run.deduction_total.halalas(),
         "net_total": run.net_total.halalas(),
     });
+    // T-0150: unpaid salaries of earlier months go with this run from here on, beside its totals.
+    if let Some(earlier) = crate::carry::attach(&mut tx, caller, meta, &run).await? {
+        facts["earlier_salary_people"] = json!(earlier.people);
+        facts["earlier_salary_total"] = json!(earlier.amount);
+    }
     // Somebody is deducted more than half of his wage, with a court decision: the approver is told (s538-1).
     let (above, above_total) = crate::sending::above_half_of_run(&mut tx, run_id).await?;
     if above > 0 {

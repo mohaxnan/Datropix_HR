@@ -90,6 +90,8 @@ const BUILTIN: &[(&str, &str, &[&str])] = &[
             "gross_total",
             "deduction_total",
             "net_total",
+            "earlier_salary_people",
+            "earlier_salary_total",
             "above_half_count",
             "above_half_total",
         ],

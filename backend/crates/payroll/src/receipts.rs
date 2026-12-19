@@ -8,11 +8,13 @@
 //! - He is asked once when the payment is recorded and reminded once ([`unanswered`], daily scan of `today`).
 //! - Notices carry the month, never an amount, a reference, a reason or a note.
 
+use std::collections::BTreeSet;
+
 use access::Caller;
 use alerts::recipients::Holders;
 use alerts::{EntityType, Notice, NotificationKind, NotificationParams};
 use audit::RequestMeta;
-use chrono::{Datelike, NaiveDate};
+use chrono::NaiveDate;
 use db::TenantTx;
 use kernel::{AppError, CivilDate};
 use serde::Deserialize;
@@ -21,8 +23,8 @@ use uuid::Uuid;
 use crate::payments::{
     Amount, MAX_NOTE, PAYMENT_RECORD, PayslipPayment, REASON, RunPayments, SalaryPaymentAction,
     SalaryPaymentEventKind, SalaryPaymentStatus, SalaryPaymentTarget, SalaryPaymentUndoInput, Save,
-    amounts_of, announce, can_answer, check_targets, is_repeat, log_save, of_employee, pick,
-    require_tracked, rows_now, trimmed,
+    amounts_of, announce, can_answer, check_targets, is_repeat, lock_runs, log_save, month_of,
+    of_employee, pick, require_tracked, rows_now, trimmed,
 };
 use crate::payslips::own_payslip;
 use crate::runs::{PayrollRun, load, lock_status};
@@ -101,6 +103,11 @@ pub async fn answer_own(
             ));
         }
         let place = amount.place_id.ok_or_else(AppError::internal)?;
+        // A salary that was paid with a later one keeps that later run open or completes it.
+        let paid_at = match amount.home_run() {
+            Some(home) => lock_status(&mut tx, home).await?,
+            None => run.clone(),
+        };
         sqlx::query(
             "UPDATE payroll_salary_places SET state = $3, \
                     receipt_via = CASE WHEN $3 = 'RECEIVED' THEN 'EMPLOYEE' END \
@@ -132,11 +139,11 @@ pub async fn answer_own(
             .once_per(format!("{}-{version}", place.simple()));
             alerts::notify(&mut tx, &notice, &hr).await?;
         }
-        let now = load(&mut tx, run_id)
+        let now = load(&mut tx, paid_at.id)
             .await?
             .and_then(|run| run.payment)
             .ok_or_else(AppError::internal)?;
-        announce(&mut tx, &run, &now, &[employee]).await?;
+        announce(&mut tx, &paid_at, &now, &[employee]).await?;
     }
     let shown = of_employee(&mut tx, employee, &[run_id])
         .await?
@@ -183,7 +190,7 @@ pub async fn record_sheet(
     if received_on > module.today() {
         return Err(invalid("received_on", "FUTURE_DATE"));
     }
-    let run = lock_status(&mut tx, run_id).await?;
+    let run = lock_runs(&mut tx, run_id, &input.payslips).await?;
     require_tracked(&run)?;
     let chosen = input.payslips.iter().map(|t| t.payslip_id);
     let save = Save {
@@ -217,9 +224,9 @@ pub async fn record_sheet(
         .await
         .map_err(query_failed("record signed sheets"))?;
         log_save(&mut tx, caller, meta, &save, Some(key), &places, &amounts).await?;
-        tell_sheet(&mut tx, &run, &amounts).await?;
+        tell_sheet(&mut tx, &amounts).await?;
     }
-    finish(tx, caller, &run, &save).await
+    finish(tx, caller, &run, &save.payslips).await
 }
 
 /// Why a sheet signed on `received_on` proves nothing for this payment.
@@ -254,7 +261,7 @@ pub async fn undo_sheet(
     if !REASON.contains(&reason.chars().count()) {
         return Err(invalid("reason", "LENGTH"));
     }
-    let run = lock_status(&mut tx, run_id).await?;
+    let run = lock_runs(&mut tx, run_id, &input.payslips).await?;
     require_tracked(&run)?;
     let chosen = input.payslips.iter().map(|t| t.payslip_id);
     let save = Save {
@@ -284,20 +291,21 @@ pub async fn undo_sheet(
         .map_err(query_failed("undo signed sheets"))?;
         log_save(&mut tx, caller, meta, &save, Some(key), &places, &amounts).await?;
     }
-    finish(tx, caller, &run, &save).await
+    finish(tx, caller, &run, &save.payslips).await
 }
 
-/// The changed rows with the new sums; the task engine learns whether the month is complete.
+/// The rows of `payslips` with the new sums; the task engine learns whether the month is complete.
 pub(crate) async fn finish(
     mut tx: TenantTx,
     caller: &Caller<'_>,
     run: &PayrollRun,
-    save: &Save,
+    payslips: &BTreeSet<Uuid>,
 ) -> Result<RunPayments, AppError> {
-    let shown = rows_now(&mut tx, caller, run, Some(&save.payslips)).await?;
-    let open: Vec<Uuid> = shown
-        .items
-        .iter()
+    let shown = rows_now(&mut tx, caller, run, Some(payslips)).await?;
+    // What goes with a later salary does not keep this month open.
+    let here = shown.items.iter().filter(|item| item.carried.is_none());
+    let open: Vec<Uuid> = here
+        .chain(&shown.earlier)
         .filter(|item| {
             matches!(
                 item.status,
@@ -314,7 +322,7 @@ pub(crate) async fn finish(
 // --- notices ------------------------------------------------------------------------------------
 
 /// A notice about the payment of one payslip: (run, month), (payslip, employee).
-fn notice(
+pub(crate) fn notice(
     kind: NotificationKind,
     (run_id, month): (Uuid, &str),
     (payslip_id, employee_id): (Uuid, Uuid),
@@ -328,15 +336,12 @@ fn notice(
         })
 }
 
-/// SALARY_PAID to the own user of everybody in `places`: his month was recorded as paid, did it arrive?
-pub(crate) async fn tell_paid(
-    tx: &mut TenantTx,
-    run: &PayrollRun,
-    places: &[Uuid],
-) -> Result<(), AppError> {
-    let paid: Vec<(Uuid, Uuid, Uuid)> = sqlx::query_as(
-        "SELECT s.id, p.id, s.employee_id FROM payroll_salary_places s \
+/// SALARY_PAID to the own user of everybody in `places`: the month of his payslip was recorded as paid, did it arrive?
+pub(crate) async fn tell_paid(tx: &mut TenantTx, places: &[Uuid]) -> Result<(), AppError> {
+    let paid: Vec<(Uuid, Uuid, Uuid, Uuid, NaiveDate)> = sqlx::query_as(
+        "SELECT s.id, p.id, s.employee_id, r.id, r.period_start FROM payroll_salary_places s \
          JOIN payroll_payslips p ON p.tenant_id = s.tenant_id AND p.run_id = s.run_id AND p.employee_id = s.employee_id \
+         JOIN payroll_runs r ON r.tenant_id = s.tenant_id AND r.id = s.run_id \
          WHERE s.tenant_id = $1 AND s.id = ANY($2)",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -344,15 +349,15 @@ pub(crate) async fn tell_paid(
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("read who was paid"))?;
-    let employees: Vec<Uuid> = paid.iter().map(|(_, _, employee)| *employee).collect();
+    let employees: Vec<Uuid> = paid.iter().map(|row| row.2).collect();
     let users = people::directory::memberships_of(tx, &employees).await?;
-    for (place, payslip, employee) in paid {
+    for (place, payslip, employee, run_id, start) in paid {
         let Some(user) = users.get(&employee) else {
             continue;
         };
         let notice = notice(
             NotificationKind::SalaryPaid,
-            (run.id, &run.month),
+            (run_id, &month_of(start)),
             (payslip, employee),
         )
         .once_per(place.simple().to_string());
@@ -362,11 +367,7 @@ pub(crate) async fn tell_paid(
 }
 
 /// SALARY_SHEET_RECORDED to the own user of everybody in `amounts`: HR says that he signed. If he did not, he says so.
-async fn tell_sheet(
-    tx: &mut TenantTx,
-    run: &PayrollRun,
-    amounts: &[Amount],
-) -> Result<(), AppError> {
+async fn tell_sheet(tx: &mut TenantTx, amounts: &[Amount]) -> Result<(), AppError> {
     let employees: Vec<Uuid> = amounts.iter().map(|a| a.employee_id).collect();
     let users = people::directory::memberships_of(tx, &employees).await?;
     for amount in amounts {
@@ -375,7 +376,7 @@ async fn tell_sheet(
         };
         let notice = notice(
             NotificationKind::SalarySheetRecorded,
-            (run.id, &run.month),
+            (amount.run_id, &amount.month),
             (amount.payslip_id, amount.employee_id),
         )
         // A second sheet for the same payment is told again.
@@ -386,11 +387,7 @@ async fn tell_sheet(
 }
 
 /// SALARY_RECORD_UNDONE to those of `amounts` who were told that they were paid.
-pub(crate) async fn tell_undone(
-    tx: &mut TenantTx,
-    run: &PayrollRun,
-    amounts: &[Amount],
-) -> Result<(), AppError> {
+pub(crate) async fn tell_undone(tx: &mut TenantTx, amounts: &[Amount]) -> Result<(), AppError> {
     let employees: Vec<Uuid> = amounts.iter().map(|a| a.employee_id).collect();
     let users = people::directory::memberships_of(tx, &employees).await?;
     for amount in amounts {
@@ -400,7 +397,7 @@ pub(crate) async fn tell_undone(
         let about = |kind| {
             notice(
                 kind,
-                (run.id, &run.month),
+                (amount.run_id, &amount.month),
                 (amount.payslip_id, amount.employee_id),
             )
             .once_per(place.simple().to_string())
@@ -463,7 +460,7 @@ pub async fn unanswered(
             |(payslip_id, run_id, start, employee_id, place_id)| Unanswered {
                 payslip_id,
                 run_id,
-                month: format!("{:04}-{:02}", start.year(), start.month()),
+                month: month_of(start),
                 employee_id,
                 place_id,
             },

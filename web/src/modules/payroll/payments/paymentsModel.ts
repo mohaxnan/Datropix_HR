@@ -13,6 +13,11 @@ export type SalaryPaymentInput = Schemas['SalaryPaymentInput'];
 export type SalaryPaymentUndoInput = Schemas['SalaryPaymentUndoInput'];
 export type SalaryReceiptInput = Schemas['SalaryReceiptInput'];
 export type PayoutMethod = Schemas['PayoutMethod'];
+export type SalaryCarryInput = Schemas['SalaryCarryInput'];
+export type SalaryCarry = Schemas['SalaryCarry'];
+export type CarriedSalary = Schemas['CarriedSalary'];
+export type RunCarriedSalaries = Schemas['RunCarriedSalaries'];
+export type SalaryCarryStep = Schemas['SalaryCarryStep'];
 type Details = ReadonlyArray<{ field: string; code: string }>;
 
 /** Until the server says what it offers (`methods`): a salary goes through a bank (T-0229). Old records keep cash and cheque. */
@@ -26,7 +31,7 @@ const REASON_MIN = 10;
 // --- the list ---------------------------------------------------------------------------------------
 
 /** Who says that nothing arrived stands first: HR must act (spec 16 §9.2). */
-export const PAY_TABS = ['denied', 'due', 'paid', 'none', 'all'] as const;
+export const PAY_TABS = ['denied', 'due', 'later', 'paid', 'none', 'all'] as const;
 export type PayTab = (typeof PAY_TABS)[number];
 /** Every status stands in one tab, so that a tab is always the same people as its sum. */
 const TAB_OF: Record<RunPaymentItem['status'], Exclude<PayTab, 'all'>> = {
@@ -43,14 +48,44 @@ export function readTab(search: string): PayTab {
   return PAY_TABS.find((tab) => tab === asked) ?? 'due';
 }
 
-export const inTab = (item: RunPaymentItem, tab: PayTab) => tab === 'all' || TAB_OF[item.status] === tab;
+/**
+ * A salary that goes with a later one stands under "with a later salary", paid there or not, as the server's
+ * `with_later` sum does (T-0150 slice 3). Its status stays DUE until it is paid there.
+ */
+export const inTab = (item: RunPaymentItem, tab: PayTab) => tab === 'all' || (item.carried ? 'later' : TAB_OF[item.status]) === tab;
 export const may = (item: RunPaymentItem, action: RunPaymentItem['allowed_actions'][number]) => item.allowed_actions.includes(action);
 export const sumOf = (items: readonly RunPaymentItem[]) => items.reduce((sum, item) => sum + item.amount, 0);
 
-/** The list with the rows an answer brought, and the sums that came with them. */
+/** The list with the rows an answer brought, and the sums that came with them; also the rows of earlier months. */
 export function withChanged(list: RunPayments, answer: RunPayments): RunPayments {
-  const changed = new Map(answer.items.map((item) => [item.payslip_id, item]));
-  return { ...list, summary: answer.summary, items: list.items.map((item) => changed.get(item.payslip_id) ?? item) };
+  const changed = new Map([...answer.items, ...(answer.earlier ?? [])].map((item) => [item.payslip_id, item]));
+  const earlier = list.earlier?.map((item) => changed.get(item.payslip_id) ?? item);
+  return { ...list, summary: answer.summary, items: list.items.map((item) => changed.get(item.payslip_id) ?? item), ...(earlier ? { earlier } : {}) };
+}
+
+// --- with the next salary (slice 3) ----------------------------------------------------------------
+
+/** What is carried has no run yet, or a run that is still open: until it is sent the amount can be taken back. */
+export const OPEN_RUN: ReadonlySet<string> = new Set(['DRAFT', 'CALCULATED']);
+
+/**
+ * Which salary an unpaid one would go with now, as the server picks it (spec 16 §6.3): the earliest later open run
+ * of the same legal entity. `none`: no later run yet, it waits for the next one. `closed`: later runs exist and none
+ * is open, so the server refuses (NO_OPEN_RUN). Only a hint for the dialog: the server decides.
+ */
+export function nextSalaryOf(
+  runs: ReadonlyArray<{ id: string; legal_entity_id: string; month: string; status: string }>,
+  run: { id: string; legal_entity_id: string; month: string },
+): { kind: 'open'; month: string } | { kind: 'none' } | { kind: 'closed' } {
+  const later = runs.filter((one) => one.legal_entity_id === run.legal_entity_id && one.month > run.month).sort((a, b) => a.month.localeCompare(b.month));
+  if (later.length === 0) return { kind: 'none' };
+  const open = later.find((one) => OPEN_RUN.has(one.status));
+  return open ? { kind: 'open', month: open.month } : { kind: 'closed' };
+}
+
+/** The salaries of earlier months beside one net pay, and what is handed over in all (spec 16 §6.1). */
+export function paidOut(net: number, earlier: ReadonlyArray<{ amount: number }> | undefined): number {
+  return Math.max(0, net) + (earlier ?? []).reduce((sum, one) => sum + one.amount, 0);
 }
 
 /** The first day a signed sheet can have for all of them: not before the payment, and not before somebody said that nothing arrived. */
@@ -97,7 +132,7 @@ export function refusedPeople(details: Details, sent: readonly RunPaymentItem[])
 
 /** What refuses the whole save; the key of its sentence. */
 export function wholeRefusal(details: Details): string | null {
-  const known = ['RUN_NOT_LOCKED', 'NOT_TRACKED', 'KEY_REUSED', 'TOO_MANY'];
+  const known = ['RUN_NOT_LOCKED', 'NOT_TRACKED', 'KEY_REUSED', 'TOO_MANY', 'NO_OPEN_RUN'];
   const found = details.map(({ code }) => code).find((code) => known.includes(code));
   if (found) return `payments.refused.${found}`;
   // The database was faster than the check: somebody was paid meanwhile, and it can't say who.

@@ -874,12 +874,16 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       if (!editable(run)) return notOpen();
       return changeEntry(db, run, entry, (await request.json()) as RunEntryUpdate);
     }),
-    http.delete('*/v1/payroll/runs/:runId/entries/:entryId', ({ params }) => {
+    http.delete('*/v1/payroll/runs/:runId/entries/:entryId', ({ params, request }) => {
+      const sent = new URL(request.url).searchParams.get('expected_version');
+      if (sent === null) return error(400, 'VALIDATION_FAILED', [{ field: 'expected_version', code: 'REQUIRED' }]);
       const run = findRun(String(params.runId));
       if (!run) return error(404, 'NOT_FOUND');
       if (!editable(run)) return notOpen();
       const index = db.entries.findIndex((entry) => entry.id === params.entryId);
       if (index < 0) return error(404, 'NOT_FOUND');
+      // As the server (q552-2): only the version that was read is deleted.
+      if ((db.entries[index]!.version ?? 0) !== Number(sent)) return error(409, 'CONFLICT', [{ field: 'expected_version', code: 'STALE_VERSION' }]);
       for (const { record } of db.files?.files ?? []) if (record.owner_id === params.entryId) record.status = 'REMOVED';
       db.entries.splice(index, 1);
       entriesChanged(run);
@@ -1079,7 +1083,12 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       const ids = text ? (JSON.parse(text) as { employee_ids?: string[] }).employee_ids : undefined;
       const slips = (db.payslips.get(run.id) ?? []).filter((slip) => !ids || ids.includes(slip.employee_id));
       const paid = (slip: Payslip) => paymentOfSlip(db, run, slip)?.status === 'HANDED_OVER';
-      const included = slips.filter((slip) => slip.net_amount > 0 && !slip.warnings.includes('NO_IBAN') && !paid(slip));
+      // Goes with a later salary that is not locked yet (T-0150 slice 3): not in this month's file until then.
+      const later = (slip: Payslip) => {
+        const carried = paymentOfSlip(db, run, slip)?.carried;
+        return !!carried && db.runs.find((one) => one.id === carried.run_id)?.status !== 'LOCKED';
+      };
+      const included = slips.filter((slip) => slip.net_amount > 0 && !slip.warnings.includes('NO_IBAN') && !paid(slip) && !later(slip));
       const skipped = slips.filter((slip) => !included.includes(slip));
       const rows = included.map((slip) => `EDR,${slip.employee_code},SA0000000000000000000000,${sarInputValue(slip.net_amount)}`);
       const body: WpsFile = {
@@ -1088,7 +1097,11 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
         content: [`SCR,MOCK,${run.month}`, ...rows].join('\r\n'),
         record_count: included.length,
         total_amount: included.reduce((sum, slip) => sum + slip.net_amount, 0),
-        skipped: skipped.map((slip) => ({ employee_id: slip.employee_id, employee_code: slip.employee_code, reason: paid(slip) ? 'ALREADY_PAID' : 'NO_IBAN' })),
+        skipped: skipped.map((slip) => ({
+          employee_id: slip.employee_id,
+          employee_code: slip.employee_code,
+          reason: paid(slip) ? 'ALREADY_PAID' : later(slip) ? 'WITH_LATER_SALARY' : 'NO_IBAN',
+        })),
       };
       return HttpResponse.json(body);
     }),

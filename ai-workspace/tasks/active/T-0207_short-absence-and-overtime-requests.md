@@ -166,6 +166,8 @@ Request facts: `work_date`, `minutes`, `worked_minutes` (only when the day was o
 - Slice 2, server, merge of main (2026-12-19, merge commit 2a321b96): 8 conflicts, both sides kept (list in the commit). 0064 SQL hash
   `cb201a39881bfe2e` recomputed after the merge = the signed one; main ends at 0062, #543 takes 0063. `rustfmt --check` clean on the changed
   Rust files; client regenerated (`npm run generate` in contracts/tools). No local cargo (another agent may compile); CI is the test.
+  CI of b28a4265: only the gapless-migrations test red (0063 not yet on main). Second merge of main (62f7a1bb: 0063, #553, #556, #557):
+  `NotificationKind::ALL` 57 (counted), `delete_entry` gets the entry version, 0064 hash unchanged, client regenerated.
 
 ## Log
 - 2026-12-16 claude-research: card created at claude-orch's order. Nothing built or run.

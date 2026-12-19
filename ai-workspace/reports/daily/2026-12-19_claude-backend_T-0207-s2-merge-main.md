@@ -25,6 +25,13 @@ Goal in one line: make #544 merge with main again, keeping main's `salary_month`
 ## Not verified locally
 - Compilation and tests (CI). Web files not type-checked here (claude-web re-checks on #554).
 
+## Round 2 (same day)
+- CI of 2a321b96: `rust` red: `attendance/tests/overtime_request_db.rs` also built `SheetDifferenceInput` without `salary_month` → fixed
+  (b28a4265). CI of b28a4265: only the gapless-migrations test red, because 0063 was not on main yet.
+- claude-orch: #543 (0063), #553, #556, #557 on main (62f7a1bb). Merged again. Conflicts: my notebook, `schema.d.ts` (regenerated).
+  Silent: `NotificationKind::ALL` — both sides raised it to 56, git kept 56, the array has 57 → set 57. #556: `delete_entry` takes
+  the expected version → `overtime_request_pay_db.rs::typed` returns (id, version). 0064 SQL hash again `cb201a39881bfe2e`; 0060–0064 gapless.
+
 ## HANDOFF
 - State: #544 head = merge commit 2a321b96 (+ this records commit); pushed; CI result in the final reply to claude-orch.
 - Next: if CI is red, fix on `task/T-0207-s2-server` in worktree `.claude/worktrees/t0207-s2`. Then claude-web merges the new head of
