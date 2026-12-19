@@ -74,7 +74,9 @@
     "BEFORE_FROM": "The end date is before the start date.",
     "TOO_LARGE": "The file is larger than allowed (1.5 million characters).",
     "TOO_MANY_LINES": "The file has more than {{max}} lines. Split it into smaller files.",
-    "EMPTY": "The file has no punches."
+    "EMPTY": "The file has no punches.",
+    "OUTSIDE_WINDOW": "The deadline to correct this day has passed under the punch-correction policy.",
+    "MONTHLY_CAP": "Corrections for days of this month have reached the cap of the punch-correction policy."
   },
   "lineError": {
     "MISSING_COLUMNS": "Missing columns",
@@ -271,7 +273,7 @@
   "correction": {
     "title": "Request an attendance correction",
     "titleFor": "Request an attendance correction for {{name}}",
-    "description": "Enter the real check-in or check-out time. The request goes to the manager, then HR; once approved it replaces that day's punch.",
+    "description": "Enter the real check-in or check-out time. The request follows the approval path your company set; once approved it replaces that day's punch.",
     "submit": "Send request",
     "submitted": "The correction request was sent for approval.",
     "field": {
@@ -288,6 +290,13 @@
       "APPROVED": "Approved",
       "REJECTED": "Rejected",
       "CANCELLED": "Cancelled"
+    },
+    "policy": {
+      "name": "Punch-correction policy: {{name}}",
+      "default": "The default policy",
+      "sameDay": "A request is sent on the work day itself only.",
+      "window": "A request is accepted up to this many days after the work day: {{n}}.",
+      "cap": "Most requests for days of one month, waiting and approved: {{n}}."
     }
   },
   "corrections": {
@@ -503,7 +512,14 @@
       "BELOW_MINIMUM": "Less than his work pattern counts as overtime in a day.",
       "ALREADY_ASKED": "Another overtime request already waits or is approved for this day.",
       "NOT_LINKED": "The user is not linked to an employee, so the request cannot be sent. Contact HR.",
-      "REASON": "Write the reason, up to 500 characters."
+      "REASON": "Write the reason, up to 500 characters.",
+      "NO_POLICY": "No overtime policy of the company covers this employee, so it cannot be asked for. Contact HR.",
+      "DAY_NOT_OVER": "The employee's overtime policy asks for the day to be over first.",
+      "TWO_PUNCHES_MISSING": "The overtime policy needs a check-in and a check-out on this day, and one is missing.",
+      "SHIFT_NOT_COMPLETE": "The overtime policy needs every hour of the assigned shift worked on this day, and it was not.",
+      "OVER_DAILY_LIMIT": "This passes the daily limit of the overtime policy.",
+      "OVER_WEEKLY_LIMIT": "This passes the weekly limit of the overtime policy.",
+      "OVER_MONTHLY_LIMIT": "This passes the monthly limit of the overtime policy."
     },
     "withdraw": {
       "action": "Cancel the approved request",
@@ -529,6 +545,14 @@
       "unavailable": "The reason and the attendance record couldn't be shown. The other details come from the request itself.",
       "effect": "An approval pays nothing by itself: the attendance sheet offers HR the smaller of the approved and the really worked minutes, and what HR accepts there is paid.",
       "all": "All overtime requests of the employee"
+    },
+    "policy": {
+      "title": "Overtime policy",
+      "name": "Policy that applies: {{name}}",
+      "default": "The default policy",
+      "rate": "Rate {{rate}}: the hour pays its full wage plus {{premium}}% of its basic wage.",
+      "noLimit": "This policy has no limit on overtime hours.",
+      "remaining": "Left within the policy's limits before this request: {{value}}"
     }
   }
 }

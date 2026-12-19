@@ -38,6 +38,8 @@ export const TIME_PATHS = {
     `/admin/time/patterns/new?kind=${kind}${copyOf ? `&copy=${encodeURIComponent(copyOf)}` : ''}`,
   pattern: (id: string) => `/admin/time/patterns/${encodeURIComponent(id)}`,
   specialCases: '/admin/time/special-cases',
+  /** Overtime, excuse and punch-correction policies (T-0237); `?kind=EXCUSE|PUNCH_CORRECTION` opens that tab. */
+  policies: '/admin/time/policies',
   roster: '/time/roster',
   /** One person's line of the roster on a day (the attendance sheet: a day without a work pattern). */
   rosterForPerson: (date: string, employeeCode: string) => `/time/roster?${new URLSearchParams({ date, q: employeeCode }).toString()}`,

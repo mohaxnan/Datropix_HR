@@ -1,0 +1,326 @@
+import { http, HttpResponse, type RequestHandler } from 'msw';
+import type { Employee } from '@/modules/people/peopleTypes';
+import {
+  EXCUSE_KINDS,
+  LEGAL_MINIMUM_BP,
+  MAX_MULTIPLIER_BP,
+  RATE_BP,
+  type OvertimePolicyProblem,
+  type OvertimeRequestPolicy,
+  type OvertimeRules,
+  type TimePolicy,
+  type TimePolicyInput,
+  type TimePolicyKind,
+} from '@/modules/time/policies/policyModel';
+import type { AttendanceDay } from '@/modules/time/timeTypes';
+
+/**
+ * The T-0237 attendance policies API as the server answers it (same paths, shapes and refusals as the contract):
+ * ordered policies per kind, the default one written on the first read, the first covering policy wins. The
+ * overtime request and correction mocks ask `overtimePolicyCheck` / `correctionPolicyCheck`. Synthetic only.
+ */
+
+export interface PoliciesDb {
+  items: TimePolicy[];
+  seq: number;
+}
+
+export const createPoliciesDb = (): PoliciesDb => ({ items: [], seq: 0 });
+
+/** What the server writes as a kind's default: everybody, the behaviour before policies. */
+export const DEFAULT_OVERTIME: OvertimeRules = {
+  money: { enabled: true, rate: 'NORMAL', multiplier_bp: RATE_BP.NORMAL },
+  time_off_enabled: false,
+  limits: null,
+  conditions: { two_punches: false, full_shift: false },
+};
+
+class Refusal extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly details: Array<{ field: string; code: string }>;
+  constructor(status: number, code: string, details: Array<{ field: string; code: string }> = []) {
+    super(code);
+    this.status = status;
+    this.code = code;
+    this.details = details;
+  }
+}
+const invalid = (field: string, code: string) => new Refusal(400, 'VALIDATION_FAILED', [{ field, code }]);
+const conflict = (field: string, code: string) => new Refusal(409, 'CONFLICT', [{ field, code }]);
+
+async function guard(run: () => Response | Promise<Response>): Promise<Response> {
+  try {
+    return await run();
+  } catch (error) {
+    if (!(error instanceof Refusal)) throw error;
+    const { status, code, details } = error;
+    return HttpResponse.json({ error: { code, message: code, request_id: '0b8e6f5c-1d2a-4c3b-9e8f-7a6b5c4d3e2f', details } }, { status });
+  }
+}
+
+const uuid = (n: number) => `8c000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`;
+const AT = '2026-12-01T07:00:00Z';
+
+function rulesOf(kind: TimePolicyKind): Pick<TimePolicy, 'overtime' | 'excuse' | 'punch_correction'> {
+  return {
+    overtime: kind === 'OVERTIME' ? structuredClone(DEFAULT_OVERTIME) : null,
+    excuse:
+      kind === 'EXCUSE'
+        ? { kinds: [...EXCUSE_KINDS], reasons: 'PERSONAL_AND_WORK', personal: null, work: null, whole_lateness_over_grace: false }
+        : null,
+    punch_correction: kind === 'PUNCH_CORRECTION' ? { monthly_requests: null, submit_within_days: null } : null,
+  };
+}
+
+/** A policy row as a test or the demo wants it (written at the bottom of its kind). */
+export function addPolicy(db: PoliciesDb, kind: TimePolicyKind, patch: Partial<TimePolicy> = {}): TimePolicy {
+  db.seq += 1;
+  const policy: TimePolicy = {
+    id: uuid(db.seq),
+    kind,
+    name: 'السياسة الافتراضية',
+    position: db.items.filter((item) => item.kind === kind).length + 1,
+    applies_to_all: true,
+    org_unit_ids: [],
+    employee_ids: [],
+    ...rulesOf(kind),
+    employee_count: 0,
+    version: 1,
+    created_at: AT,
+    updated_at: AT,
+    ...patch,
+  };
+  db.items.push(policy);
+  return policy;
+}
+
+const ofKind = (db: PoliciesDb, kind: TimePolicyKind) => db.items.filter((item) => item.kind === kind).sort((a, b) => a.position - b.position);
+
+function ensureDefault(db: PoliciesDb, kind: TimePolicyKind) {
+  if (ofKind(db, kind).length === 0) addPolicy(db, kind);
+}
+
+const covers = (policy: TimePolicy, employee: Employee) =>
+  policy.applies_to_all || policy.employee_ids.includes(employee.id) || (employee.org_unit_id ? policy.org_unit_ids.includes(employee.org_unit_id) : false);
+
+/** The winning policy; `undefined` = the kind has no rows (the built-in default applies), null = none covers him. */
+export function winner(db: PoliciesDb, kind: TimePolicyKind, employee: Employee): TimePolicy | null | undefined {
+  const list = ofKind(db, kind);
+  if (list.length === 0) return undefined;
+  return list.find((policy) => covers(policy, employee)) ?? null;
+}
+
+function counted(db: PoliciesDb, employees: readonly Employee[], kind: TimePolicyKind): TimePolicy[] {
+  const list = ofKind(db, kind);
+  for (const policy of list) policy.employee_count = 0;
+  for (const employee of employees) {
+    if (employee.status !== 'ACTIVE') continue;
+    const won = winner(db, kind, employee);
+    if (won) won.employee_count += 1;
+  }
+  return list;
+}
+
+function check(db: PoliciesDb, body: TimePolicyInput, employees: readonly Employee[], self?: TimePolicy) {
+  const name = body.name.trim();
+  if (name.length < 1 || name.length > 100) throw invalid('name', 'INVALID_LENGTH');
+  const units = body.org_unit_ids ?? [];
+  const people = body.employee_ids ?? [];
+  if (body.applies_to_all && (units.length > 0 || people.length > 0)) throw invalid('applies_to_all', 'TARGETS_WITH_ALL');
+  if (!body.applies_to_all && units.length === 0 && people.length === 0) throw invalid('applies_to_all', 'NO_TARGETS');
+  if (people.some((id) => !employees.some((employee) => employee.id === id))) throw invalid('employee_ids', 'UNKNOWN_ID');
+  const own = { OVERTIME: 'overtime', EXCUSE: 'excuse', PUNCH_CORRECTION: 'punch_correction' } as const;
+  if (!body[own[body.kind]]) throw invalid(own[body.kind], 'REQUIRED');
+  const overtime = body.overtime;
+  if (overtime) {
+    if (!overtime.money.enabled && !overtime.time_off_enabled) throw invalid('overtime', 'NO_COMPENSATION');
+    if (overtime.money.rate === 'CUSTOM') {
+      const bp = overtime.money.multiplier_bp;
+      if (bp === null) throw invalid('overtime.money.multiplier_bp', 'REQUIRED');
+      if (bp < LEGAL_MINIMUM_BP) throw invalid('overtime.money.multiplier_bp', 'BELOW_LEGAL_MINIMUM');
+      if (bp > MAX_MULTIPLIER_BP) throw invalid('overtime.money.multiplier_bp', 'TOO_HIGH');
+    } else if (overtime.money.multiplier_bp !== null && overtime.money.multiplier_bp !== RATE_BP[overtime.money.rate]) {
+      throw invalid('overtime.money.multiplier_bp', 'NOT_THE_RATE');
+    }
+    const limits = overtime.limits;
+    if (limits && limits.daily_minutes === null && limits.weekly_minutes === null && limits.monthly_minutes === null) {
+      throw invalid('overtime.limits', 'AT_LEAST_ONE');
+    }
+  }
+  if (body.excuse) {
+    if (body.excuse.reasons === 'WORK_ONLY' && body.excuse.personal) throw invalid('excuse.personal', 'REASON_NOT_ALLOWED');
+    if (body.excuse.reasons === 'PERSONAL_ONLY' && body.excuse.work) throw invalid('excuse.work', 'REASON_NOT_ALLOWED');
+  }
+  if (ofKind(db, body.kind).some((other) => other.id !== self?.id && other.name === name)) throw conflict('name', 'NAME_TAKEN');
+}
+
+function store(target: TimePolicy, body: TimePolicyInput) {
+  const money = body.overtime?.money;
+  Object.assign(target, {
+    name: body.name.trim(),
+    applies_to_all: body.applies_to_all,
+    org_unit_ids: body.applies_to_all ? [] : (body.org_unit_ids ?? []),
+    employee_ids: body.applies_to_all ? [] : (body.employee_ids ?? []),
+    overtime: body.overtime && money ? { ...body.overtime, money: { ...money, multiplier_bp: money.rate === 'CUSTOM' ? money.multiplier_bp : RATE_BP[money.rate] } } : null,
+    excuse: body.excuse ?? null,
+    punch_correction: body.punch_correction ?? null,
+    updated_at: new Date().toISOString(),
+  });
+}
+
+export function createTimePoliciesHandlers(db: PoliciesDb, employees: () => readonly Employee[]): RequestHandler[] {
+  const find = (id: unknown) => {
+    const found = db.items.find((item) => item.id === id);
+    if (!found) throw new Refusal(404, 'NOT_FOUND');
+    return found;
+  };
+  const list = (kind: TimePolicyKind) => HttpResponse.json({ items: counted(db, employees(), kind) });
+  return [
+    http.get('*/v1/time/policies/effective', ({ request }) =>
+      guard(() => {
+        const id = new URL(request.url).searchParams.get('employee_id');
+        const employee = employees().find((candidate) => candidate.id === id);
+        if (!employee) throw new Refusal(404, 'NOT_FOUND');
+        const effective = (kind: TimePolicyKind, rules: (policy: TimePolicy | null) => unknown) => {
+          const won = winner(db, kind, employee);
+          if (won === null) return null;
+          return { policy_id: won?.id ?? null, name: won?.name ?? null, rules: rules(won ?? null) };
+        };
+        return HttpResponse.json({
+          employee_id: employee.id,
+          overtime: effective('OVERTIME', (policy) => policy?.overtime ?? DEFAULT_OVERTIME),
+          excuse: effective('EXCUSE', (policy) => policy?.excuse ?? rulesOf('EXCUSE').excuse),
+          punch_correction: effective('PUNCH_CORRECTION', (policy) => policy?.punch_correction ?? rulesOf('PUNCH_CORRECTION').punch_correction),
+        });
+      }),
+    ),
+    http.get('*/v1/time/policies', ({ request }) =>
+      guard(() => {
+        const kind = new URL(request.url).searchParams.get('kind') as TimePolicyKind;
+        ensureDefault(db, kind);
+        return list(kind);
+      }),
+    ),
+    http.post('*/v1/time/policies/order', ({ request }) =>
+      guard(async () => {
+        const body = (await request.json()) as { kind: TimePolicyKind; policy_ids: string[] };
+        const current = ofKind(db, body.kind).map((item) => item.id);
+        const same = current.length === body.policy_ids.length && new Set(body.policy_ids).size === current.length && current.every((id) => body.policy_ids.includes(id));
+        if (!same) throw invalid('policy_ids', 'NOT_THE_SAME_SET');
+        body.policy_ids.forEach((id, index) => {
+          const policy = find(id);
+          if (policy.position !== index + 1) {
+            policy.position = index + 1;
+            policy.version += 1;
+          }
+        });
+        return list(body.kind);
+      }),
+    ),
+    http.post('*/v1/time/policies', ({ request }) =>
+      guard(async () => {
+        const body = (await request.json()) as TimePolicyInput;
+        ensureDefault(db, body.kind);
+        check(db, body, employees());
+        const created = addPolicy(db, body.kind);
+        store(created, body);
+        counted(db, employees(), body.kind);
+        return HttpResponse.json(created, { status: 201 });
+      }),
+    ),
+    http.get('*/v1/time/policies/:id', ({ params }) => guard(() => HttpResponse.json(find(params.id)))),
+    http.put('*/v1/time/policies/:id', ({ request, params }) =>
+      guard(async () => {
+        const target = find(params.id);
+        const body = (await request.json()) as TimePolicyInput;
+        if (body.expected_version === null || body.expected_version === undefined) throw invalid('expected_version', 'REQUIRED');
+        if (body.kind !== target.kind) throw invalid('kind', 'KIND_FIXED');
+        check(db, body, employees(), target);
+        if (body.expected_version !== target.version) throw conflict('expected_version', 'STALE_VERSION');
+        store(target, body);
+        target.version += 1;
+        counted(db, employees(), target.kind);
+        return HttpResponse.json(target);
+      }),
+    ),
+    http.delete('*/v1/time/policies/:id', ({ request, params }) =>
+      guard(() => {
+        const target = find(params.id);
+        if (Number(new URL(request.url).searchParams.get('expected_version')) !== target.version) throw conflict('expected_version', 'STALE_VERSION');
+        if (ofKind(db, target.kind).length === 1) throw conflict('id', 'LAST_POLICY');
+        db.items = db.items.filter((item) => item.id !== target.id);
+        ofKind(db, target.kind).forEach((item, index) => (item.position = index + 1));
+        return new HttpResponse(null, { status: 204 });
+      }),
+    ),
+  ];
+}
+
+/** Minutes asked for on a day that wait or are approved (the overtime mock answers). */
+export type AskedMinutes = (from: string, to: string) => number;
+
+/**
+ * The overtime policy's answer on a request, as the server checks it after the day's own problems: no policy,
+ * conditions on the day, then the limits (daily, weekly from Sunday, calendar month).
+ */
+export function overtimePolicyCheck(
+  db: PoliciesDb,
+  employee: Employee,
+  { date, minutes, today, day, asked }: { date: string; minutes: number | null; today: string; day: AttendanceDay | null; asked: AskedMinutes },
+): { problem: OvertimePolicyProblem | null; policy: OvertimeRequestPolicy | null } {
+  const won = winner(db, 'OVERTIME', employee);
+  if (won === null) return { problem: 'NO_POLICY', policy: null };
+  const rules = won?.overtime ?? DEFAULT_OVERTIME;
+  const weekStart = (() => {
+    const at = new Date(`${date}T00:00:00Z`);
+    at.setUTCDate(at.getUTCDate() - at.getUTCDay());
+    return at.toISOString().slice(0, 10);
+  })();
+  const weekEnd = new Date(Date.parse(`${weekStart}T00:00:00Z`) + 6 * 86_400_000).toISOString().slice(0, 10);
+  const month = date.slice(0, 7);
+  const used = { daily_minutes: asked(date, date), weekly_minutes: asked(weekStart, weekEnd), monthly_minutes: asked(`${month}-01`, `${month}-31`) };
+  const remaining = rules.limits
+    ? (['daily_minutes', 'weekly_minutes', 'monthly_minutes'] as const).reduce<number | null>((least, period) => {
+        const limit = rules.limits?.[period];
+        if (limit === null || limit === undefined) return least;
+        const left = Math.max(0, limit - used[period]);
+        return least === null ? left : Math.min(least, left);
+      }, null)
+    : null;
+  const policy: OvertimeRequestPolicy = {
+    policy_id: won?.id ?? null,
+    name: won?.name ?? null,
+    multiplier_bp: rules.money.multiplier_bp ?? RATE_BP.NORMAL,
+    remaining_minutes: remaining,
+  };
+  const { two_punches, full_shift } = rules.conditions;
+  let problem: OvertimePolicyProblem | null = null;
+  if ((two_punches || full_shift) && date >= today) problem = 'DAY_NOT_OVER';
+  else if (two_punches && (!day?.check_in || !day.check_out)) problem = 'TWO_PUNCHES_MISSING';
+  else if (full_shift && (day?.status !== 'PRESENT' || day.late_minutes > 0 || day.early_leave_minutes > 0)) problem = 'SHIFT_NOT_COMPLETE';
+  else if (minutes !== null && rules.limits) {
+    const over = (period: 'daily_minutes' | 'weekly_minutes' | 'monthly_minutes') => {
+      const limit = rules.limits?.[period];
+      return limit !== null && limit !== undefined && used[period] + minutes > limit;
+    };
+    if (over('daily_minutes')) problem = 'OVER_DAILY_LIMIT';
+    else if (over('weekly_minutes')) problem = 'OVER_WEEKLY_LIMIT';
+    else if (over('monthly_minutes')) problem = 'OVER_MONTHLY_LIMIT';
+  }
+  return { problem, policy };
+}
+
+/** The punch-correction policy's refusal of a new request, or null (`requests` = waiting + approved of that month). */
+export function correctionPolicyCheck(
+  db: PoliciesDb,
+  employee: Employee,
+  { workDate, today, requests }: { workDate: string; today: string; requests: number },
+): { status: number; field: string; code: string } | null {
+  const rules = winner(db, 'PUNCH_CORRECTION', employee)?.punch_correction;
+  if (!rules) return null;
+  const days = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${workDate}T00:00:00Z`)) / 86_400_000);
+  if (rules.submit_within_days !== null && days > rules.submit_within_days) return { status: 400, field: 'work_date', code: 'OUTSIDE_WINDOW' };
+  if (rules.monthly_requests !== null && requests >= rules.monthly_requests) return { status: 409, field: 'work_date', code: 'MONTHLY_CAP' };
+  return null;
+}

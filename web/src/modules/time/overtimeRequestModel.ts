@@ -72,11 +72,19 @@ export const REFUSALS: ReadonlySet<string> = new Set([
   'BELOW_MINIMUM',
   'ALREADY_ASKED',
   'NOT_LINKED',
+  // The employee's overtime policy (T-0237).
+  'NO_POLICY',
+  'DAY_NOT_OVER',
+  'TWO_PUNCHES_MISSING',
+  'SHIFT_NOT_COMPLETE',
+  'OVER_DAILY_LIMIT',
+  'OVER_WEEKLY_LIMIT',
+  'OVER_MONTHLY_LIMIT',
 ]);
 
 const FIELD_OF: Readonly<Record<string, OvertimeField>> = { work_date: 'work_date', minutes: 'hours', reason: 'reason' };
 
-/** A refused request → errors on the fields, and sentences that belong to no field (NOT_LINKED). */
+/** A refused request → errors on the fields, and sentences that belong to no field (NOT_LINKED, NO_POLICY on `employee_id`). */
 export function readRefusal(details: ReadonlyArray<{ field: string; code: string }>): { errors: Errors<OvertimeField>; general: string[] } {
   const errors: Errors<OvertimeField> = {};
   const general: string[] = [];

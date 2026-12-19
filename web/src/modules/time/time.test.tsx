@@ -12,6 +12,7 @@ import { createMockApiClient } from '@/mocks/mockApiClient';
 import { createPeopleDb } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
 import { type TimeDb, computeDay, createTimeDb, createTimeHandlers } from '@/mocks/timeHandlers';
+import { addPolicy } from '@/mocks/timePoliciesHandlers';
 import { InboxPage } from '@/modules/approvals/InboxPage';
 import { RequestDetailPage } from '@/modules/approvals/RequestDetailPage';
 import { SessionProvider } from '@/modules/auth/session';
@@ -271,6 +272,51 @@ describe('Attendance calendar + corrections', () => {
     await user.type(within(dialog).getByLabelText(/^Reason/), 'again');
     await user.click(within(dialog).getByRole('button', { name: 'Send request' }));
     expect(await within(dialog).findByText('A correction for this day is already waiting for approval.')).toBeInTheDocument();
+  });
+
+  it('says his punch-correction policy before sending; a day past its window and a full month are refused at the day (T-0237)', async () => {
+    const { client, db } = mockApi();
+    const policy = addPolicy(db.policies, 'PUNCH_CORRECTION', { name: 'Field staff', punch_correction: { monthly_requests: 1, submit_within_days: null } });
+    db.corrections.push({
+      id: '83000000-0000-4000-8000-00000000bbbb',
+      employee_id: db.employees[0]!.id,
+      work_date: `${LAST_MONTH}-10`,
+      check_in_at: null,
+      check_out_at: `${LAST_MONTH}-10T14:00:00Z`,
+      reason: 'x',
+      status: 'PENDING',
+      approval_request_id: null,
+      requested_by_membership_id: MOCK_ME,
+      decided_at: null,
+      created_at: '2026-12-01T07:00:00Z',
+    });
+    window.history.replaceState(null, '', `/time/attendance?month=${LAST_MONTH}`);
+    const { user } = renderScreen(<AttendanceCalendarPage />, { client, locale: 'en' });
+    const grid = await screen.findByRole('table', { name: /^Attendance calendar: / });
+    const ask = async () => {
+      await user.click(within(grid).getAllByRole('button', { name: /^Request a correction for / })[0]!);
+      const dialog = await screen.findByRole('dialog', { name: 'Request an attendance correction' });
+      expect(await within(dialog).findByText('Punch-correction policy: Field staff')).toBeInTheDocument();
+      const workDay = within(dialog).getByLabelText(/^Work day/);
+      await user.clear(workDay);
+      await user.type(workDay, `${LAST_MONTH}-12`);
+      await user.type(within(dialog).getByLabelText(/^Real check-out time/), '17:00');
+      await user.type(within(dialog).getByLabelText(/^Reason/), 'forgot');
+      await user.click(within(dialog).getByRole('button', { name: 'Send request' }));
+      return { dialog, workDay };
+    };
+    // The month already has its one request: the server refuses.
+    const full = await ask();
+    expect(within(full.dialog).getByText('Most requests for days of one month, waiting and approved: 1.')).toBeInTheDocument();
+    expect(await within(full.dialog).findByText('Corrections for days of this month have reached the cap of the punch-correction policy.')).toBeInTheDocument();
+    expect(full.workDay).toHaveAttribute('aria-invalid', 'true');
+    await user.click(within(full.dialog).getByRole('button', { name: 'Cancel' }));
+    // Only on the day itself: said before sending, and nothing is sent.
+    policy.punch_correction = { monthly_requests: null, submit_within_days: 0 };
+    const late = await ask();
+    expect(within(late.dialog).getByText('A request is sent on the work day itself only.')).toBeInTheDocument();
+    expect(await within(late.dialog).findByText('The deadline to correct this day has passed under the punch-correction policy.')).toBeInTheDocument();
+    expect(db.corrections).toHaveLength(1);
   });
 
   it('shows HR another employee from the query and says when the user is not linked', async () => {

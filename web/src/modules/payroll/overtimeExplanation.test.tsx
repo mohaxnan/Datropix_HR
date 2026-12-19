@@ -52,6 +52,15 @@ describe('how an overtime line was calculated', () => {
     expect(steps()[3]).toBe('الساعات 2:00 × 79.34 = 158.68');
   });
 
+  it.each([
+    [10_000, '100%', 12_021, '120.21'],
+    [15_000, '150%', 14_521, '145.21'],
+  ])('a policy that pays more than the law (premium %i bp) is said as it is (T-0237)', async (premium, percent, hour, words) => {
+    show({ ...LINE, amount: hour * 2, overtime: { ...BASIS, premium_bp: premium, hour_amount: hour } });
+    await screen.findByText('How the overtime was calculated');
+    expect(steps()[2]).toBe(`One overtime hour: 70.21 + ${percent} of 50.00 = ${words}`);
+  });
+
   it('a payslip without these figures shows nothing', () => {
     show(LINE);
     expect(screen.queryByRole('row')).toBeNull();

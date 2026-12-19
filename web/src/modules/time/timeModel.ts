@@ -118,6 +118,9 @@ export function toCorrectionInput(values: CorrectionFormValues, employeeId?: str
 
 /** Validation codes the time API answers with that have their own message. */
 export const KNOWN_CODES: ReadonlySet<string> = new Set([
+  // The employee's punch-correction policy (T-0237).
+  'OUTSIDE_WINDOW',
+  'MONTHLY_CAP',
   'NOT_LINKED',
   'DUPLICATE',
   'IN_THE_FUTURE',

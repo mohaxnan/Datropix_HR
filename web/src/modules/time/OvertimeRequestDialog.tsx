@@ -17,6 +17,7 @@ import {
   readRefusal,
   validateOvertime,
 } from './overtimeRequestModel';
+import { type OvertimeRequestPolicy, POLICY_PROBLEM_FIELD, multiplierText } from './policies/policyModel';
 import { isRealDay } from './shortAbsenceModel';
 import { timeApi } from './timeApi';
 import { type Errors, REASON_MAX } from './timeModel';
@@ -87,6 +88,9 @@ export function OvertimeRequestDialog({
   const answer = settled !== null && settled === typed && check.state.status === 'ready' && check.state.data?.work_date === askable ? check.state.data : null;
   const shown = answer ?? shownDay;
   const problem = shown?.problem ?? null;
+  // His overtime policy is asked only when the day itself allows overtime (T-0237).
+  const policyProblem = problem ? null : (shown?.policy_problem ?? null);
+  const policyPlace = policyProblem ? POLICY_PROBLEM_FIELD[policyProblem] : null;
 
   function set(field: OvertimeField, value: string) {
     setValues((prev) => ({ ...prev, [field]: value }));
@@ -103,6 +107,11 @@ export function OvertimeRequestDialog({
     if (Object.keys(found).length > 0 || minutes === null) return true;
     if (problem) {
       setErrors({ [PROBLEM_FIELD[problem]]: `time:overtime.refused.${problem}` });
+      return true;
+    }
+    // NO_POLICY stays shown above the fields; the others mark their field.
+    if (policyProblem && policyPlace) {
+      if (policyPlace !== 'general') setErrors({ [policyPlace]: `time:overtime.refused.${policyProblem}` });
       return true;
     }
     setSaving(true);
@@ -125,7 +134,11 @@ export function OvertimeRequestDialog({
     return onFields;
   }
 
-  const shownProblem = (field: OvertimeField) => (problem && PROBLEM_FIELD[problem] === field ? `time:overtime.refused.${problem}` : undefined);
+  const shownProblem = (field: OvertimeField) => {
+    if (problem) return PROBLEM_FIELD[problem] === field ? `time:overtime.refused.${problem}` : undefined;
+    return policyProblem && policyPlace === field ? `time:overtime.refused.${policyProblem}` : undefined;
+  };
+  const noPolicy = policyProblem && policyPlace === 'general' && !general.includes(`time:overtime.refused.${policyProblem}`);
   const error = (field: OvertimeField) => {
     const key = errors[field] ?? shownProblem(field);
     return key ? t(key) : undefined;
@@ -152,6 +165,11 @@ export function OvertimeRequestDialog({
           {t(key)}
         </InlineMessage>
       ))}
+      {noPolicy ? (
+        <InlineMessage tone="danger" role="alert">
+          {t(`overtime.refused.${policyProblem}`)}
+        </InlineMessage>
+      ) : null}
       <Field label={t('overtime.form.work_date')} required hint={dayHint} error={error('work_date')}>
         {(control) => (
           <Input
@@ -213,7 +231,12 @@ export function OvertimeRequestDialog({
           {shown?.min_minutes ? t('overtime.form.amountHintMin', { min: duration(shown.min_minutes) }) : t('overtime.form.amountHint')}
         </p>
       </fieldset>
-      <Outcome shown={shown} asked={answer ? typed : null} checking={settled !== null && !answer && check.state.status !== 'failed'} />
+      {shown && !problem && shown.policy ? <PolicyFacts policy={shown.policy} /> : null}
+      <Outcome
+        shown={shown}
+        asked={answer && !policyProblem ? typed : null}
+        checking={settled !== null && !answer && check.state.status !== 'failed'}
+      />
       <Field label={t('overtime.form.reason')} required hint={t('overtime.form.reasonHint', { max: REASON_MAX })} error={error('reason')}>
         {(control) => (
           <textarea
@@ -228,6 +251,24 @@ export function OvertimeRequestDialog({
         )}
       </Field>
     </FormDialog>
+  );
+}
+
+/** The overtime policy the request is checked against: its name, what an hour pays, what is left of its limits. */
+function PolicyFacts({ policy }: { policy: OvertimeRequestPolicy }) {
+  const { t } = useTimeTranslation();
+  const duration = useDuration();
+  const premium = Math.round((policy.multiplier_bp - 10_000) / 100);
+  return (
+    <section aria-label={t('overtime.policy.title')} className="flex flex-col gap-1 rounded-card border border-border bg-muted px-3 py-2 text-sm">
+      <p className="font-medium">{t('overtime.policy.name', { name: policy.name ?? t('overtime.policy.default') })}</p>
+      <p>{t('overtime.policy.rate', { rate: multiplierText(policy.multiplier_bp), premium })}</p>
+      <p>
+        {policy.remaining_minutes === null
+          ? t('overtime.policy.noLimit')
+          : t('overtime.policy.remaining', { value: duration(policy.remaining_minutes) })}
+      </p>
+    </section>
   );
 }
 

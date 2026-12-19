@@ -1,0 +1,368 @@
+import type { Schemas } from '@datropix/api-client';
+import { toLatinDigits } from '@/lib/digits';
+
+/**
+ * Pure rules of the attendance policies screens (T-0237): a policy ↔ its form, what the form itself can tell, the
+ * server's refusals as sentences, the new order after a move. The server decides again on every call.
+ */
+
+export type TimePolicy = Schemas['TimePolicy'];
+export type TimePolicyKind = Schemas['TimePolicyKind'];
+export type TimePolicyInput = Schemas['TimePolicyInput'];
+export type OvertimeRules = Schemas['OvertimeRules'];
+export type OvertimeRate = Schemas['OvertimeRate'];
+export type ExcuseRules = Schemas['ExcuseRules'];
+export type ExcuseKind = Schemas['ExcuseKind'];
+export type ExcuseReasons = Schemas['ExcuseReasons'];
+export type ExcuseReasonLimits = Schemas['ExcuseReasonLimits'];
+export type PunchCorrectionRules = Schemas['PunchCorrectionRules'];
+export type EffectiveTimePolicies = Schemas['EffectiveTimePolicies'];
+export type OvertimePolicyProblem = Schemas['OvertimePolicyProblem'];
+export type OvertimeRequestPolicy = Schemas['OvertimeRequestPolicy'];
+
+export const POLICY_KINDS: readonly TimePolicyKind[] = ['OVERTIME', 'EXCUSE', 'PUNCH_CORRECTION'];
+export const OVERTIME_RATES: readonly OvertimeRate[] = ['NORMAL', 'DOUBLE', 'CUSTOM'];
+export const EXCUSE_KINDS: readonly ExcuseKind[] = ['FULL_DAY', 'LATE_ARRIVAL', 'EARLY_LEAVE', 'MID_DAY'];
+export const EXCUSE_REASONS: readonly ExcuseReasons[] = ['PERSONAL_AND_WORK', 'PERSONAL_ONLY', 'WORK_ONLY'];
+export const REASON_LIMITS = ['monthly_requests', 'monthly_minutes', 'daily_minutes', 'past_days'] as const;
+export type ReasonLimit = (typeof REASON_LIMITS)[number];
+export const OVERTIME_LIMITS = ['daily_minutes', 'weekly_minutes', 'monthly_minutes'] as const;
+export type OvertimeLimit = (typeof OVERTIME_LIMITS)[number];
+
+/** Basis points of the legal minimum (Labor Law Art. 107: the hourly wage plus half the hourly basic) and the ceiling. */
+export const LEGAL_MINIMUM_BP = 15_000;
+export const MAX_MULTIPLIER_BP = 50_000;
+export const RATE_BP: Readonly<Record<Exclude<OvertimeRate, 'CUSTOM'>, number>> = { NORMAL: 15_000, DOUBLE: 20_000 };
+export const NAME_MAX = 100;
+/** The company setting of how long time off earned by overtime may be used (T-0237). */
+export const TIME_OFF_DAYS_KEY = 'time.overtime_time_off_valid_days';
+export const TIME_OFF_DAYS = { min: 1, max: 365, fallback: 90 } as const;
+
+/** Ranges of the contract, in the unit of the field (minutes, requests or days). */
+export const RANGES = {
+  overtime: { daily_minutes: 1440, weekly_minutes: 10_080, monthly_minutes: 44_640 },
+  reason: { monthly_requests: [1, 100], monthly_minutes: [1, 44_640], daily_minutes: [1, 1440], past_days: [0, 365] },
+  correction: { monthly_requests: [1, 100], submit_within_days: [0, 365] },
+} as const;
+
+export type ReasonLimitsForm = Record<ReasonLimit, string>;
+
+/** Every number is text as typed; durations are hours ("10") or hours:minutes ("10:30"). */
+export interface PolicyForm {
+  name: string;
+  applies_to_all: boolean;
+  org_unit_ids: string[];
+  employee_ids: string[];
+  money: boolean;
+  rate: OvertimeRate;
+  /** The custom multiplier as typed, e.g. "1.75". */
+  custom: string;
+  time_off: boolean;
+  limits: boolean;
+  overtime_limits: Record<OvertimeLimit, string>;
+  two_punches: boolean;
+  full_shift: boolean;
+  kinds: ExcuseKind[];
+  reasons: ExcuseReasons;
+  personal: ReasonLimitsForm;
+  work: ReasonLimitsForm;
+  whole_lateness: boolean;
+  monthly_requests: string;
+  submit_within_days: string;
+}
+
+/** Errors by the contract's field path (`overtime.limits.daily_minutes`), so the server's answer lands on the same field. */
+export type PolicyErrors = Partial<Record<string, string>>;
+
+const EMPTY_LIMITS: ReasonLimitsForm = { monthly_requests: '', monthly_minutes: '', daily_minutes: '', past_days: '' };
+
+/** Minutes → "10" or "10:30". */
+export function durationText(minutes: number | null | undefined): string {
+  if (minutes === null || minutes === undefined) return '';
+  const rest = minutes % 60;
+  return rest === 0 ? String(minutes / 60) : `${Math.floor(minutes / 60)}:${String(rest).padStart(2, '0')}`;
+}
+
+/** "10" / "10:30" (Arabic-Indic digits too) → minutes; '' → null; anything else → NaN. */
+export function minutesOfText(text: string): number | null {
+  const typed = toLatinDigits(text).trim();
+  if (!typed) return null;
+  const match = /^(\d{1,4})(?::([0-5]\d))?$/.exec(typed);
+  return match ? Number(match[1]) * 60 + Number(match[2] ?? 0) : Number.NaN;
+}
+
+/** A whole number as typed; '' → null; anything else → NaN. */
+export function wholeOfText(text: string): number | null {
+  const typed = toLatinDigits(text).trim();
+  if (!typed) return null;
+  return /^\d{1,6}$/.test(typed) ? Number(typed) : Number.NaN;
+}
+
+/** "1.75" → 17500; '' → null; anything else → NaN (more than 4 decimals too). */
+export function basisPointsOf(text: string): number | null {
+  const typed = toLatinDigits(text).trim().replace('٫', '.');
+  if (!typed) return null;
+  return /^\d{1,2}(\.\d{1,4})?$/.test(typed) ? Math.round(Number(typed) * 10_000) : Number.NaN;
+}
+
+/** 17500 → "1.75". */
+export const multiplierText = (bp: number): string => String(bp / 10_000);
+
+const reasonForm = (limits: ExcuseReasonLimits | null | undefined): ReasonLimitsForm =>
+  limits
+    ? {
+        monthly_requests: limits.monthly_requests === null ? '' : String(limits.monthly_requests),
+        monthly_minutes: durationText(limits.monthly_minutes),
+        daily_minutes: durationText(limits.daily_minutes),
+        past_days: limits.past_days === null ? '' : String(limits.past_days),
+      }
+    : { ...EMPTY_LIMITS };
+
+/** The form of a policy, or of a new one of `kind` (the defaults are the behaviour before policies). */
+export function formOf(policy: TimePolicy | null): PolicyForm {
+  const overtime = policy?.overtime;
+  const excuse = policy?.excuse;
+  const correction = policy?.punch_correction;
+  return {
+    name: policy?.name ?? '',
+    applies_to_all: policy?.applies_to_all ?? false,
+    org_unit_ids: [...(policy?.org_unit_ids ?? [])],
+    employee_ids: [...(policy?.employee_ids ?? [])],
+    money: overtime?.money.enabled ?? true,
+    rate: overtime?.money.rate ?? 'NORMAL',
+    custom: overtime?.money.rate === 'CUSTOM' && overtime.money.multiplier_bp !== null ? multiplierText(overtime.money.multiplier_bp) : '',
+    time_off: overtime?.time_off_enabled ?? false,
+    limits: Boolean(overtime?.limits),
+    overtime_limits: {
+      daily_minutes: durationText(overtime?.limits?.daily_minutes),
+      weekly_minutes: durationText(overtime?.limits?.weekly_minutes),
+      monthly_minutes: durationText(overtime?.limits?.monthly_minutes),
+    },
+    two_punches: overtime?.conditions.two_punches ?? false,
+    full_shift: overtime?.conditions.full_shift ?? false,
+    kinds: [...(excuse?.kinds ?? EXCUSE_KINDS)],
+    reasons: excuse?.reasons ?? 'PERSONAL_AND_WORK',
+    personal: reasonForm(excuse?.personal),
+    work: reasonForm(excuse?.work),
+    whole_lateness: excuse?.whole_lateness_over_grace ?? false,
+    monthly_requests: correction?.monthly_requests == null ? '' : String(correction.monthly_requests),
+    submit_within_days: correction?.submit_within_days == null ? '' : String(correction.submit_within_days),
+  };
+}
+
+export const allowsPersonal = (reasons: ExcuseReasons) => reasons !== 'WORK_ONLY';
+export const allowsWork = (reasons: ExcuseReasons) => reasons !== 'PERSONAL_ONLY';
+
+/** The multiplier the form asks for, in basis points; null/NaN while the custom value is missing or not a number. */
+export function chosenBasisPoints(form: Pick<PolicyForm, 'rate' | 'custom'>): number | null {
+  return form.rate === 'CUSTOM' ? basisPointsOf(form.custom) : RATE_BP[form.rate];
+}
+
+const ERR = 'policies.err';
+
+function checkRange(errors: PolicyErrors, path: string, value: number | null, [min, max]: readonly [number, number]) {
+  if (value === null) return;
+  if (Number.isNaN(value)) errors[path] = `${ERR}.number`;
+  else if (value < min || value > max) errors[path] = `${ERR}.range`;
+}
+
+/** What the form itself can tell; every key is a contract path and an i18n key of the `schedule` namespace. */
+export function validatePolicy(kind: TimePolicyKind, form: PolicyForm): PolicyErrors {
+  const errors: PolicyErrors = {};
+  const name = form.name.trim();
+  if (!name) errors.name = `${ERR}.required`;
+  else if ([...name].length > NAME_MAX) errors.name = `${ERR}.nameLong`;
+  if (!form.applies_to_all && form.org_unit_ids.length === 0 && form.employee_ids.length === 0) errors.applies_to_all = 'policies.refused.NO_TARGETS';
+  if (kind === 'OVERTIME') {
+    if (!form.money && !form.time_off) errors.overtime = 'policies.refused.NO_COMPENSATION';
+    if (form.money && form.rate === 'CUSTOM') {
+      const bp = basisPointsOf(form.custom);
+      if (bp === null) errors['overtime.money.multiplier_bp'] = `${ERR}.required`;
+      else if (Number.isNaN(bp)) errors['overtime.money.multiplier_bp'] = `${ERR}.multiplier`;
+      else if (bp < LEGAL_MINIMUM_BP) errors['overtime.money.multiplier_bp'] = 'policies.refused.BELOW_LEGAL_MINIMUM';
+      else if (bp > MAX_MULTIPLIER_BP) errors['overtime.money.multiplier_bp'] = 'policies.refused.TOO_HIGH';
+    }
+    if (form.limits) {
+      const values = OVERTIME_LIMITS.map((limit) => [limit, minutesOfText(form.overtime_limits[limit])] as const);
+      for (const [limit, value] of values) {
+        if (value !== null && (Number.isNaN(value) || value < 1)) errors[`overtime.limits.${limit}`] = `${ERR}.duration`;
+        else if (value !== null && value > RANGES.overtime[limit]) errors[`overtime.limits.${limit}`] = `${ERR}.range`;
+      }
+      if (values.every(([, value]) => value === null)) errors['overtime.limits'] = 'policies.refused.AT_LEAST_ONE';
+    }
+  }
+  if (kind === 'EXCUSE') {
+    if (form.kinds.length === 0) errors['excuse.kinds'] = `${ERR}.kinds`;
+    for (const reason of ['personal', 'work'] as const) {
+      if (reason === 'personal' ? !allowsPersonal(form.reasons) : !allowsWork(form.reasons)) continue;
+      for (const limit of REASON_LIMITS) {
+        const path = `excuse.${reason}.${limit}`;
+        const text = form[reason][limit];
+        if (limit === 'monthly_minutes' || limit === 'daily_minutes') {
+          const value = minutesOfText(text);
+          if (value !== null && Number.isNaN(value)) errors[path] = `${ERR}.duration`;
+          else checkRange(errors, path, value, RANGES.reason[limit]);
+        } else checkRange(errors, path, wholeOfText(text), RANGES.reason[limit]);
+      }
+    }
+  }
+  if (kind === 'PUNCH_CORRECTION') {
+    checkRange(errors, 'punch_correction.monthly_requests', wholeOfText(form.monthly_requests), RANGES.correction.monthly_requests);
+    checkRange(errors, 'punch_correction.submit_within_days', wholeOfText(form.submit_within_days), RANGES.correction.submit_within_days);
+  }
+  return errors;
+}
+
+const reasonLimits = (limits: ReasonLimitsForm): ExcuseReasonLimits => ({
+  monthly_requests: wholeOfText(limits.monthly_requests),
+  monthly_minutes: minutesOfText(limits.monthly_minutes),
+  daily_minutes: minutesOfText(limits.daily_minutes),
+  past_days: wholeOfText(limits.past_days),
+});
+
+/** A valid form → the body of create / update. Only the rules of `kind` are sent. */
+export function toPolicyInput(kind: TimePolicyKind, form: PolicyForm, expectedVersion?: number): TimePolicyInput {
+  const input: TimePolicyInput = {
+    kind,
+    name: form.name.trim(),
+    applies_to_all: form.applies_to_all,
+    org_unit_ids: form.applies_to_all ? [] : form.org_unit_ids,
+    employee_ids: form.applies_to_all ? [] : form.employee_ids,
+    ...(expectedVersion === undefined ? {} : { expected_version: expectedVersion }),
+  };
+  if (kind === 'OVERTIME') {
+    input.overtime = {
+      money: { enabled: form.money, rate: form.rate, multiplier_bp: form.rate === 'CUSTOM' ? basisPointsOf(form.custom) : null },
+      time_off_enabled: form.time_off,
+      limits: form.limits
+        ? {
+            daily_minutes: minutesOfText(form.overtime_limits.daily_minutes),
+            weekly_minutes: minutesOfText(form.overtime_limits.weekly_minutes),
+            monthly_minutes: minutesOfText(form.overtime_limits.monthly_minutes),
+          }
+        : null,
+      conditions: { two_punches: form.two_punches, full_shift: form.full_shift },
+    };
+  }
+  if (kind === 'EXCUSE') {
+    input.excuse = {
+      kinds: EXCUSE_KINDS.filter((excuseKind) => form.kinds.includes(excuseKind)),
+      reasons: form.reasons,
+      personal: allowsPersonal(form.reasons) ? reasonLimits(form.personal) : null,
+      work: allowsWork(form.reasons) ? reasonLimits(form.work) : null,
+      whole_lateness_over_grace: form.whole_lateness,
+    };
+  }
+  if (kind === 'PUNCH_CORRECTION') {
+    input.punch_correction = {
+      monthly_requests: wholeOfText(form.monthly_requests),
+      submit_within_days: wholeOfText(form.submit_within_days),
+    };
+  }
+  return input;
+}
+
+/** Codes of the policy calls with a sentence under `policies.refused`. */
+export const POLICY_REFUSALS: ReadonlySet<string> = new Set([
+  'NO_TARGETS',
+  'TARGETS_WITH_ALL',
+  'UNKNOWN_ID',
+  'TOO_MANY',
+  'NO_COMPENSATION',
+  'BELOW_LEGAL_MINIMUM',
+  'TOO_HIGH',
+  'NOT_THE_RATE',
+  'AT_LEAST_ONE',
+  'REASON_NOT_ALLOWED',
+  'NAME_TAKEN',
+  'STALE_VERSION',
+  'LAST_POLICY',
+  'NOT_THE_SAME_SET',
+  'KIND_FIXED',
+]);
+
+/**
+ * A refusal → errors on the fields the form has (same paths), and sentences that belong to no field
+ * (`expected_version`, `kind`, `id`, `policy_ids`, or a field the form does not show).
+ */
+export function readPolicyRefusal(
+  details: ReadonlyArray<{ field: string; code: string }>,
+  shown: ReadonlySet<string>,
+): { errors: PolicyErrors; general: string[] } {
+  const errors: PolicyErrors = {};
+  const general: string[] = [];
+  for (const { field, code } of details) {
+    const key = POLICY_REFUSALS.has(code) ? `policies.refused.${code}` : code === 'INVALID_LENGTH' ? `${ERR}.nameLong` : `${ERR}.range`;
+    if (shown.has(field)) errors[field] = key;
+    else if (POLICY_REFUSALS.has(code)) general.push(key);
+  }
+  return { errors, general };
+}
+
+/** Every path the form of `kind` shows (a refusal on another path is said above the fields). */
+export function shownPaths(kind: TimePolicyKind, form: PolicyForm): ReadonlySet<string> {
+  const paths = ['name', 'applies_to_all', 'org_unit_ids', 'employee_ids'];
+  if (kind === 'OVERTIME') {
+    paths.push('overtime', 'overtime.money.multiplier_bp', 'overtime.limits', ...OVERTIME_LIMITS.map((limit) => `overtime.limits.${limit}`));
+  }
+  if (kind === 'EXCUSE') {
+    paths.push('excuse.kinds', 'excuse.personal', 'excuse.work');
+    for (const reason of ['personal', 'work'] as const) {
+      if (reason === 'personal' ? allowsPersonal(form.reasons) : allowsWork(form.reasons)) paths.push(...REASON_LIMITS.map((limit) => `excuse.${reason}.${limit}`));
+    }
+  }
+  if (kind === 'PUNCH_CORRECTION') paths.push('punch_correction.monthly_requests', 'punch_correction.submit_within_days');
+  return new Set(paths);
+}
+
+/** The ids of a kind after moving one by `step` (−1 = up, +1 = down); null when it cannot move. */
+export function movedIds(ids: readonly string[], id: string, step: -1 | 1): string[] | null {
+  const from = ids.indexOf(id);
+  const to = from + step;
+  if (from === -1 || to < 0 || to >= ids.length) return null;
+  return placedIds(ids, id, to);
+}
+
+/** The ids after putting `id` at `index` (drag and drop). */
+export function placedIds(ids: readonly string[], id: string, index: number): string[] {
+  const rest = ids.filter((other) => other !== id);
+  const at = Math.max(0, Math.min(index, rest.length));
+  return [...rest.slice(0, at), id, ...rest.slice(at)];
+}
+
+/** The tightest limit an overtime policy sets, for the list (minutes, with its period); null = none. */
+export function limitsOf(rules: OvertimeRules | null | undefined): Array<{ period: OvertimeLimit; minutes: number }> {
+  if (!rules?.limits) return [];
+  return OVERTIME_LIMITS.flatMap((period) => {
+    const minutes = rules.limits?.[period];
+    return minutes === null || minutes === undefined ? [] : [{ period, minutes }];
+  });
+}
+
+// --- overtime request (item 4) -------------------------------------------------------------------
+
+/** Where each refusal of the employee's policy belongs in the overtime request form (same fields as the server). */
+export const POLICY_PROBLEM_FIELD: Readonly<Record<OvertimePolicyProblem, 'work_date' | 'hours' | 'general'>> = {
+  NO_POLICY: 'general',
+  DAY_NOT_OVER: 'work_date',
+  TWO_PUNCHES_MISSING: 'work_date',
+  SHIFT_NOT_COMPLETE: 'work_date',
+  OVER_DAILY_LIMIT: 'hours',
+  OVER_WEEKLY_LIMIT: 'hours',
+  OVER_MONTHLY_LIMIT: 'hours',
+};
+
+export const OVERTIME_POLICY_PROBLEMS = Object.keys(POLICY_PROBLEM_FIELD) as OvertimePolicyProblem[];
+
+// --- punch correction (item 5) -------------------------------------------------------------------
+
+/** Days between two civil dates (b − a). */
+function daysBetween(a: string, b: string): number {
+  return Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
+}
+
+/** True when the policy's window has passed for `workDate` (the server refuses OUTSIDE_WINDOW). */
+export function outsideWindow(rules: PunchCorrectionRules | null | undefined, workDate: string, today: string): boolean {
+  if (!rules || rules.submit_within_days === null || !/^\d{4}-\d{2}-\d{2}$/.test(workDate)) return false;
+  return daysBetween(workDate, today) > rules.submit_within_days;
+}

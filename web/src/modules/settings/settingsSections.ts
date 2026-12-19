@@ -117,6 +117,8 @@ export const SECTIONS: readonly SectionDef[] = [
     readCodes: ['platform.settings.read', 'time.shift.manage'],
     // Special cases (punch exempt, Ramadan reduced hours) live with the attendance rules (spec 08 §2.3).
     links: [
+      // Overtime, excuse and punch-correction policies (T-0237): read with a company-wide attendance read.
+      { id: 'time_policies', href: TIME_PATHS.policies, needs: 'time.attendance.read' },
       { id: 'special_cases', href: TIME_PATHS.specialCases },
       { id: 'shifts', href: '/admin/time' },
     ],
@@ -347,6 +349,7 @@ export const AFFECTS: Readonly<Record<string, string>> = {
   'time.late_rounding_minutes': 'late_rounding',
   'time.short_absence_month_minutes': 'short_absence',
   'time.short_absence_over_limit': 'short_absence',
+  'time.overtime_time_off_valid_days': 'time_off',
   'time.notify_on_publish': 'roster_notify',
   'work.ramadan_ranges': 'ramadan',
   'payroll.cash_exemption_reference': 'cash_exemption',

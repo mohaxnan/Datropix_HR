@@ -311,6 +311,10 @@
       "payroll_receipt_reminder_days": {
         "label": "تذكير الموظف بتأكيد استلام راتبه (بالأيام)",
         "desc": "إذا سُجّل صرف راتب ولم يجب الموظف: استلمت، أو لم أستلم، يصله تذكير واحد بعد هذه الأيام (1–30). السكوت لا يُحسب استلامًا."
+      },
+      "time_overtime_time_off_valid_days": {
+        "label": "صلاحية الإجازة البديلة عن العمل الإضافي بالأيام",
+        "desc": "كم يومًا تبقى الإجازة التي تُعطى بدل أجر العمل الإضافي صالحة للاستخدام، من يوم العمل الإضافي. من 1 إلى 365، والافتراضي 90. يُحفظ الآن ولا يُطبَّق بعد: لا يُبنى رصيد هذه الإجازة حتى الآن، ويُصرف العمل الإضافي المعتمد مالًا."
       }
     },
     "ramadan": {
@@ -709,7 +713,8 @@
       "alert_schedule": "أيام التنبيه وأنواعه",
       "work_locations": "أماكن العمل",
       "special_cases": "حالات خاصة",
-      "custody_types": "أنواع العهد والتعهد"
+      "custody_types": "أنواع العهد والتعهد",
+      "time_policies": "سياسات الحضور"
     },
     "syn": {
       "COMPANY": "الشركة، الشعار، السجل التجاري، الرقم الموحد، المنشأة، company profile, logo, commercial registration, unified number, establishment",
@@ -747,7 +752,8 @@
       "work_locations": "الفروع، المواقع، مقر العمل، branches, sites, offices",
       "special_cases": "حالات خاصة، معفى من البصمة، دوام رمضان المخفض، الساعات المخفضة، special cases, punch exempt, ramadan reduced hours",
       "TASK_RULES": "مهام، قواعد المهام، سير العمل، أتمتة، ماذا يحدث بعد الاعتماد، متابعة، tasks, rules, workflow, automation, after approval, follow-up",
-      "custody_types": "أنواع العهد، نص التعهد، ملحقات، مدة العهدة، custody types, undertaking, accessories"
+      "custody_types": "أنواع العهد، نص التعهد، ملحقات، مدة العهدة، custody types, undertaking, accessories",
+      "time_policies": "سياسات الحضور، العمل الإضافي، الاستئذان، تصحيح البصمة، معدل الساعة، attendance policies, overtime, excuse, punch correction"
     },
     "key_syn": {
       "work_weekend_days": "الويكند، العطلة الأسبوعية، الإجازة الأسبوعية، أيام الراحة، weekend, days off, rest days",
@@ -790,7 +796,8 @@
       "payroll_cash_exemption_reference": "نقد، كاش، صرف نقدي، إعفاء، حماية الأجور، cash, exemption, wage protection",
       "payroll_cash_exemption_date": "نقد، كاش، إعفاء، cash, exemption",
       "leave_sick_paper_less_chosen": "تقرير طبي، إجازة مرضية، مستند، sick leave, medical report",
-      "payroll_receipt_reminder_days": "استلام الراتب، تأكيد الراتب، لم أستلم، تذكير، salary receipt, reminder, received"
+      "payroll_receipt_reminder_days": "استلام الراتب، تأكيد الراتب، لم أستلم، تذكير، salary receipt, reminder, received",
+      "time_overtime_time_off_valid_days": "إجازة بديلة، عمل إضافي، صلاحية، time off, overtime, valid days"
     },
     "perm": {
       "platform_company_update": "تعديل ملف الشركة",
@@ -830,7 +837,8 @@
       "roster_notify": "إشعارات الموظفين عند نشر جدول الدوام",
       "ramadan": "أوقات رمضان في أنماط الدوام · احتساب التأخير في رمضان",
       "cash_exemption": "طرق الدفع عند تسجيل صرف الرواتب",
-      "sick_paper": "السؤال عن مستند الإجازة المرضية"
+      "sick_paper": "السؤال عن مستند الإجازة المرضية",
+      "time_off": "رصيد الإجازة البديلة عن العمل الإضافي عند تفعيله لاحقًا. لا أثر له اليوم"
     },
     "setup": {
       "title": "إعداد الشركة",

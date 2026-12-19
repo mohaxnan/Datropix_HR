@@ -1,0 +1,238 @@
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { http, HttpResponse, type RequestHandler } from 'msw';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { PERMISSION, grantedPermissions } from '@/lib/permissions';
+import { createMockApiClient } from '@/mocks/mockApiClient';
+import { createPeopleDb } from '@/mocks/peopleData';
+import { createPeopleHandlers } from '@/mocks/peopleHandlers';
+import { createSettingsHandlers } from '@/mocks/settingsHandlers';
+import { createTimeDb, createTimeHandlers } from '@/mocks/timeHandlers';
+import { addPolicy } from '@/mocks/timePoliciesHandlers';
+import { renderScreen } from '@/test/fakeApi';
+import { PoliciesPage } from './PoliciesPage';
+
+vi.setConfig({ testTimeout: 30_000 });
+
+const READ = [PERMISSION.timeAttendanceRead, PERMISSION.employeeRead];
+const MANAGE = [...READ, PERMISSION.timeShiftManage];
+
+function setup(extra: RequestHandler[] = []) {
+  const people = createPeopleDb({ count: 6 });
+  const time = createTimeDb({ employees: people.employees, withPunches: false });
+  const sent: Array<{ method: string; path: string; body: unknown }> = [];
+  const client = createMockApiClient([
+    http.all('*/v1/time/policies*', async ({ request }) => {
+      if (request.method !== 'GET') {
+        const text = await request.clone().text();
+        sent.push({ method: request.method, path: new URL(request.url).pathname, body: text ? JSON.parse(text) : null });
+      }
+      return undefined;
+    }),
+    ...extra,
+    ...createPeopleHandlers(people),
+    ...createSettingsHandlers(),
+    ...createTimeHandlers(time),
+  ]);
+  return { client, time, people, sent };
+}
+
+function open(api: ReturnType<typeof setup>, permissions: readonly string[] = MANAGE, path = '/admin/time/policies', locale: 'en' | 'ar' = 'en') {
+  window.history.replaceState(null, '', path);
+  return renderScreen(<PoliciesPage />, { client: api.client, locale, permissions: grantedPermissions(permissions) });
+}
+
+const list = (name = 'Overtime policies in order') => screen.findByRole('list', { name });
+const rows = (element: HTMLElement) => within(element).getAllByRole('listitem').map((item) => item.getAttribute('aria-label'));
+
+beforeEach(() => window.history.replaceState(null, '', '/'));
+
+describe('attendance policies page (T-0237)', () => {
+  it('first open shows the default policy, says the higher one wins, and that time off is stored but not applied yet', async () => {
+    const api = setup();
+    open(api);
+    const policies = await list();
+    expect(rows(policies)).toEqual(['السياسة الافتراضية']);
+    expect(within(policies).getByText(/^All employees · Employees it applies to today: \d+$/)).toBeInTheDocument();
+    expect(within(policies).getByText('Hour rate 1.5 · No limits')).toBeInTheDocument();
+    expect(screen.getByText(/only the highest one in the list applies to him/)).toBeInTheDocument();
+    const box = screen.getByRole('region', { name: 'How long time off for overtime stays valid' });
+    expect(await within(box).findByText(/^Days the time off can be used: 90\./)).toBeInTheDocument();
+    expect(within(box).getByText(/saved now but not applied yet/)).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Overtime' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('adds a policy for one department; a rate below the law is said while typing and never sent', async () => {
+    const api = setup();
+    const { user } = open(api);
+    await list();
+    await user.click(screen.getByRole('button', { name: 'New overtime policy' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New overtime policy' });
+    await user.type(within(dialog).getByLabelText(/^Policy name/), 'Warehouse');
+    await user.click(within(dialog).getByRole('radio', { name: 'Departments or employees I choose' }));
+    await user.click(await within(dialog).findByRole('checkbox', { name: 'Riyadh Branch' }));
+    await user.click(within(dialog).getByRole('radio', { name: 'Another rate you set' }));
+    await user.type(within(dialog).getByLabelText(/^Rate/), '1.25');
+    expect(await within(dialog).findByText(/The rate cannot be below 1\.5.*Article 107/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(within(dialog).getByLabelText(/^Rate/)).toHaveAttribute('aria-invalid', 'true');
+    expect(api.sent).toEqual([]);
+    await user.clear(within(dialog).getByLabelText(/^Rate/));
+    await user.type(within(dialog).getByLabelText(/^Rate/), '1.75');
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Cap the overtime hours' }));
+    await user.type(within(dialog).getByLabelText(/^A month/), '20:30');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Policy “Warehouse” saved.')).toBeInTheDocument();
+    expect(api.sent).toHaveLength(1);
+    expect(api.sent[0]!.body).toMatchObject({
+      kind: 'OVERTIME',
+      name: 'Warehouse',
+      applies_to_all: false,
+      employee_ids: [],
+      overtime: { money: { enabled: true, rate: 'CUSTOM', multiplier_bp: 17_500 }, limits: { daily_minutes: null, weekly_minutes: null, monthly_minutes: 1230 } },
+    });
+    const policies = await list();
+    await waitFor(() => expect(rows(policies)).toEqual(['السياسة الافتراضية', 'Warehouse']));
+    expect(within(policies).getByText('Hour rate 1.75 · Monthly limit 20 hours 30 minutes')).toBeInTheDocument();
+  });
+
+  it('moves a policy up with the button and sends every id of the kind in the new order', async () => {
+    const api = setup();
+    addPolicy(api.time.policies, 'OVERTIME');
+    const second = addPolicy(api.time.policies, 'OVERTIME', { name: 'Drivers', applies_to_all: false, employee_ids: [api.people.employees[2]!.id] });
+    const { user } = open(api);
+    const policies = await list();
+    expect(rows(policies)).toEqual(['السياسة الافتراضية', 'Drivers']);
+    expect(within(policies).getByRole('button', { name: 'Move السياسة الافتراضية up' })).toBeDisabled();
+    await user.click(within(policies).getByRole('button', { name: 'Move Drivers up' }));
+    expect(await screen.findByText('“Drivers” is now number 1.')).toBeInTheDocument();
+    expect(rows(await list())).toEqual(['Drivers', 'السياسة الافتراضية']);
+    expect(api.sent.at(-1)).toMatchObject({ path: '/v1/time/policies/order', body: { kind: 'OVERTIME', policy_ids: [second.id, api.time.policies.items[0]!.id] } });
+  });
+
+  it('a drop puts the dragged policy where it lands', async () => {
+    const api = setup();
+    addPolicy(api.time.policies, 'EXCUSE');
+    addPolicy(api.time.policies, 'EXCUSE', { name: 'Sales', applies_to_all: false, employee_ids: [api.people.employees[1]!.id] });
+    addPolicy(api.time.policies, 'EXCUSE', { name: 'Night', applies_to_all: false, employee_ids: [api.people.employees[2]!.id] });
+    open(api, MANAGE, '/admin/time/policies?kind=EXCUSE');
+    const policies = await list('Excuse policies in order');
+    const [first, , third] = within(policies).getAllByRole('listitem');
+    const transfer = { effectAllowed: '', setData: () => undefined };
+    fireEvent.dragStart(third!, { dataTransfer: transfer });
+    fireEvent.dragOver(first!, { dataTransfer: transfer });
+    fireEvent.drop(first!, { dataTransfer: transfer });
+    await waitFor(async () => expect(rows(await list('Excuse policies in order'))).toEqual(['Night', 'السياسة الافتراضية', 'Sales']));
+  });
+
+  it('the last policy of a kind cannot be deleted, and the dialog says why; another one can', async () => {
+    const api = setup();
+    const { user } = open(api, MANAGE, '/admin/time/policies?kind=PUNCH_CORRECTION');
+    const policies = await list('Punch-correction policies in order');
+    await user.click(within(policies).getByRole('button', { name: 'Delete السياسة الافتراضية' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Delete policy “السياسة الافتراضية”' });
+    expect(within(dialog).getByText(/This is the last policy of its kind and cannot be deleted/)).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Delete policy' })).toBeNull();
+    await user.keyboard('{Escape}');
+    addPolicy(api.time.policies, 'PUNCH_CORRECTION', { name: 'Field', applies_to_all: false, employee_ids: [api.people.employees[1]!.id] });
+    await user.click(screen.getByRole('tab', { name: 'Overtime' }));
+    await user.click(screen.getByRole('tab', { name: 'Punch corrections' }));
+    await user.click(within(await list('Punch-correction policies in order')).getByRole('button', { name: 'Delete Field' }));
+    await user.click(within(await screen.findByRole('dialog', { name: 'Delete policy “Field”' })).getByRole('button', { name: 'Delete policy' }));
+    expect(await screen.findByText('Policy “Field” deleted.')).toBeInTheDocument();
+  });
+
+  it('a delete the server refuses as the last one is said in our words', async () => {
+    const last = { error: { code: 'CONFLICT', message: 'x', request_id: null, details: [{ field: 'id', code: 'LAST_POLICY' }] } };
+    const api = setup([http.delete('*/v1/time/policies/:id', () => HttpResponse.json(last, { status: 409 }))]);
+    addPolicy(api.time.policies, 'OVERTIME');
+    addPolicy(api.time.policies, 'OVERTIME', { name: 'Drivers', applies_to_all: false, employee_ids: [api.people.employees[2]!.id] });
+    const { user } = open(api);
+    await user.click(within(await list()).getByRole('button', { name: 'Delete Drivers' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Delete policy “Drivers”' });
+    await user.click(within(dialog).getByRole('button', { name: 'Delete policy' }));
+    expect(await within(dialog).findByText(/This is the last policy of its kind and cannot be deleted/)).toBeInTheDocument();
+  });
+
+  it('punch-correction form: monthly cap and window, empty means no limit', async () => {
+    const api = setup();
+    const { user } = open(api, MANAGE, '/admin/time/policies?kind=PUNCH_CORRECTION');
+    await list('Punch-correction policies in order');
+    await user.click(screen.getByRole('button', { name: 'New punch-correction policy' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New punch-correction policy' });
+    await user.type(within(dialog).getByLabelText(/^Policy name/), 'Field');
+    await user.click(within(dialog).getByRole('radio', { name: 'All employees' }));
+    await user.type(within(dialog).getByLabelText(/^Requests a month/), '500');
+    await user.type(within(dialog).getByLabelText(/^Days to send/), '3');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(await within(dialog).findByText('The value is out of the allowed range.')).toBeInTheDocument();
+    await user.clear(within(dialog).getByLabelText(/^Requests a month/));
+    await user.type(within(dialog).getByLabelText(/^Requests a month/), '4');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Policy “Field” saved.')).toBeInTheDocument();
+    expect(api.sent[0]!.body).toMatchObject({ punch_correction: { monthly_requests: 4, submit_within_days: 3 } });
+    expect(within(await list('Punch-correction policies in order')).getByText('Requests a month: 4 · Days after the work day to send: 3')).toBeInTheDocument();
+  });
+
+  it('excuse form: kinds, reasons and limits of each allowed reason', async () => {
+    const api = setup();
+    const { user } = open(api, MANAGE, '/admin/time/policies?kind=EXCUSE');
+    await list('Excuse policies in order');
+    await user.click(screen.getByRole('button', { name: 'New excuse policy' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New excuse policy' });
+    await user.type(within(dialog).getByLabelText(/^Policy name/), 'Office');
+    await user.click(within(dialog).getByRole('radio', { name: 'All employees' }));
+    await user.click(within(dialog).getByRole('checkbox', { name: 'A whole day' }));
+    await user.click(within(dialog).getByRole('radio', { name: 'For work reasons only' }));
+    expect(within(dialog).queryByRole('group', { name: 'Limits of personal reasons' })).toBeNull();
+    const work = within(dialog).getByRole('group', { name: 'Limits of work reasons' });
+    await user.type(within(work).getByLabelText(/^Hours a day/), '2');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Policy “Office” saved.')).toBeInTheDocument();
+    expect(api.sent[0]!.body).toMatchObject({
+      excuse: {
+        kinds: ['LATE_ARRIVAL', 'EARLY_LEAVE', 'MID_DAY'],
+        reasons: 'WORK_ONLY',
+        personal: null,
+        work: { monthly_requests: null, monthly_minutes: null, daily_minutes: 120, past_days: null },
+      },
+    });
+  });
+
+  it('changes how long time off stays valid (1–365)', async () => {
+    const api = setup();
+    const { user } = open(api);
+    const box = await screen.findByRole('region', { name: 'How long time off for overtime stays valid' });
+    await user.click(await within(box).findByRole('button', { name: 'Change the days' }));
+    const dialog = await screen.findByRole('dialog', { name: 'How long time off for overtime stays valid' });
+    const days = within(dialog).getByLabelText(/^Days/);
+    await user.clear(days);
+    await user.type(days, '400');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(days).toHaveAttribute('aria-invalid', 'true');
+    await user.clear(days);
+    await user.type(days, '120');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(await within(box).findByText(/^Days the time off can be used: 120\./)).toBeInTheDocument();
+  });
+
+  it('a reader sees the list without any button that changes it', async () => {
+    const api = setup();
+    open(api, READ);
+    const policies = await list();
+    expect(within(policies).queryAllByRole('button')).toEqual([]);
+    expect(screen.queryByRole('button', { name: 'New overtime policy' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Change the days' })).toBeNull();
+  });
+
+  it('the server says no: the denied state', async () => {
+    const denied = () => HttpResponse.json({ error: { code: 'FORBIDDEN', message: 'x', request_id: null, details: [] } }, { status: 403 });
+    open(setup([http.get('*/v1/time/policies', denied)]), []);
+    expect(await screen.findByText("You don't have access to this page")).toBeInTheDocument();
+  });
+
+  it('Arabic first: the tabs and the rule of order', async () => {
+    open(setup(), MANAGE, '/admin/time/policies', 'ar');
+    expect(await screen.findByRole('tab', { name: 'العمل الإضافي' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByText(/تُطبَّق عليه السياسة الأعلى في القائمة وحدها/)).toBeInTheDocument();
+  });
+});
