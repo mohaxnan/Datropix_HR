@@ -276,8 +276,10 @@ pub struct SheetDifference {
     /// PENDING only: the salary month that ADD would use (`YYYY-MM`); null when there is none.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub target_month: Option<String>,
-    /// PENDING only: every salary month that may take it now (`YYYY-MM`), the earliest first (= `target_month`). Send
+    /// PENDING: every salary month that may take it now (`YYYY-MM`), the earliest first (= `target_month`). Send
     /// one as `salary_month` to choose another, for example when the earliest one will never have a pay run.
+    /// ADDED (T-0231 slice 2): the other salary months it may go to with `POST …/move`; the month it has is not in it.
+    /// Whether a payslip holds it already, the move answers (409 IN_RUN, ALREADY_PAID).
     #[serde(default)]
     pub open_months: Vec<String>,
     /// ADDED only (`YYYY-MM`).
@@ -332,6 +334,37 @@ pub struct SheetDifferenceInput {
     /// With ADD only: one of `open_months`; `target_month` when it is left out.
     #[serde(default)]
     pub salary_month: Option<String>,
+}
+
+/// An ADDED difference goes to another salary, or was settled outside payroll (T-0231 slice 2). Exactly one of
+/// `salary_month` and `settled_outside`.
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct SheetDifferenceMoveInput {
+    /// `YYYY-MM`: one of `open_months` of the difference (never the month it has now). Not with `settled_outside`.
+    #[serde(default)]
+    pub salary_month: Option<String>,
+    /// Paid or taken outside payroll, for example in the final settlement. Needs `reason`.
+    #[serde(default)]
+    pub settled_outside: bool,
+    /// 3-300 characters; required with `settled_outside` and not allowed otherwise. The employee may see it.
+    #[serde(default)]
+    pub reason: Option<String>,
+    /// The `added_to_month` the person saw (`YYYY-MM`). Another one now: 409 `expected_month` STALE_VERSION.
+    pub expected_month: String,
+}
+
+/// Whether a payslip holds an ADDED difference (T-0231 slice 2), as payroll answers it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum DifferenceHolder {
+    /// No payslip settles it, and none holds it back in a run that is not locked.
+    #[default]
+    Free,
+    /// A payslip of a run that is not locked settles it or holds it back: delete or calculate that run first.
+    InRun,
+    /// A payslip of a LOCKED run settles it: it was paid or taken.
+    Paid,
 }
 
 /// The caller's own month.

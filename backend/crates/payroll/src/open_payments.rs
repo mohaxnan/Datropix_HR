@@ -2,7 +2,8 @@
 //! [`crate::payments`]; this reads the same rows of every locked run that is tracked and writes nothing.
 //!
 //! A row is here while its payslip has no open place in `payroll_salary_places` (nobody recorded a payment), or the
-//! employee says that nothing arrived. A place in any other state is not due.
+//! employee says that nothing arrived. A place in any other state is not due. A salary that HR put with a later one
+//! (CARRIED, T-0150 slice 3) is a row of its own with the month of that later salary, and never in the sum `due`.
 
 use std::collections::{HashMap, HashSet};
 
@@ -20,6 +21,8 @@ use crate::{Payroll, RUN_READ, invalid, query_failed};
 
 /// The most characters somebody may search for.
 const MAX_SEARCH: usize = 100;
+/// The state of a salary place that the employee says did not arrive.
+const NOT_RECEIVED: &str = "NOT_RECEIVED";
 
 /// Why a salary is in the list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -30,6 +33,8 @@ pub enum OpenSalaryStatus {
     Due,
     /// Recorded as paid, but the employee says that nothing arrived.
     NotReceived,
+    /// HR put it with a later salary (T-0150 slice 3): not paid yet, and not in the sum `due`.
+    Carried,
 }
 
 /// The net pay of one locked payslip that the employee does not have yet.
@@ -46,7 +51,12 @@ pub struct OpenSalary {
     /// The whole net pay.
     pub amount: Money,
     pub status: OpenSalaryStatus,
-    /// DUE: since the lock, or since the last payment was undone. NOT_RECEIVED: since he said so.
+    /// CARRIED only: `YYYY-MM`, it goes with the salary of this month: the run it was tied to when that run was sent,
+    /// else the next run of the legal entity that was not sent yet. Null otherwise, and when no such run exists yet.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub with_month: Option<String>,
+    /// DUE: since the lock, or since the last payment was undone. NOT_RECEIVED: since he said so. CARRIED: since the
+    /// last step of its payment history.
     pub since: Timestamp,
     /// Whole days from `since` to today in Saudi Arabia.
     pub days_waiting: i64,
@@ -79,6 +89,8 @@ impl OpenSalarySum {
 pub struct OpenSalaryPage {
     pub due: OpenSalarySum,
     pub not_received: OpenSalarySum,
+    /// Salaries that go with a later one; never counted in `due`.
+    pub carried: OpenSalarySum,
     /// Different employees.
     pub people: i64,
     /// The oldest month first, then by employee code.
@@ -110,6 +122,7 @@ struct Due {
     employee: Uuid,
     amount: i64,
     status: OpenSalaryStatus,
+    with_month: Option<NaiveDate>,
     since: DateTime<Utc>,
     days: i64,
 }
@@ -118,7 +131,7 @@ fn to_due(row: &sqlx::postgres::PgRow, today: NaiveDate) -> Result<Due, sqlx::Er
     let month: NaiveDate = row.try_get("period_start")?;
     let code: String = row.try_get("employee_code")?;
     let payslip_id: Uuid = row.try_get("id")?;
-    let denied: bool = row.try_get("denied")?;
+    let state: Option<String> = row.try_get("state")?;
     let since: DateTime<Utc> = row.try_get("since")?;
     Ok(Due {
         key: key_of(month, &code, payslip_id),
@@ -128,11 +141,13 @@ fn to_due(row: &sqlx::postgres::PgRow, today: NaiveDate) -> Result<Due, sqlx::Er
         month,
         employee: row.try_get("employee_id")?,
         amount: row.try_get("net_amount")?,
-        status: if denied {
-            OpenSalaryStatus::NotReceived
-        } else {
-            OpenSalaryStatus::Due
+        status: match state.as_deref() {
+            None => OpenSalaryStatus::Due,
+            Some(NOT_RECEIVED) => OpenSalaryStatus::NotReceived,
+            // The query reads no other state.
+            Some(_) => OpenSalaryStatus::Carried,
         },
+        with_month: row.try_get("with_month")?,
         since,
         days: (today - local_date(since)).num_days().max(0),
     })
@@ -167,18 +182,25 @@ pub async fn list(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.require(&mut tx, RUN_READ).await?;
+    // A carried salary goes with the run it was tied to, else with the next run of its legal entity that was not sent
+    // (`carry::going_with`); none of either: no month yet.
     let rows = sqlx::query(
         "SELECT p.id, p.run_id, r.legal_entity_id, r.period_start, p.employee_id, p.employee_code, p.net_amount, \
-                s.id IS NOT NULL AS denied, \
+                s.state, \
+                CASE WHEN s.state = 'CARRIED' THEN COALESCE(h.period_start, \
+                    (SELECT min(m.period_start) FROM payroll_runs m WHERE m.tenant_id = r.tenant_id \
+                       AND m.legal_entity_id = r.legal_entity_id AND m.period_start > r.period_start \
+                       AND m.status IN ('DRAFT', 'CALCULATED'))) END AS with_month, \
                 COALESCE((SELECT max(e.at) FROM payroll_payment_events e \
                            WHERE e.tenant_id = p.tenant_id AND e.run_id = p.run_id AND e.employee_id = p.employee_id \
-                             AND (s.id IS NULL OR e.kind = 'NOT_RECEIVED')), r.locked_at) AS since \
+                             AND (s.id IS NULL OR s.state = 'CARRIED' OR e.kind = 'NOT_RECEIVED')), r.locked_at) AS since \
          FROM payroll_runs r \
          JOIN payroll_payslips p ON p.tenant_id = r.tenant_id AND p.run_id = r.id \
          LEFT JOIN payroll_salary_places s ON s.tenant_id = p.tenant_id AND s.run_id = p.run_id \
                 AND s.employee_id = p.employee_id AND s.closed_at IS NULL \
+         LEFT JOIN payroll_runs h ON h.tenant_id = s.tenant_id AND h.id = s.home_run_id \
          WHERE r.tenant_id = $1 AND r.status = 'LOCKED' AND r.payments_tracked AND p.net_amount > 0 \
-           AND (s.id IS NULL OR s.state = 'NOT_RECEIVED') \
+           AND (s.id IS NULL OR s.state IN ('NOT_RECEIVED', 'CARRIED')) \
            AND ($2::uuid IS NULL OR r.legal_entity_id = $2) AND ($3::date IS NULL OR r.period_start = $3)",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -221,6 +243,7 @@ pub async fn list(
     rows.retain(|row| facts.contains_key(&row.employee));
     let due = OpenSalarySum::of(&rows, OpenSalaryStatus::Due);
     let not_received = OpenSalarySum::of(&rows, OpenSalaryStatus::NotReceived);
+    let carried = OpenSalarySum::of(&rows, OpenSalaryStatus::Carried);
     if let Some(after) = after {
         rows.retain(|row| row.key.as_str() > after);
     }
@@ -242,6 +265,7 @@ pub async fn list(
             employee: employee.ok_or_else(AppError::internal)?,
             amount: Money::from_halalas(row.amount),
             status: row.status,
+            with_month: row.with_month.map(month_text),
             since: Timestamp::from_datetime(row.since),
             days_waiting: row.days,
             is_own: own == Some(row.employee),
@@ -250,6 +274,7 @@ pub async fn list(
     Ok(OpenSalaryPage {
         due,
         not_received,
+        carried,
         people: i64::try_from(facts.len()).unwrap_or(i64::MAX),
         items,
         page,

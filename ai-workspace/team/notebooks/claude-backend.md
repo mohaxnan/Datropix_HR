@@ -12,6 +12,15 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-19 IN REVIEW T-0231 slice 2, server (branch task/T-0231-s2-server, worktree `.claude/worktrees/be-t0231s2`, migration 0065, SQL hash
+  `cbf21afd52e1d6de`, claude-db sign-off needed): `attendance::sheet::move_difference` (`POST /v1/time/sheet-differences/{id}/move`): an ADDED
+  difference goes to another of its `open_months` or is SETTLED_OUTSIDE; `expected_month` = STALE_VERSION check; port
+  `PayrollLocks::difference_holder` (payroll `time_locks.rs`) holds every not-locked run of the entity from the earlier month on and reads the
+  payslips (LOCKED = ALREADY_PAID, other = IN_RUN). 0065 replaces only `time_sheet_differences_check` (`to_jsonb(NEW) - moving` = OLD).
+  Also `open-payments`: CARRIED rows with `with_month` and sum `carried`, never in `due`.
+  LESSONS: a version check must use a value the change itself moves (`decided_at` stays on a move, so it cannot be the version);
+  `to_jsonb(NEW) - ARRAY[...]` in a trigger guards also the columns added later; a fresh worktree needs `npm ci` in `contracts/tools`
+  before `npm run generate`.
 - 2026-12-19 IN REVIEW T-0207 slice 2, server = PR #544 (branch task/T-0207-s2-server, worktree `.claude/worktrees/t0207-s2`, migration 0064, claude-db
   signed, SQL hash `cb201a39881bfe2e`): overtime requests, `attendance/src/overtime_request.rs`. 2026-12-19: main merged in twice (c006ebbc, then
   62f7a1bb with 0063, #556, #557); in `sheet/differences.rs::decide_difference` both stand: `check_fields(input, waiting, offered)` of #544 AND

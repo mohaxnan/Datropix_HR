@@ -329,6 +329,21 @@ pub trait PayrollLocks: Send + Sync {
     ) -> CalendarFuture<'a, sheet::SheetPayRunState> {
         Box::pin(async { Ok(sheet::SheetPayRunState::None) })
     }
+
+    /// Whether a payslip of `employee` holds the ADDED difference `difference` (T-0231 slice 2). Every pay run of
+    /// `legal_entity` from the month that starts on `from` on that is not locked is held until the caller's transaction
+    /// ends, so none of them takes the difference meanwhile; 409 `PAYROLL_BUSY` (field `month`) while one is being
+    /// processed. Free unless the implementation knows runs.
+    fn difference_holder<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _legal_entity: Uuid,
+        _from: NaiveDate,
+        _employee: Uuid,
+        _difference: Uuid,
+    ) -> CalendarFuture<'a, sheet::DifferenceHolder> {
+        Box::pin(async { Ok(sheet::DifferenceHolder::Free) })
+    }
 }
 
 /// No payroll (tests, and a deployment without the payroll module).

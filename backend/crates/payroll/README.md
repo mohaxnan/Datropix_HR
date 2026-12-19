@@ -149,7 +149,8 @@ constant `PAYMENT_RECORD`), `GET /v1/payroll/payslips/{payslip_id}/payment-histo
 - `summarize()` is the only place that adds up: the page passes its rows, the run and the list of runs pass the same rows grouped.
 - The lock marks the run (`payments_tracked`, set by a database trigger). Runs locked before 0056 are NOT_TRACKED: no row, no sum, no action.
 - `GET /v1/payroll/open-payments` (src/open_payments.rs, T-0231, `payroll.run.read`): who is still due over all months, one list. A row = no open
-  place, or NOT_RECEIVED. A new state of a place is not due there until somebody adds it to that query.
+  place, or NOT_RECEIVED. A new state of a place is not due there until somebody adds it to that query. CARRIED (T-0150 slice 3) is a row
+  of its own with `with_month` (its home run, else the next run that was not sent; none: null) and its own sum `carried`, never in `due`.
 - `methods` = what is offered: the bank, and cash with the recorded exemption (settings `payroll.cash_exemption_*`, Art. 90). A cheque is only read,
   never recorded anew (T-0229).
 - The bank file (`wps.rs`) needs a LOCKED run and leaves out whoever has an open place (`ALREADY_PAID`); it takes chosen people.

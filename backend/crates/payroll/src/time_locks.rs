@@ -1,7 +1,7 @@
 //! [`attendance::PayrollLocks`] (card T-0144 D4): a schedule change never reaches a day inside a
 //! LOCKED payroll run of the employee's legal entity. Read in the caller's tenant transaction.
 
-use attendance::sheet::SheetPayRunState;
+use attendance::sheet::{DifferenceHolder, SheetPayRunState};
 use attendance::{CalendarFuture, PayrollLocks};
 use chrono::NaiveDate;
 use db::TenantTx;
@@ -81,6 +81,68 @@ impl PayrollLocks for LockedMonths {
                 .max()
                 .unwrap_or_default())
         })
+    }
+
+    /// T-0231 slice 2. A run takes an ADDED difference only in its own month or later (`attendance_difference::due`),
+    /// and only while it is calculated, which holds the run `FOR UPDATE`: holding every run from `from` on that is not
+    /// locked keeps them all from taking it until the move is stored. A locked run never changes its payslips.
+    fn difference_holder<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        legal_entity: Uuid,
+        from: NaiveDate,
+        employee: Uuid,
+        difference: Uuid,
+    ) -> CalendarFuture<'a, DifferenceHolder> {
+        Box::pin(async move {
+            let tenant = *tx.tenant().tenant_id.as_uuid();
+            sqlx::query(
+                "SELECT id FROM payroll_runs WHERE tenant_id = $1 AND legal_entity_id = $2 AND period_end >= $3 \
+                 AND status <> 'LOCKED' FOR SHARE NOWAIT",
+            )
+            .bind(tenant)
+            .bind(legal_entity)
+            .bind(from)
+            .fetch_all(&mut **tx)
+            .await
+            .map_err(|error| {
+                if is_lock_not_available(&error) {
+                    busy()
+                } else {
+                    query_failed("hold the payroll runs of a difference")(error)
+                }
+            })?;
+            let statuses: Vec<String> = sqlx::query_scalar(HOLDERS_OF_DIFFERENCE)
+                .bind(tenant)
+                .bind(employee)
+                .bind(difference.to_string())
+                .fetch_all(&mut **tx)
+                .await
+                .map_err(query_failed("find the payslip that holds a difference"))?;
+            Ok(holder_of(&statuses))
+        })
+    }
+}
+
+/// The status of every run whose payslip of `$2` settles the difference `$3`, or holds it back (T-0229) while the run
+/// is not locked. A locked run that held it back did not take it: it waits for the next one.
+const HOLDERS_OF_DIFFERENCE: &str = "SELECT r.status FROM payroll_payslips p \
+     JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
+     WHERE p.tenant_id = $1 AND p.employee_id = $2 \
+       AND (EXISTS (SELECT 1 FROM jsonb_array_elements(p.facts->'attendance'->'differences') AS kept(settled) \
+                    WHERE kept.settled->'difference_ids' ? $3) \
+            OR (r.status <> 'LOCKED' \
+                AND EXISTS (SELECT 1 FROM jsonb_array_elements(p.facts->'attendance'->'waiting') AS kept(waiting) \
+                            WHERE kept.waiting->'difference'->'difference_ids' ? $3)))";
+
+/// A locked payslip wins: then it was paid or taken.
+fn holder_of(statuses: &[String]) -> DifferenceHolder {
+    if statuses.iter().any(|status| status == "LOCKED") {
+        DifferenceHolder::Paid
+    } else if statuses.is_empty() {
+        DifferenceHolder::Free
+    } else {
+        DifferenceHolder::InRun
     }
 }
 
@@ -247,6 +309,18 @@ mod tests {
         ] {
             assert_eq!(sheet_state(status).closed(), closed, "{status}");
         }
+    }
+
+    #[test]
+    fn a_locked_payslip_wins_over_an_open_one() {
+        let of = |statuses: &[&str]| {
+            let owned: Vec<String> = statuses.iter().map(|s| (*s).to_owned()).collect();
+            holder_of(&owned)
+        };
+        assert_eq!(of(&[]), DifferenceHolder::Free);
+        assert_eq!(of(&["CALCULATED"]), DifferenceHolder::InRun);
+        assert_eq!(of(&["REVIEWED", "APPROVED"]), DifferenceHolder::InRun);
+        assert_eq!(of(&["CALCULATED", "LOCKED"]), DifferenceHolder::Paid);
     }
 
     #[test]

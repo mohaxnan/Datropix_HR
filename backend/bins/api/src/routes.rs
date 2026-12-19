@@ -345,6 +345,7 @@ fn time_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(time::list_time_sheet_differences))
         .routes(routes!(time::get_time_sheet_difference))
         .routes(routes!(time::decide_time_sheet_difference))
+        .routes(routes!(time::move_time_sheet_difference))
         .routes(routes!(
             time::list_attendance_corrections,
             time::submit_attendance_correction
