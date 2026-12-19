@@ -21,10 +21,11 @@ use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
-use crate::balances::{balance_of, days_with_status, sick_window};
+use crate::balances::balance_of;
 use crate::cancel::LeaveCancellation;
-use crate::law::{self, BalanceRule, DayCount, PayTier};
+use crate::law::{self, BalanceRule, DayCount, PayTier, TierDay, TieredLeave};
 use crate::paper::{self, LeavePaper};
+use crate::tiers::{self, DaysOff};
 use crate::types::{LeaveType, version_at};
 use crate::{
     APPROVAL_TYPE_CODE, LEAVE_READ, Leave, REQUEST_SUBMIT, REQUEST_SUBMIT_ON_BEHALF, ensure_setup,
@@ -110,7 +111,9 @@ pub struct LeaveRequest {
     pub end_date: CivilDate,
     /// Counted days (calendar or working days per the type).
     pub days: i32,
-    /// How the days are paid (sick tiers; one entry for other types).
+    /// How the days are paid; one entry for types without tiers. Sick leave: per rate, the best paid first,
+    /// counted again at every reading while the leave is PENDING or APPROVED, because another leave can move
+    /// its place in the sick year (T-0228).
     pub pay_breakdown: Vec<PayTier>,
     pub status: LeaveStatus,
     /// The approvals request (decide / cancel / history at `/v1/approvals/requests/{id}`).
@@ -248,7 +251,7 @@ pub async fn submit(
             details: vec![field_error("start_date", "OVERLAPS")],
         });
     }
-    let pay_breakdown = pay_of(&mut tx, &employee, &leave_type, start, days).await?;
+    let pay_breakdown = pay_of(&mut tx, &employee, &leave_type, start, end, days).await?;
     // Last, so that nobody photographs a paper for a request that could not be sent anyway.
     if input.paper_file_ids.is_empty() && paper::is_required(leave_type.paper_after_days, days) {
         return Err(invalid("paper_file_ids", "REQUIRED"));
@@ -433,6 +436,7 @@ async fn pay_of(
     employee: &EmployeeFacts,
     leave_type: &LeaveType,
     start: NaiveDate,
+    end: NaiveDate,
     days: i64,
 ) -> Result<Vec<PayTier>, AppError> {
     let insufficient = || invalid("leave_type_code", "INSUFFICIENT_BALANCE");
@@ -448,16 +452,30 @@ async fn pay_of(
             }])
         }
         BalanceRule::SickTiers => {
-            let window = Some(sick_window(start));
-            let used = days_with_status(tx, employee.id, &leave_type.code, "APPROVED", window)
-                .await?
-                + days_with_status(tx, employee.id, &leave_type.code, "PENDING", window).await?;
-            law::allocate_tiers(
-                leave_type.pay_tiers.as_deref().unwrap_or_default(),
-                used,
-                days,
-            )
-            .ok_or_else(insufficient)
+            let own_tiers = leave_type.pay_tiers.clone().unwrap_or_default();
+            let total = law::tiers_total(&own_tiers);
+            let stored = tiers::stored(tx, &[employee.id]).await?;
+            let mut leaves: Vec<TieredLeave> = stored
+                .into_iter()
+                .filter(|one| one.code == leave_type.code && one.status != LeaveStatus::Cancelled)
+                .map(|one| one.leave)
+                .collect();
+            let this = leaves.len();
+            leaves.push(TieredLeave {
+                start,
+                end,
+                day_count: leave_type.day_count,
+                tiers: own_tiers,
+            });
+            let first = leaves.iter().map(|one| one.start).min().unwrap_or(start);
+            let last = leaves.iter().map(|one| one.end).max().unwrap_or(end);
+            let off = DaysOff::read(tx, first, last).await?;
+            let mut own_days = off.tier_days(&leaves);
+            own_days.retain(|day| day.leave == this);
+            if own_days.iter().any(|day| day.place >= total) {
+                return Err(insufficient());
+            }
+            Ok(off.per_rate(&leaves, &own_days))
         }
         BalanceRule::None => Ok(vec![PayTier {
             days: i32::try_from(days).map_err(|_| AppError::internal())?,
@@ -556,6 +574,7 @@ pub async fn list(
     for request in &mut items {
         request.paper = papers.get(&request.id).copied();
     }
+    show_tiers(&mut tx, &mut items).await?;
     tx.commit().await?;
     Ok(LeaveRequestPage { items, page })
 }
@@ -637,11 +656,59 @@ pub(crate) async fn load(tx: &mut TenantTx, id: Uuid) -> Result<Option<LeaveRequ
         .map_err(query_failed("read leave request"))?;
     if let Some(request) = &mut request {
         request.paper = paper::of_requests(tx, &[id]).await?.remove(&id);
+        show_tiers(tx, std::slice::from_mut(request)).await?;
     }
     Ok(request)
 }
 
-/// Without its paper: [`load`] and [`list`] fill it.
+/// The pay of PENDING and APPROVED sick leaves as it stands today (T-0228): an approved one counts as payroll
+/// counts it, beside the other approved ones; a waiting one also beside those that wait.
+async fn show_tiers(tx: &mut TenantTx, requests: &mut [LeaveRequest]) -> Result<(), AppError> {
+    let counts = |request: &LeaveRequest| {
+        matches!(request.status, LeaveStatus::Pending | LeaveStatus::Approved)
+    };
+    let mut people: Vec<Uuid> = requests
+        .iter()
+        .filter(|request| counts(request))
+        .map(|request| request.employee_id)
+        .collect();
+    people.sort_unstable();
+    people.dedup();
+    if people.is_empty() {
+        return Ok(());
+    }
+    let stored = tiers::stored(tx, &people).await?;
+    let off = DaysOff::of(tx, &stored).await?;
+    for request in requests.iter_mut().filter(|request| counts(request)) {
+        if !stored.iter().any(|one| one.id == request.id) {
+            continue;
+        }
+        let beside: Vec<_> = stored
+            .iter()
+            .filter(|one| {
+                one.employee_id == request.employee_id
+                    && one.code == request.leave_type_code
+                    && (one.status == LeaveStatus::Approved
+                        || (one.status == LeaveStatus::Pending
+                            && request.status == LeaveStatus::Pending))
+            })
+            .collect();
+        let leaves: Vec<TieredLeave> = beside.iter().map(|one| one.leave.clone()).collect();
+        let this = beside.iter().position(|one| one.id == request.id);
+        let own_days: Vec<TierDay> = off
+            .tier_days(&leaves)
+            .into_iter()
+            .filter(|day| Some(day.leave) == this)
+            .collect();
+        let tiers = off.per_rate(&leaves, &own_days);
+        if !tiers.is_empty() {
+            request.pay_breakdown = tiers;
+        }
+    }
+    Ok(())
+}
+
+/// Without its paper and today's tiers: [`load`] and [`list`] fill them.
 fn to_request(row: &sqlx::postgres::PgRow) -> Result<LeaveRequest, sqlx::Error> {
     let decode = |what: &str| sqlx::Error::Decode(format!("unknown {what}").into());
     let status: String = row.try_get("status")?;

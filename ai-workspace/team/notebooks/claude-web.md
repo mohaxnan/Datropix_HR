@@ -992,6 +992,7 @@
 - A settings link with `needs` is offered only to the holder of that permission.
 - `refusalOf`: `member` = who decides (or would get the step), `caller` = who gives it away.
 - `isMe` of `useAssignmentSteps` is null while unknown: compare with `=== false`.
+
 ## 62. 2026-12-17 — T-0150 web of slice 1: paying the month (IN REVIEW, branch `task/T-0150-s1-web`, on #509)
 - `payroll/payments/`: `PaymentsPage` (list), `PaymentDialogs` (record, undo; `usePaymentSave` has the refusals, the key and the lost answer),
   `PaymentBlock` (one person: payslip page and panel), `paymentsUi` (badge, facts, bank file), `paymentsModel` (rules of the form).
@@ -1007,6 +1008,23 @@
 - `usePaymentSave`, `Refusals`, `People`, `useTitle` are exported from `PaymentDialogs`: a new step of slices 3 to 5 is a dialog on top of them.
 - `Objections.tsx` stands above the tiles. `ReceiptFact` = one sentence about the receipt of a row.
 - Mock: `employeeAnswers(db, run, slip, answer, note)`, `db.withoutLogin`; my own payslips are another mock (`meHandlers`), the two are not connected.
+
+## 65. 2026-12-17 — T-0228 web: consent to a loan deduction, sick year, two lists (IN REVIEW, branch `task/T-0228-web`, on #534)
+- `loans/LoanConsent.tsx`: `LoanConsentNote` (the state in words, loan page and approval) and `ConsentQuestion` (request form). The consent is kept as the key of
+  the typed values: any change takes it back.
+- `/loans/<id>#papers` opens the loan at its papers (`LOANS_PATHS.loanPapers`); inside the page `goToPapers()`, also after closing a dialog.
+- Approvals loads the words of the loans lazily (`lazy` in `requestFactsUi`).
+- Mock: `consentCheck`, `previewLoan` (loansRules), `db.consents`; wage 10,000, limit 10 %, so the first loan of the mock misses a consent.
+  `createSickReviewHandlers(payroll, count)` in `sickReviewMock.ts`.
+
+## 66. 2026-12-17 — T-0228 web, second part: the employee answers in the app (IN REVIEW, branch `task/T-0228-consent-web`, holds #534, #539 and #542)
+- Where I stand: built, one PR lands all of T-0228 (order of claude-orch). Next: CI and the review. Worktree `web-t0228c`; its
+  `node_modules` came from `web-t0191` (merged).
+- `loans/ConsentPage.tsx` = the question (`/loans/<id>/consent`, opened by `LoanRoutePage`). `ConsentWaiting` = the box on home and my loans. `ConsentAnswers.tsx` = his
+  answers, and `AskConsent` for HR. `me/MyLoanQuestions` loads the words of the loans only when a question waits.
+- The effects of an answer differ by stage (`consent.page.effect.*`, `consent.refused.*`): REPAYING goes on whatever he says. Never write there that the limit holds.
+- Mock: `mocks/loansConsent.ts` plays the server's rules; `putAnswer`, `db.answers`, `db.withoutAccount`, `db.asked`, `seedLoanFor`. `approvals.lastApproval` = the guards of the last step.
+- A long heredoc fails in this shell ("too long"): use the Write tool. `timeout node …` prints nothing here.
 
 ## 63. 2026-12-17 — T-0230 web: faults of demo walk 9 (IN REVIEW, branch `task/T-0230-web`, holds #536)
 - A table an employee meets on a phone: `className="stack-table …"` on the table, `data-label` on each cell that needs its column (globals.css). No second list to keep in step.
@@ -1025,6 +1043,12 @@
 - `node_modules` came from `web-t0207` (merged). After moving them the five links in `node_modules/@datropix` must be made again: they point to the old worktree.
 - A full `tsc` took 7 minutes tonight: run it in the background.
 
+## 65. 2026-12-17 — T-0154 web for 0062: the time to object starts when he was told (branch `task/T-0154-told-web`)
+- Where I stand: PR #550 holds server 2d1148c7 (main up to #548) + screens; pushed a 2nd time (orch's word). Waits for review and claude-db.
+- `notTold(item)` / stage `NOT_TOLD` (`damageModel.ts`): the server sends `may_object: true` with no last day before he was told. Ask the stage, never `may_object` alone.
+- `DamageCasePage` calls `/seen` once when the case is his own and not told; the list does not. A failed call keeps the page usable and shows no day.
+- No text names a number of days. `CUSTODY_CHARGED` has no date. A carried `OBJECTION_WINDOW` without `until` is `NOT_TOLD` (`carryWhy`).
+- Mock: `decideCase(item, …)` starts no time, `tellCase(item, day, via)` does; `linkDamageFiles(db, files)` for the papers.
 ## 65. 2026-12-17 — T-0229 web: payroll keeps to the law (IN REVIEW, branch `task/T-0229-web`)
 - `payroll/sending/`: `sendingModel.ts` (rules), `SendingStops` (`useSendingStops`: `refuse(at)` takes the focus to the list), `MoveEntryDialog` (two steps, later
   month first), `ConsentDialogs`, `WaitingDifferences`, `CourtDecisions`.

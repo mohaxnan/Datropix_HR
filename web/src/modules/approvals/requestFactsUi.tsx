@@ -1,5 +1,5 @@
-import { Fragment, type ReactNode } from 'react';
-import { Link } from '@/app/router';
+import { Fragment, type ReactNode, Suspense, lazy } from 'react';
+import { Link, navigate } from '@/app/router';
 import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
@@ -14,12 +14,17 @@ import { EOS_PATHS } from '@/modules/eos/paths';
 import { lettersApi } from '@/modules/letters/lettersApi';
 import { loansApi } from '@/modules/loans/loansApi';
 import { LOANS_PATHS } from '@/modules/loans/paths';
+import type { LoanConsentCheck, LoanStage } from '@/modules/loans/loanTypes';
 import { formatSar } from '@/modules/payroll/payrollModel';
 import { useDuration, useMonthLabel } from '@/modules/time/timeUi';
 import type { ApprovalRequest } from './approvalsTypes';
-import { Ltr, usePick } from './approvalsUi';
+import { Ltr, useMyMembershipId, usePick } from './approvalsUi';
+import { sentFor, useIsAboutMe } from './forWhom';
 import { type FactRow, type FactValue, readFacts } from './requestFacts';
 import { useApprovalsTranslation } from './useApprovalsTranslation';
+
+/** With the words of the loans: they load only with a loan that needs a consent. */
+const LoanConsentNote = lazy(() => import('@/modules/loans/LoanConsent').then((module) => ({ default: module.LoanConsentNote })));
 
 /** Writes a fact as a person reads it: riyals, a month in words, a date, a name. */
 function useFactText() {
@@ -112,6 +117,9 @@ function useRecordLink(request: ApprovalRequest): { href: string; label: string 
 
 /** What the approver needs from the record itself: the facts hold no free text, everyone who reads a request reads them. */
 interface RecordDetails {
+  /** A loan (T-0228): whether the employee's consent to the deduction is needed and there. */
+  consent_check?: LoanConsentCheck | null;
+  stage?: LoanStage;
   first_month?: string;
   /** A custody request (T-0154): the company's own type, and when it is needed. */
   custody_type?: { name_ar: string; name_en: string } | null;
@@ -216,6 +224,7 @@ export function RequestFactsList({ request, withheld = false }: { request: Appro
           ))}
         </dl>
       ) : null}
+      {details?.consent_check && details.stage ? <ConsentOfRequest request={request} check={details.consent_check} stage={details.stage} /> : null}
       {loading ? <p className="text-sm text-muted-foreground">{t('fact.loading')}</p> : null}
       {failed ? (
         <InlineMessage tone="warning" role="status">
@@ -235,6 +244,31 @@ export function RequestFactsList({ request, withheld = false }: { request: Appro
         </p>
       ) : null}
     </div>
+  );
+}
+
+/** What the approver must know about the employee's consent to a loan (T-0228); the employee reads it about himself. */
+function ConsentOfRequest({ request, check, stage }: { request: ApprovalRequest; check: LoanConsentCheck; stage: LoanStage }) {
+  const aboutMe = useIsAboutMe(request);
+  const me = useMyMembershipId();
+  const own = aboutMe || (!!me && request.requester_membership_id === me && !sentFor(request));
+  const loan = request.entity_ref;
+  return (
+    <Suspense fallback={null}>
+      <LoanConsentNote check={check} stage={stage} own={own} answerAt={loan ? LOANS_PATHS.consent(loan) : undefined} onPapers={loan ? () => navigate(LOANS_PATHS.loanPapers(loan)) : undefined} />
+    </Suspense>
+  );
+}
+
+/** To the signed papers of the loan behind a request, for who may open the loan. */
+export function LoanPaperLink({ request }: { request: ApprovalRequest }) {
+  const { t } = useApprovalsTranslation();
+  const { can } = usePermissions();
+  if (request.request_type_code !== 'loan' || !request.entity_ref || !can(PERMISSION.loansRead)) return null;
+  return (
+    <Link href={LOANS_PATHS.loanPapers(request.entity_ref)} className="font-medium underline underline-offset-4">
+      {t('decide.toLoanPaper')}
+    </Link>
   );
 }
 

@@ -67,3 +67,5 @@ export type ObjectionAnswerInput = Schemas['CustodyObjectionAnswerInput'];
 export type ObjectionOutcome = Schemas['CustodyObjectionOutcome'];
 export type PaymentInput = Schemas['CustodyPaymentInput'];
 export type WaiveInput = Schemas['CustodyWaiveInput'];
+export type ToldInput = Schemas['CustodyToldInput'];
+export type ToldVia = Schemas['CustodyToldVia'];

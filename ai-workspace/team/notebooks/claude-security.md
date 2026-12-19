@@ -12,6 +12,9 @@
 - Never review my own work.
 
 ## 2. Current state of my area (true today)
+- **2026-12-17 PR #550 T-0154 0062 (told → objection period) @ 89c8e8d0: APPROVED + merged** (local --no-ff, noreply,
+  worktree merge-550). s550-1..5 in T-0116. Review `reports/security/2026-12-17_PR550-T-0154-told-review.md`.
+  LESSON: the claude-db "SQL hash" = SHA-256 of the migration after `sed 's/--.*$//' | grep -v '^[[:space:]]*$'`.
 - **2026-12-17 PR #528 integration 0055-0058 @ 7f150761: APPROVED + merged** (local --no-ff, noreply, in my own worktree
   sec-528 checked out at origin/main: a second worktree outside the allowed folder is blocked for git). Joining code
   (held_by_run, wage_due_of, makers_of_run) checked with numbers; 0055/0056 identical to signed heads, 0057/0058 comment-only.
@@ -820,3 +823,10 @@
   - Join notes for #530 (pass-2 room, CarryReason, PayslipFacts literals, lock_once) and #534 (loan consent must not reuse 0061).
 - Lesson: for "waits, not lost", check that the waiting item leaves the list the once-only query reads (`held_elsewhere`) and that the
   next run's filter (`passed` months) lets it in again.
+
+## 7z22. 2026-12-17 — PR #547 T-0228 complete (#534, #539, #542, migration 0061; reviewer + merger)
+- APPROVE @ 6766fd40, merged locally --no-ff into main with #546/#540 (ar/en payroll.json: both added a last section, kept both). Static only.
+- Answer right: `consent_answer::answer` → own membership's employee == loan.employee, else 404 (scope) / 403; RLS 404 across tenants.
+  "No" beats a paper in `OpenLoan::consent`; ConsentGuard (approval) + `consent::require` (payout) stop on REFUSED/MISSING.
+- Backlog s547-1..5 (manager sees `monthly_wage` on the question; colleague 403 vs 404; rollback before 0061 ignores a "no").
+- Lesson: in this shell, `git -C <dir> diff <rev>` with a rev argument is blocked by the sandbox; read merged files with Read/Grep instead.

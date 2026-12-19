@@ -27,6 +27,7 @@ use crate::attendance_month::{
     ATTENDANCE_LEFT_OUT, ATTENDANCE_NOT_CONFIRMED, ATTENDANCE_SOURCE_CHANGED, chosen,
 };
 use crate::deduction_limit::NEEDS_CONSENT;
+use crate::open_differences::{self, OpenAttendanceDifference, OpenDifferenceSum};
 use crate::payslips::{Payslip, payslips_of};
 use crate::runs::{PayrollRun, RunStatus, calculate_in, insert_run, lock_status, run_of_month};
 use crate::sending::{PayrollSendingStopCode, SAUDI, Stop, stops_of};
@@ -141,6 +142,14 @@ pub struct PayrollMonthCheck {
     /// Those who stop the run from being sent first, then by employee code; empty = nothing found, the month can
     /// start.
     pub items: Vec<PayrollCheckPerson>,
+    /// Attendance differences of earlier months that no locked salary has paid or taken, whatever month they wait
+    /// for, also of people this run does not cover; the oldest day first. Left out: those that HR added to exactly
+    /// this month and that its run has (T-0231).
+    #[serde(default)]
+    pub open_differences: Vec<OpenAttendanceDifference>,
+    /// The sums of `open_differences`.
+    #[serde(default)]
+    pub open_differences_sum: OpenDifferenceSum,
 }
 
 /// Needs `payroll.run.read`. 400 bad month; 404 unknown legal entity. Says that a bank account or an
@@ -172,6 +181,15 @@ pub async fn check(
         reason.record_id = Some(loan);
         found.entry(employee).or_default().push(reason);
     }
+    let of_month = (legal_entity_id, from);
+    // Boxed: it prices days with the calculation.
+    let open_differences = Box::pin(open_differences::before_run(
+        module,
+        &mut tx,
+        of_month,
+        run.is_some(),
+    ))
+    .await?;
 
     let with_reasons: Vec<Uuid> = found.keys().copied().collect();
     let mut names = module
@@ -209,6 +227,8 @@ pub async fn check(
         stopped_count: count(items.iter().filter(stops).count()),
         month_notes: month_notes.into_iter().cloned().collect(),
         items,
+        open_differences_sum: OpenDifferenceSum::of(&open_differences),
+        open_differences,
     })
 }
 

@@ -210,6 +210,11 @@ pub const ALERT_SWITCHABLE_KINDS: [&str; 5] = [
 /// penalty may be approved without it (T-0142; Labour Law Art. 71). Default 5.
 pub const DISCIPLINE_STATEMENT_WINDOW_DAYS: &str = "discipline.statement_window_days";
 pub const DISCIPLINE_STATEMENT_WINDOW_DAYS_RANGE: (i64, i64) = (1, 30);
+/// Days an employee has to object inside the company to a charge for a damaged or lost custody item, from
+/// the day he was told, official holidays not counted (T-0154; rules R-DD-08). Never less than the 15
+/// working days he has for the labour court (R-DD-03): the custody module takes the later day.
+pub const CUSTODY_OBJECTION_DAYS: &str = "custody.objection_days";
+pub const CUSTODY_OBJECTION_DAYS_RANGE: (i64, i64) = (15, 90);
 /// Never switchable: a bank-account change is an anti-fraud alert.
 pub const ALERT_NOT_SWITCHABLE_KINDS: [&str; 1] = ["BANK_ACCOUNT_CHANGED"];
 /// The company's Ramadan dates (T-0144, R-WH-02): `YYYY-MM-DD/YYYY-MM-DD` civil ranges, at most
@@ -241,8 +246,8 @@ pub const LOANS_MIN_SERVICE_MONTHS: &str = "loans.min_service_months";
 pub const LOANS_MIN_SERVICE_MONTHS_RANGE: (i64, i64) = (0, 120);
 /// No new loan while one is awaiting approval, awaiting payout or repaying (default off).
 pub const LOANS_ONE_ACTIVE: &str = "loans.one_active";
-/// Largest instalment as a percentage of the monthly wage; a warning only (Art. 92 «to confirm»,
-/// spec 13 A1). Default 10.
+/// Share of the monthly wage all loans of an employee may take in a month without his consent, in percent.
+/// Above 10 it changes nothing: Art. 92 asks for the consent from there on (T-0228). Default 10.
 pub const LOANS_MAX_INSTALLMENT_PCT: &str = "loans.max_installment_pct";
 pub const LOANS_MAX_INSTALLMENT_PCT_RANGE: (i64, i64) = (1, 100);
 /// No loan during probation (default off).
@@ -296,7 +301,7 @@ pub const TASKS_ESCALATE_AFTER_DAYS_RANGE: (i64, i64) = (0, 30);
 pub const TASKS_REPEAT_LEAD_DAYS: &str = "tasks.repeat_lead_days";
 pub const TASKS_REPEAT_LEAD_DAYS_RANGE: (i64, i64) = (0, 30);
 
-pub const SETTINGS: [SettingDef; 56] = [
+pub const SETTINGS: [SettingDef; 57] = [
     SettingDef {
         key: TIMEZONE,
         group: SettingGroup::General,
@@ -645,6 +650,16 @@ pub const SETTINGS: [SettingDef; 56] = [
         },
     },
     SettingDef {
+        key: CUSTODY_OBJECTION_DAYS,
+        group: SettingGroup::Discipline,
+        value_type: ValueType::Integer,
+        default: || json!(30),
+        check: |v| {
+            let (min, max) = CUSTODY_OBJECTION_DAYS_RANGE;
+            int_in(v, min, max)
+        },
+    },
+    SettingDef {
         key: RAMADAN_RANGES,
         group: SettingGroup::WorkDays,
         value_type: ValueType::StringList,
@@ -875,6 +890,8 @@ pub struct CompanySettings {
     pub alert_disabled_kinds: Vec<String>,
     /// Days of the employee's statement window on a violation (T-0142).
     pub discipline_statement_window_days: u16,
+    /// Days to object inside the company to a charge for a custody item (T-0154).
+    pub custody_objection_days: u16,
     /// The company's Ramadan dates, inclusive (T-0144).
     pub ramadan_ranges: Vec<(chrono::NaiveDate, chrono::NaiveDate)>,
     /// Notify employees when a roster is published (T-0144).
@@ -898,7 +915,7 @@ pub struct LoanPolicy {
     pub max_installments: i32,
     pub min_service_months: i32,
     pub one_active: bool,
-    /// Warning only.
+    /// The consent is needed above it, and above 10 in any case (`loans::consent`).
     pub max_installment_pct: i64,
     pub block_on_probation: bool,
     pub max_postpones_per_year: i32,
@@ -1154,6 +1171,7 @@ pub async fn current_settings(tx: &mut TenantTx) -> Result<CompanySettings, AppE
             .unwrap_or_default(),
         discipline_statement_window_days: u16::try_from(int(DISCIPLINE_STATEMENT_WINDOW_DAYS))
             .unwrap_or(5),
+        custody_objection_days: u16::try_from(int(CUSTODY_OBJECTION_DAYS)).unwrap_or(30),
         ramadan_ranges: get(RAMADAN_RANGES)
             .as_array()
             .map(|items| {

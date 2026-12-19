@@ -459,6 +459,7 @@ describe('Payslip', () => {
       { code: 'CUSTODY_DAMAGE', amount: 45_000, reason: 'ART_91_MONTHLY_DAMAGE_CAP' },
       { code: 'CUSTODY_DAMAGE', amount: 20_000, reason: 'OBJECTION_PENDING' },
       { code: 'CUSTODY_DAMAGE', amount: 10_000, reason: 'OBJECTION_WINDOW', until: '2026-12-31' },
+      { code: 'CUSTODY_DAMAGE', amount: 5_000, reason: 'OBJECTION_WINDOW' },
     ];
     renderScreen(<PayslipPage runId={previous.id} employeeId={employee.id} />, { client, locale: 'en' });
     const deductions = await screen.findByRole('table', { name: 'Deductions' });
@@ -468,6 +469,9 @@ describe('Payslip', () => {
     expect(within(carried).getByText('Objection not answered yet')).toBeInTheDocument();
     const waits = within(carried).getByText(/The employee may still object/).closest('tr')!;
     expect(waits).toHaveTextContent(/Last day to object: .*2026.*100\.00/);
+    const notTold = within(carried).getByText('The employee was not told yet').closest('tr')!;
+    expect(notTold).toHaveTextContent(/50\.00/);
+    expect(notTold).not.toHaveTextContent(/Last day/);
     expect(screen.getByText(/nothing of it is deducted until he is answered/)).toBeInTheDocument();
   });
 });

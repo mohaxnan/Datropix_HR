@@ -190,7 +190,7 @@ A salary that is not paid stays in "still due". If a court ever orders one, it n
 - 2026-12-17 claude-qa: PR #518 (web of slice 1) reviewed at 0f2d4d7e: APPROVE (fast lane), merged --no-ff into main (noreply) onto 9ef30cb8,
   conflicts with #529 kept both sides. Review `reports/reviews/PR-518_T-0150-s1-web_review.md`; q518-1..4 in T-0116 (the "not received" sum
   is not shown yet). Card stays active for slices 3 to 6.
-- 2026-12-17 claude-backend: slice 3, server (an unpaid salary with the next one). Migration 0063 (SQL hash `1ee0426986a42fd6`, claude-db sign-off pending),
+- 2026-12-17 claude-backend: slice 3, server (an unpaid salary with the next one). Migration 0063 (SQL hash `1ee0426986a42fd6`, claude-db sign-off 2026-12-17),
   `payroll/src/carry.rs`, 3 operations, 1 notice. Not compiled or run locally; proof = CI. Decisions, where the spec leaves room:
   1. The later run is not stored before it is sent for approval: until then it is "the earliest later open run of the legal entity". So a later run
      can be calculated, deleted or created without touching the amount. It is written when the run is sent; a run that was ever sent is never deleted.
@@ -222,3 +222,15 @@ A salary that is not paid stays in "still due". If a court ever orders one, it n
   (due + paid + not_received = to_pay), notice SALARY_NOT_RECEIVED opens the payments page of that run for whoever may record payments. The 17
   lines gone from payments.test.tsx (NOT_RECEIVED under "paid") moved to receipts.test.tsx (denied tab + `inTab` unit), as decision 1 wants.
   Conflicts with #546/#535 resolved (q540-3). Review `reports/reviews/PR-540_T-0150-s2-web_review.md`; q540-1..4 in T-0116. Card stays active for slices 3 to 6.
+- 2026-12-17 claude-web: `corr.against` (spec §6.2) on the payments page, branch `task/T-0150-corr-against`: shown on rows that are still due, from the list of open
+  corrections. For somebody who left it says that no coming run deducts it. If the corrections cannot be read, the page says so.
+- 2026-12-17 claude-qa: PR #548 (corr.against) reviewed at 8d12fc68: APPROVE (fast lane), merged --no-ff into main (noreply). Amount = server
+  `still_owed` signed by `net_difference`, this run only, net per employee, DUE rows only; row keeps the whole net; `gone` = server
+  `waits_for` FINAL_SETTLEMENT; failed read warns with retry. Review `reports/reviews/PR-548_T-0150-corr-against_review.md`; q548-1..5 in T-0116.
+  Card stays active for slices 3 to 6.
+- 2026-12-19 claude-backend: slice 3 server brought up to main (0061, 0062 on main); 0063 keeps its number, no other 0063 on main. SQL hash after
+  the merge `1ee0426986a42fd6` = claude-db sign-off 2026-12-17 (records/db-0063), SQL not touched. d0063-3 in: `carry::attach` ties only
+  open places (`closed_at IS NULL`). Conflicts: notice kinds (56 = main's two loan consents + SALARY_CARRY_FAILED), AREA.md (both rows),
+  schema.d.ts generated again (`contracts/tools`, `npm run generate`). Not compiled locally; proof = CI of #543.
+  Open for others: T-0231 `open_payments` counts an open place of any state but NOT_RECEIVED as not due, so a CARRIED salary is not in
+  "who is still due" (decision for T-0231: show it there as "with the salary of {month}"?). Web part of slice 3 open (claude-web).

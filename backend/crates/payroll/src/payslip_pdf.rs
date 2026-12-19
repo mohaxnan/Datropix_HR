@@ -459,6 +459,12 @@ pub fn layout_inputs(
                 }
                 (CarryReason::Art93HalfWageCap, true) => "حد نصف الأجر (المادة 93)",
                 (CarryReason::Art93HalfWageCap, false) => "half-wage cap (Labour Law Art. 93)",
+                (CarryReason::ObjectionWindow, true) if c.until.is_none() => {
+                    "لم يُبلَّغ الموظف بالمبلغ بعد"
+                }
+                (CarryReason::ObjectionWindow, false) if c.until.is_none() => {
+                    "the employee was not told of it yet"
+                }
                 (CarryReason::ObjectionWindow, true) => "يمكن الاعتراض عليه حتى",
                 (CarryReason::ObjectionWindow, false) => "objection possible until",
                 (CarryReason::ObjectionPending, true) => "اعتراض قيد النظر",

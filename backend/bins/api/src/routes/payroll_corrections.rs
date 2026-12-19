@@ -7,6 +7,7 @@ use payroll::corrections::{
     self, PayslipCorrection, PayslipCorrectionCancelInput, PayslipCorrectionDraft,
     PayslipCorrectionInput, PayslipCorrectionList, PayslipCorrectionPreview,
 };
+use payroll::sick_review::{self, UnderpaidSickLeaveList};
 use serde::Deserialize;
 use utoipa::IntoParams;
 use uuid::Uuid;
@@ -120,6 +121,24 @@ pub async fn list_open_payslip_corrections(
 ) -> Result<ApiJson<PayslipCorrectionList>, ApiError> {
     let caller = caller(&state, principal);
     Ok(ApiJson(corrections::open(&module(&state), &caller).await?))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/payroll/underpaid-sick-leave",
+    tag = "payroll",
+    operation_id = "listUnderpaidSickLeave",
+    responses(
+        (status = 200, description = "The locked payslips that took more for sick leave than Art. 117 allows (its year starts with the first sick leave) and are not corrected yet, the oldest month first, also of people who left. Reads only: HR corrects each one with a payslip correction. Needs payroll.run.read.", body = UnderpaidSickLeaveList),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_underpaid_sick_leave(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+) -> Result<ApiJson<UnderpaidSickLeaveList>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(sick_review::list(&module(&state), &caller).await?))
 }
 
 #[utoipa::path(

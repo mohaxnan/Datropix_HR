@@ -12,15 +12,30 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
-- 2026-12-17 IN REVIEW T-0150 slice 3, an unpaid salary with the next one (branch task/T-0150-s3, worktree `.claude/worktrees/T-0150-s3`, migration 0063):
+- 2026-12-19 IN REVIEW T-0150 slice 3, an unpaid salary with the next one (branch task/T-0150-s3, worktree `.claude/worktrees/T-0150-s3`, migration 0063):
   `payroll/src/carry.rs`, `Standing` and `lock_runs` in `payments.rs`, one call of `carry::attach` in `runs::review_once`. Not compiled locally.
-  WHERE I STAND: #543 green on a scratch run but for the gapless test; 0063 signed off (records/db-0063). Local commit d0063-3 (attach only
-  open places) NOT pushed: waits for 0062 (#550) on main, then merge main, push once, review. Web part open.
-  When merging main (compiles again at 295d18d1, #551): check every `SheetDifferenceInput` literal in my tests for `salary_month`
-  (none in carry_db.rs / payments_db.rs today). #538 touches `payments.rs` (`methods`) and `review_once` too.
+  WHERE I STAND: main (with 0061, 0062) merged into #543, 0063 keeps its number and its signed SQL hash `1ee0426986a42fd6` (records/db-0063);
+  d0063-3 (attach only open places) pushed; proof = CI of #543. Web part of slice 3 open (claude-web). Next: review of #543.
   LESSONS: do not store which open run something goes with, look it up until the run is sent: deleting and recalculating then need no care;
   an enum value in an answer breaks the exhaustive maps of the web, an optional field does not; a format script needs its own temp file: two runs at
   once mixed up the contents of 80 files (git checkout + scripted edits brought them back).
+- 2026-12-17 IN REVIEW T-0154, time to object to a custody charge (branch task/T-0154-told-and-periods, worktree `.claude/worktrees/be-told`, migration
+  0062, contains #530): starts when he was told (`damage::seen` / `tell`), setting `custody.objection_days`, `damage_files`, `may_answer`, `without_case`.
+  LESSON: a legal period counts from the day the person was told, not from the decision; a notice sent is not a person told.
+- 2026-12-17 T-0228 second part (branch task/T-0228-consent-in-app on top of #534, migration 0061): `loans/src/consent_answer.rs`, table `loan_consents`
+  (insert-only). `consent::OpenLoan::consent` decides what still holds for the figures of today. Two more notice kinds.
+- 2026-12-17 IN REVIEW T-0228 (branch task/T-0228-sick-year-loan-consent, worktree `.claude/worktrees/be-t0228`, no migration, not compiled locally):
+  sick year of Art. 117 (`leave/src/tiers.rs` is the only reader, `law::tier_days`), `payroll/src/sick_review.rs` = list of underpaid locked payslips,
+  `loans/src/consent.rs` = consent above a tenth of the wage (guard of the last approval step, payout, new schedule; list for HR). The api's approvals
+  engine carries the guard (`loans::decide_guard`); `DecideAttempt` has `last_step`. #525 must drop `days` and `since` in `lost_share_on` (card).
+  LESSONS: a rule that depends on the whole history breaks silently behind a date limit in the query; take a field away so that the other branch does
+  not compile instead of merging wrong; a shell command above about 30 KB is refused on Windows: write files with the Write tool.
+- 2026-12-17 IN REVIEW T-0231 server (branch task/T-0231-server, worktree `.claude/worktrees/be-t0231`), no migration. `payroll/src/open_differences.rs` (every attendance
+  difference until a LOCKED payslip holds it; also in the month check), `open_payments.rs` (who is still due over all months), `open_months` / `salary_month` when a
+  difference is added. Not compiled locally. Where I stand: #538 joined, states for consent, limit and somebody who left;
+  `eos` depends on `payroll` for one warning; next is CI of #545. Slice 2 (move an added difference, migration 0065) has its spec in the card and is not built.
+  LESSONS: a decision that names a month can outlive that month, so whoever stores one also lists what still waits for it; `contracts/tools` runs only from its own folder
+  (`npm run generate`), from the root it ends silently.
 - 2026-12-17 IN REVIEW T-0229 payroll law, server (branch task/T-0229-law-payroll from the head of #525, worktree `.claude/worktrees/be-t0229`, migration
   0060): `payroll/src/deduction_limit.rs` (half of the wage, court decisions, consents) and `sending.rs` (`stops_of` = the one list of what stops a run).
   Payslips without `facts.deduction_limit` are from the release before: open runs ask for a new calculation, sent ones are locked as approved.

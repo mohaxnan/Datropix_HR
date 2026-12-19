@@ -6,7 +6,7 @@ import { FormDialog } from '@/modules/approvals/approvalsUi';
 import { Choice, InstallmentPicker, ReasonField, Refused } from './ChangeFields';
 import { loansApi } from './loansApi';
 import { REASON_MAX, type RequestField, type SettleValues, freeInstallments, validateSettle } from './loansModel';
-import type { Loan, LoanChangeInput, LoanChangeKind } from './loanTypes';
+import type { Loan, LoanChangeInput, LoanChangeKind, ReschedulePreview } from './loanTypes';
 import { PlanFields, PlanPreview, usePlan } from './ReschedulePlan';
 import { BalanceLines } from './SettleDialog';
 import { SettleFields } from './SettleFields';
@@ -49,6 +49,11 @@ export function ChangeRequestDialog({
   const seqs = picked.filter((seq) => free.includes(seq));
   // A new plan is sent only after the server showed it.
   const ready = kind !== 'RESCHEDULE' || plan.preview?.ok === true;
+  // The plan takes more of his wage than the limit: asking for it is his consent, so he says it himself (T-0228).
+  const asksConsent = kind === 'RESCHEDULE' && plan.preview?.ok === true && plan.preview.consent_missing === true;
+  const [agreedTo, setAgreedTo] = useState<ReschedulePreview | null>(null);
+  const agreed = agreedTo !== null && agreedTo === plan.preview;
+  const [unticked, setUnticked] = useState(false);
 
   function check(): Checked {
     if (kind === 'RESCHEDULE') return plan.check();
@@ -68,6 +73,10 @@ export function ChangeRequestDialog({
     }
     const planned = plan.check().body;
     if (!ready && planned) return save(() => loansApi.previewReschedule(client, loan.id, planned), plan.show);
+    if (asksConsent && !agreed) {
+      setUnticked(true);
+      return true;
+    }
     return save(() => loansApi.requestChange(client, loan.id, { kind, ...body, reason: reason.trim() || null }), onSent);
   }
 
@@ -103,6 +112,23 @@ export function ChangeRequestDialog({
         <>
           <PlanFields plan={plan} errors={errors} />
           {plan.preview ? <PlanPreview preview={plan.preview} /> : null}
+          {asksConsent ? (
+            <div className="rounded-card border border-warning-border bg-warning-bg p-3 text-sm text-warning-fg">
+              <label className="flex min-h-(--control-height) items-start gap-2 font-medium">
+                <input
+                  type="checkbox"
+                  name="consent"
+                  className="mt-0.5 size-4 shrink-0 accent-primary"
+                  checked={agreed}
+                  aria-invalid={unticked && !agreed ? true : undefined}
+                  onChange={(event) => setAgreedTo(event.target.checked ? plan.preview : null)}
+                />
+                {t('consent.plan.tick')}
+              </label>
+              <p>{t('consent.plan.own')}</p>
+              {unticked && !agreed ? <p className="mt-1 font-medium text-danger-fg">{t('consent.plan.needed')}</p> : null}
+            </div>
+          ) : null}
         </>
       ) : null}
       {kind === 'SETTLE' ? (

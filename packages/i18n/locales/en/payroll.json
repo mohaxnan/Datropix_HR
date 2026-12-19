@@ -427,7 +427,7 @@
     "DEDUCTIONS_OVER_HALF_WAGE": "Deductions exceed half the wage: installments or penalties are carried to next month (Art. 93).",
     "MANUAL_DEDUCTIONS_OVER_HALF_WAGE": "The deductions entered by hand in this run alone are more than half the wage, and the system does not lower them by itself. The run cannot be sent for approval before they are split or moved to a later month, unless a court decision is recorded.",
     "DEDUCTED_DAYS_MAY_REPEAT": "Days were deducted by hand for this employee, who also has absence or unpaid leave this month. Check that the same day is not deducted twice.",
-    "CUSTODY_CHARGE_WAITS": "A charge for a damaged or lost custody item is not deducted in this run: the employee may still object until the day shown with the carried amounts. The first calculation after that day can take it.",
+    "CUSTODY_CHARGE_WAITS": "A charge for a damaged or lost custody item is not deducted in this run: the employee was not told of it yet, or may still object. The reason stands with the carried amounts, with the last day to object once his time has started.",
     "UNPAID_DAYS_OVER_EMPLOYMENT": "The days deducted by hand, absence and unpaid leave add up to more than the days this person was employed this month. Review the days deducted by hand.",
     "ATTENDANCE_NOT_PRICED": "Some attendance changed no pay. {{items}}. Review it before approval.",
     "NO_ATTENDANCE_RECORDED": "Nobody in this run has a punch this month, so attendance was not used and nothing was deducted for it. If you have an attendance file, import it and calculate again.",
@@ -618,6 +618,11 @@
       "save": "Undo the sheet",
       "done": "The signed sheet was undone. Number: {{n}}.",
       "doneOne": "The signed sheet was undone."
+    },
+    "against": {
+      "next": "This payslip has a correction of SAR {{amount}} against the employee, deducted in a later run. The amount here has not changed.",
+      "unknown": "The payslip corrections couldn't be checked, so an amount somebody owes may be missing here.",
+      "gone": "This payslip has a correction of SAR {{amount}} against the employee, who has left, so no coming run deducts it. The amount here has not changed."
     }
   },
   "wps": {
@@ -790,6 +795,7 @@
       "ART_91_MONTHLY_DAMAGE_CAP": "Monthly damage cap (Art. 91)",
       "OBJECTION_PENDING": "Objection not answered yet",
       "OBJECTION_WINDOW": "The employee may still object",
+      "NOT_TOLD": "The employee was not told yet",
       "NO_CONTRACT": "No contract in this run",
       "CONSENT_MISSING": "Waiting for written consent"
     },
@@ -797,7 +803,8 @@
       "ART_70_MONTHLY_PENALTY_CAP": "Art. 70: penalties deducted in a month may not exceed five days’ wage; the rest is deducted in the following months.",
       "ART_93_HALF_WAGE_CAP": "Art. 93: deductions (the employee’s GOSI share included) may not exceed half the wage due in the month; the rest is deducted in the following months.",
       "ART_91_MONTHLY_DAMAGE_CAP": "Art. 91: at most five days’ wage is deducted in a month for damaged or lost custody items; the rest is carried to the following months.",
-      "OBJECTION_WINDOW": "The amount is not deducted while the employee may still object. A run calculated after the last day to object can take it.",
+      "OBJECTION_WINDOW": "The amount is not deducted before the last day to object is over.",
+      "NOT_TOLD": "The employee was not told of the charge for the custody item yet, so his time to object has not started. Nothing is deducted before he is told and that time is over.",
       "OBJECTION_PENDING": "The employee objected to the amount, so nothing of it is deducted until he is answered.",
       "NO_CONTRACT": "The employee has no contract in this run, so the amount waits for a later one.",
       "CONSENT_MISSING": "The employee has not agreed in writing yet, so this amount is not taken. It waits for a later month."
@@ -1961,5 +1968,25 @@
     "count": "Employees deducted above half by a court decision",
     "total": "Total above the half",
     "failed": "The names of those deducted above half of their wage could not be shown. Read them before you decide."
+  },
+  "sickReview": {
+    "title": "Check sick leave deductions",
+    "line_one": "1 locked payslip took more for sick leave than is counted now",
+    "line_other": "{{count}} locked payslips took more for sick leave than is counted now",
+    "lineUnknown": "Locked payslips that may have taken more for sick leave than is counted now",
+    "why": "Why: sick days are now counted in a year that starts with the employee's first sick day. Before, the system counted them over the last 365 days, so some days fell into a tier with less pay.",
+    "todo": "No payslip changes and nothing is paid by itself. Check each payslip and correct it; the difference is paid after the correction. The final amount can differ if something else changed in that month.",
+    "total": "Differences together:",
+    "taken": "Deducted",
+    "countedNow": "Deduction as counted now",
+    "difference": "Difference for the employee",
+    "waits": {
+      "NEXT_RUN": "After the correction a coming payroll run pays the difference.",
+      "FINAL_SETTLEMENT": "The employee has left: after the correction the difference goes into the final settlement."
+    },
+    "open": "Open payslip",
+    "emptyTitle": "No payslips to check",
+    "empty": "No locked payslip took more for sick leave than is counted now, or all of them are corrected.",
+    "correct": "Correct payslip"
   }
 }

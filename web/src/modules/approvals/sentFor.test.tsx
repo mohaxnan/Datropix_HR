@@ -255,3 +255,25 @@ describe('what the loan and the letter say (T-0194)', () => {
     expect(await screen.findByText('ظرف عائلي')).toBeInTheDocument();
   });
 });
+
+describe('the consent to a loan deduction (T-0228)', () => {
+  const consent_check = { state: 'MISSING', month: '2027-01', together: 200_000, share_bp: 2000, limit_bp: 1000, ticked_for_him: true };
+  const loan = http.get('*/v1/loans/:id', () => HttpResponse.json({ ...LOAN, stage: 'AWAITING_APPROVAL', consent_check }));
+
+  it('the approver reads what is taken, what is missing, and that the tick of somebody else does not count', async () => {
+    const { client, loan: request } = setup([loan]);
+    const { user } = renderScreen(<RequestDetailPage id={request.id} />, { client, permissions: READS });
+    expect(await screen.findByText('موافقة الموظف ناقصة')).toBeInTheDocument();
+    expect(screen.getByText(/2,000\.00 ر\.س في يناير 2027، أي 20٪ من أجره الشهري اليوم\. تُطلب موافقته فوق 10٪/)).toBeInTheDocument();
+    expect(screen.getByText(/ولا تُحتسب: الموافقة من الموظف نفسه/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'إلى الورقة الموقّعة' }));
+    expect(`${window.location.pathname}${window.location.hash}`).toBe(`/loans/${LOAN.id}#papers`);
+  });
+
+  it('without the right to loans nothing of it is shown', async () => {
+    const { client, loan: request } = setup([loan]);
+    renderScreen(<RequestDetailPage id={request.id} />, { client, permissions: NOBODY });
+    await details();
+    expect(screen.queryByText('موافقة الموظف ناقصة')).toBeNull();
+  });
+});

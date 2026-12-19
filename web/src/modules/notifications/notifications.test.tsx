@@ -1,3 +1,4 @@
+import { notificationsResources } from '@datropix/i18n/notifications';
 import { act, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import type { ReactNode } from 'react';
@@ -93,6 +94,9 @@ describe('notification model', () => {
     // T-0184: the schedule and the loan notices go to the employee himself.
     expect(href({ kind: 'SCHEDULE_PUBLISHED', entity_type: 'SCHEDULE' }, true)).toBe('/me/schedule');
     expect(href({ kind: 'LOAN_DISBURSED', entity_type: 'LOAN', entity_id: 'l1' }, true)).toBe('/loans/mine');
+    // T-0228: the employee is asked on the question page; whoever requested the loan reads the answer on the loan.
+    expect(href({ kind: 'LOAN_CONSENT_ASKED', entity_type: 'LOAN', entity_id: 'l1' })).toBe('/loans/l1/consent');
+    expect(href({ kind: 'LOAN_CONSENT_ANSWERED', entity_type: 'LOAN', entity_id: 'l1' })).toBe('/loans/l1');
     // T-0221: the employee reads the reason on his own leave page.
     expect(href({ kind: 'LEAVE_CANCELLED', entity_type: 'LEAVE_REQUEST', entity_id: 'r1' }, true)).toBe('/leave/mine');
     // T-0207: on the request he reads the reason and that the hours count again.
@@ -114,10 +118,15 @@ describe('notification model', () => {
     expect(sentenceKey(notification({ kind: 'VIOLATION_DECIDED', params: { decision: 'ODD' } })).key).toBe(
       'kind.VIOLATION_DECIDED',
     );
+    expect(sentenceKey(notification({ kind: 'LOAN_CONSENT_ANSWERED', params: { decision: 'REFUSED' } })).key).toBe('kind.LOAN_CONSENT_ANSWERED_REFUSED');
     expect(sentenceKey(notification({ kind: 'CUSTODY_CHARGE_DECIDED', params: { decision: 'WAIVED' } })).key).toBe('kind.CUSTODY_CHARGE_DECIDED_WAIVED');
     expect(sentenceKey(notification({ kind: 'CUSTODY_CHARGE_DECIDED', params: { decision: 'ODD' } })).key).toBe('kind.CUSTODY_CHARGE_DECIDED');
     for (const kind of KNOWN_KINDS) expect(sentenceKey(notification({ kind, params: {} })).key).not.toBe('kind.UNKNOWN');
     expect(sentenceKey(notification({ kind: 'BRAND_NEW' as Notification['kind'] })).key).toBe('kind.UNKNOWN');
+  });
+
+  it('a charge for a custody item names no day: his time starts when he is told (T-0154)', () => {
+    for (const { kind } of [notificationsResources.ar, notificationsResources.en]) expect(kind.CUSTODY_CHARGED).not.toContain('{{');
   });
 
   it('validates settings like the server and sends lead days largest first', () => {

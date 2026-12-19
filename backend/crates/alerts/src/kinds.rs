@@ -81,6 +81,10 @@ pub enum NotificationKind {
     /// Your loan change request was decided (`decision` = APPLIED / APPROVED / NOT_APPLIED /
     /// REJECTED, T-0154).
     LoanChangeDecided,
+    /// Your loans would take more of your wage than the limit: say whether you agree (T-0228).
+    LoanConsentAsked,
+    /// The employee answered about a loan you requested for him (`decision` = AGREED / REFUSED, T-0228).
+    LoanConsentAnswered,
     /// The month ended and days of yours still need something (`period` = the attendance month;
     /// daily scan, T-0149).
     AttendanceOpenDays,
@@ -107,7 +111,7 @@ pub enum NotificationKind {
     CustodyReturnDue,
     /// An item was expected back on `due_date` and is still with the employee (daily scan, T-0154).
     CustodyReturnOverdue,
-    /// You were charged for a damaged or lost item (`due_date` = the last day to object, T-0154).
+    /// You were charged for a damaged or lost item: your time to object starts when you open the case (T-0154).
     CustodyCharged,
     /// An employee objected to a charge for a custody item (never his text, T-0154).
     CustodyChargeObjected,
@@ -135,7 +139,7 @@ pub enum NotificationKind {
 }
 
 impl NotificationKind {
-    pub const ALL: [NotificationKind; 54] = [
+    pub const ALL: [NotificationKind; 56] = [
         NotificationKind::ApprovalWaiting,
         NotificationKind::RequestApproved,
         NotificationKind::RequestRejected,
@@ -169,6 +173,8 @@ impl NotificationKind {
         NotificationKind::LoanCarried,
         NotificationKind::LoanCompleted,
         NotificationKind::LoanChangeDecided,
+        NotificationKind::LoanConsentAsked,
+        NotificationKind::LoanConsentAnswered,
         NotificationKind::AttendanceOpenDays,
         NotificationKind::AttendanceConfirmed,
         NotificationKind::AttendanceDifferenceAdded,
@@ -227,6 +233,8 @@ impl NotificationKind {
             NotificationKind::LoanCarried => "LOAN_CARRIED",
             NotificationKind::LoanCompleted => "LOAN_COMPLETED",
             NotificationKind::LoanChangeDecided => "LOAN_CHANGE_DECIDED",
+            NotificationKind::LoanConsentAsked => "LOAN_CONSENT_ASKED",
+            NotificationKind::LoanConsentAnswered => "LOAN_CONSENT_ANSWERED",
             NotificationKind::AttendanceOpenDays => "ATTENDANCE_OPEN_DAYS",
             NotificationKind::AttendanceConfirmed => "ATTENDANCE_CONFIRMED",
             NotificationKind::AttendanceDifferenceAdded => "ATTENDANCE_DIFFERENCE_ADDED",
@@ -348,8 +356,7 @@ pub struct NotificationParams {
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub letter_type: Option<String>,
     /// Expiry / contract end / probation end date; CUSTODY_*: the date the asset was handed over,
-    /// CUSTODY_REQUEST_WAITING / _CLOSED: the day wanted, CUSTODY_RETURN_*: the expected return,
-    /// CUSTODY_CHARGED: the last day to object;
+    /// CUSTODY_REQUEST_WAITING / _CLOSED: the day wanted, CUSTODY_RETURN_*: the expected return;
     /// VIOLATION_RECORDED: the last day of the statement window; OBJECTION_*: the answer deadline;
     /// LEAVE_CANCELLED: the first day of the leave; APPROVAL_REMINDER: the time limit of the step;
     /// SHORT_ABSENCE_WITHDRAWN: the day of the absence.

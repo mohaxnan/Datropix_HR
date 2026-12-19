@@ -15,6 +15,9 @@ use db::testing::TestDb;
 use kernel::{AppError, CivilDate, ErrorCode, FakeClock, Money, PageRequest, TenantContext};
 use loans::loans::PayoutMethod;
 use payroll::Payroll;
+use payroll::open_payments::{
+    self, OpenSalary, OpenSalaryFilter, OpenSalaryPage, OpenSalaryStatus,
+};
 use payroll::payments::{
     self, PayslipPayment, RunPaymentItem, RunPaymentState, RunPayments, SalaryPaymentAction,
     SalaryPaymentEventKind, SalaryPaymentInput, SalaryPaymentStatus, SalaryPaymentTarget,
@@ -1212,5 +1215,145 @@ async fn a_signed_sheet_does_not_silence_the_employee() {
          WHERE run_id = $1 AND employee_id = $2 AND closed_at IS NULL";
     let state = database_refuses(&w, PAID_AGAIN, run, w.people[E1]).await;
     assert_eq!(state.as_deref(), Some("23514"));
+    w.db.drop_database().await;
+}
+
+// --- T-0231: who is still due over all months --------------------------------------------------------
+
+async fn still_due(w: &World, filter: &OpenSalaryFilter, page: &PageRequest) -> OpenSalaryPage {
+    open_payments::list(&w.module, &caller(&w.officer), filter, page)
+        .await
+        .unwrap()
+}
+
+/// Month and employee code of the rows.
+fn who(items: &[OpenSalary]) -> Vec<(&str, &str)> {
+    items
+        .iter()
+        .map(|item| (item.month.as_str(), item.employee.employee_code.as_str()))
+        .collect()
+}
+
+#[tokio::test]
+async fn who_is_still_due_is_one_list_over_the_months() {
+    use OpenSalaryStatus::{Due, NotReceived};
+    let w = world().await;
+    let october = locked(&w, "2026-10").await;
+    let november = locked(&w, "2026-11").await;
+    // Not locked, so nobody is due yet.
+    calculated(&w, "2026-12").await;
+    let everybody = OpenSalaryFilter::default;
+    let whole = PageRequest::new(None, None).unwrap();
+
+    // Nobody without a net pay above zero is in it, the oldest month comes first.
+    let start = still_due(&w, &everybody(), &whole).await;
+    let (oct, nov) = ("2026-10", "2026-11");
+    assert_eq!(
+        who(&start.items),
+        [
+            (oct, "E1"),
+            (oct, "E2"),
+            (oct, "HR1"),
+            (nov, "E1"),
+            (nov, "E2"),
+            (nov, "HR1")
+        ]
+    );
+    assert_eq!((start.due.salaries, start.people), (6, 3));
+    let of_runs = async || {
+        let (one, two) = (
+            page(&w, &w.hr, october).await.summary,
+            page(&w, &w.hr, november).await.summary,
+        );
+        let due = one.due.amount.halalas() + two.due.amount.halalas();
+        let denied = one.not_received.amount.halalas() + two.not_received.amount.halalas();
+        (due, denied)
+    };
+    let sums = |page: &OpenSalaryPage| {
+        (
+            page.due.amount.halalas(),
+            page.not_received.amount.halalas(),
+        )
+    };
+    assert_eq!(sums(&start), of_runs().await);
+    let row = &start.items[0];
+    assert_eq!((row.run_id, row.legal_entity_id), (october, w.entity));
+    assert_eq!((row.status, row.is_own), (Due, false));
+
+    // October is paid to E1 and E2; E1 says that nothing arrived. E2 is undone and due again.
+    let rows = page(&w, &w.hr, october).await;
+    let paid = record(&w, &w.hr, october, &transfer(targets(&rows, &[E1, E2])))
+        .await
+        .unwrap();
+    let now = still_due(&w, &everybody(), &whole).await;
+    assert_eq!(now.items.len(), 4);
+    let version = paid
+        .items
+        .iter()
+        .find(|item| item.employee.employee_id == w.people[E1])
+        .unwrap()
+        .version;
+    answer(&w, october, SalaryAnswer::NotReceived, version)
+        .await
+        .unwrap();
+    denied_on_20_december(&w).await;
+    let rows = page(&w, &w.hr, october).await;
+    undo(&w, &w.hr, october, targets(&rows, &[E2]))
+        .await
+        .unwrap();
+    let now = still_due(&w, &everybody(), &whole).await;
+    assert_eq!(now.items.len(), 6);
+    assert_eq!((now.due.salaries, now.not_received.salaries), (5, 1));
+    assert_eq!(sums(&now), of_runs().await);
+    assert_eq!(
+        (now.items[0].status, now.items[0].days_waiting),
+        (NotReceived, 22)
+    );
+    assert_eq!(now.items[1].status, Due);
+
+    // Filters; the sums follow them.
+    let count = async |filter: OpenSalaryFilter| still_due(&w, &filter, &whole).await.items.len();
+    let denied = |min_days| OpenSalaryFilter {
+        status: Some(NotReceived),
+        min_days: Some(min_days),
+        ..everybody()
+    };
+    assert_eq!(count(denied(22)).await, 1);
+    assert_eq!(count(denied(23)).await, 0);
+    let of_november = OpenSalaryFilter {
+        month: Some(nov.to_owned()),
+        legal_entity_id: Some(w.entity),
+        ..everybody()
+    };
+    assert_eq!(count(of_november).await, 3);
+    let search = |q: &str| OpenSalaryFilter {
+        q: Some(q.to_owned()),
+        ..everybody()
+    };
+    let his = still_due(&w, &search("e2"), &whole).await;
+    assert_eq!(who(&his.items), [(oct, "E2"), (nov, "E2")]);
+    assert_eq!((his.due.salaries, his.people), (2, 1));
+    assert_eq!(count(search("تجريبي")).await, 6);
+
+    // Pages: everybody once, also when somebody is paid in between.
+    let first = still_due(&w, &everybody(), &PageRequest::new(Some(2), None).unwrap()).await;
+    assert_eq!(who(&first.items), [(oct, "E1"), (oct, "E2")]);
+    let rows = page(&w, &w.hr, october).await;
+    record(&w, &w.hr, october, &transfer(targets(&rows, &[E2])))
+        .await
+        .unwrap();
+    let cursor = first.page.next_cursor().map(str::to_owned);
+    let rest = PageRequest::new(Some(50), cursor).unwrap();
+    let rest = still_due(&w, &everybody(), &rest).await;
+    assert_eq!(who(&rest.items)[0], (oct, "HR1"));
+    assert_eq!((rest.items.len(), rest.page.has_more()), (4, false));
+
+    let broken = PageRequest::new(None, Some("nonsense".to_owned())).unwrap();
+    let hr = caller(&w.hr);
+    let error = open_payments::list(&w.module, &hr, &everybody(), &broken).await;
+    assert_eq!(refused(error), invalid("cursor INVALID_VALUE"));
+    let employee = caller(&w.employee);
+    let error = open_payments::list(&w.module, &employee, &everybody(), &whole).await;
+    assert_eq!(refused(error).0, ErrorCode::Forbidden);
     w.db.drop_database().await;
 }

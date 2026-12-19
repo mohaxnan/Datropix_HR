@@ -1,0 +1,256 @@
+//! Locked payslips that took too much for sick leave (T-0228). Until T-0228 the tiers of Art. 117 were
+//! counted over the 365 days before each leave; the law counts them in a year that starts with the first
+//! sick leave ([`leave::law::tier_days`]). Almost always that takes less. Only a leave over the end of a
+//! sick year can push a later one into a lower tier than before: such a payslip paid more, is not listed, and
+//! nothing is taken back.
+//!
+//! What is compared are the leaves the payslip counted: as at the confirmation of its attendance sheet, else
+//! as at the lock or at its last correction. A leave that changed since is settled by its own difference or
+//! correction, so no money is shown twice.
+//!
+//! This is a list for HR, nothing more: no payslip changes and nothing is paid by it. HR opens the
+//! payslip and makes a correction ([`crate::corrections`]); its figures are the ones that count, and
+//! the payslip then leaves the list.
+
+use access::Caller;
+use chrono::{DateTime, NaiveDate, Utc};
+use kernel::{AppError, EmployeeRef, Money};
+use leave::law::{FULL_PAY_BP, PayTier};
+use leave::payroll::SickSpan;
+use serde::Serialize;
+use uuid::Uuid;
+
+use crate::calc::{DAYS_PER_MONTH_BASIS, PayLine, SICK_LEAVE_REDUCED, mul_div};
+use crate::corrections::{PayslipCorrectionWaitsFor, month_text, waits_for};
+use crate::payslips::PayslipFacts;
+use crate::{Payroll, RUN_READ, query_failed};
+
+/// A locked payslip that would have been higher.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct UnderpaidSickLeave {
+    /// Correct it at `/v1/payroll/runs/{run_id}/payslips/{employee.id}/corrections`.
+    pub run_id: Uuid,
+    /// `YYYY-MM`.
+    pub month: String,
+    pub employee: EmployeeRef,
+    /// What the payslip took for sick days, or its last correction that stands.
+    pub paid_deduction: Money,
+    /// What it should have taken.
+    pub right_deduction: Money,
+    /// `paid_deduction` − `right_deduction`, always > 0. The correction can differ when something else of the
+    /// month changed too.
+    pub difference: Money,
+    /// Who pays it once the correction is made.
+    pub waits_for: PayslipCorrectionWaitsFor,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct UnderpaidSickLeaveList {
+    /// The oldest month first, then by employee code.
+    pub items: Vec<UnderpaidSickLeave>,
+    /// The sum of `difference`.
+    pub total_difference: Money,
+}
+
+/// (run, employee, month start and end, locked or corrected at, lines that stand, full wage of a correction,
+/// facts)
+type Row = (
+    Uuid,
+    Uuid,
+    NaiveDate,
+    NaiveDate,
+    DateTime<Utc>,
+    serde_json::Value,
+    Option<i64>,
+    serde_json::Value,
+);
+
+/// The sick days of a payslip below full pay: days × share not paid, and the amount.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Taken {
+    weight: i64,
+    amount: i64,
+}
+
+fn taken(lines: &[PayLine]) -> Taken {
+    let mut taken = Taken {
+        weight: 0,
+        amount: 0,
+    };
+    for line in lines.iter().filter(|line| line.code == SICK_LEAVE_REDUCED) {
+        // A line without days was typed by hand: HR has decided about it.
+        if let (Some(days), Some(share)) = (line.quantity, line.rate_bp) {
+            taken.weight += days * i64::from(share);
+            taken.amount += line.amount;
+        }
+    }
+    taken
+}
+
+/// What the right tiers would have taken; `None` when it is not less than what was taken. The wage is the
+/// one of the payslip; a payslip from before it was stored is scaled from its own amount.
+fn right_amount(paid: Taken, right: &[PayTier], wage: Option<i64>) -> Option<i64> {
+    let weight_of = |tier: &PayTier| i64::from(tier.days) * i64::from(FULL_PAY_BP - tier.pay_bp);
+    let weight: i64 = right.iter().map(weight_of).sum();
+    if weight >= paid.weight {
+        return None;
+    }
+    let amount = match wage.filter(|wage| *wage > 0) {
+        Some(wage) => right
+            .iter()
+            .map(|tier| {
+                mul_div(
+                    i128::from(wage),
+                    i128::from(weight_of(tier)),
+                    DAYS_PER_MONTH_BASIS * i128::from(FULL_PAY_BP),
+                )
+            })
+            .sum(),
+        None => mul_div(
+            i128::from(paid.amount),
+            i128::from(weight),
+            i128::from(paid.weight),
+        ),
+    };
+    (amount < paid.amount).then_some(amount)
+}
+
+/// Needs `payroll.run.read`. Every locked payslip of the company that took more for sick leave than the sick
+/// year of Art. 117 allows and is not corrected yet. Reads only.
+pub async fn list(
+    module: &Payroll,
+    caller: &Caller<'_>,
+) -> Result<UnderpaidSickLeaveList, AppError> {
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, RUN_READ).await?;
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT p.run_id, p.employee_id, r.period_start, r.period_end, COALESCE(c.created_at, r.locked_at), \
+         COALESCE(c.right_lines, p.lines), c.monthly_wage, p.facts \
+         FROM payroll_payslips p JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
+         LEFT JOIN LATERAL (SELECT k.right_lines, k.monthly_wage, k.created_at FROM payroll_payslip_corrections k \
+             WHERE k.tenant_id = p.tenant_id AND k.run_id = p.run_id AND k.employee_id = p.employee_id \
+               AND k.cancel_reason IS DISTINCT FROM 'MISTAKE' ORDER BY k.seq DESC LIMIT 1) c ON true \
+         WHERE p.tenant_id = $1 AND r.status = 'LOCKED' AND p.lines @> $2 \
+         ORDER BY r.period_start, p.employee_code, p.run_id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(serde_json::json!([{ "code": SICK_LEAVE_REDUCED }]))
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(query_failed("read locked payslips with sick days"))?;
+
+    let mut read = Vec::with_capacity(rows.len());
+    for row in rows {
+        let facts: PayslipFacts =
+            serde_json::from_value(row.7.clone()).map_err(|_| AppError::internal())?;
+        read.push((row, facts));
+    }
+    let versions_of = |facts: &PayslipFacts| -> Vec<Uuid> {
+        let sheets = facts.attendance.iter().flat_map(|used| &used.sheets);
+        sheets.filter_map(|sheet| sheet.version_id).collect()
+    };
+    let versions: Vec<Uuid> = read
+        .iter()
+        .flat_map(|(_, facts)| versions_of(facts))
+        .collect();
+    let confirmed = attendance::sheet::versions_confirmed_at(&mut tx, &versions).await?;
+
+    let mut paid = Vec::with_capacity(read.len());
+    let mut spans = Vec::with_capacity(read.len());
+    for ((run_id, employee_id, from, to, closed_at, lines, wage, _), facts) in read {
+        let confirmed_at = versions_of(&facts)
+            .iter()
+            .filter_map(|version| confirmed.get(version).copied())
+            .max();
+        let lines: Vec<PayLine> =
+            serde_json::from_value(lines).map_err(|_| AppError::internal())?;
+        let employment = facts.employment;
+        spans.push(SickSpan {
+            employee_id,
+            first: employment.as_ref().map_or(from, |e| e.first_day.as_naive()),
+            last: employment.as_ref().map_or(to, |e| e.last_day.as_naive()),
+            closed_at: Some(confirmed_at.unwrap_or(closed_at)),
+        });
+        let wage = wage.or(employment.map(|e| e.monthly_wage));
+        paid.push((run_id, employee_id, from, taken(&lines), wage));
+    }
+    let tiers = leave::payroll::sick_reduced_in(&mut tx, &spans).await?;
+    let found: Vec<(Uuid, Uuid, NaiveDate, i64, i64)> = paid
+        .into_iter()
+        .zip(&tiers)
+        .filter_map(|((run_id, employee_id, from, paid, wage), right)| {
+            let right = right_amount(paid, right, wage)?;
+            Some((run_id, employee_id, from, paid.amount, right))
+        })
+        .collect();
+
+    let mut people: Vec<Uuid> = found.iter().map(|row| row.1).collect();
+    people.sort_unstable();
+    people.dedup();
+    let waits = waits_for(&mut tx, &people).await?;
+    let org = module.attendance.approvals.org.clone();
+    let names = org.names(&mut tx, &people).await?;
+    tx.commit().await?;
+
+    let mut total = 0;
+    let mut items = Vec::with_capacity(found.len());
+    for (run_id, employee_id, from, paid, right) in found {
+        total += paid - right;
+        items.push(UnderpaidSickLeave {
+            run_id,
+            month: month_text(from),
+            employee: names
+                .get(&employee_id)
+                .cloned()
+                .ok_or_else(AppError::internal)?,
+            paid_deduction: Money::from_halalas(paid),
+            right_deduction: Money::from_halalas(right),
+            difference: Money::from_halalas(paid - right),
+            waits_for: waits
+                .get(&employee_id)
+                .copied()
+                .unwrap_or(PayslipCorrectionWaitsFor::NextRun),
+        });
+    }
+    Ok(UnderpaidSickLeaveList {
+        items,
+        total_difference: Money::from_halalas(total),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tier(days: i32, pay_bp: i32) -> PayTier {
+        PayTier { days, pay_bp }
+    }
+
+    /// TC-SL-05 on a wage of 6,000.00: ten days at 75 % took 500.00.
+    #[test]
+    fn only_a_smaller_deduction_is_listed() {
+        let paid = Taken {
+            weight: 10 * 2_500,
+            amount: 50_000,
+        };
+        let wage = Some(600_000);
+        assert_eq!(right_amount(paid, &[], wage), Some(0));
+        assert_eq!(right_amount(paid, &[tier(4, 7_500)], wage), Some(20_000));
+        // Without the wage: the same, from the payslip's own amount.
+        assert_eq!(right_amount(paid, &[tier(4, 7_500)], None), Some(20_000));
+        // The same or more is no case for HR: nothing is taken back.
+        assert_eq!(right_amount(paid, &[tier(10, 7_500)], wage), None);
+        assert_eq!(right_amount(paid, &[tier(10, 0)], wage), None);
+        // Typed by hand: no days on the line.
+        let typed = Taken {
+            weight: 0,
+            amount: 0,
+        };
+        assert_eq!(right_amount(typed, &[], wage), None);
+    }
+}

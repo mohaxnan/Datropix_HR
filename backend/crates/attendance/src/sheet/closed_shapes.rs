@@ -268,6 +268,10 @@ pub struct SheetDifference {
     /// PENDING only: the salary month that ADD would use (`YYYY-MM`); null when there is none.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub target_month: Option<String>,
+    /// PENDING only: every salary month that may take it now (`YYYY-MM`), the earliest first (= `target_month`). Send
+    /// one as `salary_month` to choose another, for example when the earliest one will never have a pay run.
+    #[serde(default)]
+    pub open_months: Vec<String>,
     /// ADDED only (`YYYY-MM`).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub added_to_month: Option<String>,
@@ -316,6 +320,9 @@ pub struct SheetDifferenceInput {
     pub reason: Option<String>,
     /// The `facts_key` of the difference.
     pub facts_key: String,
+    /// With ADD only: one of `open_months`; `target_month` when it is left out.
+    #[serde(default)]
+    pub salary_month: Option<String>,
 }
 
 /// The caller's own month.
