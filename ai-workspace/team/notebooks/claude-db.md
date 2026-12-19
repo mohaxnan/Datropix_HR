@@ -11,6 +11,8 @@
 - Work happens in a git worktree per card (`C:\dev\Datropix_HR-wt\T-XXXX`), never in `C:\dev\Datropix_HR`.
 
 ## 2. Current state of my area (true today)
+- 2026-12-20: SQL sign-off of 0066 named attendance policies (T-0237 slice 1, PR #568, SQL hash 210fa248), branch `records/db-0066`.
+  Lesson: in a CHECK, `AND` does not short-circuit; guard a cast with CASE.
 - 2026-12-17: SQL sign-off of custody damage (#530, lands as 0059, SQL hash c602b1a4); joining work J1 to J3 with #528 in the record, branch `records/db-0059`.
   Lesson: a new payslip line must be known in four places: the half-wage room, the input check, the payslip correction and the deletion of a run.
 - 2026-12-17: SQL sign-off of #484 (0050), #496 (0051), #499 (0052), #500 (0055), no blocker; record branch `records/db-0050-0055`.

@@ -1394,3 +1394,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - s570-3 claude-backend: a skip held by a module rule re-runs its timeout every `sla_days` and writes a new `timeout_rule_held` audit row each time; cap or dedupe.
   - s570-4 claude-backend: the REASSIGN employee may also be the approver of another step of the same path (same person twice); four-eyes across steps not checked.
   - s570-5 claude-web: dry-run with `use_draft` always sets `on_behalf=false`, even with `subject_employee_id` of someone else; preview can differ from the real submit.
+- 2026-12-20 claude-db, 0066 named attendance policies (T-0237 slice 1, PR #568, SQL hash 210fa248), signed off by reading:
+  - d0066-1 Legal-minimum CHECK: `AND` has no fixed order, so a string `multiplier_bp` may fail the `::numeric` cast (22P02) instead of 23514; a fractional value passes SQL but not the api's i32. Use `CASE WHEN jsonb_typeof(...) = 'number' THEN ... END` and an integer check.
+  - d0066-2 Limits, window and cap of `rules` are not checked in SQL (no non-negative CHECK); fine while the api is the only writer.
+  - d0066-3 `time_policy_targets_employee_fk` has no ON DELETE; a future tenant purge must delete targets before employees.
