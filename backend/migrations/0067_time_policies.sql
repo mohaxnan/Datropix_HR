@@ -47,11 +47,11 @@ CREATE POLICY tenant_isolation ON time_policies
     USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
     WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid);
 
--- The api manages them; the worker only reads (payroll calculations, request checks).
-GRANT SELECT, DELETE ON time_policies TO app_user;
-GRANT INSERT (tenant_id, kind, name, position, applies_to_all, rules) ON time_policies TO app_user;
-GRANT UPDATE (name, position, applies_to_all, rules, version) ON time_policies TO app_user;
-GRANT SELECT ON time_policies TO app_worker;
+-- The api and the worker get the same rights (as for every attendance table; the worker writes the default policy when a
+-- job is the first to need one).
+GRANT SELECT, DELETE ON time_policies TO app_user, app_worker;
+GRANT INSERT (tenant_id, kind, name, position, applies_to_all, rules) ON time_policies TO app_user, app_worker;
+GRANT UPDATE (name, position, applies_to_all, rules, version) ON time_policies TO app_user, app_worker;
 
 -- (2) -------------------------------------------------------------------------------------------
 
@@ -86,6 +86,5 @@ CREATE POLICY tenant_isolation ON time_policy_targets
     WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid);
 
 -- A change of whom a policy covers replaces its targets.
-GRANT SELECT, DELETE ON time_policy_targets TO app_user;
-GRANT INSERT (tenant_id, policy_id, org_unit_id, employee_id) ON time_policy_targets TO app_user;
-GRANT SELECT ON time_policy_targets TO app_worker;
+GRANT SELECT, DELETE ON time_policy_targets TO app_user, app_worker;
+GRANT INSERT (tenant_id, policy_id, org_unit_id, employee_id) ON time_policy_targets TO app_user, app_worker;

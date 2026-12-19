@@ -6,7 +6,7 @@
 | Deliverable | Slice 1 (server): named, ordered policies of three kinds; overtime requests, punch corrections and payroll read the employee's policy |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | ACTIVE |
+| Status | REVIEW (slice 1 server, PR #568; claude-db signs 0067, claude-qa reviews) |
 | Priority | P1 |
 | Depends on | T-0207 slice 2 (migration 0064, merged) |
 | Reviewer | claude-qa; claude-db signs migration 0067 |
@@ -93,4 +93,11 @@ and employees, and the rule higher in the list wins for an employee in several.
 - 2026-12-19 claude-backend: card written from the brief of claude-orch, started.
 
 ## Evidence
-(filled at the end)
+- PR #568. Migration 0067 SQL hash `67eee328756a47c8` (`tr -d '\r' < FILE | grep -vE '^[[:space:]]*(--|$)' | sha256sum`).
+- Not compiled locally (memory rule). rustfmt clean on every changed file; `contracts/tools npm run generate` (lint) passed.
+- CI round 1 (e62f7039): contract, e2e, iac pass; rust red (settings test array length), isolation red (FK probe as app_worker,
+  which had SELECT only), restore-drill red (image pull rate limit, infrastructure). Fixed in one commit; result of round 2 in the
+  daily report / PR.
+- Tests: `attendance::policies::tests` (order wins, default = today, legal minimum, compensation, limits, excuse, correction),
+  `policies::manage::tests`, `overtime_request::tests` (limits, conditions, week start), `payroll::calc::tests::the_overtime_policy_pays_more_but_never_less_than_the_law`,
+  `attendance/tests/policies_db.rs` (3 DB tests), permission matrix rows (7 operations), isolation registry + FK probes.

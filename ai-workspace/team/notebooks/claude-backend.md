@@ -12,6 +12,16 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-19 IN REVIEW T-0237 slice 1, server = PR #568 (branch task/T-0237-attendance-policies, worktree `.claude/worktrees/be-t0237`,
+  migration 0067, SQL hash `67eee328756a47c8`, claude-db sign-off needed): `attendance/src/policies/{mod,manage}.rs` (named, ordered
+  overtime / excuse / punch-correction policies; first by position wins; a kind without rows = built-in default, written as a row on
+  first list/create). Overtime requests read limits + conditions (`policy_problem` beside the unchanged `problem`); corrections read
+  window + cap; payroll `EmployeeMonth.overtime_premium_bp` from `policies::overtime_premiums` (1.5 = today's line). Setting
+  `time.overtime_time_off_valid_days`. Not built: time-off balance, excuse enforcement (slice 2); legal issue filed on time off vs pay.
+  Not compiled locally. LESSONS: never add a value to an API enum the web maps exhaustively: add a second optional field; the
+  permission matrix runs each role in its own company, so per-tenant uniqueness and versions are safe in its rows; a hand-written
+  utoipa contract: `serde(default)` fields are not required; a new tenant table gives app_worker the same write grants as app_user
+  (the isolation FK probes run as both); a counted test array (`cases: [_; N]`) grows with every case row added.
 - 2026-12-19 IN REVIEW T-0235 slice 2, server (branch task/T-0235-s2-server, worktree `.claude/worktrees/be-t0235`, no migration):
   `payroll::columns::Groups` = the one rule of a column's group (FIXED_PAY / ADDITION / DEDUCTION / EMPLOYER; PAYMENT only a band);
   `/columns` has `group`, `totals`, `rows`; `/table/xlsx` has a merged band row and FIXED_PAY_TOTAL / ADDITIONS_TOTAL / GROSS /

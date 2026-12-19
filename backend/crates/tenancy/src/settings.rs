@@ -2024,7 +2024,7 @@ mod tests {
 
     #[test]
     fn value_checks() {
-        let cases: [(&str, Value, Result<(), &str>); 65] = [
+        let cases: [(&str, Value, Result<(), &str>); 68] = [
             (CASH_EXEMPTION_REFERENCE, json!(""), Ok(())),
             (CASH_EXEMPTION_REFERENCE, json!("M-1448/12"), Ok(())),
             (
