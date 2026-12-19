@@ -18,6 +18,8 @@ import type {
   Payslip,
   PayslipEmployee,
   RunColumn,
+  RunColumnGroup,
+  RunGroupTotals,
   RunEntry,
   RunEntriesInput,
   RunEntryInput,
@@ -533,8 +535,51 @@ function runColumns(db: PayrollDb, slips: readonly Payslip[]): RunColumn[] {
       counted.add(key);
     }
   }
-  const order = ['EARNING', 'DEDUCTION', 'EMPLOYER'];
-  return [...columns.values()].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
+  const grouped = [...columns.values()].map((column): RunColumn => ({ ...column, group: groupOf(db, column) }));
+  const order: RunColumnGroup[] = ['FIXED_PAY', 'ADDITION', 'DEDUCTION', 'EMPLOYER'];
+  return grouped.sort((a, b) => order.indexOf(a.group!) - order.indexOf(b.group!));
+}
+
+/**
+ * The server's group of an item (`payroll::columns::Groups`, T-0235): an earning of the contract or of a company
+ * component is salary; every other earning is an addition.
+ */
+function groupOf(db: PayrollDb, { code, kind }: Pick<RunColumn, 'code' | 'kind'>): RunColumnGroup {
+  if (kind === 'DEDUCTION') return 'DEDUCTION';
+  if (kind === 'EMPLOYER') return 'EMPLOYER';
+  return ['BASIC', 'HOUSING', 'OTHER'].includes(code) || db.components.some((component) => component.code === code) ? 'FIXED_PAY' : 'ADDITION';
+}
+
+/** The sums of the groups of one payslip, from its stored totals and its lines, as the server adds them. */
+function groupTotals(db: PayrollDb, slip: Payslip): RunGroupTotals {
+  const fixed = slip.lines
+    .filter((line) => line.kind === 'EARNING' && groupOf(db, line) === 'FIXED_PAY')
+    .reduce((sum, line) => sum + line.amount, 0);
+  return {
+    fixed_pay: fixed,
+    additions: slip.gross_amount - fixed,
+    gross: slip.gross_amount,
+    deductions: slip.deduction_amount,
+    net: slip.net_amount,
+    employer: slip.employer_contribution,
+  };
+}
+
+/** `GET …/columns` as a whole: the columns, the run's sums by group and each payslip's, by employee code. */
+export function runColumnsOf(db: PayrollDb, runId: string, slips: readonly Payslip[]) {
+  const rows = [...slips].sort((a, b) => a.employee_code.localeCompare(b.employee_code)).map((slip) => ({ employee_id: slip.employee_id, totals: groupTotals(db, slip) }));
+  const totals = rows.reduce<RunGroupTotals>(
+    (sum, { totals: row }) => ({
+      fixed_pay: sum.fixed_pay + row.fixed_pay,
+      additions: sum.additions + row.additions,
+      gross: sum.gross + row.gross,
+      deductions: sum.deductions + row.deductions,
+      net: sum.net + row.net,
+      employer: sum.employer + row.employer,
+    }),
+    { fixed_pay: 0, additions: 0, gross: 0, deductions: 0, net: 0, employer: 0 },
+  );
+  return { run_id: runId, columns: runColumns(db, slips), totals, rows };
 }
 
 /** `GET /v1/payroll/entry-names`: the listed types, then the remembered names, of one kind. */
@@ -955,7 +1000,7 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
     http.get('*/v1/payroll/runs/:runId/columns', ({ params }) => {
       const run = findRun(String(params.runId));
       if (!run) return error(404, 'NOT_FOUND');
-      return HttpResponse.json({ run_id: run.id, columns: runColumns(db, db.payslips.get(run.id) ?? []) });
+      return HttpResponse.json(runColumnsOf(db, run.id, db.payslips.get(run.id) ?? []));
     }),
     http.get('*/v1/payroll/runs/:runId/payslips', ({ params, request }) => {
       if (!findRun(String(params.runId))) return error(404, 'NOT_FOUND');

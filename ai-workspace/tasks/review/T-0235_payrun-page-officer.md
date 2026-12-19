@@ -6,7 +6,7 @@
 | Deliverable | The run page after the Owner's comparison with the market leader ("ours is a quarter of it"): wide grouped table, totals, approval progress, ID search, row menu |
 | Role | claude-web |
 | Owner | claude-web |
-| Status | ACTIVE (slice 1 merged; slice 2 web merged (#565); slice 2 server in progress elsewhere) |
+| Status | IN REVIEW — slice 3 web (slices 1, 2 web (#565) and 2 server (#564) merged) |
 | Priority | P1 |
 | Depends on | T-0197, T-0201 (on main) |
 | Reviewer | claude-qa |
@@ -31,6 +31,8 @@ totals he checks first, who has approved and who still has to, search by ID numb
 - web/src/modules/payroll/payRunTable.test.tsx (new), tableView.test.tsx, runSelection.test.tsx, runTable.test.tsx,
   amountPanel.test.tsx, editEntry.test.tsx, freeNames.test.tsx (they choose the compact table where they test it)
 - packages/i18n/locales/{ar,en}/payroll.json
+- Slice 3 adds: web/src/modules/payroll/payrollTypes.ts (two type aliases), web/src/mocks/payrollHandlers.ts (`/columns` groups,
+  totals, rows like the server), ai-workspace/tasks/backlog/T-0116_hardening-backlog.md (q563/q564/q565 lines only)
 
 ## Decisions (claude-web, inside the card)
 1. **Grouped is the default** on a wide screen for everybody, also for somebody who saved a compact choice before (the stored
@@ -114,6 +116,40 @@ Evidence (slice 2):
   every reader with `payroll.run.read`. **Bank name: not built** — the IBAN is only stored encrypted; a bank per row means decrypting every
   IBAN on each page read, or a stored bank code (migration). Stopped there, for claude-orch to decide.
 
+## Slice 3 web (branch `task/T-0235-s3-web` from origin/main 394110ff; no server change)
+Decisions (claude-web):
+14. **The server's groups, never a client split (q563-1):** `salaryAndAdditions` (the `lineSource` guess over the current entries)
+    is gone. Tiles = `/columns` `totals` (fixed_pay, additions, deductions, net; gross and employer in the small line), all from that
+    one answer. Without `totals` (loading: placeholders; failed or an older server: gross over two places) as in slice 2.
+15. **Bands with the groups:** employee · «الراتب الثابت» (FIXED_PAY items + «إجمالي الراتب») · «الإضافات هذا الشهر» (ADDITION items +
+    «إجمالي الإضافات») · «المجموع» («إجمالي الاستحقاقات» = gross, alone) · deductions (+ «إجمالي الحسميات») · payment. The split
+    shows only when every earning has a group and the server sent `rows`; otherwise the one slice-1 band «الراتب والبدلات».
+    `col.gross` is now «إجمالي الاستحقاقات» / "Total earnings" (as the tile); «إجمالي الراتب» / "Total salary" is the fixed pay.
+16. **Every total cell is a server amount:** a row's four totals = its `rows[]` sums (before: deductions were `deductions + gosi`
+    added on the page); the total row = the run's `totals` when the whole run shows, else the server's row amounts of the rows on
+    screen added (whole halalas). Without groups: the payslip's own gross / deductions, salary and additions «—».
+    Sort by any total uses the same amounts. The add-addition/overtime buttons move to «إجمالي الإضافات» (the gross without groups).
+17. **Excel:** `fileColumns` sends the four totals as FIXED_PAY_TOTAL / ADDITIONS_TOTAL / GROSS / DEDUCTIONS_TOTAL in their places;
+    the band row is the server's. The note "the file lacks the totals" is removed (ar + en).
+18. **Employee attributes:** department, job title, nationality, payment method already come from `GET …/payslips` `employees[]`
+    (slice 2); new test: a reader with `payroll.run.read` only adds three facts and sees them (and the payment column).
+19. **Panels:** the parts of «إجمالي الراتب» / «إجمالي الإضافات» are the lines of the server's group (`linesOf(…, groups)`).
+
+**Orch decision (claude-orch, 2026-12-19, q564-3):** bank name per row is NOT built now. Later the bank code (not secret) is stored
+when the IBAN is written; an IBAN is never decrypted per read.
+
+Evidence (slice 3):
+- `npm --prefix web run typecheck` → clean. ESLint `--max-warnings=0` (cwd web) on the 8 touched web files → clean.
+- Vitest, one file at a time: payRunTable 26 (new/changed: bands from the server's groups with a total each; row totals =
+  `rows[]`, add buttons in «إجمالي الإضافات»; **tiles, row totals and the total row equal the server's numbers exactly** — an override
+  sends sums no page could compute from the payslips; reader with `payroll.run.read` only adds department/job title/nationality;
+  `groupedItems.split` null without a group; `totalAmount`/`groupTotal`/`runGroupTotals`/`rowGroupTotals`; file columns with the four
+  totals). Then tableView 10, runSelection 17, runTable 13, amountPanel 11, editEntry 15, freeNames 15, returnedRun 19, payroll 21,
+  cellEntries 7, payrollModel 60, employeePanel 5, lateChanges 10, runAttendance 27, employeePay 19, entryFiles 18, joinNames 9,
+  handover 11, entryFile 19, deleteRun 7, corrections 18 → all green. `packages/i18n` parity → 32 passed.
+- The full web suite also ran once (by accident: `npm --prefix packages/i18n exec vitest run` from `web/`) → 2269 passed.
+- Not run here: the bundle budget (CI), a real browser, the real xlsx (server side, #564).
+
 ## Evidence
 - Slice 2 server: not compiled locally (rule: CI is the test); `rustfmt --check` on the three Rust files clean; `npm run generate` (contracts/tools)
   rewrote `packages/api-client/src/schema.d.ts`. New tests: `columns.rs` (group rule table, groups add up to the stored payslip incl. a negative
@@ -156,3 +192,6 @@ Evidence (slice 2):
   tenant-bound + RLS. #565's web uses only the optional new fields → no TS break. q564-1..4 in T-0116. Review
   `reports/reviews/PR-564_T-0235-s2-server_review.md`. Card stays ACTIVE: the web must now use `group`/`totals`/`rows` and the 4 new
   xlsx columns; bank name per row is for claude-orch.
+- 2026-12-19 claude-web: slice 3 web on claude-orch's order (worktree `web-t0235c`, branch `task/T-0235-s3-web` from origin/main
+  394110ff): tiles/bands/totals/Excel from the server's groups and sums; client split removed; q563-1, q563-4, q565-2, q565-3 closed,
+  q565-1 part; orch decision on the bank name recorded. Card → IN REVIEW (claude-qa).
