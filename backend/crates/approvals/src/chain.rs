@@ -18,6 +18,12 @@ pub const MAX_MANAGER_LEVEL: u8 = 5;
 
 /// The field error of a timeout or a missing-approver rule on a step the system decides.
 pub const NOT_FOR_AUTOMATIC_STEP: &str = "NOT_FOR_AUTOMATIC_STEP";
+/// The field error of a REASSIGN without its employee.
+pub const REQUIRED: &str = "REQUIRED";
+/// The field error of a REASSIGN step without a timeout (`sla_days` 0: it would never fire).
+pub const REQUIRED_FOR_REASSIGN: &str = "REQUIRED_FOR_REASSIGN";
+/// The field error of a named employee on a step whose timeout does not reassign (T-0236).
+pub const ONLY_FOR_REASSIGN: &str = "ONLY_FOR_REASSIGN";
 
 /// Who decides a step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -64,6 +70,10 @@ pub enum OnTimeout {
     /// Skip the step even when it is the last one, which approves the request: the company's explicit
     /// choice on this step (T-0147).
     AutoApprove,
+    /// Hand the step to the named employee of the step (`reassign_to_membership_id`, T-0236). When he
+    /// is a party of the request, has left or holds the step already: ESCALATE. One choice per step,
+    /// so never together with a skip.
+    Reassign,
 }
 
 /// One step of a chain (stored as JSON in the chain and copied into each request at submit).
@@ -90,6 +100,9 @@ pub struct StepSpec {
     /// so a request never ends without a decider.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub if_no_actor: Option<IfNoActor>,
+    /// `on_timeout` REASSIGN only: the active employee who takes the step after `sla_days`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reassign_to_membership_id: Option<Uuid>,
 }
 
 /// What happens when a step has no approver.
@@ -148,6 +161,26 @@ pub fn validate_steps(steps: &[StepSpec]) -> Result<(), AppError> {
             }
             if step.if_no_actor.is_some() {
                 problems.push(field_error(at("if_no_actor"), NOT_FOR_AUTOMATIC_STEP));
+            }
+            if step.on_timeout == OnTimeout::Reassign {
+                problems.push(field_error(at("on_timeout"), NOT_FOR_AUTOMATIC_STEP));
+            }
+        }
+        // REASSIGN names its employee and waits for some days; nobody is named for another choice
+        // (a skip and a hand-over are never both on one step).
+        match (step.on_timeout, step.reassign_to_membership_id) {
+            (OnTimeout::Reassign, None) => {
+                problems.push(field_error(at("reassign_to_membership_id"), REQUIRED));
+            }
+            (OnTimeout::Reassign, Some(_)) if step.sla_days == 0 && !step.actor.is_automatic() => {
+                problems.push(field_error(at("sla_days"), REQUIRED_FOR_REASSIGN));
+            }
+            (OnTimeout::Reassign, Some(_)) | (_, None) => {}
+            (_, Some(_)) => {
+                problems.push(field_error(
+                    at("reassign_to_membership_id"),
+                    ONLY_FOR_REASSIGN,
+                ));
             }
         }
     }
@@ -262,6 +295,7 @@ mod tests {
             sla_days: 3,
             on_timeout: OnTimeout::Escalate,
             if_no_actor: None,
+            reassign_to_membership_id: None,
         };
         assert!(validate_steps(std::slice::from_ref(&ok)).is_ok());
         // T-0236: the manager line up to the fifth level.
@@ -326,6 +360,7 @@ mod tests {
             sla_days: 0,
             on_timeout: OnTimeout::Escalate,
             if_no_actor: None,
+            reassign_to_membership_id: None,
         };
         for actor in [StepActor::AutoApprove, StepActor::AutoReject] {
             assert!(actor.is_automatic());
@@ -366,6 +401,72 @@ mod tests {
         )
         .unwrap();
         assert_eq!(parsed.actor, StepActor::AutoReject);
+    }
+
+    #[test]
+    fn reassign_names_its_employee_waits_and_never_goes_with_a_skip() {
+        let to = Uuid::now_v7();
+        let base = StepSpec {
+            actor: StepActor::DirectManager,
+            membership_id: None,
+            role_code: None,
+            manager_level: Some(1),
+            sla_days: 3,
+            on_timeout: OnTimeout::Reassign,
+            if_no_actor: None,
+            reassign_to_membership_id: Some(to),
+        };
+        assert!(validate_steps(std::slice::from_ref(&base)).is_ok());
+        let bad = vec![
+            // REASSIGN without its employee.
+            StepSpec {
+                reassign_to_membership_id: None,
+                ..base.clone()
+            },
+            // Without a timeout it would never fire.
+            StepSpec {
+                sla_days: 0,
+                ..base.clone()
+            },
+            // An employee named next to a skip: one or the other.
+            StepSpec {
+                on_timeout: OnTimeout::AutoSkip,
+                ..base.clone()
+            },
+            StepSpec {
+                on_timeout: OnTimeout::Escalate,
+                ..base.clone()
+            },
+            // The system's own step never waits, so it hands nothing over.
+            StepSpec {
+                actor: StepActor::AutoApprove,
+                manager_level: None,
+                sla_days: 0,
+                ..base.clone()
+            },
+        ];
+        let found: Vec<(String, String)> = validate_steps(&bad)
+            .unwrap_err()
+            .details
+            .into_iter()
+            .map(|d| (d.field, d.code))
+            .collect();
+        let expected = [
+            ("steps[0].reassign_to_membership_id", REQUIRED),
+            ("steps[1].sla_days", REQUIRED_FOR_REASSIGN),
+            ("steps[2].reassign_to_membership_id", ONLY_FOR_REASSIGN),
+            ("steps[3].reassign_to_membership_id", ONLY_FOR_REASSIGN),
+            ("steps[4].on_timeout", NOT_FOR_AUTOMATIC_STEP),
+        ];
+        assert_eq!(
+            found,
+            expected.map(|(field, code)| (field.to_owned(), code.to_owned()))
+        );
+        // Stored JSON: the new value and field round-trip; older steps without it still read.
+        let json = serde_json::to_value(&base).unwrap();
+        assert_eq!(json["on_timeout"], "REASSIGN");
+        assert_eq!(json["reassign_to_membership_id"], json!(to));
+        assert_eq!(serde_json::from_value::<StepSpec>(json).unwrap(), base);
     }
 
     #[test]

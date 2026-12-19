@@ -40,10 +40,14 @@
     "PERSON": "A specific person",
     "ROLE": "A role",
     "DIRECT_MANAGER": "Direct manager",
-    "DIRECT_MANAGER_2": "Manager's manager",
+    "DIRECT_MANAGER_2": "Second-level manager",
     "DIRECT_MANAGER_3": "Third-level manager",
     "DEPARTMENT_HEAD": "Department head",
-    "roleNamed": "Role: {{role}}"
+    "roleNamed": "Role: {{role}}",
+    "DIRECT_MANAGER_4": "Fourth-level manager",
+    "DIRECT_MANAGER_5": "Fifth-level manager",
+    "AUTO_APPROVE": "The system approves it",
+    "AUTO_REJECT": "The system rejects it"
   },
   "timeout": {
     "ESCALATE": "Escalate",
@@ -468,16 +472,16 @@
   "chains": {
     "title": "Approval paths · {{name}}",
     "back": "Request types",
-    "rule": "The highest active path whose condition matches the request is used. Changes apply to new requests only; current requests keep their path.",
+    "rule": "Published paths are checked in order from the top. The first one whose condition matches the request applies, and the ones after it are not looked at. Change the order with the arrows. Changes apply to new requests only; current requests keep their path.",
     "add": "Add approval path",
     "caption": "Approval paths",
     "col": {
-      "priority": "Priority",
       "name": "Path",
       "condition": "Condition",
       "steps": "Steps",
       "state": "State",
-      "actions": "Actions"
+      "actions": "Actions",
+      "order": "Order"
     },
     "active": "Active",
     "inactive": "Inactive",
@@ -492,15 +496,10 @@
     "formTitleEdit": "Edit {{name}}",
     "appliesNew": "Changes apply to new requests only. Current requests keep their existing path.",
     "field": {
-      "name": "Path name",
-      "priority": "Priority",
-      "active": "Active"
-    },
-    "hint": {
-      "priority": "0–10000. Higher wins. Two active paths of a type can't share a priority."
+      "name": "Path name"
     },
     "priorityInvalid": "Enter a whole number from 0 to 10000.",
-    "priorityTaken": "Another active path of this type already has this priority.",
+    "priorityTaken": "The path can't go in this place because another published path holds it. Save it as a draft, then order it with the arrows in the paths list.",
     "condition": "Condition",
     "noCondition": "No condition (applies to all requests)",
     "addCondition": "Add condition",
@@ -543,7 +542,13 @@
     "moved": "Step moved to position {{n}}.",
     "stepActor": "Approver",
     "managerLevel": "Manager level",
-    "managerLevelOption": "Level {{n}}",
+    "managerLevelOption": {
+      "1": "Direct manager",
+      "2": "Level 2 (the direct manager's manager)",
+      "3": "Level 3",
+      "4": "Level 4",
+      "5": "Level 5"
+    },
     "sla": "Time limit (days)",
     "slaHint": "0 = no time limit. At most 90.",
     "slaInvalid": "Enter a whole number from 0 to 90.",
@@ -555,7 +560,7 @@
       "ESCALATE": "Send to the HR admin",
       "SKIP": "Skip this step"
     },
-    "moneyNote": "This is a money request (payroll, loan or end of service): a person always approves it; it is never approved automatically when overdue. That is why \"Approve automatically\" and skipping the last step are not offered.",
+    "moneyNote": "This is a money request (payroll, loans or end of service): a person always approves it. So \"The system approves it\", \"Approve automatically\" on overdue, and \"skip\" on the last step are not offered.",
     "moneyNotAllowed": "Not allowed on a money request: money is never approved automatically.",
     "heads": {
       "checking": "Checking the department heads…",
@@ -569,7 +574,33 @@
       "open": "Show them on the organization chart",
       "openNewTab": "Show them on the organization chart (new tab)"
     },
-    "defaultName": "Default path"
+    "defaultName": "Default path",
+    "order": {
+      "newFirst": "A new path is added at the top of the list, so it is checked before the others. You can change its place after saving, in the paths list.",
+      "up": "Move {{name}} earlier",
+      "down": "Move {{name}} later",
+      "moved": "“{{name}}” is now in place {{n}}.",
+      "blocked": "The order couldn't be changed. Reload the page and try again.",
+      "shadowed": "A published path without a condition comes before other published paths: every request stops there, so the paths after it are never used. Move it to the end of the list.",
+      "neverApplies": "Never used: a path without a condition comes first"
+    },
+    "state": {
+      "legend": "Path state",
+      "draft": "Draft",
+      "draftHint": "Saved, but used for no request until you publish it.",
+      "published": "Published",
+      "publishedHint": "Checked with the other paths for every new request."
+    },
+    "managerLevelHint": "Counted up the employee's reporting line, from the direct manager.",
+    "ifNoActorManager": "This includes an employee whose reporting line doesn't reach this level.",
+    "ifNoActorManagerLast": "If the employee's reporting line doesn't reach this level, the step goes to the HR admin.",
+    "automatic": {
+      "approve": "The system approves this step the moment the request reaches it, and the request moves on. If it is the last step, the request is approved. This step has no time limit and no approver.",
+      "reject": "The system rejects the request the moment it reaches this step; no later step runs. Use it with the path condition to turn down what the company does not accept.",
+      "short": "The system decides it as soon as the request reaches it"
+    },
+    "moneyNoAutoApprove": "The system never approves a step of a money request. Choose who approves it.",
+    "moneyNoAutoApproveHint": "Money requests don't offer \"The system approves it\"; automatic rejection is available."
   },
   "rd": {
     "new_type": "New request type",
@@ -950,7 +981,12 @@
         "self_actor": "The approver is the requester; the step goes to the HR admin.",
         "no_department_head": "No department head can approve, in the employee’s department or above it; the step goes to the HR admin.",
         "skipped": "No approver for this step; it will be skipped.",
-        "skipped_department_head": "No department head can approve, in the employee’s department or above it; the step will be skipped."
+        "skipped_department_head": "No department head can approve, in the employee’s department or above it; the step will be skipped.",
+        "no_manager": "The employee's reporting line doesn't reach this level; the step goes to the HR admin.",
+        "skipped_manager": "The employee's reporting line doesn't reach this level; the step will be skipped.",
+        "auto_approved": "The system approves this step automatically.",
+        "auto_rejected": "The system rejects the request at this step; no steps follow.",
+        "auto_held": "The system can't approve this step (a money request, or a rule of the module concerned); it goes to the HR admin."
       },
       "answer_errors_one": "{{count}} answer a real submit would refuse",
       "answer_errors_other": "{{count}} answers a real submit would refuse",

@@ -127,7 +127,8 @@ pub fn step_problems(steps: &[StepSpec]) -> Vec<FieldError> {
         let auto = match step.on_timeout {
             OnTimeout::AutoApprove => true,
             OnTimeout::AutoSkip => last,
-            OnTimeout::Escalate | OnTimeout::Delegate => false,
+            // A hand-over to a named person approves nothing.
+            OnTimeout::Escalate | OnTimeout::Delegate | OnTimeout::Reassign => false,
         };
         if auto {
             problems.push(refused(i, "on_timeout"));
@@ -187,6 +188,7 @@ mod tests {
             sla_days: 2,
             on_timeout,
             if_no_actor,
+            reassign_to_membership_id: None,
         }
     }
 
@@ -340,6 +342,7 @@ mod tests {
             sla_days: 0,
             on_timeout: OnTimeout::Escalate,
             if_no_actor: None,
+            reassign_to_membership_id: None,
         };
         let path = vec![
             system(StepActor::AutoApprove),

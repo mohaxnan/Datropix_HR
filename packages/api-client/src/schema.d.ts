@@ -7293,7 +7293,7 @@ export interface components {
         /** @description A chain (create and full replace). */
         ChainInput: {
             active: boolean;
-            /** @description Safe condition (`all` / `any` / `{field, op, value}`); null = matches everything (fallback). */
+            /** @description Safe condition (`all` / `any` / `{field, op, value}`); null = matches everything (fallback). Besides form and module facts, `request.on_behalf` (yes/no, set by the server: someone other than the employee filed it) is on every type. */
             condition?: Record<string, never> | null;
             /** @description 1–200 characters. */
             name: string;
@@ -11322,10 +11322,10 @@ export interface components {
          */
         ObjectionStatus: "SUBMITTED" | "ACCEPTED" | "AMENDED" | "REJECTED" | "WITHDRAWN";
         /**
-         * @description What happens when a step stays undecided for `sla_days`.
+         * @description What happens when a step stays undecided for `sla_days`. A skip passes the owning module's rules like a person's approval; refused → HR admin (`auto_held`). REASSIGN = the step's `reassign_to_membership_id` takes it (a party, someone who left or the holder himself → ESCALATE).
          * @enum {string}
          */
-        OnTimeout: "ESCALATE" | "AUTO_SKIP" | "DELEGATE" | "AUTO_APPROVE";
+        OnTimeout: "ESCALATE" | "AUTO_SKIP" | "DELEGATE" | "AUTO_APPROVE" | "REASSIGN";
         /** @description A changed day that no locked salary has paid or taken. */
         OpenAttendanceDifference: {
             /** @description What it is worth now; below zero = to be taken from the employee. Null while the month of the day has no payslip from its attendance sheet, and always with NOT_PRICED. */
@@ -15800,6 +15800,11 @@ export interface components {
              */
             membership_id?: string | null;
             on_timeout: components["schemas"]["OnTimeout"];
+            /**
+             * Format: uuid
+             * @description `on_timeout` REASSIGN only (then required, with `sla_days` > 0: `REQUIRED_FOR_REASSIGN`): the active member who takes the step after `sla_days`. Set with any other `on_timeout` → `ONLY_FOR_REASSIGN`; unknown or inactive → `NOT_FOUND`.
+             */
+            reassign_to_membership_id?: string | null;
             /** @description ROLE only, e.g. `hr_admin`. */
             role_code?: string | null;
             /**

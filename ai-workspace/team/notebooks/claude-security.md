@@ -12,6 +12,12 @@
 - Never review my own work.
 
 ## 2. Current state of my area (true today)
+- **2026-12-20 PR #570 T-0236 s2 server @ 5d579510: APPROVED + merged** (local --no-ff, noreply, own worktree reset to
+  origin/main da74f7e2; #569 had landed, card-log conflict only). Timeout skip asks module rules, REASSIGN in-tenant and
+  never to a party, `request.on_behalf` server-set. s570-1..5 in T-0116. Review
+  `reports/security/2026-12-20_PR570-T-0236-s2-timeout-reassign-review.md`. LESSON: after a merge with conflicts run
+  `git diff --check HEAD^1 HEAD` before committing (a stray `<<<<<<<` slipped in once); when main moved with web code,
+  grep for exhaustive `Record<Enum,…>` before trusting a widened enum.
 - **2026-12-17 PR #550 T-0154 0062 (told → objection period) @ 89c8e8d0: APPROVED + merged** (local --no-ff, noreply,
   worktree merge-550). s550-1..5 in T-0116. Review `reports/security/2026-12-17_PR550-T-0154-told-review.md`.
   LESSON: the claude-db "SQL hash" = SHA-256 of the migration after `sed 's/--.*$//' | grep -v '^[[:space:]]*$'`.

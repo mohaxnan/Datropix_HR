@@ -4710,6 +4710,7 @@ async fn approval_ids(db: &TestDb, tenant: TenantContext, target: Principal) -> 
                 sla_days: 0,
                 on_timeout: OnTimeout::Escalate,
                 if_no_actor: None,
+                reassign_to_membership_id: None,
             }],
             active: true,
         },

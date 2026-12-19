@@ -1453,3 +1453,7 @@
 - 2026-12-19: fast lane #566 (T-0235 slice 3 web) @ 92e97cb9 → APPROVE, merged locally (noreply) onto 394110ff; q566-1..3; card → done.
   Lesson: to prove "no money computed on the client", the test must feed the page server sums that cannot be derived from the
   payslips (odd numbers) and read them back in tiles, rows and total row — equal-by-coincidence data proves nothing.
+- 2026-12-20: fast lane #569 (T-0236 web designer: levels 1–5, AUTO_APPROVE/AUTO_REJECT, order arrows, draft/published) @ 8d92ad30
+  → APPROVE, merged locally (noreply) onto eed5bff6 (main unmoved); q569-1..4. Lesson: for a "system may not do X on money" rule on a
+  screen, check three layers — not offered, a stored value still shown and refused on the same field, and the server error mapped to
+  that field — then diff the sent shape against the server validator line by line (here `chain.rs` shape + NOT_FOR_AUTOMATIC_STEP).

@@ -10,6 +10,7 @@ import { NewRequestPage } from '../NewRequestPage';
 import { RequestDetailPage } from '../RequestDetailPage';
 import { RequestFormPage } from '../RequestFormPage';
 import { RequestTypesPage } from '../RequestTypesPage';
+import { fallbackKey } from './dryRunUi';
 import { FieldEditor } from './FieldEditor';
 import { RequestTypeDesigner } from './RequestTypeDesigner';
 
@@ -162,6 +163,46 @@ describe('Request type designer (spec 10 §3)', () => {
     expect(await screen.findByText('May submit')).toBeInTheDocument();
     expect(screen.getByText('مبلغ أكبر من 1,000 ر.س')).toBeInTheDocument();
     expect(screen.getByText('1 answer a real submit would refuse')).toBeInTheDocument();
+  });
+
+  it('says in the dry run which steps the system decides, and that it never approves money (T-0236)', async () => {
+    const { client, db } = mockApi();
+    const type = typeByName(db, 'Expense claim');
+    for (const chain of db.chains.filter((candidate) => candidate.request_type_id === type.id)) {
+      chain.steps = [
+        { actor: 'AUTO_APPROVE', sla_days: 0, on_timeout: 'ESCALATE' },
+        { actor: 'DIRECT_MANAGER', manager_level: 2, sla_days: 2, on_timeout: 'ESCALATE' },
+        { actor: 'AUTO_REJECT', sla_days: 0, on_timeout: 'ESCALATE' },
+        { actor: 'ROLE', role_code: 'hr_admin', sla_days: 2, on_timeout: 'ESCALATE' },
+      ];
+    }
+    window.history.replaceState(null, '', `/admin/request-types/${type.id}?tab=test`);
+    const { user, unmount } = renderScreen(<RequestTypeDesigner id={type.id} />, { client, locale: 'en' });
+    await user.selectOptions(await screen.findByLabelText(/^Expense type/), 'o1');
+    await user.type(screen.getByLabelText(/^Amount/), '1500');
+    await user.click(screen.getByRole('button', { name: 'Try it' }));
+    expect(await screen.findByText('The system approves this step automatically.')).toBeInTheDocument();
+    expect(screen.getByText('The system rejects the request at this step; no steps follow.')).toBeInTheDocument();
+    // After the rejection no step is listed.
+    expect(screen.queryByText(/^Step 4/)).not.toBeInTheDocument();
+    unmount();
+
+    // A money type: the system's approval is held for the HR admin.
+    Object.assign(type, { module: 'loans' });
+    const again = renderScreen(<RequestTypeDesigner id={type.id} />, { client, locale: 'en' });
+    await again.user.selectOptions(await screen.findByLabelText(/^Expense type/), 'o1');
+    await again.user.type(screen.getByLabelText(/^Amount/), '1500');
+    await again.user.click(screen.getByRole('button', { name: 'Try it' }));
+    expect(await screen.findByText(/The system can't approve this step/)).toBeInTheDocument();
+    expect(screen.queryByText('The system approves this step automatically.')).not.toBeInTheDocument();
+  });
+
+  it('names a reporting line shorter than the level a step asks for', () => {
+    const step = { actor: 'DIRECT_MANAGER', role_code: null, manager_level: 4, assignee_membership_id: null, assignee_role_code: 'hr_admin', assignee: null } as const;
+    expect(fallbackKey({ ...step, fallback_reason: 'no_actor' })).toBe('no_manager');
+    expect(fallbackKey({ ...step, fallback_reason: 'skipped' })).toBe('skipped_manager');
+    expect(fallbackKey({ ...step, manager_level: 1, fallback_reason: 'no_actor' })).toBe('no_actor');
+    expect(fallbackKey({ ...step, actor: 'AUTO_REJECT', manager_level: null, fallback_reason: 'auto_rejected' })).toBe('auto_rejected');
   });
 });
 

@@ -750,6 +750,15 @@ async fn check(
                     format!("chains[{}].steps[{i}]", chain.id),
                 ));
             }
+            // REASSIGN to someone who left since: the timeout escalates instead (T-0236).
+            if let Some(member) = step.reassign_to_membership_id
+                && !crate::org::is_active_member(tx, member).await?
+            {
+                warnings.push(issue(
+                    "INACTIVE_PERSON",
+                    format!("chains[{}].steps[{i}].reassign_to_membership_id", chain.id),
+                ));
+            }
         }
     }
     let members =
@@ -809,6 +818,12 @@ pub(crate) fn source_fits(
             .iter()
             .all(|item| source_fits(item, source, fields, custom)),
         Condition::Leaf(leaf) if leaf.source == source => {
+            // Facts the engine sets on every request (T-0236 G12), on every type.
+            if source == Source::Request
+                && crate::condition::SYSTEM_REQUEST_FACTS.contains(&leaf.key.as_str())
+            {
+                return crate::condition::system_fact_fits(leaf);
+            }
             if !form::is_field_key(&leaf.key) {
                 return !custom;
             }
@@ -1041,7 +1056,7 @@ pub async fn dry_run(
         .await?;
     crate::require_module_access(&mut tx, caller).await?;
     let me = caller.principal.membership_id;
-    let (subject_ref, requester) = if input.use_draft {
+    let (subject_ref, requester, on_behalf) = if input.use_draft {
         caller.require(&mut tx, TYPE_MANAGE).await?;
         let own = engine.org.subject_of_membership(&mut tx, me).await?;
         let subject_ref = input.subject_employee_id.or(own).ok_or_else(|| {
@@ -1056,11 +1071,11 @@ pub async fn dry_run(
                 AppError::validation(vec![field_error("subject_employee_id", "NOT_FOUND")])
             })?
             .membership_id;
-        (subject_ref, membership.unwrap_or(me))
+        (subject_ref, membership.unwrap_or(me), false)
     } else {
-        let (subject_ref, _) =
+        let (subject_ref, on_behalf) =
             resolve_subject(engine, &mut tx, caller, input.subject_employee_id).await?;
-        (subject_ref, me)
+        (subject_ref, me, on_behalf)
     };
     let request_type = find_type(&mut tx, input.request_type_id)
         .await?
@@ -1111,6 +1126,7 @@ pub async fn dry_run(
     let chains = chains_of(&mut tx, request_type.id).await?;
     let candidates: Vec<_> = chains.iter().map(candidate).collect();
     let employee = engine.org.facts(&mut tx, subject_ref).await?;
+    let facts = crate::condition::selection_facts(&facts, on_behalf);
     let chosen = select_chain(&candidates, &facts, &employee)
         .and_then(|chosen| chains.iter().find(|chain| chain.id == chosen.id));
     let mut steps = Vec::new();
@@ -1250,6 +1266,17 @@ mod tests {
             json!({"field": "employee.org_unit_id", "op": "eq", "value": "x"}),
             true
         ));
+        // T-0236 G12: "filed on behalf" is the engine's fact on every type, a yes/no.
+        for custom in [true, false] {
+            assert!(fits(
+                json!({"field": "request.on_behalf", "op": "eq", "value": true}),
+                custom
+            ));
+            assert!(!fits(
+                json!({"field": "request.on_behalf", "op": "eq", "value": "yes"}),
+                custom
+            ));
+        }
         let nested = Condition::parse(&json!({"all": [{"field": "request.f1", "op": "is_set"},
             {"any": [{"field": "request.f2", "op": "gt", "value": 1}]}]}))
         .unwrap();

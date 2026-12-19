@@ -81,6 +81,7 @@ pub fn approval_type() -> BuiltinType {
             sla_days: 2,
             on_timeout: OnTimeout::Escalate,
             if_no_actor: None,
+            reassign_to_membership_id: None,
         }],
     }
 }

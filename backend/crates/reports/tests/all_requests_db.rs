@@ -416,6 +416,7 @@ fn role_step(code: &str) -> StepSpec {
         sla_days: 0,
         on_timeout: OnTimeout::Escalate,
         if_no_actor: None,
+        reassign_to_membership_id: None,
     }
 }
 

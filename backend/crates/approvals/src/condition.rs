@@ -325,6 +325,31 @@ fn parse_leaf(
     })
 }
 
+/// `request.on_behalf`: true when the request was filed by someone other than the person it is for
+/// (T-0236 G12). The engine sets it when it chooses a path; it is never stored with the request and
+/// a module or form fact of that name is overwritten, so nobody can claim it.
+pub const ON_BEHALF: &str = "on_behalf";
+
+/// Facts the engine adds to every request when it chooses a path (not form fields, not module facts).
+pub const SYSTEM_REQUEST_FACTS: &[&str] = &[ON_BEHALF];
+
+/// The request facts a path condition reads: the stored ones plus the engine's own ([`ON_BEHALF`]).
+pub fn selection_facts(request: &Facts, on_behalf: bool) -> Facts {
+    let mut facts = request.clone();
+    facts.insert(ON_BEHALF.to_owned(), Value::Bool(on_behalf));
+    facts
+}
+
+/// Does a `request.*` leaf on a system fact compare it with a value of its type (a yes/no)?
+pub fn system_fact_fits(leaf: &Leaf) -> bool {
+    leaf.key == ON_BEHALF
+        && match &leaf.value {
+            Operand::None => true,
+            Operand::One(value) => matches!(value, Scalar::Bool(_)),
+            Operand::List(values) => values.iter().all(|value| matches!(value, Scalar::Bool(_))),
+        }
+}
+
 /// `^[a-z][a-z0-9_]{0,62}$`
 pub fn is_fact_key(key: &str) -> bool {
     let bytes = key.as_bytes();
@@ -569,5 +594,34 @@ mod tests {
         ] {
             assert!(validate_facts(&facts(bad.clone())).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn filed_on_behalf_is_a_fact_the_engine_sets_and_nobody_claims() {
+        let condition = json!({"field": "request.on_behalf", "op": "eq", "value": true});
+        let parsed = Condition::parse(&condition).unwrap();
+        let stored = facts(json!({"days": 3}));
+        assert!(parsed.matches(&selection_facts(&stored, true), &Facts::new()));
+        assert!(!parsed.matches(&selection_facts(&stored, false), &Facts::new()));
+        // A form or module fact of that name cannot claim it.
+        let claimed = facts(json!({"on_behalf": true}));
+        assert!(!parsed.matches(&selection_facts(&claimed, false), &Facts::new()));
+        // The stored facts are left as they were.
+        assert_eq!(selection_facts(&stored, true).get("days"), Some(&json!(3)));
+        assert!(!stored.contains_key(ON_BEHALF));
+        let leaf = |value: Value| match Condition::parse(&value).unwrap() {
+            Condition::Leaf(leaf) => leaf,
+            _ => unreachable!(),
+        };
+        assert!(system_fact_fits(&leaf(condition)));
+        assert!(system_fact_fits(&leaf(
+            json!({"field": "request.on_behalf", "op": "is_set"})
+        )));
+        assert!(!system_fact_fits(&leaf(
+            json!({"field": "request.on_behalf", "op": "eq", "value": 1})
+        )));
+        assert!(!system_fact_fits(&leaf(
+            json!({"field": "request.days", "op": "eq", "value": true})
+        )));
     }
 }

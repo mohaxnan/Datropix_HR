@@ -1,9 +1,13 @@
-import { CircleCheckIcon, CircleMinusIcon, LockIcon, PlusIcon } from 'lucide-react';
+import { ArrowDownIcon, ArrowUpIcon, BotIcon, CircleCheckIcon, LockIcon, PencilLineIcon, PlusIcon } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { SaveFailureMessage } from '@/components/states';
 import { InlineMessage } from '@/components/ui/field';
-import { conditionModel } from '../approvalsForms';
-import { type Chain, type FormField, type StepSpec, isMoneyType } from '../approvalsTypes';
+import { useApiClient } from '@/lib/api';
+import { type ApiFailure, callApi } from '@/lib/apiResult';
+import { approvalsApi } from '../approvalsApi';
+import { chainInputOf, chainOrder, conditionModel, reorderPlan, shadowedChains } from '../approvalsForms';
+import { type Chain, type FormField, type StepSpec, isAutomaticActor, isMoneyType } from '../approvalsTypes';
 import { Badge, TableRegion, tdClasses, thClasses, useChainName, usePick, useStepActorLabel } from '../approvalsUi';
 import { ChainDialog } from '../ChainDialog';
 import { useDirectory } from '../pickers';
@@ -59,16 +63,53 @@ export function PathsTab({ context }: { context: DesignerContext }) {
   const chainName = useChainName();
   const fields = conditionFields(form?.fields ?? []);
   const sentence = useConditionSentence(form?.fields ?? []);
+  const client = useApiClient();
   const [editing, setEditing] = useState<Chain | 'new' | null>(null);
-  const list = [...chains].sort((a, b) => b.priority - a.priority);
+  const [moving, setMoving] = useState(false);
+  const [moveFailure, setMoveFailure] = useState<ApiFailure | 'blocked' | null>(null);
+  const [moved, setMoved] = useState<string | null>(null);
+  const list = chainOrder(chains);
   // An active path without a condition catches every request; without one the engine's own fallback applies.
   const headPaths = list.filter((chain) => chain.active && chain.steps.some((step) => step.actor === 'DEPARTMENT_HEAD')).map((chain) => chainName(chain.name));
   const hasCatchAll = chains.some((chain) => chain.active && !chain.condition);
+  const shadowed = new Set(shadowedChains(chains));
 
   const stepLine = (step: StepSpec) =>
-    step.sla_days > 0
-      ? t('rd.step.timeout', { count: step.sla_days, action: t(`timeout.${step.on_timeout}`) })
-      : t('detail.stepNoSla');
+    isAutomaticActor(step.actor)
+      ? t('chains.automatic.short')
+      : step.sla_days > 0
+        ? t('rd.step.timeout', { count: step.sla_days, action: t(`timeout.${step.on_timeout}`) })
+        : t('detail.stepNoSla');
+
+  /** One place earlier or later: the saves run one after the other; the list follows each answer of the server. */
+  async function move(chain: Chain, delta: -1 | 1) {
+    const plan = reorderPlan(chains, chain.id, delta);
+    setMoveFailure(null);
+    setMoved(null);
+    if (!plan) {
+      setMoveFailure('blocked');
+      return;
+    }
+    setMoving(true);
+    let current = [...chains];
+    let failed = false;
+    for (const change of plan) {
+      const saved = current.find((candidate) => candidate.id === change.id)!;
+      const outcome = await callApi(() => approvalsApi.updateChain(client, saved.id, chainInputOf(saved, change.priority)));
+      if (!outcome.ok) {
+        setMoveFailure(outcome.failure);
+        failed = true;
+        break;
+      }
+      current = current.map((candidate) => (candidate.id === outcome.data.id ? outcome.data : candidate));
+    }
+    // Whatever the server took is shown, even after a failure half-way (the order stays valid: numbers never clash).
+    setChains(current);
+    setMoving(false);
+    if (failed) return;
+    const place = chainOrder(current).findIndex((candidate) => candidate.id === chain.id) + 1;
+    setMoved(t('chains.order.moved', { name: chainName(chain.name), n: place }));
+  }
 
   function saved(chain: Chain, isNew: boolean) {
     setEditing(null);
@@ -90,12 +131,21 @@ export function PathsTab({ context }: { context: DesignerContext }) {
       {headPaths.length > 0 ? <DepartmentHeadNotice paths={headPaths} /> : null}
       {isMoneyType(type) ? <InlineMessage tone="info">{t('chains.moneyNote')}</InlineMessage> : null}
       {fields.length > 0 ? <p className="text-xs text-muted-foreground">{t('rd.paths.fields_hint')}</p> : null}
+      {shadowed.size > 0 ? <InlineMessage tone="warning">{t('chains.order.shadowed', { count: shadowed.size })}</InlineMessage> : null}
+      {moveFailure === 'blocked' ? (
+        <InlineMessage tone="danger">{t('chains.order.blocked')}</InlineMessage>
+      ) : moveFailure ? (
+        <SaveFailureMessage failure={moveFailure} />
+      ) : null}
+      <div role="status" aria-live="polite" className="sr-only">
+        {moved}
+      </div>
       <TableRegion label={t('chains.caption')}>
         <table className="w-full text-sm">
           <caption className="sr-only">{t('chains.caption')}</caption>
           <thead className="bg-muted text-muted-foreground">
             <tr>
-              <th scope="col" className={thClasses}>{t('chains.col.priority')}</th>
+              <th scope="col" className={thClasses}>{t('chains.col.order')}</th>
               <th scope="col" className={thClasses}>{t('chains.col.name')}</th>
               <th scope="col" className={thClasses}>{t('chains.col.condition')}</th>
               <th scope="col" className={thClasses}>{t('chains.col.steps')}</th>
@@ -104,17 +154,44 @@ export function PathsTab({ context }: { context: DesignerContext }) {
             </tr>
           </thead>
           <tbody>
-            {list.map((chain) => (
+            {list.map((chain, index) => (
               <tr key={chain.id} className="border-t border-border">
-                <td className={`${tdClasses} tabular-nums`}>{chain.priority}</td>
+                <td className={tdClasses}>
+                  <div className="flex items-center gap-1">
+                    <span className="min-w-6 tabular-nums">{index + 1}</span>
+                    {/* Vertical arrows: earlier / later in the order — not mirrored in RTL (ux/05 §2). */}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label={t('chains.order.up', { name: chainName(chain.name) })}
+                      disabled={moving || index === 0}
+                      onClick={() => void move(chain, -1)}
+                    >
+                      <ArrowUpIcon aria-hidden="true" />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label={t('chains.order.down', { name: chainName(chain.name) })}
+                      disabled={moving || index === list.length - 1}
+                      onClick={() => void move(chain, 1)}
+                    >
+                      <ArrowDownIcon aria-hidden="true" />
+                    </Button>
+                  </div>
+                </td>
                 <th scope="row" className={thClasses}>
                   {chainName(chain.name)}
+                  {shadowed.has(chain.id) ? <span className="block text-xs font-normal text-warning-fg">{t('chains.order.neverApplies')}</span> : null}
                 </th>
                 <td className={`${tdClasses} max-w-xs`}>{sentence(chain.condition)}</td>
                 <td className={tdClasses}>
                   <ol className="flex list-inside list-decimal flex-col gap-1">
-                    {chain.steps.map((step, index) => (
-                      <li key={index}>
+                    {chain.steps.map((step, stepIndex) => (
+                      <li key={stepIndex}>
+                        {isAutomaticActor(step.actor) ? <BotIcon className="me-1 inline size-3.5 align-text-bottom" aria-hidden="true" /> : null}
                         {actor(step)}
                         <span className="block text-xs text-muted-foreground">{stepLine(step)}</span>
                       </li>
@@ -124,11 +201,11 @@ export function PathsTab({ context }: { context: DesignerContext }) {
                 <td className={tdClasses}>
                   {chain.active ? (
                     <Badge tone="success" icon={CircleCheckIcon}>
-                      {t('chains.active')}
+                      {t('chains.state.published')}
                     </Badge>
                   ) : (
-                    <Badge tone="muted" icon={CircleMinusIcon}>
-                      {t('chains.inactive')}
+                    <Badge tone="muted" icon={PencilLineIcon}>
+                      {t('chains.state.draft')}
                     </Badge>
                   )}
                 </td>
