@@ -176,9 +176,10 @@ export const payrollApi = {
       params: { path: { run_id: runId, entry_id: entryId } },
       body,
     }),
-  deleteEntry: (client: ApiClient, runId: string, entryId: string) =>
+  /** `expectedVersion` = the entry's `version` as it was read: one changed since is refused (409 STALE_VERSION). */
+  deleteEntry: (client: ApiClient, runId: string, entryId: string, expectedVersion: number) =>
     draft(client).DELETE<unknown>('/v1/payroll/runs/{run_id}/entries/{entry_id}', {
-      params: { path: { run_id: runId, entry_id: entryId } },
+      params: { path: { run_id: runId, entry_id: entryId }, query: { expected_version: expectedVersion } },
     }),
   listPayslips: (client: ApiClient, runId: string, query: { limit?: number; cursor?: string } = {}) =>
     draft(client).GET<PayslipPage>('/v1/payroll/runs/{run_id}/payslips', {

@@ -408,6 +408,9 @@ fn by_hand(
     }
 }
 
+/// The version of an entry nobody changed since it was added.
+const FIRST: i32 = 1;
+
 async fn add(w: &World, run: Uuid, input: &RunEntryInput) -> Uuid {
     payroll::runs::add_entry(&w.module, &caller(&w.hr), &meta(), run, input)
         .await
@@ -592,7 +595,7 @@ async fn a_run_pays_what_the_confirmed_sheet_says() {
             ("employee:E2", "OVERTIME_TWICE")
         ]
     );
-    payroll::runs::delete_entry(&w.module, &caller(&w.hr), &meta(), run, typed)
+    payroll::runs::delete_entry(&w.module, &caller(&w.hr), &meta(), run, typed, FIRST)
         .await
         .unwrap();
     calculate(&w, run).await;
@@ -779,7 +782,7 @@ async fn a_later_correction_is_one_line_of_the_next_salary() {
         &payslip(&w, december, w.absent).await,
         "ADDED_DAYS_MAY_REPEAT"
     ));
-    payroll::runs::delete_entry(&w.module, &caller(&w.hr), &meta(), december, typed)
+    payroll::runs::delete_entry(&w.module, &caller(&w.hr), &meta(), december, typed, FIRST)
         .await
         .unwrap();
 
@@ -1808,7 +1811,7 @@ async fn hr_chooses_the_salary_that_takes_a_difference() {
     let typed = add(&w, january, &typed).await;
     calculate(&w, january).await;
     assert_eq!(told(&his().await), waits(OverLimit));
-    payroll::runs::delete_entry(&w.module, &caller(&w.hr), &meta(), january, typed)
+    payroll::runs::delete_entry(&w.module, &caller(&w.hr), &meta(), january, typed, FIRST)
         .await
         .unwrap();
     calculate(&w, january).await;

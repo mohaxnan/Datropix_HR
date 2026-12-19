@@ -487,14 +487,22 @@ pub async fn create_payroll_entries(
     Ok((StatusCode::CREATED, ApiJson(entries)))
 }
 
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct DeleteEntryQuery {
+    /// The `version` of the entry that the person saw.
+    pub expected_version: i32,
+}
+
 #[utoipa::path(
     delete,
     path = "/v1/payroll/runs/{run_id}/entries/{entry_id}",
     tag = "payroll",
     operation_id = "deletePayrollEntry",
-    params(PayrollEntryPath),
+    params(PayrollEntryPath, DeleteEntryQuery),
     responses(
-        (status = 204, description = "Deleted, with its files."),
+        (status = 204, description = "Deleted, with its files. 404 unknown run or entry; 409 `status` RUN_NOT_OPEN; 409 `expected_version` STALE_VERSION (someone else changed it: read it again). Audited."),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -503,10 +511,18 @@ pub async fn delete_payroll_entry(
     Authenticated(principal): Authenticated,
     Meta(meta): Meta,
     ApiPath(path): ApiPath<PayrollEntryPath>,
+    ApiQuery(query): ApiQuery<DeleteEntryQuery>,
 ) -> Result<StatusCode, ApiError> {
     let caller = caller(&state, principal);
-    payroll::runs::delete_entry(&module(&state), &caller, &meta, path.run_id, path.entry_id)
-        .await?;
+    payroll::runs::delete_entry(
+        &module(&state),
+        &caller,
+        &meta,
+        path.run_id,
+        path.entry_id,
+        query.expected_version,
+    )
+    .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

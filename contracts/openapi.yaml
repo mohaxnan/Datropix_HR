@@ -8248,9 +8248,16 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: expected_version
+          in: query
+          description: The `version` of the entry that the person saw.
+          required: true
+          schema:
+            type: integer
+            format: int32
       responses:
         "204":
-          description: Deleted, with its files.
+          description: "Deleted, with its files. 404 unknown run or entry; 409 `status` RUN_NOT_OPEN; 409 `expected_version` STALE_VERSION (someone else changed it: read it again). Audited."
         default:
           description: Any error, in the standard error format.
           content:

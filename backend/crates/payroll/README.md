@@ -187,6 +187,8 @@ daily wage (monthly wage / 30). Taken-off days are a deduction like any other ma
 kind stay. The result is checked like a new entry. `expected_version` = the `version` the person saw, else 409 `STALE_VERSION`; the
 same change sent again changes nothing. A change of the note alone needs no new calculation. The audit row has both contents
 without names and note text. A late repeat of the original save finds other content: `KEY_REUSED`, never a second entry.
+`DELETE …/entries/{entry_id}?expected_version=` takes the same version (T-0116 q552-2): an entry changed since is not deleted
+(409 `STALE_VERSION`), one already gone is 404.
 
 **One entry for several employees (T-0198).** `POST …/entries/bulk` (`payroll.run.manage`, 1–500 people) stores the same entry for each or
 for none; `employee_ids[n]: NOT_IN_RUN` names every refused person. One key covers the call without a column of its own: the

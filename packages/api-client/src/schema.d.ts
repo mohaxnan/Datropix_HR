@@ -24216,7 +24216,10 @@ export interface operations {
     };
     deletePayrollEntry: {
         parameters: {
-            query?: never;
+            query: {
+                /** @description The `version` of the entry that the person saw. */
+                expected_version: number;
+            };
             header?: never;
             path: {
                 entry_id: string;
@@ -24226,7 +24229,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Deleted, with its files. */
+            /** @description Deleted, with its files. 404 unknown run or entry; 409 `status` RUN_NOT_OPEN; 409 `expected_version` STALE_VERSION (someone else changed it: read it again). Audited. */
             204: {
                 headers: {
                     [name: string]: unknown;
