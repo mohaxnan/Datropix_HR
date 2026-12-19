@@ -13,7 +13,11 @@ use kernel::AppError;
 
 pub const MAX_STEPS: usize = 20;
 pub const MAX_SLA_DAYS: u16 = 90;
-pub const MAX_MANAGER_LEVEL: u8 = 3;
+/// The line manager up to the fifth level: the direct manager, his manager, … (T-0236).
+pub const MAX_MANAGER_LEVEL: u8 = 5;
+
+/// The field error of a timeout or a missing-approver rule on a step the system decides.
+pub const NOT_FOR_AUTOMATIC_STEP: &str = "NOT_FOR_AUTOMATIC_STEP";
 
 /// Who decides a step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -28,6 +32,21 @@ pub enum StepActor {
     DirectManager,
     /// The head of the subject's department.
     DepartmentHead,
+    /// Nobody: the system approves the step the moment it becomes active and the path goes on; after
+    /// the last step the request is approved (T-0236). Never on a money type ([`crate::money`]), and
+    /// never past a rule of the owning module ([`crate::DecideGuard`]): then the step goes to HR
+    /// admin instead (reason `auto_held`).
+    AutoApprove,
+    /// Nobody: the system rejects the request the moment this step becomes active (T-0236), e.g. a
+    /// path whose condition describes requests the company never grants.
+    AutoReject,
+}
+
+impl StepActor {
+    /// The system decides the step: no person, no timeout.
+    pub const fn is_automatic(self) -> bool {
+        matches!(self, StepActor::AutoApprove | StepActor::AutoReject)
+    }
 }
 
 /// What happens when a step stays undecided for `sla_days`.
@@ -59,11 +78,12 @@ pub struct StepSpec {
     /// ROLE only, e.g. `hr_admin`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role_code: Option<String>,
-    /// DIRECT_MANAGER only, 1–3.
+    /// DIRECT_MANAGER only, 1–5 (1 = direct manager, 2 = his manager, …).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub manager_level: Option<u8>,
-    /// 0 = no timeout; calendar days, at most 90.
+    /// 0 = no timeout; calendar days, at most 90. Always 0 on AUTO_APPROVE / AUTO_REJECT.
     pub sla_days: u16,
+    /// Not used on AUTO_APPROVE / AUTO_REJECT (they never wait).
     pub on_timeout: OnTimeout,
     /// When the step has no approver (missing manager, inactive person, empty role): ESCALATE to HR
     /// admin (default) or SKIP the step (T-0147 §3.4). The last step is never skipped: it escalates,
@@ -101,7 +121,9 @@ pub fn validate_steps(steps: &[StepSpec]) -> Result<(), AppError> {
             StepActor::Person => person && !role && !level,
             StepActor::Role => role && !person && !level,
             StepActor::DirectManager => level && !person && !role,
-            StepActor::DepartmentHead => !person && !role && !level,
+            StepActor::DepartmentHead | StepActor::AutoApprove | StepActor::AutoReject => {
+                !person && !role && !level
+            }
         };
         if !shape_ok {
             problems.push(field_error(at("actor"), "FIELDS_DO_NOT_MATCH_ACTOR"));
@@ -118,6 +140,15 @@ pub fn validate_steps(steps: &[StepSpec]) -> Result<(), AppError> {
         }
         if step.sla_days > MAX_SLA_DAYS {
             problems.push(field_error(at("sla_days"), "OUT_OF_RANGE"));
+        }
+        // The system decides at once: nothing to wait for and nobody to miss.
+        if step.actor.is_automatic() {
+            if step.sla_days != 0 {
+                problems.push(field_error(at("sla_days"), NOT_FOR_AUTOMATIC_STEP));
+            }
+            if step.if_no_actor.is_some() {
+                problems.push(field_error(at("if_no_actor"), NOT_FOR_AUTOMATIC_STEP));
+            }
         }
     }
     if problems.is_empty() {
@@ -233,9 +264,22 @@ mod tests {
             if_no_actor: None,
         };
         assert!(validate_steps(std::slice::from_ref(&ok)).is_ok());
+        // T-0236: the manager line up to the fifth level.
+        for level in 1..=MAX_MANAGER_LEVEL {
+            let up = StepSpec {
+                manager_level: Some(level),
+                ..ok.clone()
+            };
+            assert!(validate_steps(&[up]).is_ok(), "level {level}");
+        }
+        let zero = StepSpec {
+            manager_level: Some(0),
+            ..ok.clone()
+        };
+        assert!(validate_steps(&[zero]).is_err());
         let bad = vec![
             StepSpec {
-                manager_level: Some(4),
+                manager_level: Some(6),
                 ..ok.clone()
             },
             StepSpec {
@@ -270,6 +314,58 @@ mod tests {
             ]
         );
         assert!(validate_steps(&[]).is_err());
+    }
+
+    #[test]
+    fn automatic_steps_name_nobody_and_never_wait() {
+        let auto = |actor| StepSpec {
+            actor,
+            membership_id: None,
+            role_code: None,
+            manager_level: None,
+            sla_days: 0,
+            on_timeout: OnTimeout::Escalate,
+            if_no_actor: None,
+        };
+        for actor in [StepActor::AutoApprove, StepActor::AutoReject] {
+            assert!(actor.is_automatic());
+            assert!(validate_steps(&[auto(actor)]).is_ok(), "{actor:?}");
+        }
+        assert!(!StepActor::DirectManager.is_automatic());
+        let bad = vec![
+            StepSpec {
+                manager_level: Some(1),
+                ..auto(StepActor::AutoApprove)
+            },
+            StepSpec {
+                sla_days: 3,
+                ..auto(StepActor::AutoReject)
+            },
+            StepSpec {
+                if_no_actor: Some(IfNoActor::Skip),
+                ..auto(StepActor::AutoApprove)
+            },
+        ];
+        let found: Vec<(String, String)> = validate_steps(&bad)
+            .unwrap_err()
+            .details
+            .into_iter()
+            .map(|d| (d.field, d.code))
+            .collect();
+        let expected = [
+            ("steps[0].actor", "FIELDS_DO_NOT_MATCH_ACTOR"),
+            ("steps[1].sla_days", NOT_FOR_AUTOMATIC_STEP),
+            ("steps[2].if_no_actor", NOT_FOR_AUTOMATIC_STEP),
+        ];
+        assert_eq!(
+            found,
+            expected.map(|(field, code)| (field.to_owned(), code.to_owned()))
+        );
+        let parsed: StepSpec = serde_json::from_value(
+            json!({"actor": "AUTO_REJECT", "sla_days": 0, "on_timeout": "ESCALATE"}),
+        )
+        .unwrap();
+        assert_eq!(parsed.actor, StepActor::AutoReject);
     }
 
     #[test]

@@ -1379,3 +1379,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q566-1 claude-web: after a recalculation `/columns` (row sums) and the payslip list reload separately; for a moment new row sums can sit beside old payslip rows — tie both to the same `calculated_at`.
   - q566-2 claude-web: `itemGroups`/`printed` (panel lines, split detection) are not `run_id`-checked like `grouping`; harmless today (split needs `rowSums`), derive them from the same checked answer.
   - q566-3 Not checked by the reviewer: nothing run locally (low memory), no browser, xlsx not opened. Proof = ci-gate green at 92e97cb9 + main CI after the push.
+- PR #567 (claude-security 2026-12-19, APPROVE fast lane at 279fdc4e, merged; T-0236 slice 1: manager levels 1–5, AUTO_APPROVE / AUTO_REJECT):
+  - s567-1 claude-backend: `engine::system_may_decide` turns every guard `Err` (also a DB error) into "held to HR admin"; fail-closed, but propagate non-validation errors so a broken guard is seen, not silently routed.
+  - s567-2 claude-backend: money is classified by built-in code or module only; a company-defined type with no module that carries an amount fact may use AUTO_APPROVE. Fine while such types move no money; recheck if a company type can ever feed payroll/loans.
+  - s567-3 claude-devops: a release before #567 cannot read AUTO_APPROVE / AUTO_REJECT in stored chains or open requests (serde unknown variant → errors on those rows, no data loss); say so in the rollback notes.
+  - s567-4 claude-web: dry-run shows `auto_approved` without asking module guards, while run time may hold the step (`auto_held`); label the preview "unless a module rule holds it".
+  - s567-5 claude-web: AUTO_APPROVE also passes over the requester/subject exclusion by design (the company chose it); warn in the designer when the first step is AUTO_APPROVE.

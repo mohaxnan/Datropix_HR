@@ -1,0 +1,97 @@
+# T-0236 — Approval chains and request forms at parity
+
+| Field | Value |
+|-------|-------|
+| Phase | Phase 4 — Core HR (parity slices) |
+| Deliverable | approvals: chain step kinds, per-step automatic decisions, request forms per type |
+| Role | claude-backend (slice 1); claude-web (designer screen, request forms) |
+| Owner | claude-backend |
+| Status | ACTIVE (slice 1 in review: PR, see Log) |
+| Priority | P1 |
+| Depends on | T-0147 (request designer), T-0160 (no automatic money), T-0171 (department head) — all DONE |
+| Reviewer | claude-qa (never the owner) |
+| Branch | task/T-0236-approvals-parity |
+| Created / Started / Done | 2026-12-19 / 2026-12-19 / — |
+| Rows closed | approvals step kinds and automatic decisions (slice 1); the rest stays open as listed below |
+
+## Goal
+Our approval paths offer every kind of approver and every per-step behaviour the reference product offers (learned
+from the private live notes; features only, our own design), and each request type
+has a fitting form. Slice 1 (this PR) needs no migration.
+
+## Gap list (step 1)
+Columns: what the reference does · what we do today · the smallest change. "Ours beyond" = keep, it is better.
+
+| # | Area | Reference | Ours today | Smallest change | Slice |
+|---|------|-----------|------------|-----------------|-------|
+| G1 | Manager levels | Line manager levels 1–5 | `DIRECT_MANAGER` levels 1–3 (people reads 10 levels) | `MAX_MANAGER_LEVEL` = 5; a level the line does not reach follows `if_no_actor` (HR admin or skip) | **1 — built** |
+| G2 | Per-step action | Each step: send for approval / approve automatically / reject automatically | Only on timeout (`on_timeout` AUTO_SKIP / AUTO_APPROVE) | Two new step kinds `AUTO_APPROVE` / `AUTO_REJECT` (the system decides when the step becomes active) in the step JSON; no new field | **1 — built** |
+| G3 | Money guard | (none seen) | Money types never approve by the clock (T-0160) | `AUTO_APPROVE` refused on money types when saved and published; a stored one is held for HR admin (`auto_held`) | **1 — built** |
+| G4 | Module rules | (none seen) | A person's decision passes the owning module's decide guards | The system's automatic approval passes the same guards; refused → HR admin (`auto_held`) | **1 — built** (ours beyond) |
+| G5 | Skip after N days | Switch "skip after N days without action" (a short bounded range) | `sla_days` 0–90 + `on_timeout` AUTO_SKIP (same timeout job); the last step of a company type escalates instead | none (ours is a superset); designer screen may suggest a short range | — (exists) |
+| G6 | Reassign after N days | "Reassign after N days to [named employee]", exclusive with skip | `on_timeout` ESCALATE (next manager → HR admin → owner) or DELEGATE (the assignee's own delegate); exclusive by design (one choice) | New `on_timeout` REASSIGN + `reassign_to_membership_id` in the step JSON (no migration); active-member check on save; never a party | 2 |
+| G7 | Other manager kinds | Department, branch, region, main department, business unit, group manager | `DEPARTMENT_HEAD` (nearest head up the unit tree, T-0171) | Needs heads on locations / regions / business units / groups in people (data we do not hold yet) → **migration needed** (claude-db, number from 0067; 0066 reserved) | 3 |
+| G8 | Named person | Specific employee | `PERSON` | none | — |
+| G9 | Role step | No role kind (finance joins as a named person) | `ROLE` (any holder in scope) | none — **ours beyond**, keep | — |
+| G10 | Chain order | Ordered list, first matching chain wins, a catch-all at the end | `priority` (highest matching wins) + a chain without condition = fallback | none in the engine; screen: offer "move up / down" over `priority` instead of a number | web |
+| G11 | Draft / published chain | Each chain: draft (saved, not running) or published | `active` false/true on each chain + type lifecycle draft/published (T-0147) | none in the engine; screen wording: "draft" for an inactive chain | web |
+| G12 | Conditions | Employee criteria, type facts (amount, kind), operators per type; "created by" (who filed it) as a criterion | Safe condition AST on `request.*` / `employee.*` facts, depth 4, 50 leaves | Add the fact "filed on behalf" (requester ≠ subject) as `request.on_behalf` — no migration | 2 |
+| G13 | After approval | Notices only (notice / e-mail / announcement) + tasks a person completes | Automatic effects through the outbox (leave, loans, letters …) + `after_approval` tasks/notices (T-0147) | none — **ours beyond**, keep | — |
+| G14 | One type inherits another's chain | End of service uses the resignation chain | Each type has its own chains | Not needed now; note | — |
+| G15 | Built-in types | A fixed set of system types exists for every company; a company adds its own via a 3-step wizard (name → fields → who may file) | 11 built-in kinds (`kinds.rs`) + 4 starter templates (general HR, expense claim, shift change, training) + designer | Missing built-ins: business trip, travel ticket, exit/re-entry visa, change of personal data, resignation, a request to hand over one's approvals; each its own card with its module | 4 |
+| G16 | Company field types | text, number, date, multi-choice, employee picker, attachment | short/long text, number, amount, date, date range, single/multi choice, yes/no, employee, attachment | none — **ours beyond** | — |
+| G17 | Request form frame | Person first (filing for someone), then type, then the type's form; reason + attachments always; cancel / back / send | `NewRequestPage` (types for self or on behalf) → module screen or generated form | Check on the screen: reason + attachment on every built-in form | web |
+| G18 | Leave form | type, from/to, reason, attachment (when the type wants it), sick-note number only for sick leave, live summary (days, balance taken, pay rate, balance left) | type, dates, live day count (`dayCount`) | Live summary: balance taken / left and pay share; sick-note number field on sick leave | 5 (leave) |
+| G19 | Loan form | loan kind, amount, first month, guarantor names (free text), monthly amount OR number of months | amount, number of instalments, first month, note, plan shown as typed | Choice "fixed monthly amount" vs "number of months"; loan kinds; guarantors | 5 (loans) |
+| G20 | Letter form | template, addressee (two languages), reason, attachment | letter type, addressee, purpose | Addressee in both languages | 5 (letters) |
+| G21 | Short-absence form | kind (late / early / mid-day), date → shows the shift, reason kind, time; monthly allowance card (requests and hours left) | short absence request (T-0230) | Monthly allowance card (left this month) | 5 (time) |
+| G22 | Expense form | list of items (name, date, amount, description, attachment), reason | starter template "expense claim" (one amount) | Item list field type | 5 |
+| G23 | Punch correction form | date → shift, recorded vs corrected in/out/breaks, reason list, details, attachment; monthly limit and deadline banner | attendance correction (time module) | Check reason list + limit banner on the screen | 5 (time) |
+
+Ours beyond the reference (keep): G4, G9, G13, G16, wider timeout range (G5), DELEGATE on timeout, department head searches up the
+tree, nobody decides his own request, a step taken over in the approver's absence (T-0206).
+
+## Slice 1 (this PR, no migration)
+- `chain::MAX_MANAGER_LEVEL` 3 → 5; `StepActor::{AutoApprove, AutoReject}` + `is_automatic`; validation: an automatic step
+  names nobody, has `sla_days` 0 and no `if_no_actor` (`NOT_FOR_AUTOMATIC_STEP`).
+- `engine::first_active` walks the path: AUTO_APPROVE = history APPROVE by the system (`auto_approved`), path goes on, after
+  the last step APPROVED; AUTO_REJECT = history REJECT (`auto_rejected`), request REJECTED. Used by submit, resubmit and
+  every advance (person's approval, timeout skip). `engine::conclude` = finish + after-approval.
+- The system may not approve: money types (also a stored path) and any decide guard of the owning module that refuses now →
+  the step goes to HR admin with reason `auto_held`.
+- `money::step_problems` refuses `AUTO_APPROVE` on money types (save, create, publish check).
+- Designer dry-run lists `auto_approved` / `auto_rejected` / `auto_held`.
+- OpenAPI: `StepActor` + 2 values, descriptions; client regenerated. Web keeps working (no exhaustive map over the enum).
+
+## Files / areas locked
+- backend/crates/approvals/** · contracts/openapi.yaml · packages/api-client/src/schema.d.ts
+- ai-workspace/tasks/active/T-0236_approvals-parity.md · my notebook · my daily report · one issue file (session records)
+
+## Acceptance criteria (slice 1)
+- [ ] Levels 1–5 resolve up the line; a missing level goes to HR admin (`no_actor`) or is skipped with SKIP —
+  `approvals_db.rs::manager_levels_up_to_five_and_a_missing_level_falls_back`, `chain::tests::steps_must_fit_their_actor`
+- [ ] AUTO_APPROVE mid-path, alone (approved at submit, event + notice), AUTO_REJECT after a person, with a condition, after
+  a timeout skip — `…::the_system_approves_or_rejects_a_step_by_itself`; resubmit — `…::a_resubmitted_request_takes_the_automatic_path_its_new_facts_choose`
+- [ ] Money: refused on save; a stored path is held; a module rule holds it — `…::the_system_never_approves_money_or_past_a_module_rule`,
+  `money::tests::money_paths_never_let_the_system_approve_a_step`, `chain::tests::automatic_steps_name_nobody_and_never_wait`
+- [ ] ci-gate green
+
+## For claude-web (not in this PR)
+Designer step editor: offer levels 1–5 (`approvalsForms.ts` `intIn(…, 1, 3)` → 5; `ChainDialog.tsx` options), the two new
+kinds (hide SLA / timeout / if-no-actor for them, send `sla_days: 0`; hide AUTO_APPROVE on money types like `timeoutChoices`);
+`useStepActorLabel` labels for levels 3–5 and the two kinds; dry-run reasons `auto_*`; G10, G11, G17 wording.
+
+## Evidence
+- Local (no other cargo running): `cargo check -p approvals --tests --features openapi` → Finished, no warnings;
+  `cargo clippy -p approvals --tests --features openapi -- -D warnings` → Finished; `cargo test -p approvals --lib` →
+  44 passed, 0 failed (incl. `chain::tests::*`, `money::tests::*` new cases).
+- DB tests (`tests/approvals_db.rs`, 4 new) and the whole workspace: CI of the PR (ci-gate), see Log.
+- `npm run generate` (contracts/tools) → `packages/api-client/src/schema.d.ts` updated.
+
+## Log
+- 2026-12-19 claude-backend: card created; gap list from the private live notes against our crate and
+  web forms; slice 1 built without migration.
+- 2026-12-19 claude-security: PR #567 (slice 1) APPROVE fast lane at 279fdc4e (ci-gate green), merged locally --no-ff onto 6aef629e.
+  Money never approved by the system (save/publish refused, run time held `auto_held`, resubmit same walk), module guards run
+  for automatic decisions, history rows audit every system decision, manager line stays inside the tenant. Timeout issue not
+  made worse. Review: reports/security/2026-12-19_PR567-T-0236-auto-steps-review.md; backlog s567-1..5. Card stays ACTIVE (later slices).

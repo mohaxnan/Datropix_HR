@@ -8324,7 +8324,7 @@ export interface components {
             /** Format: uuid */
             assignee_membership_id: string | null;
             assignee_role_code: string | null;
-            /** @description `no_actor` (missing manager, inactive person …), `no_department_head` (nobody heads the unit or a unit above it) or `self_actor`: the step goes to HR admin. `skipped`: the step is passed over. */
+            /** @description `no_actor` (missing manager, inactive person …), `no_department_head` (nobody heads the unit or a unit above it) or `self_actor`: the step goes to HR admin. `skipped`: the step is passed over. `auto_approved` / `auto_rejected`: the system decides the step (T-0236; after a rejection no further step is listed); `auto_held`: the system may not approve it (money type), so HR admin decides. */
             fallback_reason: string | null;
             /** Format: int32 */
             manager_level: number | null;
@@ -15780,10 +15780,10 @@ export interface components {
             text: string;
         };
         /**
-         * @description Who decides a step.
+         * @description Who decides a step. AUTO_APPROVE / AUTO_REJECT (T-0236): the system decides the moment the step becomes active (approve = the path goes on, after the last step the request is approved; reject = the request ends rejected). They name nobody, have `sla_days` 0 and no `if_no_actor`. A money type (payroll, loans, end of service) refuses AUTO_APPROVE (`NOT_ALLOWED_FOR_MONEY`); a rule of the owning module that refuses the approval now hands the step to HR admin (history reason `auto_held`).
          * @enum {string}
          */
-        StepActor: "PERSON" | "ROLE" | "DIRECT_MANAGER" | "DEPARTMENT_HEAD";
+        StepActor: "PERSON" | "ROLE" | "DIRECT_MANAGER" | "DEPARTMENT_HEAD" | "AUTO_APPROVE" | "AUTO_REJECT";
         /** @description One step of a chain (stored as JSON in the chain and copied into each request at submit). */
         StepSpec: {
             actor: components["schemas"]["StepActor"];
@@ -15791,7 +15791,7 @@ export interface components {
             if_no_actor?: null | components["schemas"]["IfNoActor"];
             /**
              * Format: int32
-             * @description DIRECT_MANAGER only, 1–3.
+             * @description DIRECT_MANAGER only, 1–5 (1 = direct manager, 2 = his manager, …). A level the employee's line does not reach follows `if_no_actor`.
              */
             manager_level?: number | null;
             /**
@@ -15804,7 +15804,7 @@ export interface components {
             role_code?: string | null;
             /**
              * Format: int32
-             * @description 0 = no timeout; calendar days, at most 90.
+             * @description 0 = no timeout; calendar days, at most 90. Always 0 on AUTO_APPROVE / AUTO_REJECT (`NOT_FOR_AUTOMATIC_STEP`).
              */
             sla_days: number;
         };

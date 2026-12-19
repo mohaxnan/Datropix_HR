@@ -855,3 +855,11 @@
 - Loan + reschedule previews drop INSTALLMENT_SHARE / MAX_WAGE_MULTIPLE lines, share, band, consent flags for a reader
   outside `PayView`; eligible/ok recomputed. s558-5 (write-side refusal edge) accepted as P1 backlog.
 - Lesson: when hiding an oracle, recompute every aggregate (eligible/ok) from the kept lines, or the aggregate leaks the edge.
+
+## 7z26. 2026-12-19 — PR #567 T-0236 slice 1 automatic steps (reviewer + merger)
+- APPROVE @ 279fdc4e (ci-gate green), merged locally --no-ff onto 6aef629e. Static only. Review file
+  reports/security/2026-12-19_PR567-T-0236-auto-steps-review.md; backlog s567-1..5.
+- AUTO_APPROVE: refused on money at save/publish (`money::step_problems` actor), held at run time (`system_may_decide`),
+  all decide guards asked with real entity_ref + last_step. Manager chain CTE tenant-filtered each hop, `map_while` = no shift.
+- Lesson: when the system takes a decision a person used to take, check it calls the same guard list the person's
+  decide path calls, and that errors fail closed (here: any Err → held; logged s567-1 to make errors visible).

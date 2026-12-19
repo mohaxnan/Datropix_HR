@@ -22,6 +22,13 @@
   permission matrix runs each role in its own company, so per-tenant uniqueness and versions are safe in its rows; a hand-written
   utoipa contract: `serde(default)` fields are not required; a new tenant table gives app_worker the same write grants as app_user
   (the isolation FK probes run as both); a counted test array (`cases: [_; N]`) grows with every case row added.
+- 2026-12-19 IN REVIEW T-0236 slice 1, approvals parity (branch task/T-0236-approvals-parity, worktree `.claude/worktrees/be-t0236`, no migration):
+  manager levels 1–5; `StepActor::{AutoApprove, AutoReject}` = the system decides when the step becomes active
+  (`engine::first_active` → `Path`/`Landing`, `record_passed`, `conclude`); never on money, never past a `DecideGuard` (`auto_held`).
+  Gap list G1–G23 in the card; slice 2 = REASSIGN on timeout + `request.on_behalf`; slice 3 needs a migration (heads of
+  locations/regions/units/groups). Issue: a timeout that approves skips the decide guards (pre-existing).
+  LESSONS: a new behaviour as a new value of an existing enum in the stored JSON avoids touching every struct literal in 19
+  files (a new field would); whatever lets the system approve must pass the same module guards a person passes.
 - 2026-12-19 IN REVIEW T-0235 slice 2, server (branch task/T-0235-s2-server, worktree `.claude/worktrees/be-t0235`, no migration):
   `payroll::columns::Groups` = the one rule of a column's group (FIXED_PAY / ADDITION / DEDUCTION / EMPLOYER; PAYMENT only a band);
   `/columns` has `group`, `totals`, `rows`; `/table/xlsx` has a merged band row and FIXED_PAY_TOTAL / ADDITIONS_TOTAL / GROSS /

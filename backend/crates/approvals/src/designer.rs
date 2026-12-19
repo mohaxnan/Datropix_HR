@@ -164,7 +164,9 @@ pub struct DryRunStep {
     pub assignee_role_code: Option<String>,
     /// `no_actor` (missing manager, inactive person …), `no_department_head` (nobody heads the unit
     /// or a unit above it) or `self_actor`: the step goes to HR admin. `skipped`: the step is passed
-    /// over.
+    /// over. `auto_approved` / `auto_rejected`: the system decides the step (T-0236; after a
+    /// rejection no further step is listed); `auto_held`: the system may not approve it (money type),
+    /// so HR admin decides.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub fallback_reason: Option<String>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
@@ -1120,7 +1122,30 @@ pub async fn dry_run(
             .and_then(|subject| subject.membership_id);
         let parties: Parties =
             engine::parties(engine, &mut tx, requester, subject_ref, subject_membership).await?;
+        let money = crate::money::is_money_type(&request_type.code, request_type.module.as_deref());
         for (index, step) in chain.steps.iter().enumerate() {
+            // T-0236: the system decides; a money type never lets it approve (then `auto_held`).
+            // The owning module's rules are not asked here: at run time one may still hold a step.
+            let by_system = match step.actor {
+                StepActor::AutoApprove if !money => Some(engine::AUTO_APPROVED),
+                StepActor::AutoReject => Some(engine::AUTO_REJECTED),
+                _ => None,
+            };
+            if let Some(reason) = by_system {
+                steps.push(DryRunStep {
+                    actor: step.actor,
+                    role_code: None,
+                    manager_level: None,
+                    assignee_membership_id: None,
+                    assignee_role_code: None,
+                    fallback_reason: Some(reason.to_owned()),
+                    assignee: None,
+                });
+                if step.actor == StepActor::AutoReject {
+                    break;
+                }
+                continue;
+            }
             let resolution = engine::resolve(engine, &mut tx, &parties, step).await?;
             let last = index + 1 == chain.steps.len();
             if engine::skip_reason(step, &resolution, last).is_some() {
