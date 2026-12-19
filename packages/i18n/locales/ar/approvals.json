@@ -1072,6 +1072,7 @@
       "installment_count": "عدد الأقساط",
       "first_month": "أول شهر للخصم",
       "installment_share_bp": "أكبر قسط من الأجر الشهري",
+      "installment_share_band": "نطاق أكبر قسط من الأجر الشهري",
       "warnings": "للمراجعة قبل الاعتماد",
       "loan_change_kind": "التغيير المطلوب",
       "violation_code": "المخالفة",
@@ -1127,6 +1128,12 @@
       "loanKind": {
         "LOAN": "سلفة",
         "ADVANCE": "سلفة على الراتب"
+      },
+      "shareBand": {
+        "WITHIN_LIMIT": "ضمن الحد المسموح",
+        "ABOVE_LIMIT": "فوق الحد، حتى 20٪",
+        "UP_TO_A_THIRD": "من 20٪ إلى الثلث",
+        "ABOVE_A_THIRD": "أكثر من الثلث"
       },
       "loanChange": {
         "POSTPONE": "تأجيل أقساط",

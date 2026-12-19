@@ -3113,7 +3113,7 @@ fn reply(question: &LoanConsentQuestion, answer: LoanConsentAnswerKind) -> LoanC
         answer,
         installment: figures.installment,
         together: figures.together.unwrap(),
-        share_bp: figures.share_bp,
+        share_bp: figures.share_bp.unwrap(),
     }
 }
 
@@ -3142,7 +3142,7 @@ async fn the_employee_answers_for_himself_about_a_loan_hr_requested() {
     assert_eq!(figures.principal.halalas(), 300_000);
     assert_eq!(figures.installment.halalas(), 150_000);
     assert_eq!(figures.monthly_wage.unwrap().halalas(), 1_300_000);
-    assert_eq!((figures.share_bp, figures.loans.len()), (1_154, 1));
+    assert_eq!((figures.share_bp, figures.loans.len()), (Some(1_154), 1));
 
     // Nobody else, whatever his role; HR sees the question.
     let shown = consent_answer::question(&w.loans, &hr, loan.id)

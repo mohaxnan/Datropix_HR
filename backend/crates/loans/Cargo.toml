@@ -9,7 +9,7 @@ publish.workspace = true
 
 [features]
 # Derives utoipa schemas for the DTOs used in the published API contract.
-openapi = ["dep:utoipa", "kernel/openapi"]
+openapi = ["dep:utoipa", "kernel/openapi", "approvals/openapi"]
 
 [dependencies]
 access = { workspace = true }

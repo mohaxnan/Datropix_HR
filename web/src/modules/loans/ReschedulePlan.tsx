@@ -112,10 +112,16 @@ const KNOWN_CHECKS: readonly string[] = ['INSTALLMENT_SHARE', 'WAGE_UNKNOWN', 'E
 function CheckNote({ check }: { check: EligibilityCheck }) {
   const { t } = useLoansTranslation();
   if (check.outcome === 'PASS') return null;
+  // T-0233b: without the payroll right the server sends only the band of the share.
+  const banded = check.code === 'INSTALLMENT_SHARE' && check.actual === null && check.band !== null;
   return (
     <InlineMessage tone={check.outcome === 'FAIL' ? 'danger' : 'warning'}>
       {KNOWN_CHECKS.includes(check.code)
-        ? t(`check.${check.code}`, { share: percentOf(check.actual), limit: percentOf(check.limit) })
+        ? t(banded ? 'check.INSTALLMENT_SHARE_BAND' : `check.${check.code}`, {
+            share: percentOf(check.actual),
+            band: check.band === null ? '' : t(`consent.band.${check.band}`),
+            limit: percentOf(check.limit),
+          })
         : t(`check.${check.outcome}`)}
     </InlineMessage>
   );

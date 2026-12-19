@@ -13,6 +13,8 @@ const CODES = {
   custodyKind: ['ISSUE', 'RETURN'],
   custodyCategory: ['LAPTOP', 'PHONE', 'VEHICLE', 'ACCESS_CARD', 'SIM_CARD', 'KEY', 'TOOL', 'UNIFORM', 'OTHER'],
   settleEffect: ['FULL', 'FEWER_INSTALLMENTS', 'SMALLER_INSTALLMENTS'],
+  // T-0233b: the share of the wage as a reader without the payroll right sees it.
+  shareBand: ['WITHIN_LIMIT', 'ABOVE_LIMIT', 'UP_TO_A_THIRD', 'ABOVE_A_THIRD'],
   loanWarning: [
     'SERVICE_MONTHS',
     'ONE_ACTIVE',
@@ -119,6 +121,7 @@ export const FACT_LABELS = [
   'installment_count',
   'first_month',
   'installment_share_bp',
+  'installment_share_band',
   'warnings',
   'loan_change_kind',
   'postponed_months',
@@ -215,6 +218,8 @@ const SPECS: Record<string, readonly FactSpec[]> = {
     // Only in requests sent since T-0194; for an older one the page reads it from the loan.
     { key: 'first_month', label: 'first_month', read: month },
     { key: 'installment_share_bp', label: 'installment_share_bp', read: share },
+    // T-0233b: without the payroll right the server sends only the band.
+    { key: 'installment_share_band', label: 'installment_share_band', read: names('shareBand') },
     { key: 'warnings', label: 'warnings', read: names('loanWarning') },
   ],
   // What is asked, beside the kind: only in requests sent since T-0193.

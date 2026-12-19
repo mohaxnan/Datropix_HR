@@ -355,6 +355,7 @@
   },
   "check": {
     "INSTALLMENT_SHARE": "With all open loans, up to {{share}}% of the monthly wage is deducted in a month. The employee's consent is asked for above {{limit}}%.",
+    "INSTALLMENT_SHARE_BAND": "What is deducted in a month with all open loans: {{band}}. The employee's consent is asked for above {{limit}}%.",
     "WAGE_UNKNOWN": "There is no wage on the employee's contract, so the installment cannot be compared with it.",
     "EXIT_DATE": "The last installment falls after the end of service date, so this plan is not possible. Choose fewer installments or an earlier month.",
     "WARN": "The loan policy has a warning about this plan. It does not stop you.",
@@ -446,7 +447,13 @@
     "takes": {
       "staff": "Together with the approved loans, up to SAR {{amount}} is deducted in {{month}}, which is {{share}}% of the monthly wage today. The consent is asked for above {{limit}}%.",
       "own": "Together with your approved loans, up to SAR {{amount}} is deducted from you in {{month}}, which is {{share}}% of your monthly wage today. Your consent is asked for above {{limit}}%.",
-      "shareOnly": "Together with the approved loans, {{share}}% of the monthly wage today is deducted in {{month}}. The consent is asked for above {{limit}}%."
+      "shareOnly": "What the approved loans, this one included, take in {{month}}: {{band}}. The consent is asked for above {{limit}}%."
+    },
+    "band": {
+      "WITHIN_LIMIT": "within the limit of the wage",
+      "ABOVE_LIMIT": "above the limit, up to 20% of the wage",
+      "UP_TO_A_THIRD": "from 20% up to a third of the wage",
+      "ABOVE_A_THIRD": "more than a third of the wage"
     },
     "missing": {
       "AWAITING_APPROVAL": {
@@ -523,12 +530,12 @@
       "AGREED": {
         "own": "You said yes ({{date}}): up to SAR {{installment}} a month for this loan, and SAR {{together}} for all your loans in {{month}}, which is {{share}}% of your wage.",
         "staff": "Said yes ({{date}}): up to SAR {{installment}} a month for this loan, and SAR {{together}} for all loans in {{month}}, which is {{share}}% of the wage.",
-        "shareOnly": "Said yes ({{date}}): up to SAR {{installment}} a month for this loan; all loans in {{month}} take {{share}}% of the wage."
+        "shareOnly": "Said yes ({{date}}): up to SAR {{installment}} a month for this loan; all loans in {{month}} take {{band}}."
       },
       "REFUSED": {
         "own": "You said no ({{date}}): up to SAR {{installment}} a month for this loan, and SAR {{together}} for all your loans in {{month}}, which is {{share}}% of your wage.",
         "staff": "Said no ({{date}}): up to SAR {{installment}} a month for this loan, and SAR {{together}} for all loans in {{month}}, which is {{share}}% of the wage.",
-        "shareOnly": "Said no ({{date}}): up to SAR {{installment}} a month for this loan; all loans in {{month}} take {{share}}% of the wage."
+        "shareOnly": "Said no ({{date}}): up to SAR {{installment}} a month for this loan; all loans in {{month}} take {{band}}."
       }
     },
     "askHim": {

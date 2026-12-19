@@ -8084,6 +8084,8 @@ export interface components {
              * @description The value checked (months, halalas, count or basis points; see `code`).
              */
             actual: number | null;
+            /** @description INSTALLMENT_SHARE only: the band of `actual` (T-0233b). For a reader who is neither the employee nor holds `payroll.run.read` on him `actual` is null and only the band is given; MAX_WAGE_MULTIPLE then has no `limit` (it is a multiple of the wage). */
+            band: components["schemas"]["ShareBand"] | null;
             code: components["schemas"]["EligibilityCode"];
             /**
              * Format: int64
@@ -10162,9 +10164,11 @@ export interface components {
             limit_bp: number;
             /** @description `YYYY-MM`: the month of this loan in which his loans take the most. */
             month: string;
+            /** @description The band of the share against `limit_bp`; null without a wage. */
+            share_band: components["schemas"]["ShareBand"] | null;
             /**
              * Format: int64
-             * @description `together` in basis points of the monthly contract wage of today; null without a wage.
+             * @description `together` in basis points of the monthly contract wage of today; null without a wage, and for a reader who is neither the employee nor holds `payroll.run.read` on him (T-0233b: he gets `share_band`).
              */
             share_bp: number | null;
             state: components["schemas"]["LoanConsentState"];
@@ -10192,11 +10196,13 @@ export interface components {
             other_loans: number;
             /** @description The amount of the loan. */
             principal: components["schemas"]["Money"];
+            /** @description The band of the share against `limit_bp`. */
+            share_band: components["schemas"]["ShareBand"];
             /**
              * Format: int64
-             * @description `together` in basis points of `monthly_wage`.
+             * @description `together` in basis points of `monthly_wage`. Null when hidden (T-0233b: then only `share_band`).
              */
-            share_bp: number;
+            share_bp: number | null;
             /** @description What they take in that month, this loan included: the sum of `loans`. Null when hidden. */
             together: components["schemas"]["Money"] | null;
         };
@@ -10350,9 +10356,11 @@ export interface components {
             consent_required: boolean;
             /** @description No FAIL line. */
             eligible: boolean;
+            /** @description The band of `installment_share_bp`; null without a wage. */
+            installment_share_band: components["schemas"]["ShareBand"] | null;
             /**
              * Format: int64
-             * @description The largest instalment as basis points of the monthly contract wage; null without a wage.
+             * @description The largest instalment as basis points of the monthly contract wage; null without a wage, and for a reader who is neither the employee nor holds `payroll.run.read` on him (T-0233b).
              */
             installment_share_bp: number | null;
             other_active: components["schemas"]["OtherActiveLoan"][];
@@ -14200,6 +14208,11 @@ export interface components {
             section: components["schemas"]["SettingsSection"];
             step: components["schemas"]["SetupStep"];
         };
+        /**
+         * @description A share of the employee's wage as a reader without the payroll right sees it (T-0233b): up to the company's limit, above it up to 20 %, above 20 % up to a third, more than a third. The edges are fixed shares, so the wage cannot be worked back from an instalment.
+         * @enum {string}
+         */
+        ShareBand: "WITHIN_LIMIT" | "ABOVE_LIMIT" | "UP_TO_A_THIRD" | "ABOVE_A_THIRD";
         /**
          * @description Where payroll takes attendance from.
          * @enum {string}

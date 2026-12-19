@@ -27893,6 +27893,7 @@ components:
         - month
         - together
         - share_bp
+        - share_band
         - limit_bp
         - ticked_for_him
       properties:
@@ -27911,7 +27912,12 @@ components:
             - integer
             - "null"
           format: int64
-          description: "`together` in basis points of the monthly contract wage of today; null without a wage."
+          description: "`together` in basis points of the monthly contract wage of today; null without a wage, and for a reader who is neither the employee nor holds `payroll.run.read` on him (T-0233b: he gets `share_band`)."
+        share_band:
+          oneOf:
+            - $ref: "#/components/schemas/ShareBand"
+            - type: "null"
+          description: The band of the share against `limit_bp`; null without a wage.
         limit_bp:
           type: integer
           format: int64
@@ -27924,6 +27930,14 @@ components:
       enum:
         - AGREED
         - REFUSED
+    ShareBand:
+      type: string
+      description: "A share of the employee's wage as a reader without the payroll right sees it (T-0233b): up to the company's limit, above it up to 20 %, above 20 % up to a third, more than a third. The edges are fixed shares, so the wage cannot be worked back from an instalment."
+      enum:
+        - WITHIN_LIMIT
+        - ABOVE_LIMIT
+        - UP_TO_A_THIRD
+        - ABOVE_A_THIRD
     LoanConsentPart:
       type: object
       description: What one loan takes in the month of the question.
@@ -27949,6 +27963,7 @@ components:
         - together
         - monthly_wage
         - share_bp
+        - share_band
         - limit_bp
         - other_loans
         - loans
@@ -27973,9 +27988,14 @@ components:
             - type: "null"
           description: Null when hidden.
         share_bp:
-          type: integer
+          type:
+            - integer
+            - "null"
           format: int64
-          description: "`together` in basis points of `monthly_wage`."
+          description: "`together` in basis points of `monthly_wage`. Null when hidden (T-0233b: then only `share_band`)."
+        share_band:
+          $ref: "#/components/schemas/ShareBand"
+          description: The band of the share against `limit_bp`.
         limit_bp:
           type: integer
           format: int64
@@ -28284,6 +28304,7 @@ components:
         - outcome
         - actual
         - limit
+        - band
       properties:
         actual:
           type:
@@ -28291,6 +28312,11 @@ components:
             - "null"
           format: int64
           description: "The value checked (months, halalas, count or basis points; see `code`)."
+        band:
+          oneOf:
+            - $ref: "#/components/schemas/ShareBand"
+            - type: "null"
+          description: "INSTALLMENT_SHARE only: the band of `actual` (T-0233b). For a reader who is neither the employee nor holds `payroll.run.read` on him `actual` is null and only the band is given; MAX_WAGE_MULTIPLE then has no `limit` (it is a multiple of the wage)."
         code:
           $ref: "#/components/schemas/EligibilityCode"
         limit:
@@ -28611,6 +28637,7 @@ components:
         - checks
         - schedule
         - installment_share_bp
+        - installment_share_band
         - consent_required
         - other_active
       properties:
@@ -28629,7 +28656,12 @@ components:
             - integer
             - "null"
           format: int64
-          description: The largest instalment as basis points of the monthly contract wage; null without a wage.
+          description: "The largest instalment as basis points of the monthly contract wage; null without a wage, and for a reader who is neither the employee nor holds `payroll.run.read` on him (T-0233b)."
+        installment_share_band:
+          oneOf:
+            - $ref: "#/components/schemas/ShareBand"
+            - type: "null"
+          description: The band of `installment_share_bp`; null without a wage.
         other_active:
           type: array
           items:

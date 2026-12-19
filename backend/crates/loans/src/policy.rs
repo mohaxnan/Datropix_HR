@@ -6,6 +6,7 @@
 //! Money in halalas; the wage is the contract's monthly basic + housing + other allowances on the
 //! request day (people). Shares are basis points (1 % = 100).
 
+use approvals::money::ShareBand;
 use chrono::{Datelike, NaiveDate};
 use db::TenantTx;
 use kernel::{AppError, Money};
@@ -84,6 +85,11 @@ pub struct EligibilityCheck {
     /// The policy limit in the same unit.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub limit: Option<i64>,
+    /// INSTALLMENT_SHARE only: the band of `actual` (T-0233b). For a reader who is neither the employee nor holds
+    /// `payroll.run.read` on him `actual` is null and only the band is given; MAX_WAGE_MULTIPLE then has no
+    /// `limit` (it is a multiple of the wage).
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub band: Option<ShareBand>,
 }
 
 impl EligibilityCheck {
@@ -97,6 +103,25 @@ impl EligibilityCheck {
             },
             actual,
             limit,
+            band: None,
+        }
+    }
+
+    /// The INSTALLMENT_SHARE line of `share` against `limit`.
+    pub(crate) fn share(share: Option<i64>, limit: i64) -> Self {
+        EligibilityCheck {
+            band: share.map(|share| ShareBand::of(share, limit)),
+            ..EligibilityCheck::new(EligibilityCode::InstallmentShare, false, share, Some(limit))
+        }
+        .warn_if(share.is_some_and(|s| s > limit))
+    }
+
+    /// For a reader who may not see the employee's wage ([`crate::consent::PayView`]).
+    pub(crate) fn hide_pay(&mut self) {
+        match self.code {
+            EligibilityCode::InstallmentShare => self.actual = None,
+            EligibilityCode::MaxWageMultiple => self.limit = None,
+            _ => {}
         }
     }
 
@@ -154,14 +179,31 @@ pub struct LoanPreview {
     pub eligible: bool,
     pub checks: Vec<EligibilityCheck>,
     pub schedule: Vec<PlannedInstallment>,
-    /// The largest instalment as basis points of the monthly contract wage; null without a wage.
+    /// The largest instalment as basis points of the monthly contract wage; null without a wage, and for a reader
+    /// who is neither the employee nor holds `payroll.run.read` on him (T-0233b).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub installment_share_bp: Option<i64>,
+    /// The band of `installment_share_bp`; null without a wage.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub installment_share_band: Option<ShareBand>,
+    /// The company's limit (basis points) the bands are drawn against.
+    #[serde(skip)]
+    pub(crate) limit_bp: i64,
     /// With his other open loans he would pay back more of his wage in a month than the limit (the company's,
     /// at most 10 %), so his consent is needed: sent by himself as `consent`, or a signed paper on the loan.
     /// Without it the loan is neither approved nor paid out (T-0228).
     pub consent_required: bool,
     pub other_active: Vec<OtherActiveLoan>,
+}
+
+impl LoanPreview {
+    /// For a reader who may not see the employee's wage ([`crate::consent::PayView`]): bands only.
+    pub(crate) fn hide_pay(&mut self) {
+        self.installment_share_bp = None;
+        for check in &mut self.checks {
+            check.hide_pay();
+        }
+    }
 }
 
 /// Everything the pure rules need about the employee.
@@ -259,18 +301,10 @@ pub fn check(
             }
             let share = share_bp(together, wage);
             let limit = crate::consent::limit_bp(policy);
-            lines.push(
-                EligibilityCheck::new(C::InstallmentShare, false, share, Some(limit))
-                    .warn_if(share.is_some_and(|s| s > limit)),
-            );
+            lines.push(EligibilityCheck::share(share, limit));
         }
         _ => {
-            lines.push(EligibilityCheck {
-                code: C::WageUnknown,
-                outcome: CheckOutcome::Warn,
-                actual: None,
-                limit: None,
-            });
+            lines.push(EligibilityCheck::new(C::WageUnknown, false, None, None).warn_if(true));
         }
     }
     if let Some(end) = facts.end_date {
@@ -326,7 +360,10 @@ pub(crate) async fn evaluate(
         together,
     );
     let share = facts.wage.and_then(|wage| share_bp(largest, wage));
+    let limit_bp = crate::consent::limit_bp(&policy);
     Ok(LoanPreview {
+        installment_share_band: share.map(|share| ShareBand::of(share, limit_bp)),
+        limit_bp,
         eligible: checks.iter().all(|c| c.outcome != CheckOutcome::Fail),
         consent_required: checks.iter().any(|c| {
             c.code == EligibilityCode::InstallmentShare && c.outcome == CheckOutcome::Warn

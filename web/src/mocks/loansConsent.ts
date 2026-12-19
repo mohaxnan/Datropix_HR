@@ -26,6 +26,9 @@ const dueOf = (loan: Loan): Due => loan.installments.filter((item) => item.statu
 const inMonth = (due: Due, month: string) => sumOf(due.filter((item) => item.due_month === month));
 const largest = (due: Due) => Math.max(0, ...due.map((item) => inMonth(due, item.due_month)));
 export const shareOf = (amount: number) => Math.ceil((amount * 10_000) / WAGE);
+/** The band of a share (T-0233b, `approvals::money::ShareBand`). */
+export const bandOf = (share: number): Schemas['ShareBand'] =>
+  share <= SHARE_LIMIT_BP ? 'WITHIN_LIMIT' : share <= 2000 ? 'ABOVE_LIMIT' : share <= 3334 ? 'UP_TO_A_THIRD' : 'ABOVE_A_THIRD';
 
 /** The month of `due` in which it takes the most together with `others`; the earliest one when equal. */
 export function heaviest(due: Due, others: readonly Loan[]) {
@@ -62,7 +65,7 @@ export function consentCheck(db: LoansDb, loan: Loan, due: Due = dueOf(loan)): C
   // The consent to a later loan was asked for with this one counted in; his no to it says nothing about this one.
   const later = others.filter((one) => isBefore(db, loan, one)).map((one) => ownConsent(db, one, dueOf(one)));
   const state = share <= SHARE_LIMIT_BP ? 'NOT_NEEDED' : (ownConsent(db, loan, due) ?? later.find((one) => one !== null && one !== 'REFUSED') ?? 'MISSING');
-  return { state, month, together, share_bp: share, limit_bp: SHARE_LIMIT_BP, ticked_for_him: false };
+  return { state, month, together, share_bp: share, share_band: bandOf(share), limit_bp: SHARE_LIMIT_BP, ticked_for_him: false };
 }
 
 /** No approval and no payout in this state. */
@@ -88,6 +91,7 @@ function figuresOf(db: LoansDb, loan: Loan): Figures | null {
     together: check.together,
     monthly_wage: WAGE,
     share_bp: check.share_bp!,
+    share_band: bandOf(check.share_bp!),
     limit_bp: check.limit_bp,
     other_loans: Math.max(0, loans.length - 1),
     loans,

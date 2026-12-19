@@ -9,6 +9,7 @@
 
 use access::Caller;
 use alerts::{EntityType, Notice, NotificationKind, NotificationParams};
+use approvals::money::ShareBand;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
@@ -81,8 +82,11 @@ pub struct LoanConsentFigures {
     /// Null when hidden.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub monthly_wage: Option<Money>,
-    /// `together` in basis points of `monthly_wage`.
-    pub share_bp: i64,
+    /// `together` in basis points of `monthly_wage`. Null when hidden (T-0233b: then only `share_band`).
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub share_bp: Option<i64>,
+    /// The band of the share against `limit_bp`.
+    pub share_band: ShareBand,
     pub limit_bp: i64,
     /// How many of his other running loans have an installment in that month.
     pub other_loans: i32,
@@ -110,7 +114,8 @@ impl LoanConsentFigures {
             month,
             together: Some(together),
             monthly_wage: Some(monthly_wage),
-            share_bp,
+            share_bp: Some(share_bp),
+            share_band: ShareBand::of(share_bp, limit_bp),
             limit_bp,
             other_loans,
             loans,
@@ -121,6 +126,7 @@ impl LoanConsentFigures {
     fn hide_pay(&mut self, loan: Uuid) {
         self.together = None;
         self.monthly_wage = None;
+        self.share_bp = None;
         self.loans.retain(|part| part.loan_id == loan);
     }
 }
@@ -349,8 +355,8 @@ pub async fn answer(
     let figures = asked.figures.ok_or_else(AppError::internal)?;
     let together = figures.together.ok_or_else(AppError::internal)?;
     let wage = figures.monthly_wage.ok_or_else(AppError::internal)?;
-    if (input.installment, input.together, input.share_bp)
-        != (figures.installment, together, figures.share_bp)
+    let share = figures.share_bp.ok_or_else(AppError::internal)?;
+    if (input.installment, input.together, input.share_bp) != (figures.installment, together, share)
     {
         return Err(conflict(
             "The figures of your loans changed meanwhile; look at them again.",
@@ -380,7 +386,7 @@ pub async fn answer(
     .bind(parse_month(&figures.month).ok_or_else(AppError::internal)?)
     .bind(together.halalas())
     .bind(wage.halalas())
-    .bind(figures.share_bp)
+    .bind(share)
     .bind(figures.limit_bp)
     .bind(serde_json::to_value(&figures.loans).map_err(|_| AppError::internal())?)
     .bind(caller.principal.membership_id)
@@ -398,7 +404,7 @@ pub async fn answer(
             before: None,
             after: Some(json!({
                 "answer": input.answer, "seq": seq, "installment": figures.installment,
-                "together": together, "share_bp": figures.share_bp, "month": figures.month,
+                "together": together, "share_bp": share, "month": figures.month,
             })),
         },
     )

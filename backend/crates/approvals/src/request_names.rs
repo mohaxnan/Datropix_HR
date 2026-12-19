@@ -24,6 +24,7 @@ const BUILTIN: &[(&str, &str, &[&str])] = &[
             "installment_count",
             "first_month",
             "installment_share_bp",
+            "installment_share_band",
             "warnings",
         ],
     ),

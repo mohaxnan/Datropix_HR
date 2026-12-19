@@ -133,7 +133,7 @@ pub async fn hand_over(
         code: "HANDED_OVER",
     };
     tell(engine, &mut tx, &request, approver, &acted).await?;
-    answer(engine, tx, id).await
+    answer(engine, tx, caller, id).await
 }
 
 /// Decides the active step in the approver's place; everything after it goes on as after his own
@@ -184,7 +184,7 @@ pub async fn decide_for(
         code,
     };
     tell(engine, &mut tx, &request, approver, &acted).await?;
-    answer(engine, tx, id).await
+    answer(engine, tx, caller, id).await
 }
 
 /// Before `member` approves a step in the ordinary way: refused when that would undo what
@@ -542,12 +542,13 @@ async fn record(
 async fn answer(
     engine: &Approvals,
     mut tx: TenantTx,
+    caller: &Caller<'_>,
     id: Uuid,
 ) -> Result<ApprovalRequest, AppError> {
     let after = engine::load(&mut tx, id, false)
         .await?
         .ok_or_else(AppError::internal)?;
-    let view = named(engine, &mut tx, &after).await?;
+    let view = named(engine, &mut tx, caller, &after).await?;
     tx.commit().await?;
     Ok(view)
 }

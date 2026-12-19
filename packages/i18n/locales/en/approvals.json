@@ -1040,6 +1040,7 @@
       "installment_count": "Installments",
       "first_month": "First month to deduct",
       "installment_share_bp": "Largest installment, share of the monthly wage",
+      "installment_share_band": "Largest installment, range of the monthly wage",
       "warnings": "To review before approval",
       "loan_change_kind": "Requested change",
       "violation_code": "Violation",
@@ -1095,6 +1096,12 @@
       "loanKind": {
         "LOAN": "Loan",
         "ADVANCE": "Salary advance"
+      },
+      "shareBand": {
+        "WITHIN_LIMIT": "Within the limit",
+        "ABOVE_LIMIT": "Above the limit, up to 20%",
+        "UP_TO_A_THIRD": "From 20% up to a third",
+        "ABOVE_A_THIRD": "More than a third"
       },
       "loanChange": {
         "POSTPONE": "Postpone installments",

@@ -45,6 +45,67 @@ fn pay(permission: &'static str, company_wide: bool, keys: &'static [&'static st
     }
 }
 
+/// A share of the employee's wage as a reader without the payroll right sees it (T-0233b, Owner 2026-12-19): a
+/// band, never the basis points. With the instalment the exact share gives the wage back almost exactly; a band
+/// gives it only within a factor of at least 1.6 (and the outer bands only one bound):
+/// - `WITHIN_LIMIT`: up to the company's limit (at most 10 %, Art. 92(1)): wage ≥ instalment / limit;
+/// - `ABOVE_LIMIT`: above the limit, up to 20 %: wage between 5× and 10× the instalment (10 % limit);
+/// - `UP_TO_A_THIRD`: above 20 %, up to a third: wage between 3× and 5×;
+/// - `ABOVE_A_THIRD`: more than a third (Art. 93 caps all deductions at a half): wage < 3×.
+///
+/// The edges are fixed shares, not amounts, so two wages in one band look the same to him. Conditions in the
+/// request designer still compare the exact share on the server (`installment_share_bp`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ShareBand {
+    WithinLimit,
+    AboveLimit,
+    UpToAThird,
+    AboveAThird,
+}
+
+/// Basis points of the upper edges of [`ShareBand::AboveLimit`] and [`ShareBand::UpToAThird`] (a third rounded up,
+/// as `share_bp` rounds).
+const TWENTY_PERCENT_BP: i64 = 2_000;
+const A_THIRD_BP: i64 = 3_334;
+
+impl ShareBand {
+    /// The band of `share_bp` against the company's limit `limit_bp`.
+    pub const fn of(share_bp: i64, limit_bp: i64) -> Self {
+        if share_bp <= limit_bp {
+            ShareBand::WithinLimit
+        } else if share_bp <= TWENTY_PERCENT_BP {
+            ShareBand::AboveLimit
+        } else if share_bp <= A_THIRD_BP {
+            ShareBand::UpToAThird
+        } else {
+            ShareBand::AboveAThird
+        }
+    }
+
+    pub const fn code(self) -> &'static str {
+        match self {
+            ShareBand::WithinLimit => "WITHIN_LIMIT",
+            ShareBand::AboveLimit => "ABOVE_LIMIT",
+            ShareBand::UpToAThird => "UP_TO_A_THIRD",
+            ShareBand::AboveAThird => "ABOVE_A_THIRD",
+        }
+    }
+}
+
+/// The right that shows the exact share of a wage; anyone else sees a [`ShareBand`]. Declared by payroll.
+pub const PAYROLL_READ: Permission = Permission::new("payroll.run.read");
+
+/// The fact of a built-in type that holds an exact share of the wage, and the fact with its band, sent by
+/// the module with it. `None` for a type without one.
+pub fn share_fact(code: &str) -> Option<(&'static str, &'static str)> {
+    match code {
+        "loan" => Some(("installment_share_bp", "installment_share_band")),
+        _ => None,
+    }
+}
+
 /// The pay facts of a built-in type; `None` when it has none. The codes are those of the owning modules: this crate is below them and cannot name their
 /// constants. `the_rights_of_pay_facts_exist` (bins/api) holds them against the registry.
 pub fn pay_facts(code: &str) -> Option<PayFacts> {
@@ -63,7 +124,11 @@ pub fn pay_facts(code: &str) -> Option<PayFacts> {
         "loan" => pay(
             "loans.loan.read",
             false,
-            &["principal", "installment_share_bp"],
+            &[
+                "principal",
+                "installment_share_bp",
+                "installment_share_band",
+            ],
         ),
         "loan_change" => pay(
             "loans.loan.read",
@@ -252,6 +317,28 @@ mod tests {
                 assert!(pay_facts(code).unwrap().keys.contains(key), "{code} {key}");
             }
         }
+    }
+
+    #[test]
+    fn a_share_is_shown_as_its_band() {
+        use ShareBand as B;
+        // The company limit of the law (10 %) and a lower one (5 %).
+        for (share, limit, band) in [
+            (1_000, 1_000, B::WithinLimit),
+            (1_001, 1_000, B::AboveLimit),
+            (600, 500, B::AboveLimit),
+            (2_000, 1_000, B::AboveLimit),
+            (2_001, 1_000, B::UpToAThird),
+            (3_334, 1_000, B::UpToAThird),
+            (3_335, 1_000, B::AboveAThird),
+        ] {
+            assert_eq!(ShareBand::of(share, limit), band, "{share} of {limit}");
+        }
+        // Two wages, one instalment of 1,000.00: 5,000.00 (20 %) and 6,000.00 (16.67 %) look the same.
+        assert_eq!(ShareBand::of(2_000, 1_000), ShareBand::of(1_667, 1_000));
+        let (key, band) = share_fact("loan").unwrap();
+        let sent = crate::request_names::builtin_facts("loan").unwrap();
+        assert!(sent.contains(&key) && sent.contains(&band));
     }
 
     #[test]

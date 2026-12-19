@@ -2,7 +2,7 @@ import type { Schemas } from '@datropix/api-client';
 import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
 import type { Loan, LoanInstallment } from '@/modules/loans/loanTypes';
 import { MAX_INSTALLMENTS, installmentPlan } from '@/modules/loans/loansModel';
-import { SHARE_LIMIT_BP, WAGE, answerConsent, askConsent, consentCheck, consentProblem, consentQuestion, heaviest, shareOf, stops } from './loansConsent';
+import { SHARE_LIMIT_BP, WAGE, answerConsent, askConsent, bandOf, consentCheck, consentProblem, consentQuestion, heaviest, shareOf, stops } from './loansConsent';
 import { type LoansDb, loanUuid } from './loansHandlers';
 
 /**
@@ -53,12 +53,14 @@ export function previewLoan(db: LoansDb, employeeId: string, input: Schemas['Loa
   const open = db.loans.filter((one) => one.employee_id === employeeId && (one.status === 'PENDING' || one.status === 'ACTIVE'));
   const plan = installmentPlan(input.principal, input.installment_count, input.first_month);
   const share = shareOf(heaviest(plan, open).together);
+  const largest = Math.ceil((Math.max(...plan.map((item) => item.amount)) * 10_000) / WAGE);
   let left = input.principal;
   return {
     eligible: true,
-    checks: [{ code: 'INSTALLMENT_SHARE', outcome: share > SHARE_LIMIT_BP ? 'WARN' : 'PASS', actual: share, limit: SHARE_LIMIT_BP }],
+    checks: [{ code: 'INSTALLMENT_SHARE', outcome: share > SHARE_LIMIT_BP ? 'WARN' : 'PASS', actual: share, limit: SHARE_LIMIT_BP, band: bandOf(share) }],
     schedule: plan.map((item) => ({ ...item, balance_after: (left -= item.amount) })),
-    installment_share_bp: Math.ceil((Math.max(...plan.map((item) => item.amount)) * 10_000) / WAGE),
+    installment_share_bp: largest,
+    installment_share_band: bandOf(largest),
     consent_required: share > SHARE_LIMIT_BP,
     other_active: open.map((one) => ({
       id: one.id,
@@ -251,10 +253,10 @@ function planReschedule(db: LoansDb, loan: Loan, input: PlanInput): Schemas['Res
   const [current, then] = [consentCheck(db, loan), consentCheck(db, loan, [...after, ...held] as LoanInstallment[])!];
   const share = then.share_bp!;
   const checks: Schemas['EligibilityCheck'][] = [
-    { code: 'INSTALLMENT_SHARE', outcome: share > SHARE_LIMIT_BP ? 'WARN' : 'PASS', actual: share, limit: SHARE_LIMIT_BP },
+    { code: 'INSTALLMENT_SHARE', outcome: share > SHARE_LIMIT_BP ? 'WARN' : 'PASS', actual: share, limit: SHARE_LIMIT_BP, band: bandOf(share) },
   ];
   const end = db.people.employees.find((employee) => employee.id === loan.employee_id)?.end_date;
-  if (end) checks.push({ code: 'EXIT_DATE', outcome: after.at(-1)!.due_month > monthOf(end) ? 'FAIL' : 'PASS', actual: null, limit: null });
+  if (end) checks.push({ code: 'EXIT_DATE', outcome: after.at(-1)!.due_month > monthOf(end) ? 'FAIL' : 'PASS', actual: null, limit: null, band: null });
   const consent_missing = stops(then) && (then.together ?? 0) > (current?.together ?? 0);
   return { free_balance: free, before, after, checks, ok: checks.every((check) => check.outcome !== 'FAIL'), consent_missing };
 }

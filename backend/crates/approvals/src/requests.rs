@@ -813,7 +813,7 @@ pub async fn decide(
     let after = engine::load(&mut tx, id, false)
         .await?
         .ok_or_else(AppError::internal)?;
-    let view = named(engine, &mut tx, &after).await?;
+    let view = named(engine, &mut tx, caller, &after).await?;
     tx.commit().await?;
     Ok(view)
 }
@@ -925,7 +925,7 @@ pub async fn cancel(
     let after = engine::load(&mut tx, id, false)
         .await?
         .ok_or_else(AppError::internal)?;
-    let mut view = named(engine, &mut tx, &after).await?;
+    let mut view = named(engine, &mut tx, caller, &after).await?;
     if !requester_may {
         withhold_pay(engine, &mut tx, caller, &after, &mut view).await?;
     }
@@ -1089,7 +1089,7 @@ pub async fn resubmit(
     let after = engine::load(&mut tx, id, false)
         .await?
         .ok_or_else(AppError::internal)?;
-    let view = named(engine, &mut tx, &after).await?;
+    let view = named(engine, &mut tx, caller, &after).await?;
     tx.commit().await?;
     Ok(view)
 }
@@ -1151,6 +1151,8 @@ pub async fn get(
     } else {
         withhold_pay(engine, &mut tx, caller, &request, &mut view).await?
     };
+    // A decider sees the amounts of his request, the exact share of a wage only with the payroll right (T-0233b).
+    crate::shares::band(engine, &mut tx, caller, std::slice::from_mut(&mut view)).await?;
     let last_reminded = crate::remind::last_sent(&mut tx, &[id]).await?.remove(&id);
     let may_try = request.status == RequestStatus::InApproval
         && request.requester != me
@@ -1329,6 +1331,7 @@ pub async fn list_mine(
     .map_err(query_failed("list my requests"))?;
     let mut requests = request_page(&rows, page.limit)?;
     crate::names::fill(engine, &mut tx, &mut requests.items, &mut []).await?;
+    crate::shares::band(engine, &mut tx, caller, &mut requests.items).await?;
     tx.commit().await?;
     Ok(requests)
 }
@@ -1368,6 +1371,7 @@ pub async fn inbox(
     .map_err(query_failed("list inbox"))?;
     let mut requests = request_page(&rows, page.limit)?;
     crate::names::fill(engine, &mut tx, &mut requests.items, &mut []).await?;
+    crate::shares::band(engine, &mut tx, caller, &mut requests.items).await?;
     tx.commit().await?;
     Ok(requests)
 }
@@ -1987,14 +1991,17 @@ pub(crate) fn to_api(request: &RequestRow) -> ApprovalRequest {
     }
 }
 
-/// [`to_api`] with the names filled (the caller may see the request).
+/// [`to_api`] with the names filled (the caller may see the request) and a share of a wage as the caller may
+/// see it ([`crate::shares`]).
 pub(crate) async fn named(
     engine: &Approvals,
     tx: &mut TenantTx,
+    caller: &Caller<'_>,
     request: &RequestRow,
 ) -> Result<ApprovalRequest, AppError> {
     let mut view = to_api(request);
     crate::names::fill(engine, tx, std::slice::from_mut(&mut view), &mut []).await?;
+    crate::shares::band(engine, tx, caller, std::slice::from_mut(&mut view)).await?;
     Ok(view)
 }
 
