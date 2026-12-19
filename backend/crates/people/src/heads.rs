@@ -332,40 +332,53 @@ pub(crate) async fn read_heads(
 
 /// The org unit of the employee and every unit above it (`depth` 1 = his own, `parent_id` NULL =
 /// the top). The walk remembers the units it has seen, so a loop in `parent_id` ends it.
-const UNITS_UP: &str = "WITH RECURSIVE up AS ( \
-       SELECT o.id, o.parent_id, o.head_employee_id, 1 AS depth, ARRAY[o.id] AS seen \
-       FROM employees s JOIN org_units o ON o.tenant_id = s.tenant_id AND o.id = s.org_unit_id \
-       WHERE s.tenant_id = $1 AND s.id = $2 \
-       UNION ALL \
-       SELECT o.id, o.parent_id, o.head_employee_id, up.depth + 1, up.seen || o.id \
-       FROM up JOIN org_units o ON o.tenant_id = $1 AND o.id = up.parent_id \
-       WHERE o.id <> ALL(up.seen)) ";
+macro_rules! units_up {
+    () => {
+        "WITH RECURSIVE up AS ( \
+           SELECT o.id, o.parent_id, o.head_employee_id, 1 AS depth, ARRAY[o.id] AS seen \
+           FROM employees s JOIN org_units o ON o.tenant_id = s.tenant_id AND o.id = s.org_unit_id \
+           WHERE s.tenant_id = $1 AND s.id = $2 \
+           UNION ALL \
+           SELECT o.id, o.parent_id, o.head_employee_id, up.depth + 1, up.seen || o.id \
+           FROM up JOIN org_units o ON o.tenant_id = $1 AND o.id = up.parent_id \
+           WHERE o.id <> ALL(up.seen)) "
+    };
+}
 
-/// The heads who may answer a step of kind `of` for employee $2 (tenant $1), nearest first: ACTIVE
-/// employees with a membership not in $3. THE lookup per kind (T-0236): a new kind of
-/// [`HeadOf`] = one row here.
-fn candidates_query(of: HeadOf) -> String {
-    const CAN_ANSWER: &str =
-        "e.status = 'ACTIVE' AND e.membership_id IS NOT NULL AND e.membership_id <> ALL($3)";
+/// A head `e` who may answer: ACTIVE, with a membership that is not excluded ($3).
+macro_rules! can_answer {
+    () => {
+        "e.status = 'ACTIVE' AND e.membership_id IS NOT NULL AND e.membership_id <> ALL($3)"
+    };
+}
+
+/// The heads who may answer a step of kind `of` for employee $2 (tenant $1), nearest first. THE
+/// lookup per kind (T-0236): a new kind of [`HeadOf`] = one row here.
+const fn candidates_query(of: HeadOf) -> &'static str {
     match of {
         // His unit, else the nearest unit above.
-        HeadOf::Department => format!(
-            "{UNITS_UP} SELECT e.membership_id FROM up \
-             JOIN employees e ON e.tenant_id = $1 AND e.id = up.head_employee_id \
-             WHERE {CAN_ANSWER} ORDER BY up.depth"
+        HeadOf::Department => concat!(
+            units_up!(),
+            "SELECT e.membership_id FROM up \
+             JOIN employees e ON e.tenant_id = $1 AND e.id = up.head_employee_id WHERE ",
+            can_answer!(),
+            " ORDER BY up.depth"
         ),
         // Only the top unit of his tree (none when the walk meets a loop before the top).
-        HeadOf::MainDepartment => format!(
-            "{UNITS_UP} SELECT e.membership_id FROM up \
+        HeadOf::MainDepartment => concat!(
+            units_up!(),
+            "SELECT e.membership_id FROM up \
              JOIN employees e ON e.tenant_id = $1 AND e.id = up.head_employee_id \
-             WHERE up.parent_id IS NULL AND {CAN_ANSWER}"
+             WHERE up.parent_id IS NULL AND ",
+            can_answer!()
         ),
         // Only the head of his work location (also an archived one: he still works there).
-        HeadOf::Branch => format!(
+        HeadOf::Branch => concat!(
             "SELECT e.membership_id FROM employees s \
              JOIN work_locations l ON l.tenant_id = s.tenant_id AND l.id = s.work_location_id \
              JOIN employees e ON e.tenant_id = l.tenant_id AND e.id = l.head_employee_id \
-             WHERE s.tenant_id = $1 AND s.id = $2 AND {CAN_ANSWER}"
+             WHERE s.tenant_id = $1 AND s.id = $2 AND ",
+            can_answer!()
         ),
     }
 }
@@ -379,8 +392,7 @@ pub(crate) async fn approver_for(
     employee_id: Uuid,
     excluded: &[Uuid],
 ) -> Result<Option<Uuid>, AppError> {
-    let query = candidates_query(of);
-    let heads: Vec<Uuid> = sqlx::query_scalar(&query)
+    let heads: Vec<Uuid> = sqlx::query_scalar(candidates_query(of))
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(employee_id)
         .bind(excluded)

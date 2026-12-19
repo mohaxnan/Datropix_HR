@@ -1064,9 +1064,14 @@ async fn the_main_department_head_decides_never_a_head_below_and_never_a_party()
     w.set_head(w.operations, Some(middle.employee), None)
         .await
         .unwrap();
-    let main = kind_step(StepActor::MainDepartmentHead, None);
-    w.request_type("main", vec![main.clone(), role_step("hr_admin")])
-        .await;
+    w.request_type(
+        "main",
+        vec![
+            kind_step(StepActor::MainDepartmentHead, None),
+            role_step("hr_admin"),
+        ],
+    )
+    .await;
 
     // The worker in the warehouse: the head of the top unit of his tree.
     let request = w.submit(w.worker.user, "main", None).await;

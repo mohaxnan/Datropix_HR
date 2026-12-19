@@ -12,6 +12,16 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-20 IN REVIEW T-0236 slice 3 = PR #571 (branch task/T-0236-s3, worktree `.claude/worktrees/t0236-s3`, made from #568's head
+  b116147e + origin/main merged in; migration 0067, SQL hash `53649397af92f441`, claude-db sign-off needed). Step kinds
+  MAIN_DEPARTMENT_HEAD (top unit only) and BRANCH_MANAGER (work location manager). ONE table: `StepActor::head_of` → `org::HeadOf`
+  (`missing_reason`) → `OrgDirectory::head(of, …)` (was `department_head`) → people `heads::candidates_query`. `work_locations`
+  head + version, `PUT …/work-locations/{id}/head` with `expected_version`. q569-1: chain PUT `?expected_version=` (optional).
+  Region / business unit / group NOT built (no entity) → card G7a. After #568 merges: merge origin/main in (no rebase); the
+  gapless migration check is red until then. LESSONS: a branch made from an unmerged PR lacks what main got since: merge main in
+  FIRST, before writing code (main had slice 2 + web); a response field the web mocks build by hand: mark it `required = false`
+  ("always sent", precedent `attendance/compute.rs`) or the web typecheck breaks in someone else's zone; `utoipa` renders an
+  `Option<i32>` query param as plain `integer`, `required: false`.
 - 2026-12-19 IN REVIEW T-0237 slice 1, server = PR #568 (branch task/T-0237-attendance-policies, worktree `.claude/worktrees/be-t0237`,
   migration 0066, SQL hash `210fa2481a1690f8`, claude-db sign-off needed): `attendance/src/policies/{mod,manage}.rs` (named, ordered
   overtime / excuse / punch-correction policies; first by position wins; a kind without rows = built-in default, written as a row on

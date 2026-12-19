@@ -30,7 +30,7 @@ Columns: what the reference does · what we do today · the smallest change. "Ou
 | G4 | Module rules | (none seen) | A person's decision passes the owning module's decide guards | The system's automatic approval passes the same guards; refused → HR admin (`auto_held`) | **1 — built** (ours beyond) |
 | G5 | Skip after N days | Switch "skip after N days without action" (a short bounded range) | `sla_days` 0–90 + `on_timeout` AUTO_SKIP (same timeout job); the last step of a company type escalates instead | none (ours is a superset); designer screen may suggest a short range | — (exists) |
 | G6 | Reassign after N days | "Reassign after N days to [named employee]", exclusive with skip | `on_timeout` ESCALATE (next manager → HR admin → owner) or DELEGATE (the assignee's own delegate); exclusive by design (one choice) | New `on_timeout` REASSIGN + `reassign_to_membership_id` in the step JSON (no migration); active-member check on save; never a party | 2 |
-| G7 | Other manager kinds | Department, branch, region, main department, business unit, group manager | `DEPARTMENT_HEAD` (nearest head up the unit tree, T-0171) | Needs heads on locations / regions / business units / groups in people (data we do not hold yet) → **migration needed** (claude-db, number from 0067; 0066 reserved) | 3 |
+| G7 | Other manager kinds | Department, branch, region, main department, business unit, group manager | `DEPARTMENT_HEAD` (nearest head up the unit tree, T-0171) | Main department = top unit of the tree (no migration); branch = work location + manager (migration 0067). Region / business unit / group: **no entity in people** → follow-up G7a below | **3 — built** (main dept, branch); G7a open |
 | G8 | Named person | Specific employee | `PERSON` | none | — |
 | G9 | Role step | No role kind (finance joins as a named person) | `ROLE` (any holder in scope) | none — **ours beyond**, keep | — |
 | G10 | Chain order | Ordered list, first matching chain wins, a catch-all at the end | `priority` (highest matching wins) + a chain without condition = fallback | none in the engine; screen: offer "move up / down" over `priority` instead of a number | web |
@@ -86,9 +86,34 @@ Step editor: REASSIGN in "if overdue" (+ employee picker → `reassign_to_member
 `sla_days` > 0); condition builder: "filed on behalf" (yes/no) as `request.on_behalf` on every type; history reason
 `auto_held` on a timeout row.
 
+## Slice 3 — server (branch task/T-0236-s3, PR #571, migration 0067; G7 + q569-1)
+What people holds: `org_units` tree with `head_employee_id` (0038); `work_locations` (0046) without a head; NO region,
+business unit or group entity (`work_locations.city` is free text). So:
+- Built: `MAIN_DEPARTMENT_HEAD` (only the head of the top unit of the employee's tree) and `BRANCH_MANAGER` (only the
+  manager of his work location). Same rules as DEPARTMENT_HEAD; nobody / a party → `if_no_actor`, reason `no_actor`.
+- One table: `StepActor::head_of` → `org::HeadOf` (+ `missing_reason`) → `OrgDirectory::head(of, …)` (replaces
+  `department_head`) → people `heads::candidates_query(of)`.
+- 0067: `work_locations.head_employee_id` (composite FK same company), `head_since`, `version`; SQL hash `53649397af92f441`.
+  `PUT /v1/people/work-locations/{id}/head` with `expected_version` (409 STALE_VERSION), `people.employee.write` company-wide,
+  audited `people.work_location.set_head`. `WorkLocation.head` / `.version` always sent (not required in the contract).
+- q569-1: `PUT /v1/approvals/chains/{id}?expected_version=` → 409 STALE_VERSION; optional until the web sends it.
+
+### G7a — follow-up (NOT built: the entities do not exist)
+Region manager, business unit manager, group manager: each needs its own entity in people first (table, admin screen,
+employee assignment, RLS, isolation test) — a people card per entity, then one variant + one row per kind here
+(`StepActor`, `HeadOf`, `candidates_query`). Jisr semantics of each to be checked with claude-jisr before building.
+
+### For claude-web (slice 3)
+Designer: offer MAIN_DEPARTMENT_HEAD / BRANCH_MANAGER (`STEP_ACTORS`, `useStepActorLabel` — today they fall to "department
+head"); work-location screen: manager picker (`setWorkLocationHead` with `version`); path reorder: send
+`?expected_version=` for every chain it moves (then the server may make it required).
+
 ## Files / areas locked
 - backend/crates/approvals/** · contracts/openapi.yaml · packages/api-client/src/schema.d.ts
 - ai-workspace/tasks/active/T-0236_approvals-parity.md · my notebook · my daily report · one issue file (session records)
+- Slice 3 (orch dispatch 2026-12-20): backend/crates/people/** (heads, work_locations, directory, tests),
+  backend/migrations/0067_work_location_head.sql + AREA.md row, backend/bins/api routes + permission matrix,
+  backend/crates/payroll/src/inputs.rs (one audit action name).
 
 ## Acceptance criteria (slice 1)
 - [ ] Levels 1–5 resolve up the line; a missing level goes to HR admin (`no_actor`) or is skipped with SKIP —
@@ -116,6 +141,11 @@ kinds (hide SLA / timeout / if-no-actor for them, send `sla_days: 0`; hide AUTO_
   `condition::tests::filed_on_behalf_is_a_fact_the_engine_sets_and_nobody_claims`, designer case for `request.on_behalf`).
   DB tests (3 new: `a_timeout_skip_passes_the_module_rules_and_never_approves_money`,
   `a_timeout_hands_the_step_to_its_named_employee`, `a_path_can_ask_whether_the_request_was_filed_on_behalf`): CI, see Log.
+
+- Slice 3: nothing compiled locally (memory rule); `npm --prefix contracts/tools run generate` → client regenerated;
+  `rustfmt --edition 2024` on every touched file. New tests: people `department_head_db.rs` (3: main department head,
+  branch manager, manager set with version / cross-company refused), approvals `designer_db.rs::a_chain_change_names_the_version_it_read`,
+  `chain::tests::every_head_kind_names_nobody_and_has_its_row`, permission matrix row. CI of PR #571: see Log.
 
 ### Web slice (claude-web, branch `task/T-0236-web`, rows G1 G2 G3 G10 G11 on the screen)
 Locks (orch dispatch 2026-12-19): `web/src/modules/approvals/**`, `web/src/mocks/approvalsHandlers.ts`,
