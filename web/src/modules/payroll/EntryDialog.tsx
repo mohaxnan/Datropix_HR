@@ -760,11 +760,13 @@ export function DeleteEntryDialog({
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const closed = !!failure && entryRefusalOf(failure.details) === 'closed';
+  // Somebody changed it after it was shown (q552-2): nothing is deleted, and the screen reads it again.
+  const changed = !!failure && failure.details.some(({ code }) => code === 'STALE_VERSION');
 
   async function submit() {
     setSaving(true);
     setFailure(null);
-    const outcome = await callDelete(() => payrollApi.deleteEntry(client, entry.run_id, entry.id));
+    const outcome = await callDelete(() => payrollApi.deleteEntry(client, entry.run_id, entry.id, entry.version ?? 0));
     setSaving(false);
     // Already gone (another tab) = the wanted result.
     if (outcome.ok || outcome.failure.code === 'NOT_FOUND') {
@@ -772,7 +774,8 @@ export function DeleteEntryDialog({
       return false;
     }
     setFailure(outcome.failure);
-    if (entryRefusalOf(outcome.failure.details) === 'closed') onRefused?.();
+    const stale = outcome.failure.details.some(({ code }) => code === 'STALE_VERSION');
+    if (stale || entryRefusalOf(outcome.failure.details) === 'closed') onRefused?.();
     return false;
   }
 
@@ -781,16 +784,22 @@ export function DeleteEntryDialog({
       title={t('del.title', { type: lineLabel(entry), month: monthLabel(month) })}
       description={hasFiles(entry) ? `${t('del.text')} ${t('del.files')}` : t('del.text')}
       saving={saving}
-      failure={closed ? null : failure}
+      failure={closed || changed ? null : failure}
       hasErrors={false}
       onClose={onClose}
       onSubmit={submit}
       submitLabel={t('entries.remove')}
       submitVariant="destructive"
+      hideSubmit={changed}
     >
       {closed ? (
         <InlineMessage tone="danger" role="alert">
           {t('err.deleteClosed')}
+        </InlineMessage>
+      ) : null}
+      {changed ? (
+        <InlineMessage tone="warning" role="alert">
+          {t('err.deleteChanged')}
         </InlineMessage>
       ) : null}
     </FormDialog>

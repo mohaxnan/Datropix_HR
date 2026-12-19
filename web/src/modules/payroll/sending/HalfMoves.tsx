@@ -89,7 +89,8 @@ export function useFinishMove({
     const steps = finishPlan(entry, half.later);
     setSaving(true);
     if ((start ? 'finish' : chosen) === 'undo') {
-      const outcome = await callDelete(() => payrollApi.deleteEntry(client, half.laterRun.id, half.later.id));
+      // The rest as it was read: one changed since in its month is refused (STALE_VERSION) and stays.
+      const outcome = await callDelete(() => payrollApi.deleteEntry(client, half.laterRun.id, half.later.id, half.later.version ?? 0));
       setSaving(false);
       if (outcome.ok || outcome.failure.code === 'NOT_FOUND') {
         onUndone?.(half.later);
@@ -101,11 +102,17 @@ export function useFinishMove({
     if (!steps) return setSaving(false);
     const done = () => onDone(t(steps.stays === null ? 'move.doneAll' : 'move.donePart', { name: label, month }));
     if (steps.stays === null) {
-      const outcome = await callDelete(() => payrollApi.deleteEntry(client, run.id, entry.id));
+      // q552-2: only the entry HR saw is deleted, as a lowering sends the version it saw.
+      const outcome = await callDelete(() => payrollApi.deleteEntry(client, run.id, entry.id, sawLast.version));
       setSaving(false);
       if (outcome.ok || outcome.failure.code === 'NOT_FOUND') {
         onDeleted(entry);
         return done();
+      }
+      if (outcome.failure.details.some(({ code }) => code === 'STALE_VERSION')) {
+        setStale(true);
+        onStale();
+        return;
       }
       onStale();
       return setFailure(outcome.failure);

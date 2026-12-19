@@ -874,12 +874,16 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       if (!editable(run)) return notOpen();
       return changeEntry(db, run, entry, (await request.json()) as RunEntryUpdate);
     }),
-    http.delete('*/v1/payroll/runs/:runId/entries/:entryId', ({ params }) => {
+    http.delete('*/v1/payroll/runs/:runId/entries/:entryId', ({ params, request }) => {
+      const sent = new URL(request.url).searchParams.get('expected_version');
+      if (sent === null) return error(400, 'VALIDATION_FAILED', [{ field: 'expected_version', code: 'REQUIRED' }]);
       const run = findRun(String(params.runId));
       if (!run) return error(404, 'NOT_FOUND');
       if (!editable(run)) return notOpen();
       const index = db.entries.findIndex((entry) => entry.id === params.entryId);
       if (index < 0) return error(404, 'NOT_FOUND');
+      // As the server (q552-2): only the version that was read is deleted.
+      if ((db.entries[index]!.version ?? 0) !== Number(sent)) return error(409, 'CONFLICT', [{ field: 'expected_version', code: 'STALE_VERSION' }]);
       for (const { record } of db.files?.files ?? []) if (record.owner_id === params.entryId) record.status = 'REMOVED';
       db.entries.splice(index, 1);
       entriesChanged(run);

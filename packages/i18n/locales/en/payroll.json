@@ -859,6 +859,7 @@
     "closedRun": "The run's status changed before saving, and the item wasn't saved. The run takes no new items now.",
     "notInRun": "This employee isn't paid in {{month}}. Check the hire date or the end date.",
     "deleteClosed": "The run's status changed, and the item wasn't deleted.",
+    "deleteChanged": "Somebody else changed this item after you opened it, so it wasn't deleted. Close this window to see it as it is now.",
     "recalcClosed": "The run's status changed, and it wasn't recalculated."
   },
   "lost": {
