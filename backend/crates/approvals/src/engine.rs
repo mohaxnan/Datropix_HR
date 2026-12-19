@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use crate::chain::{IfNoActor, StepActor, StepSpec};
 use crate::condition::Facts;
-use crate::requests::{HistoryEvent, RequestStatus};
+use crate::requests::{Decision, HistoryEvent, RequestStatus};
 use crate::{Approvals, STEP_TIMEOUT, query_failed};
 
 /// System role codes used by the fallback (access default roles).
@@ -23,6 +23,12 @@ pub(crate) const OWNER: &str = "owner";
 const NO_ACTOR: &str = "no_actor";
 /// Nobody heads the subject's unit or a unit above it, other than the requester / subject (T-0171).
 const NO_DEPARTMENT_HEAD: &str = "no_department_head";
+/// The system approved / rejected the step by itself (T-0236): the history row of an AUTO_* step.
+pub(crate) const AUTO_APPROVED: &str = "auto_approved";
+pub(crate) const AUTO_REJECTED: &str = "auto_rejected";
+/// The system was to approve the step, but the type moves money or a rule of the owning module
+/// refuses the approval now: the step goes to HR admin (else OWNER) like a step without an approver.
+pub(crate) const AUTO_HELD: &str = "auto_held";
 
 /// Who holds the active step.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -207,6 +213,11 @@ pub(crate) async fn resolve(
 ) -> Result<Resolution, AppError> {
     let mut missing = NO_ACTOR;
     let person = match step.actor {
+        // Reached only when the system may not decide the step ([`first_active`]), or by a reader
+        // that asks who could hold a step: then a person must, as for a step without an approver.
+        StepActor::AutoApprove | StepActor::AutoReject => {
+            return fallback(tx, parties, AUTO_HELD).await;
+        }
         StepActor::Person => step.membership_id,
         StepActor::DirectManager => step
             .manager_level
@@ -256,51 +267,152 @@ pub(crate) fn skip_reason(
         .filter(|reason| [NO_ACTOR, NO_DEPARTMENT_HEAD].contains(reason))
 }
 
-/// The first step from `from` (1-based) that gets an approver: a step without one whose
-/// `if_no_actor` is SKIP is skipped, unless it is the last step (that one escalates, so a request
-/// never ends without a decider, T-0147 §3.4). `(step number, resolution, skipped steps with the
-/// reason)`; the caller writes the skipped ones with [`record_skips`].
+/// The request a path runs for, as the system needs it to decide a step by itself (T-0236).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct PathOf<'a> {
+    pub type_code: &'a str,
+    pub module: Option<&'a str>,
+    pub entity_ref: Option<Uuid>,
+}
+
+impl<'a> PathOf<'a> {
+    pub fn of(request: &'a RequestRow) -> Self {
+        PathOf {
+            type_code: &request.type_code,
+            module: request.module.as_deref(),
+            entity_ref: request.entity_ref,
+        }
+    }
+}
+
+/// Where the walk along a path stops.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Landing {
+    /// This step waits for a person.
+    Assigned(Resolution),
+    /// The system ended the request at this step (T-0236): APPROVED after the last AUTO_APPROVE
+    /// step, REJECTED at an AUTO_REJECT step.
+    Decided(RequestStatus),
+}
+
+/// The walk from one step on: the step it stops at, how, and the steps passed on the way.
+#[derive(Debug, Clone)]
+pub(crate) struct Path {
+    pub step_no: i32,
+    pub landing: Landing,
+    /// Written with [`record_passed`] before the landing is acted on.
+    pub passed: Vec<PassedStep>,
+}
+
+/// A step nobody decided as a person: its number, the history event (SKIP for want of an approver,
+/// APPROVE / REJECT by the system) and the reason.
+pub(crate) type PassedStep = (i32, HistoryEvent, &'static str);
+
+/// Walks the path from step `from` (1-based) to the first step that waits for a person:
+/// - a step without an approver whose `if_no_actor` is SKIP is skipped, unless it is the last step
+///   (that one escalates, so a request never ends without a decider, T-0147 §3.4);
+/// - an AUTO_APPROVE step is approved by the system and the walk goes on; after the last step the
+///   request is APPROVED; an AUTO_REJECT step ends it REJECTED (T-0236). When the system may not
+///   take that decision ([`system_may_decide`]) the step waits for HR admin (`auto_held`).
 pub(crate) async fn first_active(
     engine: &Approvals,
     tx: &mut TenantTx,
     parties: &Parties,
     steps: &[StepSpec],
     from: i32,
-) -> Result<(i32, Resolution, Vec<SkippedStep>), AppError> {
-    let mut skipped = Vec::new();
+    of: PathOf<'_>,
+) -> Result<Path, AppError> {
+    let mut passed = Vec::new();
     let mut step_no = from;
     loop {
         let index = usize::try_from(step_no - 1).map_err(|_| AppError::internal())?;
         let step = steps.get(index).ok_or_else(AppError::internal)?;
-        let resolution = resolve(engine, tx, parties, step).await?;
         let last = index + 1 >= steps.len();
-        if let Some(reason) = skip_reason(step, &resolution, last) {
-            skipped.push((step_no, reason));
+        let automatic = match step.actor {
+            StepActor::AutoApprove => Some(Decision::Approve),
+            StepActor::AutoReject => Some(Decision::Reject),
+            _ => None,
+        };
+        if let Some(decision) = automatic
+            && system_may_decide(engine, tx, of, decision, last).await?
+        {
+            let (event, reason, ends) = if decision == Decision::Reject {
+                (
+                    HistoryEvent::Reject,
+                    AUTO_REJECTED,
+                    Some(RequestStatus::Rejected),
+                )
+            } else {
+                (
+                    HistoryEvent::Approve,
+                    AUTO_APPROVED,
+                    last.then_some(RequestStatus::Approved),
+                )
+            };
+            passed.push((step_no, event, reason));
+            if let Some(status) = ends {
+                return Ok(Path {
+                    step_no,
+                    landing: Landing::Decided(status),
+                    passed,
+                });
+            }
             step_no += 1;
             continue;
         }
-        return Ok((step_no, resolution, skipped));
+        let resolution = resolve(engine, tx, parties, step).await?;
+        if let Some(reason) = skip_reason(step, &resolution, last) {
+            passed.push((step_no, HistoryEvent::Skip, reason));
+            step_no += 1;
+            continue;
+        }
+        return Ok(Path {
+            step_no,
+            landing: Landing::Assigned(resolution),
+            passed,
+        });
     }
 }
 
-/// A step passed over: its number and the reason.
-pub(crate) type SkippedStep = (i32, &'static str);
+/// May the system take `decision` on a request of this path by itself? Never an approval of a money
+/// type (T-0160), and never a decision a rule of the owning module refuses now (the same
+/// [`crate::DecideGuard`]s a person's decision passes, e.g. the employee's statement window of a
+/// penalty).
+async fn system_may_decide(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    of: PathOf<'_>,
+    decision: Decision,
+    last: bool,
+) -> Result<bool, AppError> {
+    if decision == Decision::Approve && crate::money::is_money_type(of.type_code, of.module) {
+        return Ok(false);
+    }
+    let attempt = crate::DecideAttempt {
+        request_type_code: of.type_code,
+        module: of.module,
+        entity_ref: of.entity_ref,
+        decision,
+        last_step: last,
+    };
+    Ok(engine.check_decide(tx, attempt).await.is_ok())
+}
 
-/// The SKIP history rows of steps skipped for want of an approver.
-pub(crate) async fn record_skips(
+/// The history rows of the steps a walk passed (system rows: no actor).
+pub(crate) async fn record_passed(
     tx: &mut TenantTx,
     request_id: Uuid,
     round: i32,
-    skipped: &[SkippedStep],
+    passed: &[PassedStep],
 ) -> Result<(), AppError> {
-    for (step, reason) in skipped {
+    for (step, event, reason) in passed {
         insert_history(
             tx,
             History {
                 request_id,
                 round,
                 step: Some(*step),
-                event: HistoryEvent::Skip,
+                event: *event,
                 actor: None,
                 on_behalf_of: None,
                 to: None,
@@ -309,6 +421,31 @@ pub(crate) async fn record_skips(
             },
         )
         .await?;
+    }
+    Ok(())
+}
+
+/// The holder a request is written with when the system decides it in the same transaction it
+/// enters IN_APPROVAL (T-0236): the row needs one, [`conclude`] clears it before anyone can see it.
+pub(crate) fn passing_holder() -> Resolution {
+    Resolution {
+        assignee: Assignee::Role(OWNER.to_owned()),
+        reason: None,
+    }
+}
+
+/// Ends a request as its last decision does: the status with its event and notices, and for an
+/// approval what follows it.
+pub(crate) async fn conclude(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    request: &RequestRow,
+    status: RequestStatus,
+    now: DateTime<Utc>,
+) -> Result<(), AppError> {
+    finish(tx, request, status, now).await?;
+    if status == RequestStatus::Approved {
+        crate::notices::after_approval(engine, tx, request).await?;
     }
     Ok(())
 }
@@ -459,14 +596,25 @@ pub(crate) async fn advance(
             request.subject_membership,
         )
         .await?;
-        let (step_no, resolution, skipped) =
-            first_active(engine, tx, &parties, &request.steps, next).await?;
-        record_skips(tx, request.id, request.round, &skipped).await?;
-        activate(tx, request, step_no, &resolution, now).await?;
-        Ok(())
+        let path = first_active(
+            engine,
+            tx,
+            &parties,
+            &request.steps,
+            next,
+            PathOf::of(request),
+        )
+        .await?;
+        record_passed(tx, request.id, request.round, &path.passed).await?;
+        match path.landing {
+            Landing::Assigned(resolution) => {
+                activate(tx, request, path.step_no, &resolution, now).await?;
+                Ok(())
+            }
+            Landing::Decided(status) => conclude(engine, tx, request, status, now).await,
+        }
     } else {
-        finish(tx, request, RequestStatus::Approved, now).await?;
-        crate::notices::after_approval(engine, tx, request).await
+        conclude(engine, tx, request, RequestStatus::Approved, now).await
     }
 }
 
