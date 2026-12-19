@@ -9542,7 +9542,7 @@ paths:
             format: uuid
       responses:
         "200":
-          description: "The figures the employee is asked to agree to, whether his consent is missing, and his answers so far. `can_answer` is true only for the employee himself. Needs `loans.loan.read` on the employee."
+          description: "The figures the employee is asked to agree to, whether his consent is missing, and his answers so far. `can_answer` is true only for the employee himself. Needs `loans.loan.read` on the employee, or to decide (or to have decided) the loan's approval request at a step of any kind. 404 for an unknown loan and one out of the reader's reach. What it shows depends only on the reader's own rights, never on his step: the monthly wage, `together` and the amounts of his other loans only for the employee himself and a reader with `payroll.run.read` on him; for anyone else they are null / left out, and the share, the limit and `other_loans` stay (T-0233)."
           content:
             application/json:
               schema:
@@ -9572,7 +9572,7 @@ paths:
         required: true
       responses:
         "200":
-          description: "The employee answers on his OWN loan (`loans.loan.request`), once, with the figures he saw. 403 for anyone else, whatever his role. 409 `together` STALE when the figures changed meanwhile, `answer` ALREADY_ANSWERED when his other answer stands, `answer` NOT_ASKED when no consent is missing, `answer` TOO_MANY after 100 answers; the same answer again changes nothing. Figures that get worse ask him again. Audited; whoever requested the loan for him gets LOAN_CONSENT_ANSWERED."
+          description: "The employee answers on his OWN loan (`loans.loan.request`), once, with the figures he saw. 403 for anyone else who may read the loan, whatever his role; 404 out of reach. 409 `together` STALE when the figures changed meanwhile, `answer` ALREADY_ANSWERED when his other answer stands, `answer` NOT_ASKED when no consent is missing, `answer` TOO_MANY after 100 answers; the same answer again changes nothing. Figures that get worse ask him again. Audited; whoever requested the loan for him gets LOAN_CONSENT_ANSWERED."
           content:
             application/json:
               schema:
@@ -27902,8 +27902,10 @@ components:
           type: string
           description: "`YYYY-MM`: the month of this loan in which his loans take the most."
         together:
-          $ref: "#/components/schemas/Money"
-          description: The installments of all his approved loans in that month, this loan included.
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: The installments of all his approved loans in that month, this loan included. Null for a reader who is neither the employee nor holds `payroll.run.read` on him (T-0233).
         share_bp:
           type:
             - integer
@@ -27939,7 +27941,7 @@ components:
           $ref: "#/components/schemas/Money"
     LoanConsentFigures:
       type: object
-      description: What the employee is asked to agree to.
+      description: "What the employee is asked to agree to. The wage, the sum and his other loans' amounts only for the employee himself and a reader with `payroll.run.read` on him; for everybody else (his manager too) they are null / left out, and the share, the limit and `other_loans` stay (T-0233)."
       required:
         - principal
         - installment
@@ -27948,6 +27950,7 @@ components:
         - monthly_wage
         - share_bp
         - limit_bp
+        - other_loans
         - loans
       properties:
         principal:
@@ -27960,10 +27963,15 @@ components:
           type: string
           description: "`YYYY-MM`: the month in which his running loans take the most."
         together:
-          $ref: "#/components/schemas/Money"
-          description: "What they take in that month, this loan included: the sum of `loans`."
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: "What they take in that month, this loan included: the sum of `loans`. Null when hidden."
         monthly_wage:
-          $ref: "#/components/schemas/Money"
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: Null when hidden.
         share_bp:
           type: integer
           format: int64
@@ -27971,11 +27979,15 @@ components:
         limit_bp:
           type: integer
           format: int64
+        other_loans:
+          type: integer
+          format: int32
+          description: How many of his other running loans have an installment in that month.
         loans:
           type: array
           items:
             $ref: "#/components/schemas/LoanConsentPart"
-          description: Every running loan of his with an installment in that month, this one included.
+          description: Every running loan of his with an installment in that month, this one included; only this one when hidden.
     LoanConsentAnswer:
       type: object
       description: An answer the employee gave, with the figures he saw.

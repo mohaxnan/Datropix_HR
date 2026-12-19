@@ -51,7 +51,7 @@ const SELF_LINKED: [(&str, &str); 21] = [
         "POST",
         "/v1/custody/damage-cases/{case_id}/objection/answer",
     ),
-    // T-0228: one's OWN answer about a loan (403 for anyone else's), and HR's question, which needs an employee
+    // T-0228: one's OWN answer about a loan (403 for anyone else who may read it, 404 out of reach: T-0233), and HR's question, which needs an employee
     // with a user; both with every refused caller in crates/eos tests/loans_lifecycle_db.rs.
     ("POST", "/v1/loans/{loan_id}/consent"),
     ("POST", "/v1/loans/{loan_id}/consent/ask"),
@@ -123,6 +123,12 @@ const CUSTODY_HIDDEN: [(&str, &str); 6] = [
     ("GET", "/v1/custody/requests/{request_id}"),
     ("POST", "/v1/custody/requests/{request_id}/cancel"),
 ];
+
+/// T-0233 (s547-2): the consent question of ONE loan, for a role that reads loans of other people but not of the
+/// fixture employee (manager: TEAM, employee: SELF; he is in no team and nobody's own): the loan does not exist
+/// for him, 404, like `CUSTODY_HIDDEN`. A caller with no loan right at all still gets 403 (tested in
+/// `callers_without_a_usable_membership_are_refused_everywhere`).
+const LOAN_HIDDEN: [(&str, &str); 1] = [("GET", "/v1/loans/{loan_id}/consent")];
 
 /// T-0148: operations on ONE task / series / template / rule. Who may act depends on the caller's
 /// relation to that task (assignee, creator, pool member, reach on its subject — D3, D5, D6), so
@@ -4764,7 +4770,9 @@ async fn every_default_role_against_every_endpoint() {
         let principal = member_with_role(db.migrator(), db.app_user(), tenant, role).await;
         for case in cases(&fixture) {
             let allowed = case.allowed.contains(&role.code());
-            if !allowed && CUSTODY_HIDDEN.contains(&(case.method, case.template)) {
+            let hidden = CUSTODY_HIDDEN.contains(&(case.method, case.template))
+                || LOAN_HIDDEN.contains(&(case.method, case.template));
+            if !allowed && hidden {
                 check_hidden(db.app_user(), role.code(), principal, &case).await;
             } else {
                 check(db.app_user(), role.code(), principal, &case, allowed).await;

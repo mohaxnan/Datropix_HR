@@ -445,7 +445,8 @@
     },
     "takes": {
       "staff": "Together with the approved loans, up to SAR {{amount}} is deducted in {{month}}, which is {{share}}% of the monthly wage today. The consent is asked for above {{limit}}%.",
-      "own": "Together with your approved loans, up to SAR {{amount}} is deducted from you in {{month}}, which is {{share}}% of your monthly wage today. Your consent is asked for above {{limit}}%."
+      "own": "Together with your approved loans, up to SAR {{amount}} is deducted from you in {{month}}, which is {{share}}% of your monthly wage today. Your consent is asked for above {{limit}}%.",
+      "shareOnly": "Together with the approved loans, {{share}}% of the monthly wage today is deducted in {{month}}. The consent is asked for above {{limit}}%."
     },
     "missing": {
       "AWAITING_APPROVAL": {
@@ -521,11 +522,13 @@
       },
       "AGREED": {
         "own": "You said yes ({{date}}): up to SAR {{installment}} a month for this loan, and SAR {{together}} for all your loans in {{month}}, which is {{share}}% of your wage.",
-        "staff": "Said yes ({{date}}): up to SAR {{installment}} a month for this loan, and SAR {{together}} for all loans in {{month}}, which is {{share}}% of the wage."
+        "staff": "Said yes ({{date}}): up to SAR {{installment}} a month for this loan, and SAR {{together}} for all loans in {{month}}, which is {{share}}% of the wage.",
+        "shareOnly": "Said yes ({{date}}): up to SAR {{installment}} a month for this loan; all loans in {{month}} take {{share}}% of the wage."
       },
       "REFUSED": {
         "own": "You said no ({{date}}): up to SAR {{installment}} a month for this loan, and SAR {{together}} for all your loans in {{month}}, which is {{share}}% of your wage.",
-        "staff": "Said no ({{date}}): up to SAR {{installment}} a month for this loan, and SAR {{together}} for all loans in {{month}}, which is {{share}}% of the wage."
+        "staff": "Said no ({{date}}): up to SAR {{installment}} a month for this loan, and SAR {{together}} for all loans in {{month}}, which is {{share}}% of the wage.",
+        "shareOnly": "Said no ({{date}}): up to SAR {{installment}} a month for this loan; all loans in {{month}} take {{share}}% of the wage."
       }
     },
     "askHim": {
@@ -561,6 +564,7 @@
       "month": "The month with the highest deduction: {{month}}",
       "monthHint": "All your loans with an installment in this month.",
       "together": "Together in this month",
+      "otherLoans": "Other running loans in this month",
       "wage": "Your monthly contract wage today",
       "share": "Share of your wage",
       "percent": "{{share}}%",

@@ -63,7 +63,9 @@ pub struct LoanConsentPart {
     pub amount: Money,
 }
 
-/// What the employee is asked to agree to.
+/// What the employee is asked to agree to. The wage, the sum and his other loans' amounts only for the employee
+/// himself and a reader with `payroll.run.read` on him; for everybody else (his manager too) they are null / left
+/// out, and the share, the limit and `other_loans` stay (T-0233).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct LoanConsentFigures {
@@ -73,14 +75,54 @@ pub struct LoanConsentFigures {
     pub installment: Money,
     /// `YYYY-MM`: the month in which his running loans take the most.
     pub month: String,
-    /// What they take in that month, this loan included: the sum of `loans`.
-    pub together: Money,
-    pub monthly_wage: Money,
+    /// What they take in that month, this loan included: the sum of `loans`. Null when hidden.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub together: Option<Money>,
+    /// Null when hidden.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub monthly_wage: Option<Money>,
     /// `together` in basis points of `monthly_wage`.
     pub share_bp: i64,
     pub limit_bp: i64,
-    /// Every running loan of his with an installment in that month, this one included.
+    /// How many of his other running loans have an installment in that month.
+    pub other_loans: i32,
+    /// Every running loan of his with an installment in that month, this one included; only this one when
+    /// hidden.
     pub loans: Vec<LoanConsentPart>,
+}
+
+impl LoanConsentFigures {
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn new(
+        principal: Money,
+        installment: Money,
+        month: String,
+        together: Money,
+        monthly_wage: Money,
+        share_bp: i64,
+        limit_bp: i64,
+        loans: Vec<LoanConsentPart>,
+    ) -> Self {
+        let other_loans = i32::try_from(loans.len().saturating_sub(1)).unwrap_or(i32::MAX);
+        Self {
+            principal,
+            installment,
+            month,
+            together: Some(together),
+            monthly_wage: Some(monthly_wage),
+            share_bp,
+            limit_bp,
+            other_loans,
+            loans,
+        }
+    }
+
+    /// For a reader who may not see his money ([`consent::PayView`]): his own loan's part stays.
+    fn hide_pay(&mut self, loan: Uuid) {
+        self.together = None;
+        self.monthly_wage = None;
+        self.loans.retain(|part| part.loan_id == loan);
+    }
 }
 
 /// An answer the employee gave, with the figures he saw.
@@ -120,7 +162,10 @@ pub struct LoanConsentInput {
     pub share_bp: i64,
 }
 
-/// Needs `loans.loan.read` on the employee. 404 unknown loan.
+/// Needs `loans.loan.read` on the employee, or to be a decider of the loan's approval request (any step
+/// kind: the request designer sets them). 403 without either anywhere; 404 unknown loan and one out of
+/// the reader's reach (s547-2: an id out of reach is not told to exist). What figures he sees depends only
+/// on his own rights ([`consent::PayView`]), never on the kind of step he holds (T-0233).
 pub async fn question(
     module: &Loans,
     caller: &Caller<'_>,
@@ -130,14 +175,38 @@ pub async fn question(
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    caller.grants(&mut tx, LOAN_READ).await?;
-    let loan = load(&mut tx, loan_id)
-        .await?
-        .ok_or_else(AppError::not_found)?;
-    require_on_employee(&mut tx, caller, LOAN_READ, loan.employee_id).await?;
+    let found = load(&mut tx, loan_id).await?;
+    let decider = match found.as_ref().and_then(|loan| loan.approval_request_id) {
+        Some(request) => {
+            approvals::requests::is_decider(&module.approvals, &mut tx, &caller.principal, request)
+                .await?
+        }
+        None => false,
+    };
+    if !decider {
+        caller.grants(&mut tx, LOAN_READ).await?;
+    }
+    let loan = found.ok_or_else(AppError::not_found)?;
+    if !decider {
+        require_read_or_404(&mut tx, caller, loan.employee_id).await?;
+    }
     let question = question_of(&mut tx, module, caller, &loan).await?;
     tx.commit().await?;
     Ok(question)
+}
+
+/// `loans.loan.read` on the employee of a loan whose id the caller sent: 404 out of reach, as for an
+/// unknown loan. The caller holds the permission somewhere (checked first).
+async fn require_read_or_404(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    employee: Uuid,
+) -> Result<(), AppError> {
+    match require_on_employee(tx, caller, LOAN_READ, employee).await {
+        Ok(_) => Ok(()),
+        Err(error) if error.code == kernel::ErrorCode::Forbidden => Err(AppError::not_found()),
+        Err(error) => Err(error),
+    }
 }
 
 async fn is_own(tx: &mut TenantTx, caller: &Caller<'_>, loan: &Loan) -> Result<bool, AppError> {
@@ -152,16 +221,33 @@ async fn question_of(
     loan: &Loan,
 ) -> Result<LoanConsentQuestion, AppError> {
     let open = consent::read(tx, &[loan.employee_id], module.today()).await?;
-    let check = open.check(loan.employee_id, loan.id);
+    let mut check = open.check(loan.employee_id, loan.id);
     let missing = check
         .as_ref()
         .is_some_and(|check| check.state == LoanConsentState::Missing);
+    let mut figures = open.figures(loan.employee_id, loan.id, loan.principal);
+    let mut answers = answers_of(tx, loan.id).await?;
+    let sees = consent::PayView::of(tx, caller)
+        .await?
+        .sees(tx, caller, loan.employee_id)
+        .await?;
+    if !sees {
+        if let Some(check) = check.as_mut() {
+            check.hide_pay();
+        }
+        if let Some(figures) = figures.as_mut() {
+            figures.hide_pay(loan.id);
+        }
+        for answer in &mut answers {
+            answer.figures.hide_pay(loan.id);
+        }
+    }
     Ok(LoanConsentQuestion {
         loan_id: loan.id,
-        figures: open.figures(loan.employee_id, loan.id, loan.principal),
+        figures,
         can_answer: missing && is_own(tx, caller, loan).await?,
         check,
-        answers: answers_of(tx, loan.id).await?,
+        answers,
     })
 }
 
@@ -195,16 +281,16 @@ async fn answers_of(tx: &mut TenantTx, loan: Uuid) -> Result<Vec<LoanConsentAnsw
             Ok(LoanConsentAnswer {
                 answer: LoanConsentAnswerKind::from_db(&answer).ok_or_else(AppError::internal)?,
                 answered_at: Timestamp::from_datetime(at),
-                figures: LoanConsentFigures {
-                    principal: Money::from_halalas(principal),
-                    installment: Money::from_halalas(installment),
-                    month: format_month(month),
-                    together: Money::from_halalas(together),
-                    monthly_wage: Money::from_halalas(wage),
-                    share_bp: share,
-                    limit_bp: limit,
-                    loans: serde_json::from_value(loans).map_err(|_| AppError::internal())?,
-                },
+                figures: LoanConsentFigures::new(
+                    Money::from_halalas(principal),
+                    Money::from_halalas(installment),
+                    format_month(month),
+                    Money::from_halalas(together),
+                    Money::from_halalas(wage),
+                    share,
+                    limit,
+                    serde_json::from_value(loans).map_err(|_| AppError::internal())?,
+                ),
             })
         })
         .collect()
@@ -229,7 +315,8 @@ pub async fn answer(
     caller.grants(&mut tx, LOAN_REQUEST).await?;
     let loan = lock(&mut tx, loan_id).await?;
     if !is_own(&mut tx, caller, &loan).await? {
-        require_on_employee(&mut tx, caller, LOAN_READ, loan.employee_id).await?;
+        caller.grants(&mut tx, LOAN_READ).await?;
+        require_read_or_404(&mut tx, caller, loan.employee_id).await?;
         return Err(access::AccessDenied.into());
     }
     // A request of his own at the same moment would change the figures.
@@ -258,9 +345,12 @@ pub async fn answer(
             "ALREADY_ANSWERED",
         ));
     }
+    // His own loan: he sees every figure.
     let figures = asked.figures.ok_or_else(AppError::internal)?;
+    let together = figures.together.ok_or_else(AppError::internal)?;
+    let wage = figures.monthly_wage.ok_or_else(AppError::internal)?;
     if (input.installment, input.together, input.share_bp)
-        != (figures.installment, figures.together, figures.share_bp)
+        != (figures.installment, together, figures.share_bp)
     {
         return Err(conflict(
             "The figures of your loans changed meanwhile; look at them again.",
@@ -288,8 +378,8 @@ pub async fn answer(
     .bind(figures.principal.halalas())
     .bind(figures.installment.halalas())
     .bind(parse_month(&figures.month).ok_or_else(AppError::internal)?)
-    .bind(figures.together.halalas())
-    .bind(figures.monthly_wage.halalas())
+    .bind(together.halalas())
+    .bind(wage.halalas())
     .bind(figures.share_bp)
     .bind(figures.limit_bp)
     .bind(serde_json::to_value(&figures.loans).map_err(|_| AppError::internal())?)
@@ -308,7 +398,7 @@ pub async fn answer(
             before: None,
             after: Some(json!({
                 "answer": input.answer, "seq": seq, "installment": figures.installment,
-                "together": figures.together, "share_bp": figures.share_bp, "month": figures.month,
+                "together": together, "share_bp": figures.share_bp, "month": figures.month,
             })),
         },
     )

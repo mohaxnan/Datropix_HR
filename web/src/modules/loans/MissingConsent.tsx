@@ -117,8 +117,8 @@ function MissingCard({
         </p>
         {check.share_bp === null ? null : (
           <p>
-            {t('consent.takes.staff', {
-              amount: formatSar(check.together),
+            {t(check.together === null ? 'consent.takes.shareOnly' : 'consent.takes.staff', {
+              amount: check.together === null ? '' : formatSar(check.together),
               month: monthLabel(check.month),
               share: percentOf(check.share_bp),
               limit: percentOf(check.limit_bp),

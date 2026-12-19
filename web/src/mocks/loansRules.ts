@@ -255,7 +255,7 @@ function planReschedule(db: LoansDb, loan: Loan, input: PlanInput): Schemas['Res
   ];
   const end = db.people.employees.find((employee) => employee.id === loan.employee_id)?.end_date;
   if (end) checks.push({ code: 'EXIT_DATE', outcome: after.at(-1)!.due_month > monthOf(end) ? 'FAIL' : 'PASS', actual: null, limit: null });
-  const consent_missing = stops(then) && then.together > (current?.together ?? 0);
+  const consent_missing = stops(then) && (then.together ?? 0) > (current?.together ?? 0);
   return { free_balance: free, before, after, checks, ok: checks.every((check) => check.outcome !== 'FAIL'), consent_missing };
 }
 
