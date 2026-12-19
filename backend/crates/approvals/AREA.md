@@ -24,6 +24,7 @@ append-only approval history; effects leave through the outbox.
 | `OrgDirectory`, `MembershipDirectory` | `src/org.rs` | port to the people module (+ `audience_candidates`, T-0147) |
 | `designer::{get_form, put_form, discard_draft, preview_audience, publish_check, publish, available, dry_run}` | `src/designer.rs` | T-0147 request designer; form = `src/form.rs`, audience = `src/audience.rs`, templates = `src/templates.rs` |
 | `config::{set_audience, set_after_approval, delete_type}` | `src/config.rs` | T-0147; `approvals.type.manage`, audited |
+| `kinds::{REQUEST_KINDS, kind, codes, of_module, decision_jobs}` | `src/kinds.rs` | T-0234; one descriptor per built-in request kind, read by `money`, `request_names`, tasks and the worker |
 
 ## 3. Invariants
 | # | Invariant | Guarded by |
@@ -52,7 +53,11 @@ append-only approval history; effects leave through the outbox.
 | 21 | A step taken over: never by a party of the request, never a second step of the round, never by a preparer of the payroll run; both names in the history and the audit log | `backend/crates/reports/tests/all_requests_db.rs::the_step_of_an_absent_approver_is_taken_over`, `…::nobody_decides_two_steps_by_taking_one_over`, `backend/crates/payroll/tests/payroll_db.rs::whoever_prepared_a_run_never_approves_it_in_a_place` |
 
 ## 4. How to change X safely
-**Add an operator or a fact type.** Extend the enum in `condition.rs` + its parser + a table test; never add string
+**Add a built-in request kind.** One descriptor in `src/kinds.rs` (money, pay facts, condition facts, record type, task
+event, decision job); its `BuiltinType` + `ensure_builtin_type` in its module; a new module also registers its decision
+handler in `bins/worker`. The descriptor tests (`kinds::tests`, worker `every_kind_is_the_one_its_module_wires`) fail on a
+gap. Still per kind outside the list (T-0234 slice 1 left them): `task_brief::SHOWN`, the printed fact words in
+`reports::request_print`, and the web's money list. **Add an operator or a fact type.** Extend the enum in `condition.rs` + its parser + a table test; never add string
 expressions. **Add an actor kind.** Extend `StepActor`, `validate_steps`, `engine::resolve`. **Plug in the people
 module.** Implement `OrgDirectory` there and inject it in `bins/api/src/routes/approvals.rs::engine` and
 `bins/worker/src/main.rs::registry`; add the `subject_ref` FK in the people migration.

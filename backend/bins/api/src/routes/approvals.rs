@@ -93,10 +93,7 @@ mod tests {
     /// approvals crate can only spell out.
     #[test]
     fn the_rights_of_pay_facts_exist() {
-        let rights = approvals::money::MONEY_TYPES
-            .iter()
-            .chain(approvals::money::OTHER_BUILTIN_TYPES)
-            .filter_map(|code| approvals::money::pay_facts(code));
+        let rights = approvals::kinds::codes().filter_map(|code| approvals::money::pay_facts(code));
         let mut checked = 0;
         for pay in rights {
             let code = pay.permission.code();

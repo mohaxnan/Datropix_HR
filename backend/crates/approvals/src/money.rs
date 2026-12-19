@@ -1,6 +1,6 @@
 //! Money request types (card T-0160, Owner rule): payroll, loans and end of service / final
-//! settlement are confirmed by a person, never by the clock. This module is the ONE place that says
-//! which built-in types move money.
+//! settlement are confirmed by a person, never by the clock. Which built-in kinds move money is said by
+//! their descriptor ([`crate::kinds::REQUEST_KINDS`], `money`, T-0234); this module holds the rules.
 //!
 //! On such a type:
 //! - no step may say AUTO_APPROVE, and the last step may not say AUTO_SKIP or `if_no_actor` SKIP
@@ -8,9 +8,8 @@
 //! - at run time a stored path that still says so (saved before this rule) is treated as ESCALATE:
 //!   the request stays pending with a person and an audit row records it ([`crate::timeout`]).
 //!
-//! Every built-in type must be listed in exactly one of [`MONEY_TYPES`] / [`OTHER_BUILTIN_TYPES`]:
-//! [`crate::config::ensure_builtin_type`] refuses an unlisted one, so a new module cannot forget to
-//! decide.
+//! Every built-in type must have a descriptor: [`crate::config::ensure_builtin_type`] refuses one
+//! without, so a new module cannot forget to decide.
 
 use access::Permission;
 use kernel::{AppError, FieldError};
@@ -21,11 +20,12 @@ use crate::field_error;
 
 /// The right that shows what a person is paid, owes or loses, and which facts of a built-in type
 /// say it (T-0206).
+#[derive(Debug)]
 pub struct PayFacts {
     pub permission: Permission,
     /// The module asks for a company-wide right (it has no reach inside the company).
     pub company_wide: bool,
-    keys: &'static [&'static str],
+    pub(crate) keys: &'static [&'static str],
 }
 
 impl PayFacts {
@@ -34,14 +34,6 @@ impl PayFacts {
         let before = facts.len();
         facts.retain(|key, _| !self.keys.contains(&key.as_str()));
         facts.len() < before
-    }
-}
-
-fn pay(permission: &'static str, company_wide: bool, keys: &'static [&'static str]) -> PayFacts {
-    PayFacts {
-        permission: Permission::new(permission),
-        company_wide,
-        keys,
     }
 }
 
@@ -100,86 +92,29 @@ pub const PAYROLL_READ: Permission = Permission::new("payroll.run.read");
 /// The fact of a built-in type that holds an exact share of the wage, and the fact with its band, sent by
 /// the module with it. `None` for a type without one.
 pub fn share_fact(code: &str) -> Option<(&'static str, &'static str)> {
-    match code {
-        "loan" => Some(("installment_share_bp", "installment_share_band")),
-        _ => None,
-    }
+    crate::kinds::kind(code)?.share_fact
 }
 
 /// The pay facts of a built-in type; `None` when it has none. The codes are those of the owning modules: this crate is below them and cannot name their
 /// constants. `the_rights_of_pay_facts_exist` (bins/api) holds them against the registry.
-pub fn pay_facts(code: &str) -> Option<PayFacts> {
-    Some(match code {
-        "payroll_run" => pay(
-            "payroll.run.read",
-            true,
-            &[
-                "gross_total",
-                "deduction_total",
-                "net_total",
-                "earlier_salary_total",
-                "above_half_total",
-            ],
-        ),
-        "eos_settlement" => pay("eos.settlement.read", true, &["net_amount"]),
-        "loan" => pay(
-            "loans.loan.read",
-            false,
-            &[
-                "principal",
-                "installment_share_bp",
-                "installment_share_band",
-            ],
-        ),
-        "loan_change" => pay(
-            "loans.loan.read",
-            false,
-            &["postponed_amount", "monthly_amount", "settle_amount"],
-        ),
-        "discipline_penalty" => pay("discipline.violation.read", false, &["deduction_amount"]),
-        _ => return None,
-    })
+pub fn pay_facts(code: &str) -> Option<&'static PayFacts> {
+    crate::kinds::kind(code)?.pay_facts.as_ref()
 }
-
-/// Built-in request type codes whose approval moves money.
-pub const MONEY_TYPES: &[&str] = &[
-    // Payroll run confirmation (crate payroll).
-    "payroll_run",
-    // Employee loan / advance (crate loans).
-    "loan",
-    // Employee change to a loan: postpone / reschedule / early settlement (crate loans, T-0154).
-    "loan_change",
-    // End-of-service and final settlement confirmation (crate eos).
-    "eos_settlement",
-];
-
-/// The owning modules of [`MONEY_TYPES`]: a type that names one of them is a money type too.
-pub const MONEY_MODULES: &[&str] = &["payroll", "loans", "eos"];
-
-/// Every other built-in request type code (no money moves on approval).
-pub const OTHER_BUILTIN_TYPES: &[&str] = &[
-    "leave",
-    "attendance_correction",
-    "short_absence",
-    // Overtime asked for (crate attendance, T-0207): HR accepts the minutes on the sheet, approval pays nothing.
-    "overtime_request",
-    "letter",
-    "discipline_penalty",
-    // An employee's request for a custody item (crate custody, T-0154).
-    "custody_request",
-];
 
 /// The field error code of a step choice a money type may not use.
 pub const NOT_ALLOWED_FOR_MONEY: &str = "NOT_ALLOWED_FOR_MONEY";
 
-/// Does approving a request of this type move money? By code or by owning module (strict: either).
+/// Does approving a request of this type move money? By code or by owning module (strict: either): a
+/// type that names the module of a money kind is a money type too.
 pub fn is_money_type(code: &str, module: Option<&str>) -> bool {
-    MONEY_TYPES.contains(&code) || module.is_some_and(|module| MONEY_MODULES.contains(&module))
+    crate::kinds::REQUEST_KINDS
+        .iter()
+        .any(|kind| kind.money && (kind.code == code || module == Some(kind.module)))
 }
 
-/// Is `code` a built-in type that was classified (money or not)?
+/// Is `code` a built-in type, so classified money or not (it has a descriptor)?
 pub fn is_classified_builtin(code: &str) -> bool {
-    MONEY_TYPES.contains(&code) || OTHER_BUILTIN_TYPES.contains(&code)
+    crate::kinds::kind(code).is_some()
 }
 
 /// The step choices a money type may not use, as `steps[i].<field>` / NOT_ALLOWED_FOR_MONEY.
@@ -257,12 +192,111 @@ mod tests {
         for module in ["payroll", "loans", "eos"] {
             assert!(is_money_type("company_x", Some(module)), "{module}");
         }
-        for code in OTHER_BUILTIN_TYPES {
+        for code in OLD_OTHER_BUILTIN_TYPES {
             assert!(!is_money_type(code, None), "{code}");
         }
         assert!(!is_money_type("req_0001", None));
-        // No code is in both lists.
-        assert!(MONEY_TYPES.iter().all(|c| !OTHER_BUILTIN_TYPES.contains(c)));
+    }
+
+    // The hand lists before T-0234 slice 1. Kept until they are gone everywhere: the descriptors must
+    // give the same answers.
+    const OLD_MONEY_TYPES: &[&str] = &["payroll_run", "loan", "loan_change", "eos_settlement"];
+    const OLD_MONEY_MODULES: &[&str] = &["payroll", "loans", "eos"];
+    const OLD_OTHER_BUILTIN_TYPES: &[&str] = &[
+        "leave",
+        "attendance_correction",
+        "short_absence",
+        "overtime_request",
+        "letter",
+        "discipline_penalty",
+        "custody_request",
+    ];
+    /// (code, permission, company-wide, amount facts) of the old `pay_facts`.
+    const OLD_PAY_FACTS: &[(&str, &str, bool, &[&str])] = &[
+        (
+            "payroll_run",
+            "payroll.run.read",
+            true,
+            &[
+                "gross_total",
+                "deduction_total",
+                "net_total",
+                "earlier_salary_total",
+                "above_half_total",
+            ],
+        ),
+        (
+            "eos_settlement",
+            "eos.settlement.read",
+            true,
+            &["net_amount"],
+        ),
+        (
+            "loan",
+            "loans.loan.read",
+            false,
+            &[
+                "principal",
+                "installment_share_bp",
+                "installment_share_band",
+            ],
+        ),
+        (
+            "loan_change",
+            "loans.loan.read",
+            false,
+            &["postponed_amount", "monthly_amount", "settle_amount"],
+        ),
+        (
+            "discipline_penalty",
+            "discipline.violation.read",
+            false,
+            &["deduction_amount"],
+        ),
+    ];
+
+    #[test]
+    fn the_descriptors_answer_as_the_old_lists() {
+        let mut old: Vec<&str> = OLD_MONEY_TYPES
+            .iter()
+            .chain(OLD_OTHER_BUILTIN_TYPES)
+            .copied()
+            .collect();
+        let mut new: Vec<&str> = crate::kinds::codes().copied().collect();
+        old.sort_unstable();
+        new.sort_unstable();
+        assert_eq!(new, old);
+        let modules = [
+            "payroll",
+            "loans",
+            "eos",
+            "leave",
+            "time",
+            "letters",
+            "discipline",
+            "custody",
+        ];
+        for code in old.iter().chain(&["company_x", "req_0001"]) {
+            assert_eq!(is_classified_builtin(code), old.contains(code), "{code}");
+            for module in modules.iter().map(|module| Some(*module)).chain([None]) {
+                let before = OLD_MONEY_TYPES.contains(code)
+                    || module.is_some_and(|module| OLD_MONEY_MODULES.contains(&module));
+                assert_eq!(is_money_type(code, module), before, "{code} {module:?}");
+            }
+            let before = OLD_PAY_FACTS.iter().find(|(old, ..)| old == code);
+            match (pay_facts(code), before) {
+                (None, None) => {}
+                (Some(pay), Some((_, permission, company_wide, keys))) => {
+                    assert_eq!(pay.permission.code(), *permission, "{code}");
+                    assert_eq!(pay.company_wide, *company_wide, "{code}");
+                    assert_eq!(pay.keys, *keys, "{code}");
+                }
+                (now, before) => panic!("{code}: {now:?} / {before:?}"),
+            }
+            let share =
+                (*code == "loan").then_some(("installment_share_bp", "installment_share_band"));
+            assert_eq!(share_fact(code), share, "{code}");
+        }
     }
 
     #[test]
@@ -308,7 +342,7 @@ mod tests {
     /// Every name is one its module really sends: a renamed fact would be shown to everybody.
     #[test]
     fn pay_facts_are_facts_of_their_type() {
-        for code in MONEY_TYPES.iter().chain(OTHER_BUILTIN_TYPES) {
+        for code in crate::kinds::codes() {
             let sent = crate::request_names::builtin_facts(code).unwrap();
             if let Some(pay) = pay_facts(code) {
                 assert!(pay.keys.iter().all(|key| sent.contains(key)), "{code}");

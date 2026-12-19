@@ -5162,11 +5162,7 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
     .collect();
     tx.commit().await.unwrap();
     // One request of every built-in type (a new type must be added here and to the query).
-    let mut every_type: Vec<&str> = approvals::money::MONEY_TYPES
-        .iter()
-        .chain(approvals::money::OTHER_BUILTIN_TYPES)
-        .copied()
-        .collect();
+    let mut every_type: Vec<&str> = approvals::kinds::codes().copied().collect();
     every_type.sort_unstable();
     assert_eq!(requests.keys().collect::<Vec<_>>(), every_type);
     assert_eq!(fact_check(&db, tenant).await, BTreeMap::new());

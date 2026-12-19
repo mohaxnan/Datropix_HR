@@ -817,10 +817,7 @@ mod tests {
     /// Every fact a module sends is printed, or left out on purpose.
     #[test]
     fn every_builtin_fact_has_words() {
-        for code in approvals::money::MONEY_TYPES
-            .iter()
-            .chain(approvals::money::OTHER_BUILTIN_TYPES)
-        {
+        for code in approvals::kinds::codes() {
             for fact in approvals::request_names::builtin_facts(code).unwrap() {
                 let printed = FACTS.iter().any(|(key, _, _, _)| key == fact);
                 assert!(printed || NOT_PRINTED.contains(fact), "{code} {fact}");

@@ -4,6 +4,8 @@
 //! changes rows, not engine code. Rule P is fixed by the event: an event with a record target state
 //! makes RECORD tasks and cannot be turned off (D1).
 
+use std::sync::LazyLock;
+
 use access::Caller;
 use approvals::condition::Condition;
 use approvals::form::FormField;
@@ -72,10 +74,11 @@ const fn event(
     }
 }
 
-/// The event catalog (spec 11 §8). A2 wires the request events; the module events of §11.4 are
-/// listed (not available) until card part A3 publishes them.
-pub const CATALOG: &[EventDef] = &[
-    event(
+/// The event catalog (spec 11 §8): REQUEST_APPROVED, then the events of the built-in request kinds
+/// (their descriptors, `approvals::kinds`, T-0234), then the module events. The module events of §11.4
+/// are listed (not available) until card part A3 publishes them.
+pub static CATALOG: LazyLock<Vec<EventDef>> = LazyLock::new(|| {
+    let mut catalog = vec![event(
         "REQUEST_APPROVED",
         TaskSource::Request,
         Some(TaskRecordType::Request),
@@ -83,34 +86,41 @@ pub const CATALOG: &[EventDef] = &[
         3,
         true,
         "tasks.auto.request_follow_up",
-    ),
-    event(
-        "LEAVE_APPROVED",
-        TaskSource::Leave,
-        Some(TaskRecordType::LeaveRequest),
-        None,
-        1,
-        true,
-        "tasks.auto.leave_follow_up",
-    ),
-    event(
-        "LOAN_APPROVED",
-        TaskSource::Loan,
-        Some(TaskRecordType::Loan),
-        Some("DISBURSED"),
-        3,
-        false,
-        "tasks.auto.loan_disburse",
-    ),
-    event(
-        "LETTER_APPROVED",
-        TaskSource::Letter,
-        Some(TaskRecordType::Letter),
-        Some("ISSUED"),
-        2,
-        false,
-        "tasks.auto.letter_issue",
-    ),
+    )];
+    for (kind, task_event) in approvals::kinds::REQUEST_KINDS
+        .iter()
+        .filter_map(|kind| Some((kind, kind.task_event?)))
+    {
+        if catalog.iter().any(|def| def.code == task_event.code) {
+            continue;
+        }
+        // `the_catalog_answers_as_the_old_list` holds the codes: a typo fails there.
+        let (Some(source), Some(record_type)) = (
+            TaskSource::from_db(task_event.source),
+            kind.record_type.and_then(TaskRecordType::from_db),
+        ) else {
+            tracing::error!(
+                event = task_event.code,
+                "request kind event with an unknown task source or record type"
+            );
+            continue;
+        };
+        catalog.push(event(
+            task_event.code,
+            source,
+            Some(record_type),
+            task_event.proof_state,
+            task_event.default_due_days,
+            task_event.available,
+            task_event.title_key,
+        ));
+    }
+    catalog.extend_from_slice(MODULE_EVENTS);
+    catalog
+});
+
+/// The catalog events that are no approved request of a built-in kind.
+const MODULE_EVENTS: &[EventDef] = &[
     event(
         "CUSTODY_REQUEST_APPROVED",
         TaskSource::Custody,
@@ -892,7 +902,7 @@ mod tests {
         codes.sort_unstable();
         codes.dedup();
         assert_eq!(codes.len(), CATALOG.len());
-        for def in CATALOG {
+        for def in CATALOG.iter() {
             assert!(def.code.chars().all(|c| c.is_ascii_uppercase() || c == '_'));
             // Rule P needs a record to read the state from.
             assert!(def.proof_state.is_none() || def.record_type.is_some());
@@ -902,5 +912,64 @@ mod tests {
             assert!(event_def(event_code).is_some());
             assert!(crate::templates::placeholders_ok(title));
         }
+        // Every event of a request kind made it in (an unknown source or record type would drop it).
+        for kind in approvals::kinds::REQUEST_KINDS {
+            if let Some(task_event) = kind.task_event {
+                let def = event_def(task_event.code).unwrap();
+                assert_eq!(Some(def.source.db_value()), Some(task_event.source));
+                assert_eq!(def.record_type.map(|r| r.db_value()), kind.record_type);
+            }
+        }
+    }
+
+    /// T-0234: the request part of the catalog was a hand list; the descriptors give the same catalog,
+    /// in the same order. Kept until the old lists are gone everywhere.
+    #[test]
+    fn the_catalog_answers_as_the_old_list() {
+        let old_request_part = [
+            event(
+                "REQUEST_APPROVED",
+                TaskSource::Request,
+                Some(TaskRecordType::Request),
+                None,
+                3,
+                true,
+                "tasks.auto.request_follow_up",
+            ),
+            event(
+                "LEAVE_APPROVED",
+                TaskSource::Leave,
+                Some(TaskRecordType::LeaveRequest),
+                None,
+                1,
+                true,
+                "tasks.auto.leave_follow_up",
+            ),
+            event(
+                "LOAN_APPROVED",
+                TaskSource::Loan,
+                Some(TaskRecordType::Loan),
+                Some("DISBURSED"),
+                3,
+                false,
+                "tasks.auto.loan_disburse",
+            ),
+            event(
+                "LETTER_APPROVED",
+                TaskSource::Letter,
+                Some(TaskRecordType::Letter),
+                Some("ISSUED"),
+                2,
+                false,
+                "tasks.auto.letter_issue",
+            ),
+        ];
+        let old: Vec<EventDef> = old_request_part
+            .iter()
+            .chain(MODULE_EVENTS)
+            .copied()
+            .collect();
+        assert_eq!(*CATALOG, old);
+        assert_eq!(CATALOG.len(), 13);
     }
 }

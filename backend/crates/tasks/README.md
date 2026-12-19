@@ -9,7 +9,7 @@ Layer 4 (composes people, access, approvals, alerts, tenancy, jobs). What lives 
 | `actions.rs` | take / start / wait / done / reopen / cancel / close-unproven / remind / reassign / bulk — every action locks the row (`FOR UPDATE`) first |
 | `checklist.rs`, `comments.rs` | checklist (last tick closes a CHECKLIST task), comments + mentions |
 | `series.rs` | repeating tasks (D7) |
-| `templates.rs`, `rules.rs` | templates and rules; seeded per company on first use; the event catalog is data (`rules::CATALOG`) |
+| `templates.rs`, `rules.rs` | templates and rules; seeded per company on first use; the event catalog is data (`rules::CATALOG`; its request events come from the request kind descriptors, `approvals::kinds`, T-0234) |
 | `engine.rs` | job `tasks.rule.apply` on `request.*`, `record.state_changed` and `task.closed`: idempotent rule tasks, Rule P proof, source cancel, the next lines of a plan |
 | `results.rs` | what a task gives back: the request-form fields and their checks (`approvals::form`) under the names `result_fields` / `result` |
 | `runs.rs` | one run per rule + event with its plan frozen, one step per decided line; the log `GET /v1/task-rule-runs`, and the two numbers `GET /v1/task-progress` for the requester and the deciders |

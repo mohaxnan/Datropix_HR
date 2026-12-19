@@ -7,7 +7,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use config::WorkerProcessConfig;
-use jobs::{JobOptions, JobsError, Registry, Retry, Worker, WorkerConfig};
+use jobs::{JobKind, JobOptions, JobsError, Registry, Retry, Worker, WorkerConfig};
 use runtime::config::ProcessEnv;
 use uuid::Uuid;
 
@@ -108,19 +108,14 @@ fn registry(
         approvals::timeout::StepTimeoutHandler::new(approvals),
         JobOptions::default(),
     )?;
+    // The decision job of every module with built-in request kinds; each is subscribed below, from the
+    // kinds' descriptors (`approvals::kinds`, T-0234).
     // Leave (T-0118): every approvals decision is applied to its leave request (idempotent job).
     registry.register_job(
         leave::decision::DECISION_JOB,
         leave::decision::DecisionHandler,
         JobOptions::default(),
     )?;
-    for event in [
-        approvals::REQUEST_APPROVED,
-        approvals::REQUEST_REJECTED,
-        approvals::REQUEST_CANCELLED,
-    ] {
-        registry.subscribe(event, leave::decision::DECISION_JOB, Retry::UpTo(10))?;
-    }
     // Attendance (T-0120): every approvals decision is applied to its correction (idempotent job); on a
     // confirmed day it becomes a difference, judged with leave and holidays (T-0149).
     let calendar: Arc<dyn attendance::AbsenceCalendar> = Arc::new(leave::calendar::LeaveCalendar);
@@ -140,27 +135,13 @@ fn registry(
         },
         JobOptions::default(),
     )?;
-    for event in [
-        approvals::REQUEST_APPROVED,
-        approvals::REQUEST_REJECTED,
-        approvals::REQUEST_CANCELLED,
-    ] {
-        registry.subscribe(event, attendance::decision::DECISION_JOB, Retry::UpTo(10))?;
-    }
-    // Payroll (T-0121): every approvals decision is applied to its payroll run (idempotent job).
+    // Payroll (T-0121): every approvals decision is applied to its payroll run (idempotent job); it
+    // also hears a returned run.
     registry.register_job(
         payroll::decision::DECISION_JOB,
         payroll::decision::DecisionHandler,
         JobOptions::default(),
     )?;
-    for event in [
-        approvals::REQUEST_APPROVED,
-        approvals::REQUEST_REJECTED,
-        approvals::REQUEST_CANCELLED,
-        approvals::REQUEST_RETURNED,
-    ] {
-        registry.subscribe(event, payroll::decision::DECISION_JOB, Retry::UpTo(10))?;
-    }
     // Loans (T-0122): approved → ACTIVE, rejected / cancelled → closed with the schedule cancelled.
     // An approved loan change (T-0154) is applied with payroll's locked months (T-0163).
     registry.register_job(
@@ -174,18 +155,6 @@ fn registry(
         eos::decision::DecisionHandler,
         JobOptions::default(),
     )?;
-    for event in [
-        approvals::REQUEST_APPROVED,
-        approvals::REQUEST_REJECTED,
-        approvals::REQUEST_CANCELLED,
-    ] {
-        registry.subscribe(
-            event.clone(),
-            loans::decision::DECISION_JOB,
-            Retry::UpTo(10),
-        )?;
-        registry.subscribe(event, eos::decision::DECISION_JOB, Retry::UpTo(10))?;
-    }
     // Custody requests (T-0154): approved → waits for the hand-over (the custody officers are told);
     // rejected / cancelled → closed.
     registry.register_job(
@@ -193,13 +162,6 @@ fn registry(
         custody::decision::DecisionHandler,
         JobOptions::default(),
     )?;
-    for event in [
-        approvals::REQUEST_APPROVED,
-        approvals::REQUEST_REJECTED,
-        approvals::REQUEST_CANCELLED,
-    ] {
-        registry.subscribe(event, custody::decision::DECISION_JOB, Retry::UpTo(10))?;
-    }
     // HR letters (T-0123): approved → the PDF is rendered and stored (ISSUED); rejected /
     // cancelled → closed. The QR code points at `<WEB_ORIGIN>/verify/<code>`.
     registry.register_job(
@@ -216,17 +178,13 @@ fn registry(
         discipline::decision::DecisionHandler,
         JobOptions::default(),
     )?;
-    for event in [
-        approvals::REQUEST_APPROVED,
-        approvals::REQUEST_REJECTED,
-        approvals::REQUEST_CANCELLED,
-    ] {
-        registry.subscribe(
-            event.clone(),
-            letters::decision::DECISION_JOB,
-            Retry::UpTo(10),
-        )?;
-        registry.subscribe(event, discipline::decision::DECISION_JOB, Retry::UpTo(10))?;
+    // Every request kind's decisions go to its module's job, in the order of the kinds. A kind whose
+    // job is not registered above stops the worker here (`subscribe` refuses an unknown job).
+    for decision in approvals::kinds::decision_jobs() {
+        let job = JobKind::parse(decision.job)?;
+        for event in decision.events() {
+            registry.subscribe(event, job.clone(), Retry::UpTo(10))?;
+        }
     }
     // Today board (T-0119): the daily alert run of each company (schedule `today.alerts.daily`).
     registry.register_job(
@@ -277,4 +235,104 @@ fn registry(
 fn fail_before_logging(error: &dyn std::error::Error) -> ExitCode {
     eprintln!("worker failed to start: {error}");
     ExitCode::FAILURE
+}
+
+#[cfg(test)]
+mod tests {
+    use approvals::config::BuiltinType;
+
+    use super::*;
+
+    /// The worker's registry without a database (the pool connects on first use, never here) and
+    /// without file jobs.
+    fn wired() -> Registry {
+        let config = db::DbConfig::new("postgres://worker@localhost:5432/none").unwrap();
+        registry(
+            &db::Database::connect_lazy(&config),
+            "https://hr.example",
+            None,
+        )
+        .unwrap()
+    }
+
+    /// T-0234: every request kind's descriptor is the one its module wires: the type code and module
+    /// its `BuiltinType` stores, and the decision job its handler is registered under.
+    #[tokio::test]
+    async fn every_kind_is_the_one_its_module_wires() {
+        let wired_kinds: [(BuiltinType, JobKind); 11] = [
+            (leave::approval_type(), leave::decision::DECISION_JOB),
+            (
+                attendance::approval_type(),
+                attendance::decision::DECISION_JOB,
+            ),
+            (
+                attendance::short_absence::approval_type(),
+                attendance::decision::DECISION_JOB,
+            ),
+            (
+                attendance::overtime_request::approval_type(),
+                attendance::decision::DECISION_JOB,
+            ),
+            (payroll::approval_type(), payroll::decision::DECISION_JOB),
+            (loans::approval_type(), loans::decision::DECISION_JOB),
+            (loans::change_approval_type(), loans::decision::DECISION_JOB),
+            (eos::approval_type(), eos::decision::DECISION_JOB),
+            (custody::approval_type(), custody::decision::DECISION_JOB),
+            (letters::approval_type(), letters::decision::DECISION_JOB),
+            (
+                discipline::approval_type(),
+                discipline::decision::DECISION_JOB,
+            ),
+        ];
+        assert_eq!(wired_kinds.len(), approvals::kinds::REQUEST_KINDS.len());
+        let registry = wired();
+        let claimed = registry.claimable_kinds();
+        for (builtin, job) in &wired_kinds {
+            let kind = approvals::kinds::kind(builtin.code).unwrap();
+            assert_eq!(kind.module, builtin.module, "{}", builtin.code);
+            assert_eq!(kind.decision.job, job.as_str(), "{}", builtin.code);
+            assert!(
+                claimed.iter().any(|one| one == job.as_str()),
+                "{}",
+                builtin.code
+            );
+            for event in kind.decision.events() {
+                assert!(
+                    registry.subscribers(&event).contains(&job),
+                    "{}",
+                    builtin.code
+                );
+            }
+        }
+    }
+
+    /// T-0234: the subscriptions read from the descriptors are those the worker wired by hand before, in
+    /// the same order. Kept until the old lists are gone everywhere.
+    #[tokio::test]
+    async fn the_decision_subscriptions_are_the_old_ones() {
+        let registry = wired();
+        let decided = [
+            leave::decision::DECISION_JOB,
+            attendance::decision::DECISION_JOB,
+            payroll::decision::DECISION_JOB,
+            loans::decision::DECISION_JOB,
+            eos::decision::DECISION_JOB,
+            custody::decision::DECISION_JOB,
+            letters::decision::DECISION_JOB,
+            discipline::decision::DECISION_JOB,
+            tasks::engine::APPLY_JOB,
+        ];
+        for event in [
+            approvals::REQUEST_APPROVED,
+            approvals::REQUEST_REJECTED,
+            approvals::REQUEST_CANCELLED,
+        ] {
+            let expected: Vec<&JobKind> = decided.iter().collect();
+            assert_eq!(registry.subscribers(&event), expected, "{}", event.as_str());
+        }
+        assert_eq!(
+            registry.subscribers(&approvals::REQUEST_RETURNED),
+            [&payroll::decision::DECISION_JOB]
+        );
+    }
 }

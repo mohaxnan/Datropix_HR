@@ -1,8 +1,8 @@
 //! The rule engine and the proof matcher (spec 11 §11.3 engine (1)–(2)): the job [`APPLY_JOB`]
 //! receives every subscribed outbox event and
 //! - `request.approved` → the catalog events it is (REQUEST_APPROVED always; LEAVE / LOAN /
-//!   LETTER_APPROVED by owning module) → every enabled matching rule creates its task lines
-//!   **idempotently** (unique rule + source + line: a re-delivered event creates nothing); and it
+//!   LETTER_APPROVED by owning module, from the request kind descriptors) → every enabled matching
+//!   rule creates its task lines **idempotently** (unique rule + source + line: a re-delivered event creates nothing); and it
 //!   proves manual tasks linked to that request (REQUEST · APPROVED);
 //! - `request.rejected` / `request.cancelled` → the open automatic tasks of that source are
 //!   CANCELLED (SOURCE_CANCELLED) and their assignees told;
@@ -194,47 +194,52 @@ pub async fn apply(job: &JobContext, now: DateTime<Utc>) -> Result<Applied, JobF
     Ok(applied)
 }
 
-/// The record a module's request is about (leave request, loan, letter).
+/// The record a module's request is about (leave request, loan, letter, …): the record type of the
+/// module's request kinds (`approvals::kinds`, T-0234).
 fn module_record(module: Option<&str>, entity: Option<Uuid>) -> Option<TaskRecordLink> {
-    let record_type = match module? {
-        "leave" => TaskRecordType::LeaveRequest,
-        "loans" => TaskRecordType::Loan,
-        "letters" => TaskRecordType::Letter,
-        "discipline" => TaskRecordType::Violation,
-        "payroll" => TaskRecordType::PayrollRun,
-        "eos" => TaskRecordType::EosSettlement,
-        _ => return None,
-    };
+    let record_type = approvals::kinds::of_module(module?)
+        .find_map(|kind| kind.record_type)
+        .and_then(TaskRecordType::from_db)?;
     Some(TaskRecordLink {
         record_type,
         id: entity?,
     })
 }
 
-/// The catalog events an approved request fires, with the module its type must belong to.
-const REQUEST_EVENTS: [(&str, Option<&str>); 4] = [
-    ("REQUEST_APPROVED", None),
-    ("LEAVE_APPROVED", Some("leave")),
-    ("LOAN_APPROVED", Some("loans")),
-    ("LETTER_APPROVED", Some("letters")),
-];
+/// The catalog event every approved request fires.
+const EVERY_REQUEST_EVENT: &str = "REQUEST_APPROVED";
+
+/// The catalog events an approved request fires, with the module its type must belong to (`None` =
+/// every request): REQUEST_APPROVED, then the task event of each built-in kind, each once.
+fn request_event_owners() -> impl Iterator<Item = (&'static str, Option<&'static str>)> {
+    let mut seen: Vec<&'static str> = Vec::new();
+    let kinds = approvals::kinds::REQUEST_KINDS
+        .iter()
+        .filter_map(move |kind| {
+            let code = kind.task_event?.code;
+            if seen.contains(&code) {
+                return None;
+            }
+            seen.push(code);
+            Some((code, Some(kind.module)))
+        });
+    std::iter::once((EVERY_REQUEST_EVENT, None)).chain(kinds)
+}
 
 /// The catalog events of an approved request whose type belongs to `module`.
 pub(crate) fn request_events(module: Option<&str>) -> Vec<&'static str> {
-    REQUEST_EVENTS
-        .iter()
+    request_event_owners()
         .filter(|(_, owner)| owner.is_none() || *owner == module)
-        .map(|(code, _)| *code)
+        .map(|(code, _)| code)
         .collect()
 }
 
 /// The module whose requests fire `event` (`Some(None)` = every request); `None` = not an event of a
 /// request.
 pub(crate) fn module_of_event(event: &str) -> Option<Option<&'static str>> {
-    REQUEST_EVENTS
-        .iter()
+    request_event_owners()
         .find(|(code, _)| *code == event)
-        .map(|(_, owner)| *owner)
+        .map(|(_, owner)| owner)
 }
 
 /// The catalog event that a record state fires, if any.
@@ -980,5 +985,57 @@ mod tests {
         for code in request_events(Some("leave")) {
             assert!(event_def(code).is_some_and(|def| def.available));
         }
+    }
+
+    /// T-0234: the hand lists before the descriptors give the same answers. Kept until the old lists
+    /// are gone everywhere.
+    #[test]
+    fn the_descriptors_answer_as_the_old_lists() {
+        const OLD_REQUEST_EVENTS: [(&str, Option<&str>); 4] = [
+            ("REQUEST_APPROVED", None),
+            ("LEAVE_APPROVED", Some("leave")),
+            ("LOAN_APPROVED", Some("loans")),
+            ("LETTER_APPROVED", Some("letters")),
+        ];
+        fn old_module_record(module: &str) -> Option<TaskRecordType> {
+            Some(match module {
+                "leave" => TaskRecordType::LeaveRequest,
+                "loans" => TaskRecordType::Loan,
+                "letters" => TaskRecordType::Letter,
+                "discipline" => TaskRecordType::Violation,
+                "payroll" => TaskRecordType::PayrollRun,
+                "eos" => TaskRecordType::EosSettlement,
+                _ => return None,
+            })
+        }
+        let id = Uuid::now_v7();
+        let modules = [
+            "leave",
+            "loans",
+            "letters",
+            "discipline",
+            "payroll",
+            "eos",
+            "time",
+            "custody",
+            "other",
+        ];
+        for module in modules.iter().map(|module| Some(*module)).chain([None]) {
+            let old: Vec<&str> = OLD_REQUEST_EVENTS
+                .iter()
+                .filter(|(_, owner)| owner.is_none() || *owner == module)
+                .map(|(code, _)| *code)
+                .collect();
+            assert_eq!(request_events(module), old, "{module:?}");
+            let old_link = module
+                .and_then(old_module_record)
+                .map(|record_type| TaskRecordLink { record_type, id });
+            assert_eq!(module_record(module, Some(id)), old_link, "{module:?}");
+        }
+        for (code, owner) in OLD_REQUEST_EVENTS {
+            assert_eq!(module_of_event(code), Some(owner), "{code}");
+        }
+        assert_eq!(module_of_event("PAYROLL_RUN_LOCKED"), None);
+        assert_eq!(request_event_owners().count(), OLD_REQUEST_EVENTS.len());
     }
 }
