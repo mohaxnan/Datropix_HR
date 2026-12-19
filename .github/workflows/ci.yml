@@ -209,8 +209,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.heavy == 'true'
     runs-on: ubuntu-24.04
-    # 15 until 2026-12-16: a run that had passed every test was cut during the smoke test (CI.md "Time budget").
-    timeout-minutes: 25
+    # 15 until 2026-12-16, 25 until 2026-12-19: runs that passed every step were cut at the limit (CI.md "Time budget").
+    timeout-minutes: 40
     services:
       # Throwaway database for the db crate's real-Postgres tests (T-0009, harness: backend/crates/db/src/testing.rs).
       # Same server version as local dev (infra/docker/docker-compose.yml: postgres:17.6-alpine), pinned by the

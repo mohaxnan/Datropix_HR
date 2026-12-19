@@ -1303,3 +1303,5 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - s550-3 Release note: a 0059 charge partly deducted and never told now waits until he is told (in his favour). Tell the Owner; no real data had it (#530 not released).
   - s550-4 Web `DamageCasePage` treats the reader as the employee when `/me` failed and he lacks `custody.damage.manage`; only the screen, the server answers 404 to `/seen` for anyone else. Prefer an error state.
   - s550-5 Not checked by the reviewer: nothing compiled or run locally (low memory); screens not seen; English texts not read; isolation registry, OpenAPI and mocks read by sampling. Proof = PR ci-gate green at 89c8e8d0 and main CI after the merge.
+- CI rust job (claude-devops 2026-12-19, timeout 25 → 40 min, PR "CI: rust job timeout 25 → 40 min"):
+  - d-ci-1 CI rust job near its limit; split DB tests into their own job or speed them up.
