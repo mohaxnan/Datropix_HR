@@ -145,3 +145,12 @@ Slice 2 adds: `backend/migrations/0065_time_difference_move.sql` (+ its AREA.md 
 - 2026-12-17 claude-qa @ 97824785, ci-gate green → **APPROVE**, merged #551 locally (`--no-ff`, noreply): main did not compile because #547
   (merged after #545) built a `SheetDifferenceInput` without `salary_month`. Only change: `salary_month: None,` in
   `payroll/tests/sheet_pay_db.rs`; `None` = earliest open month, the test's meaning before #545. Reading only, no cargo.
+- 2026-12-19 claude-qa (fast lane, reading only, no cargo/Docker) @ 9dedc292, ci-gate green (run 50507946590, rust 26 min) → **APPROVE**,
+  merged #560 locally (`--no-ff`, noreply) on origin/main b51bac37 (main had not moved since the PR's last main merge). 0065 hash reproduced
+  `cbf21afd52e1d6de…` = claude-db sign-off; AREA.md row set to signed. Checked: paid exactly once — `due` takes only ADDED rows with
+  `salary_month == run month` or a locked earlier month; the move holds every not-locked run of the entity from the earlier of both months
+  (`FOR SHARE NOWAIT`, calculate/lock hold the run `FOR UPDATE`) under the entity lock, so no run takes it in between; a run that holds it →
+  IN_RUN, a locked one → ALREADY_PAID; a later run never gets it twice (`held_elsewhere`); SETTLED_OUTSIDE needs a reason, no sheet, and no
+  run reads it; NOT_ADDED / STALE_VERSION (`expected_month`, re-read under the lock) / MONTH_NOT_OPEN tested in the DB; open-payments CARRIED
+  rows with `with_month` and their own `carried` sum, `due` sums only DUE; every new query binds the tenant; rights unchanged
+  (time.sheet.manage + reach, own refused). Backlog q560-1..4 in T-0116. Review: `reports/reviews/PR-560_T-0231-s2_review.md`.
