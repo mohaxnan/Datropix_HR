@@ -8155,7 +8155,7 @@ export interface components {
              * @description The value checked (months, halalas, count or basis points; see `code`).
              */
             actual: number | null;
-            /** @description INSTALLMENT_SHARE only: the band of `actual` (T-0233b). For a reader who is neither the employee nor holds `payroll.run.read` on him `actual` is null and only the band is given; MAX_WAGE_MULTIPLE then has no `limit` (it is a multiple of the wage). */
+            /** @description INSTALLMENT_SHARE only: the band of `actual` (T-0233b). A reader who is neither the employee nor holds `payroll.run.read` on him gets no INSTALLMENT_SHARE or MAX_WAGE_MULTIPLE line at all (T-0233c). */
             band: components["schemas"]["ShareBand"] | null;
             code: components["schemas"]["EligibilityCode"];
             /**
@@ -10423,8 +10423,8 @@ export interface components {
         /** @description What a loan request would be, without writing anything. */
         LoanPreview: {
             checks: components["schemas"]["EligibilityCheck"][];
-            /** @description With his other open loans he would pay back more of his wage in a month than the limit (the company's, at most 10 %), so his consent is needed: sent by himself as `consent`, or a signed paper on the loan. Without it the loan is neither approved nor paid out (T-0228). */
-            consent_required: boolean;
+            /** @description With his other open loans he would pay back more of his wage in a month than the limit (the company's, at most 10 %), so his consent is needed: sent by himself as `consent`, or a signed paper on the loan. Without it the loan is neither approved nor paid out (T-0228). Null for a reader who is neither the employee nor holds `payroll.run.read` on him (T-0233c): it flips at a fixed share of the wage. For him the preview also has no INSTALLMENT_SHARE / MAX_WAGE_MULTIPLE line and no share or band; `eligible` reads the other lines; the request is still checked against them when it is sent. */
+            consent_required: boolean | null;
             /** @description No FAIL line. */
             eligible: boolean;
             /** @description The band of `installment_share_bp`; null without a wage. */
@@ -13099,8 +13099,8 @@ export interface components {
             after: components["schemas"]["PlannedInstallment"][];
             before: components["schemas"]["LoanInstallment"][];
             checks: components["schemas"]["EligibilityCheck"][];
-            /** @description HR cannot save this plan: it takes more than before, above the limit, and the employee's consent is missing (409 `consent` CONSENT_REQUIRED, T-0228). He can ask for the plan himself. */
-            consent_missing?: boolean;
+            /** @description HR cannot save this plan: it takes more than before, above the limit, and the employee's consent is missing (409 `consent` CONSENT_REQUIRED, T-0228). He can ask for the plan himself. Null for a reader who is neither the employee nor holds `payroll.run.read` on him (T-0233c); for him `checks` has no INSTALLMENT_SHARE line. */
+            consent_missing: boolean | null;
             free_balance: components["schemas"]["Money"];
             ok: boolean;
         };

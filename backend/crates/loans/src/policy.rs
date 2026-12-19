@@ -85,9 +85,8 @@ pub struct EligibilityCheck {
     /// The policy limit in the same unit.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub limit: Option<i64>,
-    /// INSTALLMENT_SHARE only: the band of `actual` (T-0233b). For a reader who is neither the employee nor holds
-    /// `payroll.run.read` on him `actual` is null and only the band is given; MAX_WAGE_MULTIPLE then has no
-    /// `limit` (it is a multiple of the wage).
+    /// INSTALLMENT_SHARE only: the band of `actual` (T-0233b). A reader who is neither the employee nor holds
+    /// `payroll.run.read` on him gets no INSTALLMENT_SHARE or MAX_WAGE_MULTIPLE line at all (T-0233c).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub band: Option<ShareBand>,
 }
@@ -116,13 +115,20 @@ impl EligibilityCheck {
         .warn_if(share.is_some_and(|s| s > limit))
     }
 
-    /// For a reader who may not see the employee's wage ([`crate::consent::PayView`]).
-    pub(crate) fn hide_pay(&mut self) {
-        match self.code {
-            EligibilityCode::InstallmentShare => self.actual = None,
-            EligibilityCode::MaxWageMultiple => self.limit = None,
-            _ => {}
-        }
+    /// A line whose outcome turns on the employee's wage: its edge falls at a fixed share or multiple of it.
+    pub(crate) const fn is_of_wage(&self) -> bool {
+        matches!(
+            self.code,
+            EligibilityCode::InstallmentShare | EligibilityCode::MaxWageMultiple
+        )
+    }
+
+    /// T-0233c (s558-1): a preview is answered for an amount the caller chooses, so for a reader who may not see the
+    /// employee's wage ([`crate::consent::PayView`]) any line that turns on the wage is left out: not its value, not
+    /// its band, not even its outcome (each flips at a fixed share or multiple of the wage). The request is still
+    /// checked against them on the server when it is sent.
+    pub(crate) fn hide_wage_lines(checks: &mut Vec<EligibilityCheck>) {
+        checks.retain(|check| !check.is_of_wage());
     }
 
     fn warn_if(mut self, warn: bool) -> Self {
@@ -191,18 +197,22 @@ pub struct LoanPreview {
     pub(crate) limit_bp: i64,
     /// With his other open loans he would pay back more of his wage in a month than the limit (the company's,
     /// at most 10 %), so his consent is needed: sent by himself as `consent`, or a signed paper on the loan.
-    /// Without it the loan is neither approved nor paid out (T-0228).
-    pub consent_required: bool,
+    /// Without it the loan is neither approved nor paid out (T-0228). Null for a reader who is neither the
+    /// employee nor holds `payroll.run.read` on him (T-0233c): it flips at a fixed share of the wage.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub consent_required: Option<bool>,
     pub other_active: Vec<OtherActiveLoan>,
 }
 
 impl LoanPreview {
-    /// For a reader who may not see the employee's wage ([`crate::consent::PayView`]): bands only.
+    /// For a reader who may not see the employee's wage ([`crate::consent::PayView`]): nothing that turns on the
+    /// wage, for any amount he tries (T-0233c, s558-1). `eligible` then reads the other lines only.
     pub(crate) fn hide_pay(&mut self) {
         self.installment_share_bp = None;
-        for check in &mut self.checks {
-            check.hide_pay();
-        }
+        self.installment_share_band = None;
+        self.consent_required = None;
+        EligibilityCheck::hide_wage_lines(&mut self.checks);
+        self.eligible = self.checks.iter().all(|c| c.outcome != CheckOutcome::Fail);
     }
 }
 
@@ -365,9 +375,9 @@ pub(crate) async fn evaluate(
         installment_share_band: share.map(|share| ShareBand::of(share, limit_bp)),
         limit_bp,
         eligible: checks.iter().all(|c| c.outcome != CheckOutcome::Fail),
-        consent_required: checks.iter().any(|c| {
+        consent_required: Some(checks.iter().any(|c| {
             c.code == EligibilityCode::InstallmentShare && c.outcome == CheckOutcome::Warn
-        }),
+        })),
         checks,
         schedule: with_balances(&planned),
         installment_share_bp: share,

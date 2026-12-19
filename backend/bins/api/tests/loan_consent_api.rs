@@ -658,3 +658,107 @@ async fn two_wages_in_one_band_look_the_same_without_the_payroll_right() {
     assert_eq!((&first.3, &second.3), (&json!(2_000), &json!(1_667)));
     db.drop_database().await;
 }
+
+/// T-0233c (s558-1): the loan preview answers for an amount the caller chooses, so a reader who may request a loan
+/// for the employee but has no payroll right on him gets nothing that turns on the wage, at any amount: no share, no
+/// band, no consent flag, no INSTALLMENT_SHARE or MAX_WAGE_MULTIPLE line. With the payroll right, and the employee
+/// himself: exact.
+#[tokio::test]
+async fn the_preview_tells_a_reader_without_the_payroll_right_nothing_about_the_wage() {
+    let db = TestDb::create().await;
+    let c = company(&db).await;
+    let tenant = c.hr.tenant;
+    // The company limits a loan to one monthly wage, so a wage-multiple line exists.
+    exec(
+        &db,
+        c.hr,
+        "INSERT INTO tenant_settings (tenant_id, key, value_type, value) \
+         VALUES ($1, 'loans.max_wage_multiple', 'integer', '1'::jsonb)",
+        &[],
+    )
+    .await;
+    let on_behalf = access::testing::member(db.migrator(), db.app_user(), tenant, &[]).await;
+    custom_role(
+        &db,
+        c.hr,
+        "loan_clerk",
+        &["loans.loan.read", "loans.loan.request_on_behalf"],
+    )
+    .await;
+    give(&db, on_behalf, "loan_clerk").await;
+    let wage_lines = |preview: &Value| -> Vec<String> {
+        preview["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|check| check["code"].as_str().unwrap().to_owned())
+            .filter(|code| code == "INSTALLMENT_SHARE" || code == "MAX_WAGE_MULTIPLE")
+            .collect()
+    };
+    // 1 % to 300 % of the wage of 5,000.00, one instalment: far below, at and far above every edge.
+    for principal in [
+        5_000_i64, 50_000, 50_100, 100_000, 166_700, 500_000, 1_500_000,
+    ] {
+        let wanted = |employee: Option<Uuid>| {
+            json!({
+                "employee_id": employee, "kind": "LOAN", "principal": principal, "installment_count": 1,
+                "first_month": "2099-01",
+            })
+        };
+        let (status, preview) = call(
+            &db,
+            on_behalf,
+            "POST",
+            "/v1/loans/preview",
+            Some(&wanted(Some(c.employee_id))),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{principal}: {preview}");
+        for field in [
+            "installment_share_bp",
+            "installment_share_band",
+            "consent_required",
+        ] {
+            assert_eq!(
+                preview[field],
+                Value::Null,
+                "{principal} {field}: {preview}"
+            );
+        }
+        assert!(wage_lines(&preview).is_empty(), "{principal}: {preview}");
+        assert_eq!(preview["eligible"], true, "{principal}: {preview}");
+
+        // HR with the payroll right, and the employee himself: the exact figures.
+        let (_, exact) = call(
+            &db,
+            c.hr,
+            "POST",
+            "/v1/loans/preview",
+            Some(&wanted(Some(c.employee_id))),
+        )
+        .await;
+        let (_, own) = call(
+            &db,
+            c.employee,
+            "POST",
+            "/v1/loans/preview",
+            Some(&wanted(None)),
+        )
+        .await;
+        // Basis points of 5,000.00, rounded up as the server does.
+        let share = (principal * 10_000 + 499_999) / 500_000;
+        for (who, preview) in [("HR with payroll read", &exact), ("employee", &own)] {
+            assert_eq!(
+                preview["installment_share_bp"], share,
+                "{who} {principal}: {preview}"
+            );
+            assert!(preview["consent_required"].is_boolean(), "{who}");
+            assert_eq!(
+                wage_lines(preview),
+                ["MAX_WAGE_MULTIPLE", "INSTALLMENT_SHARE"],
+                "{who} {principal}"
+            );
+        }
+    }
+    db.drop_database().await;
+}

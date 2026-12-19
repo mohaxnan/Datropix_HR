@@ -129,9 +129,10 @@ pub struct ReschedulePreview {
     pub checks: Vec<EligibilityCheck>,
     pub ok: bool,
     /// HR cannot save this plan: it takes more than before, above the limit, and the employee's consent is
-    /// missing (409 `consent` CONSENT_REQUIRED, T-0228). He can ask for the plan himself.
-    #[serde(default)]
-    pub consent_missing: bool,
+    /// missing (409 `consent` CONSENT_REQUIRED, T-0228). He can ask for the plan himself. Null for a reader who is
+    /// neither the employee nor holds `payroll.run.read` on him (T-0233c): it flips at a fixed share of the wage.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub consent_missing: Option<bool>,
 }
 
 /// A partial payment settles the LAST installments first or lowers every remaining one.
@@ -943,11 +944,14 @@ pub async fn preview_reschedule(
         .await?;
     tx.commit().await?;
     let mut preview = plan.preview(&loan);
+    // T-0233c (s558-1): the plan is the caller's choice; nothing that turns on the wage for him.
     if !sees {
-        preview
+        EligibilityCheck::hide_wage_lines(&mut preview.checks);
+        preview.consent_missing = None;
+        preview.ok = preview
             .checks
-            .iter_mut()
-            .for_each(EligibilityCheck::hide_pay);
+            .iter()
+            .all(|c| c.outcome != CheckOutcome::Fail);
     }
     Ok(preview)
 }
@@ -968,7 +972,7 @@ impl ReschedulePlan {
             after: with_balances(&self.planned),
             ok: self.checks.iter().all(|c| c.outcome != CheckOutcome::Fail),
             checks: self.checks.clone(),
-            consent_missing: self.consent_missing,
+            consent_missing: Some(self.consent_missing),
         }
     }
 

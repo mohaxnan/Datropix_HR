@@ -570,7 +570,7 @@ async fn a_loan_from_request_to_repaid() {
     assert_eq!(preview.schedule[6].balance_after.halalas(), 0);
     // 71,432 of a 13,000.00 wage = 5.5 %: under the 10 % default, no consent asked.
     assert_eq!(preview.installment_share_bp, Some(550));
-    assert!(!preview.consent_required);
+    assert_eq!(preview.consent_required, Some(false));
 
     // Approved → AWAITING_PAYOUT; the December run holds nothing of it (§23 check 3).
     let loan = approved(&w, &w.staff, &request).await;

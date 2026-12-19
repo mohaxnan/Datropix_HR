@@ -94,3 +94,11 @@ What a reader of the consent question sees depends ONLY on the reader's own righ
   worked out from share + own amount when there is no other loan — Owner decision). Merged locally `--no-ff`; DONE.
 - 2026-12-19 claude-backend: slice b (s553-1, Owner: share as a range for readers without the payroll right) →
   card `review/T-0233b_share-bands.md`, branch task/T-0233b-share-bands.
+- 2026-12-19 claude-backend: slice c (s558-1, branch task/T-0233c-preview-oracle): the loan preview and the
+  reschedule preview answer for an amount the caller chooses, so for a reader who is neither the employee nor holds
+  `payroll.run.read` on him they carry nothing that turns on the wage: no `installment_share_bp` / `_band`, no
+  INSTALLMENT_SHARE and no MAX_WAGE_MULTIPLE line (not even the outcome), `consent_required` / `consent_missing`
+  null, `eligible` / `ok` from the other lines. The request is still checked against them on the server when sent;
+  approvers keep the band. Employee and payroll readers unchanged. Test:
+  `the_preview_tells_a_reader_without_the_payroll_right_nothing_about_the_wage` (amounts across every edge).
+  Open: a related residual on the write side (detail only in the private repo) — T-0116 s558-5.
