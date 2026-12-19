@@ -1,0 +1,456 @@
+//! One descriptor per built-in request kind (T-0234 slice 1): the ONE place that says what a kind of
+//! request is, what it moves, what a condition may ask about it, which task event it fires, which
+//! record it is about and which job applies its decision.
+//!
+//! Readers: [`crate::money`] (money types, pay facts), [`crate::request_names`] (condition facts,
+//! owning module), the tasks crate (request events of the catalog, the record of a module's request)
+//! and the worker (the decision subscriptions). They hold no list of their own.
+//!
+//! Why the list lives here and not in each module crate: the modules depend on this crate (and on
+//! tasks), never the other way round (architecture/module-boundaries.md). The descriptor of a module's
+//! kind is therefore written here, with the module named in it, and the worker test
+//! `every_kind_is_the_one_its_module_wires` holds it against the module's own constants (type code,
+//! module, decision job) and the registered handlers.
+//!
+//! What stays in the module: the names, the default chain and `ensure_builtin_type`
+//! ([`crate::config::BuiltinType`]), the decision handler and its construction in the worker
+//! (each needs its own ports).
+//!
+//! A new kind: one entry below, its `BuiltinType` in its module, and (new module only) its decision
+//! handler registered in the worker.
+
+use access::Permission;
+use jobs::EventType;
+
+use crate::money::PayFacts;
+use crate::{REQUEST_APPROVED, REQUEST_CANCELLED, REQUEST_REJECTED, REQUEST_RETURNED};
+
+/// A built-in request kind.
+#[derive(Debug)]
+pub struct RequestKindDescriptor {
+    /// The request type code (`approval_request_types.code`).
+    pub code: &'static str,
+    /// The owning module as written in `approval_request_types.module` and in the approvals events.
+    pub module: &'static str,
+    /// Approving it moves money (T-0160): a person confirms, never the clock. A money kind makes its
+    /// whole module a money module ([`crate::money::is_money_type`]).
+    pub money: bool,
+    /// The right that shows its amounts, and which facts are amounts (T-0206).
+    pub pay_facts: Option<PayFacts>,
+    /// (exact share of the wage, its band): the band is what a reader without the payroll right sees
+    /// (T-0233b).
+    pub share_fact: Option<(&'static str, &'static str)>,
+    /// Every fact its module sends with the request: what a condition may ask about (T-0199 W3).
+    pub condition_facts: &'static [&'static str],
+    /// The task record its request is about (`TaskRecordType` code of the tasks crate); `None` = none.
+    pub record_type: Option<&'static str>,
+    /// The catalog event of the tasks crate that an approved request of it fires, besides
+    /// REQUEST_APPROVED.
+    pub task_event: Option<TaskEvent>,
+    /// The job of its module that applies the decision.
+    pub decision: DecisionJob,
+}
+
+/// A catalog event of the tasks crate (spec 11 §8) fired by an approved request. Its record is the
+/// kind's `record_type`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TaskEvent {
+    pub code: &'static str,
+    /// `TaskSource` code of the tasks crate.
+    pub source: &'static str,
+    /// The record state that proves the task done (Rule P); `None` = checklist / assignee's word.
+    pub proof_state: Option<&'static str>,
+    pub default_due_days: i32,
+    /// A module publishes the proof today.
+    pub available: bool,
+    pub title_key: &'static str,
+}
+
+/// The job that applies decisions, and which decisions it hears.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DecisionJob {
+    /// The `JobKind` of the module (`<module>::decision::DECISION_JOB`).
+    pub job: &'static str,
+    /// It also hears a request returned for changes (T-0185): only a module that reopens its record.
+    pub on_returned: bool,
+}
+
+impl DecisionJob {
+    /// The approvals events this job is subscribed to.
+    pub fn events(&self) -> Vec<EventType> {
+        let mut events = vec![REQUEST_APPROVED, REQUEST_REJECTED, REQUEST_CANCELLED];
+        if self.on_returned {
+            events.push(REQUEST_RETURNED);
+        }
+        events
+    }
+}
+
+const fn decided(job: &'static str) -> DecisionJob {
+    DecisionJob {
+        job,
+        on_returned: false,
+    }
+}
+
+const fn pay(
+    permission: &'static str,
+    company_wide: bool,
+    keys: &'static [&'static str],
+) -> Option<PayFacts> {
+    Some(PayFacts {
+        permission: Permission::new(permission),
+        company_wide,
+        keys,
+    })
+}
+
+/// Every built-in request kind. The order is the order of the worker's subscriptions and of the
+/// request events in the tasks catalog.
+pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
+    RequestKindDescriptor {
+        code: "leave",
+        module: "leave",
+        money: false,
+        pay_facts: None,
+        share_fact: None,
+        condition_facts: &["leave_type_code", "days"],
+        record_type: Some("LEAVE_REQUEST"),
+        task_event: Some(TaskEvent {
+            code: "LEAVE_APPROVED",
+            source: "LEAVE",
+            proof_state: None,
+            default_due_days: 1,
+            available: true,
+            title_key: "tasks.auto.leave_follow_up",
+        }),
+        decision: decided("leave.request.decided"),
+    },
+    RequestKindDescriptor {
+        code: "attendance_correction",
+        module: "time",
+        money: false,
+        pay_facts: None,
+        share_fact: None,
+        condition_facts: &["work_date"],
+        record_type: None,
+        task_event: None,
+        decision: decided("time.correction.decided"),
+    },
+    RequestKindDescriptor {
+        code: "short_absence",
+        module: "time",
+        money: false,
+        pay_facts: None,
+        share_fact: None,
+        condition_facts: &[
+            "work_date",
+            "from_time",
+            "to_time",
+            "minutes",
+            "month_minutes",
+            "limit_minutes",
+        ],
+        record_type: None,
+        task_event: None,
+        decision: decided("time.correction.decided"),
+    },
+    // Overtime asked for (T-0207): HR accepts the minutes on the sheet, approval pays nothing.
+    RequestKindDescriptor {
+        code: "overtime_request",
+        module: "time",
+        money: false,
+        pay_facts: None,
+        share_fact: None,
+        condition_facts: &["work_date", "minutes", "worked_minutes"],
+        record_type: None,
+        task_event: None,
+        decision: decided("time.correction.decided"),
+    },
+    RequestKindDescriptor {
+        code: "payroll_run",
+        module: "payroll",
+        money: true,
+        pay_facts: pay(
+            "payroll.run.read",
+            true,
+            &[
+                "gross_total",
+                "deduction_total",
+                "net_total",
+                "earlier_salary_total",
+                "above_half_total",
+            ],
+        ),
+        share_fact: None,
+        condition_facts: &[
+            "month",
+            "legal_entity_name_ar",
+            "legal_entity_name_en",
+            "employee_count",
+            "gross_total",
+            "deduction_total",
+            "net_total",
+            "earlier_salary_people",
+            "earlier_salary_total",
+            "above_half_count",
+            "above_half_total",
+        ],
+        record_type: Some("PAYROLL_RUN"),
+        task_event: None,
+        decision: DecisionJob {
+            job: "payroll.run.decided",
+            on_returned: true,
+        },
+    },
+    // Employee loan / advance.
+    RequestKindDescriptor {
+        code: "loan",
+        module: "loans",
+        money: true,
+        pay_facts: pay(
+            "loans.loan.read",
+            false,
+            &[
+                "principal",
+                "installment_share_bp",
+                "installment_share_band",
+            ],
+        ),
+        share_fact: Some(("installment_share_bp", "installment_share_band")),
+        condition_facts: &[
+            "kind",
+            "principal",
+            "installment_count",
+            "first_month",
+            "installment_share_bp",
+            "installment_share_band",
+            "warnings",
+        ],
+        record_type: Some("LOAN"),
+        task_event: Some(LOAN_APPROVED),
+        decision: decided("loans.loan.decided"),
+    },
+    // Employee change to a loan: postpone / reschedule / early settlement (T-0154). The tasks crate
+    // matches by module, so an approved change fires LOAN_APPROVED and links the loan, as before.
+    RequestKindDescriptor {
+        code: "loan_change",
+        module: "loans",
+        money: true,
+        pay_facts: pay(
+            "loans.loan.read",
+            false,
+            &["postponed_amount", "monthly_amount", "settle_amount"],
+        ),
+        share_fact: None,
+        condition_facts: &[
+            "kind",
+            "loan_id",
+            "months",
+            "postponed_amount",
+            "from_month",
+            "last_month",
+            "installment_count",
+            "monthly_amount",
+            "settle_amount",
+            "effect",
+            "intended_on",
+        ],
+        record_type: Some("LOAN"),
+        task_event: Some(LOAN_APPROVED),
+        decision: decided("loans.loan.decided"),
+    },
+    // End-of-service and final settlement confirmation.
+    RequestKindDescriptor {
+        code: "eos_settlement",
+        module: "eos",
+        money: true,
+        pay_facts: pay("eos.settlement.read", true, &["net_amount"]),
+        share_fact: None,
+        condition_facts: &["termination_type", "service_days", "net_amount"],
+        record_type: Some("EOS_SETTLEMENT"),
+        task_event: None,
+        decision: decided("eos.settlement.decided"),
+    },
+    // An employee's request for a custody item (T-0154).
+    RequestKindDescriptor {
+        code: "custody_request",
+        module: "custody",
+        money: false,
+        pay_facts: None,
+        share_fact: None,
+        condition_facts: &["kind", "category"],
+        record_type: None,
+        task_event: None,
+        decision: decided("custody.request.decide"),
+    },
+    RequestKindDescriptor {
+        code: "letter",
+        module: "letters",
+        money: false,
+        pay_facts: None,
+        share_fact: None,
+        condition_facts: &["letter_type", "language"],
+        record_type: Some("LETTER"),
+        task_event: Some(TaskEvent {
+            code: "LETTER_APPROVED",
+            source: "LETTER",
+            proof_state: Some("ISSUED"),
+            default_due_days: 2,
+            available: false,
+            title_key: "tasks.auto.letter_issue",
+        }),
+        decision: decided("letters.letter.decided"),
+    },
+    RequestKindDescriptor {
+        code: "discipline_penalty",
+        module: "discipline",
+        money: false,
+        pay_facts: pay("discipline.violation.read", false, &["deduction_amount"]),
+        share_fact: None,
+        condition_facts: &[
+            "violation_code",
+            "occurrence",
+            "penalty_kind",
+            "deduction_amount",
+        ],
+        record_type: Some("VIOLATION"),
+        task_event: None,
+        decision: decided("discipline.violation.decided"),
+    },
+];
+
+const LOAN_APPROVED: TaskEvent = TaskEvent {
+    code: "LOAN_APPROVED",
+    source: "LOAN",
+    proof_state: Some("DISBURSED"),
+    default_due_days: 3,
+    available: false,
+    title_key: "tasks.auto.loan_disburse",
+};
+
+/// The descriptor of the built-in kind `code`.
+pub fn kind(code: &str) -> Option<&'static RequestKindDescriptor> {
+    REQUEST_KINDS.iter().find(|kind| kind.code == code)
+}
+
+/// Every built-in type code, in list order.
+pub fn codes() -> impl Iterator<Item = &'static &'static str> {
+    REQUEST_KINDS.iter().map(|kind| &kind.code)
+}
+
+/// The kinds of `module`.
+pub fn of_module(module: &str) -> impl Iterator<Item = &'static RequestKindDescriptor> {
+    REQUEST_KINDS
+        .iter()
+        .filter(move |kind| kind.module == module)
+}
+
+/// The decision jobs with their events, each job once, in list order (the worker subscribes them).
+pub fn decision_jobs() -> Vec<DecisionJob> {
+    let mut found: Vec<DecisionJob> = Vec::new();
+    for kind in REQUEST_KINDS {
+        if !found.iter().any(|known| known.job == kind.decision.job) {
+            found.push(kind.decision);
+        }
+    }
+    found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every descriptor is consistent in itself (T-0234).
+    #[test]
+    fn every_descriptor_is_consistent() {
+        let mut codes: Vec<&str> = codes().copied().collect();
+        codes.sort_unstable();
+        codes.dedup();
+        assert_eq!(codes.len(), REQUEST_KINDS.len(), "a code is listed twice");
+        for kind in REQUEST_KINDS {
+            let code = kind.code;
+            // A money kind says which facts are its amounts and who may see them.
+            assert!(
+                !kind.money || kind.pay_facts.is_some(),
+                "{code}: money without pay facts"
+            );
+            if let Some(pay) = &kind.pay_facts {
+                assert!(
+                    pay.keys
+                        .iter()
+                        .all(|key| kind.condition_facts.contains(key)),
+                    "{code}"
+                );
+            }
+            if let Some((exact, band)) = kind.share_fact {
+                assert!(kind.condition_facts.contains(&exact), "{code}");
+                assert!(kind.condition_facts.contains(&band), "{code}");
+            }
+            // A task event links the record of the kind; Rule P needs one.
+            if let Some(event) = kind.task_event {
+                assert!(
+                    kind.record_type.is_some(),
+                    "{code}: task event without a record"
+                );
+                assert!(
+                    event
+                        .code
+                        .chars()
+                        .all(|c| c.is_ascii_uppercase() || c == '_')
+                );
+                assert!(event.title_key.starts_with("tasks.auto."));
+            }
+            assert!(jobs::is_valid_name(kind.decision.job), "{code}");
+            // The kinds of one module agree on what the module means to money, tasks and the worker
+            // (the readers match by module).
+            for other in of_module(kind.module) {
+                assert_eq!(other.money, kind.money, "{code} / {}", other.code);
+                assert_eq!(
+                    other.record_type, kind.record_type,
+                    "{code} / {}",
+                    other.code
+                );
+                assert_eq!(other.task_event, kind.task_event, "{code} / {}", other.code);
+                assert_eq!(other.decision, kind.decision, "{code} / {}", other.code);
+            }
+        }
+        // A task event belongs to one module (the tasks crate matches an event to its module).
+        for kind in REQUEST_KINDS {
+            if let Some(event) = kind.task_event {
+                let one_module = REQUEST_KINDS
+                    .iter()
+                    .filter(|other| other.task_event.is_some_and(|e| e.code == event.code))
+                    .all(|other| other.module == kind.module);
+                assert!(one_module, "{}", event.code);
+            }
+        }
+        // One job per module, never shared by two modules.
+        for job in decision_jobs() {
+            let mut modules: Vec<&str> = REQUEST_KINDS
+                .iter()
+                .filter(|kind| kind.decision.job == job.job)
+                .map(|kind| kind.module)
+                .collect();
+            modules.sort_unstable();
+            modules.dedup();
+            assert_eq!(modules.len(), 1, "{}", job.job);
+        }
+    }
+
+    #[test]
+    fn decision_jobs_hear_the_decisions_once_each() {
+        let decisions = decision_jobs();
+        assert_eq!(decisions.len(), 8);
+        let returned: Vec<&str> = decisions
+            .iter()
+            .filter(|decision| decision.on_returned)
+            .map(|decision| decision.job)
+            .collect();
+        assert_eq!(returned, ["payroll.run.decided"]);
+        assert_eq!(decisions[0].events().len(), 3);
+        // Payroll reopens a returned run.
+        assert_eq!(decisions[2].job, "payroll.run.decided");
+        assert_eq!(decisions[2].events().len(), 4);
+    }
+}

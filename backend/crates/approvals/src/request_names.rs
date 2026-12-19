@@ -11,9 +11,12 @@ use crate::condition::{Condition, Source};
 use crate::form::{self, FormField};
 use crate::query_failed;
 
-/// (type code, owning module, the facts its module sends). The api test
-/// `the_builtin_request_fact_check_lists_only_what_differs` holds real requests against this list.
-const BUILTIN: &[(&str, &str, &[&str])] = &[
+/// The hand list before T-0234 slice 1: (type code, owning module, the facts its module sends). Kept
+/// until the old lists are gone everywhere: the descriptors ([`crate::kinds`], `condition_facts`) must
+/// give the same answers. The api test `the_builtin_request_fact_check_lists_only_what_differs` holds
+/// real requests against the descriptors.
+#[cfg(test)]
+const OLD_BUILTIN: &[(&str, &str, &[&str])] = &[
     ("leave", "leave", &["leave_type_code", "days"]),
     (
         "loan",
@@ -101,10 +104,7 @@ const BUILTIN: &[(&str, &str, &[&str])] = &[
 
 /// The facts the module of the built-in type `code` sends; `None` for any other type.
 pub fn builtin_facts(code: &str) -> Option<&'static [&'static str]> {
-    BUILTIN
-        .iter()
-        .find(|(builtin, _, _)| *builtin == code)
-        .map(|(_, _, facts)| *facts)
+    crate::kinds::kind(code).map(|kind| kind.condition_facts)
 }
 
 /// The module that owns type `code` (`None` = a company type, or no such type). A built-in type that
@@ -118,12 +118,7 @@ pub async fn module_of_type(tx: &mut TenantTx, code: &str) -> Result<Option<Stri
     .fetch_optional(&mut **tx)
     .await
     .map_err(query_failed("read request type module"))?;
-    Ok(stored.unwrap_or_else(|| {
-        BUILTIN
-            .iter()
-            .find(|(builtin, _, _)| *builtin == code)
-            .map(|(_, module, _)| (*module).to_owned())
-    }))
+    Ok(stored.unwrap_or_else(|| crate::kinds::kind(code).map(|kind| kind.module.to_owned())))
 }
 
 /// The `request.*` names of some request types together.
@@ -155,11 +150,15 @@ impl RequestNames {
         .fetch_all(&mut **tx)
         .await
         .map_err(query_failed("read request names"))?;
-        let mut types: BTreeMap<String, (Option<String>, Vec<Vec<FormField>>)> = BUILTIN
-            .iter()
-            .filter(|(code, _, _)| codes.is_empty() || codes.iter().any(|one| one == code))
-            .map(|(code, module, _)| ((*code).to_owned(), (Some((*module).to_owned()), Vec::new())))
-            .collect();
+        let mut types: BTreeMap<String, (Option<String>, Vec<Vec<FormField>>)> =
+            crate::kinds::REQUEST_KINDS
+                .iter()
+                .filter(|kind| codes.is_empty() || codes.iter().any(|one| one == kind.code))
+                .map(|kind| {
+                    let module = Some(kind.module.to_owned());
+                    (kind.code.to_owned(), (module, Vec::new()))
+                })
+                .collect();
         for (code, module, forms) in rows {
             let forms = serde_json::from_value(forms).map_err(|_| AppError::internal())?;
             types.insert(code, (module, forms));
@@ -208,13 +207,21 @@ mod tests {
 
     #[test]
     fn every_builtin_type_names_its_facts() {
-        for code in crate::money::MONEY_TYPES
-            .iter()
-            .chain(crate::money::OTHER_BUILTIN_TYPES)
-        {
+        for code in crate::kinds::codes() {
             assert!(builtin_facts(code).is_some(), "{code}");
         }
         assert_eq!(builtin_facts("custody"), None);
+    }
+
+    /// T-0234: the descriptors give the answers of the old hand list (code, module, facts).
+    #[test]
+    fn the_descriptors_answer_as_the_old_list() {
+        assert_eq!(OLD_BUILTIN.len(), crate::kinds::REQUEST_KINDS.len());
+        for (code, module, facts) in OLD_BUILTIN {
+            let kind = crate::kinds::kind(code).unwrap();
+            assert_eq!(kind.module, *module, "{code}");
+            assert_eq!(builtin_facts(code), Some(*facts), "{code}");
+        }
     }
 
     #[test]

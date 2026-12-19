@@ -184,6 +184,15 @@ impl Registry {
         Ok(())
     }
 
+    /// The job kinds subscribed to `event_type`, in subscription order (for the composition root's
+    /// tests).
+    pub fn subscribers(&self, event_type: &EventType) -> Vec<&JobKind> {
+        self.subscriptions
+            .get(event_type)
+            .map(|subscribers| subscribers.iter().map(|one| &one.kind).collect())
+            .unwrap_or_default()
+    }
+
     /// Every job kind the worker claims: the built-ins plus the registered ones.
     pub fn claimable_kinds(&self) -> Vec<String> {
         let built_in = [OUTBOX_DISPATCH, RECONCILE, SCHEDULE_ADVANCE];

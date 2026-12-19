@@ -696,10 +696,7 @@ async fn a_builtin_request_starts_only_from_its_module() {
     let w = World::new().await;
     let step = || vec![(0, None, vec![role_step("owner")])];
     let mut types = vec![("leave.other", "leave", json!({"days": 1}))];
-    for code in approvals::money::MONEY_TYPES
-        .iter()
-        .chain(approvals::money::OTHER_BUILTIN_TYPES)
-    {
+    for code in approvals::kinds::codes() {
         let (module, facts, _) = builtin_facts(code);
         types.push((*code, module, facts));
     }
@@ -748,10 +745,7 @@ async fn a_builtin_request_starts_only_from_its_module() {
 #[tokio::test]
 async fn a_resubmitted_builtin_request_keeps_the_facts_of_its_record() {
     let w = World::new().await;
-    for code in approvals::money::MONEY_TYPES
-        .iter()
-        .chain(approvals::money::OTHER_BUILTIN_TYPES)
-    {
+    for code in approvals::kinds::codes() {
         let (module, facts, key) = builtin_facts(code);
         // The true value goes to the owner, any other one to HR.
         let exact = json!({"field": format!("request.{key}"), "op": "eq", "value": facts[key]});

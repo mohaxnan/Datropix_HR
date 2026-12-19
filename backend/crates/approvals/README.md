@@ -22,7 +22,8 @@ How a request flows:
    Exception (T-0185): a returned `payroll_run` is never resubmitted (409 `request_type_code: SENT_FROM_RECORD`); payroll
    reopens the run and sends a NEW request, the returned one stays as history.
 4. **Timeouts** (`timeout`, job `approvals.step.timeout`): AUTO_SKIP / ESCALATE / DELEGATE, idempotent by `activation`.
-   **Money types** (`money`: payroll, loans, end of service — the one list; every built-in type must be classified)
+   **Money types** (`money`: payroll, loans, end of service — said by each kind's descriptor in `kinds`; a built-in type
+   without a descriptor is refused)
    never reach APPROVED by the clock: AUTO_APPROVE anywhere and AUTO_SKIP / SKIP on the last step are refused on save
    and publish; an older stored path escalates instead, with the audit row `approvals.request.timeout_held` (T-0160).
 5. Terminal states publish `request.approved` / `request.rejected` / `request.cancelled` through the outbox in the
@@ -33,7 +34,14 @@ How a request flows:
 `approvals.request.read` on the person the request is about, asked per person with the rule of `requests::get`; rows, total,
 search and the Excel file (`reports::all_requests`) share one condition. Rows carry no facts. On the request itself the
 amounts of payroll, end of service, loans and penalties need the module's read right when the reader is no party
-(`money::pay_facts`): a new amount in a built-in type must be listed there, a unit test fails otherwise.
+(`money::pay_facts`, read from the kind's descriptor): a new amount in a built-in type must be listed there, a unit test
+fails otherwise.
+
+**One place per request kind** (`kinds`, T-0234): `REQUEST_KINDS` holds one descriptor per built-in kind: code, module,
+money, pay facts, share fact, condition facts, task record type, task event, decision job. `money`, `request_names`, the
+tasks catalog and engine, and the worker's decision subscriptions read it; none has a list of its own. The list lives here
+because the modules depend on this crate; the worker test `every_kind_is_the_one_its_module_wires` holds it against each
+module's `BuiltinType` and `DECISION_JOB`.
 
 **Reminder** (`remind`, T-0206): APPROVAL_REMINDER to whoever may decide now, by a press (`approvals.request.read` in reach) or by
 the daily scan (`today::notify`) `approvals.remind_before_days` before the limit of the step, once per approver. At most one a Saudi

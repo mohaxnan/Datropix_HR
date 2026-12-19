@@ -32,6 +32,7 @@ pub mod delegations;
 pub mod designer;
 mod engine;
 pub mod form;
+pub mod kinds;
 pub mod money;
 mod names;
 mod notices;
