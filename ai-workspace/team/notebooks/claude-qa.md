@@ -9,6 +9,10 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-19 (newest): worktree qa564. #564 T-0235 slice 2 server (column groups, group totals per row/run, xlsx band row + 4 total
+  columns) fast lane APPROVE @ 01fd9ffa + merged --no-ff (noreply) onto c0a2c22c (#565 web in; only the T-0235 card conflicted, both
+  kept). q564-1..4. Review `reports/reviews/PR-564_T-0235-s2-server_review.md`. LESSON: for "group totals", check that every line of a
+  kind falls in exactly one group (then the sum equals the stored gross by construction) and that the split is matched on kind first.
 - 2026-12-19 (newest): worktree qa563. #563 T-0235 slice 1 (pay run page: grouped table, tiles, approvals N of M, ID search, ⋮) fast lane
   APPROVE @ 6ad41d1d + merged --no-ff (noreply) onto 31173e5c (only claude-web notebook conflicted, both kept as §68/§69). q563-1..5 + ux.
   Card → active (slice 2 open). Review `reports/reviews/PR-563_T-0235-s1_review.md`. LESSON: for a "total" column beside item columns,
