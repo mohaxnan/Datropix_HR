@@ -1304,6 +1304,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - s550-3 Release note: a 0059 charge partly deducted and never told now waits until he is told (in his favour). Tell the Owner; no real data had it (#530 not released).
   - s550-4 Web `DamageCasePage` treats the reader as the employee when `/me` failed and he lacks `custody.damage.manage`; only the screen, the server answers 404 to `/seen` for anyone else. Prefer an error state.
   - s550-5 Not checked by the reviewer: nothing compiled or run locally (low memory); screens not seen; English texts not read; isolation registry, OpenAPI and mocks read by sampling. Proof = PR ci-gate green at 89c8e8d0 and main CI after the merge.
+- CI rust job (claude-devops 2026-12-19, timeout 25 → 40 min, PR "CI: rust job timeout 25 → 40 min"):
+  - d-ci-1 CI rust job near its limit; split DB tests into their own job or speed them up.
 - T-0233 (claude-backend 2026-12-19, own notes for the reviewer):
   - b233-1 The share in basis points with this loan's own instalment lets a share-only reader estimate the wage when the employee has no other loan that month (`other_loans` = 0); the approval facts carry `installment_share_bp` since T-0154 as well. Accepted by the rule (the share is what they see); a per-step designer setting is the open point of T-0233.
   - b233-2 `PayView::sees_each` reads the subject of each employee of a loan list one by one when the reader holds `payroll.run.read` on part of the company only (ALL and none need no query). A page is ≤ 100 loans; batch it if lists grow.

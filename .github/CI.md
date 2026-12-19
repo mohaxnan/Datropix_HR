@@ -227,7 +227,7 @@ split it (parallel jobs / matrix shards) before raising the timeout. Timeouts in
 | `changes`, `private-paths`, `touched-areas-comment`, `ci-gate` | 2 | seconds |
 | `repo-guards`, `secret-scan`, `commit-identity`, `touched-areas` | 3 | < 1 min |
 | `node`, `e2e`, `restore-drill`, `supply-chain` | 10 | — |
-| `rust` | 25 | ~10–14 min (see below) |
+| `rust` | 40 | ~16–24 min (see below) |
 | `contract` | 15 | — |
 | `isolation` (fmt, clippy, build + 38 tests of `tests/isolation`, T-0106) | 20 | see T-0106 evidence |
 | `iac` (fmt, init/validate/`terraform test`, deploy script tests) | 10 | ~1–1.5 min |
@@ -235,7 +235,10 @@ split it (parallel jobs / matrix shards) before raising the timeout. Timeouts in
 
 `rust` (2026-12-16): the limit was 15 minutes; a run on PR #406 was cancelled at 15:00 in the smoke test after all tests
 had passed. 25 minutes stops that cut but does **not** meet the 50 % rule on a slow runner: the job still has to be split
-or its tests run in parallel (options with measurements: T-0116, d409-1 … d409-5). Where the time goes:
+or its tests run in parallel (options with measurements: T-0116, d409-1 … d409-5).
+2026-12-19: 25 → 40 minutes. On main the job took 16m19s (295d18d1), 16m51s (c006ebbc) and 23m57s (e8691b4e); on PR
+#553 attempt 1 was cancelled at 25m16s and attempt 2 passed in 22m28s. Still not the 50 % rule: split the DB tests into
+their own job or speed them up (T-0116). Where the time goes:
 
 | Part of the job | Before (5 runs) | With `CARGO_PROFILE_DEV_DEBUG=line-tables-only` (2 runs) |
 |---|---|---|
