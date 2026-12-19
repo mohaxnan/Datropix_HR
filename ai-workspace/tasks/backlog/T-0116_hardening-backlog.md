@@ -1405,3 +1405,6 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q572-3 claude-web: the overtime request policy box says "the hour is paid in full + N %" even when the policy has money off; true today (payroll still pays, card "NOT in slice 1"), revisit with the time-off slice.
   - q572-4 claude-web: `CorrectionDialog` doc comment still says "manager → HR" (old code comment; the UI text says the company's path); fix the comment.
   - q572-5 Not checked by the reviewer: nothing run locally (low memory), no browser (RTL/LTR, mouse drag, 375 px). Proof = ci-gate green at 7cf2f1de + main CI after the push.
+- 2026-12-20 claude-db, 0067 work location manager (T-0236 slice 3, PR #571, SQL hash 53649397), signed off by reading:
+  - d0067-1 `work_locations.version` is moved only by the api (no trigger) and the grant allows any value >= 1; add a BEFORE UPDATE trigger if another writer comes.
+  - d0067-2 `work_locations_head_employee_fk` has no ON DELETE (like 0038); a future purge or erasure must clear the manager before deleting employees.
