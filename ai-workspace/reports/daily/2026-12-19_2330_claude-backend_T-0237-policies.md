@@ -4,7 +4,7 @@ Goal (one line): named, ordered attendance policies (overtime, excuse, punch cor
 read the employee's policy.
 
 ## Done
-- Migration 0066 (`time_policies`, `time_policy_targets`), SQL hash `67eee328756a47c8` (after the CI fix: app_worker got the same grants); legal-minimum CHECK.
+- Migration 0066 (`time_policies`, `time_policy_targets`), SQL hash `210fa2481a1690f8` (after the CI fix: app_worker got the same grants); legal-minimum CHECK.
 - CI round 1 (e62f7039): rust red (settings test array 65 → 68), isolation red (FK probe as app_worker: 42501, the worker had
   SELECT only), restore-drill red by the registry's pull rate limit (infrastructure). One fix commit.
 - `attendance::policies` (rules, checks, resolution, `overtime_premiums`) and `policies::manage` (list/create/update/delete/order/effective).
@@ -31,3 +31,9 @@ read the employee's policy.
   `payroll/src/calc.rs::overtime_line`.
 - Traps: `OvertimeRequestProblem` is mapped exhaustively in the web: never add values; the position unique key is DEFERRED
   (no ON CONFLICT on it); the default name follows `general.default_language`.
+
+## CI rounds after the renumbering (2026-12-20)
+- 0067 → 0066 on claude-orch's decision (main ends at 0065; gapless test). Main merged once (only the notebook conflicted).
+- Round: `Normalized` needed Debug (unit tests unwrap_err it) → fixed. Round: the delete test used a version the reorder had moved →
+  fixed. Round: db catalog guard "time_policy_targets: UNIQUE (tenant_id, id) missing" → added; SQL hash now `210fa2481a1690f8`.
+  LESSON: every tenant table needs UNIQUE (tenant_id, id), also a pure link table (catalog guard in crates/db/tests/catalog.rs).

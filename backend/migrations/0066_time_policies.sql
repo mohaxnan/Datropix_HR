@@ -62,6 +62,7 @@ CREATE TABLE time_policy_targets (
     org_unit_id     uuid,
     employee_id     uuid,
     created_at      timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (tenant_id, id),
     CHECK (num_nonnulls(org_unit_id, employee_id) = 1),
     CONSTRAINT time_policy_targets_policy_fk FOREIGN KEY (tenant_id, policy_id)
         REFERENCES time_policies (tenant_id, id) ON DELETE CASCADE,

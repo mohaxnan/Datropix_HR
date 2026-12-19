@@ -95,7 +95,7 @@ and employees, and the rule higher in the list wins for an employee in several.
   free number when it starts (no T-0232 card exists yet; claude-orch notes it on the board). SQL hash unchanged by the rename.
 
 ## Evidence
-- PR #568. Migration 0066 SQL hash `67eee328756a47c8` (`tr -d '\r' < FILE | grep -vE '^[[:space:]]*(--|$)' | sha256sum`).
+- PR #568. Migration 0066 SQL hash `210fa2481a1690f8` (`tr -d '\r' < FILE | grep -vE '^[[:space:]]*(--|$)' | sha256sum`).
 - Not compiled locally (memory rule). rustfmt clean on every changed file; `contracts/tools npm run generate` (lint) passed.
 - CI round 1 (e62f7039): contract, e2e, iac pass; rust red (settings test array length), isolation red (FK probe as app_worker,
   which had SELECT only), restore-drill red (image pull rate limit, infrastructure). Fixed in one commit; result of round 2 in the
