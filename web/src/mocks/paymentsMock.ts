@@ -16,6 +16,7 @@ import type {
   SalaryCarryStep,
 } from '@/modules/payroll/payments/paymentsModel';
 import { OPEN_RUN } from '@/modules/payroll/payments/paymentsModel';
+import type { OpenSalary } from '@/modules/payroll/waiting/waitingModel';
 import type { PayrollDb } from './payrollHandlers';
 
 /** Who was paid from a locked run, as backend `payments.rs` (T-0150): SYNTHETIC data, the server's rules. */
@@ -259,6 +260,72 @@ export function paidByColleague(db: PayrollDb, run: PayrollRun, slip: Payslip, p
   run.payment = summaryOfRun(db, run);
 }
 
+/** Whole days from an instant to today (the mock's today is a civil date). */
+const daysSince = (db: PayrollDb, at: string) => Math.max(0, Math.round((Date.parse(`${db.today}T00:00:00Z`) - Date.parse(at.slice(0, 10) + 'T00:00:00Z')) / 86_400_000));
+
+/**
+ * As `open_payments.rs` (T-0231): the net pay of every followed locked payslip that its owner does not have, the oldest
+ * month first. A salary that goes with a later one is in no row (T-0150 slice 3).
+ */
+export function openSalariesOf(db: PayrollDb, facts: Facts): OpenSalary[] {
+  return db.runs
+    .filter((run) => isTracked(db, run))
+    .sort((a, b) => a.month.localeCompare(b.month))
+    .flatMap((run) =>
+      (db.payslips.get(run.id) ?? [])
+        .filter((slip) => !placeOf(db, slip).carry && ['DUE', 'NOT_RECEIVED'].includes(statusOf(db, slip)))
+        .sort((a, b) => a.employee_code.localeCompare(b.employee_code))
+        .map((slip): OpenSalary => {
+          const place = placeOf(db, slip);
+          const status = statusOf(db, slip) as OpenSalary['status'];
+          const since = status === 'DUE' ? (place.since ?? run.locked_at ?? `${db.today}T00:00:00Z`) : (place.receipt?.at ?? `${db.today}T00:00:00Z`);
+          return {
+            payslip_id: slip.id,
+            run_id: run.id,
+            legal_entity_id: run.legal_entity_id,
+            month: run.month,
+            employee: facts(db, slip),
+            amount: slip.net_amount,
+            status,
+            since,
+            days_waiting: daysSince(db, since),
+            is_own: isOwn(db, slip),
+          };
+        }),
+    );
+}
+
+function openSalaryPage(db: PayrollDb, facts: Facts, url: URL) {
+  const query = url.searchParams;
+  const month = query.get('month');
+  if (month !== null && !/^\d{4}-\d{2}$/.test(month)) return refused(400, [{ field: 'month', code: 'INVALID_FORMAT' }]);
+  const q = (query.get('q') ?? '').toLowerCase();
+  if (q.length > 100) return refused(400, [{ field: 'q', code: 'TOO_LONG' }]);
+  const wanted = (key: string, value: string) => query.get(key) === null || query.get(key) === value;
+  const rows = openSalariesOf(db, facts).filter(
+    (item) =>
+      wanted('legal_entity_id', item.legal_entity_id) &&
+      wanted('month', item.month) &&
+      wanted('status', item.status) &&
+      item.days_waiting >= Number(query.get('min_days') ?? 0) &&
+      (!q || [item.employee.employee_code, item.employee.full_name_ar ?? '', item.employee.full_name_en ?? ''].some((text) => text.toLowerCase().includes(q))),
+  );
+  const sum = (status: OpenSalary['status']) => {
+    const found = rows.filter((item) => item.status === status);
+    return { salaries: found.length, amount: found.reduce((total, item) => total + item.amount, 0) };
+  };
+  const limit = Number(query.get('limit') ?? 50);
+  const from = Number(query.get('cursor') ?? 0);
+  const more = from + limit < rows.length;
+  return HttpResponse.json({
+    due: sum('DUE'),
+    not_received: sum('NOT_RECEIVED'),
+    people: new Set(rows.map((item) => item.employee.employee_id)).size,
+    items: rows.slice(from, from + limit),
+    page: { has_more: more, next_cursor: more ? String(from + limit) : null },
+  });
+}
+
 export function paymentHandlers(db: PayrollDb, facts: Facts): RequestHandler[] {
   const findRun = (id: unknown) => db.runs.find((run) => run.id === id);
   const me = (): Person => {
@@ -373,6 +440,7 @@ export function paymentHandlers(db: PayrollDb, facts: Facts): RequestHandler[] {
   }
 
   return [
+    http.get('*/v1/payroll/open-payments', ({ request }) => openSalaryPage(db, facts, new URL(request.url))),
     http.get('*/v1/payroll/runs/:runId/payments', ({ params }) => {
       const run = findRun(params.runId);
       if (!run) return refused(404);

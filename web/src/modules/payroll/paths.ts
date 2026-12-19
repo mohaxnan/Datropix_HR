@@ -22,6 +22,11 @@ export const PAYROLL_PATHS = {
   /** The salary handover sheet; the department choice is kept as `?unit=`. */
   handover: (runId: string, unit?: string) =>
     `/payroll/runs/${encodeURIComponent(runId)}/handover${unit ? `?unit=${encodeURIComponent(unit)}` : ''}`,
+  /** Attendance differences that no locked salary has paid or taken, over all months; `?employee=` of one person (T-0231). */
+  openDifferences: (employee?: string | null) =>
+    employee ? `/payroll/open-differences?${new URLSearchParams({ employee }).toString()}` : '/payroll/open-differences',
+  /** Net pay of locked months that the employees do not have yet, over all months (T-0231). */
+  openSalaries: '/payroll/open-payments',
   /** Who was paid from a locked run; `tab` = `paid`, `none` or `all`, without it who is still due (T-0150). */
   payments: (runId: string, tab?: string) => `/payroll/runs/${encodeURIComponent(runId)}/payments${tab ? `?tab=${tab}` : ''}`,
 } as const;

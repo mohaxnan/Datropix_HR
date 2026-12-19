@@ -258,7 +258,12 @@ function DifferenceDialog({
   const [errors, setErrors] = useState<{ minutes?: string; reason?: string }>({});
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const [saving, setSaving] = useState(false);
-  const month = item.target_month ? monthLabel(item.target_month) : '';
+  // T-0231: HR chooses the salary when more than one may take it; the earliest is chosen beforehand.
+  const choices = action === 'ADD' ? (item.open_months ?? []) : [];
+  const [salaryMonth, setSalaryMonth] = useState(item.target_month ?? '');
+  const [monthGone, setMonthGone] = useState(false);
+  const chosen = choices.includes(salaryMonth) ? salaryMonth : (item.target_month ?? '');
+  const month = chosen ? monthLabel(chosen) : '';
   const label = action === 'ADD' ? t('diff.act.ADD', { month }) : t(`diff.act.${action}`);
   const typed = waiting > 0 ? acceptedMinutes(minutes, waiting) : null;
   // Only the proposal is accepted without a reason.
@@ -285,6 +290,7 @@ function DifferenceDialog({
         facts_key: item.facts_key,
         ...(accepted !== null ? { accepted_minutes: accepted } : {}),
         ...(reason.trim() ? { reason: reason.trim() } : {}),
+        ...(choices.length > 1 && chosen ? { salary_month: chosen } : {}),
       }),
     );
     if (outcome.ok) {
@@ -292,6 +298,19 @@ function DifferenceDialog({
       return false;
     }
     const code = outcome.failure.details[0]?.code;
+    if (code === 'MONTH_NOT_OPEN') {
+      // That salary cannot take it any more: the months are read again and HR chooses once more.
+      const fresh = await callApi(() => sheetApi.difference(client, item.id));
+      setSaving(false);
+      if (fresh.ok && fresh.data.status === 'PENDING') {
+        setItem(fresh.data);
+        setSalaryMonth(fresh.data.target_month ?? '');
+        setMonthGone(true);
+      } else if (fresh.ok) onGone('ALREADY_DECIDED');
+      else if (fresh.failure.code === 'NOT_FOUND') onGone('NOT_FOUND');
+      else setFailure(outcome.failure);
+      return false;
+    }
     if (code === 'ALREADY_DECIDED' || code === 'SHEET_REOPENED' || outcome.failure.code === 'NOT_FOUND') {
       onGone(code ?? 'NOT_FOUND');
       return false;
@@ -340,6 +359,24 @@ function DifferenceDialog({
         <p className="font-medium">{t('diff.now', { value: text.dayValue(item.after) })}</p>
       </div>
       {item.own_record ? <InlineMessage tone="warning">{t('own.owner')}</InlineMessage> : null}
+      {monthGone ? (
+        <InlineMessage tone="warning" role="alert">
+          {t('diff.monthGone')}
+        </InlineMessage>
+      ) : null}
+      {choices.length > 1 ? (
+        <Field label={t('diff.salaryMonth')} required hint={t('diff.salaryMonthHint')}>
+          {(control) => (
+            <Select {...control} name="salary_month" value={chosen} onChange={(event) => setSalaryMonth(event.target.value)}>
+              {choices.map((one) => (
+                <option key={one} value={one}>
+                  {monthLabel(one)}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+      ) : null}
       {action === 'ADD' && item.against_employee ? <InlineMessage tone="warning">{t('diff.againstNote')}</InlineMessage> : null}
       {waiting > 0 ? (
         <Field

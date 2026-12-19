@@ -227,6 +227,21 @@ describe('EOS settlement — un-returned custody (T-0125)', () => {
     expect((await screen.findAllByText(/The unreturned custody changed after the settlement was sent/)).length).toBeGreaterThanOrEqual(1);
   });
 
+  it('open attendance differences: the warning leads to his list, for whoever may read payroll (T-0231 1e)', async () => {
+    const { client, db, people } = mockApi();
+    const employee = people.employees[0]!;
+    const draft = await draftFor(client, employee.id);
+    db.settlements[0]!.warnings.push('ATTENDANCE_DIFFERENCES_OPEN');
+    const first = renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions: grantedPermissions([PERMISSION.employeeRead, PERMISSION.eosRead, PERMISSION.eosManage, PERMISSION.payrollRunRead]), locale: 'en' });
+    const link = await screen.findByRole('link', { name: 'Show his open differences' });
+    expect(link).toHaveAttribute('href', `/payroll/open-differences?employee=${employee.id}`);
+    expect(link.closest('li')).toHaveTextContent(/attendance differences/i);
+    first.unmount();
+    renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions: ALL, locale: 'en' });
+    expect(await screen.findByText(/attendance differences/i)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Show his open differences' })).toBeNull();
+  });
+
   it('shows the custody read-only once sent, and “none” when nothing is out', async () => {
     const { client, people } = mockApi([], { withCustody: true });
     const none = await draftFor(client, people.employees[3]!.id);

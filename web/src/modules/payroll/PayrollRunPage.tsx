@@ -872,6 +872,14 @@ function RunTotals({ run, outdated }: { run: PayrollRun; /** Something changed a
             </span>
           ) : null}
         </p>
+      ) : comparison.state.status === 'failed' && comparison.state.failure.kind !== 'denied' ? (
+        // A failure is said with a way to try again, never an empty place (walk 10, s5).
+        <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground" role="status">
+          {t('totals.compareFailed')}
+          <Button type="button" variant="outline" size="sm" className="max-md:h-11" onClick={comparison.reload}>
+            {t('totals.compareAgain')}
+          </Button>
+        </p>
       ) : null}
     </section>
   );
@@ -1462,7 +1470,8 @@ function EmployeesTable({
       ) : null}
       {notPriced ? (
         <InlineMessage tone="warning" className="mb-2">
-          {t('run.notPriced', { employees: notPriced.employees, items: notPricedText(t, notPriced) })}
+          {/* Once sent, "review it before sending" is no longer true (T-0231 s2). */}
+          {t(isOpenRun(run) ? 'run.notPriced' : 'run.notPricedSent', { employees: notPriced.employees, items: notPricedText(t, notPriced) })}
         </InlineMessage>
       ) : null}
       {runNotes.map((code) => (

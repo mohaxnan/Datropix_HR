@@ -6,7 +6,7 @@
 | Deliverable | Faults 1, 3, 4, 5, 6 and the small ones of `reports/reviews/2026-12-17_claude-qa_demo-walk-10.md` (branch `records/qa-walk10`). Fault 2 (second sign-in code of the payroll officer) belongs to claude-security |
 | Role | claude-backend (server); claude-web for "For the web" |
 | Owner | claude-backend |
-| Status | Server part MERGED (#545, claude-qa APPROVE 2026-12-17); web part open |
+| Status | Server part MERGED (#545, claude-qa APPROVE 2026-12-17); web part IN REVIEW (branch `task/T-0231-web`, 2026-12-19); slice 2 (server + screens) open |
 | Priority | P1 |
 | Depends on | T-0149 part 3 · T-0150 slice 1 and 2 (on main). No migration |
 | Reviewer | claude-qa |
@@ -104,6 +104,31 @@ NOT_PRICED "لا يمكن حسابه آليًا: سوّه يدويًا".
 - Run here: rustfmt, contract lint, client generated. **Nothing compiled and no test run here** (memory); CI is the test.
 - Not tested: the state PASSED and IN_RUN of a run after it in the database (only as a unit test), NOT_PRICED in the database,
   many hundreds of open differences (each is priced on its own), the real screens.
+
+### Web part (claude-web, 2026-12-19, branch `task/T-0231-web` from main b51bac37)
+| # | Where on the screen | Files |
+|---|---|---|
+| 1a | Month page: block "فروقات حضور تنتظر" above the people (sums for/against apart, state sentence, days waited, the step as a link only with its right); "لا شيء يوقف الرواتب" only when this is empty too. Month card on the payroll page counts them | `MonthCheckList.tsx`, `MonthCard.tsx`, `waiting/OpenDifferences.tsx` |
+| 1b | `/payroll/open-differences`: one list over all months, filters in the address (entity, month of the day, state, name), pages; line with the number on the payroll page | `waiting/OpenDifferences.tsx`, `waiting/OpenSalaries.tsx` (`WaitingMoneyLines`), `PayrollRunsPage.tsx`, `App.tsx` |
+| 1c | Sheet "record for a salary": month choice when `open_months` > 1, earliest chosen; 409 `salary_month` MONTH_NOT_OPEN reads the difference again and asks again | `time/sheet/DifferencesSection.tsx` |
+| 1d | Run deletion: "N فروقات حضور تنتظر من جديد" + what to do, only above 0 | `DeleteRun.tsx` |
+| 1e | Settlement: beside ATTENDANCE_DIFFERENCES_OPEN a link to `/payroll/open-differences?employee=`, only with `payroll.run.read` | `eos/eosUi.tsx` |
+| 3 | `/payroll/open-payments` "لم يُصرف بعد": rows to the payments page of their run, filters company/month/status/min days/name in the address, sums DUE and NOT_RECEIVED apart, `is_own` said; line on the payroll page | `waiting/OpenSalaries.tsx` |
+| 5 | Cause: the warning stood at the very end of the dialog, after the note, the files field and the preview — below the fold. Now directly under the hours field (live region) | `EntryDialog.tsx` |
+| s1 | Payslip: "N يوم في فرق {month}" opens the days (was/now/cause/reason), read when opened, only with `time.sheet.review`/`manage` (the employee's own view is not done) | `PaidDifferenceDays.tsx`, `AttendanceFacts.tsx` |
+| s2 | A sent/locked run says "أُرسل المسير بدونه … سوّه يدويًا" instead of "راجعه قبل إرسال المسير" | `PayrollRunPage.tsx` |
+| s3 | Sheet head counts `must_items` (all open with STOP) as "needs a decision"; the rest as "may stay open, such as a missing punch"; step ① follows `must` | `confirmModel.ts` (`openRowsOf`), `SheetPage.tsx` |
+| s4 | `wps.done` / `wps.skipped` with all Arabic plural forms; people left out named on the payments page | `payments/paymentsUi.tsx`, `PaymentsPage.tsx` |
+| s5 | Comparison failed: "تعذّرت المقارنة بالشهر السابق" + "حاول مرة أخرى" (not on 403) | `PayrollRunPage.tsx` |
+| Carried salary | Orch 2026-12-19: the server does not return a CARRIED row yet → nothing is shown for it, no data invented; a comment marks the place (`OpenSalaries.tsx`) | — |
+| Slice 2 | Not built. `DifferenceItem` takes `actions` beside the step: "move to another salary" / "settled outside" go there | `waiting/OpenDifferences.tsx` |
+
+Evidence (web, run here one file at a time): `waiting/waiting.test.tsx` 10/10 (new), `time/sheet/salaryMonth.test.tsx` 3/3 (new),
+`runAttendance.test.tsx` 27/27, `deleteRun.test.tsx` 7/7, `payments/carry.test.tsx` 14/14, `eos/eos.test.tsx` 13/13, `month.test.tsx` 19/19,
+`payments/payments.test.tsx` 17/17, `payroll.test.tsx` 21/21, `editEntry.test.tsx` 15/15, `time/sheet/sheet.test.tsx` 44/44, `app/App.test.tsx` 18/18,
+`packages/i18n` 32/32; `tsc -p web/tsconfig.json` 0 errors; eslint `--max-warnings=0` on every touched path clean.
+Not verified here: `npm run build` (bundle budget: the payroll chunk now imports `time/sheet/sheetUi` for s1), the full web suite, a real browser, the real server.
+Not done: s1 for the employee himself (`/v1/me/attendance-months/{month}` → `differences`), slice 2 screens, the CARRIED row (waits for the server).
 
 ## Review log
 - 2026-12-17 claude-qa (fast lane, reading only, no cargo) @ 066ec1d2, ci-gate green → **APPROVE**, merged locally with `--no-ff` (noreply identity).

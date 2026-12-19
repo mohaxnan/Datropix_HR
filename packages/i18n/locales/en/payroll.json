@@ -89,7 +89,8 @@
       "calculated": "The run was calculated. Check the numbers.",
       "reviewed": "The run was sent for approval.",
       "locked": "The run was locked."
-    }
+    },
+    "notPricedSent": "Some attendance changed no pay. Employees: {{employees}}. {{items}}. The run was sent without it, so it neither pays nor deducts it: settle it by hand."
   },
   "lock": {
     "busy": "Data that affects the pay of this run is being changed right now, so it was not locked and nothing in it changed. Wait a moment, then press “Yes, lock the run” again.",
@@ -186,7 +187,9 @@
     "vsPrevious": "Net change from {{month}}:",
     "noPrevious": "No run for {{month}} to compare with.",
     "emptyPrevious": "The {{month}} run has no payslips yet, so there is nothing to compare with.",
-    "old": "These figures are from before the last change. Recalculate to see the new ones."
+    "old": "These figures are from before the last change. Recalculate to see the new ones.",
+    "compareFailed": "The comparison with the previous month failed.",
+    "compareAgain": "Try again"
   },
   "table": {
     "caption": "Employee pay in this run (SAR)",
@@ -419,7 +422,9 @@
     "short": "Short hours (minutes)",
     "fromSheet": "Of these, from the attendance sheet",
     "waiting": "Overtime not paid (hours)",
-    "noAmount": "The attendance difference of {{month}} is in this salary and does not change the amount."
+    "noAmount": "The attendance difference of {{month}} is in this salary and does not change the amount.",
+    "differenceDays_one": "The 1 day of the difference of {{month}}: what it was, what it is, and why",
+    "differenceDays_other": "The {{count}} days of the difference of {{month}}: what they were, what they are, and why"
   },
   "warning": {
     "NO_IBAN": "No IBAN: the employee won't be in the WPS file.",
@@ -683,8 +688,10 @@
   },
   "wps": {
     "nobody": "None of those chosen goes into the bank file, so nothing was downloaded.",
-    "done": "WPS file downloaded: {{n}} employee(s), total",
-    "skipped": "{{n}} employee(s) left out of the file:",
+    "done_one": "WPS file downloaded: 1 employee, total",
+    "done_other": "WPS file downloaded: {{count}} employees, total",
+    "skipped_one": "1 employee left out of the file:",
+    "skipped_other": "{{count}} employees left out of the file:",
     "reason": {
       "ALREADY_PAID": "Already recorded as paid",
       "NET_NOT_POSITIVE": "net pay is zero or less",
@@ -1119,7 +1126,10 @@
       "wasSent": "This run was sent for approval before, so it is kept, even after it came back. Correct it, calculate it again and send it again."
     },
     "whyNot": "This run can't be deleted because it was sent for approval before. Correct it, calculate it again, then send it again.",
-    "done": "The {{month}} run ({{entity}}) was deleted. You can start a new run for this month."
+    "done": "The {{month}} run ({{entity}}) was deleted. You can start a new run for this month.",
+    "differences_one": "1 attendance difference waits again",
+    "differences_other": "{{count}} attendance differences wait again",
+    "differencesHelp": "This run had them. No other run takes those added to the salary of {{month}}: create the run again, or they stay in the list of open differences."
   },
   "fix": {
     "title": "Correct {{name}}'s payslip",
@@ -1611,7 +1621,9 @@
       "reason": "Reason",
       "allReasons": "All reasons",
       "waiting": "Everything waiting for a decision",
-      "more": "Show more ({{n}} left)"
+      "more": "Show more ({{n}} left)",
+      "peopleClean_one": "Nothing stops the salary of the 1 employee checked; the differences above remain.",
+      "peopleClean_other": "Nothing stops the salaries of the {{count}} employees checked; the differences above remain."
     },
     "stopped_one": "1 salary won't be paid",
     "stopped_other": "{{count}} salaries won't be paid",
@@ -1987,7 +1999,100 @@
     "meanwhile": "This does not stop the run from being sent. The difference is neither deducted nor lost: it keeps waiting and stands on the employee’s payslip.",
     "noConsent": "Waits for his written consent to this amount.",
     "noRoom": "He agreed, but it does not fit into half of his wage this month. It is not split; it waits for a later month.",
-    "recorded": "The consent date is recorded. Recalculate the run."
+    "recorded": "The consent date is recorded. Recalculate the run.",
+    "days_one": "Waiting for 1 day",
+    "days_other": "Waiting for {{count}} days",
+    "people_one": "1 employee",
+    "people_other": "{{count}} employees",
+    "name": "Name or employee code",
+    "nameHint": "Press Enter to search",
+    "showAll": "Show all",
+    "noneFound": "Nothing matches this choice. Change it or show all.",
+    "state": {
+      "UNDECIDED": "Not decided yet: decide it on the attendance sheet",
+      "NO_RUN": "Waits for the salary of {{month}}, and that month has no run: create it",
+      "NOT_IN_RUN": "Waits for the salary of {{month}}: calculate its run again",
+      "PASSED": "The salary of {{month}} was sent or locked without it: the next run takes it once that one is locked",
+      "CONSENT_MISSING": "Against the employee, waiting for his written consent: record its date in the run of {{runMonth}}",
+      "OVER_LIMIT": "Against the employee, and it did not fit the deduction limit in {{runMonth}}: the next run tries again",
+      "FINAL_SETTLEMENT": "He left and no run covers him: settle it in his final settlement",
+      "IN_RUN": "Calculated in the run of {{runMonth}}; settled once it is locked",
+      "NOT_PRICED": "Cannot be priced automatically: settle it by hand",
+      "other": "Waits for a step this version of the screen does not know"
+    },
+    "short": {
+      "UNDECIDED": "Not decided yet",
+      "NO_RUN": "Its month has no run",
+      "NOT_IN_RUN": "Not in its run yet",
+      "PASSED": "Its month passed without it",
+      "CONSENT_MISSING": "Waiting for consent",
+      "OVER_LIMIT": "Above the deduction limit",
+      "FINAL_SETTLEMENT": "Left: final settlement",
+      "IN_RUN": "Calculated in a run",
+      "NOT_PRICED": "Not priced automatically"
+    },
+    "step": {
+      "sheet": "Open the attendance sheet",
+      "newRun": "Create the run of {{month}}",
+      "run": "Open the run",
+      "settlement": "Open the settlement calculator"
+    },
+    "diff": {
+      "title": "Attendance differences waiting",
+      "subtitle": "Days whose attendance changed after their sheet was confirmed, and that no locked salary has paid or taken yet, over all months.",
+      "monthTitle_one": "1 attendance difference waiting",
+      "monthTitle_other": "{{count}} attendance differences waiting",
+      "monthHint": "From earlier months; no locked salary has paid or taken them. Each says what it waits for and what to do.",
+      "all": "Show the list of open differences",
+      "allMore": "Show the whole list ({{n}} more)",
+      "line_one": "1 attendance difference that no salary has paid or taken yet",
+      "line_other": "{{count}} attendance differences that no salary has paid or taken yet",
+      "lineUnknown": "Attendance differences may be waiting: they could not be counted now",
+      "count": "Count",
+      "toPay": "For employees",
+      "toTake": "Against employees",
+      "withoutAmount": "No amount yet",
+      "day": "Day {{date}}",
+      "left": "Last working day: {{date}}",
+      "forHim": "For the employee",
+      "againstHim": "Against the employee",
+      "noAmount": "The amount is known once the salary of its month is paid from its sheet",
+      "notPriced": "No amount",
+      "overtimeWaiting_one": "Plus 1 overtime minute nobody has accepted or refused; not in the amount",
+      "overtimeWaiting_other": "Plus {{count}} overtime minutes nobody has accepted or refused; not in the amount",
+      "ofPerson": "Only the differences of {{name}}.",
+      "ofOnePerson": "Only the differences of one employee.",
+      "monthOfDay": "Month of the changed day",
+      "stateFilter": "Waiting for",
+      "allStates": "All",
+      "emptyTitle": "No attendance differences waiting",
+      "empty": "Every day that changed after its sheet was confirmed was paid or taken by a locked salary, or settled outside payroll.",
+      "noneFoundTitle": "No differences for this choice"
+    },
+    "pay": {
+      "title": "Not paid yet",
+      "subtitle": "Salaries of locked months that their owners do not have: no payment is recorded, or the employee says nothing arrived. Over all months, the oldest first.",
+      "line_one": "1 salary of a locked month is not paid yet",
+      "line_other": "{{count}} salaries of locked months are not paid yet",
+      "lineUnknown": "Salaries may be unpaid: they could not be counted now",
+      "statusFilter": "Status",
+      "allStatuses": "All",
+      "status": {
+        "DUE": "No payment recorded yet",
+        "NOT_RECEIVED": "Recorded as paid; the employee says nothing arrived"
+      },
+      "minDays": "Waiting at least (days)",
+      "due_one": "Not paid: 1 salary",
+      "due_other": "Not paid: {{count}} salaries",
+      "notReceived_one": "Not arrived: 1 salary",
+      "notReceived_other": "Not arrived: {{count}} salaries",
+      "peopleLabel": "Employees",
+      "salaryOf": "Salary of {{month}}",
+      "own": "Your own salary: a colleague records its payment.",
+      "emptyTitle": "No salaries waiting",
+      "empty": "Every salary of a locked month has a recorded payment, and nobody says it did not arrive.",
+      "noneFoundTitle": "No salaries for this choice"
+    }
   },
   "court": {
     "section": "Court decisions on the salary",

@@ -424,7 +424,7 @@ function PaymentList({ run, list, onList, onReread }: { run: PayrollRun; list: R
         </div>
         {mayExport && noAccount > 0 ? <p className="mt-2 text-xs text-muted-foreground">{t('payments.noAccount', { n: noAccount })}</p> : null}
         {bank.failure ? <SaveFailureMessage failure={bank.failure} /> : null}
-        {bank.file ? <BankFileResult file={bank.file} /> : null}
+        {bank.file ? <BankFileResult file={bank.file} names={new Map(items.map((item) => [item.employee.employee_id, nameOf(item)]))} /> : null}
       </SelectionBar>
       {open && Dialog ? (
         <Dialog

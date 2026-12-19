@@ -14,6 +14,7 @@ import { leaveForRow } from './returnToRow';
 import { Fold } from './RunAttendanceBlock';
 import { type Checked, isPayrollBusy } from './useMonthCheck';
 import { usePayrollTranslation } from './usePayrollTranslation';
+import { MonthOpenDifferences } from './waiting/OpenDifferences';
 
 /** So many people at once; the rest on request. */
 const STEP = 50;
@@ -86,6 +87,7 @@ function Found({ check, wanted, onWanted }: { check: MonthCheck; wanted: string;
   // The last one with this reason was repaired: the whole list again.
   const active = choices.some(({ value }) => value === wanted) ? wanted : '';
   const { blocking, stopped, changed } = groupsOf(check.items, active);
+  const waiting = check.open_differences ?? [];
   return (
     <>
       {check.month_notes.filter(isMonthNote).map((note) => (
@@ -101,10 +103,14 @@ function Found({ check, wanted, onWanted }: { check: MonthCheck; wanted: string;
         </InlineMessage>
       ))}
       {isSent(check) ? <InlineMessage tone="info" className="mb-3">{t('payMonth.check.sent')}</InlineMessage> : null}
+      {/* Money of earlier months that still waits, whatever month it waits for: above the people (T-0231). */}
+      <MonthOpenDifferences items={waiting} sum={check.open_differences_sum} />
       {check.employee_count === 0 ? (
         <EmptyState icon={UsersIcon} title={t('payMonth.check.nobodyTitle')} description={t('payMonth.check.nobody')} />
-      ) : check.items.length === 0 ? (
+      ) : check.items.length === 0 && waiting.length === 0 ? (
         <EmptyState icon={CircleCheckIcon} title={t('payMonth.check.cleanTitle')} description={t('payMonth.check.covers', { count: check.employee_count })} />
+      ) : check.items.length === 0 ? (
+        <p className="mb-3 text-sm">{t('payMonth.check.peopleClean', { count: check.employee_count })}</p>
       ) : (
         <>
           <p className="mb-3 text-sm">{t('payMonth.check.covers', { count: check.employee_count })}</p>
