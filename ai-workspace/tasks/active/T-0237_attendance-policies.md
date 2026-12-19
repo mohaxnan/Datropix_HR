@@ -102,6 +102,9 @@ and employees, and the rule higher in the list wins for an employee in several.
   timeModel,paths}.ts(x)` + their tests, `web/src/mocks/{timePoliciesHandlers (new),overtimeRequestHandlers,timeHandlers,settingsHandlers}.ts`,
   `web/src/modules/settings/{settingsSections,settingsModel}.ts`, `web/src/app/App.tsx`, `web/src/test/adminFixtures.ts`,
   `web/AREA.md`, `packages/i18n/locales/{ar,en}/{schedule,time,admin}.json`, `web/src/modules/payroll/overtimeExplanation.test.tsx`.
+- 2026-12-20 claude-qa: PR #572 (web part) fast lane APPROVE at 7cf2f1de, merged --no-ff (noreply) onto main 0b300821. Legal 1.5
+  floor kept on screen + server, time off "not applied yet" said plainly, rights match the server. q572-1..5 in T-0116. Review
+  `reports/reviews/PR-572_T-0237-web_review.md`. Card stays in active/ for slice 2 (server).
 
 ## Evidence
 - PR #568. Migration 0066 SQL hash `210fa2481a1690f8` (`tr -d '\r' < FILE | grep -vE '^[[:space:]]*(--|$)' | sha256sum`).

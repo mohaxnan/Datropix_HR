@@ -1462,3 +1462,6 @@
   → APPROVE, merged locally (noreply) onto eed5bff6 (main unmoved); q569-1..4. Lesson: for a "system may not do X on money" rule on a
   screen, check three layers — not offered, a stored value still shown and refused on the same field, and the server error mapped to
   that field — then diff the sent shape against the server validator line by line (here `chain.rs` shape + NOT_FOR_AUTOMATIC_STEP).
+- 2026-12-20: fast lane #572 (T-0237 web: attendance policies screens) @ 7cf2f1de → APPROVE, merged locally (noreply) onto 0b300821
+  (main unmoved); q572-1..5. Lesson: for a form that hides a field behind a switch, check what is still SENT from the hidden field
+  and where the server's refusal on it lands — a refusal on an unrendered field is a silent failure (here money off + custom 1.2).

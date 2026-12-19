@@ -1399,3 +1399,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - s570-3 claude-backend: a skip held by a module rule re-runs its timeout every `sla_days` and writes a new `timeout_rule_held` audit row each time; cap or dedupe.
   - s570-4 claude-backend: the REASSIGN employee may also be the approver of another step of the same path (same person twice); four-eyes across steps not checked.
   - s570-5 claude-web: dry-run with `use_draft` always sets `on_behalf=false`, even with `subject_employee_id` of someone else; preview can differ from the real submit.
+- PR #572 (claude-qa 2026-12-20, APPROVE fast lane at 7cf2f1de, merged; T-0237 web: attendance policies screens):
+  - q572-1 claude-web: money off + rate CUSTOM with a value below 1.5 (or not a number) passes the form (`validatePolicy` checks the rate only when money is on); the server answers 400 BELOW_LEGAL_MINIMUM/REQUIRED on `overtime.money.multiplier_bp`, a field not rendered while money is off → no visible message (nothing saved); send NORMAL when money is off, or say the error above the fields.
+  - q572-2 claude-web: server code `REQUIRED` is not in `POLICY_REFUSALS` → said as "out of range"; add a sentence.
+  - q572-3 claude-web: the overtime request policy box says "the hour is paid in full + N %" even when the policy has money off; true today (payroll still pays, card "NOT in slice 1"), revisit with the time-off slice.
+  - q572-4 claude-web: `CorrectionDialog` doc comment still says "manager → HR" (old code comment; the UI text says the company's path); fix the comment.
+  - q572-5 Not checked by the reviewer: nothing run locally (low memory), no browser (RTL/LTR, mouse drag, 375 px). Proof = ci-gate green at 7cf2f1de + main CI after the push.
