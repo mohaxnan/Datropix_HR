@@ -88,6 +88,27 @@ kinds (hide SLA / timeout / if-no-actor for them, send `sla_days: 0`; hide AUTO_
 - DB tests (`tests/approvals_db.rs`, 4 new) and the whole workspace: CI of the PR (ci-gate), see Log.
 - `npm run generate` (contracts/tools) → `packages/api-client/src/schema.d.ts` updated.
 
+### Web slice (claude-web, branch `task/T-0236-web`, rows G1 G2 G3 G10 G11 on the screen)
+Locks (orch dispatch 2026-12-19): `web/src/modules/approvals/**`, `web/src/mocks/approvalsHandlers.ts`,
+`packages/i18n/locales/{ar,en}/approvals.json`, this card's Log/Evidence, my notebook, my daily report.
+- Step editor (`ChainDialog`): manager levels 1–5 (`MANAGER_LEVELS`), hint "counted up the line", the "if no approver" rule
+  says it covers a line shorter than the level (last step: goes to HR admin). Step kinds «يعتمدها النظام تلقائياً» /
+  «يرفضها النظام تلقائياً»: no time limit / overdue / if-nobody fields, a sentence saying what happens, sent as
+  `{actor, sla_days: 0, on_timeout: 'ESCALATE'}`. Money type: AUTO_APPROVE not offered (`actorChoices`), hint says why,
+  a stored one stays visible and is refused on the step kind (client rule + server `NOT_ALLOWED_FOR_MONEY` on `actor`).
+- Paths tab: column «الترتيب» with ↑/↓ per path (`reorderPlan`: two published paths swap through a free number, a draft
+  moves first; saves one after another, the list follows each answer), sentence "first matching path applies",
+  warning + row note when a published path without condition hides later ones (`shadowedChains`). The priority number
+  is no longer asked for in the dialog (a new path goes first; a clash is said at the top of the dialog).
+- G11: draft / published as a radio pair in the dialog and as the badge in the list (data unchanged: `active`).
+- Dry run (Test tab): reasons `auto_approved` (success), `auto_rejected` (danger), `auto_held` (warning), and a line
+  shorter than the level (`no_manager`, `skipped_manager`). Labels: «المدير في المستوى الثاني … الخامس», the two kinds.
+- Mock: dry run lists system steps (stops after a rejection; money → `auto_held`); save refuses AUTO_APPROVE on money.
+  NOT done in the mock: submitting a real request through an automatic step (the mock engine still assigns a person).
+- Local (worktree, one file at a time): `vitest run approvalsForms.test.ts` 20/20 · `approvals.test.tsx` 21/21 ·
+  `designer/designer.test.tsx` 14/14 · `departmentHead.test.tsx` 10/10 · `packages/i18n` 32/32 ·
+  `tsc -p tsconfig.json` exit 0 · `eslint --max-warnings=0` (13 touched files) exit 0. CI: see Log.
+
 ## Log
 - 2026-12-19 claude-backend: card created; gap list from the private live notes against our crate and
   web forms; slice 1 built without migration.
@@ -95,3 +116,6 @@ kinds (hide SLA / timeout / if-no-actor for them, send `sla_days: 0`; hide AUTO_
   Money never approved by the system (save/publish refused, run time held `auto_held`, resubmit same walk), module guards run
   for automatic decisions, history rows audit every system decision, manager line stays inside the tenant. Timeout issue not
   made worse. Review: reports/security/2026-12-19_PR567-T-0236-auto-steps-review.md; backlog s567-1..5. Card stays ACTIVE (later slices).
+- 2026-12-19 claude-web: designer screen for slice 1 (levels 1–5, system steps, money guard, dry-run reasons, path order
+  G10, draft/published G11) on `task/T-0236-web`; PR "T-0236 web: designer for manager levels and system steps". Evidence above.
+  Card stays ACTIVE (slices 2–5 open). G17 (reason + attachment on every built-in form) not in this PR.

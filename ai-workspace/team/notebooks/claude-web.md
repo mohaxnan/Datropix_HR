@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-web
 
-> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-19 (T-0235 web slice 2, sticky head and added columns)
+> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-19 (T-0236 web, designer for manager levels and system steps)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `web/**`, `packages/i18n/**`, `packages/design-tokens/**`, `packages/date-utils/**` (`packages/ui/**` if created).
@@ -1143,3 +1143,17 @@
 - Mock: `runColumnsOf(db, runId, slips)` exported; `setup(first)` in payRunTable.test takes `(db) => handlers` to tamper with sums.
 - Rule kept: a test that proves "the server's number" uses sums the page could never compute (odd values in an override).
 - Decided by orch: no bank name per row; later a stored bank code at IBAN write.
+
+## 72. 2026-12-19 — T-0236 web: designer for manager levels and system steps (IN REVIEW, branch `task/T-0236-web`)
+- `approvalsTypes`: `MAX_MANAGER_LEVEL` 5 + `MANAGER_LEVELS`, `isAutomaticActor`, `actorChoices(money)` (no AUTO_APPROVE on money).
+  `STEP_ACTORS` now has AUTO_APPROVE / AUTO_REJECT. An automatic step is sent as `{actor, sla_days: 0, on_timeout: 'ESCALATE'}`
+  (server refuses sla/if_no_actor on it: `NOT_FOR_AUTOMATIC_STEP`; ESCALATE so money's on_timeout rule never trips).
+- `approvalsForms`: `validateStep(step, {money})` / `validateChain(values, {money})`; `StepErrors` has `actor`. Path order (G10):
+  `chainOrder`, `reorderPlan` (two published = 3 PUTs via a free number; a draft moves first; same number → ±1), `chainInputOf`,
+  `shadowedChains`. The dialog no longer shows the priority number; a DUPLICATE is shown as an alert at the top.
+- G11 wording: «مسودة» / «منشور» (radio pair `ChainStateChoice` in the dialog, badge in the list). Data = `active`.
+- Dry run: `fallbackKey` adds auto_approved / auto_rejected / auto_held / no_manager / skipped_manager; `fallbackTone`; `StepReason` in TestTab.
+- i18n: `chains.managerLevelOption` is now an object 1..5 (was a string with {{n}}); `chains.hint`, `field.priority`,
+  `field.active`, `col.priority` removed. `actor.DIRECT_MANAGER_2` is now "Second-level manager".
+- Mock gap: a real submit through an automatic step still assigns a person in the mock engine (`activate`), only dry run is modelled.
+- This session: `cd … && git` is refused → `git -C`; `$?`/`echo $X` refused. Node `-e` with template literals breaks in bash → Edit tool.

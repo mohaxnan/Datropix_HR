@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { Chain } from './approvalsTypes';
 import {
+  chainInputOf,
+  chainOrder,
   chainValues,
   conditionModel,
+  reorderPlan,
+  shadowedChains,
   moveItem,
   newStep,
   parseScalar,
@@ -123,6 +127,92 @@ describe('steps and chains', () => {
     const existing = [{ priority: 200 }, { priority: 100 }] as Chain[];
     expect(chainValues(null, existing).priority).toBe('210');
     expect(chainValues(null, []).priority).toBe('100');
+  });
+
+  it('asks for manager levels 1 to 5 (T-0236)', () => {
+    expect(validateStep({ ...newStep(), manager_level: '5' })).toEqual({});
+    expect(validateStep({ ...newStep(), manager_level: '٥' })).toEqual({});
+    expect(validateStep({ ...newStep(), manager_level: '6' })).toEqual({ manager_level: 'approvals:form.invalid' });
+    expect(validateStep({ ...newStep(), manager_level: '0' })).toEqual({ manager_level: 'approvals:form.invalid' });
+    expect(toStepSpec({ ...newStep(), manager_level: '4', if_no_actor: 'SKIP' })).toEqual({
+      actor: 'DIRECT_MANAGER',
+      manager_level: 4,
+      sla_days: 2,
+      on_timeout: 'ESCALATE',
+      if_no_actor: 'SKIP',
+    });
+  });
+
+  it('sends a step the system decides with nobody, no time limit and no "if nobody" rule', () => {
+    // Left-overs of the step kind chosen before are dropped, whatever was typed.
+    const typed = { ...newStep(), membership_id: 'x', role_code: 'hr_admin', sla_days: '91', on_timeout: 'AUTO_APPROVE' as const, if_no_actor: 'SKIP' as const };
+    expect(toStepSpec({ ...typed, actor: 'AUTO_APPROVE' })).toEqual({ actor: 'AUTO_APPROVE', sla_days: 0, on_timeout: 'ESCALATE' });
+    expect(toStepSpec({ ...typed, actor: 'AUTO_REJECT' })).toEqual({ actor: 'AUTO_REJECT', sla_days: 0, on_timeout: 'ESCALATE' });
+    expect(validateStep({ ...typed, actor: 'AUTO_APPROVE' })).toEqual({});
+  });
+
+  it('refuses "the system approves it" on a money type, never "the system rejects it"', () => {
+    const steps = [
+      { ...newStep(), actor: 'AUTO_REJECT' as const },
+      { ...newStep(), actor: 'AUTO_APPROVE' as const },
+    ];
+    const values = { ...chainValues(null), name: 'x', steps };
+    expect(validateChain(values).input).not.toBeNull();
+    const money = validateChain(values, { money: true });
+    expect(money.input).toBeNull();
+    expect(money.errors.stepErrors).toEqual([{}, { actor: 'approvals:chains.moneyNoAutoApprove' }]);
+  });
+});
+
+describe('order of the paths (G10)', () => {
+  const chain = (id: string, priority: number, active = true, condition: Chain['condition'] = null): Chain =>
+    ({ id, priority, active, condition, name: id, steps: [{ actor: 'ROLE', role_code: 'hr_admin', sla_days: 2, on_timeout: 'ESCALATE' }] }) as Chain;
+  const cond = { field: 'request.amount', op: 'gt', value: 1 } as unknown as Chain['condition'];
+
+  it('lists the paths in the order the engine tries them', () => {
+    expect(chainOrder([chain('a', 1), chain('b', 300), chain('c', 20)]).map((c) => c.id)).toEqual(['b', 'c', 'a']);
+  });
+
+  it('swaps two published paths through a free number, never sharing one', () => {
+    const chains = [chain('first', 200, true, cond), chain('second', 100, true, cond), chain('rest', 0)];
+    expect(reorderPlan(chains, 'second', -1)).toEqual([
+      { id: 'second', priority: 1 },
+      { id: 'first', priority: 100 },
+      { id: 'second', priority: 200 },
+    ]);
+    expect(reorderPlan(chains, 'first', -1)).toBeNull();
+    expect(reorderPlan(chains, 'rest', 1)).toBeNull();
+  });
+
+  it('moves a draft first, so a published path never meets its own number', () => {
+    const chains = [chain('published', 200), chain('draft', 100, false)];
+    expect(reorderPlan(chains, 'draft', -1)).toEqual([
+      { id: 'draft', priority: 200 },
+      { id: 'published', priority: 100 },
+    ]);
+    expect(reorderPlan(chains, 'published', 1)).toEqual([
+      { id: 'draft', priority: 200 },
+      { id: 'published', priority: 100 },
+    ]);
+  });
+
+  it('steps past a path with the same number', () => {
+    const chains = [chain('published', 100), chain('draft', 100, false)];
+    const order = chainOrder(chains).map((c) => c.id);
+    const [top, bottom] = order as [string, string];
+    expect(reorderPlan(chains, bottom, -1)).toEqual([{ id: bottom, priority: 101 }]);
+    expect(reorderPlan(chains, top, 1)).toEqual([{ id: top, priority: 99 }]);
+  });
+
+  it('sends the saved path back with its new number only', () => {
+    const saved = chain('a', 5, false, cond);
+    expect(chainInputOf(saved, 7)).toEqual({ name: 'a', priority: 7, active: false, condition: cond, steps: saved.steps });
+  });
+
+  it('names the published paths a path without a condition hides', () => {
+    const chains = [chain('special', 300, true, cond), chain('all', 200), chain('later', 100, true, cond), chain('draft', 50, false, cond)];
+    expect(shadowedChains(chains)).toEqual(['later']);
+    expect(shadowedChains([chain('special', 300, true, cond), chain('all', 200)])).toEqual([]);
   });
 });
 

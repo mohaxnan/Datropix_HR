@@ -11,7 +11,7 @@ import type {
   StepSpec,
   SubmitMode,
 } from './approvalsTypes';
-import { asApiObject } from './approvalsTypes';
+import { MAX_MANAGER_LEVEL, asApiObject, isAutomaticActor } from './approvalsTypes';
 
 /**
  * Form models and checks for the approvals screens. They mirror the server's rules (T-0113:
@@ -278,7 +278,7 @@ export interface StepValues {
   /** No approver found: to the HR admin (default) or skip the step (never the last one). */
   if_no_actor: 'ESCALATE' | 'SKIP';
 }
-export type StepErrors = Errors<'membership_id' | 'role_code' | 'manager_level' | 'sla_days' | 'on_timeout' | 'if_no_actor'>;
+export type StepErrors = Errors<'actor' | 'membership_id' | 'role_code' | 'manager_level' | 'sla_days' | 'on_timeout' | 'if_no_actor'>;
 
 export function newStep(): StepValues {
   return {
@@ -313,8 +313,14 @@ function intIn(text: string, min: number, max: number): number | null {
 
 const ROLE_PATTERN = /^[a-z][a-z0-9_.]{0,62}$/;
 
-export function validateStep(step: StepValues): StepErrors {
+/** `money`: the type moves money (T-0160), so the system may not approve a step of it (T-0236). */
+export function validateStep(step: StepValues, { money = false }: { money?: boolean } = {}): StepErrors {
   const errors: StepErrors = {};
+  // The system decides at once: nothing else to fill in (the screen hides the time limit and the rules).
+  if (isAutomaticActor(step.actor)) {
+    if (money && step.actor === 'AUTO_APPROVE') errors.actor = 'approvals:chains.moneyNoAutoApprove';
+    return errors;
+  }
   if (step.actor === 'PERSON') {
     if (!step.membership_id.trim()) errors.membership_id = REQUIRED;
     else if (!isUuid(step.membership_id)) errors.membership_id = 'approvals:picker.uuidInvalid';
@@ -323,13 +329,15 @@ export function validateStep(step: StepValues): StepErrors {
     if (!step.role_code.trim()) errors.role_code = REQUIRED;
     else if (!ROLE_PATTERN.test(step.role_code.trim())) errors.role_code = 'approvals:picker.roleInvalid';
   }
-  if (step.actor === 'DIRECT_MANAGER' && intIn(step.manager_level, 1, 3) === null) errors.manager_level = INVALID;
+  if (step.actor === 'DIRECT_MANAGER' && intIn(step.manager_level, 1, MAX_MANAGER_LEVEL) === null) errors.manager_level = INVALID;
   if (intIn(step.sla_days, 0, MAX_SLA_DAYS) === null) errors.sla_days = 'approvals:chains.slaInvalid';
   return errors;
 }
 
 /** Only the fields that belong to the actor are sent (the server refuses the others). */
 export function toStepSpec(step: StepValues): StepSpec {
+  // A step the system decides names nobody, never waits and has no "if nobody" rule (server: NOT_FOR_AUTOMATIC_STEP).
+  if (isAutomaticActor(step.actor)) return { actor: step.actor, sla_days: 0, on_timeout: 'ESCALATE' };
   const spec: StepSpec = {
     actor: step.actor,
     sla_days: intIn(step.sla_days, 0, MAX_SLA_DAYS) ?? 0,
@@ -337,7 +345,7 @@ export function toStepSpec(step: StepValues): StepSpec {
   };
   if (step.actor === 'PERSON') spec.membership_id = step.membership_id.trim().toLowerCase();
   if (step.actor === 'ROLE') spec.role_code = step.role_code.trim();
-  if (step.actor === 'DIRECT_MANAGER') spec.manager_level = intIn(step.manager_level, 1, 3) ?? 1;
+  if (step.actor === 'DIRECT_MANAGER') spec.manager_level = intIn(step.manager_level, 1, MAX_MANAGER_LEVEL) ?? 1;
   // ESCALATE is the default: sent only when the step says SKIP.
   if (step.if_no_actor === 'SKIP') spec.if_no_actor = 'SKIP';
   return spec;
@@ -392,6 +400,66 @@ export function chainValues(chain: Chain | null, existing: readonly Chain[] = []
   };
 }
 
+/** The paths in the order the engine tries them: highest priority first; the first active one that matches applies. */
+export function chainOrder<C extends Pick<Chain, 'priority'>>(chains: readonly C[]): C[] {
+  return [...chains].sort((a, b) => b.priority - a.priority);
+}
+
+export interface PriorityChange {
+  id: string;
+  priority: number;
+}
+
+/**
+ * Moving a path one place earlier (−1) or later (+1) in the order, as the saves to send one after the
+ * other. The order is the priority number underneath (the screen never asks for it). Two active paths of a
+ * type may not share a number, so a swap of two active paths first parks one of them on a free number.
+ * `null`: the path cannot move (first / last, or no free number).
+ */
+export function reorderPlan(chains: readonly Chain[], id: string, delta: -1 | 1): PriorityChange[] | null {
+  const list = chainOrder(chains);
+  const from = list.findIndex((chain) => chain.id === id);
+  const to = from + delta;
+  if (from < 0 || to < 0 || to >= list.length) return null;
+  const moving = list[from]!;
+  const other = list[to]!;
+  const taken = new Set(chains.filter((chain) => chain.active).map((chain) => chain.priority));
+  if (moving.priority === other.priority) {
+    // Same number (one of them is a draft): step just past the other one.
+    const target = other.priority - delta;
+    if (target < 0 || target > MAX_PRIORITY || (moving.active && taken.has(target))) return null;
+    return [{ id: moving.id, priority: target }];
+  }
+  if (moving.active && other.active) {
+    let free = -1;
+    for (let candidate = 0; candidate <= MAX_PRIORITY && free < 0; candidate += 1) if (!taken.has(candidate)) free = candidate;
+    if (free < 0) return null;
+    return [
+      { id: moving.id, priority: free },
+      { id: other.id, priority: moving.priority },
+      { id: moving.id, priority: other.priority },
+    ];
+  }
+  // A draft never clashes: it takes its new number first.
+  const swap = [
+    { id: moving.id, priority: other.priority },
+    { id: other.id, priority: moving.priority },
+  ];
+  return moving.active ? swap.reverse() : swap;
+}
+
+/** A saved path sent back unchanged except for its place in the order. */
+export function chainInputOf(chain: Chain, priority: number): ChainInput {
+  return { name: chain.name, priority, active: chain.active, condition: chain.condition ?? null, steps: chain.steps };
+}
+
+/** An active path without a condition catches every request: active paths after it never apply. */
+export function shadowedChains(chains: readonly Chain[]): string[] {
+  const active = chainOrder(chains).filter((chain) => chain.active);
+  const catchAll = active.findIndex((chain) => !chain.condition);
+  return catchAll < 0 ? [] : active.slice(catchAll + 1).map((chain) => chain.id);
+}
+
 export function chainHasErrors(errors: ChainErrors): boolean {
   return (
     !!errors.name ||
@@ -402,7 +470,7 @@ export function chainHasErrors(errors: ChainErrors): boolean {
   );
 }
 
-export function validateChain(values: ChainValues): { errors: ChainErrors; input: ChainInput | null } {
+export function validateChain(values: ChainValues, { money = false }: { money?: boolean } = {}): { errors: ChainErrors; input: ChainInput | null } {
   const errors: ChainErrors = { conditionRows: [], stepErrors: [] };
   const name = nameError(values.name);
   if (name) errors.name = name;
@@ -412,7 +480,7 @@ export function validateChain(values: ChainValues): { errors: ChainErrors; input
   else if (values.steps.length > MAX_STEPS) errors.steps = 'approvals:chains.tooManySteps';
   const condition = toCondition(values.condition);
   errors.conditionRows = condition.errors;
-  errors.stepErrors = values.steps.map(validateStep);
+  errors.stepErrors = values.steps.map((step) => validateStep(step, { money }));
   if (chainHasErrors(errors) || priority === null) return { errors, input: null };
   return {
     errors,

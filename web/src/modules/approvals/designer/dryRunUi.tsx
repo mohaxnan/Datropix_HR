@@ -2,12 +2,24 @@ import type { DryRunStep, RoleView } from '../approvalsTypes';
 import { usePersonLabel, useRoleName, useStepActorLabel } from '../approvalsUi';
 import { useApprovalsTranslation } from '../useApprovalsTranslation';
 
-const FALLBACKS = ['no_department_head', 'self_actor', 'skipped'] as const;
+const FALLBACKS = ['no_department_head', 'self_actor', 'skipped', 'auto_approved', 'auto_rejected', 'auto_held'] as const;
+
+export type FallbackKey = (typeof FALLBACKS)[number] | 'skipped_department_head' | 'skipped_manager' | 'no_actor' | 'no_manager';
 
 /** The sentence for a step without its own approver; a step that is passed over also says whom it looked for. */
-export function fallbackKey(step: DryRunStep): (typeof FALLBACKS)[number] | 'skipped_department_head' | 'no_actor' {
+export function fallbackKey(step: DryRunStep): FallbackKey {
   if (step.fallback_reason === 'skipped' && step.actor === 'DEPARTMENT_HEAD') return 'skipped_department_head';
+  // The employee's line is shorter than the level the step asks for.
+  if (step.actor === 'DIRECT_MANAGER' && (step.manager_level ?? 1) > 1) {
+    if (step.fallback_reason === 'skipped') return 'skipped_manager';
+    if (step.fallback_reason === 'no_actor') return 'no_manager';
+  }
   return FALLBACKS.find((reason) => reason === step.fallback_reason) ?? 'no_actor';
+}
+
+/** How a reason looks: the system's own decision is not a warning, a rejection is. */
+export function fallbackTone(key: FallbackKey): 'success' | 'danger' | 'warning' {
+  return key === 'auto_approved' ? 'success' : key === 'auto_rejected' ? 'danger' : 'warning';
 }
 
 /** Who decides a dry-run step: the person when known, else the role or the actor ("Direct manager"). */

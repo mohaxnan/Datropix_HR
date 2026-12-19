@@ -83,8 +83,17 @@ export function asApiObject(value: Record<string, unknown>): ApiObject {
 }
 
 export const SUBMIT_MODES: readonly SubmitMode[] = ['SELF', 'ON_BEHALF', 'BOTH'];
-export const STEP_ACTORS: readonly StepActor[] = ['DIRECT_MANAGER', 'DEPARTMENT_HEAD', 'ROLE', 'PERSON'];
+export const STEP_ACTORS: readonly StepActor[] = ['DIRECT_MANAGER', 'DEPARTMENT_HEAD', 'ROLE', 'PERSON', 'AUTO_APPROVE', 'AUTO_REJECT'];
 export const ON_TIMEOUTS: readonly OnTimeout[] = ['ESCALATE', 'AUTO_SKIP', 'DELEGATE', 'AUTO_APPROVE'];
+
+/** Line manager levels a step may ask for (server `chain::MAX_MANAGER_LEVEL`, T-0236). */
+export const MAX_MANAGER_LEVEL = 5;
+export const MANAGER_LEVELS: readonly number[] = Array.from({ length: MAX_MANAGER_LEVEL }, (_, index) => index + 1);
+
+/** The system decides the step the moment it becomes active: no person, no time limit, no "if nobody" rule (T-0236). */
+export function isAutomaticActor(actor: StepActor): boolean {
+  return actor === 'AUTO_APPROVE' || actor === 'AUTO_REJECT';
+}
 
 /**
  * Money request types (T-0160): payroll, loans, end of service / final settlement are confirmed by a
@@ -101,5 +110,10 @@ export function isMoneyType(type: { code: string; module?: string | null }): boo
 export function timeoutChoices(money: boolean, last: boolean): readonly OnTimeout[] {
   if (!money) return ON_TIMEOUTS;
   return ON_TIMEOUTS.filter((choice) => choice !== 'AUTO_APPROVE' && !(last && choice === 'AUTO_SKIP'));
+}
+
+/** The step kinds a step may offer: the system never approves a step of a money type (rejecting stays allowed). */
+export function actorChoices(money: boolean): readonly StepActor[] {
+  return money ? STEP_ACTORS.filter((actor) => actor !== 'AUTO_APPROVE') : STEP_ACTORS;
 }
 export const OPEN_STATUSES: readonly RequestStatus[] = ['IN_APPROVAL', 'RETURNED'];
