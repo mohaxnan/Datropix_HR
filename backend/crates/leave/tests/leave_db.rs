@@ -777,7 +777,10 @@ async fn sick_leave_follows_the_tiers_and_rejection_releases_the_days() {
         &w.leave,
         &caller(&w.staff),
         &RequestMeta::default(),
-        &input(None, "sick", date(2026, 12, 13), date(2026, 12, 22)),
+        &leave::requests::LeaveRequestInput {
+            paper_file_ids: vec![unsent_paper(&w, &w.staff, true).await],
+            ..input(None, "sick", date(2026, 12, 13), date(2026, 12, 22))
+        },
     )
     .await
     .unwrap();
@@ -1335,7 +1338,9 @@ async fn a_medical_paper_is_required_and_its_manager_sees_only_that_it_is_there(
         .into_iter()
         .find(|one| one.code == "sick")
         .unwrap();
-    assert_eq!(sick.paper_after_days, None);
+    // T-0229: a company that starts now asks for the paper of every sick leave, and nobody has to be asked.
+    assert_eq!(sick.paper_after_days, Some(0));
+    assert!(!sick.paper_choice_open);
     let version = |paper_after_days| leave::types::LeaveTypeVersionInput {
         effective_from: date(2026, 12, 1),
         name_ar: sick.name_ar.clone(),
@@ -1548,4 +1553,60 @@ async fn a_medical_paper_is_required_and_its_manager_sees_only_that_it_is_there(
 async fn stranger(w: &World) -> Principal {
     let other = tenant_with_roles(w.db.migrator(), w.db.app_user(), &REGISTRY).await;
     member_with_role(w.db.migrator(), w.db.app_user(), other, DefaultRole::Owner).await
+}
+
+/// T-0228: the tiers count in a year that starts with the first sick leave. A request over its end is
+/// split, the balance names the year, and a leave taken back moves its start for what comes later.
+#[tokio::test]
+async fn sick_days_count_in_the_year_of_the_first_sick_leave() {
+    let w = world().await;
+    let first = imported(&w, w.staff_employee, "sick", date(2026, 1, 10), 10).await;
+    imported(&w, w.staff_employee, "sick", date(2026, 11, 1), 40).await;
+    let request = leave::requests::submit(
+        &w.leave,
+        &caller(&w.staff),
+        &RequestMeta::default(),
+        &LeaveRequestInput {
+            paper_file_ids: vec![unsent_paper(&w, &w.staff, true).await],
+            ..input(None, "sick", date(2027, 1, 5), date(2027, 1, 14))
+        },
+    )
+    .await
+    .unwrap();
+    let tier = |days, pay_bp| PayTier { days, pay_bp };
+    // 5–9 January are days 51–55 of the first year, 10–14 January open the second one.
+    assert_eq!(request.pay_breakdown, vec![tier(5, 10_000), tier(5, 7_500)]);
+    let sick_on = async |day| {
+        balances_on(&w, day)
+            .await
+            .into_iter()
+            .find(|balance| balance.leave_type_code == "sick")
+            .unwrap()
+    };
+    let old = sick_on(date(2026, 12, 31)).await;
+    let year = old.sick_year.unwrap();
+    assert_eq!(
+        (year.first_day, year.last_day),
+        (date(2026, 1, 10), date(2027, 1, 9))
+    );
+    assert_eq!((old.used_x100, old.pending_x100), (5_000, 0));
+    let new = sick_on(date(2027, 1, 12)).await;
+    assert_eq!(new.sick_year.unwrap().first_day, date(2027, 1, 10));
+    assert_eq!((new.used_x100, new.pending_x100), (0, 500));
+    let none = sick_on(date(2026, 1, 9)).await;
+    assert_eq!((none.sick_year, none.available_x100), (None, 12_000));
+
+    // Without the leave of January the year starts on 1 November: all ten days are in it, places 41–50.
+    let open = with_december(&w, LeavePayRunStatus::Calculated);
+    let why = because("Entered by mistake");
+    leave::cancel::cancel(&open, &caller(&w.hr), &RequestMeta::default(), first, &why)
+        .await
+        .unwrap();
+    let seen = leave::requests::get(&w.leave, &caller(&w.staff), request.id)
+        .await
+        .unwrap();
+    assert_eq!(seen.pay_breakdown, vec![tier(10, 7_500)]);
+    let year = sick_on(date(2027, 1, 12)).await.sick_year.unwrap();
+    assert_eq!(year.first_day, date(2026, 11, 1));
+    w.db.drop_database().await;
 }

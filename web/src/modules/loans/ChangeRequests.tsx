@@ -21,6 +21,7 @@ const LOOK: Record<LoanChangeStatus, { tone: 'info' | 'warning' | 'success' | 'd
 
 /** Why an approved change was not applied (`outcome_code`); another code gets a general sentence. */
 const OUTCOMES: readonly string[] = [
+  'CONSENT_REQUIRED',
   'IN_PAYROLL',
   'POSTPONE_LIMIT',
   'AFTER_EXIT',

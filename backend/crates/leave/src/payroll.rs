@@ -7,13 +7,15 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use chrono::{DateTime, Days, NaiveDate, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
 use kernel::AppError;
 use uuid::Uuid;
 
 use crate::law::{DayCount, FULL_PAY_BP, PayTier, TieredLeave, tier_days_in};
 use crate::query_failed;
+use crate::requests::LeaveStatus;
+use crate::tiers::{self, DaysOff, StoredLeave};
 
 /// Unpaid leave days per employee inside `from..=to` (employees without any are missing).
 pub async fn unpaid_days(
@@ -52,98 +54,104 @@ pub async fn unpaid_type_codes(tx: &mut TenantTx) -> Result<HashSet<String>, App
     Ok(codes.into_iter().collect())
 }
 
-/// (employee, type code, start, end, counted days, day count, tiers) of one approved request.
-type SickRow = (
-    Uuid,
-    String,
-    NaiveDate,
-    NaiveDate,
-    i32,
-    String,
-    Option<serde_json::Value>,
-);
-
 /// Approved sick days paid below the full wage (Art. 117, card T-0169), per employee, inside each
 /// employee's own `(employee, first, last)` span: one [`PayTier`] per rate with the days of the
 /// span at that rate. Employees without any are missing.
 ///
-/// The tiers are worked out again from the APPROVED requests ([`tier_days_in`], the window of leave
-/// requests), not read from the request's `pay_breakdown`: that one also counted requests that were
+/// The tiers are worked out again from the APPROVED requests of the sick year ([`crate::law::tier_days`],
+/// T-0228), not read from the request's `pay_breakdown`: that one also counted requests that were
 /// still pending when it was submitted.
 pub async fn sick_reduced_days(
     tx: &mut TenantTx,
     spans: &[(Uuid, NaiveDate, NaiveDate)],
 ) -> Result<HashMap<Uuid, Vec<PayTier>>, AppError> {
-    let Some(from) = spans.iter().map(|(_, first, _)| *first).min() else {
-        return Ok(HashMap::new());
-    };
-    let to = spans.iter().map(|(_, _, last)| *last).max().unwrap_or(from);
-    let ids: Vec<Uuid> = spans.iter().map(|(id, _, _)| *id).collect();
-    // A request spans at most 366 days (database check) and its window reaches 364 days further.
-    let since = from.checked_sub_days(Days::new(2 * 366)).unwrap_or(from);
-    let rows: Vec<SickRow> = sqlx::query_as(
-        "SELECT r.employee_id, r.leave_type_code, r.start_date, r.end_date, r.days, t.day_count, t.pay_tiers \
-         FROM leave_requests r JOIN leave_types t ON t.tenant_id = r.tenant_id AND t.id = r.leave_type_id \
-         WHERE r.tenant_id = $1 AND r.employee_id = ANY($2) AND r.status = 'APPROVED' \
-           AND r.start_date BETWEEN $3 AND $4 \
-           AND r.leave_type_code IN (SELECT code FROM leave_types WHERE tenant_id = $1 AND pay_tiers IS NOT NULL) \
-         ORDER BY r.employee_id, r.leave_type_code, r.start_date",
-    )
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(&ids)
-    .bind(since)
-    .bind(to)
-    .fetch_all(&mut **tx)
-    .await
-    .map_err(query_failed("read approved sick leave"))?;
-
-    let mut leaves: HashMap<Uuid, BTreeMap<String, Vec<TieredLeave>>> = HashMap::new();
-    for (employee, code, start, end, days, day_count, tiers) in rows {
-        let day_count = DayCount::from_db(&day_count).ok_or_else(AppError::internal)?;
-        let tiers: Vec<PayTier> = match tiers {
-            Some(value) => serde_json::from_value(value).map_err(|_| AppError::internal())?,
-            None => Vec::new(),
-        };
-        leaves
-            .entry(employee)
-            .or_default()
-            .entry(code)
-            .or_default()
-            .push(TieredLeave {
-                start,
-                end,
-                days: i64::from(days),
-                day_count,
-                tiers,
-            });
-    }
-    if leaves.is_empty() {
-        return Ok(HashMap::new());
-    }
-    let weekend = tenancy::current_settings(tx).await?.weekend_days;
-    let holidays = crate::holidays::dates_between(tx, since, to).await?;
-    let mut out = HashMap::new();
-    for (employee, first, last) in spans {
-        let reduced: Vec<PayTier> = leaves
-            .get(employee)
-            .into_iter()
-            .flat_map(BTreeMap::values)
-            .flat_map(|of_type| tier_days_in(of_type, *first, *last, &weekend, &holidays))
-            .filter(|tier| tier.pay_bp < FULL_PAY_BP)
-            .collect();
-        if !reduced.is_empty() {
-            out.insert(*employee, reduced);
-        }
-    }
-    Ok(out)
+    let spans: Vec<SickSpan> = spans
+        .iter()
+        .map(|(employee_id, first, last)| SickSpan {
+            employee_id: *employee_id,
+            first: *first,
+            last: *last,
+            closed_at: None,
+        })
+        .collect();
+    let tiers = sick_reduced_in(tx, &spans).await?;
+    Ok(spans
+        .iter()
+        .map(|span| span.employee_id)
+        .zip(tiers)
+        .filter(|(_, tiers)| !tiers.is_empty())
+        .collect())
 }
 
-/// (start, end, counted days, day count, tiers, decided at, taken back at, pays nothing) of a request that
+/// Days of one employee whose sick tiers are asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SickSpan {
+    pub employee_id: Uuid,
+    pub first: NaiveDate,
+    pub last: NaiveDate,
+    /// When the payslip of these days was closed. The leaves INSIDE the span are then those that counted at
+    /// that time; what came before the span is as it is known today. None = everything as of today.
+    pub closed_at: Option<DateTime<Utc>>,
+}
+
+/// The sick days below the full wage of each span, in the order of `spans` (empty = none).
+pub async fn sick_reduced_in(
+    tx: &mut TenantTx,
+    spans: &[SickSpan],
+) -> Result<Vec<Vec<PayTier>>, AppError> {
+    let mut people: Vec<Uuid> = spans.iter().map(|span| span.employee_id).collect();
+    people.sort_unstable();
+    people.dedup();
+    let stored = tiers::stored(tx, &people).await?;
+    if stored.is_empty() {
+        return Ok(vec![Vec::new(); spans.len()]);
+    }
+    let off = DaysOff::of(tx, &stored).await?;
+    let mut of_person: HashMap<Uuid, BTreeMap<&str, Vec<&StoredLeave>>> = HashMap::new();
+    for one in &stored {
+        let types = of_person.entry(one.employee_id).or_default();
+        types.entry(one.code.as_str()).or_default().push(one);
+    }
+    Ok(spans
+        .iter()
+        .map(|span| {
+            of_person
+                .get(&span.employee_id)
+                .into_iter()
+                .flat_map(BTreeMap::values)
+                .flat_map(|of_type| {
+                    let leaves: Vec<TieredLeave> = of_type
+                        .iter()
+                        .filter(|one| counted_in(one, span))
+                        .map(|one| one.leave.clone())
+                        .collect();
+                    off.tier_days_in(&leaves, span.first, span.last)
+                })
+                .filter(|tier| tier.pay_bp < FULL_PAY_BP)
+                .collect()
+        })
+        .collect())
+}
+
+/// Does this leave count for the span (see [`SickSpan::closed_at`])?
+fn counted_in(one: &StoredLeave, span: &SickSpan) -> bool {
+    let inside = one.leave.start <= span.last && one.leave.end >= span.first;
+    match span.closed_at.filter(|_| inside) {
+        Some(closed) => {
+            one.decided_at.is_some_and(|decided| decided <= closed)
+                && one
+                    .cancelled_at
+                    .is_none_or(|taken_back| taken_back > closed)
+        }
+        None => one.status == LeaveStatus::Approved,
+    }
+}
+
+/// (start, end, day count, tiers, decided at, taken back at, pays nothing) of a request that
 /// was approved.
 type OnceApproved = (
     NaiveDate,
     NaiveDate,
-    i32,
     String,
     Option<serde_json::Value>,
     DateTime<Utc>,
@@ -162,26 +170,25 @@ pub async fn lost_share_on(
     code: &str,
     at: Option<DateTime<Utc>>,
 ) -> Result<i32, AppError> {
-    let since = date.checked_sub_days(Days::new(2 * 366)).unwrap_or(date);
+    // All of them since the first one: a date limit would start the sick year on a wrong day (T-0228).
     let rows: Vec<OnceApproved> = sqlx::query_as(
-        "SELECT r.start_date, r.end_date, r.days, t.day_count, t.pay_tiers, r.decided_at, r.cancelled_at, \
+        "SELECT r.start_date, r.end_date, t.day_count, t.pay_tiers, r.decided_at, r.cancelled_at, \
          t.pay_bp = 0 AND t.pay_tiers IS NULL \
          FROM leave_requests r JOIN leave_types t ON t.tenant_id = r.tenant_id AND t.id = r.leave_type_id \
          WHERE r.tenant_id = $1 AND r.employee_id = $2 AND r.leave_type_code = $3 \
-           AND (r.status = 'APPROVED' OR r.cancelled_at IS NOT NULL) AND r.start_date BETWEEN $4 AND $5 \
+           AND (r.status = 'APPROVED' OR r.cancelled_at IS NOT NULL) AND r.start_date <= $4 \
          ORDER BY r.decided_at, r.id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employee)
     .bind(code)
-    .bind(since)
     .bind(date)
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("read the leaves behind a day"))?;
     let in_force = |row: &OnceApproved| match at {
-        Some(at) => row.5 <= at && row.6.is_none_or(|back| back > at),
-        None => row.6.is_none(),
+        Some(at) => row.4 <= at && row.5.is_none_or(|back| back > at),
+        None => row.5.is_none(),
     };
     let covers = |row: &OnceApproved| row.0 <= date && date <= row.1;
     // The one in force; else the last one that was (decided while the sheet was being confirmed).
@@ -194,7 +201,7 @@ pub async fn lost_share_on(
         tracing::error!("a leave day of a confirmed sheet has no leave request");
         return Err(AppError::internal());
     };
-    if rows[found].7 {
+    if rows[found].6 {
         return Ok(FULL_PAY_BP);
     }
     let mut leaves = Vec::new();
@@ -202,11 +209,10 @@ pub async fn lost_share_on(
         if index != found && (!in_force(row) || covers(row)) {
             continue;
         }
-        let (start, end, days, day_count, tiers, ..) = row;
+        let (start, end, day_count, tiers, ..) = row;
         leaves.push(TieredLeave {
             start: *start,
             end: *end,
-            days: i64::from(*days),
             day_count: DayCount::from_db(day_count).ok_or_else(AppError::internal)?,
             tiers: match tiers {
                 Some(value) => {
@@ -217,7 +223,8 @@ pub async fn lost_share_on(
         });
     }
     let weekend = tenancy::current_settings(tx).await?.weekend_days;
-    let mut holidays = crate::holidays::dates_between(tx, since, date).await?;
+    let first = rows.iter().map(|row| row.0).min().unwrap_or(date);
+    let mut holidays = crate::holidays::dates_between(tx, first, date).await?;
     holidays.remove(&date);
     let tiers = tier_days_in(&leaves, date, date, &weekend, &holidays);
     Ok(tiers.first().map_or(0, |tier| FULL_PAY_BP - tier.pay_bp))

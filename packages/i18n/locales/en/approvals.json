@@ -344,7 +344,10 @@
     "confirmReturn": "Return",
     "decided_APPROVE": "Your decision was recorded: approved.",
     "decided_REJECT": "Your decision was recorded: rejected.",
-    "decided_RETURN": "Your decision was recorded: returned for changes."
+    "decided_RETURN": "Your decision was recorded: returned for changes.",
+    "consentRequired": "This loan cannot get its final approval: the deduction is above the limit from which the employee's consent is asked for, and there is none. The employee answers from their own account, or a paper they signed is attached to the loan. Your decision was not saved.",
+    "toLoanPaper": "Open the loan at the signed paper",
+    "consentRefused": "This loan cannot be approved: the employee said no to its deduction, and a paper attached now does not change that. This request cannot be edited: reject it, then a new one with a smaller installment is sent. Your decision was not saved."
   },
   "inbox": {
     "title": "Approvals",
@@ -1024,6 +1027,10 @@
     "label": {
       "month": "Month",
       "employee_count": "Employees",
+      "above_half_count": "Deducted above half of the wage by a court decision",
+      "above_half_total": "Total above the half",
+      "earlier_salary_people": "Also paid: employees with an unpaid earlier salary",
+      "earlier_salary_total": "Their total, not part of the net",
       "net_total": "Net",
       "letter_type": "Letter type",
       "language": "Letter language",

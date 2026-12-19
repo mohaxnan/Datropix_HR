@@ -31,6 +31,7 @@ import { type MonthMock, createPayrollMonthHandlers } from './payrollMonthHandle
 import { type AttendanceMock, attendanceOf, attendanceRefusal, createAttendanceMock, markOutdated, paidTwice, runAttendanceHandlers, sheetMoved } from './runAttendanceMock';
 import { type MockEntryName, companyNameHandlers, legalWarnings } from './companyNameHandlers';
 import { type StoredCorrection, correctionLines, correctionsIn, createCorrectionHandlers } from './correctionHandlers';
+import { type LawMock, createLawMock, lawHandlers, lockOverHalf, sendingStops } from './sendingStopsMock';
 import { type MockPlace, paymentHandlers, paymentOfSlip, trackRun } from './paymentsMock';
 import { listedName, matchKey, nameRefusal, printedName } from './entryNames';
 import { asApiObject } from '@/modules/approvals/approvalsTypes';
@@ -77,6 +78,10 @@ export interface PayrollDb {
   places: Map<string, MockPlace>;
   /** What was sent with each `idempotency_key` of a payment. */
   paymentKeys: Map<string, string>;
+  /** The exemption from paying through a bank is recorded in the settings (T-0229). */
+  cashExempt: boolean;
+  /** What stops a run, court decisions and consents (T-0229, `sendingStopsMock`). */
+  law: LawMock;
   /** Amounts the legal caps carry to next month, per employee (T-0125; set by tests / the demo). */
   carried: Map<string, CarriedLine[]>;
   /** Employee id → days not paid in full, as the next calculation writes them (T-0198d). */
@@ -85,6 +90,8 @@ export interface PayrollDb {
   seq: number;
   /** The approvals mock the runs are sent to ({@link linkPayrollApprovals}); unset = a made-up request id. */
   approvals?: ApprovalsDb;
+  /** Employees who cannot answer themselves whether their salary arrived (T-0150). */
+  withoutLogin?: Set<string>;
   /** The corrections of locked payslips (T-0203), the first one first. */
   fixes: StoredCorrection[];
   /** Changed days of a confirmed sheet, by employee id: what a correction says about them (T-0149). */
@@ -145,7 +152,7 @@ export function createPayrollDb({
   withRuns = true,
   files = null,
 }: { people?: PeopleDb; today?: string; withRuns?: boolean; files?: FilesDb | null } = {}): PayrollDb {
-  const db: PayrollDb = { files, people, components: [], runs: [], entries: [], entryKeys: new Map(), bulkKeys: new Map(), entryNames: [], attendanceRecorded: true, fixes: [], attendance: createAttendanceMock(), payslips: new Map(), tracked: new Set(), places: new Map(), paymentKeys: new Map(), carried: new Map(), unpaid: new Map(), today, seq: 0 };
+  const db: PayrollDb = { files, people, components: [], runs: [], entries: [], entryKeys: new Map(), bulkKeys: new Map(), entryNames: [], attendanceRecorded: true, fixes: [], attendance: createAttendanceMock(), payslips: new Map(), tracked: new Set(), places: new Map(), paymentKeys: new Map(), cashExempt: false, law: createLawMock(), carried: new Map(), unpaid: new Map(), today, seq: 0 };
   people.employees.forEach((employee, i) => {
     if (i % 2 === 0) {
       db.components.push({
@@ -621,6 +628,7 @@ function addEntry(db: PayrollDb, run: PayrollRun, input: RunEntryInput, keptCode
     amount: input.kind === 'OVERTIME' ? null : (input.amount ?? null),
     overtime_minutes: input.kind === 'OVERTIME' ? (input.overtime_minutes ?? null) : null,
     note: input.note ?? null,
+    ...(input.consent_on ? { consent_on: input.consent_on } : {}),
     file_count: 0,
     version: 1,
     created_at: nowAfter(run.calculated_at),
@@ -687,15 +695,17 @@ function changeEntry(db: PayrollDb, run: PayrollRun, entry: RunEntry, { expected
   const content = ({ code, name_ar, name_en, amount, overtime_minutes, days: count }: RunEntry) =>
     JSON.stringify([code, name_ar, name_en, amount, overtime_minutes, count]);
   const samePay = content(entry) === content(result.entry);
+  // The consent belongs to the amount (T-0229).
+  const consent_on = change.consent_on ?? (samePay ? entry.consent_on : undefined) ?? undefined;
   if (samePay) run.needs_recalculation = before;
-  if (samePay && entry.note === result.entry.note) return HttpResponse.json(shown(db, entry));
+  if (samePay && entry.note === result.entry.note && consent_on === entry.consent_on) return HttpResponse.json(shown(db, entry));
   if (entry.version !== expected_version) {
     run.needs_recalculation = before;
     return error(409, 'CONFLICT', [{ field: 'expected_version', code: 'STALE_VERSION' }]);
   }
   const { id, created_at } = entry;
-  for (const field of ['name_ar', 'name_en', 'days'] as const) delete entry[field];
-  Object.assign(entry, result.entry, { id, created_at, version: expected_version + 1 });
+  for (const field of ['name_ar', 'name_en', 'days', 'consent_on'] as const) delete entry[field];
+  Object.assign(entry, result.entry, { ...(consent_on ? { consent_on } : {}), id, created_at, version: expected_version + 1 });
   return HttpResponse.json(shown(db, entry));
 }
 
@@ -740,6 +750,7 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
     ...createEntryFileHandlers(db, { paidIn, addEntry }),
     ...createPayrollMonthHandlers(db),
     ...runAttendanceHandlers(db),
+    ...lawHandlers(db),
     http.get('*/v1/payroll/employees/:employeeId/pay', ({ params }) => {
       const id = String(params.employeeId);
       if (!db.people.employees.some((employee) => employee.id === id)) return error(404, 'NOT_FOUND');
@@ -863,12 +874,16 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       if (!editable(run)) return notOpen();
       return changeEntry(db, run, entry, (await request.json()) as RunEntryUpdate);
     }),
-    http.delete('*/v1/payroll/runs/:runId/entries/:entryId', ({ params }) => {
+    http.delete('*/v1/payroll/runs/:runId/entries/:entryId', ({ params, request }) => {
+      const sent = new URL(request.url).searchParams.get('expected_version');
+      if (sent === null) return error(400, 'VALIDATION_FAILED', [{ field: 'expected_version', code: 'REQUIRED' }]);
       const run = findRun(String(params.runId));
       if (!run) return error(404, 'NOT_FOUND');
       if (!editable(run)) return notOpen();
       const index = db.entries.findIndex((entry) => entry.id === params.entryId);
       if (index < 0) return error(404, 'NOT_FOUND');
+      // As the server (q552-2): only the version that was read is deleted.
+      if ((db.entries[index]!.version ?? 0) !== Number(sent)) return error(409, 'CONFLICT', [{ field: 'expected_version', code: 'STALE_VERSION' }]);
       for (const { record } of db.files?.files ?? []) if (record.owner_id === params.entryId) record.status = 'REMOVED';
       db.entries.splice(index, 1);
       entriesChanged(run);
@@ -890,6 +905,10 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       const sheet = attendanceRefusal(db, run);
       if (sheet) return error(409, 'CONFLICT', sheet);
       if (run.needs_recalculation) return error(409, 'CONFLICT', [{ field: 'run', code: 'ENTRIES_CHANGED' }]);
+      const stopped = sendingStops(db, run);
+      if (stopped.length > 0) {
+        return error(409, 'CONFLICT', [{ field: 'run', code: 'SENDING_STOPPED' }, ...stopped.map((stop) => ({ field: `employee:${stop.employee.employee_code}`, code: stop.code }))]);
+      }
       const twice = paidTwice(db, run, new URL(request.url).searchParams.get('accept_repeats'));
       if (twice) return error(409, 'CONFLICT', twice);
       const changed = inputsChanged(db, run);
@@ -907,6 +926,10 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       if (sheetMoved(db, run)) {
         Object.assign(run, { status: 'CALCULATED', approved_at: null, needs_recalculation: true });
         return error(409, 'CONFLICT', [{ field: 'run', code: 'ATTENDANCE_CHANGED' }]);
+      }
+      if (lockOverHalf(db, run)) {
+        Object.assign(run, { status: 'CALCULATED', approved_at: null });
+        return error(409, 'CONFLICT', [{ field: 'run', code: 'DEDUCTIONS_OVER_HALF' }]);
       }
       const changed = inputsChanged(db, run);
       if (changed.length > 0) {
@@ -1060,7 +1083,12 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       const ids = text ? (JSON.parse(text) as { employee_ids?: string[] }).employee_ids : undefined;
       const slips = (db.payslips.get(run.id) ?? []).filter((slip) => !ids || ids.includes(slip.employee_id));
       const paid = (slip: Payslip) => paymentOfSlip(db, run, slip)?.status === 'HANDED_OVER';
-      const included = slips.filter((slip) => slip.net_amount > 0 && !slip.warnings.includes('NO_IBAN') && !paid(slip));
+      // Goes with a later salary that is not locked yet (T-0150 slice 3): not in this month's file until then.
+      const later = (slip: Payslip) => {
+        const carried = paymentOfSlip(db, run, slip)?.carried;
+        return !!carried && db.runs.find((one) => one.id === carried.run_id)?.status !== 'LOCKED';
+      };
+      const included = slips.filter((slip) => slip.net_amount > 0 && !slip.warnings.includes('NO_IBAN') && !paid(slip) && !later(slip));
       const skipped = slips.filter((slip) => !included.includes(slip));
       const rows = included.map((slip) => `EDR,${slip.employee_code},SA0000000000000000000000,${sarInputValue(slip.net_amount)}`);
       const body: WpsFile = {
@@ -1069,7 +1097,11 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
         content: [`SCR,MOCK,${run.month}`, ...rows].join('\r\n'),
         record_count: included.length,
         total_amount: included.reduce((sum, slip) => sum + slip.net_amount, 0),
-        skipped: skipped.map((slip) => ({ employee_id: slip.employee_id, employee_code: slip.employee_code, reason: paid(slip) ? 'ALREADY_PAID' : 'NO_IBAN' })),
+        skipped: skipped.map((slip) => ({
+          employee_id: slip.employee_id,
+          employee_code: slip.employee_code,
+          reason: paid(slip) ? 'ALREADY_PAID' : later(slip) ? 'WITH_LATER_SALARY' : 'NO_IBAN',
+        })),
       };
       return HttpResponse.json(body);
     }),

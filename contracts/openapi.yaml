@@ -853,6 +853,8 @@ paths:
         `payroll.early_leave_deduction` and `payroll.short_hours_deduction` `UNSET` | `NONE` | `MINUTE_RATE` ·
         `payroll.overtime_day_hours` `EIGHT_OR_CONTRACT` (default) | `CONTRACT` (see OvertimeDayRule) ·
         `payroll.receipt_reminder_days` 1–30 (default 3) ·
+        `payroll.cash_exemption_reference` up to 120 characters and `payroll.cash_exemption_date` `YYYY-MM-DD`, both empty by
+        default (with both, payroll offers cash, T-0229) · `leave.sick_paper_less_chosen` true | false (default) ·
         `payroll.missing_punch_deduction` `UNSET` | `NONE` · `payroll.attendance_difference_recovery`
         `ONE_BY_ONE` | `OFF` · `time.sheet_open_exceptions` `WARN` | `STOP` · `time.sheet_close_day` `MONTH_END`
         | `"20"`–`"28"` (text) · `approvals.remind_before_days` 0–14 (default 1; 0 = off) · `time.late_rounding_minutes` 0 | 5 | 10 | 15 ·
@@ -5379,13 +5381,14 @@ paths:
       operationId: decideTimeSheetDifference
       description: |-
         Needs `time.sheet.manage` covering the person; nobody decides his own (403 OWN_RECORD; the account owner may). ADD puts
-        the difference into the salary of `target_month`: a line of its own that names this month. The employee is told when
+        the difference into the salary of `salary_month`, else of `target_month`: a line of its own that names this month. The employee is told when
         that pay run is locked. IGNORE and SETTLE_OUTSIDE need a reason. It is
         final: a later change of the same day makes a new difference. 404 for an unknown id and for a person outside the
         caller's reach. 409 `difference_id` ALREADY_DECIDED, or SHEET_REOPENED when the sheet of the day is no longer confirmed
         by the same version; 409 `facts_key` DAY_CHANGED; with ADD also 409 `action` NO_OPEN_SHEET (no later month has an open sheet whose pay run was not sent),
         NOT_ON_SHEET (he is not employed there in that month), RECOVERY_OFF (it goes against the employee and the company does
-        not recover differences) or PAYROLL_BUSY; 400 `accepted_minutes` REQUIRED / INVALID_VALUE; 400 `reason` REQUIRED /
+        not recover differences) or PAYROLL_BUSY, and 409 `salary_month` MONTH_NOT_OPEN (that month cannot take it any more);
+        400 `salary_month` INVALID_FORMAT, or NOT_ALLOWED without ADD; 400 `accepted_minutes` REQUIRED / INVALID_VALUE; 400 `reason` REQUIRED /
         INVALID_LENGTH. Audited without the reason.
       parameters:
         - name: difference_id
@@ -7507,6 +7510,166 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/underpaid-sick-leave:
+    get:
+      tags:
+        - payroll
+      operationId: listUnderpaidSickLeave
+      responses:
+        "200":
+          description: "The locked payslips that took more for sick leave than Art. 117 allows (its year starts with the first sick leave) and are not corrected yet, the oldest month first, also of people who left. Reads only: HR corrects each one with a payslip correction. Needs payroll.run.read."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnderpaidSickLeaveList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/open-differences:
+    get:
+      tags:
+        - payroll
+      operationId: listOpenAttendanceDifferences
+      parameters:
+        - name: legal_entity_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: month
+          in: query
+          description: "The month of the changed day (`YYYY-MM`)."
+          required: false
+          schema:
+            type: string
+            pattern: ^\d{4}-\d{2}$
+        - name: salary_month
+          in: query
+          description: "The month whose salary HR added it to (`YYYY-MM`)."
+          required: false
+          schema:
+            type: string
+            pattern: ^\d{4}-\d{2}$
+        - name: state
+          in: query
+          description: "What it waits for."
+          required: false
+          schema:
+            type: string
+            enum: [UNDECIDED, NO_RUN, NOT_IN_RUN, PASSED, CONSENT_MISSING, OVER_LIMIT, FINAL_SETTLEMENT, IN_RUN, NOT_PRICED]
+        - name: employee_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: q
+          in: query
+          description: "Part of the name or the employee code (at most 100 characters)."
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          description: "Page size, 1–200 (default 50)."
+          required: false
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 200
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: >-
+            Every attendance difference of the company that no locked salary has paid or taken, over all months and with the reason it waits, the oldest day first, also of people who left. Needs payroll.run.read. 400 `month` / `salary_month` INVALID_FORMAT, `q` TOO_LONG.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpenAttendanceDifferencePage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/open-payments:
+    get:
+      tags:
+        - payroll
+      operationId: listOpenSalaries
+      parameters:
+        - name: legal_entity_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: month
+          in: query
+          description: "The salary month (`YYYY-MM`)."
+          required: false
+          schema:
+            type: string
+            pattern: ^\d{4}-\d{2}$
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [DUE, NOT_RECEIVED]
+        - name: min_days
+          in: query
+          description: "Only those that wait at least this many days."
+          required: false
+          schema:
+            type: integer
+            format: int32
+            minimum: 0
+        - name: q
+          in: query
+          description: "Part of the name or the employee code (at most 100 characters)."
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          description: "Page size, 1–200 (default 50)."
+          required: false
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 200
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: >-
+            Who is still due over all locked months, by name, the oldest month first: not paid yet, or the employee says that nothing arrived. Needs payroll.run.read. Months locked before payments were recorded are not in it. 400 `month` INVALID_FORMAT, `q` TOO_LONG.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpenSalaryPage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/payslip-corrections:
     get:
       tags:
@@ -7798,6 +7961,142 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/sending-stops:
+    get:
+      tags:
+        - payroll
+      operationId: listPayrollSendingStops
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "Who stops this run from being sent for approval, why, how much, and which typed entries can be split or moved. The law does not let the company send it as it is (reviewPayrollRun answers 409 `run` SENDING_STOPPED). `items` is empty when nobody does, before the first calculation and when the run was sent. `allowed_by_court` names, in every status, from whom more than half of the wage due is deducted with a court decision: show it to whoever approves the run. Needs payroll.run.read. 404 unknown run."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollSendingStops"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/attendance-differences/consent:
+    post:
+      tags:
+        - payroll
+      operationId: recordAttendanceDifferenceConsent
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayrollDifferenceConsentInput"
+        required: true
+      responses:
+        "200":
+          description: "The run. The date of the employee's written consent to take back one attendance difference (`waiting_differences` of getPayrollRunAttendance with CONSENT_MISSING) is recorded, for exactly this amount; calculate the run again to take it. Until then it waits and stays owed. `consent_on` null takes a wrong record back. The same date again changes nothing. Needs payroll.run.manage. 404 unknown run; 403 `employee_id` OWN_PAYSLIP; 409 `status` RUN_NOT_OPEN, `amount` CHANGED (the difference is another one by now: read it again); 400 `month` INVALID_FORMAT, `consent_on` IN_THE_FUTURE. Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollRun"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/employees/{employee_id}/court-decisions:
+    get:
+      tags:
+        - payroll
+      operationId: listCourtDecisions
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The court decisions that allow more than half of the wage due to be deducted from this employee (Art. 93), the newest first, the ended ones too. Needs payroll.run.read. 404 unknown employee.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CourtDecisionList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - payroll
+      operationId: createCourtDecision
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CourtDecisionInput"
+        required: true
+      responses:
+        "201":
+          description: The recorded decision. It counts from the next time a run is sent or locked, until it is ended; it is never changed or deleted. Needs payroll.run.manage. 404 unknown employee; 403 `employee_id` OWN_PAYSLIP; 409 `employee_id` DECISION_IN_FORCE (end that one first); 400 `reference` REQUIRED / TOO_LONG, `decided_on` IN_THE_FUTURE, `month_amount` ONE_OF_TWO / OUT_OF_RANGE, `share_bp` OUT_OF_RANGE. Audited without the reference.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CourtDecision"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/court-decisions/{decision_id}/end:
+    post:
+      tags:
+        - payroll
+      operationId: endCourtDecision
+      parameters:
+        - name: decision_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "The decision, ended for good. Runs that are not locked keep to half of the wage due again: an approved run above it is refused at the lock. Ended already: nothing changes. Needs payroll.run.manage. 404 unknown decision; 403 `employee_id` OWN_PAYSLIP. Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CourtDecision"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/runs/{run_id}/attendance:
     get:
       tags:
@@ -7817,6 +8116,31 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/RunAttendance"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/carried-salaries:
+    get:
+      tags:
+        - payroll
+      operationId: listCarriedSalaries
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "Unpaid salaries of earlier months that are paid with this run, for the run page and the approver: in none of the totals of the run, and no reason to calculate it again. Any status of the run. Needs payroll.run.read. 404 unknown run."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunCarriedSalaries"
         default:
           description: Any error, in the standard error format.
           content:
@@ -8131,9 +8455,16 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: expected_version
+          in: query
+          description: The `version` of the entry that the person saw.
+          required: true
+          schema:
+            type: integer
+            format: int32
       responses:
         "204":
-          description: Deleted, with its files.
+          description: "Deleted, with its files. 404 unknown run or entry; 409 `status` RUN_NOT_OPEN; 409 `expected_version` STALE_VERSION (someone else changed it: read it again). Audited."
         default:
           description: Any error, in the standard error format.
           content:
@@ -8190,7 +8521,7 @@ paths:
             format: uuid
       responses:
         "200":
-          description: "The run, LOCKED (the manual payroll confirmation). 409 `status` NOT_APPROVED; 409 `run` ATTENDANCE_CHANGED when an attendance sheet the run used is no longer the confirmed one, and 409 `run` INPUTS_CHANGED with the same `employee:<code>` details as sending, when the pay would be different now: the run is then back to CALCULATED with `needs_recalculation`, to be calculated and sent again. 409 `run` PAYROLL_BUSY when data it depends on kept changing during the check: nothing was done, try again."
+          description: "The run, LOCKED (the manual payroll confirmation). 409 `status` NOT_APPROVED; 409 `run` ATTENDANCE_CHANGED when an attendance sheet the run used is no longer the confirmed one, and 409 `run` INPUTS_CHANGED with the same `employee:<code>` details as sending, when the pay would be different now, and 409 `run` DEDUCTIONS_OVER_HALF with `employee:<code>` details when a court decision it was sent with was ended: the run is then back to CALCULATED with `needs_recalculation`, to be calculated and sent again. 409 `run` PAYROLL_BUSY when data it depends on kept changing during the check: nothing was done, try again."
           content:
             application/json:
               schema:
@@ -8216,6 +8547,68 @@ paths:
       responses:
         "200":
           description: "Who was paid and who is still due in a LOCKED run, everybody in one answer, with the sums of these rows. Needs payroll.run.read. 404 unknown run; 409 `status` RUN_NOT_LOCKED. A run locked before payments were recorded answers `summary.state` NOT_TRACKED and nobody."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunPayments"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/payments/carry:
+    post:
+      tags:
+        - payroll
+      operationId: carryRunSalaries
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SalaryCarryInput"
+        required: true
+      responses:
+        "200":
+          description: "Puts unpaid salaries with the next one: they are paid together with the next open run of the legal entity, beside its net pay and in none of its totals. The changed rows and the new sums; a salary of an earlier month that moves on from this run is no longer in the answer. All of them or nobody. Needs payroll.run.manage; nobody does it for his own salary. 404 unknown run; 409 `status` RUN_NOT_LOCKED / NOT_TRACKED / NO_OPEN_RUN (the next run was sent or locked: pay it alone); the other refusals are in SalaryCarryInput. Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunPayments"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/payments/carry/undo:
+    post:
+      tags:
+        - payroll
+      operationId: undoCarriedRunSalaries
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SalaryPaymentUndoInput"
+        required: true
+      responses:
+        "200":
+          description: "Takes salaries of this run back from the next one, with a reason: due again in this month. The changed rows and the new sums; all of them or none. Needs payroll.run.manage. 409 `payslips[n]` CARRY_FIXED when the later run was sent for approval or locked, STALE when the salary does not go with a later one. The other refusals as for recording. Audited."
           content:
             application/json:
               schema:
@@ -8619,7 +9012,7 @@ paths:
             type: string
       responses:
         "200":
-          description: "The run, REVIEWED and waiting in its approval chain (approval_request_id). 409 `status` NOT_CALCULATED; 409 `run` ATTENDANCE_NOT_CONFIRMED while the attendance sheet of the month is open and ATTENDANCE_CHANGED when it was confirmed, or opened, after the calculation (calculate again); 409 `run` MAY_PAY_TWICE with `employee:<code>` details OVERTIME_TWICE or ADDED_DAYS_MAY_REPEAT: an entry by hand may pay what the attendance sheet pays too. The detail `repeats_check:<value>` is the mark of that list: `accept_repeats=<value>` sends the run when both are right; 409 `accept_repeats` CHANGED with the new list and mark when it is another list by then; 409 `run` ENTRIES_CHANGED when `needs_recalculation` is true (calculate it again first). 409 `run` INPUTS_CHANGED when the pay would be different now; the run is then marked `needs_recalculation`, and every changed person is one or more details `employee:<code>` with the reason: EMPLOYEE_ADDED, EMPLOYEE_REMOVED, EMPLOYMENT_DATES_CHANGED, WAGE_CHANGED, ATTENDANCE_CHANGED, LEAVE_CHANGED, LOAN_CHANGED, PENALTY_CHANGED, CUSTODY_DAMAGE_CHANGED, GOSI_CHANGED, PAY_CHANGED (another reason). 409 `run` PAYROLL_BUSY when data it depends on kept changing during the check: nothing was done, try again."
+          description: "The run, REVIEWED and waiting in its approval chain (approval_request_id). 409 `status` NOT_CALCULATED; 409 `run` ATTENDANCE_NOT_CONFIRMED while the attendance sheet of the month is open and ATTENDANCE_CHANGED when it was confirmed, or opened, after the calculation (calculate again); 409 `run` MAY_PAY_TWICE with `employee:<code>` details OVERTIME_TWICE or ADDED_DAYS_MAY_REPEAT: an entry by hand may pay what the attendance sheet pays too. The detail `repeats_check:<value>` is the mark of that list: `accept_repeats=<value>` sends the run when both are right; 409 `accept_repeats` CHANGED with the new list and mark when it is another list by then; 409 `run` ENTRIES_CHANGED when `needs_recalculation` is true (calculate it again first). 409 `run` SENDING_STOPPED with `employee:<code>` details DEDUCTIONS_OVER_HALF, CONSENT_MISSING or CONTRACT_ENDED: the law does not allow it as it is; names, amounts and what to do are in listPayrollSendingStops. 409 `run` INPUTS_CHANGED when the pay would be different now; the run is then marked `needs_recalculation`, and every changed person is one or more details `employee:<code>` with the reason: EMPLOYEE_ADDED, EMPLOYEE_REMOVED, EMPLOYMENT_DATES_CHANGED, WAGE_CHANGED, ATTENDANCE_CHANGED, LEAVE_CHANGED, LOAN_CHANGED, PENALTY_CHANGED, CUSTODY_DAMAGE_CHANGED, GOSI_CHANGED, PAY_CHANGED (another reason). 409 `run` PAYROLL_BUSY when data it depends on kept changing during the check: nothing was done, try again."
           content:
             application/json:
               schema:
@@ -9134,6 +9527,24 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/loans/missing-consent:
+    get:
+      tags:
+        - loans
+      operationId: listLoansMissingConsent
+      responses:
+        "200":
+          description: "Every approved loan that, with the employee's other running loans, takes more of his wage in a month than the limit (the company's, at most 10 %) and has neither his own consent nor a signed paper. Reads only: a running loan goes on, a paper on it or a lower schedule takes it off the list. Needs `loans.loan.read` for the whole company."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoanMissingConsentList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/loans/summary:
     get:
       tags:
@@ -9220,7 +9631,7 @@ paths:
         required: true
       responses:
         "200":
-          description: "Records that the approved loan was paid to the employee OUTSIDE the system (no money moves). Needs `loans.loan.disburse` on the employee; never on one's own loan. Once only (409 ALREADY_DISBURSED). Installments whose month passed shift by whole months; payroll deducts only paid-out loans. Audited, event `loan.disbursed`, notice LOAN_DISBURSED."
+          description: "Records that the approved loan was paid to the employee OUTSIDE the system (no money moves). Needs `loans.loan.disburse` on the employee; never on one's own loan. Once only (409 ALREADY_DISBURSED). 409 `consent` CONSENT_REQUIRED while the loan needs the employee's consent and has none (`consent_check`). Installments whose month passed shift by whole months; payroll deducts only paid-out loans. Audited, event `loan.disbursed`, notice LOAN_DISBURSED."
           content:
             application/json:
               schema:
@@ -9380,6 +9791,86 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Loan"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/loans/{loan_id}/consent:
+    get:
+      tags:
+        - loans
+      operationId: getLoanConsent
+      parameters:
+        - name: loan_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "The figures the employee is asked to agree to, whether his consent is missing, and his answers so far. `can_answer` is true only for the employee himself. Needs `loans.loan.read` on the employee, or to decide (or to have decided) the loan's approval request at a step of any kind. 404 for an unknown loan and one out of the reader's reach. What it shows depends only on the reader's own rights, never on his step: the monthly wage, `together` and the amounts of his other loans only for the employee himself and a reader with `payroll.run.read` on him; for anyone else they are null / left out, and the share, the limit and `other_loans` stay (T-0233)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoanConsentQuestion"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - loans
+      operationId: answerLoanConsent
+      parameters:
+        - name: loan_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoanConsentInput"
+        required: true
+      responses:
+        "200":
+          description: "The employee answers on his OWN loan (`loans.loan.request`), once, with the figures he saw. 403 for anyone else who may read the loan, whatever his role; 404 out of reach. 409 `together` STALE when the figures changed meanwhile, `answer` ALREADY_ANSWERED when his other answer stands, `answer` NOT_ASKED when no consent is missing, `answer` TOO_MANY after 100 answers; the same answer again changes nothing. Figures that get worse ask him again. Audited; whoever requested the loan for him gets LOAN_CONSENT_ANSWERED."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoanConsentQuestion"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/loans/{loan_id}/consent/ask:
+    post:
+      tags:
+        - loans
+      operationId: askLoanConsent
+      parameters:
+        - name: loan_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "HR asks the employee for his answer: notice LOAN_CONSENT_ASKED, at most one a day for a loan. Needs `loans.loan.request_on_behalf` on the employee; never on one's own loan. 409 `answer` NOT_ASKED when no consent is missing, `employee_id` NO_ACCOUNT when he has no user (he signs a paper). Changes nothing on the loan. Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoanConsentQuestion"
         default:
           description: Any error, in the standard error format.
           content:
@@ -9856,6 +10347,12 @@ paths:
           schema:
             type: string
             format: date
+        - name: without_case
+          in: query
+          description: Only items returned damaged, lost or incomplete for which nobody opened a damage case yet.
+          required: false
+          schema:
+            type: boolean
         - name: limit
           in: query
           description: Page size, 1–200 (default 50).
@@ -10551,6 +11048,12 @@ paths:
           required: false
           schema:
             type: boolean
+        - name: not_told
+          in: query
+          description: "Only charges the employee was not told of yet: his time to object has not started."
+          required: false
+          schema:
+            type: boolean
         - name: limit
           in: query
           description: Page size, 1–200 (default 50).
@@ -10677,7 +11180,63 @@ paths:
         required: true
       responses:
         "200":
-          description: "A person decides the case with a reason: no charge, or a charge up to the estimated cost. The employee is told (CUSTODY_CHARGED) and may object until `objection_deadline` (15 working days); payroll deducts from `deduct_from` on, at most five days' wage a month inside the half-wage limit, and carries the rest. Needs `custody.damage.manage` on the employee, never for oneself (400 OWN_CUSTODY). 409 `status` ALREADY_DECIDED. Audited."
+          description: "A person decides the case with a reason: no charge, or a charge up to the estimated cost. The employee gets a notice (CUSTODY_CHARGED). His time to object starts the day he is told: `/seen` when he opens the case, or `/told` by HR. From then the case has both last days, `objection_deadline` inside the company and `court_deadline` for the labour court. Nothing is deducted before he was told and the company period is over; then payroll deducts from `deduct_from` on, at most five days' wage a month inside the half-wage limit, and carries the rest. Needs `custody.damage.manage` on the employee, never for oneself (400 OWN_CUSTODY). 409 `status` ALREADY_DECIDED. Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustodyDamageCase"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/custody/damage-cases/{case_id}/seen:
+    post:
+      tags:
+        - custody
+      operationId: openCustodyCharge
+      parameters:
+        - name: case_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "The employee opens the case of his own charge (404 for anyone else's): the first time, he is told, and his time to object starts today. Call it when his page of the case opens; again, it changes nothing. Audited once."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustodyDamageCase"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/custody/damage-cases/{case_id}/told:
+    post:
+      tags:
+        - custody
+      operationId: recordCustodyChargeTold
+      parameters:
+        - name: case_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CustodyToldInput"
+        required: true
+      responses:
+        "200":
+          description: HR records the day and the way the employee was told of the charge outside the system; his time to object starts that day. Needs `custody.damage.manage` on him, never for oneself (400 OWN_CUSTODY). 409 `status` NOT_CHARGED, `told_on` ALREADY_TOLD. Audited.
           content:
             application/json:
               schema:
@@ -14037,17 +14596,18 @@ components:
             Which cap: ART_70_MONTHLY_PENALTY_CAP (penalties ≤ 5 days' wage a month),
             ART_91_MONTHLY_DAMAGE_CAP (CUSTODY_DAMAGE ≤ 5 days' wage a month) or
             ART_93_HALF_WAGE_CAP (deductions, the GOSI employee share included, ≤ half the wage due);
-            OBJECTION_PENDING; OBJECTION_WINDOW (T-0154: a charge for a custody item he may still object to until
-            `until`); NO_CONTRACT (T-0140: a refund owed to an employee without a contract in
-            this run stays owed and is paid by the next run that covers him).
+            OBJECTION_PENDING: a penalty held back while the employee's objection is open (T-0142);
+            OBJECTION_WINDOW (T-0154): a charge for a custody item he may still object to until `until`, or was not told of yet;
+            NO_CONTRACT: nothing is paid or taken without a contract in this run, so it stays owed (T-0140);
+            CONSENT_MISSING: an attendance difference against him without the date of his written consent (T-0229).
         until:
           oneOf:
             - $ref: "#/components/schemas/CivilDate"
-              description: "OBJECTION_WINDOW: the last day to object. A calculation after it takes the charge."
+              description: "OBJECTION_WINDOW: the last day to object inside the company; nothing is deducted before it has passed. Absent = the employee was not told of the charge yet."
             - type: "null"
     CarryReason:
       type: string
-      description: Why an amount was carried forward (a legal cap, an open objection, or no contract in the run).
+      description: Why an amount was carried forward (a legal cap, an open objection, no contract in the run, or no written consent).
       enum:
         - ART_70_MONTHLY_PENALTY_CAP
         - ART_93_HALF_WAGE_CAP
@@ -14055,6 +14615,7 @@ components:
         - OBJECTION_PENDING
         - OBJECTION_WINDOW
         - NO_CONTRACT
+        - CONSENT_MISSING
     CustodyCharge:
       type: object
       description: One custody item charged to the employee.
@@ -14242,10 +14803,24 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Holiday"
+    LeaveSickYear:
+      type: object
+      description: "A sick year (Art. 117): 12 months from the first sick day."
+      required: [ first_day, last_day ]
+      properties:
+        first_day:
+          $ref: "#/components/schemas/CivilDate"
+        last_day:
+          $ref: "#/components/schemas/CivilDate"
     LeaveBalance:
       type: object
       required: [ leave_type_code, balance_rule, entitled_x100, adjustment_x100, used_x100, pending_x100, forfeited_x100, available_x100, not_counted ]
       properties:
+        sick_year:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/LeaveSickYear"
+          description: "SICK_TIERS only: the sick year the numbers are of. Left out when none runs on that day: the next sick day starts one, with all days free."
         not_counted:
           oneOf:
             - type: "null"
@@ -14462,7 +15037,7 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/PayTier"
-          description: How the days are paid (sick tiers; one entry for other types).
+          description: "How the days are paid; one entry for types without tiers. Sick leave: per rate, the best paid first, counted again at every reading while the leave is PENDING or APPROVED, because another leave can move its place in the sick year (T-0228)."
         requested_by_membership_id:
           type: [ string, "null" ]
           format: uuid
@@ -14520,6 +15095,12 @@ components:
         first version starts later, that one).
       required: [ id, code, effective_from, name_ar, name_en, enabled, balance_rule, day_count, annual_days, annual_days_after, threshold_years, pay_tiers, pay_bp, min_days, max_days, once_per_employment, min_service_days, gender ]
       properties:
+        paper_choice_open:
+          type: boolean
+          description: |-
+            A sick leave type that asks for no paper, and nobody has said yet that the company wants it so: the law gives
+            the right to a worker who proves his illness (Art. 117). Ask HR, then save a version with
+            `paper_after_days` 0 (or another number), or set `leave.sick_paper_less_chosen` to true (T-0229).
         annual_days:
           type: [ integer, "null" ]
           format: int32
@@ -20887,6 +21468,13 @@ components:
         target_month:
           type: [string, "null"]
           description: "PENDING only: the salary month that ADD would use (`YYYY-MM`); null when there is none."
+        open_months:
+          type: array
+          items:
+            type: string
+          description: >-
+            PENDING only: every salary month that may take it now (`YYYY-MM`), the earliest first (= `target_month`). Send
+            one as `salary_month` to choose another, for example when the earliest one will never have a pay run.
         added_to_month:
           type: [string, "null"]
           description: "ADDED only (`YYYY-MM`)."
@@ -20942,6 +21530,9 @@ components:
         facts_key:
           type: string
           description: The `facts_key` of the difference.
+        salary_month:
+          type: [string, "null"]
+          description: "With ADD only: one of `open_months`; `target_month` when it is left out."
       additionalProperties: false
     MyAttendanceMonth:
       type: object
@@ -22924,7 +23515,9 @@ components:
         employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM):
         LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an
         instalment waits for a later month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED /
-        APPROVED / NOT_APPLIED / REJECTED). Attendance sheet (T-0149, to the employee, `period` = the attendance
+        APPROVED / NOT_APPLIED / REJECTED), LOAN_CONSENT_ASKED (his loans would take more of his wage than the
+        limit: he says whether he agrees, T-0228). LOAN_CONSENT_ANSWERED goes to whoever requested the loan for him
+        (`decision` = AGREED / REFUSED). Attendance sheet (T-0149, to the employee, `period` = the attendance
         month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan),
         ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his is in a salary: the pay run
         that takes it was locked). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an
@@ -22937,14 +23530,16 @@ components:
         a request waits for the hand-over or the collection, `due_date` = the day wanted), CUSTODY_RETURN_DUE (to the
         employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to the
         custody officers), CUSTODY_REQUEST_CLOSED (to the employee: HR closed his approved request; the reason
-        stands on it), CUSTODY_CHARGED (to the employee, `due_date` = the last day to object),
+        stands on it), CUSTODY_CHARGED (to the employee; his time to object starts when he opens the case),
         CUSTODY_CHARGE_OBJECTED (to who may answer it), CUSTODY_CHARGE_DECIDED (to the employee, `decision` =
         ACCEPTED / REDUCED / REJECTED / WAIVED). Attendance (T-0207, to the employee): SHORT_ABSENCE_WITHDRAWN (HR took back an
         approved short absence of his, `due_date` = its day), OVERTIME_REQUEST_WITHDRAWN (the same of an overtime request). Salary payment (T-0150, `period` = the salary
         month): SALARY_PAID (to the employee: recorded as paid, did it arrive?), SALARY_RECEIPT_REMINDER (daily
         scan, once, to the employee who has not answered), SALARY_NOT_RECEIVED (to HR: an employee says that
         nothing arrived), SALARY_SHEET_RECORDED (to the employee: HR recorded that he signed for it; he can say
-        that nothing arrived), SALARY_RECORD_UNDONE (to the employee: the record was withdrawn).
+        that nothing arrived), SALARY_RECORD_UNDONE (to the employee: the record was withdrawn),
+        SALARY_CARRY_FAILED (to who can record payments: an unpaid salary could not go with the next one, because the
+        employee is not in that run; it is due in its own month again).
       enum:
         - APPROVAL_WAITING
         - REQUEST_APPROVED
@@ -22979,6 +23574,8 @@ components:
         - LOAN_CARRIED
         - LOAN_COMPLETED
         - LOAN_CHANGE_DECIDED
+        - LOAN_CONSENT_ASKED
+        - LOAN_CONSENT_ANSWERED
         - ATTENDANCE_OPEN_DAYS
         - ATTENDANCE_CONFIRMED
         - ATTENDANCE_DIFFERENCE_ADDED
@@ -23000,6 +23597,7 @@ components:
         - SALARY_NOT_RECEIVED
         - SALARY_SHEET_RECORDED
         - SALARY_RECORD_UNDONE
+        - SALARY_CARRY_FAILED
     NotificationEntityType:
       type: string
       description: The kind of record `entity_id` points to (the screen the UI opens). SCHEDULE = a roster
@@ -23052,7 +23650,7 @@ components:
           oneOf:
             - type: "null"
             - $ref: "#/components/schemas/CivilDate"
-          description: "Expiry / contract end / probation end date; CUSTODY_*: the date the asset was handed over, CUSTODY_REQUEST_WAITING / _CLOSED: the day wanted, CUSTODY_RETURN_*: the expected return, CUSTODY_CHARGED: the last day to object."
+          description: "Expiry / contract end / probation end date; CUSTODY_*: the date the asset was handed over, CUSTODY_REQUEST_WAITING / _CLOSED: the day wanted, CUSTODY_RETURN_*: the expected return."
         threshold_days:
           type: [ integer, "null" ]
           format: int32
@@ -24255,8 +24853,7 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/PayrollCheckReason"
-          description: >-
-            What stops the salary first. Never empty.
+          description: What stops the run first, then what stops the salary. Never empty.
     PayrollCheckPlace:
       type: string
       description: >-
@@ -24283,10 +24880,23 @@ components:
         - from
         - until
       properties:
+        article_37:
+          type: boolean
+          description: "CONTRACT_ENDED of somebody who is not a Saudi: Art. 37 applies to the renewal, and HR decides."
+        blocks_sending:
+          type: boolean
+          description: |-
+            The run of the month cannot be sent for approval before this is repaired (T-0229): CONTRACT_ENDED,
+            MANUAL_DEDUCTIONS_OVER_HALF_WAGE without a court decision, CONSENT_MISSING.
         code:
           type: string
-          description: >-
-            NO_CONTRACT (none covers the month), CONTRACT_ENDED (the last one ended before it, on `until`), NO_IBAN, NO_ID_NUMBER, NET_NEGATIVE, NET_ZERO (nothing to pay), CONTRACT_ENDS_IN_MONTH (on `until`, he stays employed, and the calculation still pays the days after it), LEAVE_WAITING, CORRECTION_WAITING, LOAN_NOT_PAID_OUT (an installment is due, but the payment of the loan is not recorded, so nothing is deducted), LOAN_CHANGE_WAITING; and every other code of `Payslip.warnings` that is about one person.
+          description: |-
+            NO_CONTRACT (none covers the month), CONTRACT_ENDED (the last one ended before it, on `until`),
+            NO_IBAN, NO_ID_NUMBER, NET_NEGATIVE, NET_ZERO (nothing to pay), CONTRACT_ENDS_IN_MONTH (on `until`, he stays
+            employed, and the calculation still pays the days after it), LEAVE_WAITING, CORRECTION_WAITING,
+            LOAN_NOT_PAID_OUT (an installment is due, but the payment of the loan is not recorded, so nothing is
+            deducted), LOAN_CHANGE_WAITING, CONSENT_MISSING (an amount typed as overpaid before has no date of written
+            consent; `record_id` is null, the entries are in `/v1/payroll/runs/{run_id}/sending-stops`); and every other code of `Payslip.warnings` that is about one person.
         effect:
           $ref: "#/components/schemas/PayrollCheckEffect"
         place:
@@ -24365,8 +24975,19 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/PayrollCheckPerson"
+          description: |-
+            Those who stop the run from being sent first, then by employee code; empty = nothing found, the month can
+            start.
+        open_differences:
+          type: array
+          items:
+            $ref: "#/components/schemas/OpenAttendanceDifference"
           description: >-
-            By employee code; empty = nothing found, the month can start.
+            Attendance differences of earlier months that no locked salary has paid or taken, whatever month they wait for, also of people this run does not cover; the oldest day first. Left out: those that HR added to exactly this month and that its run has (T-0231).
+        open_differences_sum:
+          $ref: "#/components/schemas/OpenDifferenceSum"
+          description: >-
+            The sums of `open_differences`.
     PayrollMonthState:
       type: object
       description: >-
@@ -24587,6 +25208,12 @@ components:
           type: integer
           format: int64
           description: Charges for damaged or lost custody items that are free for the next run.
+        attendance_differences:
+          type: integer
+          format: int64
+          description: >-
+            Changed attendance days of earlier months that the run pays or takes. They wait again, and no other run takes
+            one whose salary month is this one: make the run again, or it stays in the list of open differences (T-0231).
         corrections:
           type: integer
           format: int64
@@ -24768,7 +25395,10 @@ components:
             NO_CONTRACT, NET_NEGATIVE, ATTENDANCE_PARTIAL, PENALTIES_OVER_MONTHLY_CAP (Art. 70),
             DEDUCTIONS_OVER_HALF_WAGE (Art. 93: loans / penalties carried forward),
             MANUAL_DEDUCTIONS_OVER_HALF_WAGE (the run's own deduction entries alone exceed what half the
-            wage leaves after the GOSI employee share; not cut — HR entered them),
+            wage leaves after the GOSI employee share; not cut — HR entered them. Without a recorded court decision the
+            run cannot be sent, T-0229),
+            ATTENDANCE_DIFFERENCE_NEEDS_CONSENT (a difference against him is not taken: the date of his written consent
+            is not recorded, T-0229),
             ATTENDANCE_NOT_PRICED (early leave, short hours, missing punches or overtime were counted but changed no
             pay; which ones is in `facts.attendance.not_priced`, T-0169),
             NO_ATTENDANCE_RECORDED (nobody in the run has a punch in the month, so attendance changed no
@@ -24783,8 +25413,8 @@ components:
             ADDED_DAYS_MAY_REPEAT (days added by hand beside an attendance difference that pays a day back),
             ATTENDANCE_DIFFERENCE_NOT_PAID (a difference was added to this salary, but its month was not paid from
             the sheet, so nothing was paid or taken for it: settle it by hand),
-            CUSTODY_CHARGE_WAITS (a charge for a custody item is not taken: the employee may still object until the day
-            in `facts.carried_forward`; a calculation after that day takes it, T-0154).
+            CUSTODY_CHARGE_WAITS (a charge for a custody item is not taken: the employee was not told of it, or may still
+            object until the day in `facts.carried_forward`; nothing is deducted before, T-0154).
         work_days:
           $ref: "#/components/schemas/WorkDays"
           description: |-
@@ -25181,6 +25811,53 @@ components:
           oneOf:
             - $ref: "#/components/schemas/LineUnit"
             - type: "null"
+    UnderpaidSickLeave:
+      type: object
+      description: "A locked payslip that would have been higher (T-0228)."
+      required:
+        - run_id
+        - month
+        - employee
+        - paid_deduction
+        - right_deduction
+        - difference
+        - waits_for
+      properties:
+        run_id:
+          type: string
+          format: uuid
+          description: "Correct it at `/v1/payroll/runs/{run_id}/payslips/{employee.id}/corrections`."
+        month:
+          type: string
+          description: "`YYYY-MM`."
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        paid_deduction:
+          $ref: "#/components/schemas/Money"
+          description: "What the payslip took for sick days, or its last correction that stands."
+        right_deduction:
+          $ref: "#/components/schemas/Money"
+          description: "What it should have taken."
+        difference:
+          $ref: "#/components/schemas/Money"
+          description: "`paid_deduction` − `right_deduction`, always > 0. The correction can differ when something else of the month changed too."
+        waits_for:
+          $ref: "#/components/schemas/PayslipCorrectionWaitsFor"
+          description: "Who pays it once the correction is made."
+    UnderpaidSickLeaveList:
+      type: object
+      required:
+        - items
+        - total_difference
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/UnderpaidSickLeave"
+          description: "The oldest month first, then by employee code."
+        total_difference:
+          $ref: "#/components/schemas/Money"
+          description: "The sum of `difference`."
     PayslipCorrectionList:
       type: object
       description: "Corrections of payslips."
@@ -25326,6 +26003,13 @@ components:
         - overtime_minutes
         - attendance_computed_to
       properties:
+        deduction_limit:
+          oneOf:
+            - $ref: "#/components/schemas/PayslipDeductionLimit"
+              description: |-
+                What is deducted of the wage due, beside half of it (Art. 93, T-0229). Not sent for payslips calculated
+                before.
+            - type: "null"
         absent_days:
           type: integer
           format: int64
@@ -25401,6 +26085,11 @@ components:
         - not_priced
         - differences
       properties:
+        waiting:
+          type: array
+          items:
+            $ref: "#/components/schemas/WaitingDifference"
+          description: Differences against him that this payslip does not take, and why (T-0229). Not sent when there are none.
         source:
           $ref: "#/components/schemas/SheetAttendanceSource"
         sheets:
@@ -25502,6 +26191,318 @@ components:
       type: string
       description: Something attendance counted that changed no pay.
       enum: [EARLY_LEAVE, SHORT_HOURS, MISSING_PUNCH, OVERTIME]
+    PayslipDeductionLimit:
+      type: object
+      description: What a payslip takes of the wage due (Art. 93, T-0229). Halalas.
+      required:
+        - wage_due
+        - half
+        - taken
+        - statutory
+      properties:
+        half:
+          type: integer
+          format: int64
+          description: "Half of it: the most that may be deducted without a court."
+        statutory:
+          type: integer
+          format: int64
+          description: "Of `taken`: the employee's share of social insurance."
+        taken:
+          type: integer
+          format: int64
+          description: Everything deducted from it, social insurance included.
+        wage_due:
+          type: integer
+          format: int64
+          description: |-
+            The pay of the month less what was not earned (absence, unpaid leave, unpaid sick days, minutes). What an
+            earlier month brings is not in it.
+    WaitingDifference:
+      type: object
+      description: "A difference against the employee that this payslip does not take: it stays owed (T-0229)."
+      required:
+        - difference
+        - reason
+      properties:
+        difference:
+          $ref: "#/components/schemas/PaidDifference"
+        reason:
+          $ref: "#/components/schemas/CarryReason"
+          description: "CONSENT_MISSING, or ART_93_HALF_WAGE_CAP: it does not fit into half of the wage due. It is never split."
+    PayrollDifferenceConsentInput:
+      type: object
+      description: The employee's written consent to take back one attendance difference.
+      required:
+        - employee_id
+        - month
+        - amount
+      properties:
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: "The amount the person saw, below zero: the consent is for this amount only."
+        consent_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+              description: |-
+                The date on the paper he signed, not in the future. Null or left out takes back a consent recorded by
+                mistake.
+            - type: "null"
+        employee_id:
+          type: string
+          format: uuid
+        month:
+          type: string
+          description: "`YYYY-MM`: the month of the changed days, as in `waiting_differences` of the run's attendance."
+          pattern: ^\d{4}-\d{2}$
+      additionalProperties: false
+    CourtDecision:
+      type: object
+      description: |-
+        A court allowed more than half of the wage due to be deducted from one employee (Art. 93). Recorded by HR from
+        the judgment; it is ended, never changed.
+      required:
+        - id
+        - reference
+        - decided_on
+        - month_amount
+        - share_bp
+        - created_at
+        - created_by
+        - ended_at
+      properties:
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        created_by:
+          oneOf:
+            - $ref: "#/components/schemas/EmployeeRef"
+              description: Null for a user without an employee record.
+            - type: "null"
+        decided_on:
+          $ref: "#/components/schemas/CivilDate"
+        ended_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+              description: Since when it no longer counts; null while it does.
+            - type: "null"
+        id:
+          type: string
+          format: uuid
+        month_amount:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+              description: The most that may be deducted in one month, everything together; null when it is a share.
+            - type: "null"
+        reference:
+          type: string
+          description: "The number of the judgment. For payroll staff only: in no notice and no audit row."
+        share_bp:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: The same as a share of the wage due, in basis points; null when it is an amount.
+    CourtDecisionList:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/CourtDecision"
+          description: The newest first; at most one is in force.
+    CourtDecisionInput:
+      type: object
+      required:
+        - reference
+        - decided_on
+      properties:
+        decided_on:
+          $ref: "#/components/schemas/CivilDate"
+          description: Its date, not in the future (IN_THE_FUTURE).
+        month_amount:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+              description: |-
+                Halalas, > 0: the most that may be deducted in one month, everything together. Either this or `share_bp`
+                (`month_amount` ONE_OF_TWO).
+            - type: "null"
+        reference:
+          type: string
+          description: The number of the judgment, 1–120 characters (REQUIRED, TOO_LONG).
+        share_bp:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: "5001–10000 basis points of the wage due (OUT_OF_RANGE): half is allowed without a court."
+          maximum: 10000
+          minimum: 5001
+      additionalProperties: false
+    PayrollSendingStopCode:
+      type: string
+      enum:
+        - DEDUCTIONS_OVER_HALF
+        - CONSENT_MISSING
+        - CONTRACT_ENDED
+    PayrollStopEntry:
+      type: object
+      description: An entry typed by hand that HR can change. The system never does it by itself.
+      required:
+        - entry_id
+        - code
+        - amount
+        - can_split
+        - can_move
+      properties:
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: What it takes this month.
+        can_move:
+          type: boolean
+          description: All of it can be entered in a later month.
+        can_split:
+          type: boolean
+          description: A part can stay in this month and the rest be entered in a later one.
+        code:
+          type: string
+        days:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: Work days, for an entry in days.
+        entry_id:
+          type: string
+          format: uuid
+        name_ar:
+          type:
+            - string
+            - "null"
+          description: The free name. Not sent for a listed type.
+        name_en:
+          type:
+            - string
+            - "null"
+    PayrollSendingStop:
+      type: object
+      description: One reason why the run cannot be sent.
+      required:
+        - employee
+        - code
+        - amount
+        - limit
+        - over_by
+        - entries
+        - contract_ended_on
+        - article_37
+      properties:
+        amount:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+              description: |-
+                DEDUCTIONS_OVER_HALF: everything deducted of the wage due; CONSENT_MISSING: what is taken back without
+                consent. Null for CONTRACT_ENDED.
+            - type: "null"
+        article_37:
+          type: boolean
+          description: |-
+            CONTRACT_ENDED: he is not a Saudi, so Art. 37 applies (the contract is written and has an end date); what it
+            means here is HR's decision.
+        code:
+          $ref: "#/components/schemas/PayrollSendingStopCode"
+        contract_ended_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+              description: "CONTRACT_ENDED: the last day of his last contract. Otherwise null."
+            - type: "null"
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        entries:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayrollStopEntry"
+          description: "DEDUCTIONS_OVER_HALF: the entries that can be split or moved. CONSENT_MISSING: those without a date."
+        limit:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+              description: "DEDUCTIONS_OVER_HALF: the most that may be deducted, by law or by the court decision. Otherwise null."
+            - type: "null"
+        over_by:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+              description: "DEDUCTIONS_OVER_HALF: `amount` less `limit`, what has to wait for another month. Otherwise null."
+            - type: "null"
+    PayrollAllowedByCourt:
+      type: object
+      description: Somebody from whom a run takes more than half of the wage due, because a recorded court decision allows it.
+      required:
+        - employee
+        - amount
+        - half
+        - over_by
+        - decided_on
+      properties:
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: Everything deducted of the wage due.
+        half:
+          $ref: "#/components/schemas/Money"
+          description: Half of the wage due.
+        over_by:
+          $ref: "#/components/schemas/Money"
+          description: "`amount` less `half`."
+        decided_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+              description: "The date of the decision. Null when it was ended since: the lock then refuses the run."
+            - type: "null"
+    PayrollSendingStops:
+      type: object
+      description: Who stops a run from being sent, and from whom it takes more than half with a court decision.
+      required:
+        - items
+        - allowed_by_court
+      properties:
+        allowed_by_court:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayrollAllowedByCourt"
+          description: By employee code, in every status of the run, so whoever approves it sees them too. The number of the judgment is not here. Empty for a run sent before T-0229.
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayrollSendingStop"
+          description: |-
+            By employee code. From the last calculation with the entries and contracts of now; empty when nobody stops
+            it, before the first calculation and when the run was sent.
+    RunWaitingDifference:
+      type: object
+      description: A difference against an employee that the last calculation did not take. It stays owed (T-0229).
+      required:
+        - employee
+        - month
+        - amount
+        - reason
+      properties:
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        month:
+          type: string
+          description: "`YYYY-MM`: the month of the changed days."
+        amount:
+          type: integer
+          format: int64
+          description: "Halalas, below zero: what would be taken."
+        reason:
+          $ref: "#/components/schemas/CarryReason"
+          description: |-
+            CONSENT_MISSING (record the date of his written consent with
+            `/v1/payroll/runs/{run_id}/attendance-differences/consent`) or ART_93_HALF_WAGE_CAP (it does not fit into half of
+            the wage due this month).
     PaidDifference:
       type: object
       description: The differences of one attendance month that a payslip settles.
@@ -25511,6 +26512,11 @@ components:
         - amount
         - difference_ids
       properties:
+        consent_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+              description: "Below zero: the date of the employee's written consent (T-0229). Not sent without one."
+            - type: "null"
         month:
           type: string
           description: "`YYYY-MM`: the month of the changed days."
@@ -25540,6 +26546,11 @@ components:
         - differences
         - repeats_check
       properties:
+        waiting_differences:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunWaitingDifference"
+          description: Differences against employees that this run does not take yet, by employee code (T-0229).
         source:
           $ref: "#/components/schemas/SheetAttendanceSource"
           description: "What the company chose; for a run that was sent, approved or locked: what it was calculated from."
@@ -25640,6 +26651,11 @@ components:
         - month
         - amount
       properties:
+        consent_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+              description: "Below zero: the date of the employee's written consent to this amount. Not sent without one (T-0229)."
+            - type: "null"
         employee:
           $ref: "#/components/schemas/EmployeeRef"
         month:
@@ -25868,6 +26884,13 @@ components:
         - file_count
         - created_at
       properties:
+        consent_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+              description: |-
+                PRIOR_OVERPAYMENT: the date of the employee's written consent to this amount (T-0229). Not sent without one;
+                the run then cannot be sent for approval.
+            - type: "null"
         amount:
           oneOf:
             - $ref: "#/components/schemas/Money"
@@ -25941,6 +26964,14 @@ components:
         - employee_id
         - kind
       properties:
+        consent_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+              description: |-
+                Only with the listed type PRIOR_OVERPAYMENT (else NOT_ALLOWED): the date on the paper in which the employee
+                agreed to give this amount back, not in the future (IN_THE_FUTURE). The entry is saved without it, but the
+                run cannot be sent for approval until it is recorded (T-0229).
+            - type: "null"
         amount:
           oneOf:
             - $ref: "#/components/schemas/Money"
@@ -26025,6 +27056,13 @@ components:
       required:
         - expected_version
       properties:
+        consent_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+              description: |-
+                PRIOR_OVERPAYMENT: the date of the employee's written consent, as in RunEntryInput. It belongs to the amount:
+                another amount without it removes the recorded date.
+            - type: "null"
         amount:
           oneOf:
             - $ref: "#/components/schemas/Money"
@@ -26176,12 +27214,13 @@ components:
         - LOCKED
     SkipReason:
       type: string
-      description: "Why an employee is left out of the file. ALREADY_PAID: his payment is already recorded (T-0150)."
+      description: "Why an employee is left out of the file. ALREADY_PAID: his payment is already recorded (T-0150). WITH_LATER_SALARY: His salary goes with a later one that is not locked yet. Once it is, this month's file has him again (T-0150)."
       enum:
         - NET_NOT_POSITIVE
         - NO_IBAN
         - NO_ID_NUMBER
         - ALREADY_PAID
+        - WITH_LATER_SALARY
     WpsFileInput:
       type: object
       description: "Whom the bank file is for."
@@ -26248,12 +27287,14 @@ components:
           description: "The employee himself, or who recorded the sheet; null for a user without an employee record."
     SalaryPaymentAction:
       type: string
-      description: "What the caller may do with one amount now. RECORD_RECEIPT: Record the sheet the employee signed. UNDO_RECEIPT: Take the recorded sheet back."
+      description: "What the caller may do with one amount now. RECORD_RECEIPT: Record the sheet the employee signed. UNDO_RECEIPT: Take the recorded sheet back. CARRY: Pay it together with the next salary (`…/payments/carry`). UNDO_CARRY: Do not pay it with the next salary: it is due in its own month again (`…/payments/carry/undo`)."
       enum:
         - RECORD
         - UNDO
         - RECORD_RECEIPT
         - UNDO_RECEIPT
+        - CARRY
+        - UNDO_CARRY
     RunPaymentState:
       type: string
       description: "How far the payment of a locked run is. Calculated, never set by hand. NOT_TRACKED: Locked before payments were recorded in the system: no record, and nothing can be recorded. NOT_STARTED: Nobody is paid yet. PARTLY: Some are paid, somebody is still due or says that nothing arrived. DONE: Nobody is due and nobody says that nothing arrived. Employees who have not answered do not count."
@@ -26262,6 +27303,233 @@ components:
         - NOT_STARTED
         - PARTLY
         - DONE
+    OpenDifferenceState:
+      type: string
+      description: >-
+        What a difference waits for, and so what to do. UNDECIDED: HR has not decided it, so decide it on the attendance sheet. NO_RUN: the salary month has no run, so nothing pays or takes it, until somebody creates that run. NOT_IN_RUN: the run of the salary month is open and does not have it yet, so calculate it again. PASSED: the run of the salary month was sent or locked without it; once that run is locked, the next run that is calculated takes it. CONSENT_MISSING: it is against the employee and the run of `run_month` did not take it, because the date of his written consent is not recorded; record it in that run, or in the next one when it is closed. OVER_LIMIT: it is against the employee and did not fit into what may be deducted in `run_month`; it is never split and the next run tries again. FINAL_SETTLEMENT: he left before the salary that would take it and no run covers him, so settle it in his final settlement. IN_RUN: a calculated run has it, and it is settled when that run is locked. NOT_PRICED: the month of the day was not paid from its attendance sheet, so no run can price it: settle it by hand.
+      enum: [UNDECIDED, NO_RUN, NOT_IN_RUN, PASSED, CONSENT_MISSING, OVER_LIMIT, FINAL_SETTLEMENT, IN_RUN, NOT_PRICED]
+    OpenAttendanceDifference:
+      type: object
+      description: >-
+        A changed day that no locked salary has paid or taken.
+      required:
+        - difference_id
+        - legal_entity_id
+        - employee
+        - work_date
+        - month
+        - state
+        - amount
+        - overtime_waiting_minutes
+        - salary_month
+        - run_month
+        - run_id
+        - left_on
+        - since
+        - days_waiting
+      properties:
+        left_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+          description: >-
+            His last working day, when one is recorded.
+        difference_id:
+          type: string
+          format: uuid
+          description: >-
+            `/v1/time/sheet-differences/{id}`.
+        legal_entity_id:
+          type: string
+          format: uuid
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        work_date:
+          $ref: "#/components/schemas/CivilDate"
+        month:
+          type: string
+          description: >-
+            The month of the day (`YYYY-MM`).
+        state:
+          $ref: "#/components/schemas/OpenDifferenceState"
+        amount:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: >-
+            What it is worth now; below zero = to be taken from the employee. Null while the month of the day has no payslip from its attendance sheet, and always with NOT_PRICED.
+        overtime_waiting_minutes:
+          type: integer
+          format: int64
+          description: >-
+            Overtime of the day that nobody accepted or refused; it is not in `amount`.
+        salary_month:
+          type: [string, "null"]
+          description: >-
+            The month whose salary HR added it to (`YYYY-MM`); null with UNDECIDED.
+        run_month:
+          type: [string, "null"]
+          description: >-
+            IN_RUN: the month of the run that has it (`YYYY-MM`). CONSENT_MISSING, OVER_LIMIT: of the latest run that did not take it. NOT_IN_RUN, PASSED: as `salary_month`. Else null.
+        run_id:
+          type: [string, "null"]
+          format: uuid
+          description: >-
+            The run of `run_month`; null when nobody created it yet (only in the month check).
+        since:
+          $ref: "#/components/schemas/Timestamp"
+          description: >-
+            When the change became known.
+        days_waiting:
+          type: integer
+          format: int64
+          description: >-
+            Whole days from `since` to today in Saudi Arabia.
+    OpenDifferenceSum:
+      type: object
+      description: >-
+        How many differences, and their amounts on both sides.
+      required:
+        - count
+        - to_pay
+        - to_take
+        - without_amount
+      properties:
+        count:
+          type: integer
+          format: int64
+        to_pay:
+          $ref: "#/components/schemas/Money"
+          description: >-
+            In favour of employees, 0 or above.
+        to_take:
+          $ref: "#/components/schemas/Money"
+          description: >-
+            Against employees, 0 or below.
+        without_amount:
+          type: integer
+          format: int64
+          description: >-
+            Differences without an amount: they are in no sum.
+    OpenAttendanceDifferencePage:
+      type: object
+      description: >-
+        A page of open differences.
+      required:
+        - sum
+        - items
+        - page
+      properties:
+        sum:
+          $ref: "#/components/schemas/OpenDifferenceSum"
+          description: >-
+            Of everything that matches the filter, on every page.
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/OpenAttendanceDifference"
+          description: >-
+            The oldest day first.
+        page:
+          $ref: "#/components/schemas/PageInfo"
+    OpenSalaryStatus:
+      type: string
+      description: >-
+        Why a salary is in the list. DUE: not paid yet. NOT_RECEIVED: recorded as paid, but the employee says that nothing arrived.
+      enum: [DUE, NOT_RECEIVED]
+    OpenSalary:
+      type: object
+      description: >-
+        The net pay of one locked payslip that the employee does not have yet.
+      required:
+        - payslip_id
+        - run_id
+        - legal_entity_id
+        - month
+        - employee
+        - amount
+        - status
+        - since
+        - days_waiting
+        - is_own
+      properties:
+        payslip_id:
+          type: string
+          format: uuid
+        run_id:
+          type: string
+          format: uuid
+          description: >-
+            The payment is recorded on the payments page of this run.
+        legal_entity_id:
+          type: string
+          format: uuid
+        month:
+          type: string
+          description: >-
+            `YYYY-MM`.
+        employee:
+          $ref: "#/components/schemas/PayslipEmployee"
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: >-
+            The whole net pay.
+        status:
+          $ref: "#/components/schemas/OpenSalaryStatus"
+        since:
+          $ref: "#/components/schemas/Timestamp"
+          description: >-
+            DUE: since the lock, or since the last payment was undone. NOT_RECEIVED: since he said so.
+        days_waiting:
+          type: integer
+          format: int64
+          description: >-
+            Whole days from `since` to today in Saudi Arabia.
+        is_own:
+          type: boolean
+          description: >-
+            The caller's own salary: somebody else records it.
+    OpenSalarySum:
+      type: object
+      description: >-
+        Salaries and their sum. Somebody who is due for two months counts twice.
+      required:
+        - salaries
+        - amount
+      properties:
+        salaries:
+          type: integer
+          format: int64
+        amount:
+          $ref: "#/components/schemas/Money"
+    OpenSalaryPage:
+      type: object
+      description: >-
+        A page of the salaries that are still due. The sums are of everything that matches the filter, on every page.
+      required:
+        - due
+        - not_received
+        - people
+        - items
+        - page
+      properties:
+        due:
+          $ref: "#/components/schemas/OpenSalarySum"
+        not_received:
+          $ref: "#/components/schemas/OpenSalarySum"
+        people:
+          type: integer
+          format: int64
+          description: >-
+            Different employees.
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/OpenSalary"
+          description: >-
+            The oldest month first, then by employee code.
+        page:
+          $ref: "#/components/schemas/PageInfo"
     RunPaymentSum:
       type: object
       description: "People and the sum of their amounts."
@@ -26274,9 +27542,26 @@ components:
           format: int64
         amount:
           $ref: "#/components/schemas/Money"
+    RunPaymentEarlier:
+      type: object
+      description: "The salaries of earlier months that are paid with a run. Always `to_pay` = `due` + `paid` + `not_received`."
+      required:
+        - to_pay
+        - due
+        - paid
+        - not_received
+      properties:
+        to_pay:
+          $ref: "#/components/schemas/RunPaymentSum"
+        due:
+          $ref: "#/components/schemas/RunPaymentSum"
+        paid:
+          $ref: "#/components/schemas/RunPaymentSum"
+        not_received:
+          $ref: "#/components/schemas/RunPaymentSum"
     RunPaymentSummary:
       type: object
-      description: "The payment of a whole run. Always `to_pay` = `due` + `paid` + `not_received`, and the run's `net_total` = `to_pay` + `below_zero`. All zero when `state` is NOT_TRACKED."
+      description: "The payment of a whole run. Always `to_pay` = `due` + `paid` + `not_received` + `with_later`, and the run's `net_total` = `to_pay` + `below_zero`. `earlier` is in none of them. All zero when `state` is NOT_TRACKED."
       required:
         - state
         - to_pay
@@ -26305,6 +27590,12 @@ components:
         below_zero:
           $ref: "#/components/schemas/RunPaymentSum"
           description: "Net pay below zero: nothing is paid, and the system never deducts it later by itself. The amount is the negative sum."
+        with_later:
+          $ref: "#/components/schemas/RunPaymentSum"
+          description: "Salaries of this month that go with a later one, whether they are paid there yet or not. They do not keep this month open."
+        earlier:
+          $ref: "#/components/schemas/RunPaymentEarlier"
+          description: "Unpaid salaries of earlier months that are paid with this one: apart from all the other numbers, but this month is DONE only when they are paid too. Two unpaid months of one person count as two."
     SalaryPayment:
       type: object
       description: "A recorded payment. For HR only: the employee sees PayslipPayment."
@@ -26379,7 +27670,7 @@ components:
           oneOf:
             - $ref: "#/components/schemas/Timestamp"
             - type: "null"
-          description: "DUE only: since when, that is since the lock or since the last undo."
+          description: "DUE only: since when, that is since the lock of its month or since the last undo."
         payment:
           oneOf:
             - $ref: "#/components/schemas/SalaryPayment"
@@ -26401,6 +27692,40 @@ components:
         is_own:
           type: boolean
           description: "The caller's own salary: somebody else records it."
+        run_id:
+          type: string
+          format: uuid
+          description: "The run of this payslip: for a row of `earlier` not the run that was asked for."
+        month:
+          type: string
+          description: "The month of this payslip, `YYYY-MM`."
+        carried:
+          oneOf:
+            - $ref: "#/components/schemas/SalaryCarry"
+            - type: "null"
+          description: "It goes with a later salary; null = it is paid in its own month. With DUE it is not paid yet."
+    SalaryCarry:
+      type: object
+      description: "The salary of a later month that this one is paid with. Not part of that net pay: no insurance, limit or deduction is calculated on it."
+      required:
+        - run_id
+        - month
+        - fixed
+      properties:
+        run_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "The later run; null while the legal entity has no open one."
+        month:
+          type:
+            - string
+            - "null"
+          description: "Its month, `YYYY-MM`; null with `run_id`."
+        fixed:
+          type: boolean
+          description: "That run was sent for approval or locked: this is no longer taken back, and once it is locked the salary is paid on the payments page of that run."
     RunPayments:
       type: object
       description: "The payments of a run."
@@ -26410,6 +27735,13 @@ components:
         - summary
         - items
       properties:
+        methods:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayoutMethod"
+          description: |-
+            How a salary may be paid now (Art. 90): BANK_TRANSFER, and CASH with a recorded exemption. Payments recorded
+            before keep their method.
         run_id:
           type: string
           format: uuid
@@ -26424,6 +27756,11 @@ components:
           items:
             $ref: "#/components/schemas/RunPaymentItem"
           description: "By employee code. The full list: everybody in the run, not in pages. After a change: the changed people. Empty when `summary.state` is NOT_TRACKED."
+        earlier:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunPaymentItem"
+          description: "Unpaid salaries of earlier months that are paid with this one, by employee code. Record them here, in the same save as `items` or apart: each has its own payslip and version. After a change: the changed ones."
     PayslipPayment:
       type: object
       description: "What the owner of a payslip may know about its payment (also shown to HR beside the payslip)."
@@ -26456,6 +27793,32 @@ components:
           type: integer
           format: int32
           description: "Sent back with the answer as `expected_version`."
+        carried:
+          oneOf:
+            - $ref: "#/components/schemas/SalaryCarry"
+            - type: "null"
+          description: "It goes with a later salary; null = it is paid in its own month."
+        earlier:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayslipEarlierSalary"
+          description: "Unpaid salaries of earlier months that are handed over with this one, as they were when this run was locked: under the net pay and not part of it."
+    PayslipEarlierSalary:
+      type: object
+      description: "An unpaid salary of an earlier month that is paid together with this one."
+      required:
+        - run_id
+        - month
+        - amount
+      properties:
+        run_id:
+          type: string
+          format: uuid
+        month:
+          type: string
+          description: "`YYYY-MM`."
+        amount:
+          $ref: "#/components/schemas/Money"
     SalaryPaymentEventKind:
       type: string
       description: "RECEIVED: By the employee himself, or with `received_on` by HR from the signed sheet. NOT_RECEIVED: By the employee himself. RECEIPT_UNDONE: The recorded sheet was taken back."
@@ -26533,6 +27896,47 @@ components:
           items:
             $ref: "#/components/schemas/SalaryPaymentEvent"
           description: "Newest first."
+        carry_steps:
+          type: array
+          items:
+            $ref: "#/components/schemas/SalaryCarryStep"
+          description: "The steps that put it with a later salary or took it back, newest first. Sort them between `events` by `at`."
+    SalaryCarryStepKind:
+      type: string
+      description: "CARRIED: HR put it with the next salary. UNDONE: HR took that back: due in its own month again. NOT_IN_RUN: The later run was sent and he had no payslip in it: due in its own month again. Nobody pressed it."
+      enum:
+        - CARRIED
+        - UNDONE
+        - NOT_IN_RUN
+    SalaryCarryStep:
+      type: object
+      description: "One step of an unpaid salary to a later one, or back."
+      required:
+        - kind
+        - at
+        - by
+        - reason
+        - month
+      properties:
+        kind:
+          $ref: "#/components/schemas/SalaryCarryStepKind"
+        at:
+          $ref: "#/components/schemas/Timestamp"
+        by:
+          oneOf:
+            - $ref: "#/components/schemas/EmployeeRef"
+            - type: "null"
+          description: "Null for NOT_IN_RUN, and for a user without an employee record."
+        reason:
+          type:
+            - string
+            - "null"
+          description: "CARRIED, UNDONE: why."
+        month:
+          type:
+            - string
+            - "null"
+          description: "The month of the later salary, `YYYY-MM`; null when it was never tied to one."
     SalaryPaymentTarget:
       type: object
       description: "One amount of a change, as the caller saw it."
@@ -26543,7 +27947,7 @@ components:
         payslip_id:
           type: string
           format: uuid
-          description: "A payslip of this run."
+          description: "A payslip of this run, or of a row of `earlier` in its payments."
         expected_version:
           type: integer
           format: int32
@@ -26551,7 +27955,7 @@ components:
       additionalProperties: false
     SalaryPaymentInput:
       type: object
-      description: "One payment, or the same payment for several people: one date, one method, one reference. The money was given or sent BEFORE this is saved; the system sends nothing. Refusals name the person as `payslips[n]`, and then nothing is stored: 400 OWN_SALARY, NOT_IN_RUN, DUPLICATE; 409 ALREADY_PAID, NOTHING_TO_PAY, STALE (the row changed since it was read). 400 `payslips` REQUIRED (an empty list) or TOO_MANY."
+      description: "One payment, or the same payment for several people: one date, one method, one reference. The money was given or sent BEFORE this is saved; the system sends nothing. Refusals name the person as `payslips[n]`, and then nothing is stored: 400 OWN_SALARY, NOT_IN_RUN, DUPLICATE; 409 ALREADY_PAID, NOTHING_TO_PAY, CARRIED (it goes with a later salary), STALE (the row changed since it was read). 400 `payslips` REQUIRED (an empty list) or TOO_MANY."
       required:
         - payslips
         - paid_on
@@ -26568,6 +27972,10 @@ components:
           description: "From the first day of the salary month (DATE_BEFORE_MONTH) to today in Saudi Arabia (FUTURE_DATE)."
         method:
           $ref: "#/components/schemas/PayoutMethod"
+          description: |-
+            One of `methods` of the run's payments, else 400 `method`: CHEQUE is NOT_OFFERED, CASH is CASH_NOT_EXEMPT while the
+            company has not recorded the exemption from paying wages through a bank (settings
+            `payroll.cash_exemption_reference` and `payroll.cash_exemption_date`, T-0229).
         reference:
           type:
             - string
@@ -26590,7 +27998,7 @@ components:
       additionalProperties: false
     SalaryPaymentUndoInput:
       type: object
-      description: "Takes recorded payments back: the amounts are due again and the history keeps both steps. It brings no money back. Refusals as in SalaryPaymentInput; 409 STALE also when nothing is recorded any more, 409 RECEIVED_BY_EMPLOYEE when he confirmed it himself, RECEIPT_RECORDED when a signed sheet must be taken back first."
+      description: "Takes recorded payments back: the amounts are due again where they were and the history keeps both steps. It brings no money back. Refusals as in SalaryPaymentInput; 409 STALE also when nothing is recorded any more, 409 RECEIVED_BY_EMPLOYEE when he confirmed it himself, RECEIPT_RECORDED when a signed sheet must be taken back first."
       required:
         - payslips
         - reason
@@ -26609,6 +28017,94 @@ components:
           format: uuid
           description: "As in SalaryPaymentInput."
       additionalProperties: false
+    SalaryCarryInput:
+      type: object
+      description: "These unpaid salaries are paid together with the next one. Paying later means paying late: offer \"pay now\" first. Refusals name the person as `payslips[n]`, and then nothing is stored: 400 OWN_SALARY, NOT_IN_RUN, DUPLICATE; 409 ALREADY_PAID, CARRIED (it already goes with a later salary), NOTHING_TO_PAY, LEAVES_BEFORE (his last day is before the next month: pay it alone), STALE. 400 `payslips` REQUIRED or TOO_MANY."
+      required:
+        - payslips
+        - reason
+        - idempotency_key
+      properties:
+        payslips:
+          type: array
+          items:
+            $ref: "#/components/schemas/SalaryPaymentTarget"
+          description: "1–500 people who are not paid yet."
+        reason:
+          type: string
+          description: "10–300 characters (LENGTH). HR only."
+        idempotency_key:
+          type: string
+          format: uuid
+          description: "As in SalaryPaymentInput."
+      additionalProperties: false
+    CarriedSalary:
+      type: object
+      description: "An unpaid salary of an earlier month, as the later run shows it."
+      required:
+        - payslip_id
+        - run_id
+        - month
+        - employee
+        - amount
+        - version
+        - in_run
+        - can_undo
+      properties:
+        payslip_id:
+          type: string
+          format: uuid
+        run_id:
+          type: string
+          format: uuid
+          description: "Its own run: `POST /v1/payroll/runs/{run_id}/payments/carry/undo` is sent there."
+        month:
+          type: string
+          description: "Its own month, `YYYY-MM`."
+        employee:
+          $ref: "#/components/schemas/PayslipEmployee"
+        amount:
+          $ref: "#/components/schemas/Money"
+        version:
+          type: integer
+          format: int32
+          description: "Sent back as `expected_version`."
+        in_run:
+          type:
+            - boolean
+            - "null"
+          description: "False: he has no payslip in this run, so sending it makes this salary due in its own month again. Null while this run is not calculated."
+        can_undo:
+          type: boolean
+          description: "The caller may take it back now (an open run, not his own salary)."
+    RunCarriedSalaries:
+      type: object
+      description: "The unpaid salaries of earlier months that are paid with a run. They are in none of its totals."
+      required:
+        - run_id
+        - month
+        - people
+        - amount
+        - items
+      properties:
+        run_id:
+          type: string
+          format: uuid
+        month:
+          type: string
+          description: "`YYYY-MM`."
+        people:
+          type: integer
+          format: int64
+          description: "People of `items`, without those who are not in the run (`in_run` false)."
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: "The sum of their amounts."
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/CarriedSalary"
+          description: "By employee code, then month. For a LOCKED run only those not paid yet: its payments page has them all."
     SalaryAnswer:
       type: string
       description: "What the employee says about his salary. RECEIVED: It arrived. He cannot take this back. NOT_RECEIVED: Nothing arrived, also when HR recorded a signed sheet. HR is told at once; he can still confirm later."
@@ -26962,6 +28458,11 @@ components:
             - $ref: "#/components/schemas/Timestamp"
             - type: "null"
           description: When the employee consented to an instalment above the policy share of his wage.
+        consent_check:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/LoanConsentCheck"
+          description: "Whether the employee's consent is needed and there (T-0228). Only of a PENDING or ACTIVE loan with open installments, and only when loans are read or requested; left out otherwise. MISSING: the last approval (decision endpoint) and the payout answer 409 `consent` CONSENT_REQUIRED until a signed paper is on the loan."
         disbursement:
           oneOf:
             - $ref: "#/components/schemas/LoanDisbursement"
@@ -27043,6 +28544,219 @@ components:
           description: Deducted by payroll or settled.
         status:
           $ref: "#/components/schemas/LoanStatus"
+    LoanConsentState:
+      type: string
+      description: "Is the employee's consent needed, and is it there? NOT_NEEDED = all his loans together stay inside the limit; GIVEN = he agreed in the system; SIGNED_PAPER = a signed paper is on the loan; MISSING = no approval, no payout; REFUSED = the employee said no to these figures, so no approval and no payout (409 `consent` CONSENT_REFUSED); WAGE_UNKNOWN = no contract wage today, nothing is refused."
+      enum:
+        - NOT_NEEDED
+        - GIVEN
+        - SIGNED_PAPER
+        - MISSING
+        - REFUSED
+        - WAGE_UNKNOWN
+    LoanConsentCheck:
+      type: object
+      description: What all running loans of the employee take together, against the limit that needs his consent (Art. 92, T-0228).
+      required:
+        - state
+        - month
+        - together
+        - share_bp
+        - limit_bp
+        - ticked_for_him
+      properties:
+        state:
+          $ref: "#/components/schemas/LoanConsentState"
+        month:
+          type: string
+          description: "`YYYY-MM`: the month of this loan in which his loans take the most."
+        together:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: The installments of all his approved loans in that month, this loan included. Null for a reader who is neither the employee nor holds `payroll.run.read` on him (T-0233).
+        share_bp:
+          type:
+            - integer
+            - "null"
+          format: int64
+          description: "`together` in basis points of the monthly contract wage of today; null without a wage."
+        limit_bp:
+          type: integer
+          format: int64
+          description: "Above it the consent is needed, in basis points: the company's limit, at most 1000 (Art. 92)."
+        ticked_for_him:
+          type: boolean
+          description: Somebody else ticked the consent when the loan was requested. It does not count.
+    LoanConsentAnswerKind:
+      type: string
+      enum:
+        - AGREED
+        - REFUSED
+    LoanConsentPart:
+      type: object
+      description: What one loan takes in the month of the question.
+      required:
+        - loan_id
+        - kind
+        - amount
+      properties:
+        loan_id:
+          type: string
+          format: uuid
+        kind:
+          $ref: "#/components/schemas/LoanKind"
+        amount:
+          $ref: "#/components/schemas/Money"
+    LoanConsentFigures:
+      type: object
+      description: "What the employee is asked to agree to. The wage, the sum and his other loans' amounts only for the employee himself and a reader with `payroll.run.read` on him; for everybody else (his manager too) they are null / left out, and the share, the limit and `other_loans` stay (T-0233)."
+      required:
+        - principal
+        - installment
+        - month
+        - together
+        - monthly_wage
+        - share_bp
+        - limit_bp
+        - other_loans
+        - loans
+      properties:
+        principal:
+          $ref: "#/components/schemas/Money"
+          description: The amount of the loan.
+        installment:
+          $ref: "#/components/schemas/Money"
+          description: Its largest open installment.
+        month:
+          type: string
+          description: "`YYYY-MM`: the month in which his running loans take the most."
+        together:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: "What they take in that month, this loan included: the sum of `loans`. Null when hidden."
+        monthly_wage:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: Null when hidden.
+        share_bp:
+          type: integer
+          format: int64
+          description: "`together` in basis points of `monthly_wage`."
+        limit_bp:
+          type: integer
+          format: int64
+        other_loans:
+          type: integer
+          format: int32
+          description: How many of his other running loans have an installment in that month.
+        loans:
+          type: array
+          items:
+            $ref: "#/components/schemas/LoanConsentPart"
+          description: Every running loan of his with an installment in that month, this one included; only this one when hidden.
+    LoanConsentAnswer:
+      type: object
+      description: An answer the employee gave, with the figures he saw.
+      required:
+        - answer
+        - answered_at
+        - figures
+      properties:
+        answer:
+          $ref: "#/components/schemas/LoanConsentAnswerKind"
+        answered_at:
+          $ref: "#/components/schemas/Timestamp"
+        figures:
+          $ref: "#/components/schemas/LoanConsentFigures"
+    LoanConsentQuestion:
+      type: object
+      description: The question of one loan and the answers so far.
+      required:
+        - loan_id
+        - check
+        - can_answer
+        - figures
+        - answers
+      properties:
+        loan_id:
+          type: string
+          format: uuid
+        check:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/LoanConsentCheck"
+          description: As on the loan; null for a loan that is closed or has no open installment.
+        can_answer:
+          type: boolean
+          description: "His consent is missing and the reader is the employee: he can answer now."
+        figures:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/LoanConsentFigures"
+          description: What he would agree to; null without a contract wage or an open installment.
+        answers:
+          type: array
+          items:
+            $ref: "#/components/schemas/LoanConsentAnswer"
+          description: His answers, the last one first. One that no longer counts (the figures changed) stays here.
+    LoanConsentInput:
+      type: object
+      description: "The employee's answer, with the figures he saw (`figures` of the question)."
+      required:
+        - answer
+        - installment
+        - together
+        - share_bp
+      properties:
+        answer:
+          $ref: "#/components/schemas/LoanConsentAnswerKind"
+        installment:
+          $ref: "#/components/schemas/Money"
+        together:
+          $ref: "#/components/schemas/Money"
+        share_bp:
+          type: integer
+          format: int64
+      additionalProperties: false
+    LoanMissingConsent:
+      type: object
+      description: A running loan that takes more than the limit without a consent.
+      required:
+        - loan_id
+        - employee
+        - kind
+        - stage
+        - open_amount
+        - check
+      properties:
+        loan_id:
+          type: string
+          format: uuid
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        kind:
+          $ref: "#/components/schemas/LoanKind"
+        stage:
+          $ref: "#/components/schemas/LoanStage"
+          description: AWAITING_PAYOUT (its payout is refused) or REPAYING (it goes on as it is).
+        open_amount:
+          $ref: "#/components/schemas/Money"
+          description: The installments not deducted yet.
+        check:
+          $ref: "#/components/schemas/LoanConsentCheck"
+    LoanMissingConsentList:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/LoanMissingConsent"
+          description: By employee code, then the oldest loan first.
     LoanInput:
       type: object
       description: A new loan or advance request.
@@ -27056,7 +28770,7 @@ components:
           type:
             - boolean
             - "null"
-          description: The employee agrees to an instalment above the policy share of his wage (stored with the time).
+          description: "The employee agrees that his loans take more of his wage than the limit (stored with the time). Counts only when he sends the request himself: for somebody else it is not stored (T-0228)."
         employee_id:
           type:
             - string
@@ -27575,7 +29289,7 @@ components:
             $ref: "#/components/schemas/EligibilityCheck"
         consent_required:
           type: boolean
-          description: The instalment is above the policy share of the wage, so the employee's written consent is asked for.
+          description: "With his other open loans he would pay back more of his wage in a month than the limit (the company's, at most 10 %), so his consent is needed: sent by himself as `consent`, or a signed paper on the loan. Without it the loan is neither approved nor paid out (T-0228)."
         eligible:
           type: boolean
           description: No FAIL line.
@@ -27845,6 +29559,9 @@ components:
           $ref: "#/components/schemas/Money"
         ok:
           type: boolean
+        consent_missing:
+          type: boolean
+          description: "HR cannot save this plan: it takes more than before, above the limit, and the employee's consent is missing (409 `consent` CONSENT_REQUIRED, T-0228). He can ask for the plan himself."
     SettleEffect:
       type: string
       description: "A partial payment settles the LAST installments first (FEWER_INSTALLMENTS) or lowers every remaining one (SMALLER_INSTALLMENTS)."
@@ -28091,7 +29808,9 @@ components:
             type: string
           description: |-
             NO_CONTRACT, NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
-            CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED.
+            CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED,
+            ATTENDANCE_DIFFERENCES_OPEN (changed attendance days that no run has: see `GET /v1/payroll/open-differences?employee_id=`;
+            they are not in `net_amount`).
     SettlementDocument:
       type: object
       description: |-
@@ -28728,6 +30447,28 @@ components:
           $ref: "#/components/schemas/CivilDate"
           description: On or after the assignment date, not after today.
       additionalProperties: false
+    CustodyToldInput:
+      type: object
+      description: Record that the employee was told of the charge outside the system.
+      required:
+        - told_on
+        - told_via
+      properties:
+        told_on:
+          $ref: "#/components/schemas/CivilDate"
+          description: "The day it was handed to him: on or after the day of the decision, not after today. His time to object starts here."
+        told_via:
+          $ref: "#/components/schemas/CustodyToldVia"
+          description: "Not OPENED: that is recorded when he opens the case himself."
+      additionalProperties: false
+    CustodyToldVia:
+      type: string
+      description: How the employee was told of the charge.
+      enum:
+        - OPENED
+        - SIGNED_PAPER
+        - REGISTERED_MAIL
+        - EMAIL
     CustodyDamageCase:
       type: object
       description: A damaged, lost or incomplete item and what it costs the employee.
@@ -28778,6 +30519,11 @@ components:
           oneOf:
             - $ref: "#/components/schemas/Timestamp"
             - type: "null"
+        court_deadline:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+              description: The last day to go to the labour court (15 working days after he was told, Art. 91).
+            - type: "null"
         created_at:
           $ref: "#/components/schemas/Timestamp"
         decided_at:
@@ -28808,12 +30554,19 @@ components:
           format: uuid
         estimated_cost:
           $ref: "#/components/schemas/Money"
+        file_count:
+          type: integer
+          format: int64
+          description: Papers and photos of the case that can be opened or are being checked (`GET /v1/files`, owner `custody_damage_case`).
         id:
           type: string
           format: uuid
         in_payroll:
           $ref: "#/components/schemas/Money"
           description: Held by a payroll run that is not locked yet.
+        may_answer:
+          type: boolean
+          description: "The person who reads this may answer the open objection: he manages damage cases, it is not his own case, and he did not decide the charge."
         may_object:
           type: boolean
           description: The employee may still object today (once per case).
@@ -28824,7 +30577,7 @@ components:
         objection_deadline:
           oneOf:
             - $ref: "#/components/schemas/CivilDate"
-              description: The last day to object.
+              description: The last day to object inside the company; null until he was told.
             - type: "null"
         paid_amount:
           oneOf:
@@ -28847,6 +30600,15 @@ components:
           description: "Still to pay: due, less deducted and paid (0 once the case is closed)."
         status:
           $ref: "#/components/schemas/CustodyDamageStatus"
+        told_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+              description: The day he was told of the charge; null = not yet, so his time to object has not started and nothing is deducted.
+            - type: "null"
+        told_via:
+          oneOf:
+            - $ref: "#/components/schemas/CustodyToldVia"
+            - type: "null"
         waive_reason:
           type:
             - string
@@ -29371,6 +31133,10 @@ components:
           type: integer
           format: int64
           description: Hand-overs the employee has not confirmed.
+        charges_not_told:
+          type: integer
+          format: int64
+          description: "Charges the employee was not told of yet: his time to object has not started."
         damage_undecided:
           type: integer
           format: int64
@@ -29399,6 +31165,10 @@ components:
           type: integer
           format: int64
           description: Approved requests for an item that wait for the hand-over.
+        returns_without_case:
+          type: integer
+          format: int64
+          description: Items returned damaged, lost or incomplete without a damage case.
     CustodyTransfer:
       type: object
       description: Both sides of a transfer.

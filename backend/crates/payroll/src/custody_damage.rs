@@ -54,15 +54,19 @@ pub(crate) fn only_waits(line: &CarriedLine) -> bool {
 }
 
 /// The day on which a run is compared with its inputs: `today`, but not later than the first day until which a
-/// charge waits on its payslips. So a window that ends between the calculation and the lock does not refuse
+/// charge waits on its payslips, nor than the day it was calculated when a charge waits there because he was
+/// not told. So a window that ends between the calculation and the lock does not refuse
 /// the run: the charge is left to the next calculation.
-pub(crate) fn compared_on(stored: &[Payslip], today: NaiveDate) -> NaiveDate {
+pub(crate) fn compared_on(
+    stored: &[Payslip],
+    calculated_on: Option<NaiveDate>,
+    today: NaiveDate,
+) -> NaiveDate {
     stored
         .iter()
         .flat_map(|p| &p.facts.carried_forward)
         .filter(|line| line.reason == CarryReason::ObjectionWindow)
-        .filter_map(|line| line.until)
-        .map(|until| until.as_naive())
+        .filter_map(|line| line.until.map(|until| until.as_naive()).or(calculated_on))
         .fold(today, NaiveDate::min)
 }
 
@@ -76,7 +80,7 @@ pub(crate) fn carried(held: &Held, has_contract: bool) -> Vec<CarriedLine> {
     let waiting = held
         .waiting
         .iter()
-        .map(|&(amount, until)| (amount, CarryReason::ObjectionWindow, Some(until)));
+        .map(|&(amount, until)| (amount, CarryReason::ObjectionWindow, until));
     [
         (held.over_cap, cap, None),
         (held.over_budget, CarryReason::Art93HalfWageCap, None),
@@ -128,7 +132,7 @@ mod tests {
             over_cap: 10,
             over_budget: 0,
             objected: 20,
-            waiting: vec![(30, NaiveDate::from_ymd_opt(2026, 12, 31).unwrap())],
+            waiting: vec![(30, NaiveDate::from_ymd_opt(2026, 12, 31)), (40, None)],
         };
         assert_eq!(line(&held), Some(("CUSTODY_DAMAGE".to_owned(), 5)));
         assert_eq!(line(&Held::default()), None);
@@ -143,7 +147,8 @@ mod tests {
             [
                 (10, CarryReason::Art91MonthlyDamageCap),
                 (20, CarryReason::ObjectionPending),
-                (30, CarryReason::ObjectionWindow)
+                (30, CarryReason::ObjectionWindow),
+                (40, CarryReason::ObjectionWindow)
             ]
         );
         assert_eq!(reasons(false)[0].1, CarryReason::NoContract);

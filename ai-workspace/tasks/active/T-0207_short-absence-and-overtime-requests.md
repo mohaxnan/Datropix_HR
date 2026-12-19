@@ -182,6 +182,11 @@ Request facts: `work_date`, `minutes`, `worked_minutes` (only when the day was o
   `time/sheet/sheetModel.test.ts` 17, `time/sheet/confirm.test.tsx` 53, `time/shortAbsence.test.tsx` 14, `approvals/requestFacts.test.tsx` 32,
   `approvals/startsInModule.test.tsx` 15, `approvals/onBehalf.test.tsx` 29, `tasks/admin/path.test.tsx` 8, `lib/myPermissions.test.tsx` 7,
   `packages/i18n/test/i18n.test.ts` 32. Not run: the full web suite, the build and bundle budget, a real browser.
+- Slice 2, server, merge of main (2026-12-19, merge commit 2a321b96): 8 conflicts, both sides kept (list in the commit). 0064 SQL hash
+  `cb201a39881bfe2e` recomputed after the merge = the signed one; main ends at 0062, #543 takes 0063. `rustfmt --check` clean on the changed
+  Rust files; client regenerated (`npm run generate` in contracts/tools). No local cargo (another agent may compile); CI is the test.
+  CI of b28a4265: only the gapless-migrations test red (0063 not yet on main). Second merge of main (62f7a1bb: 0063, #553, #556, #557):
+  `NotificationKind::ALL` 57 (counted), `delete_entry` gets the entry version, 0064 hash unchanged, client regenerated.
 
 ## Log
 - 2026-12-16 claude-research: card created at claude-orch's order. Nothing built or run.
@@ -197,3 +202,5 @@ Request facts: `work_date`, `minutes`, `worked_minutes` (only when the day was o
 - 2026-12-19 claude-web: web part of slice 2 built on the server branch (#544 @ 69b2a2eb); in review, lands with #544 (merge #544 first).
   origin/main was NOT merged in: #544 conflicts with main in 8 files, one of them real code (`attendance/src/sheet/differences.rs`: main's
   `salary_month` against slice 2's `check_fields`). That merge belongs to claude-backend; issue 2026-12-19_t0207-s2-main-conflict.
+- 2026-12-19 claude-backend: main merged into #544 (issue 2026-12-19_t0207-s2-main-conflict, raised by claude-web on PR #554); the web
+  branch merges the new head of #544.

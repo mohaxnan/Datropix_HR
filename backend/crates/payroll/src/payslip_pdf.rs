@@ -15,6 +15,7 @@ use tenancy::settings::OvertimeDayRule;
 use uuid::Uuid;
 
 use crate::calc::{LineKind, LineUnit, OvertimeBasis, PayLine};
+use crate::payments::PayslipEarlierSalary;
 use crate::payslips::{CarryReason, Payslip};
 use crate::runs::{PayrollRun, RunStatus};
 use crate::work_days::WorkDays;
@@ -458,12 +459,20 @@ pub fn layout_inputs(
                 }
                 (CarryReason::Art93HalfWageCap, true) => "حد نصف الأجر (المادة 93)",
                 (CarryReason::Art93HalfWageCap, false) => "half-wage cap (Labour Law Art. 93)",
+                (CarryReason::ObjectionWindow, true) if c.until.is_none() => {
+                    "لم يُبلَّغ الموظف بالمبلغ بعد"
+                }
+                (CarryReason::ObjectionWindow, false) if c.until.is_none() => {
+                    "the employee was not told of it yet"
+                }
                 (CarryReason::ObjectionWindow, true) => "يمكن الاعتراض عليه حتى",
                 (CarryReason::ObjectionWindow, false) => "objection possible until",
                 (CarryReason::ObjectionPending, true) => "اعتراض قيد النظر",
                 (CarryReason::ObjectionPending, false) => "objection pending",
                 (CarryReason::NoContract, true) => "لا يوجد عقد سارٍ في هذا الشهر",
                 (CarryReason::NoContract, false) => "no contract in force this month",
+                (CarryReason::ConsentMissing, true) => "بانتظار موافقة خطية",
+                (CarryReason::ConsentMissing, false) => "waiting for written consent",
             };
             let until = c.until.map_or_else(String::new, |day| {
                 format!(" {}", documents::format_date(day.as_naive()))
@@ -538,6 +547,32 @@ pub fn layout_inputs(
         } else {
             format!("Generated {} · Ref. {}", documents::format_date(generated_on), reference(payslip.id))
         },
+    })
+}
+
+/// What is handed over beside the net pay (T-0150): the unpaid salaries of earlier months, and the sum. A net below zero
+/// is never taken from them.
+fn earlier_inputs(earlier: &[PayslipEarlierSalary], net: i64, language: PayslipLanguage) -> Value {
+    let money = documents::format_money;
+    let rows: Vec<[String; 2]> = earlier
+        .iter()
+        .map(|one| {
+            let month = month_name(&one.month, language);
+            let label = match language {
+                PayslipLanguage::Ar => format!("راتب {month}، لم يُصرف في وقته"),
+                PayslipLanguage::En => format!("Salary of {month}, not paid on time"),
+            };
+            [label, money(one.amount.halalas())]
+        })
+        .collect();
+    let total = net.max(0) + earlier.iter().map(|one| one.amount.halalas()).sum::<i64>();
+    json!({
+        "rows": rows,
+        "total_label": match language {
+            PayslipLanguage::Ar => "المبلغ الذي يُصرف",
+            PayslipLanguage::En => "Amount paid out",
+        },
+        "total": money(total),
     })
 }
 
@@ -757,11 +792,17 @@ pub async fn prepare_file(
     today: NaiveDate,
 ) -> Result<Prepared, AppError> {
     let (company_ar, company_en) = company_of(tx, run).await?;
+    let people: Vec<Uuid> = payslips.iter().map(|p| p.employee_id).collect();
+    let earlier = crate::carry::paid_with(tx, &[run.id], &people).await?;
     let mut slips = Vec::with_capacity(payslips.len());
     for payslip in payslips {
         let company = (company_ar.clone(), company_en.clone());
         let header = header_of(tx, payslip, run, company).await?;
-        slips.push(layout_inputs(payslip, run, &header, language, today));
+        let mut slip = layout_inputs(payslip, run, &header, language, today);
+        if let Some(earlier) = earlier.get(&(run.id, payslip.employee_id)) {
+            slip["earlier"] = earlier_inputs(earlier, payslip.net_amount.halalas(), language);
+        }
+        slips.push(slip);
     }
     let file_name = match payslips {
         [one] => format!("payslip-{}-{}.pdf", run.month, reference(one.id)),
@@ -896,6 +937,7 @@ mod tests {
             facts: PayslipFacts {
                 employment: None,
                 attendance: None,
+                deduction_limit: None,
                 absent_days: 0,
                 late_minutes: 0,
                 unpaid_leave_days: 0,

@@ -46,8 +46,9 @@ pub struct Held {
     pub over_budget: i64,
     /// Carried: his objection is open.
     pub objected: i64,
-    /// Not taken yet: he may still object up to and including that day. One per charge.
-    pub waiting: Vec<(i64, NaiveDate)>,
+    /// Not taken yet: he may still object up to and including that day; without a day he was not told of the
+    /// charge yet. One per charge.
+    pub waiting: Vec<(i64, Option<NaiveDate>)>,
 }
 
 /// Splits one employee's due charges (oldest first) between this month and later (pure). Returns the
@@ -101,7 +102,8 @@ pub async fn deciders_of_run(tx: &mut TenantTx, run_id: Uuid) -> Result<Vec<Uuid
 }
 
 /// Holds for `run_id` (month starting `month_start`) the due charges of the employees in `limits`. Nothing
-/// of a charge he may still object to on `today` is held, unless his objection was already answered.
+/// of a charge he was not told of, or may still object to on `today`, is held, unless his objection was
+/// already answered.
 pub async fn hold_for_run(
     tx: &mut TenantTx,
     run_id: Uuid,
@@ -112,12 +114,16 @@ pub async fn hold_for_run(
     let tenant = *tx.tenant().tenant_id.as_uuid();
     release_run(tx, run_id).await?;
     let employees: Vec<Uuid> = limits.keys().copied().collect();
-    let rows: Vec<(Uuid, Uuid, i64, bool, Option<NaiveDate>)> = sqlx::query_as(
+    // (case, employee, remaining, objection open, waits, last day to object when he was told)
+    let rows: Vec<(Uuid, Uuid, i64, bool, bool, Option<NaiveDate>)> = sqlx::query_as(
         "SELECT id, employee_id, due_amount - deducted_total, coalesce(objection_status = 'SUBMITTED', false), \
-                CASE WHEN answered_at IS NULL AND objection_deadline >= $4 THEN objection_deadline END \
+                answered_at IS NULL AND (told_on IS NULL OR objection_deadline >= $4), \
+                CASE WHEN told_on IS NOT NULL THEN objection_deadline END \
          FROM custody_damage_cases \
          WHERE tenant_id = $1 AND status = 'CHARGED' AND recovery = 'PAYROLL' AND payroll_run_id IS NULL \
-           AND due_amount > deducted_total AND deduct_month <= $2 AND employee_id = ANY($3) \
+           AND due_amount > deducted_total AND employee_id = ANY($3) \
+           AND CASE WHEN told_on IS NULL THEN date_trunc('month', decided_at AT TIME ZONE 'Asia/Riyadh')::date \
+                    ELSE deduct_month END <= $2 \
          ORDER BY employee_id, deduct_month, created_at, id FOR UPDATE",
     )
     .bind(tenant)
@@ -129,10 +135,10 @@ pub async fn hold_for_run(
     .map_err(query_failed("read due custody charges"))?;
     let mut due: HashMap<Uuid, Vec<(Uuid, i64)>> = HashMap::new();
     let mut out: HashMap<Uuid, Held> = HashMap::new();
-    for (id, employee, remaining, open, may_object_until) in rows {
+    for (id, employee, remaining, open, waits, until) in rows {
         if open {
             out.entry(employee).or_default().objected += remaining;
-        } else if let Some(until) = may_object_until {
+        } else if waits {
             let waiting = &mut out.entry(employee).or_default().waiting;
             waiting.push((remaining, until));
         } else {

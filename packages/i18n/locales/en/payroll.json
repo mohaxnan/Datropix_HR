@@ -172,7 +172,9 @@
     "retry": "Try again",
     "changed": "The run changed after this request. The numbers here are the ones sent with the request.",
     "notInRequest": "The run was opened for changes after this request, so anything the request itself doesn't hold is not shown here. Open the run to see its current figures.",
-    "returned": "The run itself is corrected, then sent for approval as a new request. This request is not sent again; its history is kept."
+    "returned": "The run itself is corrected, then sent for approval as a new request. This request is not sent again; its history is kept.",
+    "earlierPeople": "Also paid: employees with an unpaid earlier salary",
+    "earlierTotal": "Their total, not part of the net"
   },
   "totals": {
     "label": "Run totals",
@@ -425,9 +427,9 @@
     "NO_CONTRACT": "No contract in force this month.",
     "PENALTIES_OVER_MONTHLY_CAP": "Penalties exceed five days’ wage: the rest is carried to next month (Art. 70).",
     "DEDUCTIONS_OVER_HALF_WAGE": "Deductions exceed half the wage: installments or penalties are carried to next month (Art. 93).",
-    "MANUAL_DEDUCTIONS_OVER_HALF_WAGE": "The deductions entered by hand in this run alone exceed half the wage. Review them; the system did not cut them.",
+    "MANUAL_DEDUCTIONS_OVER_HALF_WAGE": "The deductions entered by hand in this run alone are more than half the wage, and the system does not lower them by itself. The run cannot be sent for approval before they are split or moved to a later month, unless a court decision is recorded.",
     "DEDUCTED_DAYS_MAY_REPEAT": "Days were deducted by hand for this employee, who also has absence or unpaid leave this month. Check that the same day is not deducted twice.",
-    "CUSTODY_CHARGE_WAITS": "A charge for a damaged or lost custody item is not deducted in this run: the employee may still object until the day shown with the carried amounts. The first calculation after that day can take it.",
+    "CUSTODY_CHARGE_WAITS": "A charge for a damaged or lost custody item is not deducted in this run: the employee was not told of it yet, or may still object. The reason stands with the carried amounts, with the last day to object once his time has started.",
     "UNPAID_DAYS_OVER_EMPLOYMENT": "The days deducted by hand, absence and unpaid leave add up to more than the days this person was employed this month. Review the days deducted by hand.",
     "ATTENDANCE_NOT_PRICED": "Some attendance changed no pay. {{items}}. Review it before approval.",
     "NO_ATTENDANCE_RECORDED": "Nobody in this run has a punch this month, so attendance was not used and nothing was deducted for it. If you have an attendance file, import it and calculate again.",
@@ -438,6 +440,7 @@
     "OVERTIME_TWICE": "This employee has overtime accepted on the attendance sheet and overtime entered by hand in this run. Both are paid. Delete the entry if it is for the same hours.",
     "ADDED_DAYS_MAY_REPEAT": "Days were added by hand, and an attendance difference in this salary pays a day back. Check that the same day is not paid twice.",
     "ATTENDANCE_DIFFERENCE_NOT_PAID": "An attendance difference was added to this salary, but its month was not paid from the attendance sheet, so nothing was paid or taken for it. Settle it by hand.",
+    "ATTENDANCE_DIFFERENCE_NEEDS_CONSENT": "An attendance difference against this employee is not taken: the date of his written consent is not recorded. It waits and is not lost. Record the date, then calculate again.",
     "NET_NEGATIVE": "Deductions are larger than the salary, so the net is below zero. Review the deductions before approval."
   },
   "payments": {
@@ -452,7 +455,8 @@
       "RECEIVED": "Paid, receipt confirmed",
       "NOT_RECEIVED": "Says not received",
       "HANDED_OVER": "Paid",
-      "NOTHING_TO_PAY": "Nothing to pay"
+      "NOTHING_TO_PAY": "Nothing to pay",
+      "CARRIED": "With a later salary"
     },
     "state": {
       "NOT_TRACKED": "Payment not followed",
@@ -464,7 +468,9 @@
     "statusLabel": "Payment",
     "tabs": "Payment status",
     "tab": {
+      "denied": "Say not received",
       "due": "Not paid yet",
+      "later": "With a later salary",
       "paid": "Paid",
       "none": "Nothing to pay",
       "all": "All"
@@ -497,7 +503,7 @@
     },
     "referenceHint": "One number for everyone selected is enough, such as the bank's batch number.",
     "why": "Why was it not paid through a bank?",
-    "whyHint": "By law wages are paid through a bank as a rule. Only HR sees the reason.",
+    "whyHint": "Paid in cash under the exemption recorded in the settings. The reason is for HR only.",
     "note": "Note (optional)",
     "noteHint": "For HR only; the employee doesn't see it.",
     "employeeSees": "The employee will see that the salary of {{month}} was paid on {{date}}.",
@@ -519,8 +525,8 @@
       "reason": "Reason",
       "hint": "For HR only.",
       "save": "Undo the record",
-      "done": "The payment record is undone; the amount is not paid yet.",
-      "doneMany": "Payment records undone: {{n}}. Still unpaid: {{still}}."
+      "doneMany": "Payment records undone: {{n}}. Still unpaid: {{still}}.",
+      "doneOne": "The payment record is undone; the amount is not paid yet."
     },
     "refused": {
       "title": "Nothing was saved.",
@@ -532,7 +538,22 @@
       "NOT_TRACKED": "This month was locked before payment records existed, so nothing can be recorded in it.",
       "KEY_REUSED": "Your earlier try was saved although the answer never came. Close this window and check the list.",
       "TOO_MANY": "You can record {{max}} employees at a time. Choose fewer, then record the others.",
-      "someone": "Nothing was saved: somebody else recorded one of these payments at the same moment. The list is up to date now; press save again for the others."
+      "someone": "Nothing was saved: somebody else recorded one of these payments at the same moment. The list is up to date now; press save again for the others.",
+      "NOT_IN_RUN": "{{name}} is not in this run.",
+      "DUPLICATE": "{{name}} is named twice. Close this window and choose again.",
+      "RECEIVED_BY_EMPLOYEE": "{{name}} confirmed receipt on {{at}}, so this record can't be undone.",
+      "RECEIPT_RECORDED": "A signed sheet is recorded for {{name}}. Undo the sheet first.",
+      "ALREADY_RECEIVED": "The receipt of {{name}} is recorded already.",
+      "SHEET_BEFORE_PAYMENT": "{{name}} was paid on {{date}}, so the sheet can't be signed before that.",
+      "SHEET_BEFORE_DENIAL": "{{name}} said on {{at}} that nothing was received. A sheet signed that day or later is needed.",
+      "SHEET_BEFORE_OLD_DENIAL": "{{name}} said before that the salary of this month did not arrive. A sheet signed that day or later is needed; the date is in the payment history.",
+      "CARRIED": "The salary of {{name}} goes with the salary of {{month}}. Take that back first to pay it now.",
+      "CARRIED_NEXT": "The salary of {{name}} goes with the next salary. Take that back first to pay it now.",
+      "CARRY_FIXED": "{{name}}: the salary of {{month}} was sent for approval or locked, so this can't be taken back. The amount is paid with it.",
+      "CARRY_FIXED_NEXT": "{{name}}: the later salary was sent for approval or locked, so this can't be taken back. The amount is paid with it.",
+      "LEAVES_BEFORE": "The last working day of {{name}} is before the next month, so there is no next salary. Pay the amount on its own.",
+      "NO_OPEN_RUN": "The next salary of this legal entity was sent for approval or locked, so nothing can be added to it. Pay this amount on its own now.",
+      "STALE_CARRY": "The salary of {{name}} changed after you opened the page: it no longer goes with this one, or it changed in another way. The list is up to date now."
     },
     "unsure": "The connection was lost before the answer came, and we don't know whether this was saved. Press the button again: nothing is recorded twice.",
     "error": {
@@ -540,16 +561,21 @@
       "DATE_BEFORE_MONTH": "The date is before the month of the salary.",
       "REFERENCE_REQUIRED": "Enter the transfer or cheque number.",
       "METHOD_REASON_REQUIRED": "Say why it was not paid through a bank.",
-      "reasonShort": "Write a reason of at least 10 characters."
+      "reasonShort": "Write a reason of at least 10 characters.",
+      "CASH_NOT_EXEMPT": "Cash cannot be recorded: the number or the date of the exemption is missing in the payroll settings. Nothing was saved.",
+      "NOT_OFFERED": "This way of payment is no longer offered. Choose another one. Nothing was saved.",
+      "SHEET_FUTURE": "The sheet can't be signed after today.",
+      "SHEET_EARLY": "This date is before the payment or before the objection. Enter an allowed date."
     },
     "history": "History",
     "event": {
       "RECORDED": "{{name}} recorded the payment directly",
-      "RECEIVED": "Receipt confirmed, recorded by {{name}}",
+      "RECEIVED": "{{name}} confirmed that the money arrived",
       "NOT_RECEIVED": "{{name}} said that nothing was received",
-      "RECEIPT_UNDONE": "{{name}} took the record of the receipt back",
+      "RECEIPT_UNDONE": "{{name}} undid the signed sheet",
       "UNDONE": "{{name}} undid the payment record",
-      "LOCKED": "The run was locked, the amount is"
+      "LOCKED": "The run was locked, the amount is",
+      "RECEIVED_SHEET": "{{name}} recorded a sheet the employee signed on {{date}}"
     },
     "undoneWhy": "Reason: {{text}}",
     "notBank": "Not paid through a bank: {{text}}",
@@ -557,7 +583,103 @@
     "chosenSum": "Sum of those chosen:",
     "bankFile": "Bank file for those chosen",
     "noAccount": "Chosen people without a recorded bank account ({{n}}) won't be in the bank file.",
-    "entryHasDue": "This employee has an earlier salary that is still unpaid. If you mean that one, don't add it here or it is paid twice. Use “Pay salaries”."
+    "entryHasDue": "This employee has an earlier salary that is still unpaid. If you mean that one, don't add it here or it is paid twice. Use “Pay salaries”.",
+    "bankOnly": "Salaries are paid through a bank. Cash is offered once the number and date of the exemption are recorded in the payroll settings.",
+    "toExemption": "Open the setting",
+    "runDenied": "Every salary is recorded as paid, but some employees say that the money did not arrive. Open \"Pay salaries\" and look at them.",
+    "deniedLeft": "Say not received ({{n}})",
+    "denied": {
+      "title_one": "1 employee says that the salary did not arrive:",
+      "title_other": "{{count}} employees say that the salary did not arrive:",
+      "since": "Said on {{at}} that nothing arrived",
+      "wrote": "Wrote: {{text}}",
+      "more": "and others ({{n}})",
+      "open": "Look at them now",
+      "next": "Check with the employee and the bank first, then record what really happened.",
+      "way": {
+        "arrived": "The money arrived later: the employee confirms it on his own page, or signs a new sheet and you record it here. A sheet older than his objection is not accepted.",
+        "notSent": "The money was not sent, or the transfer came back: undo the payment record, then pay him and record the payment again."
+      },
+      "empty": "Nobody says that the salary of this month did not arrive."
+    },
+    "receipt": {
+      "open": "Record the signed sheet",
+      "openNew": "Record a newly signed sheet",
+      "title": "Record the signed sheet for {{month}}",
+      "titleOne": "Record the signed sheet for {{month}}: {{name}}",
+      "text": "It means that the money arrived and they signed for it. Every employee is told, and can still say that nothing arrived.",
+      "denied": "These employees said that nothing arrived. The sheet must be signed on the day they said so, or later:",
+      "date": "Date signed",
+      "dateHint": "From {{date}} to today.",
+      "save": "Record the receipt",
+      "done": "The signed sheet is recorded. Number: {{n}}.",
+      "doneOne": "The signed sheet is recorded.",
+      "waiting": "Waiting for the employee to confirm",
+      "noLogin": "No login: record the signed sheet",
+      "byHim": "Confirmed by the employee on {{at}}",
+      "byHr": "Recorded by {{name}} from a sheet signed on {{date}}",
+      "awaiting_one": "Waiting for 1 employee to confirm",
+      "awaiting_other": "Waiting for {{count}} employees to confirm"
+    },
+    "receiptUndo": {
+      "open": "Undo the signed sheet",
+      "title": "Undo the signed sheet for {{month}}?",
+      "titleOne": "Undo the signed sheet for {{month}}: {{name}}?",
+      "text": "The payment stays recorded, and the receipt goes back to what it was before the sheet. Whoever said that nothing arrived shows so again.",
+      "save": "Undo the sheet",
+      "done": "The signed sheet was undone. Number: {{n}}.",
+      "doneOne": "The signed sheet was undone."
+    },
+    "carry": {
+      "open": "Pay with the next salary",
+      "title": "Pay the salaries of {{month}} with the next one?",
+      "titleOne": "Pay the salary of {{name}} with the next one?",
+      "warn": "This means the salary of {{month}} arrives late. It is better to pay it now.",
+      "now": "Pay it now",
+      "text": "SAR {{amount}} will be paid with the salary of {{next}}, on its own line. It is not part of the net of {{next}}, and no social insurance or deduction is calculated on it.",
+      "textWait": "There is no later salary of this legal entity yet. SAR {{amount}} will be paid with the first one that is created, on its own line, and not as part of its net.",
+      "textAny": "SAR {{amount}} will be paid with the next salary, on its own line. It is not part of that net, and no social insurance or deduction is calculated on it.",
+      "later": "With the salary of {{next}}",
+      "laterAny": "With the next salary",
+      "reason": "Why is it not paid now?",
+      "done": "Put with the next salary: {{n}}. Still unpaid in this month: {{still}}.",
+      "doneOne": "This salary goes with the next one now.",
+      "with": "With the salary of {{month}}",
+      "paidWith": "paid with the salary of {{month}}",
+      "waiting": "With the next salary: there is no later run yet",
+      "fixed": "(that run was sent, so this is fixed)",
+      "nextAny": "the next salary"
+    },
+    "carryUndo": {
+      "open": "Pay in its own month",
+      "title": "Take the salaries of {{month}} back from the next one?",
+      "titleOne": "Take the salary of {{month}} back from the next one: {{name}}?",
+      "text": "The salary of {{month}} is due again in its own month, and is paid from its own payments page. The history keeps both steps.",
+      "save": "Take it back",
+      "done": "Taken back from the next salary: {{n}}. Still unpaid in this month: {{still}}.",
+      "doneOne": "Taken back: the salary is due in its own month again."
+    },
+    "carryStep": {
+      "CARRIED": "{{name}} put it with the salary of {{month}}",
+      "UNDONE": "{{name}} took it back from the salary of {{month}}: due in its own month again",
+      "NOT_IN_RUN": "The salary of {{month}} was sent without this employee, so it is due in its own month again"
+    },
+    "earlier": {
+      "title": "From earlier months",
+      "lead": "Unpaid salaries of earlier months that are paid together with the salary of {{month}}. They are not part of its net and are in none of the numbers below.",
+      "line": "Salary of {{month}}, not paid on time",
+      "total": "Amount paid out",
+      "info": "SAR {{amount}} from earlier months is also paid with this salary, for {{n}} employee(s). It is not in the totals of the run.",
+      "failed": "The salaries of earlier months that go with this run couldn't be loaded.",
+      "outsideOpen": "{{n}} of them have no payslip in this run. If it is sent like this, their salary is due in its own month again, and whoever records payments is told.",
+      "outside": "{{n}} of them had no payslip in this run, so their salary is due in its own month again.",
+      "notInRun": "Not in this run: their salary of {{month}} is due in its own month again when the run is sent."
+    },
+    "against": {
+      "next": "This payslip has a correction of SAR {{amount}} against the employee, deducted in a later run. The amount here has not changed.",
+      "unknown": "The payslip corrections couldn't be checked, so an amount somebody owes may be missing here.",
+      "gone": "This payslip has a correction of SAR {{amount}} against the employee, who has left, so no coming run deducts it. The amount here has not changed."
+    }
   },
   "wps": {
     "nobody": "None of those chosen goes into the bank file, so nothing was downloaded.",
@@ -567,7 +689,8 @@
       "ALREADY_PAID": "Already recorded as paid",
       "NET_NOT_POSITIVE": "net pay is zero or less",
       "NO_IBAN": "no IBAN",
-      "NO_ID_NUMBER": "no national ID or iqama number"
+      "NO_ID_NUMBER": "no national ID or iqama number",
+      "WITH_LATER_SALARY": "Paid with a later salary"
     }
   },
   "gosi": {
@@ -721,23 +844,27 @@
     "total": "Total carried",
     "note": "Carried to next month",
     "and": ", ",
-    "runSummary_one": "{{count}} employee has amounts not deducted this month because of the legal caps or the right to object; they carry to next month, in total",
-    "runSummary_other": "{{count}} employees have amounts not deducted this month because of the legal caps or the right to object; they carry to next month, in total",
+    "runSummary_one": "{{count}} employee has amounts not deducted this month because of the legal caps, the right to object or a missing consent; they carry to next month, in total",
+    "runSummary_other": "{{count}} employees have amounts not deducted this month because of the legal caps, the right to object or a missing consent; they carry to next month, in total",
     "reason": {
       "ART_70_MONTHLY_PENALTY_CAP": "Monthly penalty cap (Art. 70)",
       "ART_93_HALF_WAGE_CAP": "Half-wage cap (Art. 93)",
       "ART_91_MONTHLY_DAMAGE_CAP": "Monthly damage cap (Art. 91)",
       "OBJECTION_PENDING": "Objection not answered yet",
       "OBJECTION_WINDOW": "The employee may still object",
-      "NO_CONTRACT": "No contract in this run"
+      "NOT_TOLD": "The employee was not told yet",
+      "NO_CONTRACT": "No contract in this run",
+      "CONSENT_MISSING": "Waiting for written consent"
     },
     "explain": {
       "ART_70_MONTHLY_PENALTY_CAP": "Art. 70: penalties deducted in a month may not exceed five days’ wage; the rest is deducted in the following months.",
       "ART_93_HALF_WAGE_CAP": "Art. 93: deductions (the employee’s GOSI share included) may not exceed half the wage due in the month; the rest is deducted in the following months.",
       "ART_91_MONTHLY_DAMAGE_CAP": "Art. 91: at most five days’ wage is deducted in a month for damaged or lost custody items; the rest is carried to the following months.",
-      "OBJECTION_WINDOW": "The amount is not deducted while the employee may still object. A run calculated after the last day to object can take it.",
+      "OBJECTION_WINDOW": "The amount is not deducted before the last day to object is over.",
+      "NOT_TOLD": "The employee was not told of the charge for the custody item yet, so his time to object has not started. Nothing is deducted before he is told and that time is over.",
       "OBJECTION_PENDING": "The employee objected to the amount, so nothing of it is deducted until he is answered.",
-      "NO_CONTRACT": "The employee has no contract in this run, so the amount waits for a later one."
+      "NO_CONTRACT": "The employee has no contract in this run, so the amount waits for a later one.",
+      "CONSENT_MISSING": "The employee has not agreed in writing yet, so this amount is not taken. It waits for a later month."
     }
   },
   "open": {
@@ -789,6 +916,7 @@
     "closedRun": "The run's status changed before saving, and the item wasn't saved. The run takes no new items now.",
     "notInRun": "This employee isn't paid in {{month}}. Check the hire date or the end date.",
     "deleteClosed": "The run's status changed, and the item wasn't deleted.",
+    "deleteChanged": "Somebody else changed this item after you opened it, so it wasn't deleted. Close this window to see it as it is now.",
     "recalcClosed": "The run's status changed, and it wasn't recalculated."
   },
   "lost": {
@@ -1504,14 +1632,16 @@
       "ATTENDANCE_NOT_PRICED": "The attendance has early leave, short hours, a missing punch or overtime that changed no pay. Review the attendance.",
       "PENALTIES_OVER_MONTHLY_CAP": "The penalties exceed five days' wage, so the rest is carried to next month (Art. 70).",
       "DEDUCTIONS_OVER_HALF_WAGE": "The deductions exceed half the wage, so installments or penalties are carried to next month (Art. 93).",
-      "MANUAL_DEDUCTIONS_OVER_HALF_WAGE": "The deductions entered by hand alone exceed half the wage, and the system did not reduce them. Review them.",
+      "MANUAL_DEDUCTIONS_OVER_HALF_WAGE": "More than half of his wage is deducted, and some of it was entered by hand, which the system does not lower. Split those entries or move some to a later month.",
       "DEDUCTED_DAYS_MAY_REPEAT": "Days were deducted by hand, and there is absence or unpaid leave in the same month. Check that no day is deducted twice.",
       "UNPAID_DAYS_OVER_EMPLOYMENT": "Days deducted by hand, absence and unpaid leave add up to more than the days employed this month. Review the days deducted by hand.",
       "OTHER": "The calculation of this salary has a warning that needs a look. Open the place named here and review it.",
       "ATTENDANCE_LEFT_OUT": "The attendance sheet does not count this employee's days, so the salary is paid with no effect from attendance. Review the days on the sheet.",
       "OVERTIME_TWICE": "There is overtime accepted on the attendance sheet and overtime entered by hand in the run, and both are paid. Delete the entry if it is for the same hours.",
       "ADDED_DAYS_MAY_REPEAT": "Days were added by hand, and an attendance difference in this salary pays a day back. Check that the same day is not paid twice.",
-      "ATTENDANCE_DIFFERENCE_NOT_PAID": "An attendance difference was added to this salary, but its month was not paid from the attendance sheet, so nothing is paid or taken for it. Settle it by hand."
+      "ATTENDANCE_DIFFERENCE_NOT_PAID": "An attendance difference was added to this salary, but its month was not paid from the attendance sheet, so nothing is paid or taken for it. Settle it by hand.",
+      "CONSENT_MISSING": "An amount was entered to take back an earlier overpayment, and the date of his written consent is not recorded. Record it in the run, or delete the entry.",
+      "ATTENDANCE_DIFFERENCE_NEEDS_CONSENT": "An attendance difference against him waits for his written consent, so it is not deducted this month."
     },
     "short": {
       "NO_CONTRACT": "No contract",
@@ -1535,7 +1665,9 @@
       "ATTENDANCE_LEFT_OUT": "Left out of the attendance sheet",
       "OVERTIME_TWICE": "Overtime perhaps paid twice",
       "ADDED_DAYS_MAY_REPEAT": "Days perhaps paid twice",
-      "ATTENDANCE_DIFFERENCE_NOT_PAID": "Attendance difference not settled"
+      "ATTENDANCE_DIFFERENCE_NOT_PAID": "Attendance difference not settled",
+      "CONSENT_MISSING": "Taken back without recorded consent",
+      "ATTENDANCE_DIFFERENCE_NEEDS_CONSENT": "Attendance difference waits for consent"
     },
     "days": "{{from}} to {{until}}",
     "onlyChanges": "This doesn't stop the salary, but its amount may change.",
@@ -1610,7 +1742,11 @@
       "unknown": "Not checked in this visit.",
       "count": "Check now",
       "open": "Open the list and the steps"
-    }
+    },
+    "blocking_one": "1 employee stops the whole run from being sent",
+    "blocking_other": "{{count}} employees stop the whole run from being sent",
+    "blockingHint": "Start with them: the run cannot be sent for approval before this is repaired.",
+    "blocksSending": "Stops the run from being sent"
   },
   "download": {
     "all": "Download table as Excel ({{n}})",
@@ -1745,5 +1881,191 @@
       "live": "With \"Attendance at calculation time\""
     },
     "setting": "Open this setting"
+  },
+  "stops": {
+    "title": "The run cannot be sent for approval yet",
+    "lead_one": "1 employee stops it. Why, and what can be done, stands below. The system changes no amount by itself.",
+    "lead_other": "{{count}} employees stop it. Why, and what can be done, stands below. The system changes no amount by itself.",
+    "lockLead_one": "The deductions of 1 employee are above the limit, and no court decision in force allows it any more. Repair it, then send the run again.",
+    "lockLead_other": "The deductions of {{count}} employees are above the limit, and no court decision in force allows it any more. Repair it, then send the run again.",
+    "unknownTitle": "Who stops the run could not be checked",
+    "unknown": "The list could not be read. If somebody stops the run, it will not be sent.",
+    "recalculate": "Something changed after the last calculation. Recalculate the run to see who is left.",
+    "overHalf": "More than half of the wage due to him is deducted this month (Art. 93).",
+    "taken": "Deducted",
+    "limit": "The most that may be deducted now",
+    "overBy": "Too much",
+    "repair": "Keep a part of one of these entries in this month and enter the rest in a later one, or move all of it. Then recalculate.",
+    "noEntries": "There is no entry by hand to split or move. Look at his payslip.",
+    "court": "Does a court decision allow more?",
+    "consent": "These amounts take back what he was overpaid in an earlier month, and the date of his written consent is not recorded. Record the date if he has signed, or delete the entry.",
+    "contractEnded": "His last contract ended on {{date}} and he is still on the staff list, so no salary was calculated for him.",
+    "stayed": "If he still works: record the renewal with his contracts.",
+    "left": "If he has left: record his last working day.",
+    "endService": "Open end of service",
+    "article37": "This employee is not a Saudi, and Art. 37 has rules of its own for his contract. Check them before you renew it; the decision is yours.",
+    "who": "Somebody who manages payroll runs repairs these.",
+    "entryGone": "This entry was changed or deleted a moment ago. Read the list again."
+  },
+  "move": {
+    "openSplit": "Split or move",
+    "open": "Move",
+    "title": "Split or move “{{name}}”",
+    "lead": "The entry is {{amount}} in {{month}} now.",
+    "how": "What stays in this month?",
+    "part": "A part stays, the rest is entered in a later month",
+    "all": "Nothing stays, all of it is entered in a later month",
+    "stays": "What stays in this month, in SAR",
+    "staysDays": "Days that stay in this month",
+    "staysHint": "The number is a starting point: changing this entry alone to it would be enough. Change it as you like.",
+    "month": "Enter the rest in",
+    "noMonth": "No later month has an open run. Create it first; that neither calculates nor sends it.",
+    "savePart": "Split the entry",
+    "saveAll": "Move the entry",
+    "effect": {
+      "stays": "{{amount}} stays in {{month}}.",
+      "nothing": "The entry is deleted from {{month}}.",
+      "rest": "{{amount}} is entered in {{month}} with the same type and note, and a line that ties it to this entry.",
+      "filesPart": "The attached files stay with the part here; they are not copied to the later month.",
+      "filesAll": "The attached files are not moved; they are deleted with the entry. Download them first if you need them.",
+      "consent": "He agreed to the whole amount. The date of his consent must be recorded for each part."
+    },
+    "error": {
+      "notLess": "Type less than the whole entry. To move all of it, choose “Nothing stays”."
+    },
+    "halfTitle": "The change is not finished",
+    "halfPart": "The rest is entered in {{month}}, but the entry here is still whole. Press “Finish” to make it {{amount}}.",
+    "halfAll": "The entry is in {{month}}, but it is still here too. Press “Finish” to delete it here.",
+    "finish": "Finish",
+    "leftHalf": "The rest of “{{name}}” is entered in the later month, and the entry in this month did not change. This shows at the top of the page until you finish it or take it back; otherwise the amount is deducted twice.",
+    "donePart": "“{{name}}” was split, and the rest is in {{month}}. Recalculate the run.",
+    "doneAll": "“{{name}}” was moved to {{month}}. Recalculate the run.",
+    "noteFrom": "Rest of an entry from {{month}}",
+    "noteTo": "Its rest is in {{month}}",
+    "sourceHalfWay": "This entry is the rest of a split or move from {{month}} that was not finished: the entry there still holds the whole amount. Finish it or take the rest back on the run of {{month}} first; then this entry can be split or moved. Nothing was changed.",
+    "choose": "What do you want to do?",
+    "choiceFinishPart": "Finish: {{amount}} stays here",
+    "choiceFinishAll": "Finish: the entry is deleted here",
+    "choiceUndo": "Take back what was entered in {{month}} ({{rest}}); the entry here stays whole",
+    "undo": "Take the rest back",
+    "undone": "The rest was deleted from {{month}}; “{{name}}” stays whole here.",
+    "seen": "Use the new amount",
+    "changed": "Somebody changed this entry meanwhile; it is now {{amount}}. Nothing was saved. Check what follows, then press “Use the new amount” and choose again.",
+    "changedReading": "Somebody changed this entry meanwhile, so nothing was saved. Reading the new amount…",
+    "cannotFinish": "The entry here is now {{amount}}, less than what was entered in {{month}} ({{rest}}) or in another unit, so the split cannot be finished. Take back what was entered there, or correct both entries yourself.",
+    "alreadyDone": "The change is finished: the entry here is now {{amount}}, and the rest is in {{month}}.",
+    "halfHere": "Its rest is already in a later month and the change is not finished: finish it above.",
+    "block": {
+      "title": "A split or move was not finished",
+      "item": "“{{name}}” of {{person}}: {{rest}} was entered in {{month}}, and the entry here is still {{amount}}. Left like this, the amount is deducted twice.",
+      "open": "Finish or take back",
+      "failed": "Could not check that every split or move was finished: the runs of later months could not be read."
+    }
+  },
+  "consent": {
+    "open": "Record the consent date",
+    "title": "Written consent of {{name}}",
+    "amount": "The amount he agreed to:",
+    "date": "Date of his written consent",
+    "dateHint": "The date on the paper he signed. Keep the paper; only the date is stored here.",
+    "entryHint": "The date on the paper he signed for this amount. The entry is saved without it, but the run cannot be sent until it is recorded.",
+    "many": "Each employee signs his own paper, so record the consent date entry by entry after saving. The run cannot be sent before that.",
+    "exact": "The consent is for exactly this amount. Another amount needs a new consent.",
+    "save": "Save the date",
+    "saved": "The consent date is saved.",
+    "given": "Agreed in writing on {{date}}.",
+    "none": "The date of his written consent is not recorded, so the run cannot be sent.",
+    "takeBack": "Wrong date? Remove it",
+    "future": "The date cannot be after today.",
+    "own": "This is your own salary. Somebody else records the consent.",
+    "changed": "This amount changed a moment ago, so the date was not saved. Close this window to see the amount now.",
+    "closed": "The status of the run changed, so the date was not saved."
+  },
+  "waiting": {
+    "title_one": "1 attendance difference against an employee is not taken in this run",
+    "title_other": "{{count}} attendance differences against employees are not taken in this run",
+    "meanwhile": "This does not stop the run from being sent. The difference is neither deducted nor lost: it keeps waiting and stands on the employee’s payslip.",
+    "noConsent": "Waits for his written consent to this amount.",
+    "noRoom": "He agreed, but it does not fit into half of his wage this month. It is not split; it waits for a later month.",
+    "recorded": "The consent date is recorded. Recalculate the run."
+  },
+  "court": {
+    "section": "Court decisions on the salary",
+    "sectionHint": "More than half of the wage due is deducted from an employee only with a court decision.",
+    "none": "No decision is recorded.",
+    "add": "Record a court decision",
+    "title": "Court decision on the salary of {{name}}",
+    "lead": "Copy what the decision says as it is written. The system neither checks nor explains it.",
+    "reference": "Number of the decision",
+    "referenceHint": "Only payroll staff see it; it is in no notification.",
+    "decidedOn": "Date of the decision",
+    "most": "The most it allows to be deducted in a month",
+    "unit": {
+      "AMOUNT": "An amount in SAR",
+      "SHARE": "A share of the wage due"
+    },
+    "amount": "Amount a month in SAR",
+    "amountHint": "All deductions of the month together, not this debt alone.",
+    "share": "Share of the wage due",
+    "shareHint": "More than 50 and up to 100, such as 62.5.",
+    "save": "Record the decision",
+    "saved": "The decision is recorded.",
+    "effect": {
+      "limit": "Recording it deducts nothing. It only raises the limit at which the run is stopped for this employee.",
+      "stays": "It counts for every month until you end it.",
+      "fixed": "It cannot be changed once saved. If it has a mistake, end it and record another one."
+    },
+    "error": {
+      "future": "The date cannot be after today.",
+      "share": "Type a share above 50 and up to 100, with at most two decimals.",
+      "own": "This is your own salary. Somebody else records or ends the decision.",
+      "inForce": "This employee has a decision in force. End it first in his file, under pay, then record the new one."
+    },
+    "number": "Decision no. {{reference}}",
+    "upTo": "Up to",
+    "upToShare": "Up to {{share}}% of the wage due",
+    "dated": "Dated {{date}}",
+    "recorded": "recorded on {{date}}",
+    "recordedBy": "recorded by {{name}} on {{date}}",
+    "inForce": "In force",
+    "ended": "Ended on {{date}}",
+    "end": {
+      "open": "End the decision",
+      "title": "End the decision?",
+      "text": "The limit goes back to half of the wage due in every run that is not locked, also an approved one. This cannot be undone, and the decision stays in the record.",
+      "save": "Yes, end it",
+      "done": "The decision has ended."
+    }
+  },
+  "allowed": {
+    "title": "More than half of the wage due is deducted from these employees, by a recorded court decision",
+    "taken": "deducted",
+    "half": "half is",
+    "over": "above it",
+    "decided": "Date of the decision: {{date}}.",
+    "ended": "The decision was ended after the run was sent, so the run cannot be locked with this amount.",
+    "count": "Employees deducted above half by a court decision",
+    "total": "Total above the half",
+    "failed": "The names of those deducted above half of their wage could not be shown. Read them before you decide."
+  },
+  "sickReview": {
+    "title": "Check sick leave deductions",
+    "line_one": "1 locked payslip took more for sick leave than is counted now",
+    "line_other": "{{count}} locked payslips took more for sick leave than is counted now",
+    "lineUnknown": "Locked payslips that may have taken more for sick leave than is counted now",
+    "why": "Why: sick days are now counted in a year that starts with the employee's first sick day. Before, the system counted them over the last 365 days, so some days fell into a tier with less pay.",
+    "todo": "No payslip changes and nothing is paid by itself. Check each payslip and correct it; the difference is paid after the correction. The final amount can differ if something else changed in that month.",
+    "total": "Differences together:",
+    "taken": "Deducted",
+    "countedNow": "Deduction as counted now",
+    "difference": "Difference for the employee",
+    "waits": {
+      "NEXT_RUN": "After the correction a coming payroll run pays the difference.",
+      "FINAL_SETTLEMENT": "The employee has left: after the correction the difference goes into the final settlement."
+    },
+    "open": "Open payslip",
+    "emptyTitle": "No payslips to check",
+    "empty": "No locked payslip took more for sick leave than is counted now, or all of them are corrected.",
+    "correct": "Correct payslip"
   }
 }

@@ -8,6 +8,7 @@ import { createDisciplineDb, createDisciplineHandlers, decideObjection, fileObje
 import { createLettersDb, createLettersHandlers } from '@/mocks/lettersHandlers';
 import { type MeDb, createMeDb, createMeHandlers, summaryOf } from '@/mocks/meHandlers';
 import { createMockApiClient } from '@/mocks/mockApiClient';
+import { createLoansDb, createLoansHandlers } from '@/mocks/loansHandlers';
 import { createPeopleDb } from '@/mocks/peopleData';
 import { testSession } from '@/test/apiStub';
 import { renderScreen } from '@/test/fakeApi';
@@ -113,6 +114,25 @@ describe('My home', () => {
     expect(laptop).toMatchObject({ acknowledged: true, acknowledged_via: 'EMPLOYEE' });
   });
 
+  it('asks about a loan deduction that waits for my answer, above the cards (T-0228)', async () => {
+    const loans = createLoansDb({ people: createPeopleDb({ count: 6 }) });
+    const { client } = mockApi(createLoansHandlers(loans));
+    renderScreen(<MyHomePage />, { client });
+    const box = within(await screen.findByRole('region', { name: 'سؤال ينتظر جوابك' }));
+    expect(box.getByRole('link', { name: /^اقرأ المبالغ وأجب/ })).toHaveAttribute('href', `/loans/${loans.loans[0]!.id}/consent`);
+  });
+
+  it('says when it could not check the loans, and nothing to who may not read them', async () => {
+    const answer = (status: number, code: string) =>
+      http.get('*/v1/loans', () => HttpResponse.json({ error: { code, message: 'x', request_id: null, details: [] } }, { status }));
+    const broken = renderScreen(<MyHomePage />, { client: mockApi([answer(500, 'INTERNAL')]).client });
+    expect(await screen.findByText(/تعذّر التحقق مما إذا كانت سلفة لك تنتظر جوابك/)).toBeInTheDocument();
+    broken.unmount();
+    renderScreen(<MyHomePage />, { client: mockApi([answer(403, 'FORBIDDEN')]).client });
+    expect(await screen.findByRole('region', { name: 'قسائم الراتب' })).toBeInTheDocument();
+    expect(screen.queryByText(/سلفة لك تنتظر جوابك/)).toBeNull();
+  });
+
   it('downloads the latest payslip PDF in the UI language', async () => {
     const { client, db, requests } = mockApi();
     const { saved, clicks } = spyDownloads();
@@ -197,6 +217,80 @@ describe('My payslips', () => {
     expect(cards[1]).toHaveTextContent(/سُجّل صرف راتبك في .*، تحويل بنكي\./);
     // A month that nobody followed says nothing: it is not called unpaid.
     expect(cards[2]).not.toHaveTextContent(/صرف/);
+  });
+
+  describe('did the money arrive? (T-0150 slice 2)', () => {
+    const phone = () =>
+      vi.spyOn(window, 'matchMedia').mockImplementation(
+        (query) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList,
+      );
+    const cardOf = async (index: number) =>
+      within(within(await screen.findByRole('list', { name: 'قسائم راتبي، الأحدث أولاً' })).getAllByRole('listitem')[index]!);
+
+    it('"not received" goes to HR with a note, and he can still confirm later; his own yes is final', async () => {
+      phone();
+      const sent: unknown[] = [];
+      const { client, db } = mockApi([
+        http.post('*/v1/me/payslips/:runId/receipt', async ({ request }) => {
+          sent.push(await request.clone().json());
+          return undefined;
+        }),
+      ]);
+      const { user } = renderScreen(<MyPayslipsPage />, { client });
+      const card = await cardOf(1);
+      expect(card.getByText('هل وصلك المبلغ؟')).toBeInTheDocument();
+      // A salary that is still due asks nothing.
+      expect((await cardOf(0)).queryByText('هل وصلك المبلغ؟')).toBeNull();
+      await user.click(card.getByRole('button', { name: /^لم أستلم/ }));
+      const dialog = within(await screen.findByRole('dialog'));
+      expect(dialog.getByText(/قد يحتاج التحويل البنكي وقتًا/)).toBeInTheDocument();
+      await user.type(dialog.getByLabelText(/^ملاحظة/), 'لم يصل شيء إلى حسابي');
+      await user.click(dialog.getByRole('button', { name: 'أرسل: لم أستلم' }));
+      expect(await card.findByText(/وصلت إجابتك إلى الموارد البشرية/)).toBeInTheDocument();
+      expect(sent).toEqual([{ answer: 'NOT_RECEIVED', note: 'لم يصل شيء إلى حسابي', expected_version: 1 }]);
+
+      await user.click(card.getByRole('button', { name: /^وصل المبلغ، استلمت/ }));
+      const confirm = within(await screen.findByRole('dialog'));
+      expect(confirm.getByText('لا يمكنك التراجع عن التأكيد بعد ذلك.')).toBeInTheDocument();
+      await user.click(confirm.getByRole('button', { name: 'نعم، استلمت' }));
+      expect(await card.findByText('أكّدت أنك استلمت المبلغ.')).toBeInTheDocument();
+      expect(card.queryByRole('button', { name: /أستلم|استلمت/ })).toBeNull();
+      expect(db.payslips[1]!.payment).toMatchObject({ status: 'RECEIVED', receipt_via: 'EMPLOYEE' });
+    });
+
+    it('a signed sheet that HR recorded leaves him the word "not received"', async () => {
+      phone();
+      const { client, db } = mockApi();
+      Object.assign(db.payslips[1]!.payment!, { status: 'RECEIVED', receipt_via: 'SIGNED_SHEET', can_answer: true, version: 2 });
+      renderScreen(<MyPayslipsPage />, { client });
+      const card = await cardOf(1);
+      expect(card.getByText(/سجّلت الموارد البشرية أنك وقّعت على استلامه/)).toBeInTheDocument();
+      expect(card.getByRole('button', { name: /^لم أستلم/ })).toBeInTheDocument();
+      expect(card.queryByRole('button', { name: /^نعم/ })).toBeNull();
+    });
+
+    it('the record changed before his answer: nothing is saved, and he sees how it is now', async () => {
+      phone();
+      const { client, db } = mockApi();
+      const { user } = renderScreen(<MyPayslipsPage />, { client });
+      const card = await cardOf(1);
+      await user.click(card.getByRole('button', { name: /^نعم، استلمت/ }));
+      // HR took the record back meanwhile.
+      db.payslips[1]!.payment = { status: 'DUE', paid_on: null, method: null, receipt_via: null, can_answer: false, version: 2 };
+      await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'نعم، استلمت' }));
+      expect(await card.findByText(/تغيّر سجل هذا الراتب قبل إجابتك/)).toBeInTheDocument();
+      expect(card.getByText(/لم يُسجَّل صرف هذا الراتب بعد/)).toBeInTheDocument();
+      expect(card.queryByRole('button', { name: /استلمت/ })).toBeNull();
+    });
+
+    it('the home page asks too, for the latest salary', async () => {
+      const { client, db } = mockApi();
+      db.payslips[0]!.payment = { status: 'HANDED_OVER', paid_on: '2026-12-01', method: 'BANK_TRANSFER', receipt_via: null, can_answer: true, version: 1 };
+      renderScreen(<MyHomePage />, { client });
+      const card = within(await screen.findByRole('region', { name: 'قسائم الراتب' }));
+      expect(card.getByRole('button', { name: /^نعم، استلمت/ })).toBeInTheDocument();
+      expect(card.getByRole('button', { name: /^لم أستلم/ })).toBeInTheDocument();
+    });
   });
 
   it('shows the empty state', async () => {

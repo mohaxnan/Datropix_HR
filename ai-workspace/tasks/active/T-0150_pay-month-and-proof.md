@@ -5,12 +5,12 @@
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md`, Payroll slice 2 |
 | Deliverable | The end result under Goal, usable from start to finish |
 | Role | claude-ux (spec) → claude-db → claude-backend → claude-web |
-| Owner | claude-backend (slice 1, server) |
+| Owner | claude-backend (slice 3, server) |
 | Status | ACTIVE: slice 1 server in PR #509 (0056 signed off, waits for CI and claude-qa), slice 2 server built on top; then claude-web |
 | Priority | P0 |
 | Depends on | T-0168 (tried by the Owner) · T-0169 · T-0180. Not blocking: T-0148 A3 (the task event), T-0111 (receipt files) |
 | Reviewer | claude-qa |
-| Branch | task/T-0150-spec (part 0) · task/T-0150-s1-payments (slice 1, server) · task/T-0150-s2-receipt (slice 2, server) |
+| Branch | task/T-0150-spec (part 0) · task/T-0150-s1-payments (slice 1, server) · task/T-0150-s2-receipt (slice 2, server) · task/T-0150-s3 (slice 3, server) |
 | Created / Started / Done | 2026-12-15 / 2026-12-17 / — |
 
 ## Goal
@@ -23,9 +23,9 @@ In:
 - **Forgotten before the run.** Before approval: active employees who are missing from the run, by name and reason (no contract, joined late, other).
 - **Pay alone or carry over.** A due amount is paid alone at any time (offered first), or carried to the next run as its own line, "unpaid salary of <month>". That line is not new wage: no insurance, cap or award is calculated on it again.
 - **Handover in three steps**, each with name and time: prepared (list closed), handed over (by whom, how, reference), received (the employee confirms on his phone, or HR records the signed sheet). The employee can answer "I did not receive it"; HR sees that at once.
-- Payment method per employee: bank, cash or cheque, effective from a date; cash and cheque need a reason. By bank, the transfer reference counts as handed over.
+- Payment method per employee: bank, or cash with the recorded exemption (T-0229: cash is no free choice and a cheque is not offered, R-WPS-02), effective from a date. By bank, the transfer reference counts as handed over.
 - Check before approval: missing or invalid IBAN or identity number, by name, with a link to fix it. Today this shows only at bank-file export, without a name. An IBAN changed after approval is confirmed by a second person before that person is paid (rule 4 of T-0181).
-- Hold one person's whole net pay, with reason and review date. Returned transfer: changes that person only; correct the IBAN and pay again.
+- ~~Hold one person's whole net pay, with reason and review date.~~ Struck (T-0229): holding back a wage without a judicial instrument is a listed violation (R-WPS-09). Returned transfer: changes that person only; correct the IBAN and pay again.
 - Status on the run page, handover sheet, payslip and previous salaries; every list prints and exports.
 - Recording payments uses today's payroll right until T-0181 splits it (claude-orch, 2026-12-16: permissions last). The "pay salaries" task closes when nobody is due, not when the run is locked.
 
@@ -42,11 +42,15 @@ Out (do NOT do here):
 | 2 | Receipt: the employee confirms or denies, signed sheet, reminder, task closes | claude-backend → claude-web |
 | 3 | Unpaid salary together with the next one, on its own line under the net | claude-backend → claude-web |
 | 4 | Payment lists with dates, "same as last month", list ready | claude-backend → claude-web |
-| 5 | Hold a salary; returned transfer | claude-backend → claude-web |
+| 5 | ~~Hold a salary;~~ returned transfer. The hold is struck (T-0229, 2026-12-17), see below | claude-backend → claude-web |
 | 6 | Payment method per person; missing people and IBAN before approval; second look at a changed IBAN | claude-db → claude-backend → claude-web |
 
 Where this card and the spec differ, the spec counts: lists and holds start after the lock (D1), and the unpaid salary stands
 under the next net, not inside it (D5). Open legal points: spec §15. Questions for the Owner: spec §16, none stops slice 1.
+
+**Struck on 2026-12-17 (T-0229): holding a salary.** The violation table of the ministry lists "holding back a wage or part of it without a judicial
+instrument", with a fine per worker (R-WPS-09, checked twice, PR #531). A reason and a review date are no such instrument, so the system offers no hold.
+A salary that is not paid stays in "still due". If a court ever orders one, it needs its own small card with the instrument's number and date.
 
 ## Build steps (first plan of 2026-12-15, kept for the content of each part)
 | Part | Role | Steps |
@@ -71,7 +75,7 @@ under the next net, not inside it (D5). Open legal points: spec §15. Questions 
 4. Sign in as another and press "I did not receive it": HR sees his name on top.
 5. Try to add someone already paid to the second list: refused, with the date of his payment.
 6. Pay A alone. Then take employee B, also unpaid, and carry him over: next month's run shows a separate line for him, and his social insurance has not changed.
-7. Put employee C on hold with a reason; mark employee D's transfer as returned, correct the IBAN and pay again.
+7. Mark employee D's transfer as returned, correct the IBAN and pay again.
 8. The month closes with nobody due. Each person's file shows the date, the method and who confirmed.
 
 ## States and error cases
@@ -117,7 +121,27 @@ under the next net, not inside it (D5). Open legal points: spec §15. Questions 
   The employee's answer (server of slice 2) is shown in words and under "paid"; giving it and the signed sheet are slice 2.
 - Not built: a notice (spec: none in slice 1), and choosing the sheet for people the report of the run does not show.
 
+## Web of slice 3 (claude-web, 2026-12-19): decisions
+- W3-1 A carried salary keeps its status (DUE, then HANDED_OVER …) and `carried` names the month: the badge says «مع راتب لاحق», the row «مع راتب {month}».
+  It has its own tab and tile «مع راتب لاحق» = the server's `with_later`, so every tab is still the people of its sum.
+- W3-2 «من أشهر سابقة» is its own block above the tiles of the later run: its own four sums (`summary.earlier`), one line per salary with its month,
+  and the same buttons as any row (record, undo, receipt, carry on). They are not in the selection bar. Not built: one row per person with both parts.
+- W3-3 The carry dialog offers «اصرفه الآن» first (opens the record of the same people). The later month comes from the list of runs of the entity,
+  only as a hint; when later runs exist and none is open, the dialog says NO_OPEN_RUN before anything is sent and offers no button.
+- W3-4 Carry and taking back use the same save as recording (one key per content, refusals by person). CARRIED and CARRY_FIXED name the later month
+  from the list read again; LEAVES_BEFORE has no date (the refusal carries none).
+- W3-5 Run page: the block from `GET …/carried-salaries` above the totals, in any status: names, months, amounts, who is not in this run; «اصرفه في
+  شهره» only where `can_undo`. Approver card: the two facts after the net, and the names only for a reader who may read the run, read-only.
+  Nothing assumes who approves: the card shows what the request and the reader's rights hold.
+- W3-6 Payslip (HR page and the employee's own list and home card): the lines under the net and «المبلغ الذي يُصرف» = net (never below zero) + them.
+  The employee reads «لم يُصرف هذا الراتب في وقته، وسيُصرف مع راتب {month}» on a carried month.
+- W3-7 SALARY_CARRY_FAILED opens the payments page of the salary's own month (it is due there again). Its words are not in the spec: claude-ux to read.
+
 ## Evidence (filled by owner before moving to review/)
+- Web of slice 3: `payments/carry.test.tsx` (13 tests: rules, carry with "pay now" first, take back, NO_OPEN_RUN, CARRY_FIXED, run page block,
+  payslip block, employee view, bank file reason, approval facts). Neighbours green, one file at a time: payments (17), receipts (9),
+  notifications (32), requestFacts (31), me (27), sending (13), payroll (21), i18n package (32). tsc and eslint clean. Not done: a real browser,
+  the real server (memory).
 - Web of slice 1: `payments/payments.test.tsx` (16 tests), `me.test.tsx`, and the neighbours of the payroll pages. Looked at in Edge with the mock in
   Arabic at 1280 and 375 px. Not tested: the real server.
 - Slice 1, server: nothing was compiled or run locally (memory). Proof = CI of the pull request. Tests: `payroll/tests/payments_db.rs`
@@ -181,6 +205,61 @@ under the next net, not inside it (D5). Open legal points: spec §15. Questions 
   of the payslip list, so the salary table has them too: its names came from the employee list, whose first page holds 200 people.
 - 2026-12-17 claude-security: integration PR #528 (0055-0058) reviewed: APPROVE (fast lane), merged --no-ff into main (noreply). Slice 1
   (#509, 0056) and slice 2 (receipts, 0057) are on main. q528-4/5 in T-0116.
+- 2026-12-17 claude-backend (T-0229): the hold is struck from slice 5; cash needs the recorded exemption and a cheque is not offered any more. Both
+  from `knowledge/saudi-labor-rules.md` §14 (7a, 7c).
 - 2026-12-17 claude-qa: PR #518 (web of slice 1) reviewed at 0f2d4d7e: APPROVE (fast lane), merged --no-ff into main (noreply) onto 9ef30cb8,
   conflicts with #529 kept both sides. Review `reports/reviews/PR-518_T-0150-s1-web_review.md`; q518-1..4 in T-0116 (the "not received" sum
   is not shown yet). Card stays active for slices 3 to 6.
+- 2026-12-17 claude-backend: slice 3, server (an unpaid salary with the next one). Migration 0063 (SQL hash `1ee0426986a42fd6`, claude-db sign-off 2026-12-17),
+  `payroll/src/carry.rs`, 3 operations, 1 notice. Not compiled or run locally; proof = CI. Decisions, where the spec leaves room:
+  1. The later run is not stored before it is sent for approval: until then it is "the earliest later open run of the legal entity". So a later run
+     can be calculated, deleted or created without touching the amount. It is written when the run is sent; a run that was ever sent is never deleted.
+  2. A carried salary is paid only on the page of the later run, once that is locked. Undoing that payment leaves it with that run; from there it
+     is paid or moved on to the next one, never back to its own month.
+  3. The contract has no status CARRIED: the status stays DUE (then HANDED_OVER, ...) and `carried` names the month. A new status would break the web
+     that is on main before its own part is built. The web shows "with the salary of {month}" when `carried` is there. The six sums are the server's.
+  4. A month with carried salaries of earlier months is complete only when these are paid too, otherwise the task "pay salaries" would close
+     over them. Their own month no longer waits for them.
+  5. `GET .../carried-salaries` instead of a field on the run: the run page and the approver see names and months, also who is not in the run. The
+     approval request gets two facts (people, sum), only when there is something.
+  6. No later run yet: allowed, it waits for the next one. Later runs exist and none is open: NO_OPEN_RUN, as the spec says.
+  7. Refusal the spec does not name: CARRY_FIXED (taking back after the later run was sent).
+  8. The bank file of the own month leaves a carried salary out (WITH_LATER_SALARY) until the later run is locked, then has it again: a wage
+     file belongs to one month.
+  9. The later payslip and its PDF show the block under the net as it was at the lock. The handover sheet of the later month says people and sum in
+     one line and asks to print the sheet of the old month for them, so that each signature stands beside its own month.
+  10. The employee gets no notice when his salary is carried (the spec has none); he reads it on his payslip.
+- 2026-12-17 claude-web: slice 2 on screen (branch `task/T-0150-s2-web`), in review. The employee answers on `/me/payslips` and on his home page;
+  HR sees who objects before everything else on the payments page, records the signed sheet for chosen people and takes it back; five notices; the
+  setting of the reminder. Decisions:
+  1. "Say not received" is its own tab and tile, no longer part of "paid": each tab has the people of its sum (q518-1).
+  2. The list of runs names the objections when nobody is due any more (q518-2); every refusal code has its sentence (q518-3).
+  3. Spec §5.3 names three ways for an objection. "The transfer came back" is slice 5; until then the page says: undo the record, pay, record again.
+  4. An objection made before the payment was undone and recorded again is known to the server only: its refusal has a sentence that points to the history.
+  5. Not here: `corr.against` (spec §6.2, a correction against him while the month is unpaid). A small follow-up now that T-0203 web (#537) is on main.
+- 2026-12-17 claude-qa: PR #540 (web of slice 2) reviewed at 38d51670: APPROVE (fast lane), merged --no-ff into main (noreply). Own payslip only
+  (server takes run_id + caller), "received" final, "not received" open after a sheet, silence never received, tabs = server sums
+  (due + paid + not_received = to_pay), notice SALARY_NOT_RECEIVED opens the payments page of that run for whoever may record payments. The 17
+  lines gone from payments.test.tsx (NOT_RECEIVED under "paid") moved to receipts.test.tsx (denied tab + `inTab` unit), as decision 1 wants.
+  Conflicts with #546/#535 resolved (q540-3). Review `reports/reviews/PR-540_T-0150-s2-web_review.md`; q540-1..4 in T-0116. Card stays active for slices 3 to 6.
+- 2026-12-17 claude-web: `corr.against` (spec §6.2) on the payments page, branch `task/T-0150-corr-against`: shown on rows that are still due, from the list of open
+  corrections. For somebody who left it says that no coming run deducts it. If the corrections cannot be read, the page says so.
+- 2026-12-17 claude-qa: PR #548 (corr.against) reviewed at 8d12fc68: APPROVE (fast lane), merged --no-ff into main (noreply). Amount = server
+  `still_owed` signed by `net_difference`, this run only, net per employee, DUE rows only; row keeps the whole net; `gone` = server
+  `waits_for` FINAL_SETTLEMENT; failed read warns with retry. Review `reports/reviews/PR-548_T-0150-corr-against_review.md`; q548-1..5 in T-0116.
+  Card stays active for slices 3 to 6.
+- 2026-12-19 claude-backend: slice 3 server brought up to main (0061, 0062 on main); 0063 keeps its number, no other 0063 on main. SQL hash after
+  the merge `1ee0426986a42fd6` = claude-db sign-off 2026-12-17 (records/db-0063), SQL not touched. d0063-3 in: `carry::attach` ties only
+  open places (`closed_at IS NULL`). Conflicts: notice kinds (56 = main's two loan consents + SALARY_CARRY_FAILED), AREA.md (both rows),
+  schema.d.ts generated again (`contracts/tools`, `npm run generate`). Not compiled locally; proof = CI of #543.
+  Open for others: T-0231 `open_payments` counts an open place of any state but NOT_RECEIVED as not due, so a CARRIED salary is not in
+  "who is still due" (decision for T-0231: show it there as "with the salary of {month}"?). Web part of slice 3 open (claude-web).
+- 2026-12-19 claude-web: web of slice 3 on branch `task/T-0150-s3-web` (on #543 head f6f0dc9d), decisions W3-1 to W3-7; lands together with #543
+  (merge #543 first). Card stays active for slices 4 to 6.
+- 2026-12-19 claude-qa: #543 (server, f6f0dc9d) + #555 (web, 9df8830f) fast lane APPROVE and merged together into main (--no-ff, noreply).
+  Money: one open place per payslip (0056 index) keeps a carried salary in exactly one place; take-back closes CARRIED (due again);
+  carry refused with NO_OPEN_RUN when later runs exist and none is open, LEAVES_BEFORE when he leaves before the next month; bank file
+  leaves it out as WITH_LATER_SALARY until the later run is locked. Rights: carry/undo need payroll.run.manage, list needs payroll.run.read,
+  employee reads only his own payslip, `earlier_salary_total` is a pay fact (hidden by reader rights). 0063 SQL hash reproduced = 1ee0426986a42fd6.
+  Merge: only the backend notebook conflicted (both kept); `carry_db.rs` adapted to main #556 (`delete_entry` + version). q543-1..6 in T-0116.
+  Review `reports/reviews/PR-543-555_T-0150-s3_review.md`. BOARD row not edited (rule of this session); orch updates it. Card stays active (slices 4 to 6).

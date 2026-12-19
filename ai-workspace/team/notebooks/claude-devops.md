@@ -1,6 +1,12 @@
 # NOTEBOOK — claude-devops
 
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-16 (rust CI job time, PR #409)
+> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-19 (rust timeout 25 → 40)
+
+- 2026-12-19: `rust` timeout 25 → 40 min (orch urgent ask, no card; branch `fix/ci-rust-timeout`, worktree
+  `.claude/worktrees/devops-timeout`). Measured: main 16m19s / 16m51s / 23m57s (e8691b4e); #553 attempt 1 cancelled at
+  25m16s, attempt 2 passed 22m28s. Follow-up d-ci-1 in T-0116 (split DB tests / speed up). Owner's local 4fedb007
+  (fix/ci-queue speed-up) is separate, not in this PR. Lesson: a re-run hides the cancelled attempt in `gh run list`
+  → read `runs/<id>/attempts/<n>/jobs` when run_attempt > 1. The Bash tool here refuses `$r` loop variables → one gh call per run.
 
 - 2026-12-16: T-0111 demo files on: `demo-up.sh` gives api + worker `FILES_SCANNER=test` and the worker the local key (branch `task/T-0111-demo-files`; static checks only, look for "file jobs are off" in `.state/worker.log` after the next demo update).
 

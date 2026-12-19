@@ -4,6 +4,13 @@
 > accessibility baseline: README.md · Read on `origin/main` `49c93325` and the open branches of T-0201, T-0202 and
 > T-0203 slice 1 (code reading, nothing was run). Names and amounts are invented. **[D#]** = decision (§14).
 
+> **Changed on 2026-12-17 (T-0229, `knowledge/saudi-labor-rules.md` §14, rows 7a and 7c). Where the text below differs, this counts:**
+> - **No hold.** Holding back a wage without a judicial instrument is a listed violation with a fine per worker (R-WPS-09). Everything about
+>   `HELD` is struck: the status, moves 16 and 17, "on hold" in the sums, §9.8 "Hold", `…/payments/hold` and `…/release`, the texts `hold.*`, and L4 is answered
+>   with no. A salary that is not paid stays "still due".
+> - **Methods.** Wages go through the bank (R-WPS-02). CASH is offered only when the company has recorded the minister's exemption (number and date);
+>   CHEQUE is not offered. The server's `methods` says which. Payments recorded before stay readable. This answers L1 and O2.
+
 ## 0. النتيجة بكلام صاحب المشروع
 1. بعد قفل المسير تفتح «صرف الرواتب» فترى رقمين قبل كل شيء: **كم صُرف، وكم باقٍ ولمن**.
 2. تحدد من دفعت لهم اليوم وتضغط «سجّل الصرف». ومن لم تحدده يبقى اسمه في «لم يُصرف» حتى يُدفع له.
@@ -47,7 +54,7 @@ Everything below follows from these. If a case is not described, apply them.
 | `HANDED_OVER` | صُرف | Paid | HR says the money was given or sent | Paid |
 | `RECEIVED` | صُرف وتأكد الاستلام | Paid, receipt confirmed | the employee confirmed, or HR recorded the signed sheet. The screen always says which | Paid |
 | `NOT_RECEIVED` | يقول: لم أستلم | Says not received | the employee denied it | Says not received |
-| `HELD` | موقوف | On hold | HR keeps it back, with reason and review date | On hold |
+| ~~`HELD`~~ struck | موقوف | On hold | HR keeps it back, with reason and review date | On hold |
 | `CARRIED` | مع راتب {month} | With the salary of {month} | it will be, or was, paid together with a later salary | With a later salary |
 
 The status is derived by the server; the client never works it out. `PREPARED` = `ON_LIST` whose list has `prepared_at`.
@@ -86,8 +93,8 @@ R = `payroll.run.manage`, today's right; keep it behind one constant so T-0181 c
 | 13 | list open → prepared → open again | R | prepared: at least 1 person. Open again: nobody on it paid, reason | 4 |
 | 14 | `PREPARED` → `HANDED_OVER` | R, not own | as 1; all or part of the list | 4 |
 | 15 | `PREPARED` → `DUE` (taken off) | R | reason 10–300 | 4 |
-| 16 | `DUE` / `ON_LIST` / `PREPARED` → `HELD` | R, not own | reason 10–300, review date; taken off his list in the same step | 5 |
-| 17 | `HELD` → `DUE` (or `CARRIED` at its home) | R, not own | reason 10–300. Never by itself | 5 |
+| ~~16~~ struck | `DUE` / `ON_LIST` / `PREPARED` → `HELD` | R, not own | reason 10–300, review date; taken off his list in the same step | 5 |
+| ~~17~~ struck | `HELD` → `DUE` (or `CARRIED` at its home) | R, not own | reason 10–300. Never by itself | 5 |
 | 18 | `HANDED_OVER` / `RECEIVED` / `NOT_RECEIVED` → `DUE` (or `CARRIED` at its home), marked returned | R, not own | method BANK_TRANSFER only; date of return; reason 10–300 | 5 |
 
 Consequences worth reading twice:
@@ -118,6 +125,7 @@ Errors use the existing format: HTTP status, `field`, `code`. A bulk call is **a
 | 400 `METHOD_REASON_REQUIRED` | اكتب لماذا لم يُصرف عن طريق البنك. | Say why it was not paid through a bank. |
 | 400 `SHEET_BEFORE_DENIAL` | قال {name} في {at} إنه لم يستلم. يلزم كشف موقّع في ذلك اليوم أو بعده. | {name} said on {at} that nothing was received. A sheet signed that day or later is needed. |
 | 409 `NO_OPEN_RUN` | راتب {month} أُرسل للاعتماد أو أُقفل، ولا يقبل إضافة. اصرف هذا المبلغ وحده الآن. | The salary of {month} was sent for approval or locked. Pay this amount on its own now. |
+| 409 `CARRY_FIXED` | راتب {month} أُرسل للاعتماد أو أُقفل، فلا يُتراجع عن هذا. يُصرف المبلغ معه. | The salary of {month} was sent for approval or locked, so this can't be taken back. The amount is paid with it. |
 | 409 `LEAVES_BEFORE` | آخر يوم عمل لـ {name} هو {date}، فلا راتب قادم له. اصرف المبلغ وحده. | The last working day of {name} is {date}, so there is no next salary. Pay the amount on its own. |
 | 409 `LIST_EMPTY` · `LIST_STARTED` | أضف موظفًا واحدًا على الأقل. · صُرف لبعض من في القائمة، فلا تُفتح من جديد. | Add at least one employee. · Some people on the list were paid, so it can't be reopened. |
 | 409 `BANK_CHANGED` | تغيّر الحساب البنكي لـ {name} بعد اعتماد المسير. يراجعه شخص آخر قبل التحويل. | The bank account of {name} changed after the run was approved. Another person must check it before the transfer. |
@@ -134,9 +142,10 @@ Another company's ids, or an employee outside the run: 404 / `NOT_IN_RUN`, as to
 | A records, B holds or carries over | first one wins; the second gets `ALREADY_PAID`, `HELD` or `CARRIED` |
 | HR undoes while the employee confirms | employee first: HR gets `RECEIVED_BY_EMPLOYEE`. HR first: he reads `me.gone` |
 | A carries over while B sends that next run for approval | carry first: it is in the run. Send first: `NO_OPEN_RUN` |
+| A takes a carried salary back while B sends that run | taken back first: due again. Send first: `CARRY_FIXED` |
 | the page is simply old | every change sends `expected_version` per amount; different → `STALE`, the row is read again and focus goes to it |
 
-Locking order for the server: the run the amount would go with (only moves 8, 9, 11), then the amounts by payslip id. The partial unique key (§10) is the second layer: a key violation is answered as 409, never 500.
+Locking order for the server: the locked runs of the payslips in the order of their months, then the open runs it could go with (only moves 8, 9, 11). The partial unique key (§10) is the second layer: a key violation is answered as 409, never 500.
 
 ## 5. Recording and proof
 ### 5.1 Record a payment (moves 1, 10, 14)
@@ -362,7 +371,7 @@ Tab «قوائم الصرف» / "Payment lists" on the payments page.
 - The warning line "not in any list" never disappears while it is true.
 
 ### 9.8 Hold, returned transfer, method and checks (slices 5, 6)
-- **Hold:** reason *, review date * (tomorrow to 60 days, default 14 days). Text `hold.text` says that a wage held back without a legal ground can be claimed. The account owner gets a notice without amount or reason [O1]. On the review date and every 7 days after: a notice to R. Never released by itself.
+- ~~**Hold:**~~ struck (see the top): reason *, review date * (tomorrow to 60 days, default 14 days). Text `hold.text` says that a wage held back without a legal ground can be claimed. The account owner gets a notice without amount or reason [O1]. On the review date and every 7 days after: a notice to R. Never released by itself.
 - **Returned transfer:** date, reason, then two buttons side by side: «صحّح الحساب البنكي» (employee's file) and «اصرفه من جديد». The row keeps «رجعت الحوالة في …» until he is paid.
 - **Method per employee**, in «الراتب ومكوناته»: bank, cash or cheque, from a date; cash and cheque need a reason. Default bank. The dialog of §9.3 preselects it; a different method asks for the reason.
 - **Before approval**, on the run page: "Before you send": the result of the existing month check, plus active people of the entity who are **not in the run**, by name and reason: inactive without an end date; hired after the calculation; moved to another entity. People without a contract are in the run with zero, so they come from the check. It warns and does not block: one missing IBAN must not stop everybody's salary.
@@ -419,7 +428,7 @@ Notices: `SALARY_PAID` (employee), `SALARY_RECEIPT_REMINDER` (employee), `SALARY
 | 2 | get proof: the employee confirms or says "not received"; HR records the signed sheet; reminder; task closes when all is paid | backend → web | small |
 | 3 | pay a forgotten salary with the next one, as its own line | backend → web | medium |
 | 4 | plan several paydays with lists, copy last month's lists, close a list as ready | backend → web | medium |
-| 5 | hold a salary, record a returned transfer | backend → web | small |
+| 5 | ~~hold a salary,~~ record a returned transfer | backend → web | small |
 | 6 | payment method per person; before approval see who is missing or has no IBAN; second look at a changed IBAN | db → backend → web | medium |
 
 **First: slice 1.** It answers the Owner's main question, "who has not received, and how much?", and already covers two of his sentences: several paydays (record each group on its day) and the forgotten employee who is paid alone. Slices 2 and 3 complete his words; 4 to 6 save work and prevent mistakes. Each can go live alone. 5 needs only 1 and may be moved before 4.

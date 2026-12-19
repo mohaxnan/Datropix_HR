@@ -1,9 +1,11 @@
 import { instantToCivilDate } from '@datropix/date-utils';
-import { type ReactNode, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { Link } from '@/app/router';
 import { Field, InlineMessage, Input } from '@/components/ui/field';
 import { type ApiFailure, type CallOutcome, type ClientResult, callApi } from '@/lib/apiResult';
 import { useApiClient } from '@/lib/api';
 import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
+import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { FormDialog } from '@/modules/approvals/approvalsUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { newEntryKey } from '../entryMonth';
@@ -14,9 +16,10 @@ import { Sar } from '../payrollUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import {
   MAX_PAYMENTS,
-  PAY_METHODS,
+  BANK_ONLY,
   type PayErrors,
   type PayValues,
+  type PayoutMethod,
   type RunPaymentItem,
   type RunPayments,
   payBody,
@@ -27,26 +30,31 @@ import {
   undoBody,
   wholeRefusal,
 } from './paymentsModel';
+import type { PaymentStep } from './paymentSteps';
 import { useWho } from './paymentsUi';
 
 type NameOf = (item: RunPaymentItem) => string;
 
-interface PaymentDialogProps {
+export interface PaymentDialogProps {
   run: PayrollRun;
   /** The chosen rows as they are now: after a refusal the list behind is read again and these follow it. */
   items: readonly RunPaymentItem[];
   nameOf: NameOf;
+  /** What the server offers now (`RunPayments.methods`); left out, the form asks for it. */
+  methods?: readonly PayoutMethod[];
   onClose: () => void;
   onSaved: (answer: RunPayments, count: number) => void;
   /** Reads the list again; a refusal, or a save without an answer. */
   onReread: () => Promise<unknown>;
+  /** Another step for the same people ("pay it now" instead of later); left out, the dialog does not offer it. */
+  onSwitch?: (step: PaymentStep) => void;
 }
 
 /**
  * One change for several people, all or nobody. Whoever is refused is named with what the list says now, and
  * the same form can then be sent for the others.
  */
-function usePaymentSave({ items, onSaved, onReread, onClose }: Pick<PaymentDialogProps, 'items' | 'onSaved' | 'onReread' | 'onClose'>) {
+export function usePaymentSave({ items, onSaved, onReread, onClose }: Pick<PaymentDialogProps, 'items' | 'onSaved' | 'onReread' | 'onClose'>) {
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const [whole, setWhole] = useState<string | null>(null);
@@ -106,13 +114,21 @@ function usePaymentSave({ items, onSaved, onReread, onClose }: Pick<PaymentDialo
   };
 }
 
+const NAMED: ReadonlySet<string> = new Set(['OWN_SALARY', 'NOTHING_TO_PAY', 'NOT_IN_RUN', 'DUPLICATE', 'RECEIPT_RECORDED', 'ALREADY_RECEIVED', 'SHEET_BEFORE_DENIAL', 'LEAVES_BEFORE']);
+
 /** Why nothing was saved: person by person, with what is true now. */
-function Refusals({ save, nameOf }: { save: ReturnType<typeof usePaymentSave>; nameOf: NameOf }) {
+export function Refusals({ save, nameOf }: { save: ReturnType<typeof usePaymentSave>; nameOf: NameOf }) {
   const { t } = usePayrollTranslation();
   const dates = useDateFormatters();
+  const monthLabel = useMonthLabel();
   const who = useWho();
   const say = ({ item, code }: (typeof save.refused)[number]): ReactNode => {
     const name = nameOf(item);
+    // The later salary as the list says it now; without a month it waits for a run that does not exist yet.
+    if (code === 'CARRIED' || code === 'CARRY_FIXED') {
+      const later = item.carried?.month;
+      return later ? t(`payments.refused.${code}`, { name, month: monthLabel(later) }) : t(`payments.refused.${code}_NEXT`, { name });
+    }
     if (code === 'ALREADY_PAID' && item.payment) {
       return t('payments.refused.ALREADY_PAID', {
         name,
@@ -121,7 +137,13 @@ function Refusals({ save, nameOf }: { save: ReturnType<typeof usePaymentSave>; n
         at: dates.instant(item.payment.recorded_at),
       });
     }
-    if (code === 'OWN_SALARY' || code === 'NOTHING_TO_PAY') return t(`payments.refused.${code}`, { name });
+    if (code === 'RECEIVED_BY_EMPLOYEE' && item.receipt) return t('payments.refused.RECEIVED_BY_EMPLOYEE', { name, at: dates.instant(item.receipt.at) });
+    if (code === 'SHEET_BEFORE_PAYMENT' && item.payment) return t('payments.refused.SHEET_BEFORE_PAYMENT', { name, date: dates.civil(item.payment.paid_on) });
+    if (code === 'SHEET_BEFORE_DENIAL' && item.status === 'NOT_RECEIVED' && item.receipt) {
+      return t('payments.refused.SHEET_BEFORE_DENIAL', { name, at: dates.instant(item.receipt.at) });
+    }
+    // Their words need nothing but the name.
+    if (NAMED.has(code)) return t(`payments.refused.${code === 'SHEET_BEFORE_DENIAL' ? 'SHEET_BEFORE_OLD_DENIAL' : code}`, { name });
     return t('payments.refused.STALE', { name, status: t(`payments.status.${item.status}`) });
   };
   return (
@@ -150,7 +172,7 @@ function Refusals({ save, nameOf }: { save: ReturnType<typeof usePaymentSave>; n
   );
 }
 
-function People({ items, nameOf }: { items: readonly RunPaymentItem[]; nameOf: NameOf }) {
+export function People({ items, nameOf }: { items: readonly RunPaymentItem[]; nameOf: NameOf }) {
   const { t } = usePayrollTranslation();
   if (items.length < 2) return null;
   return (
@@ -168,13 +190,34 @@ function People({ items, nameOf }: { items: readonly RunPaymentItem[]; nameOf: N
   );
 }
 
-function useTitle(key: 'record' | 'undo', items: readonly RunPaymentItem[], nameOf: NameOf, month: string): string {
+/** The month of the salary itself: a row of an earlier month on this page is not the month of the run. */
+export function useTitle(key: PaymentStep, items: readonly RunPaymentItem[], nameOf: NameOf, month: string): string {
   const { t } = usePayrollTranslation();
-  return items.length === 1 ? t(`payments.${key}.titleOne`, { name: nameOf(items[0]!), month }) : t(`payments.${key}.title`, { month });
+  const monthLabel = useMonthLabel();
+  const months = [...new Set(items.map((item) => item.month).filter(Boolean))];
+  const own = months.length === 1 ? monthLabel(months[0]!) : month;
+  return items.length === 1 ? t(`payments.${key}.titleOne`, { name: nameOf(items[0]!), month: own }) : t(`payments.${key}.title`, { month: own });
+}
+
+/** How a salary may be paid now: the bank, and cash only with the recorded exemption. */
+function useMethods(run: PayrollRun, given: readonly PayoutMethod[] | undefined): readonly PayoutMethod[] {
+  const client = useApiClient();
+  const [read, setRead] = useState<readonly PayoutMethod[]>(BANK_ONLY);
+  useEffect(() => {
+    if (given) return;
+    let active = true;
+    void callApi(() => payrollApi.payments(client, run.id)).then((outcome) => {
+      if (active && outcome.ok) setRead(outcome.data.methods ?? BANK_ONLY);
+    });
+    return () => {
+      active = false;
+    };
+  }, [client, run.id, given]);
+  return given ?? read;
 }
 
 /** "I have paid these people": one date, one way, one number. Nothing is sent to a bank from here. */
-export function RecordPaymentDialog({ run, items, nameOf, onClose, onSaved, onReread }: PaymentDialogProps) {
+export function RecordPaymentDialog({ run, items, nameOf, methods: given, onClose, onSaved, onReread }: PaymentDialogProps) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
   const today = useTodayCivilDate();
@@ -183,6 +226,8 @@ export function RecordPaymentDialog({ run, items, nameOf, onClose, onSaved, onRe
   const title = useTitle('record', items, nameOf, month);
   const [values, setValues] = useState<PayValues>({ paid_on: today, method: 'BANK_TRANSFER', reference: '', method_reason: '', note: '' });
   const [errors, setErrors] = useState<PayErrors>({});
+  const methods = useMethods(run, given);
+  const maySettings = usePermissions().can(PERMISSION.settingsRead);
   const save = usePaymentSave({ items, onSaved, onReread, onClose });
   // Somebody refused is out by himself: his row says paid, or that nothing can be recorded.
   const payable = items.filter((item) => item.allowed_actions.includes('RECORD'));
@@ -249,13 +294,24 @@ export function RecordPaymentDialog({ run, items, nameOf, onClose, onSaved, onRe
       <fieldset>
         <legend className="mb-1 text-sm font-medium">{t('payments.methodLabel')}</legend>
         <div className="flex flex-wrap gap-x-6">
-          {PAY_METHODS.map((method) => (
+          {methods.map((method) => (
             <label key={method} className="flex min-h-(--control-height) items-center gap-2 text-sm max-sm:min-h-11">
               <input type="radio" name="method" className="size-4 accent-primary" checked={values.method === method} onChange={() => { set({ method }); setErrors((prev) => ({ ...prev, reference: undefined, method_reason: undefined })); }} />
               {t(`payments.method.${method}`)}
             </label>
           ))}
         </div>
+        {err('method') ? <p role="alert" className="text-xs font-medium text-danger-fg">{err('method')}</p> : null}
+        {methods.includes('CASH') ? null : (
+          <p className="text-xs text-muted-foreground">
+            {t('payments.bankOnly')}{' '}
+            {maySettings ? (
+              <Link href="/admin/settings/payroll?focus=payroll.cash_exemption_reference" className="underline underline-offset-4">
+                {t('payments.toExemption')}
+              </Link>
+            ) : null}
+          </p>
+        )}
       </fieldset>
       {values.method === 'BANK_TRANSFER' ? null : (
         <Field label={t('payments.why')} hint={t('payments.whyHint')} required error={err('method_reason')}>

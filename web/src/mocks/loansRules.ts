@@ -2,6 +2,7 @@ import type { Schemas } from '@datropix/api-client';
 import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
 import type { Loan, LoanInstallment } from '@/modules/loans/loanTypes';
 import { MAX_INSTALLMENTS, installmentPlan } from '@/modules/loans/loansModel';
+import { SHARE_LIMIT_BP, WAGE, answerConsent, askConsent, consentCheck, consentProblem, consentQuestion, heaviest, shareOf, stops } from './loansConsent';
 import { type LoansDb, loanUuid } from './loansHandlers';
 
 /**
@@ -17,8 +18,6 @@ type Detail = { field: string; code: string };
 
 const MAX_POSTPONES = 2;
 const MAX_POSTPONE_AT_ONCE = 12;
-const SHARE_LIMIT_BP = 1000;
-const WAGE = 1_000_000;
 
 /** A refusal of the server: status + details. */
 export class Refusal extends Error {
@@ -43,6 +42,33 @@ export function record(db: LoansDb, loan: Loan, kind: Event['kind'], more: Parti
 }
 
 const STAGES = { PENDING: 'AWAITING_APPROVAL', COMPLETED: 'REPAID', REJECTED: 'REJECTED', CANCELLED: 'CANCELLED' } as const;
+
+const needsConsent = (db: LoansDb, loan: Loan) => {
+  const problem = consentProblem(db, loan);
+  if (problem) throw conflict(problem.field, problem.code);
+};
+
+/** The eligibility line and the schedule of a request; waiting loans count too, because all of them may run. */
+export function previewLoan(db: LoansDb, employeeId: string, input: Schemas['LoanInput']): Schemas['LoanPreview'] {
+  const open = db.loans.filter((one) => one.employee_id === employeeId && (one.status === 'PENDING' || one.status === 'ACTIVE'));
+  const plan = installmentPlan(input.principal, input.installment_count, input.first_month);
+  const share = shareOf(heaviest(plan, open).together);
+  let left = input.principal;
+  return {
+    eligible: true,
+    checks: [{ code: 'INSTALLMENT_SHARE', outcome: share > SHARE_LIMIT_BP ? 'WARN' : 'PASS', actual: share, limit: SHARE_LIMIT_BP }],
+    schedule: plan.map((item) => ({ ...item, balance_after: (left -= item.amount) })),
+    installment_share_bp: Math.ceil((Math.max(...plan.map((item) => item.amount)) * 10_000) / WAGE),
+    consent_required: share > SHARE_LIMIT_BP,
+    other_active: open.map((one) => ({
+      id: one.id,
+      kind: one.kind,
+      stage: one.stage,
+      outstanding: one.outstanding,
+      monthly_amount: one.installments.find((item) => item.status === 'SCHEDULED')?.amount ?? 0,
+    })),
+  };
+}
 
 /** Everything the server derives on a read: stage, states, balances, the next installment, the order. */
 export function refresh(db: LoansDb, loan: Loan, via: Loan['completed_via'] = 'PAYROLL') {
@@ -221,13 +247,16 @@ function planReschedule(db: LoansDb, loan: Loan, input: PlanInput): Schemas['Res
     left -= amount;
     return { seq: index + 1, due_month: shiftMonth(input.from_month, index), amount, balance_after: left };
   });
-  const share = Math.ceil((Math.max(...amounts) * 10_000) / WAGE);
+  const held = loan.installments.filter((item) => item.status === 'SCHEDULED' && item.payroll_run_id);
+  const [current, then] = [consentCheck(db, loan), consentCheck(db, loan, [...after, ...held] as LoanInstallment[])!];
+  const share = then.share_bp!;
   const checks: Schemas['EligibilityCheck'][] = [
     { code: 'INSTALLMENT_SHARE', outcome: share > SHARE_LIMIT_BP ? 'WARN' : 'PASS', actual: share, limit: SHARE_LIMIT_BP },
   ];
   const end = db.people.employees.find((employee) => employee.id === loan.employee_id)?.end_date;
   if (end) checks.push({ code: 'EXIT_DATE', outcome: after.at(-1)!.due_month > monthOf(end) ? 'FAIL' : 'PASS', actual: null, limit: null });
-  return { free_balance: free, before, after, checks, ok: checks.every((check) => check.outcome !== 'FAIL') };
+  const consent_missing = stops(then) && (then.together ?? 0) > (current?.together ?? 0);
+  return { free_balance: free, before, after, checks, ok: checks.every((check) => check.outcome !== 'FAIL'), consent_missing };
 }
 
 /** Cancels the free installments and appends the new ones as the next schedule version. */
@@ -253,6 +282,9 @@ function replaceFree(loan: Loan, planned: ReadonlyArray<{ due_month: string; amo
 function reschedule(db: LoansDb, loan: Loan, input: PlanInput, reason: string | null, changeId: string | null) {
   const plan = planReschedule(db, loan, input);
   if (!plan.ok) throw conflict('from_month', 'AFTER_EXIT');
+  if (plan.consent_missing && !changeId) throw conflict('consent', 'CONSENT_REQUIRED');
+  // His own request for this plan is his consent to its installments.
+  if (changeId) db.consents.set(loan.id, Math.max(...plan.after.map((item) => item.amount)));
   const month = plan.before[0]?.due_month ?? null;
   replaceFree(loan, plan.after);
   record(db, loan, 'RESCHEDULED', {
@@ -389,6 +421,7 @@ export function actOnLoan(db: LoansDb, loan: Loan, call: string, body: unknown, 
   refresh(db, loan);
   switch (call) {
     case 'post /disburse':
+      needsConsent(db, loan);
       disburse(db, loan, body as Schemas['DisburseInput']);
       break;
     case 'post /disbursement/corrections':
@@ -420,6 +453,12 @@ export function actOnLoan(db: LoansDb, loan: Loan, call: string, body: unknown, 
       return { items: db.changes.filter((change) => change.loan_id === loan.id) };
     case 'post /change-requests':
       return requestChange(db, loan, body as Schemas['LoanChangeInput']);
+    case 'get /consent':
+      return consentQuestion(db, loan);
+    case 'post /consent':
+      return answerConsent(db, loan, body as Schemas['LoanConsentInput']);
+    case 'post /consent/ask':
+      return askConsent(db, loan);
     case 'get /timeline':
       return { items: db.events.get(loan.id) ?? [] };
   }

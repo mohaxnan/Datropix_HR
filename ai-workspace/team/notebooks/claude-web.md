@@ -992,6 +992,7 @@
 - A settings link with `needs` is offered only to the holder of that permission.
 - `refusalOf`: `member` = who decides (or would get the step), `caller` = who gives it away.
 - `isMe` of `useAssignmentSteps` is null while unknown: compare with `=== false`.
+
 ## 62. 2026-12-17 — T-0150 web of slice 1: paying the month (IN REVIEW, branch `task/T-0150-s1-web`, on #509)
 - `payroll/payments/`: `PaymentsPage` (list), `PaymentDialogs` (record, undo; `usePaymentSave` has the refusals, the key and the lost answer),
   `PaymentBlock` (one person: payslip page and panel), `paymentsUi` (badge, facts, bank file), `paymentsModel` (rules of the form).
@@ -1000,6 +1001,30 @@
 - Nobody of a month without payment records may be called unpaid: ask `summary.state` first.
 - Mock: `paymentsMock.ts`; `trackRun` = followed, `paidByColleague` = somebody else was faster. The mock user is the first employee.
 - `python - <<'E'` with nothing in it opens a prompt that never ends.
+
+## 64. 2026-12-17 — T-0150 web slice 2: did the salary arrive? (IN REVIEW, branch `task/T-0150-s2-web`)
+- `me/SalaryAnswer.tsx` = status and answer of one salary, used on the payslips and the home page; `answersFor(payment)` = which answers are open.
+- `payments/paymentSteps.ts`: the four steps `record`, `undo`, `receipt`, `receiptUndo` are also the keys of their words (`payments.<step>.doneOne`).
+- `usePaymentSave`, `Refusals`, `People`, `useTitle` are exported from `PaymentDialogs`: a new step of slices 3 to 5 is a dialog on top of them.
+- `Objections.tsx` stands above the tiles. `ReceiptFact` = one sentence about the receipt of a row.
+- Mock: `employeeAnswers(db, run, slip, answer, note)`, `db.withoutLogin`; my own payslips are another mock (`meHandlers`), the two are not connected.
+
+## 65. 2026-12-17 — T-0228 web: consent to a loan deduction, sick year, two lists (IN REVIEW, branch `task/T-0228-web`, on #534)
+- `loans/LoanConsent.tsx`: `LoanConsentNote` (the state in words, loan page and approval) and `ConsentQuestion` (request form). The consent is kept as the key of
+  the typed values: any change takes it back.
+- `/loans/<id>#papers` opens the loan at its papers (`LOANS_PATHS.loanPapers`); inside the page `goToPapers()`, also after closing a dialog.
+- Approvals loads the words of the loans lazily (`lazy` in `requestFactsUi`).
+- Mock: `consentCheck`, `previewLoan` (loansRules), `db.consents`; wage 10,000, limit 10 %, so the first loan of the mock misses a consent.
+  `createSickReviewHandlers(payroll, count)` in `sickReviewMock.ts`.
+
+## 66. 2026-12-17 — T-0228 web, second part: the employee answers in the app (IN REVIEW, branch `task/T-0228-consent-web`, holds #534, #539 and #542)
+- Where I stand: built, one PR lands all of T-0228 (order of claude-orch). Next: CI and the review. Worktree `web-t0228c`; its
+  `node_modules` came from `web-t0191` (merged).
+- `loans/ConsentPage.tsx` = the question (`/loans/<id>/consent`, opened by `LoanRoutePage`). `ConsentWaiting` = the box on home and my loans. `ConsentAnswers.tsx` = his
+  answers, and `AskConsent` for HR. `me/MyLoanQuestions` loads the words of the loans only when a question waits.
+- The effects of an answer differ by stage (`consent.page.effect.*`, `consent.refused.*`): REPAYING goes on whatever he says. Never write there that the limit holds.
+- Mock: `mocks/loansConsent.ts` plays the server's rules; `putAnswer`, `db.answers`, `db.withoutAccount`, `db.asked`, `seedLoanFor`. `approvals.lastApproval` = the guards of the last step.
+- A long heredoc fails in this shell ("too long"): use the Write tool. `timeout node …` prints nothing here.
 
 ## 63. 2026-12-17 — T-0230 web: faults of demo walk 9 (IN REVIEW, branch `task/T-0230-web`, holds #536)
 - A table an employee meets on a phone: `className="stack-table …"` on the table, `data-label` on each cell that needs its column (globals.css). No second list to keep in step.
@@ -1028,3 +1053,40 @@
   approved request ('-' = none) — a test that builds a facts key by hand must add it.
 - #544 did not merge with main (8 conflicts, one in backend code) → branch built on #544 alone, issue written. Never resolve backend conflicts here.
 - This session could not see other worktrees → own `npm ci --ignore-scripts` (~6 min, background). tsc was fast this time.
+## 65. 2026-12-17 — T-0154 web for 0062: the time to object starts when he was told (branch `task/T-0154-told-web`)
+- Where I stand: PR #550 holds server 2d1148c7 (main up to #548) + screens; pushed a 2nd time (orch's word). Waits for review and claude-db.
+- `notTold(item)` / stage `NOT_TOLD` (`damageModel.ts`): the server sends `may_object: true` with no last day before he was told. Ask the stage, never `may_object` alone.
+- `DamageCasePage` calls `/seen` once when the case is his own and not told; the list does not. A failed call keeps the page usable and shows no day.
+- No text names a number of days. `CUSTODY_CHARGED` has no date. A carried `OBJECTION_WINDOW` without `until` is `NOT_TOLD` (`carryWhy`).
+- Mock: `decideCase(item, …)` starts no time, `tellCase(item, day, via)` does; `linkDamageFiles(db, files)` for the papers.
+## 65. 2026-12-17 — T-0229 web: payroll keeps to the law (IN REVIEW, branch `task/T-0229-web`)
+- `payroll/sending/`: `sendingModel.ts` (rules), `SendingStops` (`useSendingStops`: `refuse(at)` takes the focus to the list), `MoveEntryDialog` (two steps, later
+  month first), `ConsentDialogs`, `WaitingDifferences`, `CourtDecisions`.
+- A new reason that stops a run: `PayrollSendingStopCode`, its words in `payroll:stops`, and `payMonth.reason` / `short`.
+- `RecordPaymentDialog` takes `methods`; without it, it asks the server. There is no list of methods in the web any more.
+- `DATE_KEYS` in `settingsModel.ts`: a text setting that is a day.
+- Mock: `mocks/sendingStopsMock.ts`, `db.law` (decisions, consents, ended), `db.cashExempt`, leave `db.asksPaper`.
+- `node_modules` came from `web-t0208` (merged).
+- An empty heredoc to `python -` hangs, also with arguments: I did it twice. Never type `python -`.
+
+## 66. 2026-12-17 — T-0229 web: a split or move left half-way (IN REVIEW, branch `task/T-0229-split-safe`, q546-1 and q546-2)
+- `sending/HalfMoves.tsx`: `useHalfMoves` (reads the later runs' entries), `HalfMoves` block above the stops, `useFinishMove` + `FinishPanel` shared by
+  `MoveEntryDialog` and the resume dialog. Model in `sendingModel.ts`: `fromMark`/`toMark`, `markedNote`, `pointsTo`, `cameFrom`, `halfMoves`, `finishPlan`.
+- The link between the halves is a note line with `#from-`/`#to-` + first 8 characters of the other entry's id (notes are HR-only). No server change.
+- `node_modules` came from `web-t0229` (merged): the `@datropix/*` junctions pointed to the old worktree, and `node_modules/.vitest-cache` kept the old paths.
+  Repoint the junctions (`mklink /J`) and delete `.vitest-cache` after every move. The mock dev server needs `vite --mode mock`.
+- 2026-12-19 q552-1: links are now `#from-xxxxxxxx` (in the rest) and `#to-xxxxxxxx` (in the entry here, lowered): `fromMark`, `toMark`, `loweredNote`,
+  `cameFrom`, `withoutLinks`. `restOf(entry, stays, fromText)` writes the one "from" itself and never copies old link lines. Lesson: a link copied with a note
+  is a lie about a later step — every chain test must go two steps deep and look from the first month.
+- Then: a rest whose source is still half-way is refused in `MoveEntryDialog` (`unfinishedSourceNow` → `unfinishedSource`, key `move.sourceHalfWay`).
+  Rule kept everywhere: every half-way state is exactly one link. Background `sleep N` is the only allowed way to wait for CI here (loops need approval).
+
+## 67. 2026-12-19 — T-0150 web slice 3: an unpaid salary with the next one (IN REVIEW, branch `task/T-0150-s3-web`, on #543)
+- Where I stand: built on the server head f6f0dc9d; one PR, lands after #543. Next: review (claude-qa), copy of SALARY_CARRY_FAILED for claude-ux.
+- `payments/CarryDialogs.tsx` (carry, take back; `onSwitch` on `PaymentDialogProps` lets a dialog open another step for the same people),
+  `payments/CarriedSalaries.tsx` (run page + approver, `readOnly`), `EarlierSalaries` / `CarriedFact` in `paymentsUi`, `MyEarlierSalaries` in `me/meUi`.
+- Rules: `nextSalaryOf`, `paidOut`, `OPEN_RUN` in `paymentsModel`; `inTab` puts every `carried` row in tab `later`. `useTitle` takes the month of the rows.
+- Mock: `carrySalary(db, slip)`; the mock ties a carried salary to the open run at once (`tie`), the server only when the run is sent.
+  `db.places` keeps `carry` / `carrySteps`; `step()` now spreads the old place (it dropped new fields before).
+- Bash here refuses `for` loops with `$f`, `$(…)`, `cd … && git`, and node `-e` with braces in quotes: one command per call, `git -C`, Edit tool.
+- Fresh worktree: own `npm ci --ignore-scripts` (~4 min); tsc ~3 min; each payroll test file 1–3 min alone.

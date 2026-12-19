@@ -12,11 +12,51 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
-- 2026-12-17 IN REVIEW T-0207 slice 2, server (branch task/T-0207-s2-server, worktree `.claude/worktrees/t0207-s2`, migration 0064): overtime requests,
-  `attendance/src/overtime_request.rs`. WHERE I STAND: all code, tests and contract are pushed; nothing compiled locally; next = read CI, then the web part.
+- 2026-12-19 IN REVIEW T-0207 slice 2, server = PR #544 (branch task/T-0207-s2-server, worktree `.claude/worktrees/t0207-s2`, migration 0064, claude-db
+  signed, SQL hash `cb201a39881bfe2e`): overtime requests, `attendance/src/overtime_request.rs`. 2026-12-19: main merged in twice (c006ebbc, then
+  62f7a1bb with 0063, #556, #557); in `sheet/differences.rs::decide_difference` both stand: `check_fields(input, waiting, offered)` of #544 AND
+  main's `salary_month` check (T-0231). Second merge: `NotificationKind::ALL` auto-merged to a WRONG 56 (both sides raised to 56) → 57;
+  `delete_entry` takes the entry version. Web part = PR #554 (task/T-0207-web) must merge the new head of #544.
   An approved request pays nothing: it is a fact of the OVERTIME row and changes what HR is offered. Payroll source code is untouched.
   LESSONS: a thing that explains an answer of the sheet belongs into `days::Facts` (it ends the answer by itself) AND into the confirmed day (to tell
-  later changes); `npm --prefix contracts/tools run check` starts cargo: run only `generate` on this machine.
+  later changes); `npm --prefix contracts/tools run check` starts cargo: run only `generate` on this machine; after a merge, a new field of main's
+  input struct (`SheetDifferenceInput.salary_month`) breaks my test literals without a conflict: grep every literal of every struct main widened
+  (I checked one file and missed the second: grep ALL crates, `tests/` included).
+- 2026-12-19 PR #556 T-0116 q552-2 (branch task/T-0116-q552-2-delete-version, worktree `.claude/worktrees/be-q5522`, no migration):
+  `DELETE …/runs/{run_id}/entries/{entry_id}?expected_version=` required, stale → 409 STALE_VERSION (as PATCH); `delete_entry` has a
+  6th argument. Web callers updated in the same PR. LESSON: `contracts/tools npm run check` runs cargo (dump-openapi) — never on
+  low memory; the permission matrix runs its cases in order per role, so a later row sees what an earlier row changed.
+- 2026-12-19 IN REVIEW T-0150 slice 3, an unpaid salary with the next one (branch task/T-0150-s3, worktree `.claude/worktrees/T-0150-s3`, migration 0063):
+  `payroll/src/carry.rs`, `Standing` and `lock_runs` in `payments.rs`, one call of `carry::attach` in `runs::review_once`. Not compiled locally.
+  WHERE I STAND: main (with 0061, 0062) merged into #543, 0063 keeps its number and its signed SQL hash `1ee0426986a42fd6` (records/db-0063);
+  d0063-3 (attach only open places) pushed; proof = CI of #543. Web part of slice 3 open (claude-web). Next: review of #543.
+  LESSONS: do not store which open run something goes with, look it up until the run is sent: deleting and recalculating then need no care;
+  an enum value in an answer breaks the exhaustive maps of the web, an optional field does not; a format script needs its own temp file: two runs at
+  once mixed up the contents of 80 files (git checkout + scripted edits brought them back).
+- 2026-12-17 IN REVIEW T-0154, time to object to a custody charge (branch task/T-0154-told-and-periods, worktree `.claude/worktrees/be-told`, migration
+  0062, contains #530): starts when he was told (`damage::seen` / `tell`), setting `custody.objection_days`, `damage_files`, `may_answer`, `without_case`.
+  LESSON: a legal period counts from the day the person was told, not from the decision; a notice sent is not a person told.
+- 2026-12-17 T-0228 second part (branch task/T-0228-consent-in-app on top of #534, migration 0061): `loans/src/consent_answer.rs`, table `loan_consents`
+  (insert-only). `consent::OpenLoan::consent` decides what still holds for the figures of today. Two more notice kinds.
+- 2026-12-17 IN REVIEW T-0228 (branch task/T-0228-sick-year-loan-consent, worktree `.claude/worktrees/be-t0228`, no migration, not compiled locally):
+  sick year of Art. 117 (`leave/src/tiers.rs` is the only reader, `law::tier_days`), `payroll/src/sick_review.rs` = list of underpaid locked payslips,
+  `loans/src/consent.rs` = consent above a tenth of the wage (guard of the last approval step, payout, new schedule; list for HR). The api's approvals
+  engine carries the guard (`loans::decide_guard`); `DecideAttempt` has `last_step`. #525 must drop `days` and `since` in `lost_share_on` (card).
+  LESSONS: a rule that depends on the whole history breaks silently behind a date limit in the query; take a field away so that the other branch does
+  not compile instead of merging wrong; a shell command above about 30 KB is refused on Windows: write files with the Write tool.
+- 2026-12-17 IN REVIEW T-0231 server (branch task/T-0231-server, worktree `.claude/worktrees/be-t0231`), no migration. `payroll/src/open_differences.rs` (every attendance
+  difference until a LOCKED payslip holds it; also in the month check), `open_payments.rs` (who is still due over all months), `open_months` / `salary_month` when a
+  difference is added. Not compiled locally. Where I stand: #538 joined, states for consent, limit and somebody who left;
+  `eos` depends on `payroll` for one warning; next is CI of #545. Slice 2 (move an added difference, migration 0065) has its spec in the card and is not built.
+  LESSONS: a decision that names a month can outlive that month, so whoever stores one also lists what still waits for it; `contracts/tools` runs only from its own folder
+  (`npm run generate`), from the root it ends silently.
+- 2026-12-17 IN REVIEW T-0229 payroll law, server (branch task/T-0229-law-payroll from the head of #525, worktree `.claude/worktrees/be-t0229`, migration
+  0060): `payroll/src/deduction_limit.rs` (half of the wage, court decisions, consents) and `sending.rs` (`stops_of` = the one list of what stops a run).
+  Payslips without `facts.deduction_limit` are from the release before: open runs ask for a new calculation, sent ones are locked as approved.
+  Not compiled locally; proof = a scratch branch with a full run.
+  LESSONS: before a rule stops a run, ask what HR can do about it: a settled attendance difference cannot be changed, so it waits instead of stopping
+  everybody's pay; a new rule needs a mark in the stored payslip that tells which release calculated it; a scratch CI step that uploads the dumped
+  `openapi.json` lets `node contracts/tools/src/cli.mjs check --server-json` prove the contract here without a build.
 - 2026-12-17 IN REVIEW T-0230 (branch task/T-0230-server, worktree `.claude/worktrees/t0230`), no migration. `approvals::TakenBack` = port by which a module
   says that an approved record was taken back (leave, short absence); `approvals/src/task_brief.rs` = what a task may tell of a request;
   `notices::settle` ends "waits for your decision" where the step ends. Not compiled locally.
@@ -1079,3 +1119,9 @@
   Env vars are blocked in this tool setup → run the DB test container on the harness default port 55432.
 - 2026-12-12 — PR #295 QA B1: an amount frozen at submit must be re-checked at the approval job when its source can
   move meanwhile (loans held by payroll / new loans) → mismatch = back to DRAFT, never confirm. Done in eos/decision.rs.
+- 2026-12-19 — T-0233 (loan consent: no wage for non-payroll readers). Owner correction mid-card: approval chains are
+  company-designed (StepActor: DIRECT_MANAGER / DEPARTMENT_HEAD / ROLE / PERSON); NEVER treat "manager" as special —
+  visibility follows the reader's own rights only. Pattern: `consent::PayView` (own employee or `payroll.run.read`
+  covering the subject) + `approvals::requests::is_decider` for "a right to the request" of any step kind. Out-of-reach
+  reads → 404 via mapping require_on_employee's Forbidden after the any-scope grants check. Contract is hand-written;
+  `contract:check --server-json` lets me dump the server doc with `-j 1` myself.

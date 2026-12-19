@@ -36,10 +36,14 @@ function defaults(): SettingView[] {
     row('security.mfa_policy', 'SECURITY', 'STRING', 'ADMINS'),
     row('security.password_min_length', 'SECURITY', 'INTEGER', 12),
     row('leave.annual_carry_over_max_days', 'LEAVE', 'INTEGER', 30),
+    row('payroll.cash_exemption_reference', 'PAYROLL', 'STRING', ''),
+    row('payroll.cash_exemption_date', 'PAYROLL', 'STRING', ''),
+    row('leave.sick_paper_less_chosen', 'LEAVE', 'BOOLEAN', false),
     row('today.show_birthdays', 'TODAY', 'BOOLEAN', false),
     row('payroll.late_deduction', 'ATTENDANCE', 'STRING', 'MINUTE_RATE', 'NONE'),
     row('payroll.late_allowance_minutes', 'ATTENDANCE', 'INTEGER', 0),
     row('payroll.overtime_day_hours', 'PAYROLL', 'STRING', 'EIGHT_OR_CONTRACT'),
+    row('payroll.receipt_reminder_days', 'PAYROLL', 'INTEGER', 3),
     row('payroll.attendance_source', 'ATTENDANCE', 'STRING', 'CONFIRMED_SHEET'),
     row('payroll.early_leave_deduction', 'ATTENDANCE', 'STRING', 'UNSET'),
     row('payroll.short_hours_deduction', 'ATTENDANCE', 'STRING', 'UNSET'),
@@ -56,6 +60,7 @@ function defaults(): SettingView[] {
     row('approvals.remind_before_days', 'ALERTS', 'INTEGER', 1),
     row('alerts.disabled_kinds', 'ALERTS', 'STRING_LIST', []),
     row('discipline.statement_window_days', 'DISCIPLINE', 'INTEGER', 5),
+    row('custody.objection_days', 'DISCIPLINE', 'INTEGER', 30),
     row('setup.checklist_hidden', 'SETUP', 'BOOLEAN', false),
   ];
 }

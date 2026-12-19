@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, NETWORK_FAILURE, callApi } from '@/lib/apiResult';
+import { useTodayCivilDate } from '@/lib/date';
 import { FormDialog } from '@/modules/approvals/approvalsUi';
 import { EmployeeSelect, useMonthLabel } from '@/modules/time/timeUi';
 import { sameName } from './entryName';
@@ -24,6 +25,7 @@ import {
   isOtherEntryCode,
   parseDays,
   parseOvertime,
+  PRIOR_OVERPAYMENT,
   parseSar,
   validateEntry,
 } from './payrollModel';
@@ -66,6 +68,7 @@ function valuesOf(entry: RunEntry, label: string): EntryValues {
     days: entry.days ? String(entry.days) : '',
     hours: entry.overtime_minutes === null ? '' : formatHours(entry.overtime_minutes),
     note: entry.note ?? '',
+    consent_on: entry.consent_on ?? '',
   };
 }
 
@@ -81,6 +84,8 @@ function changesOf(entry: RunEntry, next: RunEntryInput): Omit<RunEntryUpdate, '
     if (!next.code) Object.assign(out, { name_ar: next.name_ar, name_en: next.name_en });
     else if (next.code !== entry.code) out.code = next.code;
   }
+  // The stored date belongs to the stored amount: with another one it is sent again.
+  if (next.consent_on && (next.consent_on !== entry.consent_on || 'amount' in out || 'code' in out)) out.consent_on = next.consent_on;
   if ((next.note ?? '') !== (entry.note ?? '')) out.note = next.note ?? '';
   return Object.keys(out).length > 0 ? out : null;
 }
@@ -150,6 +155,7 @@ export function EntryDialog({
   const client = useApiClient();
   const monthLabel = useMonthLabel();
   const lineLabel = useLineLabel();
+  const today = useTodayCivilDate();
   const [values, setValues] = useState<EntryValues>(() => editing ? valuesOf(editing, lineLabel(editing)) : {
     ...EMPTY_ENTRY,
     // The form checks one employee; `submitMany` sends the whole group.
@@ -218,6 +224,11 @@ export function EntryDialog({
   function switchUnit() {
     flushSync(() => set('unit', inDays ? 'AMOUNT' : 'DAYS'));
     valueRef.current?.focus();
+  }
+
+  /** His consent was to the stored amount; another one needs another paper. */
+  function setAmount(amount: string) {
+    setValues((prev) => ({ ...prev, amount, consent_on: editing?.consent_on && prev.consent_on === editing.consent_on && amount !== prev.amount ? '' : prev.consent_on }));
   }
 
   async function submitEdit(before: RunEntry, next: RunEntryInput, target: PayrollRun): Promise<boolean> {
@@ -584,7 +595,7 @@ export function EntryDialog({
             </Field>
           ) : (
             <Field label={t('entries.amountLabel')} hint={t('entries.amountHint')} required error={errors.amount ? t(errors.amount) : undefined}>
-              {(control) => <Input {...control} ref={valueRef} inputMode="decimal" dir="ltr" value={values.amount} onChange={(event) => set('amount', event.target.value)} />}
+              {(control) => <Input {...control} ref={valueRef} inputMode="decimal" dir="ltr" value={values.amount} onChange={(event) => setAmount(event.target.value)} />}
             </Field>
           )}
           {overtime ? null : (
@@ -592,6 +603,15 @@ export function EntryDialog({
               {t(inDays ? 'entries.useAmount' : 'entries.useDays')}
             </Button>
           )}
+          {code === PRIOR_OVERPAYMENT && !overtime && !inDays ? (
+            people ? (
+              <InlineMessage tone="info">{t('consent.many')}</InlineMessage>
+            ) : (
+              <Field label={t('consent.date')} hint={t('consent.entryHint')} error={errors.consent_on ? t(errors.consent_on) : undefined}>
+                {(control) => <Input {...control} type="date" max={today} value={values.consent_on} onChange={(event) => set('consent_on', event.target.value)} />}
+              </Field>
+            )
+          ) : null}
           <Field
             label={t('col.note')}
             hint={t(inDays ? 'entries.noteDaysHint' : other ? 'entries.noteOtherHint' : 'entries.noteHint')}
@@ -740,11 +760,13 @@ export function DeleteEntryDialog({
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const closed = !!failure && entryRefusalOf(failure.details) === 'closed';
+  // Somebody changed it after it was shown (q552-2): nothing is deleted, and the screen reads it again.
+  const changed = !!failure && failure.details.some(({ code }) => code === 'STALE_VERSION');
 
   async function submit() {
     setSaving(true);
     setFailure(null);
-    const outcome = await callDelete(() => payrollApi.deleteEntry(client, entry.run_id, entry.id));
+    const outcome = await callDelete(() => payrollApi.deleteEntry(client, entry.run_id, entry.id, entry.version ?? 0));
     setSaving(false);
     // Already gone (another tab) = the wanted result.
     if (outcome.ok || outcome.failure.code === 'NOT_FOUND') {
@@ -752,7 +774,8 @@ export function DeleteEntryDialog({
       return false;
     }
     setFailure(outcome.failure);
-    if (entryRefusalOf(outcome.failure.details) === 'closed') onRefused?.();
+    const stale = outcome.failure.details.some(({ code }) => code === 'STALE_VERSION');
+    if (stale || entryRefusalOf(outcome.failure.details) === 'closed') onRefused?.();
     return false;
   }
 
@@ -761,16 +784,22 @@ export function DeleteEntryDialog({
       title={t('del.title', { type: lineLabel(entry), month: monthLabel(month) })}
       description={hasFiles(entry) ? `${t('del.text')} ${t('del.files')}` : t('del.text')}
       saving={saving}
-      failure={closed ? null : failure}
+      failure={closed || changed ? null : failure}
       hasErrors={false}
       onClose={onClose}
       onSubmit={submit}
       submitLabel={t('entries.remove')}
       submitVariant="destructive"
+      hideSubmit={changed}
     >
       {closed ? (
         <InlineMessage tone="danger" role="alert">
           {t('err.deleteClosed')}
+        </InlineMessage>
+      ) : null}
+      {changed ? (
+        <InlineMessage tone="warning" role="alert">
+          {t('err.deleteChanged')}
         </InlineMessage>
       ) : null}
     </FormDialog>

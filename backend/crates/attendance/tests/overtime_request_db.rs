@@ -314,6 +314,7 @@ async fn on_a_confirmed_month_it_is_a_difference_only_where_the_answer_could_cha
         accepted_minutes: Some(minutes),
         reason: reason.map(str::to_owned),
         facts_key: facts_key.to_owned(),
+        salary_month: None,
     };
     let key = &found[0].facts_key;
     let error = settle_difference(&w, &w.hr, found[0].id, &add(60, key, None))

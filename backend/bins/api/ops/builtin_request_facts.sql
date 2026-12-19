@@ -79,7 +79,8 @@ WITH record AS (
 ),
 not_compared (type_code, fact_key) AS (
     VALUES ('loan', 'installment_share_bp'), ('loan', 'warnings'),
-           ('payroll_run', 'legal_entity_name_ar'), ('payroll_run', 'legal_entity_name_en')
+           ('payroll_run', 'legal_entity_name_ar'), ('payroll_run', 'legal_entity_name_en'),
+           ('payroll_run', 'above_half_count'), ('payroll_run', 'above_half_total')
 ),
 builtin_request AS (
     SELECT r.id, r.entity_ref, r.facts, r.status, r.submitted_at, t.code AS type_code

@@ -28,10 +28,11 @@ use uuid::Uuid;
 
 use crate::attendance_month::{self, Basis, Entered, RunMonth};
 use crate::calc::{
-    EmployeeMonth, PayLine, SickReduction, calculate, deduction_budget, manual_deductions,
-    monthly_penalty_cap,
+    Calculated, EmployeeMonth, PayLine, SickReduction, calculate, deduction_budget,
+    manual_deductions, monthly_penalty_cap,
 };
 use crate::company_names::{self, EntryLegalWarning};
+use crate::deduction_limit::{self, Consents, PayslipDeductionLimit, hold_differences};
 use crate::entry_files::{ENTRY_OWNER_TYPE, count_files};
 use crate::entry_names::{self, EntryItem, KnownName};
 use crate::gosi::{GosiRegime, terms_on};
@@ -70,7 +71,7 @@ macro_rules! run_columns {
 macro_rules! entry_columns {
     () => {
         "id, run_id, employee_id, kind, code, name_ar, name_en, amount, overtime_minutes, days, note, created_at, \
-         version"
+         version, consent_on"
     };
 }
 
@@ -247,6 +248,10 @@ pub struct RunEntry {
     /// Grows by one on every change; sent back as `expected_version`.
     #[serde(default)]
     pub version: i32,
+    /// PRIOR_OVERPAYMENT: the date of the employee's written consent to this amount (T-0229). Not sent without one;
+    /// the run then cannot be sent for approval.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub consent_on: Option<CivilDate>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -311,6 +316,10 @@ pub struct RunEntryInput {
     /// closed since). The key with other content, for another run or of an entry that was deleted since:
     /// 409 `idempotency_key` KEY_REUSED. Optional; without it every request is a new entry.
     pub idempotency_key: Option<Uuid>,
+    /// Only with the listed type PRIOR_OVERPAYMENT (else NOT_ALLOWED): the date on the paper in which the employee
+    /// agreed to give this amount back, not in the future (IN_THE_FUTURE). The entry is saved without it, but the
+    /// run cannot be sent for approval until it is recorded (T-0229).
+    pub consent_on: Option<CivilDate>,
 }
 
 // --- create / read ------------------------------------------------------------------------------
@@ -507,7 +516,8 @@ pub(crate) async fn load(tx: &mut TenantTx, id: Uuid) -> Result<Option<PayrollRu
 
 /// A calculated run asks for a new calculation when it priced its overtime with another rule than the
 /// company has now (T-0218), when it was sent while one of its names was joined into another and is open
-/// again (T-0170), or when its attendance sheet or the source of attendance changed (T-0149). Runs already
+/// again (T-0170), when its attendance sheet or the source of attendance changed (T-0149), or when the release
+/// before T-0229 calculated it. Runs already
 /// sent or approved are checked at the lock ([`crate::inputs`]); locked runs keep their figures.
 async fn flag_outdated(tx: &mut TenantTx, runs: &mut [PayrollRun]) -> Result<(), AppError> {
     let calculated: Vec<Uuid> = runs
@@ -530,6 +540,7 @@ pub(crate) async fn outdated(
     let mut found = crate::overtime::outdated(tx, calculated).await?;
     found.extend(attendance_month::outdated(tx, calculated).await?);
     found.extend(crate::name_join::runs_with_joined(tx, calculated).await?);
+    found.extend(deduction_limit::outdated(tx, calculated).await?);
     Ok(found)
 }
 
@@ -648,6 +659,7 @@ pub async fn add_entry(
     input: &RunEntryInput,
 ) -> Result<RunEntry, AppError> {
     let item = check_entry(input)?;
+    check_consent_date(input.consent_on, module.today())?;
     let mut tx = module
         .database()
         .begin_tenant(&caller.principal.tenant)
@@ -796,6 +808,8 @@ pub async fn add_entries(
             days: input.days,
             note: input.note.clone(),
             idempotency_key: keys.as_ref().map(|keys| keys[index]),
+            // Each person's own paper: recorded entry by entry.
+            consent_on: None,
         })
         .collect();
     let item = check_entry(&wanted[0])?;
@@ -873,6 +887,7 @@ fn is_same(stored: &RunEntry, run_id: Uuid, input: &RunEntryInput, item: &EntryI
         && stored.overtime_minutes == input.overtime_minutes
         && stored.days == input.days
         && stored.note.as_deref() == note_of(input)
+        && stored.consent_on == input.consent_on
         && is_item(stored, item)
 }
 
@@ -919,8 +934,8 @@ pub(crate) async fn insert_entry(
     let amount = input.amount.map(Money::halalas);
     let row = sqlx::query(concat!(
         "INSERT INTO payroll_run_entries (tenant_id, run_id, employee_id, kind, code, amount, overtime_minutes, \
-         note, created_by_membership_id, name_ar, name_en, idempotency_key, days) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING ",
+         note, created_by_membership_id, name_ar, name_en, idempotency_key, days, consent_on) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING ",
         entry_columns!()
     ))
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -936,6 +951,7 @@ pub(crate) async fn insert_entry(
     .bind(name_en)
     .bind(input.idempotency_key)
     .bind(input.days)
+    .bind(input.consent_on.map(|day| day.as_naive()))
     .fetch_one(&mut **tx)
     .await
     .map_err(|error| {
@@ -961,6 +977,7 @@ pub(crate) async fn insert_entry(
             after: Some(json!({
                 "run_id": run_id, "employee_id": input.employee_id, "kind": input.kind, "code": code,
                 "amount": amount, "overtime_minutes": input.overtime_minutes, "days": input.days,
+                "consent_on": input.consent_on,
             })),
         },
     )
@@ -1022,6 +1039,15 @@ fn key_reused() -> AppError {
 /// named on the payslip. Never a code the calculation writes itself.
 pub const OTHER_ADDITION: &str = "OTHER_ADDITION";
 pub const OTHER_DEDUCTION: &str = "OTHER_DEDUCTION";
+/// Money paid by mistake in an earlier month, typed by hand: taken back with written consent only (T-0229).
+pub const PRIOR_OVERPAYMENT: &str = "PRIOR_OVERPAYMENT";
+
+fn check_consent_date(consent_on: Option<CivilDate>, today: NaiveDate) -> Result<(), AppError> {
+    match consent_on {
+        Some(day) if day.as_naive() > today => Err(invalid("consent_on", "IN_THE_FUTURE")),
+        _ => Ok(()),
+    }
+}
 
 /// What a valid entry is; its amount fits its kind.
 fn check_entry(input: &RunEntryInput) -> Result<EntryItem, AppError> {
@@ -1086,6 +1112,10 @@ pub(crate) fn entry_problems(input: &RunEntryInput) -> Result<EntryItem, Vec<Fie
     {
         problems.push(field_error("note", "REQUIRED"));
     }
+    let overpaid = matches!(&item, Ok(EntryItem::Code(code)) if code == PRIOR_OVERPAYMENT);
+    if input.consent_on.is_some() && !overpaid {
+        problems.push(field_error("consent_on", "NOT_ALLOWED"));
+    }
     match item {
         Ok(item) if problems.is_empty() => Ok(item),
         _ => Err(problems),
@@ -1148,6 +1178,9 @@ pub struct RunEntryUpdate {
     pub days: Option<i32>,
     /// The new note, up to 500 characters; an empty one removes it, where none is required.
     pub note: Option<String>,
+    /// PRIOR_OVERPAYMENT: the date of the employee's written consent, as in RunEntryInput. It belongs to the amount:
+    /// another amount without it removes the recorded date.
+    pub consent_on: Option<CivilDate>,
 }
 
 /// What `stored` would be as a new entry after `change`: it is then checked like one.
@@ -1172,6 +1205,11 @@ fn changed(stored: &RunEntry, change: &RunEntryUpdate) -> RunEntryInput {
     } else {
         (stored.amount, stored.days)
     };
+    // He agreed to one amount of one kind.
+    let same = amount == stored.amount && code.as_ref() == Some(&stored.code);
+    let consent_on = change
+        .consent_on
+        .or_else(|| stored.consent_on.filter(|_| same));
     RunEntryInput {
         employee_id: stored.employee_id,
         kind: stored.kind,
@@ -1183,6 +1221,7 @@ fn changed(stored: &RunEntry, change: &RunEntryUpdate) -> RunEntryInput {
         days,
         note: change.note.clone().or_else(|| stored.note.clone()),
         idempotency_key: None,
+        consent_on,
     }
 }
 
@@ -1191,7 +1230,7 @@ fn audited(entry: &RunEntry) -> serde_json::Value {
     json!({
         "run_id": entry.run_id, "employee_id": entry.employee_id, "kind": entry.kind, "code": entry.code,
         "amount": entry.amount, "overtime_minutes": entry.overtime_minutes, "days": entry.days,
-        "version": entry.version,
+        "consent_on": entry.consent_on, "version": entry.version,
     })
 }
 
@@ -1207,6 +1246,7 @@ pub async fn update_entry(
     entry_id: Uuid,
     change: &RunEntryUpdate,
 ) -> Result<RunEntry, AppError> {
+    check_consent_date(change.consent_on, module.today())?;
     let mut tx = module
         .database()
         .begin_tenant(&caller.principal.tenant)
@@ -1237,7 +1277,7 @@ pub async fn update_entry(
         && stored.overtime_minutes == wanted.overtime_minutes
         && stored.days == wanted.days;
     let same_note = stored.note.as_deref() == note_of(&wanted);
-    if same_pay && same_note {
+    if same_pay && same_note && stored.consent_on == wanted.consent_on {
         return Ok(stored);
     }
     if !run.status.is_open() {
@@ -1245,7 +1285,7 @@ pub async fn update_entry(
     }
     let row = sqlx::query(concat!(
         "UPDATE payroll_run_entries SET code = $4, name_ar = $5, name_en = $6, amount = $7, \
-         overtime_minutes = $8, days = $9, note = $10, version = version + 1 \
+         overtime_minutes = $8, days = $9, note = $10, consent_on = $12, version = version + 1 \
          WHERE tenant_id = $1 AND run_id = $2 AND id = $3 AND version = $11 RETURNING ",
         entry_columns!()
     ))
@@ -1260,6 +1300,7 @@ pub async fn update_entry(
     .bind(wanted.days)
     .bind(note_of(&wanted))
     .bind(change.expected_version)
+    .bind(wanted.consent_on.map(|day| day.as_naive()))
     .fetch_optional(&mut *tx)
     .await
     .map_err(query_failed("update payroll entry"))?
@@ -1274,7 +1315,7 @@ pub async fn update_entry(
     // Its files stay with it; the run's lock holds them still.
     entry.file_count = stored.file_count;
     entry.unusable_file_count = stored.unusable_file_count;
-    // The note is for HR only: it changes no payslip.
+    // The note is for HR only and the consent is read when the run is sent: neither changes a payslip.
     if !same_pay {
         mark_stale(&mut tx, &run).await?;
     }
@@ -1320,14 +1361,16 @@ async fn entry_of(
     .map_err(query_failed("decode payroll entry"))
 }
 
-/// Needs `payroll.run.manage`. 404 unknown run or entry; 409 RUN_NOT_OPEN. The entry's files go with it,
-/// in the same transaction. Audited.
+/// Needs `payroll.run.manage`. 404 unknown run or entry; 409 RUN_NOT_OPEN; 409 STALE_VERSION when someone
+/// else changed it since it was read (as [`update_entry`]). The entry's files go with it, in the same
+/// transaction. Audited.
 pub async fn delete_entry(
     module: &Payroll,
     caller: &Caller<'_>,
     meta: &RequestMeta,
     run_id: Uuid,
     entry_id: Uuid,
+    expected_version: i32,
 ) -> Result<(), AppError> {
     let mut tx = module
         .database()
@@ -1340,16 +1383,27 @@ pub async fn delete_entry(
     }
     let row = sqlx::query(concat!(
         "DELETE FROM payroll_run_entries WHERE tenant_id = $1 AND run_id = $2 AND id = $3 \
-         RETURNING idempotency_key, ",
+         AND version = $4 RETURNING idempotency_key, ",
         entry_columns!()
     ))
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(run_id)
     .bind(entry_id)
+    .bind(expected_version)
     .fetch_optional(&mut *tx)
     .await
-    .map_err(query_failed("delete payroll entry"))?
-    .ok_or_else(AppError::not_found)?;
+    .map_err(query_failed("delete payroll entry"))?;
+    let Some(row) = row else {
+        // The run's row lock holds its entries still: the entry is either gone or changed since.
+        return Err(match entry_of(&mut tx, run_id, entry_id).await? {
+            None => AppError::not_found(),
+            Some(_) => conflict(
+                "Someone else changed this entry. Read it again.",
+                "expected_version",
+                "STALE_VERSION",
+            ),
+        });
+    };
     let deleted = to_entry(&row).map_err(query_failed("decode payroll entry"))?;
     let key: Option<Uuid> = row
         .try_get("idempotency_key")
@@ -1388,7 +1442,7 @@ pub async fn delete_entry(
             before: Some(json!({
                 "run_id": run_id, "employee_id": deleted.employee_id, "kind": deleted.kind,
                 "code": deleted.code, "amount": deleted.amount, "overtime_minutes": deleted.overtime_minutes,
-                "days": deleted.days,
+                "days": deleted.days, "consent_on": deleted.consent_on,
             })),
             after: None,
         },
@@ -1472,6 +1526,7 @@ fn to_entry(row: &sqlx::postgres::PgRow) -> Result<RunEntry, sqlx::Error> {
     let kind: String = row.try_get("kind")?;
     let amount: Option<i64> = row.try_get("amount")?;
     let created: DateTime<Utc> = row.try_get("created_at")?;
+    let consent_on: Option<NaiveDate> = row.try_get("consent_on")?;
     Ok(RunEntry {
         id: row.try_get("id")?,
         run_id: row.try_get("run_id")?,
@@ -1486,6 +1541,7 @@ fn to_entry(row: &sqlx::postgres::PgRow) -> Result<RunEntry, sqlx::Error> {
         days: row.try_get("days")?,
         note: row.try_get("note")?,
         version: row.try_get("version")?,
+        consent_on: consent_on.map(CivilDate::from_naive),
         // Not a column: filled by `count_files` where an entry is shown.
         file_count: 0,
         unusable_file_count: 0,
@@ -1697,6 +1753,7 @@ pub(crate) async fn months_of(
             carried_forward: Vec::new(),
             employment: None,
             attendance: None,
+            deduction_limit: None,
         };
         let work_days_per_week = own_work_days
             .get(&employee.id)
@@ -1784,10 +1841,12 @@ pub(crate) async fn calculate_up_to(
     use_current_names(tx, entries.iter_mut()).await?;
     let free_names = free_names_of(&entries);
     let Months {
-        people: prepared,
+        people: mut prepared,
         attendance: month_read,
     } = months_of(module, tx, &run, &entries, basis, None).await?;
     let ids: Vec<Uuid> = prepared.iter().map(|p| p.employee.id).collect();
+    let consents = Consents::read(tx, &ids).await?;
+    let decisions = deduction_limit::allowances(tx, &ids).await?;
 
     // Pass 1 (T-0125): each employee's month with the run's own entries only, to find the wage
     // due and the legal room for loans and penalties — Labour Law Art. 93 (all deductions, the
@@ -1796,13 +1855,25 @@ pub(crate) async fn calculate_up_to(
     let mut budgets: HashMap<Uuid, i64> = HashMap::new();
     let mut penalty_caps: HashMap<Uuid, i64> = HashMap::new();
     let mut manual_over_half: Vec<Uuid> = Vec::new();
+    // The month with the run's own entries only: the wage due of [`PayslipDeductionLimit`].
+    let mut own: HashMap<Uuid, Calculated> = HashMap::new();
     for PersonMonth {
-        employee, month, ..
-    } in &prepared
+        employee,
+        month,
+        facts,
+        ..
+    } in &mut prepared
     {
         // Without a contract there is no pay: nothing is held (the budget stays 0).
         if let Some(month) = month {
-            let half = deduction_budget(&calculate(month));
+            let base = calculate(month);
+            // T-0229: a difference against him waits for his consent, or for a month with room.
+            if !basis.before_limits {
+                let decision = decisions.get(&employee.id);
+                hold_differences(employee.id, month, facts, &consents, decision, &base);
+            }
+            let half = deduction_budget(&base);
+            own.insert(employee.id, base);
             let manual = manual_deductions(month);
             if manual > half {
                 manual_over_half.push(employee.id);
@@ -1908,6 +1979,9 @@ pub(crate) async fn calculate_up_to(
         if carried(CarryReason::Art93HalfWageCap) {
             warnings.push("DEDUCTIONS_OVER_HALF_WAGE");
         }
+        if carried(CarryReason::ConsentMissing) {
+            warnings.push(deduction_limit::NEEDS_CONSENT);
+        }
         if carried(CarryReason::ObjectionWindow) {
             warnings.push("CUSTODY_CHARGE_WAITS");
         }
@@ -1965,6 +2039,10 @@ pub(crate) async fn calculate_up_to(
         }
         let about_attendance = month_read.warnings(employee.id, &warnings);
         warnings.extend(about_attendance);
+        facts.deduction_limit = Some(match (own.get(&employee.id), &body) {
+            (Some(month), Some(result)) => PayslipDeductionLimit::of(month, result),
+            _ => PayslipDeductionLimit::default(),
+        });
         let (g, d, n, e) = body
             .as_ref()
             .map_or((0, 0, 0, 0), |b| (b.gross, b.deductions, b.net, b.employer));
@@ -2084,7 +2162,8 @@ pub async fn review(
 /// `run: INPUTS_CHANGED` with one `employee:<code>` detail per reason when anything else the
 /// calculation reads would change the pay now ([`crate::inputs`], T-0217): the run is then marked
 /// `needs_recalculation`, and that is committed and audited. 409 `run: MAY_PAY_TWICE` while entries by hand
-/// may pay what the attendance sheet pays too, unless HR accepts exactly that list (`accept_repeats` = its mark, audited). Moves
+/// may pay what the attendance sheet pays too, unless HR accepts exactly that list (`accept_repeats` = its mark, audited). 409
+/// `run: SENDING_STOPPED` with one `employee:<code>` detail per reason of [`crate::sending`] (T-0229). Moves
 /// the run to REVIEWED and submits the approvals request (`payroll_run`, entity = the run) in ONE
 /// transaction. Audited. A change saved while this works starts it again; 409 `run: PAYROLL_BUSY` when
 /// that happens [`CHECK_ATTEMPTS`] times (T-0223): nothing was done.
@@ -2160,6 +2239,7 @@ async fn review_once(
             changed,
         ));
     }
+    crate::sending::refuse_stopped(&mut tx, &run).await?;
     ensure_setup(&mut tx).await?;
     // What the approver reads (T-0185): the company's legal entity, never a person's name.
     let (_, entity_name_ar, entity_name_en) = tenancy::legal_entities::names(&mut tx)
@@ -2167,6 +2247,26 @@ async fn review_once(
         .into_iter()
         .find(|(id, _, _)| *id == run.legal_entity_id)
         .ok_or_else(AppError::internal)?;
+    let mut facts = json!({
+        "month": run.month,
+        "legal_entity_name_ar": entity_name_ar,
+        "legal_entity_name_en": entity_name_en,
+        "employee_count": run.employee_count,
+        "gross_total": run.gross_total.halalas(),
+        "deduction_total": run.deduction_total.halalas(),
+        "net_total": run.net_total.halalas(),
+    });
+    // T-0150: unpaid salaries of earlier months go with this run from here on, beside its totals.
+    if let Some(earlier) = crate::carry::attach(&mut tx, caller, meta, &run).await? {
+        facts["earlier_salary_people"] = json!(earlier.people);
+        facts["earlier_salary_total"] = json!(earlier.amount);
+    }
+    // Somebody is deducted more than half of his wage, with a court decision: the approver is told (s538-1).
+    let (above, above_total) = crate::sending::above_half_of_run(&mut tx, run_id).await?;
+    if above > 0 {
+        facts["above_half_count"] = json!(above);
+        facts["above_half_total"] = json!(above_total);
+    }
     let approval = approvals::requests::submit_in(
         &module.attendance.approvals,
         &mut tx,
@@ -2176,15 +2276,7 @@ async fn review_once(
             request_type_code: APPROVAL_TYPE_CODE.to_owned(),
             subject_ref: None,
             entity_ref: Some(run_id),
-            facts: Some(json!({
-                "month": run.month,
-                "legal_entity_name_ar": entity_name_ar,
-                "legal_entity_name_en": entity_name_en,
-                "employee_count": run.employee_count,
-                "gross_total": run.gross_total.halalas(),
-                "deduction_total": run.deduction_total.halalas(),
-                "net_total": run.net_total.halalas(),
-            })),
+            facts: Some(facts),
         },
     )
     .await?;
@@ -2229,7 +2321,8 @@ async fn review_once(
 /// Needs `payroll.run.lock`. 409 unless APPROVED. The manual confirmation (CONSTRAINTS: payroll
 /// confirmation stays a human click). 409 `run: ATTENDANCE_CHANGED` when an attendance sheet the run used
 /// is no longer the confirmed one (T-0149), and 409 `run: INPUTS_CHANGED` with one `employee:<code>` detail per
-/// reason when the pay would be different now (T-0219, the check of [`review`]): the run goes back to
+/// reason when the pay would be different now (T-0219, the check of [`review`]), and 409 `run: DEDUCTIONS_OVER_HALF` when a
+/// court decision it was sent with was ended (T-0229): the run goes back to
 /// CALCULATED with `needs_recalculation` and keeps the payslips the approver saw; HR calculates it,
 /// sends it as a new request, and it is locked after the new approval. Audited. A change saved while
 /// this works: as for [`review`], so no run is locked with pay that was out of date at that moment.
@@ -2281,12 +2374,15 @@ async fn lock_once(
         Some(moved)
     } else {
         let changed = crate::inputs::changed_since_calculation(module, &mut tx, &run).await?;
-        (!changed.is_empty()).then(|| {
-            inputs_changed(
+        if changed.is_empty() {
+            // A court decision was ended after the run was sent (T-0229).
+            crate::sending::over_half_at_the_lock(&mut tx, &run).await?
+        } else {
+            Some(inputs_changed(
                 "The pay of some employees changed after this run was calculated. The run is back to CALCULATED: calculate it again, send it for approval, then lock it.",
                 changed,
-            )
-        })
+            ))
+        }
     };
     if let Some(refused) = refusal {
         // The run goes back to CALCULATED (as after a rejected approval) so it can be
@@ -2428,6 +2524,7 @@ mod tests {
             overtime_minutes: None,
             note: None,
             idempotency_key: None,
+            consent_on: None,
         }
     }
 
@@ -2507,6 +2604,61 @@ mod tests {
         assert_eq!(problems(&overtime), ["days:NOT_ALLOWED"]);
     }
 
+    /// T-0229: the consent belongs to money paid too much before, and to one amount of it.
+    #[test]
+    fn a_consent_belongs_to_one_amount_of_one_kind() {
+        let day = CivilDate::from_ymd(2026, 12, 1).unwrap();
+        let mut input = entry(EntryKind::Deduction);
+        input.consent_on = Some(day);
+        let error = check_entry(&input).unwrap_err();
+        assert_eq!(
+            (
+                error.details[0].field.as_str(),
+                error.details[0].code.as_str()
+            ),
+            ("consent_on", "NOT_ALLOWED")
+        );
+        input.code = Some(PRIOR_OVERPAYMENT.to_owned());
+        assert_eq!(check_entry(&input).unwrap(), code(PRIOR_OVERPAYMENT));
+        let before = NaiveDate::from_ymd_opt(2026, 11, 30).unwrap();
+        assert!(check_consent_date(Some(day), before).is_err());
+        assert!(check_consent_date(Some(day), day.as_naive()).is_ok());
+
+        let stored = RunEntry {
+            id: Uuid::nil(),
+            run_id: Uuid::nil(),
+            employee_id: Uuid::nil(),
+            kind: EntryKind::Deduction,
+            code: PRIOR_OVERPAYMENT.to_owned(),
+            name_ar: None,
+            name_en: None,
+            amount: Some(Money::from_halalas(100)),
+            overtime_minutes: None,
+            days: None,
+            note: None,
+            file_count: 0,
+            unusable_file_count: 0,
+            created_at: Timestamp::from_datetime(DateTime::UNIX_EPOCH),
+            version: 1,
+            consent_on: Some(day),
+        };
+        let note = RunEntryUpdate {
+            note: Some("Signed on paper".to_owned()),
+            ..RunEntryUpdate::default()
+        };
+        assert_eq!(changed(&stored, &note).consent_on, Some(day));
+        let amount = RunEntryUpdate {
+            amount: Some(Money::from_halalas(200)),
+            ..RunEntryUpdate::default()
+        };
+        assert_eq!(changed(&stored, &amount).consent_on, None);
+        let other = RunEntryUpdate {
+            code: Some("PHONE_BILL".to_owned()),
+            ..RunEntryUpdate::default()
+        };
+        assert_eq!(changed(&stored, &other).consent_on, None);
+    }
+
     /// T-0167: the web form called the code optional, the server refused an empty one.
     #[test]
     fn an_entry_without_a_code_gets_the_other_code_of_its_kind() {
@@ -2580,6 +2732,7 @@ mod tests {
             unusable_file_count: 0,
             created_at: Timestamp::from_datetime(DateTime::UNIX_EPOCH),
             version: 1,
+            consent_on: None,
         };
         let entries = [
             named("NAME_1", Some(("عجز الصندوق", None))),

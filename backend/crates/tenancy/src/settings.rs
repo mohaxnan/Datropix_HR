@@ -136,6 +136,14 @@ pub const OVERTIME_DAY_HOURS: &str = "payroll.overtime_day_hours";
 pub const RECEIPT_REMINDER_DAYS: &str = "payroll.receipt_reminder_days";
 /// 1 to 30 days.
 pub const RECEIPT_REMINDER_DAYS_RANGE: (i64, i64) = (1, 30);
+/// The minister's exemption from paying wages through a bank (Labor Law Art. 90, T-0229): its number and its date.
+/// Without both, payroll does not offer cash. Empty by default.
+pub const CASH_EXEMPTION_REFERENCE: &str = "payroll.cash_exemption_reference";
+pub const CASH_EXEMPTION_DATE: &str = "payroll.cash_exemption_date";
+pub const CASH_EXEMPTION_REFERENCE_MAX: usize = 120;
+/// The company knows that the law asks for proof of every sick leave and chose to ask for less (T-0229). Until then
+/// the sick leave type asks for an answer while it requires no paper.
+pub const SICK_PAPER_LESS_CHOSEN: &str = "leave.sick_paper_less_chosen";
 /// The last day the monthly attendance sheet judges (T-0149, spec ux/15 §8): `MONTH_END` (default)
 /// or a day of the month; later days become differences of the next sheet. Owner question O1.
 pub const SHEET_CLOSE_DAY: &str = "time.sheet_close_day";
@@ -202,6 +210,11 @@ pub const ALERT_SWITCHABLE_KINDS: [&str; 5] = [
 /// penalty may be approved without it (T-0142; Labour Law Art. 71). Default 5.
 pub const DISCIPLINE_STATEMENT_WINDOW_DAYS: &str = "discipline.statement_window_days";
 pub const DISCIPLINE_STATEMENT_WINDOW_DAYS_RANGE: (i64, i64) = (1, 30);
+/// Days an employee has to object inside the company to a charge for a damaged or lost custody item, from
+/// the day he was told, official holidays not counted (T-0154; rules R-DD-08). Never less than the 15
+/// working days he has for the labour court (R-DD-03): the custody module takes the later day.
+pub const CUSTODY_OBJECTION_DAYS: &str = "custody.objection_days";
+pub const CUSTODY_OBJECTION_DAYS_RANGE: (i64, i64) = (15, 90);
 /// Never switchable: a bank-account change is an anti-fraud alert.
 pub const ALERT_NOT_SWITCHABLE_KINDS: [&str; 1] = ["BANK_ACCOUNT_CHANGED"];
 /// The company's Ramadan dates (T-0144, R-WH-02): `YYYY-MM-DD/YYYY-MM-DD` civil ranges, at most
@@ -233,8 +246,8 @@ pub const LOANS_MIN_SERVICE_MONTHS: &str = "loans.min_service_months";
 pub const LOANS_MIN_SERVICE_MONTHS_RANGE: (i64, i64) = (0, 120);
 /// No new loan while one is awaiting approval, awaiting payout or repaying (default off).
 pub const LOANS_ONE_ACTIVE: &str = "loans.one_active";
-/// Largest instalment as a percentage of the monthly wage; a warning only (Art. 92 «to confirm»,
-/// spec 13 A1). Default 10.
+/// Share of the monthly wage all loans of an employee may take in a month without his consent, in percent.
+/// Above 10 it changes nothing: Art. 92 asks for the consent from there on (T-0228). Default 10.
 pub const LOANS_MAX_INSTALLMENT_PCT: &str = "loans.max_installment_pct";
 pub const LOANS_MAX_INSTALLMENT_PCT_RANGE: (i64, i64) = (1, 100);
 /// No loan during probation (default off).
@@ -247,6 +260,27 @@ pub const LOANS_ADVANCE_ENABLED: &str = "loans.advance_enabled";
 
 fn boolean(value: &Value) -> Result<(), &'static str> {
     if value.is_boolean() {
+        Ok(())
+    } else {
+        Err("INVALID_VALUE")
+    }
+}
+
+fn check_exemption_reference(value: &Value) -> Result<(), &'static str> {
+    let text = value.as_str().ok_or("INVALID_VALUE")?;
+    if text.chars().count() > CASH_EXEMPTION_REFERENCE_MAX {
+        return Err("OUT_OF_RANGE");
+    }
+    if text.trim() != text || text.chars().any(char::is_control) {
+        return Err("INVALID_VALUE");
+    }
+    Ok(())
+}
+
+/// `YYYY-MM-DD`, or empty.
+fn check_date_or_empty(value: &Value) -> Result<(), &'static str> {
+    let text = value.as_str().ok_or("INVALID_VALUE")?;
+    if text.is_empty() || text.parse::<kernel::CivilDate>().is_ok() {
         Ok(())
     } else {
         Err("INVALID_VALUE")
@@ -267,7 +301,7 @@ pub const TASKS_ESCALATE_AFTER_DAYS_RANGE: (i64, i64) = (0, 30);
 pub const TASKS_REPEAT_LEAD_DAYS: &str = "tasks.repeat_lead_days";
 pub const TASKS_REPEAT_LEAD_DAYS_RANGE: (i64, i64) = (0, 30);
 
-pub const SETTINGS: [SettingDef; 53] = [
+pub const SETTINGS: [SettingDef; 57] = [
     SettingDef {
         key: TIMEZONE,
         group: SettingGroup::General,
@@ -422,6 +456,27 @@ pub const SETTINGS: [SettingDef; 53] = [
             let (min, max) = RECEIPT_REMINDER_DAYS_RANGE;
             int_in(v, min, max)
         },
+    },
+    SettingDef {
+        key: CASH_EXEMPTION_REFERENCE,
+        group: SettingGroup::Payroll,
+        value_type: ValueType::String,
+        default: || json!(""),
+        check: check_exemption_reference,
+    },
+    SettingDef {
+        key: CASH_EXEMPTION_DATE,
+        group: SettingGroup::Payroll,
+        value_type: ValueType::String,
+        default: || json!(""),
+        check: check_date_or_empty,
+    },
+    SettingDef {
+        key: SICK_PAPER_LESS_CHOSEN,
+        group: SettingGroup::Leave,
+        value_type: ValueType::Boolean,
+        default: || json!(false),
+        check: boolean,
     },
     SettingDef {
         key: SHEET_CLOSE_DAY,
@@ -591,6 +646,16 @@ pub const SETTINGS: [SettingDef; 53] = [
         default: || json!(5),
         check: |v| {
             let (min, max) = DISCIPLINE_STATEMENT_WINDOW_DAYS_RANGE;
+            int_in(v, min, max)
+        },
+    },
+    SettingDef {
+        key: CUSTODY_OBJECTION_DAYS,
+        group: SettingGroup::Discipline,
+        value_type: ValueType::Integer,
+        default: || json!(30),
+        check: |v| {
+            let (min, max) = CUSTODY_OBJECTION_DAYS_RANGE;
             int_in(v, min, max)
         },
     },
@@ -825,6 +890,8 @@ pub struct CompanySettings {
     pub alert_disabled_kinds: Vec<String>,
     /// Days of the employee's statement window on a violation (T-0142).
     pub discipline_statement_window_days: u16,
+    /// Days to object inside the company to a charge for a custody item (T-0154).
+    pub custody_objection_days: u16,
     /// The company's Ramadan dates, inclusive (T-0144).
     pub ramadan_ranges: Vec<(chrono::NaiveDate, chrono::NaiveDate)>,
     /// Notify employees when a roster is published (T-0144).
@@ -848,7 +915,7 @@ pub struct LoanPolicy {
     pub max_installments: i32,
     pub min_service_months: i32,
     pub one_active: bool,
-    /// Warning only.
+    /// The consent is needed above it, and above 10 in any case (`loans::consent`).
     pub max_installment_pct: i64,
     pub block_on_probation: bool,
     pub max_postpones_per_year: i32,
@@ -891,6 +958,23 @@ pub async fn loan_policy(tx: &mut TenantTx) -> Result<LoanPolicy, AppError> {
         max_postpones_per_year: small(LOANS_MAX_POSTPONES_PER_YEAR),
         advance_enabled: flag(LOANS_ADVANCE_ENABLED),
     })
+}
+
+/// The company recorded the exemption from paying wages through a bank: its number and its date (T-0229).
+pub async fn pays_wages_in_cash(tx: &mut TenantTx) -> Result<bool, AppError> {
+    let stored = load_stored(tx).await?;
+    let recorded = |key: &str| {
+        effective(&stored, key)
+            .as_str()
+            .is_some_and(|text| !text.is_empty())
+    };
+    Ok(recorded(CASH_EXEMPTION_REFERENCE) && recorded(CASH_EXEMPTION_DATE))
+}
+
+/// See [`SICK_PAPER_LESS_CHOSEN`].
+pub async fn sick_paper_less_chosen(tx: &mut TenantTx) -> Result<bool, AppError> {
+    let stored = load_stored(tx).await?;
+    Ok(effective(&stored, SICK_PAPER_LESS_CHOSEN).as_bool() == Some(true))
 }
 
 /// The company's limit for short absences (T-0207).
@@ -1087,6 +1171,7 @@ pub async fn current_settings(tx: &mut TenantTx) -> Result<CompanySettings, AppE
             .unwrap_or_default(),
         discipline_statement_window_days: u16::try_from(int(DISCIPLINE_STATEMENT_WINDOW_DAYS))
             .unwrap_or(5),
+        custody_objection_days: u16::try_from(int(CUSTODY_OBJECTION_DAYS)).unwrap_or(30),
         ramadan_ranges: get(RAMADAN_RANGES)
             .as_array()
             .map(|items| {
@@ -1924,7 +2009,22 @@ mod tests {
 
     #[test]
     fn value_checks() {
-        let cases: [(&str, Value, Result<(), &str>); 58] = [
+        let cases: [(&str, Value, Result<(), &str>); 65] = [
+            (CASH_EXEMPTION_REFERENCE, json!(""), Ok(())),
+            (CASH_EXEMPTION_REFERENCE, json!("M-1448/12"), Ok(())),
+            (
+                CASH_EXEMPTION_REFERENCE,
+                json!(" M-1"),
+                Err("INVALID_VALUE"),
+            ),
+            (CASH_EXEMPTION_DATE, json!(""), Ok(())),
+            (CASH_EXEMPTION_DATE, json!("2026-12-01"), Ok(())),
+            (
+                CASH_EXEMPTION_DATE,
+                json!("2026-13-01"),
+                Err("INVALID_VALUE"),
+            ),
+            (SICK_PAPER_LESS_CHOSEN, json!("yes"), Err("INVALID_VALUE")),
             (RECEIPT_REMINDER_DAYS, json!(30), Ok(())),
             (RECEIPT_REMINDER_DAYS, json!(0), Err("OUT_OF_RANGE")),
             (SHORT_ABSENCE_MONTH_MINUTES, json!(0), Ok(())),

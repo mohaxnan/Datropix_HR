@@ -10,8 +10,8 @@
 //! - **Once.** A payslip keeps the ids of what it settled. A difference belongs to the salary HR added it to;
 //!   when that run is locked without it (no contract that month), the next run takes it. No other run takes
 //!   what a payslip of any run holds.
-//! - Against the employee HR decided it alone, for this day. It is a deduction like one entered by hand: not
-//!   cut, and it counts for the warning MANUAL_DEDUCTIONS_OVER_HALF_WAGE.
+//! - Against the employee it is taken only with the date of his written consent to exactly this amount, and only
+//!   when it fits into half of the wage due; until then it waits, whole ([`crate::deduction_limit`], T-0229).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -19,7 +19,7 @@ use attendance::compute::DayStatus;
 use attendance::sheet::{AddedDifference, CorrectedMonth, SheetDayValue};
 use chrono::NaiveDate;
 use db::TenantTx;
-use kernel::AppError;
+use kernel::{AppError, CivilDate};
 use serde::{Deserialize, Serialize};
 use tenancy::settings::SheetPolicy;
 use uuid::Uuid;
@@ -27,7 +27,7 @@ use uuid::Uuid;
 use crate::attendance_month::{AttendanceRates, deducted_minutes, late_rule_of, within_the_day};
 use crate::calc::{EmployeeMonth, PayLine, SickReduction, calculate};
 use crate::payslip_pdf::{PayslipLanguage, month_name};
-use crate::payslips::payslips_of;
+use crate::payslips::{CarryReason, payslips_of};
 use crate::query_failed;
 use crate::runs::PayrollRun;
 
@@ -81,6 +81,18 @@ pub struct PaidDifference {
     pub amount: i64,
     /// `/v1/time/sheet-differences/{id}`.
     pub difference_ids: Vec<Uuid>,
+    /// Below zero: the date of the employee's written consent (T-0229). Not sent without one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub consent_on: Option<CivilDate>,
+}
+
+/// A difference against the employee that this payslip does not take: it stays owed (T-0229).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct WaitingDifference {
+    pub difference: PaidDifference,
+    /// CONSENT_MISSING, or ART_93_HALF_WAGE_CAP: it does not fit into half of the wage due. It is never split.
+    pub reason: CarryReason,
 }
 
 /// What the differences of one person do, for the warnings about entries by hand.
@@ -157,39 +169,90 @@ pub(crate) async fn due(
     let unpaid_types = leave::payroll::unpaid_type_codes(tx).await?;
     for ((employee, of_month, version), differences) in groups {
         let ids: Vec<Uuid> = differences.iter().map(|d| d.id).collect();
-        let rates = rates_of(tx, employee, of_month, version).await?;
-        let corrected = attendance::sheet::corrected_month(tx, version, employee, &ids).await?;
+        let priced = priced(tx, employee, of_month, version, &ids, &unpaid_types).await?;
         let effect = out.effects.entry(employee).or_default();
-        let (Some(rates), Some(mut corrected)) = (rates, corrected) else {
+        let Some(priced) = priced else {
             // Told in the run HR added it to; a later run does not repeat it.
             effect.not_paid |= differences.iter().any(|d| d.salary_month == month);
             continue;
         };
-        // A day nobody judged before was paid in full, but a leave on it was already the leave module's.
-        for (date, value) in &corrected.after {
-            if value.status == DayStatus::OnLeave {
-                corrected
-                    .before
-                    .entry(*date)
-                    .or_insert_with(|| value.clone());
-            }
-        }
-        let (lost_before, lost_after) =
-            sick_shares(tx, employee, &corrected, &unpaid_types).await?;
-        let policy = &corrected.policy;
-        let before = Taken::of(policy, &corrected.before, &unpaid_types, &lost_before);
-        let after = Taken::of(policy, &corrected.after, &unpaid_types, &lost_after);
+        let (before, after) = (&priced.before, &priced.after);
         effect.overtime |= after.overtime > before.overtime;
         effect.day_given |= after.days() < before.days();
         effect.day_taken |= after.days() > before.days();
         out.paid.entry(employee).or_default().push(PaidDifference {
             month: of_month.format("%Y-%m").to_string(),
             sheet_id: differences[0].sheet,
-            amount: after.pay(policy, &rates) - before.pay(policy, &rates),
+            amount: priced.amount(),
             difference_ids: ids,
+            consent_on: None,
         });
     }
     Ok(out)
+}
+
+/// One month of a person, as it was settled before some differences and with them.
+struct Priced {
+    policy: SheetPolicy,
+    rates: AttendanceRates,
+    before: Taken,
+    after: Taken,
+}
+
+impl Priced {
+    /// Halalas; below zero = taken.
+    fn amount(&self) -> i64 {
+        self.after.pay(&self.policy, &self.rates) - self.before.pay(&self.policy, &self.rates)
+    }
+}
+
+/// None: no payslip of that month used the confirmed `version`, so its wages are not known.
+async fn priced(
+    tx: &mut TenantTx,
+    employee: Uuid,
+    month: NaiveDate,
+    version: Uuid,
+    differences: &[Uuid],
+    unpaid_types: &HashSet<String>,
+) -> Result<Option<Priced>, AppError> {
+    let Some(rates) = rates_of(tx, employee, month, version).await? else {
+        return Ok(None);
+    };
+    let corrected = attendance::sheet::corrected_month(tx, version, employee, differences).await?;
+    let Some(mut corrected) = corrected else {
+        return Ok(None);
+    };
+    // A day nobody judged before was paid in full, but a leave on it was already the leave module's.
+    for (date, value) in &corrected.after {
+        if value.status == DayStatus::OnLeave {
+            corrected
+                .before
+                .entry(*date)
+                .or_insert_with(|| value.clone());
+        }
+    }
+    let (lost_before, lost_after) = sick_shares(tx, employee, &corrected, unpaid_types).await?;
+    let policy = corrected.policy;
+    let before = Taken::of(&policy, &corrected.before, unpaid_types, &lost_before);
+    let after = Taken::of(&policy, &corrected.after, unpaid_types, &lost_after);
+    Ok(Some(Priced {
+        policy,
+        rates,
+        before,
+        after,
+    }))
+}
+
+/// What one changed day is worth, as a later salary would pay it now (T-0231): halalas, below zero = taken. The
+/// days HR added to one salary add up to its line. None as for [`priced`].
+pub(crate) async fn worth(
+    tx: &mut TenantTx,
+    day: &attendance::sheet::OpenDay,
+    unpaid_types: &HashSet<String>,
+) -> Result<Option<i64>, AppError> {
+    let (employee, month, version) = (day.employee, day.month, day.version);
+    let found = priced(tx, employee, month, version, &[day.id], unpaid_types).await?;
+    Ok(found.map(|priced| priced.amount()))
 }
 
 type Days = HashMap<NaiveDate, SheetDayValue>;
@@ -366,6 +429,67 @@ async fn held_elsewhere(
     .await
     .map_err(query_failed("read the differences other runs settle"))?;
     Ok(held.into_iter().collect())
+}
+
+/// The payslips that name a difference against the employee but do not take it (T-0229): why, and the run; of
+/// several runs the one of the latest month.
+pub(crate) async fn held_back(
+    tx: &mut TenantTx,
+    employees: &[Uuid],
+) -> Result<HashMap<Uuid, (CarryReason, Uuid)>, AppError> {
+    let rows: Vec<(Uuid, serde_json::Value, Uuid)> = sqlx::query_as(
+        "SELECT held.id::uuid, kept.waiting->'reason', p.run_id FROM payroll_payslips p \
+         JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
+         CROSS JOIN LATERAL jsonb_array_elements(p.facts->'attendance'->'waiting') AS kept(waiting) \
+         CROSS JOIN LATERAL jsonb_array_elements_text(kept.waiting->'difference'->'difference_ids') AS held(id) \
+         WHERE p.tenant_id = $1 AND p.employee_id = ANY($2) ORDER BY r.period_start",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employees)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read which differences payslips hold back"))?;
+    rows.into_iter()
+        .map(|(id, reason, run)| {
+            let reason = serde_json::from_value(reason).map_err(|_| AppError::internal())?;
+            Ok((id, (reason, run)))
+        })
+        .collect()
+}
+
+/// The runs whose payslips settle differences of `employees`, by difference; a LOCKED one wins (T-0231).
+pub(crate) async fn holders(
+    tx: &mut TenantTx,
+    employees: &[Uuid],
+) -> Result<HashMap<Uuid, Uuid>, AppError> {
+    let held: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT held.id::uuid, p.run_id FROM payroll_payslips p \
+         CROSS JOIN LATERAL jsonb_array_elements(p.facts->'attendance'->'differences') AS kept(settled) \
+         CROSS JOIN LATERAL jsonb_array_elements_text(kept.settled->'difference_ids') AS held(id) \
+         JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
+         WHERE p.tenant_id = $1 AND p.employee_id = ANY($2) ORDER BY r.status = 'LOCKED'",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employees)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read which runs settle differences"))?;
+    Ok(held.into_iter().collect())
+}
+
+/// How many differences the payslips of `run` settle (T-0231).
+pub(crate) async fn held_by_run(tx: &mut TenantTx, run: Uuid) -> Result<i64, AppError> {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM payroll_payslips p \
+         CROSS JOIN LATERAL jsonb_array_elements(p.facts->'attendance'->'differences') AS kept(settled) \
+         CROSS JOIN LATERAL jsonb_array_elements_text(kept.settled->'difference_ids') AS held(id) \
+         WHERE p.tenant_id = $1 AND p.run_id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("count the differences of a run"))
 }
 
 /// The months before `month` whose run is locked.

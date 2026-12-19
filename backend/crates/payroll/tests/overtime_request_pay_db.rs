@@ -332,16 +332,16 @@ async fn paid(w: &World, run: Uuid, employee: Uuid, code: &str) -> i64 {
     lines.map(|line| line.amount).sum()
 }
 
-/// Overtime typed in the run.
-async fn typed(w: &World, run: Uuid, employee: Uuid, minutes: i32) -> Uuid {
+/// Overtime typed in the run: (entry id, its version).
+async fn typed(w: &World, run: Uuid, employee: Uuid, minutes: i32) -> (Uuid, i32) {
     let input: RunEntryInput = serde_json::from_value(json!({
         "employee_id": employee, "kind": "OVERTIME", "overtime_minutes": minutes,
     }))
     .unwrap();
-    payroll::runs::add_entry(&w.module, &caller(&w.hr), &meta(), run, &input)
+    let entry = payroll::runs::add_entry(&w.module, &caller(&w.hr), &meta(), run, &input)
         .await
-        .unwrap()
-        .id
+        .unwrap();
+    (entry.id, entry.version)
 }
 
 async fn waiting(w: &World) -> Vec<SheetDifference> {
@@ -380,12 +380,12 @@ async fn an_hour_is_paid_once_from_request_sheet_and_entry() {
     }
 
     // The same hour typed as well: the run does not leave the house.
-    let entry = typed(&w, run, w.first, 60).await;
+    let (entry, version) = typed(&w, run, w.first, 60).await;
     calculate(&w, run).await;
     let error = send(&w, run).await.unwrap_err();
     assert!(says(&error, "MAY_PAY_TWICE"), "{error:?}");
     assert!(says(&error, "OVERTIME_TWICE"), "{error:?}");
-    payroll::runs::delete_entry(&w.module, &caller(&w.hr), &meta(), run, entry)
+    payroll::runs::delete_entry(&w.module, &caller(&w.hr), &meta(), run, entry, version)
         .await
         .unwrap();
     calculate(&w, run).await;
@@ -447,6 +447,7 @@ async fn a_request_approved_after_the_salary_is_paid_once_in_the_next_one() {
         accepted_minutes: Some(120),
         reason: None,
         facts_key: found[0].facts_key.clone(),
+        salary_month: None,
     };
     sheet::decide_difference(&w.time, &caller(&w.owner), &meta(), found[0].id, &add)
         .await

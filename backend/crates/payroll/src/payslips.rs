@@ -16,6 +16,7 @@ use uuid::Uuid;
 
 use crate::attendance_month::PayslipAttendance;
 use crate::calc::{LineKind, PayLine};
+use crate::deduction_limit::PayslipDeductionLimit;
 use crate::gosi::GosiRegime;
 use crate::payments::{self, PayslipPayment};
 use crate::payslip_pdf::{self, PayslipLanguage, PayslipPdf};
@@ -70,6 +71,10 @@ pub struct PayslipFacts {
     /// before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attendance: Option<PayslipAttendance>,
+    /// What is deducted of the wage due, beside half of it (Art. 93, T-0229). Not sent for payslips calculated
+    /// before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deduction_limit: Option<PayslipDeductionLimit>,
 }
 
 impl PayslipFacts {
@@ -97,9 +102,13 @@ pub struct CarriedLine {
     /// ART_91_MONTHLY_DAMAGE_CAP (charges for custody items ≤ 5 days' wage a month, T-0154) or
     /// ART_93_HALF_WAGE_CAP (deductions, the GOSI employee share included, ≤ half the wage due);
     /// OBJECTION_PENDING: a penalty held back while the employee's objection is open (T-0142);
-    /// OBJECTION_WINDOW: a charge for a custody item he may still object to until `until` (T-0154).
+    /// OBJECTION_WINDOW: a charge for a custody item he may still object to until `until`, or was not
+    /// told of yet (no `until`, T-0154);
+    /// NO_CONTRACT: nothing is paid or taken without a contract in this run, so it stays owed (T-0140);
+    /// CONSENT_MISSING: an attendance difference against him without the date of his written consent (T-0229).
     pub reason: CarryReason,
-    /// OBJECTION_WINDOW: the last day to object. A calculation after it takes the charge.
+    /// OBJECTION_WINDOW: the last day to object inside the company; nothing is deducted before it has passed.
+    /// Absent = the employee was not told of the charge yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub until: Option<CivilDate>,
 }
@@ -128,6 +137,9 @@ pub enum CarryReason {
     /// Not a cap: a refund owed to an employee without a contract in this run; it stays owed and
     /// the next run that covers him pays it (T-0140).
     NoContract,
+    /// Not a cap: an attendance difference against the employee waits for the date of his written consent
+    /// (T-0229).
+    ConsentMissing,
 }
 
 /// One employee's payslip in a run.
@@ -158,7 +170,10 @@ pub struct Payslip {
     /// NO_CONTRACT, NET_NEGATIVE, ATTENDANCE_PARTIAL, PENALTIES_OVER_MONTHLY_CAP (Art. 70),
     /// DEDUCTIONS_OVER_HALF_WAGE (Art. 93: loans / penalties carried forward),
     /// MANUAL_DEDUCTIONS_OVER_HALF_WAGE (the run's own deduction entries alone exceed what half the
-    /// wage leaves after the GOSI employee share; not cut — HR entered them),
+    /// wage leaves after the GOSI employee share; not cut — HR entered them. Without a recorded court decision the
+    /// run cannot be sent, T-0229),
+    /// ATTENDANCE_DIFFERENCE_NEEDS_CONSENT (a difference against him is not taken: the date of his written consent
+    /// is not recorded, T-0229),
     /// ATTENDANCE_NOT_PRICED (early leave, short hours, missing punches or overtime were counted but changed no
     /// pay; which ones is in `facts.attendance.not_priced`, T-0169),
     /// NO_ATTENDANCE_RECORDED (nobody in the run has a punch in the month, so attendance changed no
@@ -173,8 +188,8 @@ pub struct Payslip {
     /// ADDED_DAYS_MAY_REPEAT (days added by hand beside an attendance difference that pays a day back),
     /// ATTENDANCE_DIFFERENCE_NOT_PAID (a difference was added to this salary, but its month was not paid from
     /// the sheet, so nothing was paid or taken for it: settle it by hand),
-    /// CUSTODY_CHARGE_WAITS (a charge for a custody item is not taken: the employee may still object until the
-    /// day in `facts.carried_forward`; a calculation after that day takes it, T-0154).
+    /// CUSTODY_CHARGE_WAITS (a charge for a custody item is not taken: the employee was not told of it, or may
+    /// still object until the day in `facts.carried_forward`; nothing is deducted before, T-0154).
     pub warnings: Vec<String>,
     /// The company's names of the line codes that are this employee's own pay components or free names
     /// (the names the PDF prints). Filled when ONE payslip is read; always empty in the list of a run.
@@ -1152,6 +1167,7 @@ mod tests {
             facts: PayslipFacts {
                 employment: None,
                 attendance: None,
+                deduction_limit: None,
                 absent_days: 0,
                 late_minutes: 0,
                 unpaid_leave_days: 0,

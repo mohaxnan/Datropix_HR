@@ -11,6 +11,7 @@ import {
   FileClockIcon,
   FileSignatureIcon,
   GavelIcon,
+  HandCoinsIcon,
   HourglassIcon,
   InboxIcon,
   type LucideIcon,
@@ -35,6 +36,12 @@ const KIND_ICONS: Record<string, LucideIcon> = {
   REQUEST_REJECTED: XCircleIcon,
   LETTER_READY: FileBadgeIcon,
   PAYSLIP_AVAILABLE: ReceiptTextIcon,
+  SALARY_PAID: BanknoteIcon,
+  SALARY_RECEIPT_REMINDER: BellRingIcon,
+  SALARY_NOT_RECEIVED: XCircleIcon,
+  SALARY_SHEET_RECORDED: ReceiptTextIcon,
+  SALARY_RECORD_UNDONE: ReceiptTextIcon,
+  SALARY_CARRY_FAILED: BellRingIcon,
   CUSTODY_ASSIGNED: PackageIcon,
   VIOLATION_DECIDED: GavelIcon,
   BANK_ACCOUNT_CHANGED: BanknoteIcon,
@@ -56,6 +63,8 @@ const KIND_ICONS: Record<string, LucideIcon> = {
   ATTENDANCE_DIFFERENCE_ADDED: CalendarClockIcon,
   SHORT_ABSENCE_WITHDRAWN: CalendarClockIcon,
   OVERTIME_REQUEST_WITHDRAWN: CalendarClockIcon,
+  LOAN_CONSENT_ASKED: HandCoinsIcon,
+  LOAN_CONSENT_ANSWERED: HandCoinsIcon,
 };
 
 /** The kind's icon (a bell for a kind this build does not know). */

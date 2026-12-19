@@ -1,7 +1,7 @@
 //! The company loan policy (card T-0154, spec 13 §3, §9): the eligibility lines of a request, its
 //! schedule with the balance after each installment and the employee's other open loans. Every
-//! default keeps the behaviour before T-0154; a «to confirm» point (Art. 92 share of the wage, A1)
-//! only warns.
+//! default keeps the behaviour before T-0154. A share of the wage above the limit of Art. 92 only warns
+//! here: [`crate::consent`] refuses the approval and the payout without the employee's consent (T-0228).
 //!
 //! Money in halalas; the wage is the contract's monthly basic + housing + other allowances on the
 //! request day (people). Shares are basis points (1 % = 100).
@@ -43,7 +43,8 @@ pub enum EligibilityCode {
     /// Halalas; limit = multiple × monthly wage.
     MaxWageMultiple,
     MaxInstallments,
-    /// Basis points of the monthly wage (warn only, Art. 92 «to confirm»).
+    /// Basis points of the monthly wage, all open loans of the employee together in the heaviest month
+    /// (T-0228). Warns; the consent is asked for.
     InstallmentShare,
     /// An end-of-service date is set.
     ExitDate,
@@ -156,8 +157,9 @@ pub struct LoanPreview {
     /// The largest instalment as basis points of the monthly contract wage; null without a wage.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub installment_share_bp: Option<i64>,
-    /// The instalment is above the policy share of the wage, so the employee's written consent is
-    /// asked for.
+    /// With his other open loans he would pay back more of his wage in a month than the limit (the company's,
+    /// at most 10 %), so his consent is needed: sent by himself as `consent`, or a signed paper on the loan.
+    /// Without it the loan is neither approved nor paid out (T-0228).
     pub consent_required: bool,
     pub other_active: Vec<OtherActiveLoan>,
 }
@@ -196,7 +198,7 @@ pub fn share_bp(amount: i64, wage: i64) -> Option<i64> {
     i64::try_from((scaled + wage - 1) / wage).ok()
 }
 
-/// The eligibility lines (pure). `installments` = the planned amounts.
+/// The eligibility lines (pure). `together` = the most this loan and his other open loans take in a month.
 pub fn check(
     policy: &LoanPolicy,
     facts: &Facts,
@@ -204,7 +206,7 @@ pub fn check(
     principal: i64,
     count: i32,
     last_month: Option<NaiveDate>,
-    largest: i64,
+    together: i64,
 ) -> Vec<EligibilityCheck> {
     use EligibilityCode as C;
     let mut lines = Vec::new();
@@ -255,8 +257,8 @@ pub fn check(
                     Some(limit),
                 ));
             }
-            let share = share_bp(largest, wage);
-            let limit = policy.max_installment_pct * 100;
+            let share = share_bp(together, wage);
+            let limit = crate::consent::limit_bp(policy);
             lines.push(
                 EligibilityCheck::new(C::InstallmentShare, false, share, Some(limit))
                     .warn_if(share.is_some_and(|s| s > limit)),
@@ -303,6 +305,9 @@ pub(crate) async fn evaluate(
     let principal = input.principal.halalas();
     let planned = plan(principal, input.installment_count, first_month);
     let largest = planned.iter().map(|p| p.amount).max().unwrap_or(0);
+    let together = crate::consent::read(tx, &[employee.id], today)
+        .await?
+        .with_new(employee.id, &planned);
     let facts = Facts {
         today,
         hire_date: employee.hire_date,
@@ -318,7 +323,7 @@ pub(crate) async fn evaluate(
         principal,
         input.installment_count,
         planned.last().map(|p| p.due_month),
-        largest,
+        together,
     );
     let share = facts.wage.and_then(|wage| share_bp(largest, wage));
     Ok(LoanPreview {
@@ -366,7 +371,7 @@ pub(crate) async fn open_loans_of(
         .collect()
 }
 
-fn stage_from(value: &str) -> Option<LoanStage> {
+pub(crate) fn stage_from(value: &str) -> Option<LoanStage> {
     [
         LoanStage::AwaitingApproval,
         LoanStage::AwaitingPayout,
@@ -416,7 +421,7 @@ mod tests {
         assert!(lines.iter().all(|l| l.outcome != CheckOutcome::Fail));
         // One open loan is fine unless the policy says otherwise.
         assert_eq!(outcome(&lines, EligibilityCode::OneActive), None);
-        // The share is above 10 %: a warning only (A1 «to confirm»).
+        // The share is above 10 %: a warning here, the consent is asked for (T-0228).
         assert_eq!(
             outcome(&lines, EligibilityCode::InstallmentShare),
             Some(CheckOutcome::Warn)

@@ -31,8 +31,8 @@ The manual lock makes the same check (T-0219; it replaced its own checks of loan
 **Charges for custody items (src/custody_damage.rs, T-0154 B3).** Line `CUSTODY_DAMAGE`, held after loans and penalties: at most five
 days' wage a month (`ART_91_MONTHLY_DAMAGE_CAP`) inside the rest of the half-wage budget. The rules are in the custody crate. A changed
 case is `CUSTODY_DAMAGE_CHANGED` at sending and at the lock; the lock first locks the held cases, so a waiver waits. A charge he may
-still object to is never taken, also in a run that is calculated early: it stands on the payslip as `OBJECTION_WINDOW` with the day (`until`),
-the run warns `CUSTODY_CHARGE_WAITS`, and the first calculation after that day takes it. That day or an objection passing between the
+still object to is never taken, also in a run that is calculated early: it stands on the payslip as `OBJECTION_WINDOW` with the day (`until`;
+none when he was not told of it yet), and the run warns `CUSTODY_CHARGE_WAITS`. Nothing is deducted before. Being told, that day or an objection passing between the
 calculation and the lock does not refuse the run (`custody_damage::compared_on`, `only_waits`). The room for corrections is what loans,
 penalties and these charges left.
 
@@ -78,6 +78,7 @@ one entry per person with all reasons, what each does (`STOPS` / `CHANGES`) and 
 - A run that was sent is not calculated: the warnings are those of its stored payslips.
 - `NO_CONTRACT` of a payslip is `CONTRACT_ENDED` here when an earlier contract exists. `CONTRACT_ENDS_IN_MONTH`: the calculation pays the
   whole month although the paying contract ends inside it. Warnings about the whole month stand in `month_notes`.
+- `open_differences`: changed attendance days of earlier months that nobody is paid for yet, whatever month they wait for (T-0231, below).
 - Not here: active employees a run leaves out, and the stop before approval. T-0150 uses this check for both.
 
 `GET /v1/payroll/months/state` (same right): ATTENDANCE, REQUESTS, CALCULATE, SEND, APPROVE, LOCK, exactly one of them `NOW` until the run is
@@ -110,12 +111,31 @@ company takes attendance from elsewhere (T-0149).
 
 **Differences.** What HR added to a salary is one line per earlier month, `ATTENDANCE_DIFFERENCE_yyyy_mm`, named after it: the earlier month
 priced twice (`Taken::pay`) with the policy of its sheet and the wages kept on its payslip. No social insurance. Paid: added after the caps were
-read, as a penalty refund. Taken: like a deduction HR entered, never cut. Only when the earlier payslip used that very version; otherwise the
+read, as a penalty refund. Taken: only with his written consent and inside the half of Art. 93, see below. Only when the earlier payslip used that very version; otherwise the
 warning `ATTENDANCE_DIFFERENCE_NOT_PAID`. Once: no run takes an id that a payslip of another run holds; when the run it was added to is locked
 without it (no contract), the next one takes it. The employee is told when the run is locked.
 
 `GET /v1/payroll/runs/{id}/attendance` (`payroll.run.read`) is the block of the run page: source, state (LIVE, NONE, OPEN, READY, USED, CHANGED), sheets,
 overtime from the sheet beside the entered one, people left out, differences.
+
+**Waiting differences (src/open_differences.rs, T-0231).** `GET /v1/payroll/open-differences` (`payroll.run.read`) and `open_differences` of the
+month check name every difference until a LOCKED payslip holds it: person, day, amount, salary month, and `state` = what it waits for. It only
+reads; the amount is `attendance_difference::worth`, the arithmetic of the line. A month without a run passes nothing on: a person makes that
+run. A month locked without it passes it to the next run, and the check of that run still names it (`IN_RUN` with another `salary_month`).
+Whoever adds another reason to leave a difference out of a payslip gives it a state here.
+
+## What the law asks for before a salary is cut (src/deduction_limit.rs, src/sending.rs, T-0229, migration 0060)
+- **Half of the wage due (Art. 93).** Every calculation stores `facts.deduction_limit` (wage due, half, taken, social insurance). Typed entries are
+  never cut or moved; somebody above the half stops the sending. Social insurance alone above it stops nothing: nobody can split it (lawyer).
+- **Court decision** (`payroll_court_decisions`): the only way past it, an amount or a share for one person. Ended, never changed; its reference is in no
+  audit row, log or notice. Read live at the sending and at the lock, so ending it sends an approved run back.
+- **Consent.** A difference of the attendance sheet against him waits whole (`facts.attendance.waiting`, carried as CONSENT_MISSING or
+  ART_93_HALF_WAGE_CAP) and stays owed: no payslip holds its ids, so the next run finds it. `payroll_difference_consents` is keyed by person, month, amount
+  and ids; the newest row counts. Typed PRIOR_OVERPAYMENT needs `consent_on` on the entry; a new amount or type drops it.
+- **Contract ended** before the month and he still works: not sent before the renewal or his last day is recorded.
+- `sending::stops_of` is the one list: the refusal of the sending, `GET …/sending-stops` and the check of the month read it. A new reason goes there.
+- **A run without `deduction_limit` is from the release before.** Open: it asks for a new calculation (`outdated`). Sent or approved: `Basis::before_limits`
+  reads its differences as before and nothing of this is asked at the lock. Keep that path while such runs can still be APPROVED.
 
 ## Who was paid (src/payments.rs, T-0150 slice 1, migration 0056)
 `GET /v1/payroll/runs/{id}/payments` (`payroll.run.read`), `POST …/payments/record`, `POST …/payments/undo` (`payroll.run.manage`, one
@@ -128,6 +148,10 @@ constant `PAYMENT_RECORD`), `GET /v1/payroll/payslips/{payslip_id}/payment-histo
 - Every change locks the run's row first, is all or nothing (1–500 people) and takes an `idempotency_key`. Nobody records his own salary.
 - `summarize()` is the only place that adds up: the page passes its rows, the run and the list of runs pass the same rows grouped.
 - The lock marks the run (`payments_tracked`, set by a database trigger). Runs locked before 0056 are NOT_TRACKED: no row, no sum, no action.
+- `GET /v1/payroll/open-payments` (src/open_payments.rs, T-0231, `payroll.run.read`): who is still due over all months, one list. A row = no open
+  place, or NOT_RECEIVED. A new state of a place is not due there until somebody adds it to that query.
+- `methods` = what is offered: the bank, and cash with the recorded exemption (settings `payroll.cash_exemption_*`, Art. 90). A cheque is only read,
+  never recorded anew (T-0229).
 - The bank file (`wps.rs`) needs a LOCKED run and leaves out whoever has an open place (`ALREADY_PAID`); it takes chosen people.
 - The employee sees status, date and method (`PayslipPayment`), never the reference, the reason, the note or who recorded it.
 
@@ -144,6 +168,19 @@ constant `PAYMENT_RECORD`), `GET /v1/payroll/payslips/{payslip_id}/payment-histo
 - `announce` publishes `record.state_changed` of the run for the task engine: LOCKED at the lock and when a paid month opens again, PAID when
   nobody is due and nobody says that nothing arrived.
 
+## With the next salary (src/carry.rs, T-0150 slice 3, migration 0063)
+`POST …/payments/carry` and `…/payments/carry/undo` (`payroll.run.manage`), `GET /v1/payroll/runs/{id}/carried-salaries` (`payroll.run.read`).
+- HR puts an unpaid salary with the next one, with a reason. Nothing is carried by itself: who is not paid stays "still due".
+- The amount stands BESIDE the later net pay. The calculation never reads it, so insurance, limits, absence and totals cannot move.
+- It is a state of the one open row per payslip: CARRIED. Paying it closes that row and opens a HANDED_OVER row with the same `home_run_id`;
+  undoing the payment goes back to CARRIED at that run.
+- Which run: until it is sent, "the earliest later open run of the legal entity", looked up and NOT stored. So the later run may be calculated,
+  deleted or created without a word here. `carry::attach` (in `runs::review_once`) stores it when the run is sent; whoever has no payslip there
+  is due in his own month again (NOT_IN_RUN, notice SALARY_CARRY_FAILED).
+- `Standing` says where an amount is seen from a run: Own, Later (paid elsewhere), Earlier (paid here). Only where it stands it is paid.
+- Locks: the LOCKED runs of the payslips in the order of their months (`payments::lock_runs`), then the open ones (`runs::lock_later_open`).
+- In the answers the status of a carried salary is DUE (or what it is after the payment) and `carried` names the later month.
+
 ## Work days (src/work_days.rs, T-0198d, migration 0043)
 Every payslip answers `work_days`: days of the month, days paid, days not paid with the reason and the amount each reason took
 (`JOINED`, `LEFT`, `ABSENCE`, `UNPAID_LEAVE`, `SICK_LEAVE` per tier, `NO_CONTRACT`), and the days HR added or took off. It is READ
@@ -153,7 +190,7 @@ wage) is stored since T-0198d; an older payslip says `NOT_EMPLOYED` without an a
 **Days by hand.** An entry may have `days` (whole, 1–31) instead of an amount: ADDITION → line `WORK_DAYS_ADDED`, DEDUCTION →
 `WORK_DAYS_DEDUCTED`, both reserved. Note required. The entry stores the days only; each calculation makes one line per direction at the
 daily wage (monthly wage / 30). Taken-off days are a deduction like any other manual one: never cut, they count for the warning
-`MANUAL_DEDUCTIONS_OVER_HALF_WAGE`. GOSI does not move.
+`MANUAL_DEDUCTIONS_OVER_HALF_WAGE`, which stops the sending (T-0229). GOSI does not move.
 
 **The same day twice (T-0216).** Days by hand have no date. Two warnings of the calculation, nothing is refused or cut:
 `DEDUCTED_DAYS_MAY_REPEAT` = days taken off by hand in a month that also has absence, unpaid leave or wholly unpaid sick days;
@@ -163,6 +200,8 @@ daily wage (monthly wage / 30). Taken-off days are a deduction like any other ma
 kind stay. The result is checked like a new entry. `expected_version` = the `version` the person saw, else 409 `STALE_VERSION`; the
 same change sent again changes nothing. A change of the note alone needs no new calculation. The audit row has both contents
 without names and note text. A late repeat of the original save finds other content: `KEY_REUSED`, never a second entry.
+`DELETE …/entries/{entry_id}?expected_version=` takes the same version (T-0116 q552-2): an entry changed since is not deleted
+(409 `STALE_VERSION`), one already gone is 404.
 
 **One entry for several employees (T-0198).** `POST …/entries/bulk` (`payroll.run.manage`, 1–500 people) stores the same entry for each or
 for none; `employee_ids[n]: NOT_IN_RUN` names every refused person. One key covers the call without a column of its own: the

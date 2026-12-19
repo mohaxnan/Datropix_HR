@@ -356,27 +356,27 @@ async fn wires(
     let users: Vec<Uuid> = rows.iter().filter_map(|row| row.by).collect();
     let names = names_of(tx, &users).await?;
     // The salary an ADD would use depends only on the month the difference is from.
-    let mut targets: HashMap<(Uuid, NaiveDate), Option<NaiveDate>> = HashMap::new();
+    let mut targets: HashMap<(Uuid, NaiveDate), Vec<NaiveDate>> = HashMap::new();
     let mut items = Vec::with_capacity(rows.len());
     for row in rows {
         let Some(person) = people.get(&row.employee) else {
             continue;
         };
-        let mut target = None;
+        let mut open = Vec::new();
         if row.status == SheetDifferenceStatus::Pending {
             let key = (row.entity, row.month);
-            target = match targets.get(&key) {
-                Some(target) => *target,
+            open = match targets.get(&key) {
+                Some(months) => months.clone(),
                 None => {
-                    let found = target_of(module, tx, row.entity, row.month, false).await?;
-                    targets.insert(key, found);
+                    let found = open_months(module, tx, row.entity, row.month).await?;
+                    targets.insert(key, found.clone());
                     found
                 }
-            }
-            .filter(|month| on_sheet(person, row.entity, *month));
+            };
+            open.retain(|month| on_sheet(person, row.entity, *month));
         }
         let against = row.against(module.calendar.as_ref(), tx).await?;
-        items.push(wire(row, person, &names, target, against));
+        items.push(wire(row, person, &names, &open, against));
     }
     Ok(items)
 }
@@ -385,7 +385,7 @@ fn wire(
     row: &Stored,
     person: &Person,
     names: &HashMap<Uuid, EmployeeRef>,
-    target: Option<NaiveDate>,
+    open_months: &[NaiveDate],
     against_employee: bool,
 ) -> SheetDifference {
     SheetDifference {
@@ -401,7 +401,8 @@ fn wire(
         after: row.after.clone(),
         against_employee,
         facts_key: row.after.key(),
-        target_month: target.map(month_text),
+        target_month: open_months.first().copied().map(month_text),
+        open_months: open_months.iter().copied().map(month_text).collect(),
         added_to_month: row.added_to.map(month_text),
         reason: row.reason.clone(),
         decided_by: row.by.and_then(|by| names.get(&by).cloned()),
@@ -410,15 +411,14 @@ fn wire(
     }
 }
 
-/// The first later month of the legal entity, at most the current one, whose sheet is open and whose
-/// pay run was not sent. `hold` keeps that run from moving (409 `PAYROLL_BUSY` while it does).
-async fn target_of(
+/// The later months of the legal entity, at most the current one, whose sheet is open and whose pay run
+/// was not sent: the earliest first.
+async fn open_months(
     module: &Attendance,
     tx: &mut TenantTx,
     entity: Uuid,
     month: NaiveDate,
-    hold: bool,
-) -> Result<Option<NaiveDate>, AppError> {
+) -> Result<Vec<NaiveDate>, AppError> {
     let confirmed: Vec<NaiveDate> = sqlx::query_scalar(
         "SELECT month FROM time_sheets WHERE tenant_id = $1 AND legal_entity_id = $2 AND month > $3 \
          AND current_version_id IS NOT NULL",
@@ -430,20 +430,21 @@ async fn target_of(
     .await
     .map_err(query_failed("find later confirmed sheets"))?;
     let today = module.today();
+    let mut open = Vec::new();
     let mut next = month.checked_add_months(Months::new(1));
     while let Some(candidate) = next.filter(|candidate| *candidate <= today) {
         if !confirmed.contains(&candidate) {
             let run = module
                 .payroll_locks
-                .run_state(tx, entity, candidate, hold)
+                .run_state(tx, entity, candidate, false)
                 .await?;
             if !run.closed() {
-                return Ok(Some(candidate));
+                open.push(candidate);
             }
         }
         next = candidate.checked_add_months(Months::new(1));
     }
-    Ok(None)
+    Ok(open)
 }
 
 /// He is employed in `entity` on some day of `month`, so its sheet holds him.
@@ -532,6 +533,16 @@ pub async fn decide_difference(
         row.after.offered_minutes(),
     );
     let (accepted, reason) = check_fields(input, waiting, offered)?;
+    let wanted = match input.salary_month.as_deref() {
+        Some(_) if input.action != SheetDifferenceAction::Add => {
+            return Err(invalid("salary_month", "NOT_ALLOWED"));
+        }
+        Some(text) => {
+            let month = parse_month(text);
+            Some(month.ok_or_else(|| invalid("salary_month", "INVALID_FORMAT"))?)
+        }
+        None => None,
+    };
     row.status = match input.action {
         SheetDifferenceAction::Add => SheetDifferenceStatus::Added,
         SheetDifferenceAction::Ignore => SheetDifferenceStatus::Ignored,
@@ -547,7 +558,15 @@ pub async fn decide_difference(
     let against = row.against(module.calendar.as_ref(), &mut tx).await?;
     let mut target = None;
     if input.action == SheetDifferenceAction::Add {
-        let month = salary_month(module, &mut tx, &row, &person, against).await?;
+        let month = salary_month(
+            module,
+            &mut tx,
+            &row,
+            &person,
+            against,
+            wanted.map(|(first, _)| first),
+        )
+        .await?;
         row.added_to = Some(month);
         target = Some(ensure_sheet(&mut tx, entity, month).await?);
     }
@@ -589,16 +608,18 @@ pub async fn decide_difference(
     // then the salary can still be calculated without it.
     let names = names_of(&mut tx, &[by]).await?;
     tx.commit().await?;
-    Ok(wire(&row, &person, &names, None, against))
+    Ok(wire(&row, &person, &names, &[], against))
 }
 
 /// The month whose salary takes the difference, its pay run held; or the reason why there is none.
+/// `wanted` = the month HR chose, else the earliest open one.
 async fn salary_month(
     module: &Attendance,
     tx: &mut TenantTx,
     row: &Stored,
     person: &Person,
     against: bool,
+    wanted: Option<NaiveDate>,
 ) -> Result<NaiveDate, AppError> {
     let recovery = tenancy::settings::sheet_policy(tx)
         .await?
@@ -610,7 +631,29 @@ async fn salary_month(
             "Your company does not take back attendance differences.",
         ));
     }
-    let month = target_of(module, tx, row.entity, row.month, true)
+    let no_open_sheet = || {
+        conflict(
+            "action",
+            "NO_OPEN_SHEET",
+            "No later month has an open attendance sheet.",
+        )
+    };
+    let not_open = || {
+        conflict(
+            "salary_month",
+            "MONTH_NOT_OPEN",
+            "The salary of this month cannot take the difference any more.",
+        )
+    };
+    let open = open_months(module, tx, row.entity, row.month).await?;
+    let month = match wanted {
+        Some(wanted) => *open.iter().find(|m| **m == wanted).ok_or_else(not_open)?,
+        None => *open.first().ok_or_else(no_open_sheet)?,
+    };
+    // Held from here on; it may have been sent since it was read.
+    let run = module
+        .payroll_locks
+        .run_state(tx, row.entity, month, true)
         .await
         .map_err(|mut error| {
             // PAYROLL_BUSY of the port names the month; here the caller chose an action.
@@ -618,14 +661,10 @@ async fn salary_month(
                 detail.field = "action".to_owned();
             }
             error
-        })?
-        .ok_or_else(|| {
-            conflict(
-                "action",
-                "NO_OPEN_SHEET",
-                "No later month has an open attendance sheet.",
-            )
         })?;
+    if run.closed() {
+        return Err(not_open());
+    }
     if !on_sheet(person, row.entity, month) {
         return Err(conflict(
             "action",
@@ -663,6 +702,7 @@ mod tests {
             accepted_minutes,
             reason: reason.map(str::to_owned),
             facts_key: String::new(),
+            salary_month: None,
         }
     }
 

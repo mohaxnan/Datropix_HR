@@ -353,6 +353,7 @@ fn entry(
         overtime_minutes: (minutes > 0).then_some(minutes),
         note: Some("synthetic".to_owned()),
         idempotency_key: None,
+        consent_on: None,
     }
 }
 
@@ -449,7 +450,7 @@ async fn a_month_runs_from_draft_to_locked_with_exact_amounts() {
     )
     .await
     .unwrap();
-    payroll::runs::delete_entry(module, &hr, &meta(), run.id, removed.id)
+    payroll::runs::delete_entry(module, &hr, &meta(), run.id, removed.id, removed.version)
         .await
         .unwrap();
     let outsider = Uuid::now_v7();
@@ -1389,8 +1390,8 @@ async fn an_entry_changed_after_the_calculation_must_be_calculated_first() {
     calculate(&w, run).await;
     assert_eq!(bonus_paid(&w, run, w.saudi).await, Some(40_000));
 
-    // Deleted.
-    payroll::runs::delete_entry(&w.module, &caller(&w.hr), &meta(), run, bonus)
+    // Deleted (never changed: still its first version).
+    payroll::runs::delete_entry(&w.module, &caller(&w.hr), &meta(), run, bonus, 1)
         .await
         .unwrap();
     assert_eq!(state(&w, run).await, (RunStatus::Calculated, true));
@@ -1469,7 +1470,12 @@ async fn overlapping_changes_never_leave_an_unpaid_entry_behind() {
     calculate(&w, run).await;
     let held = hold(run).await;
     let mut deleting = Box::pin(payroll::runs::delete_entry(
-        module, &hr, &meta, run, added.id,
+        module,
+        &hr,
+        &meta,
+        run,
+        added.id,
+        added.version,
     ));
     assert!(tokio::time::timeout(moment, &mut deleting).await.is_err());
     let mut calculating = Box::pin(payroll::runs::calculate_run(module, &hr, &meta, run));
@@ -2319,7 +2325,7 @@ async fn days_by_hand_are_paid_at_the_daily_wage_until_the_run_is_locked() {
     );
 
     // Deleting needs a calculation too.
-    payroll::runs::delete_entry(&w.module, &hr, &meta(), run, removed.id)
+    payroll::runs::delete_entry(&w.module, &hr, &meta(), run, removed.id, removed.version)
         .await
         .unwrap();
     assert_eq!(state(&w, run).await, (RunStatus::Calculated, true));
@@ -2361,9 +2367,10 @@ async fn days_by_hand_are_paid_at_the_daily_wage_until_the_run_is_locked() {
     )
     .await
     .unwrap_err();
-    let delete_late = payroll::runs::delete_entry(&w.module, &hr, &meta(), run, added.id)
-        .await
-        .unwrap_err();
+    let delete_late =
+        payroll::runs::delete_entry(&w.module, &hr, &meta(), run, added.id, added.version)
+            .await
+            .unwrap_err();
     for error in [add_late, delete_late] {
         assert_eq!(error.code, ErrorCode::Conflict);
         assert_eq!(error.details[0].code, "RUN_NOT_OPEN");
@@ -2445,7 +2452,7 @@ async fn days_by_hand_beside_unpaid_days_warn_and_refuse_nothing() {
         days: Some(28),
         ..RunEntryUpdate::default()
     };
-    change(&w, &taken, more).await.unwrap();
+    let taken = change(&w, &taken, more).await.unwrap();
     add(&w, run, &in_days(w.expat, EntryKind::Deduction, 5)).await;
     recalculate(&w, run).await;
     for employee in [w.saudi, w.expat] {
@@ -2455,7 +2462,7 @@ async fn days_by_hand_beside_unpaid_days_warn_and_refuse_nothing() {
     let slip = payslip_of(&w, run, w.saudi).await;
     assert_eq!(slip.work_days.days_deducted, 28);
 
-    payroll::runs::delete_entry(&w.module, &hr, &meta(), run, taken.id)
+    payroll::runs::delete_entry(&w.module, &hr, &meta(), run, taken.id, taken.version)
         .await
         .unwrap();
     recalculate(&w, run).await;
@@ -3562,7 +3569,8 @@ async fn a_repeat_after_the_delete_stores_nothing() {
     let key = Uuid::now_v7();
     let item = || entry(w.saudi, EntryKind::Deduction, "PHONE_BILL", 5_000, 0);
     let delete = async |id: Uuid| {
-        payroll::runs::delete_entry(&w.module, &caller(&w.hr), &meta(), run, id)
+        // Never changed: still its first version.
+        payroll::runs::delete_entry(&w.module, &caller(&w.hr), &meta(), run, id, 1)
             .await
             .unwrap();
     };
@@ -4616,6 +4624,16 @@ async fn a_deduction_above_a_special_limit_is_a_hint() {
         after.deduction_amount.halalas() - before.deduction_amount.halalas(),
         130_001 + 25_001 + 1
     );
+    // Together they are above half of the wage, so only a court lets them be sent (T-0229).
+    let decision = payroll::deduction_limit::CourtDecisionInput {
+        reference: "SYN-1".into(),
+        decided_on: CivilDate::from_ymd(2026, 1, 1).unwrap(),
+        month_amount: None,
+        share_bp: Some(7_500),
+    };
+    payroll::deduction_limit::create_court_decision(&w.module, &hr, &meta(), w.saudi, &decision)
+        .await
+        .unwrap();
     payroll::runs::review(&w.module, &hr, &meta(), run)
         .await
         .unwrap();
@@ -5159,9 +5177,16 @@ async fn a_repeated_save_for_several_employees_is_stored_once() {
     assert!(entries(&w, october).await.is_empty());
 
     // One of them deleted since: the repeat does not bring it back.
-    payroll::runs::delete_entry(&w.module, &caller(&w.hr), &meta(), run, first[1].id)
-        .await
-        .unwrap();
+    payroll::runs::delete_entry(
+        &w.module,
+        &caller(&w.hr),
+        &meta(),
+        run,
+        first[1].id,
+        first[1].version,
+    )
+    .await
+    .unwrap();
     let error = add_all(&w, &w.hr, run, &for_all(&all, key, like(5_000)))
         .await
         .unwrap_err();
@@ -5425,6 +5450,45 @@ async fn two_people_do_not_overwrite_each_other_and_a_repeat_changes_nothing() {
     assert_eq!(u8::from(a.is_ok()) + u8::from(b.is_ok()), 1);
     let lost = a.err().or(b.err()).unwrap();
     assert_eq!(refusal_of(lost), stale);
+    w.db.drop_database().await;
+}
+
+/// q552-2: a delete names the version it saw, as a change does: one changed since stays.
+#[tokio::test]
+async fn a_delete_of_an_entry_changed_since_is_refused() {
+    let w = world().await;
+    let run = calculated_for(&w, w.entity, "2026-11").await;
+    let hr = caller(&w.hr);
+    let seen = add(
+        &w,
+        run,
+        &entry(w.saudi, EntryKind::Deduction, "PHONE_BILL", 5_000, 0),
+    )
+    .await;
+    let theirs = change(&w, &seen, new_amount(6_000)).await.unwrap();
+
+    let error = payroll::runs::delete_entry(&w.module, &hr, &meta(), run, seen.id, seen.version)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        refusal_of(error),
+        (
+            ErrorCode::Conflict,
+            vec![detail("expected_version", "STALE_VERSION")]
+        )
+    );
+    assert_eq!(entries(&w, run).await, std::slice::from_ref(&theirs));
+
+    payroll::runs::delete_entry(&w.module, &hr, &meta(), run, theirs.id, theirs.version)
+        .await
+        .unwrap();
+    assert!(entries(&w, run).await.is_empty());
+    // Gone: unknown, whatever version is named.
+    let error =
+        payroll::runs::delete_entry(&w.module, &hr, &meta(), run, theirs.id, theirs.version)
+            .await
+            .unwrap_err();
+    assert_eq!(error.code, ErrorCode::NotFound);
     w.db.drop_database().await;
 }
 
@@ -6198,9 +6262,16 @@ async fn whoever_prepared_a_run_never_approves_it_in_a_place() {
     )
     .await
     .unwrap();
-    payroll::runs::delete_entry(&w.module, &caller(&helper), &meta(), run, gone.id)
-        .await
-        .unwrap();
+    payroll::runs::delete_entry(
+        &w.module,
+        &caller(&helper),
+        &meta(),
+        run,
+        gone.id,
+        gone.version,
+    )
+    .await
+    .unwrap();
     calculate(&w, run).await;
     let sent = payroll::runs::review(&w.module, &caller(&w.hr), &meta(), run)
         .await

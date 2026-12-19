@@ -10,7 +10,7 @@ import {
   submitMockRequest,
 } from './approvalsHandlers';
 import { seedCompanyNames } from './companyNameHandlers';
-import { seedDamage } from './custodyDamageMock';
+import { linkDamageFiles, seedDamage } from './custodyDamageMock';
 import { createCustodyDb, createCustodyHandlers } from './custodyHandlers';
 import { departmentHeadFor } from './departmentHeads';
 import { seedDrafts } from './draftHandlers';
@@ -19,17 +19,18 @@ import { createEosDb, createEosHandlers } from './eosHandlers';
 import { createFilesDb, createFilesHandlers } from './filesHandlers';
 import { createLeaveDb, createLeaveHandlers } from './leaveHandlers';
 import { createLettersDb, createLettersHandlers } from './lettersHandlers';
-import { createLoansDb, createLoansHandlers, linkLoanPapers } from './loansHandlers';
+import { createLoansDb, createLoansHandlers, linkLoanPapers, loanGuard, seedConsents } from './loansHandlers';
 import { createMeDb, createMeHandlers } from './meHandlers';
-import { createNotificationsDb, createNotificationsHandlers } from './notificationsHandlers';
+import { consentNotifications, createNotificationsDb, createNotificationsHandlers, sampleNotifications } from './notificationsHandlers';
 import { createPeopleDb } from './peopleData';
 import { createPayrollDb, createPayrollHandlers, linkPayrollApprovals } from './payrollHandlers';
-import { paidByColleague, trackRun } from './paymentsMock';
+import { employeeAnswers, paidByColleague, trackRun } from './paymentsMock';
 import { createPeopleHandlers, linkDecisionPapers } from './peopleHandlers';
 import { createReportsDb, createReportsHandlers } from './reportsHandlers';
 import { createScheduleDb, createScheduleHandlers } from './scheduleHandlers';
 import { createAttendanceMock } from './runAttendanceMock';
 import { createSettingsHandlers } from './settingsHandlers';
+import { createSickReviewHandlers } from './sickReviewMock';
 import { createSheetDb, createSheetHandlers } from './sheetHandlers';
 import { createTaskRulesDb, createTaskRulesHandlers } from './taskRulesMock';
 import { linkTaskRules } from './taskRunsMock';
@@ -75,15 +76,22 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   const payroll = createPayrollDb({ people, files });
   linkPayrollApprovals(payroll, approvals);
   seedCompanyNames(payroll);
-  // Last month is locked: two people are paid, the others are still due.
+  // Last month is locked: four people are paid, the others are still due.
   for (const run of payroll.runs.filter((one) => one.status === 'LOCKED')) {
     trackRun(payroll, run);
-    for (const slip of (payroll.payslips.get(run.id) ?? []).slice(1, 3)) paidByColleague(payroll, run, slip);
+    const slips = payroll.payslips.get(run.id) ?? [];
+    for (const slip of slips.slice(1, 5)) paidByColleague(payroll, run, slip);
+    // One of them says that nothing arrived, one confirmed.
+    if (slips[1]) employeeAnswers(payroll, run, slips[1], 'NOT_RECEIVED', 'راجعت البنك اليوم ولم يصل شيء.');
+    if (slips[2]) employeeAnswers(payroll, run, slips[2], 'RECEIVED');
   }
   const loans = createLoansDb({ people });
   linkLoanPapers(loans, files);
+  const consents = seedConsents(loans);
+  approvals.lastApproval = loanGuard(loans);
   linkDecisionPapers(people, files);
   const custody = createCustodyDb({ people, withRequests: true });
+  linkDamageFiles(custody, files);
   seedDamage(custody, people.employees[1]!.id);
   const discipline = createDisciplineDb({ people });
   const letters = createLettersDb({ people });
@@ -139,6 +147,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     ...createTimeHandlers(time),
     ...createSheetHandlers(sheet),
     ...createTodayHandlers(),
+    ...createSickReviewHandlers(payroll),
     ...createPayrollHandlers(payroll),
     ...createLoansHandlers(loans),
     ...createEosHandlers(createEosDb({ loans, custody })),
@@ -146,7 +155,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     ...createDisciplineHandlers(discipline),
     ...createLettersHandlers(letters),
     ...createMeHandlers(createMeDb({ people, custody, letters, discipline })),
-    ...createNotificationsHandlers(createNotificationsDb()),
+    ...createNotificationsHandlers(createNotificationsDb([...consentNotifications(consents, people.employees[4]!), ...sampleNotifications()])),
     ...createTaskRulesHandlers(taskRules),
     ...createTasksHandlers(tasks),
     ...createReportsHandlers(createReportsDb({ people, payroll })),

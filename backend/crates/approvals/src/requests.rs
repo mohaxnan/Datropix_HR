@@ -703,6 +703,27 @@ pub async fn is_party(tx: &mut TenantTx, id: Uuid, member: Uuid) -> Result<Optio
     })
 }
 
+/// Is the caller a decider of request `id`, whatever kind of step is his (direct manager, head of
+/// department, role pool, named person, a delegate): he decided on it, or he may decide it now? For a
+/// module that shows a decider its record without its own read right (T-0233). False for an unknown
+/// request. No permission check, in the caller's transaction.
+pub async fn is_decider(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    principal: &Principal,
+    id: Uuid,
+) -> Result<bool, AppError> {
+    let Some(request) = engine::load(tx, id, false).await? else {
+        return Ok(false);
+    };
+    if acted_on(tx, id, principal.membership_id).await? {
+        return Ok(true);
+    }
+    Ok(authority(engine, tx, &request, principal, engine.now())
+        .await?
+        .is_some())
+}
+
 /// Do the facts of this type come from a module's record (T-0186)? True for every built-in type, by
 /// owning module or by code. The module writes them with its record, which does not change while the
 /// request waits or is returned: a resubmit keeps them. A company-defined type has no record, its
@@ -814,6 +835,8 @@ pub(crate) async fn conclude(
                 module: request.module.as_deref(),
                 entity_ref: request.entity_ref,
                 decision,
+                last_step: usize::try_from(request.current_step.unwrap_or(0))
+                    .is_ok_and(|step| step >= request.steps.len()),
             },
         )
         .await?;

@@ -90,9 +90,13 @@ import {
 } from './payrollUi';
 import { useReturnToRow } from './returnToRow';
 import { MoneyWarnings, generalWarnings, moneyWarnings } from './MoneyWarnings';
+import { CarriedSalaries } from './payments/CarriedSalaries';
 import { PaidTwiceDialog } from './PaidTwiceDialog';
 import { type LoadedRunAttendance, readRepeats, sheetRefusalOf, twiceRefusalOf, useRunAttendance } from './runAttendance';
 import { RunAttendanceBlock, SheetLinks, SheetOvertime } from './RunAttendanceBlock';
+import { HalfMoves, useHalfMoves } from './sending/HalfMoves';
+import { type LoadedStops, SendingStops, useSendingStops } from './sending/SendingStops';
+import { isOverHalfAtLock, isSendingStopped } from './sending/sendingModel';
 import { hasDayChanges, paidDaysText } from './WorkDays';
 import { type Chosen, PickBox, PrintResult, SelectionBar, usePayslipPrint } from './RunSelection';
 import { ROW_FACTS, type RowFact, factText } from './runSelectionModel';
@@ -132,11 +136,13 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   const refused = late?.step === 'refused' ? late : null;
   const returned = useRunReturn(run);
   const attendance = useRunAttendance(run);
+  const stops = useSendingStops(run);
   const sectionsRef = useRef<HTMLDivElement>(null);
 
   const mayManage = permissions.can(PERMISSION.payrollRunManage);
   const open = isOpenRun(run);
   const items = entries.state.status === 'ready' ? entries.state.data.items : [];
+  const halves = useHalfMoves(run, items, open && mayManage && entries.state.status === 'ready');
   const changes = uncalculatedChanges(items, changedEntries, run.calculated_at);
   const changed = run.needs_recalculation || changes.added + changes.edited + changes.removed > 0;
   // A run that was never calculated has its own button above until something is entered.
@@ -266,8 +272,32 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
       </p>
       <RunSteps run={run} />
       <Notice text={notice} />
-      <RunAttendanceBlock run={run} attendance={attendance} />
+      <RunAttendanceBlock run={run} attendance={attendance} editable={open && mayManage} onRun={onRun} />
+      <HalfMoves
+        halves={halves}
+        run={run}
+        onEdited={edited}
+        onDeleted={removed}
+        onStale={() => {
+          void refreshEntries();
+          void reread(null);
+        }}
+      />
+      <SendingStops
+        halves={halves}
+        stops={stops}
+        run={run}
+        entries={items}
+        editable={open && mayManage}
+        onEdited={edited}
+        onDeleted={removed}
+        onStale={() => {
+          void refreshEntries();
+          void reread(null);
+        }}
+      />
       <RunActions
+        stops={stops}
         run={run}
         returned={returned}
         entityName={entities.name(run.legal_entity_id)}
@@ -291,6 +321,8 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
           setNotice(message);
         }}
       />
+      {/* Above the totals and in none of them (spec 16 §6.3); read again with every new state of the run. */}
+      <CarriedSalaries key={`${run.status}-${run.calculated_at ?? ''}`} run={run} className="mb-4" />
       <RunTotals run={run} outdated={open && changed} />
       {run.warning_count > 0 ? (
         <InlineMessage tone="warning" role="status" className="mb-4">
@@ -377,6 +409,7 @@ function RunActions({
   late,
   onRefused,
   attendance,
+  stops,
   onReviewEntries,
   calculating,
   calculateHere,
@@ -392,6 +425,8 @@ function RunActions({
   late: LateChanges | null;
   onRefused: (at: 'send' | 'lock', people: LatePerson[], sheet?: boolean) => void;
   attendance: LoadedRunAttendance;
+  /** Who does not let the run be sent (T-0229): shown above the buttons. */
+  stops: LoadedStops;
   /** Leads to the entries of the month. */
   onReviewEntries: () => void;
   calculating: boolean;
@@ -453,6 +488,8 @@ function RunActions({
       if (now?.state === 'OPEN') return setSheetRefused((n) => n + 1);
       if (now?.state === 'CHANGED') return sheetChanged('send');
     }
+    // Somebody may have repaired it since: asked again before saying no.
+    if (stops.items?.length && (await stops.refresh())?.length) return stops.refuse('send');
     setConfirmSend(true);
   }
 
@@ -469,6 +506,13 @@ function RunActions({
     const outcome = await callApi(() => payrollApi.review(client, run.id, acceptRepeats));
     setBusy(null);
     if (!outcome.ok) {
+      if (isSendingStopped(outcome.failure)) {
+        setConfirmSend(false);
+        setTwice(null);
+        await stops.refresh();
+        stops.refuse('send');
+        return false;
+      }
       const sheet = sheetRefusalOf(outcome.failure);
       const repeats = twiceRefusalOf(outcome.failure);
       if (sheet || repeats) {
@@ -506,6 +550,13 @@ function RunActions({
     const outcome = await callApi(() => payrollApi.lock(client, run.id));
     setBusy(null);
     if (!outcome.ok) {
+      if (isOverHalfAtLock(outcome.failure)) {
+        // A court decision was ended after the run was sent: it is open again, and the list says who.
+        setConfirmLock(false);
+        await rereadRun();
+        stops.refuse('lock');
+        return false;
+      }
       const refused = lockRefusalOf(outcome.failure);
       if (refused) {
         // The server put the run back to CALCULATED: close the dialog, say who and what to do next, and
@@ -599,7 +650,7 @@ function RunActions({
       {mayManage && isOpenRun(run) && wasSent(run) ? <p className="text-sm text-muted-foreground">{t('drop.whyNot')}</p> : null}
       {run.status === 'LOCKED' && run.payment ? (
         <p className="text-sm text-muted-foreground">
-          {t(run.payment.state === 'NOT_TRACKED' ? 'payments.notTracked' : run.payment.state === 'DONE' ? 'payments.dueEmpty' : 'payments.runInfo')}
+          {t(run.payment.state === 'NOT_TRACKED' ? 'payments.notTracked' : run.payment.state === 'DONE' ? 'payments.dueEmpty' : run.payment.due.people === 0 ? 'payments.runDenied' : 'payments.runInfo')}
         </p>
       ) : null}
       {waitsForSheet ? <SheetNotConfirmed key={`${sheetRefused}-${refusedLate?.count ?? 0}`} run={run} at={refusedLate?.at ?? 'send'} attendance={known} /> : null}

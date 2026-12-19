@@ -23,7 +23,7 @@ use custody::clearance::Clearance;
 use custody::damage::{
     CustodyDamageCase, CustodyDamageDecisionInput, CustodyDamageFilter, CustodyDamageInput,
     CustodyDamagePage, CustodyDamageStatus, CustodyDamageUpdate, CustodyPaymentInput,
-    CustodyWaiveInput,
+    CustodyToldInput, CustodyWaiveInput,
 };
 use custody::objections::{CustodyObjectionAnswerInput, CustodyObjectionInput};
 use custody::receipts::{CustodyPdf, CustodyPrintLanguage, CustodyReceiptKind};
@@ -104,6 +104,8 @@ pub struct DamageCaseQuery {
     pub status: Option<CustodyDamageStatus>,
     /// Only charges whose objection waits for an answer.
     pub objection_open: Option<bool>,
+    /// Only charges the employee was not told of yet: his time to object has not started.
+    pub not_told: Option<bool>,
     /// Page size, 1–200 (default 50).
     #[param(minimum = 1, maximum = 200)]
     pub limit: Option<u32>,
@@ -203,6 +205,8 @@ pub struct AssignmentQuery {
     /// OPEN and expected back on or before this day (`YYYY-MM-DD`).
     #[param(value_type = Option<String>, format = Date)]
     pub expected_before: Option<CivilDate>,
+    /// Only items returned damaged, lost or incomplete for which nobody opened a damage case yet.
+    pub without_case: Option<bool>,
     /// Page size, 1–200 (default 50).
     #[param(minimum = 1, maximum = 200)]
     pub limit: Option<u32>,
@@ -389,6 +393,7 @@ pub async fn list_custody_assignments(
         type_id: query.type_id,
         legal_entity_id: query.legal_entity_id,
         expected_before: query.expected_before,
+        without_case: query.without_case.unwrap_or(false),
     };
     let caller = caller(&state, principal);
     Ok(ApiJson(
@@ -977,6 +982,7 @@ pub async fn list_custody_damage_cases(
         employee_id: query.employee_id,
         status: query.status,
         objection_open: query.objection_open.unwrap_or(false),
+        not_told: query.not_told.unwrap_or(false),
     };
     let caller = caller(&state, principal);
     Ok(ApiJson(
@@ -1061,7 +1067,7 @@ pub async fn update_custody_damage_case(
     params(DamageCasePath),
     request_body = CustodyDamageDecisionInput,
     responses(
-        (status = 200, description = "A person decides the case with a reason: no charge, or a charge up to the estimated cost. The employee is told (CUSTODY_CHARGED) and may object until `objection_deadline` (15 working days); payroll deducts from `deduct_from` on, at most five days' wage a month inside the half-wage limit, and carries the rest. Needs `custody.damage.manage` on the employee, never for oneself (400 OWN_CUSTODY). 409 `status` ALREADY_DECIDED. Audited.", body = CustodyDamageCase),
+        (status = 200, description = "A person decides the case with a reason: no charge, or a charge up to the estimated cost. The employee gets a notice (CUSTODY_CHARGED). His time to object starts the day he is told: `/seen` when he opens the case, or `/told` by HR. From then the case has both last days, `objection_deadline` inside the company and `court_deadline` for the labour court. Nothing is deducted before he was told and the company period is over; then payroll deducts from `deduct_from` on, at most five days' wage a month inside the half-wage limit, and carries the rest. Needs `custody.damage.manage` on the employee, never for oneself (400 OWN_CUSTODY). 409 `status` ALREADY_DECIDED. Audited.", body = CustodyDamageCase),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -1075,6 +1081,54 @@ pub async fn decide_custody_damage_case(
     let caller = caller(&state, principal);
     Ok(ApiJson(
         custody::damage::decide(&module(&state), &caller, &meta, path.case_id, &input).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/custody/damage-cases/{case_id}/seen",
+    tag = "custody",
+    operation_id = "openCustodyCharge",
+    params(DamageCasePath),
+    responses(
+        (status = 200, description = "The employee opens the case of his own charge (404 for anyone else's): the first time, he is told, and his time to object starts today. Call it when his page of the case opens; again, it changes nothing. Audited once.", body = CustodyDamageCase),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn open_custody_charge(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<DamageCasePath>,
+) -> Result<ApiJson<CustodyDamageCase>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        custody::damage::seen(&module(&state), &caller, &meta, path.case_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/custody/damage-cases/{case_id}/told",
+    tag = "custody",
+    operation_id = "recordCustodyChargeTold",
+    params(DamageCasePath),
+    request_body = CustodyToldInput,
+    responses(
+        (status = 200, description = "HR records the day and the way the employee was told of the charge outside the system; his time to object starts that day. Needs `custody.damage.manage` on him, never for oneself (400 OWN_CUSTODY). 409 `status` NOT_CHARGED, `told_on` ALREADY_TOLD. Audited.", body = CustodyDamageCase),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn record_custody_charge_told(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<DamageCasePath>,
+    ApiJson(input): ApiJson<CustodyToldInput>,
+) -> Result<ApiJson<CustodyDamageCase>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        custody::damage::tell(&module(&state), &caller, &meta, path.case_id, &input).await?,
     ))
 }
 

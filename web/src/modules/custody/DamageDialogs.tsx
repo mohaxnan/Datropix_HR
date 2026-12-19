@@ -17,15 +17,17 @@ import {
   type DamageFactsValues,
   type DecisionValues,
   OBJECTION_OUTCOMES,
-  OBJECTION_WORKING_DAYS,
   type PaymentValues,
   REFERENCE_MAX,
+  TOLD_WAYS,
+  type ToldValues,
   factsOf,
   validateAnswer,
   validateDecision,
   validateFacts,
   validateObjection,
   validatePayment,
+  validateTold,
   validateWaiver,
 } from './damageModel';
 import { useCustodyTranslation } from './useCustodyTranslation';
@@ -251,6 +253,7 @@ export function DecideDialog({ item, onClose, onSaved }: CaseDialogProps) {
   const [values, setValues] = useState<DecisionValues>({ choice: '', amount: '', reason: '' });
   const form = useSave<DecisionValues>();
   const err = (key: keyof DecisionValues) => (form.errors[key] ? t(form.errors[key]!) : undefined);
+  const { can } = usePermissions();
   const charges = values.choice === 'PAYROLL' || values.choice === 'DIRECT';
 
   async function submit() {
@@ -307,7 +310,15 @@ export function DecideDialog({ item, onClose, onSaved }: CaseDialogProps) {
         <Effects title={t('damage.effect.title')}>
           {charges ? (
             <>
-              <li>{t('damage.effect.told', { days: OBJECTION_WORKING_DAYS })}</li>
+              <li>{t('damage.effect.told')}</li>
+              <li>
+                {t('damage.effect.period')}{' '}
+                {can(PERMISSION.settingsRead) ? (
+                  <Link href="/admin/settings/discipline" className="underline underline-offset-4">
+                    {t('damage.toSettings')}
+                  </Link>
+                ) : null}
+              </li>
               <li>{t(`damage.effect.${values.choice === 'PAYROLL' ? 'payrollStart' : 'direct'}`)}</li>
               {values.choice === 'PAYROLL' ? <li>{t('damage.effect.payrollCap')}</li> : null}
               <li>
@@ -320,6 +331,45 @@ export function DecideDialog({ item, onClose, onSaved }: CaseDialogProps) {
           <li>{t('damage.effect.final')}</li>
         </Effects>
       ) : null}
+    </CustodyForm>
+  );
+}
+
+/** He has no account, or does not open the case: HR told him outside the system. His time to object starts that day. */
+export function TellDialog({ item, onClose, onSaved }: CaseDialogProps) {
+  const { t } = useCustodyTranslation();
+  const client = useApiClient();
+  const today = useTodayCivilDate();
+  // No day is filled in: a last day hangs on it, and it cannot be changed afterwards.
+  const [values, setValues] = useState<ToldValues>({ told_on: '', told_via: '' });
+  const form = useSave<ToldValues>();
+  const err = (key: keyof ToldValues) => (form.errors[key] ? t(form.errors[key]!) : undefined);
+
+  async function submit() {
+    const { errors, body } = validateTold(values, today);
+    form.setErrors(errors);
+    if (!body) return true;
+    return form.save(() => callApi(() => custodyApi.recordTold(client, item.id, body)), onSaved);
+  }
+
+  return (
+    <CustodyForm state={form} title={t('damage.tell.title')} description={t('damage.tell.hint')} onClose={onClose} onSubmit={submit} submitLabel={t('damage.tell.submit')}>
+      <Choices
+        name="told_via"
+        legend={t('damage.tell.how')}
+        options={TOLD_WAYS.map((key) => ({ key, label: t(`damage.via.${key}`) }))}
+        value={values.told_via}
+        error={err('told_via')}
+        onChange={(told_via) => setValues({ ...values, told_via })}
+      />
+      <Field label={t('damage.tell.on')} hint={t('damage.tell.onHint')} required error={err('told_on')}>
+        {(control) => <Input {...control} type="date" name="told_on" max={today} value={values.told_on} onChange={(event) => setValues({ ...values, told_on: event.target.value })} />}
+      </Field>
+      <Effects title={t('damage.effect.title')}>
+        <li>{t('damage.tell.effectStart')}</li>
+        <li>{t('damage.tell.effectAccount')}</li>
+        <li>{t('damage.tell.effectOnce')}</li>
+      </Effects>
     </CustodyForm>
   );
 }
@@ -404,7 +454,7 @@ export function AnswerDialog({ item, onClose, onSaved }: CaseDialogProps) {
   }
 
   return (
-    <CustodyForm state={form} title={t('damage.answer.title')} description={t('damage.answer.notDecider')} onClose={onClose} onSubmit={submit} submitLabel={t('damage.answer.submit')}>
+    <CustodyForm state={form} title={t('damage.answer.title')} onClose={onClose} onSubmit={submit} submitLabel={t('damage.answer.submit')}>
       <div className="rounded-card bg-muted p-3 text-sm">
         <h3 className="mb-1 text-xs font-medium text-muted-foreground">{t('damage.objection.said')}</h3>
         <p className="whitespace-pre-line wrap-anywhere">{item.objection?.text}</p>

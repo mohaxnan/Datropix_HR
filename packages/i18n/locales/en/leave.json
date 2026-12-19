@@ -21,9 +21,11 @@
     "used": "Used",
     "pending": "Waiting for approval",
     "availableHint": "Available balance",
-    "sickAvailableHint": "Sick leave days left within a year",
+    "sickAvailableHint": "Sick leave days left in its year",
     "notCounted": "Not counted",
-    "notCountedWhy": "Days above the carry-over limit ({{max}} days) at the end of past service years were lost and are not part of the available balance."
+    "notCountedWhy": "Days above the carry-over limit ({{max}} days) at the end of past service years were lost and are not part of the available balance.",
+    "sickYear": "Sick leave year: {{from}} to {{to}}. It began with the first sick day.",
+    "noSickYear": "No sick leave year is running today. A new one starts with the next sick day."
   },
   "my": {
     "title": "My leave",
@@ -378,6 +380,31 @@
       "PAYROLL_BUSY": "The payroll run is being processed now. Nothing was cancelled; try again shortly.",
       "DAYS_NOT_COUNTED": "The days of this leave are not in the used days of the balance (leave imported from the previous system), so it cannot be cancelled here. Nothing changed.",
       "LENGTH": "Write the reason in {{min}} to {{max}} characters."
+    }
+  },
+  "sickPaper": {
+    "title": "One question about “{{name}}”",
+    "text": "Today no paper is asked for with this leave. Shall it stay so? Nothing changes until you answer.",
+    "open": "Answer the question",
+    "lead": "The law gives sick pay to a worker who proves his illness (Art. 117). Choose what you ask for with the request.",
+    "question": "When must a medical report come with the request?",
+    "choose": "Choose one.",
+    "answer": {
+      "ALWAYS": "With every request",
+      "AFTER": "Above a number of days you set",
+      "LESS": "Never; it stays as it is"
+    },
+    "means": {
+      "ALWAYS": "A request cannot be sent without a paper, also one that HR sends for the employee. It counts for requests from today.",
+      "AFTER": "Shorter requests are sent without a paper, longer ones are not. It counts for requests from today.",
+      "LESS": "Nothing changes, and we do not ask again. You can change it later under leave types."
+    },
+    "save": "Save the answer",
+    "later": "Later",
+    "done": {
+      "ALWAYS": "From today every sick leave request needs a paper.",
+      "AFTER": "From today a paper is needed above {{n}} days.",
+      "LESS": "The answer is saved; requests still need no paper."
     }
   }
 }

@@ -8,6 +8,8 @@ import { type ApiFailure, callApi } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
 import { cn } from '@/lib/utils';
 import { saveBlob } from '@/modules/letters/lettersModel';
+import { Sar } from '@/modules/payroll/payrollUi';
+import { useMonthLabel } from '@/modules/time/timeUi';
 import { meApi } from './meApi';
 import type { MyPayslipItem, PdfLanguage } from './meTypes';
 import { useMeTranslation } from './useMeTranslation';
@@ -139,13 +141,48 @@ export function CardEmpty({ children }: { children: ReactNode }) {
 export function PaidNote({ payment }: { payment: MyPayslipItem['payment'] }) {
   const { t } = useMeTranslation();
   const dates = useDateFormatters();
+  const monthLabel = useMonthLabel();
   if (!payment) return null;
-  const { status, paid_on, method } = payment;
+  const { status, paid_on, method, carried } = payment;
   return (
     <p className="text-xs text-muted-foreground">
       {paid_on && method
         ? t('payslips.paid', { date: dates.civil(paid_on), method: t(`payslips.method.${method}`) })
-        : t(status === 'NOTHING_TO_PAY' ? 'payslips.nothingToPay' : 'payslips.due')}
+        : carried
+          ? carried.month
+            ? t('payslips.carried', { month: monthLabel(carried.month) })
+            : t('payslips.carriedNext')
+          : t(status === 'NOTHING_TO_PAY' ? 'payslips.nothingToPay' : 'payslips.due')}
     </p>
+  );
+}
+
+/**
+ * Under his net pay (T-0150 slice 3, spec 16 §6.1): unpaid salaries of earlier months handed over with this one, as
+ * they were when this month was locked, and what he gets in all. They are not part of the net.
+ */
+export function MyEarlierSalaries({ net, payment }: { net: number; payment: MyPayslipItem['payment'] }) {
+  const { t } = useMeTranslation();
+  const monthLabel = useMonthLabel();
+  const earlier = payment?.earlier ?? [];
+  if (earlier.length === 0) return null;
+  const total = Math.max(0, net) + earlier.reduce((sum, one) => sum + one.amount, 0);
+  return (
+    <dl className="flex flex-col gap-1 text-sm">
+      {earlier.map((one) => (
+        <div key={one.run_id} className="flex flex-wrap justify-between gap-2">
+          <dt>{t('payslips.earlier', { month: monthLabel(one.month) })}</dt>
+          <dd className="font-medium">
+            <Sar halalas={one.amount} unit />
+          </dd>
+        </div>
+      ))}
+      <div className="flex flex-wrap justify-between gap-2 border-t border-border pt-1 font-semibold">
+        <dt>{t('payslips.paidOut')}</dt>
+        <dd>
+          <Sar halalas={total} unit />
+        </dd>
+      </div>
+    </dl>
   );
 }

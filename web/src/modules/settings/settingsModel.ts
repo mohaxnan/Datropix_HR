@@ -174,6 +174,9 @@ export const OVERTIME_DAY_KEY = 'payroll.overtime_day_hours';
 /** Where payroll takes attendance from (T-0149). */
 export const ATTENDANCE_SOURCE_KEY = 'payroll.attendance_source';
 
+/** A day as `YYYY-MM-DD`, or empty (T-0229): shown with a date field. */
+export const DATE_KEYS: ReadonlySet<string> = new Set(['payroll.cash_exemption_date']);
+
 /** Deductions from pay: choosing MINUTE_RATE asks to check the legal basis first (spec ux/15 §8). */
 export const DEDUCTION_KEYS: ReadonlySet<string> = new Set([
   'payroll.late_deduction',
@@ -196,6 +199,9 @@ export const RANGES: Readonly<Record<string, { min: number; max: number }>> = {
   // 0 = no automatic reminder (T-0206).
   'approvals.remind_before_days': { min: 0, max: 14 },
   'discipline.statement_window_days': { min: 1, max: 30 },
+  'custody.objection_days': { min: 15, max: 90 },
+  // Days before an employee is asked again whether his salary arrived (T-0150).
+  'payroll.receipt_reminder_days': { min: 1, max: 30 },
 };
 
 /**

@@ -22,6 +22,7 @@ use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
+use crate::consent::{self, LoanConsentCheck, LoanConsentState};
 use crate::policy::{self, CheckOutcome, EligibilityCode, LoanPreview};
 use crate::schedule::{month_start, plan};
 use crate::{
@@ -425,6 +426,10 @@ pub struct Loan {
     pub ends_after_exit: bool,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub consent_at: Option<Timestamp>,
+    /// Whether the employee's consent is needed and there (T-0228). Only of a PENDING or ACTIVE loan with open
+    /// installments, and only when loans are read or requested; left out otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub consent_check: Option<LoanConsentCheck>,
     /// Signed papers that can be opened or are still being checked (T-0208): `/v1/files`, owner type
     /// `loan_paper`, for the employee and HR.
     #[serde(default)]
@@ -475,8 +480,8 @@ pub struct LoanInput {
     pub first_month: String,
     /// Up to 500 characters.
     pub note: Option<String>,
-    /// The employee agrees to an instalment above the policy share of his wage (stored with the
-    /// time).
+    /// The employee agrees that his loans take more of his wage than the limit (stored with the time). Counts
+    /// only when he sends the request himself: for somebody else it is not stored (T-0228).
     #[serde(default)]
     pub consent: Option<bool>,
 }
@@ -579,8 +584,12 @@ pub async fn request(
     refuse_ineligible(&preview)?;
     ensure_setup(&mut tx).await?;
     let principal = input.principal.halalas();
+    // Nobody agrees for somebody else (T-0228).
+    let himself =
+        people::directory::employee_of_membership(&mut tx, caller.principal.membership_id).await?
+            == Some(employee.id);
     let consent_at =
-        (preview.consent_required && input.consent == Some(true)).then(|| module.now());
+        (preview.consent_required && himself && input.consent == Some(true)).then(|| module.now());
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month, \
          requested_by_membership_id, note, consent_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id",
@@ -666,7 +675,21 @@ pub async fn request(
         },
     )
     .await?;
-    let created = load(&mut tx, id).await?.ok_or_else(AppError::internal)?;
+    let mut created = load(&mut tx, id).await?.ok_or_else(AppError::internal)?;
+    consent::fill(
+        &mut tx,
+        caller,
+        std::slice::from_mut(&mut created),
+        module.today(),
+    )
+    .await?;
+    let missing = created
+        .consent_check
+        .as_ref()
+        .is_some_and(|check| check.state == LoanConsentState::Missing);
+    if missing && !himself {
+        crate::consent_answer::tell_employee(&mut tx, module, &created).await?;
+    }
     tx.commit().await?;
     Ok(created)
 }
@@ -814,6 +837,13 @@ pub async fn get(module: &Loans, caller: &Caller<'_>, id: Uuid) -> Result<Loan, 
     let mut loan = load(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
     require_on_employee(&mut tx, caller, LOAN_READ, loan.employee_id).await?;
     fill_exit(&mut tx, std::slice::from_mut(&mut loan)).await?;
+    consent::fill(
+        &mut tx,
+        caller,
+        std::slice::from_mut(&mut loan),
+        module.today(),
+    )
+    .await?;
     tx.commit().await?;
     Ok(loan)
 }
@@ -890,6 +920,7 @@ pub async fn list(
     show_corrections(&mut tx, &mut items).await?;
     crate::paper::count_files(&mut tx, &mut items).await?;
     fill_exit(&mut tx, &mut items).await?;
+    consent::fill(&mut tx, caller, &mut items, module.today()).await?;
     tx.commit().await?;
     Ok(LoanPage { items, page })
 }
@@ -1296,6 +1327,7 @@ fn to_loan(row: &sqlx::postgres::PgRow, rows: Vec<InstallmentRow>) -> Result<Loa
         next_installment,
         ends_after_exit: false,
         consent_at: at("consent_at")?,
+        consent_check: None,
         file_count: 0,
         unusable_file_count: 0,
         payout_required,

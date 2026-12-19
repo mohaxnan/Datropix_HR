@@ -14,8 +14,8 @@ use serde::{Deserialize, Serialize};
 
 /// Full pay in basis points.
 pub const FULL_PAY_BP: i32 = 10_000;
-/// The window of the sick tiers (Art. 117 "within one year").
-pub const SICK_WINDOW_DAYS: i64 = 365;
+/// Length of a sick year (Art. 117): it starts with the first sick day.
+const SICK_YEAR_MONTHS: u32 = 12;
 /// Days per year in the pro-rata accrual.
 const DAYS_PER_YEAR: i64 = 365;
 
@@ -26,7 +26,7 @@ const DAYS_PER_YEAR: i64 = 365;
 pub enum BalanceRule {
     /// Earned per day of service since the hire date (annual leave).
     Accrual,
-    /// Pay tiers over a rolling year (sick leave).
+    /// Pay tiers within a year that starts with the first day of such a leave (sick leave, Art. 117).
     SickTiers,
     /// No balance: per-request limits only.
     None,
@@ -355,7 +355,7 @@ pub fn iso_weekday(day: Weekday) -> u8 {
     u8::try_from(day.number_from_monday()).unwrap_or(0)
 }
 
-/// How `days` new sick days are paid when `already_used` days of the window are taken:
+/// How `days` new sick days are paid when `already_used` days of the sick year are taken:
 /// consecutive tiers, merged per pay rate. `None` when the tiers are exhausted.
 pub fn allocate_tiers(tiers: &[PayTier], already_used: i64, days: i64) -> Option<Vec<PayTier>> {
     let total: i64 = tiers.iter().map(|tier| i64::from(tier.days)).sum();
@@ -388,35 +388,93 @@ pub fn allocate_tiers(tiers: &[PayTier], already_used: i64, days: i64) -> Option
     (left == 0).then_some(out)
 }
 
-/// Sum of the tier days (the most a sick window can hold).
+/// Sum of the tier days (the most a sick year can hold).
 pub fn tiers_total(tiers: &[PayTier]) -> i64 {
     tiers.iter().map(|tier| i64::from(tier.days)).sum()
 }
 
-/// One APPROVED leave of a type with pay tiers, as [`tier_days_in`] reads it.
+/// One leave of a type with pay tiers, as [`tier_days`] reads it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TieredLeave {
     pub start: NaiveDate,
     pub end: NaiveDate,
-    /// Counted days of the whole request: what it uses up of later windows.
-    pub days: i64,
     pub day_count: DayCount,
     /// The tiers of the type version the request was counted with (empty: not tiered, the request
-    /// only uses up the window).
+    /// only uses up the sick year).
     pub tiers: Vec<PayTier>,
 }
 
-/// The days of `leaves` (one employee, one leave type) inside `from..=to`, per pay rate, best paid
-/// first (card T-0169).
+/// One counted day of a leave with pay tiers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TierDay {
+    /// The place of its leave in the list [`tier_days`] was given.
+    pub leave: usize,
+    pub date: NaiveDate,
+    /// The first day of its sick year.
+    pub year: NaiveDate,
+    /// How many counted days of that year came before it.
+    pub place: i64,
+}
+
+/// The first day after the sick year that started on `first`.
+pub fn after_sick_year(first: NaiveDate) -> NaiveDate {
+    first
+        .checked_add_months(Months::new(SICK_YEAR_MONTHS))
+        .unwrap_or(NaiveDate::MAX)
+}
+
+/// Every counted day of `leaves` (one employee, one leave type, ALL of them since the first one) with
+/// its place in its sick year, in date order.
 ///
-/// Every day has ONE place in the tiers, whatever period asks for it: the days of the approved
-/// leaves that started earlier inside the 365-day window ending on this leave's start (the window of
-/// leave requests), plus the days of this leave before that day. So a leave over two months is split
-/// between them and no day is counted twice.
-/// - An official holiday keeps its place but is paid in full (R-SL-05: regulations Art. 24).
-/// - A type counted in working days skips the weekend and the holidays.
-/// - A day beyond the last tier (possible only when an older leave was approved later) takes the
-///   last tier's rate.
+/// Art. 117 counts the tiers "within one year", and that year starts with the first sick leave
+/// (R-SL-02, T-0228): 12 months from the first sick day. The next year starts with the first sick day
+/// after it, whenever that is. It is neither the calendar year nor the days before each leave.
+/// - A leave over the end of a year is split: each of its days belongs to the year it falls in.
+/// - The years follow from the leaves alone. One that is taken back, or an older one that is entered
+///   later, can move the start of every year after it.
+/// - A type counted in working days skips the weekend and the holidays. A date that two leaves cover
+///   (imported history) counts once.
+pub fn tier_days(
+    leaves: &[TieredLeave],
+    weekend: &[u8],
+    holidays: &BTreeSet<NaiveDate>,
+) -> Vec<TierDay> {
+    let mut ordered: Vec<(usize, &TieredLeave)> = leaves.iter().enumerate().collect();
+    ordered.sort_by_key(|(_, leave)| (leave.start, leave.end));
+    let mut days: Vec<TierDay> = Vec::new();
+    for (index, leave) in ordered {
+        for date in leave
+            .start
+            .iter_days()
+            .take_while(|date| *date <= leave.end)
+        {
+            let counts = match leave.day_count {
+                DayCount::Calendar => true,
+                DayCount::Working => working_days(date, date, weekend, holidays) > 0,
+            };
+            let before = days.last().copied();
+            if !counts || before.is_some_and(|before| date <= before.date) {
+                continue;
+            }
+            let (year, place) = match before {
+                Some(before) if date < after_sick_year(before.year) => {
+                    (before.year, before.place + 1)
+                }
+                _ => (date, 0),
+            };
+            days.push(TierDay {
+                leave: index,
+                date,
+                year,
+                place,
+            });
+        }
+    }
+    days
+}
+
+/// The days of `leaves` (as for [`tier_days`]) inside `from..=to`, per pay rate, best paid first (card
+/// T-0169).
 pub fn tier_days_in(
     leaves: &[TieredLeave],
     from: NaiveDate,
@@ -424,50 +482,49 @@ pub fn tier_days_in(
     weekend: &[u8],
     holidays: &BTreeSet<NaiveDate>,
 ) -> Vec<PayTier> {
-    let counted = |leave: &TieredLeave, start: NaiveDate, end: NaiveDate| match leave.day_count {
-        DayCount::Calendar => calendar_days(start, end),
-        DayCount::Working => working_days(start, end, weekend, holidays),
-    };
-    let mut ordered: Vec<&TieredLeave> = leaves.iter().collect();
-    ordered.sort_by_key(|leave| (leave.start, leave.end));
+    let mut days = tier_days(leaves, weekend, holidays);
+    days.retain(|day| from <= day.date && day.date <= to);
+    per_rate(leaves, &days, holidays)
+}
+
+/// How `days` of `leaves` are paid, per pay rate, best paid first.
+/// - An official holiday keeps its place but is paid in full (R-SL-05: regulations Art. 24).
+/// - A day beyond the last tier (possible only when an older leave was approved later) takes the
+///   last tier's rate.
+pub fn per_rate(
+    leaves: &[TieredLeave],
+    days: &[TierDay],
+    holidays: &BTreeSet<NaiveDate>,
+) -> Vec<PayTier> {
     let mut per_rate: BTreeMap<i32, i32> = BTreeMap::new();
-    for (index, leave) in ordered.iter().copied().enumerate() {
-        let Some(lowest) = leave.tiers.last() else {
+    for day in days {
+        let tiers = leaves
+            .get(day.leave)
+            .map_or(&[][..], |leave| leave.tiers.as_slice());
+        let Some(lowest) = tiers.last() else {
             continue;
         };
-        let (window_start, _) = crate::balances::sick_window(leave.start);
-        let used: i64 = ordered[..index]
-            .iter()
-            .filter(|earlier| earlier.start >= window_start)
-            .map(|earlier| earlier.days)
-            .sum();
-        let last = leave.end.min(to);
-        for day in leave
-            .start
-            .max(from)
-            .iter_days()
-            .take_while(|day| *day <= last)
-        {
-            if counted(leave, day, day) == 0 {
-                continue;
-            }
-            // The days of this leave up to and including `day`, minus the day itself.
-            let place = used + counted(leave, leave.start, day) - 1;
-            let pay_bp = if holidays.contains(&day) {
-                FULL_PAY_BP
-            } else {
-                allocate_tiers(&leave.tiers, place, 1)
-                    .and_then(|tiers| tiers.first().map(|tier| tier.pay_bp))
-                    .unwrap_or(lowest.pay_bp)
-            };
-            *per_rate.entry(pay_bp).or_default() += 1;
-        }
+        let pay_bp = if holidays.contains(&day.date) {
+            FULL_PAY_BP
+        } else {
+            allocate_tiers(tiers, day.place, 1)
+                .and_then(|tiers| tiers.first().map(|tier| tier.pay_bp))
+                .unwrap_or(lowest.pay_bp)
+        };
+        *per_rate.entry(pay_bp).or_default() += 1;
     }
     per_rate
         .into_iter()
         .rev()
         .map(|(pay_bp, days)| PayTier { days, pay_bp })
         .collect()
+}
+
+/// The first day of the sick year `on` falls in, out of the [`tier_days`] of the leaves; `None` when the
+/// last one is over and no new one has started.
+pub fn sick_year_on(days: &[TierDay], on: NaiveDate) -> Option<NaiveDate> {
+    let last = days.iter().rfind(|day| day.date <= on)?;
+    (on < after_sick_year(last.year)).then_some(last.year)
 }
 
 /// The accrual parameters of one ACCRUAL type version.
@@ -637,7 +694,6 @@ mod tests {
         TieredLeave {
             start,
             end,
-            days: calendar_days(start, end),
             day_count: DayCount::Calendar,
             tiers: SICK_TIERS.to_vec(),
         }
@@ -681,21 +737,91 @@ mod tests {
         assert_eq!(day(4, 30), vec![(1, 0)]); // day 120
     }
 
+    /// TC-SL-05: the year starts with the first sick leave, so the leave of January 2027 is paid in
+    /// full. The 365 days before it would have put it at 75 %.
     #[test]
-    fn separate_sick_leaves_add_up_inside_the_window_only() {
-        let first = sick(date(2025, 3, 1), date(2025, 3, 30)); // 30 days
-        // It started 364 days before 28 February 2026: still inside, the next leave is at 75 %.
-        let inside = sick(date(2026, 2, 28), date(2026, 3, 1));
-        let march = (date(2026, 2, 1), date(2026, 3, 31));
+    fn the_sick_year_starts_with_the_first_sick_leave() {
+        let leaves = [
+            sick(date(2027, 1, 12), date(2027, 1, 21)),
+            sick(date(2026, 1, 10), date(2026, 1, 19)),
+            sick(date(2026, 11, 1), date(2026, 12, 10)),
+        ];
         assert_eq!(
-            tiers_in(&[inside, first.clone()], march.0, march.1),
-            vec![(2, 7_500)]
+            tiers_in(&leaves, date(2026, 1, 1), date(2026, 12, 31)),
+            vec![(30, 10_000), (20, 7_500)]
         );
-        // One day later it has left the window: full pay again.
-        let outside = sick(date(2026, 3, 1), date(2026, 3, 2));
         assert_eq!(
-            tiers_in(&[first, outside], march.0, march.1),
+            tiers_in(&leaves, date(2027, 1, 1), date(2027, 1, 31)),
+            vec![(10, 10_000)]
+        );
+    }
+
+    #[test]
+    fn a_sick_year_ends_the_day_before_its_anniversary() {
+        let leaves = [
+            sick(date(2025, 3, 1), date(2025, 3, 30)), // 30 days
+            sick(date(2026, 2, 28), date(2026, 2, 28)),
+            sick(date(2026, 3, 1), date(2026, 3, 2)),
+        ];
+        assert_eq!(
+            tiers_in(&leaves, date(2026, 2, 1), date(2026, 2, 28)),
+            vec![(1, 7_500)]
+        );
+        assert_eq!(
+            tiers_in(&leaves, date(2026, 3, 1), date(2026, 3, 31)),
             vec![(2, 10_000)]
+        );
+        // From 29 February: the year ends with 27 February.
+        assert_eq!(after_sick_year(date(2028, 2, 29)), date(2029, 2, 28));
+    }
+
+    /// The next year starts with the next sick day, not on the anniversary of the first one.
+    #[test]
+    fn the_next_sick_year_starts_with_the_next_sick_leave() {
+        let leaves = [
+            sick(date(2024, 1, 10), date(2024, 1, 10)),
+            sick(date(2025, 6, 1), date(2025, 6, 30)), // opens the second year
+            sick(date(2026, 2, 1), date(2026, 2, 2)),
+            sick(date(2026, 6, 1), date(2026, 6, 3)), // opens the third
+        ];
+        let in_month = |y, m, last| tiers_in(&leaves, date(y, m, 1), date(y, m, last));
+        assert_eq!(in_month(2025, 6, 30), vec![(30, 10_000)]);
+        assert_eq!(in_month(2026, 2, 28), vec![(2, 7_500)]);
+        assert_eq!(in_month(2026, 6, 30), vec![(3, 10_000)]);
+        let days = tier_days(&leaves, &[5, 6], &BTreeSet::new());
+        let year_on = |y, m, d| sick_year_on(&days, date(y, m, d));
+        assert_eq!(year_on(2024, 1, 9), None);
+        assert_eq!(year_on(2025, 1, 9), Some(date(2024, 1, 10)));
+        assert_eq!(year_on(2025, 1, 10), None);
+        assert_eq!(year_on(2026, 5, 31), Some(date(2025, 6, 1)));
+        assert_eq!(year_on(2026, 12, 31), Some(date(2026, 6, 1)));
+    }
+
+    #[test]
+    fn a_sick_leave_over_the_end_of_the_year_is_split() {
+        // The year from 10 January 2026 already has 30 days; 5–14 January 2027 lies over its end.
+        let first = sick(date(2026, 1, 10), date(2026, 2, 8));
+        let over = sick(date(2027, 1, 5), date(2027, 1, 14));
+        let (from, to) = (date(2027, 1, 1), date(2027, 1, 31));
+        let leaves = [first, over.clone()];
+        assert_eq!(tiers_in(&leaves, from, to), vec![(5, 10_000), (5, 7_500)]);
+        // The second year runs from 10 January 2027 and has used five days.
+        let days = tier_days(&leaves, &[5, 6], &BTreeSet::new());
+        let last = days.last().unwrap();
+        assert_eq!((last.year, last.place), (date(2027, 1, 10), 4));
+        // With the first leave taken back, the year starts on 5 January 2027: full pay.
+        assert_eq!(tiers_in(&[over], from, to), vec![(10, 10_000)]);
+    }
+
+    #[test]
+    fn a_day_two_imported_leaves_cover_counts_once() {
+        let leaves = [
+            sick(date(2026, 1, 1), date(2026, 1, 30)),
+            sick(date(2026, 1, 30), date(2026, 2, 1)),
+        ];
+        assert_eq!(
+            tiers_in(&leaves, date(2026, 1, 1), date(2026, 2, 28)),
+            vec![(30, 10_000), (2, 7_500)]
         );
     }
 
@@ -735,7 +861,6 @@ mod tests {
         // A type that counts working days: Friday and Saturday take no tier day (one full day).
         let mut working = sick(date(2026, 3, 15), date(2026, 3, 22)); // Sunday to Sunday
         working.day_count = DayCount::Working;
-        working.days = 6;
         working.tiers = vec![
             PayTier {
                 days: 1,

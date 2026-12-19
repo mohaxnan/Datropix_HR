@@ -203,6 +203,7 @@ impl World {
                 days: None,
                 note: None,
                 idempotency_key: None,
+                consent_on: None,
             },
         )
         .await
@@ -288,10 +289,17 @@ impl World {
         tx.commit().await.unwrap();
     }
 
-    async fn delete(&self, entry_id: Uuid) {
-        payroll::runs::delete_entry(&self.module, &caller(&self.hr), &meta(), self.run, entry_id)
-            .await
-            .unwrap();
+    async fn delete(&self, entry: &RunEntry) {
+        payroll::runs::delete_entry(
+            &self.module,
+            &caller(&self.hr),
+            &meta(),
+            self.run,
+            entry.id,
+            entry.version,
+        )
+        .await
+        .unwrap();
     }
 
     async fn listed_count(&self) -> i64 {
@@ -425,6 +433,7 @@ async fn the_paper_of_a_written_consent_is_a_file_of_the_entry() {
         days: None,
         note: None,
         idempotency_key: None,
+        consent_on: None,
     };
     let entry = payroll::runs::add_entry(&w.module, &hr, &meta(), w.run, &input)
         .await
@@ -595,7 +604,7 @@ async fn a_deleted_entry_takes_its_files_with_it() {
     let late = w.register(&w.hr, entry.id).await.unwrap().id;
     let on_its_way = w.files.begin_upload(&hr, late).await.unwrap();
 
-    w.delete(entry.id).await;
+    w.delete(&entry).await;
     for error in [
         w.files.get(&hr, file).await.unwrap_err(),
         w.files.open_link(&hr, &meta(), &token).await.unwrap_err(),

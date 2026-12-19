@@ -23,6 +23,22 @@ pub async fn run_with_payslips(
     Ok(Some((run, payslips)))
 }
 
+/// People and the sum of the unpaid salaries of earlier months that are handed over with `run_id` to `employees`
+/// (T-0150). Zero until the run is locked.
+pub async fn earlier_salaries(
+    tx: &mut TenantTx,
+    run_id: Uuid,
+    employees: &[Uuid],
+) -> Result<(usize, i64), AppError> {
+    let found = crate::carry::paid_with(tx, &[run_id], employees).await?;
+    let sum = found
+        .values()
+        .flatten()
+        .map(|one| one.amount.halalas())
+        .sum();
+    Ok((found.len(), sum))
+}
+
 /// The printed name of a line code, as on the payslip PDF.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ComponentLabel {

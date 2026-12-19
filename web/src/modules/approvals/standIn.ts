@@ -23,6 +23,8 @@ export interface Refusal {
   key: string;
   /** Where it stands: under the reason, under the chosen person, or above the form. */
   at: 'reason' | 'person' | 'form';
+  /** The employee's consent to a loan deduction is missing: the way to the signed paper helps (T-0228). */
+  consent?: true;
   /** The request on the screen is no longer the present one: reading it again helps. */
   stale?: boolean;
 }
@@ -30,6 +32,9 @@ export interface Refusal {
 /** Why the server refused; null = any other failure. `who`: whom a refusal about a person means. */
 export function refusalOf(failure: ApiFailure, who: 'you' | 'them'): Refusal | null {
   for (const { field, code } of failure.details) {
+    if (field === 'consent' && code === 'CONSENT_REQUIRED') return { key: 'approvals:decide.consentRequired', at: 'form', consent: true };
+    // A paper does not help against his own no.
+    if (field === 'consent' && code === 'CONSENT_REFUSED') return { key: 'approvals:decide.consentRefused', at: 'form' };
     if (field === 'reason') return { key: 'approvals:away.refused.LENGTH', at: 'reason' };
     if (field === 'to_membership_id' && ABOUT_THE_CHOICE.some((known) => known === code)) return { key: `approvals:away.refused.${code}`, at: 'person' };
     if (field === 'member' && ABOUT_A_PERSON.some((known) => known === code)) {
