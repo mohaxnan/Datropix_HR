@@ -590,7 +590,8 @@ pub async fn request(
         people::directory::employee_of_membership(&mut tx, caller.principal.membership_id).await?
             == Some(employee.id);
     let consent_at =
-        (preview.consent_required && himself && input.consent == Some(true)).then(|| module.now());
+        (preview.consent_required == Some(true) && himself && input.consent == Some(true))
+            .then(|| module.now());
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month, \
          requested_by_membership_id, note, consent_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id",
