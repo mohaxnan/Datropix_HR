@@ -33,38 +33,72 @@ export function partOf(entry: Pick<RunEntry, 'amount' | 'days'>, typed: string):
   return stays < (entry.days ?? entry.amount ?? 0) ? { stays } : { error: 'move.error.notLess' };
 }
 
-/** The same item with what does not stay, for the later month. Its consent date stays behind: that was for the whole amount. */
-export function restOf(entry: RunEntry, stays: number, note: string | null = entry.note): RunEntryInput {
+/**
+ * The same item with what does not stay, for the later month. Its consent date stays behind: that was for the whole
+ * amount. The note goes with it without the old link lines (q552-1): they were about other steps. `fromText` given =
+ * one line is added that links the new entry to this one, and only to this one.
+ */
+export function restOf(entry: RunEntry, stays: number, fromText: string | null = null): RunEntryInput {
   const { employee_id, kind, code, days, amount } = entry;
+  const kept = withoutLinks(entry.note);
+  const note = fromText === null ? kept || null : markedNote(kept, `${fromText} ${fromMark(entry.id)}`);
   return days ? { employee_id, kind, days: days - stays, note } : { employee_id, kind, code, amount: (amount ?? 0) - stays, note };
 }
 
 // --- a split or move that stopped half-way (q546-1, q546-2) ------------------------------------------
 //
 // The two steps are two calls. The note (for HR only, never on a payslip) ties the halves together: the entry in the
-// later month says which entry it came from, and the entry here, once lowered, says where its rest went. An entry here
-// that a later entry points to, and that does not point back, still holds the whole amount: it would be taken twice.
+// later month says which entry it came from ("#from-…"), and the entry here, once lowered, says where its rest went
+// ("#to-…"). An entry here that a later entry came from, and that does not name it back, still holds the whole amount:
+// it would be taken twice. Each step is read from its own two links only (q552-1): a rest that is split or moved
+// again gets a new entry whose only "from" is the rest, so the first month is never shown half-way for it.
 
 /** The server keeps up to 500 characters of a note. */
 export const NOTE_MAX = 500;
 
-/** "#" and the first 8 characters of the other entry's id: enough to tell it from the person's other entries. */
-export const moveMark = (id: string) => `#${id.slice(0, 8).toLowerCase()}`;
+/** The first 8 characters of an entry's id: enough to tell it from the person's other entries. */
+const shortId = (id: string) => id.slice(0, 8).toLowerCase();
+/** In the later entry: the entry it came from. */
+export const fromMark = (id: string) => `#from-${shortId(id)}`;
+/** In the entry here, once lowered: the entry its rest went to. */
+export const toMark = (id: string) => `#to-${shortId(id)}`;
+const LINK = /#(from|to)-([0-9a-f]{8})(?![0-9a-f])/gi;
+const hasLink = (line: string) => new RegExp(LINK.source, 'i').test(line);
 
-/** The note with one more line; the old text is shortened when both would not fit. */
+/** The note without the lines that link it to other entries. */
+export function withoutLinks(note: string | null | undefined): string {
+  return (note ?? '').split('\n').filter((line) => !hasLink(line)).join('\n').trim();
+}
+
+/**
+ * The note with one more line. When all would not fit, the free text is shortened; the link lines already there are
+ * kept whole, since they say where the money is.
+ */
 export function markedNote(note: string | null | undefined, line: string): string {
-  const base = (note ?? '').trim();
-  const room = NOTE_MAX - line.length - 1;
-  const kept = base.length > room ? `${base.slice(0, Math.max(0, room - 1))}…` : base;
-  return kept ? `${kept}\n${line}` : line;
+  const lines = (note ?? '').trim().split('\n');
+  const links = lines.filter(hasLink);
+  const text = lines.filter((one) => !hasLink(one)).join('\n').trim();
+  const tail = [...links, line].join('\n');
+  const room = NOTE_MAX - tail.length - 1;
+  const kept = text.length > room ? (room > 1 ? `${text.slice(0, room - 1)}…` : '') : text;
+  return kept ? `${kept}\n${tail}` : tail;
 }
 
-function marksOf(note: string | null | undefined): Set<string> {
-  return new Set(Array.from((note ?? '').matchAll(/#([0-9a-f]{8})(?![0-9a-f])/gi), (match) => `#${match[1]!.toLowerCase()}`));
+/** The note of an entry here, lowered: one line naming where its rest went. */
+export const loweredNote = (entry: Pick<RunEntry, 'note'>, toText: string, later: Pick<RunEntry, 'id'>) =>
+  markedNote(entry.note, `${toText} ${toMark(later.id)}`);
+
+function linksOf(note: string | null | undefined, kind: 'from' | 'to'): string[] {
+  return Array.from((note ?? '').matchAll(LINK), (match) => ({ kind: match[1]!.toLowerCase(), id: match[2]!.toLowerCase() }))
+    .filter((link) => link.kind === kind)
+    .map((link) => link.id);
 }
 
-/** The note of `entry` names `other`: for the later entry, where it came from; for the entry here, where its rest went. */
-export const pointsTo = (entry: Pick<RunEntry, 'note'>, other: Pick<RunEntry, 'id'>) => marksOf(entry.note).has(moveMark(other.id));
+/** The entry this one came from; when a note somehow names more than one, the last one written. */
+export const cameFrom = (entry: Pick<RunEntry, 'note'>): string | null => linksOf(entry.note, 'from').at(-1) ?? null;
+
+/** The entry here names `later` as where its rest went. */
+export const pointsTo = (entry: Pick<RunEntry, 'note'>, later: Pick<RunEntry, 'id'>) => linksOf(entry.note, 'to').includes(shortId(later.id));
 
 /** How much an entry is: days for an entry in days, else halalas. */
 export const wholeOf = (entry: Pick<RunEntry, 'amount' | 'days'>) => entry.days ?? entry.amount ?? 0;
@@ -82,9 +116,9 @@ export function halfMoves(here: readonly RunEntry[], later: readonly { run: Payr
   const found: HalfMove[] = [];
   for (const { run, entries } of later) {
     for (const rest of entries) {
-      const marks = marksOf(rest.note);
-      if (marks.size === 0) continue;
-      const entry = here.find((one) => one.employee_id === rest.employee_id && one.kind === rest.kind && marks.has(moveMark(one.id)));
+      const from = cameFrom(rest);
+      if (!from) continue;
+      const entry = here.find((one) => one.employee_id === rest.employee_id && one.kind === rest.kind && shortId(one.id) === from);
       if (entry && !pointsTo(entry, rest)) found.push({ entry, later: rest, laterRun: run });
     }
   }

@@ -13,7 +13,7 @@ import { PRIOR_OVERPAYMENT, entryServerErrors, formatSar, sarInputValue } from '
 import type { PayrollRun, RunEntry, StopEntry } from '../payrollTypes';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { FinishPanel, type Pending, finishLabel, seenOf, useFinishMove } from './HalfMoves';
-import { couldStay, laterMonths, markedNote, moveMark, partOf, restOf } from './sendingModel';
+import { couldStay, laterMonths, partOf, restOf } from './sendingModel';
 
 /**
  * A part of a typed deduction stays in this month, or nothing, and the rest is entered in a later one. Two steps: the
@@ -94,8 +94,7 @@ export function MoveEntryDialog({
     if ('error' in typed) return true;
     if (!target) return false;
     setSaving(true);
-    const line = `${t('move.noteFrom', { month: monthLabel(run.month) })} ${moveMark(entry.id)}`;
-    const body = { ...restOf(entry, typed.stays, markedNote(entry.note, line)), idempotency_key: key };
+    const body = { ...restOf(entry, typed.stays, t('move.noteFrom', { month: monthLabel(run.month) })), idempotency_key: key };
     const outcome = await callApi(() => payrollApi.addEntry(client, target.id, body));
     if (!outcome.ok) {
       setSaving(false);

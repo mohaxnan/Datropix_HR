@@ -16,7 +16,7 @@ import { PayrollRunPage } from '../PayrollRunPage';
 import { payrollApi } from '../payrollApi';
 import type { RunEntryInput } from '../payrollTypes';
 import { CourtDecisionsSection } from './CourtDecisions';
-import { markedNote, moveMark, restOf } from './sendingModel';
+import { restOf } from './sendingModel';
 
 // The run cannot be sent while the law does not allow what it does to somebody (T-0229).
 vi.setConfig({ testTimeout: 40_000 });
@@ -152,7 +152,7 @@ describe('more than half of the wage', () => {
     const amount = await api.tooMuch();
     const next = (await payrollApi.createRun(api.client, { legal_entity_id: api.run.legal_entity_id, month: shiftMonth(MONTH, 1) })).data!;
     const here = api.typed()[0]!;
-    await payrollApi.addEntry(api.client, next.id, { ...restOf(here, amount - 10_000, markedNote(here.note, `from ${MONTH} ${moveMark(here.id)}`)) });
+    await payrollApi.addEntry(api.client, next.id, { ...restOf(here, amount - 10_000, `from ${MONTH}`) });
     const { user } = api.show();
     const half = await screen.findByRole('region', { name: 'A split or move was not finished' }, { timeout: 10_000 });
     await user.click(within(half).getByRole('button', { name: /^Finish or take back/ }));

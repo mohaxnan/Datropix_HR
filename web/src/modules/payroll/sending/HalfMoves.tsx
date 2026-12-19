@@ -11,7 +11,7 @@ import { formatSar } from '../payrollModel';
 import type { PayrollRun, RunEntry } from '../payrollTypes';
 import { useLineLabel } from '../payrollUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
-import { type HalfMove, finishPlan, halfMoves, markedNote, moveMark, pointsTo, wholeOf } from './sendingModel';
+import { type HalfMove, finishPlan, halfMoves, loweredNote, pointsTo, wholeOf } from './sendingModel';
 
 // A split or move whose rest is in a later month while the entry here was not lowered (q546-1), and finishing it only
 // with the numbers as they are now (q546-2). Found from the notes the server returns; nothing new is asked of it.
@@ -111,7 +111,7 @@ export function useFinishMove({
       return setFailure(outcome.failure);
     }
     const change = entry.days ? { days: steps.stays } : { amount: steps.stays };
-    const note = markedNote(entry.note, `${t('move.noteTo', { month })} ${moveMark(half.later.id)}`);
+    const note = loweredNote(entry, t('move.noteTo', { month }), half.later);
     const outcome = await callApi(() => payrollApi.updateEntry(client, run.id, entry.id, { ...change, note, expected_version: sawLast.version }));
     setSaving(false);
     if (outcome.ok) {

@@ -115,8 +115,10 @@ companies keep their rule and are asked.
 - L-3 Another amount clears the consent date in the form: it was for the old amount.
 - L-4 Texts name the article and what the system does. Where the lawyer has not answered they say no more than that ("has rules of its own", "the decision is yours").
 - L-5 (q546-1, branch `task/T-0229-split-safe`) A split or move left half-way is found from the notes, without a server change: the rest in the later month gets a
-  note line "rest of an entry from <month> #<first 8 of this entry's id>", and the entry here, when lowered, gets "its rest is in <month> #<first 8 of the later one>".
-  Notes are for HR only, never on a payslip; an old note is shortened with "…" so both fit in 500 characters. The run page (open run, payroll.run.manage, a typed
+  note line "rest of an entry from <month> #from-<first 8 of this entry's id>", and the entry here, when lowered, gets "its rest is in <month> #to-<first 8 of the
+  later one>". The rest takes the free text of the old note but never its link lines (q552-1): it has one "from", the entry of this step. Half-way = a later
+  entry whose "from" is an entry here that has no "to" for it; a split or move of a rest is never read as one of the first month.
+  Notes are for HR only, never on a payslip; when 500 characters would be passed the free text is shortened with "…", the link lines stay whole. The run page (open run, payroll.run.manage, a typed
   deduction present) reads the later runs of the company and lists each entry here that a later entry names while it does not name that one back: "Finish" (lower or
   delete it here, from the amounts of now) or "take the rest back" (delete it in the later month, only while that run is open). Its stop row then offers no second split.
   The check runs again when a split dialog closes, so a first call whose answer was lost shows up at once.
@@ -151,3 +153,7 @@ companies keep their rule and are asked.
   q546-1..3 in T-0116. Merged locally (noreply), clean merge onto 4555bc19. Not run locally (memory); ci-gate green at the head.
 - 2026-12-17 claude-web: q546-1 and q546-2 repaired on `task/T-0229-split-safe` (L-5, L-6). Local: tsc and eslint clean; sending, sendingModel and 18 other
   payroll test files plus i18n green, one file at a time; a look with the mock in Arabic at 375 px (block, dialog, finished: no overflow).
+- 2026-12-19 claude-web: q552-1 (claude-qa CHANGES REQUESTED at 53178017) repaired: distinct `#from-`/`#to-` links, `restOf` drops the old link lines,
+  `halfMoves` reads only the rest's own "from" (L-5). Test first: the chain April→May→June (split then move; split then split) seen from April failed on
+  53178017 (3 tests: April shown half-way with June as its rest), green after. Local: sendingModel + sending tests, tsc, eslint (sending/) clean. Not covered:
+  April left half-way AND its May rest then moved on — June names May only, so April's half-way is no longer found (money taken twice, nothing deleted).

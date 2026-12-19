@@ -1061,7 +1061,10 @@
 
 ## 66. 2026-12-17 — T-0229 web: a split or move left half-way (IN REVIEW, branch `task/T-0229-split-safe`, q546-1 and q546-2)
 - `sending/HalfMoves.tsx`: `useHalfMoves` (reads the later runs' entries), `HalfMoves` block above the stops, `useFinishMove` + `FinishPanel` shared by
-  `MoveEntryDialog` and the resume dialog. Model in `sendingModel.ts`: `moveMark`, `markedNote`, `pointsTo`, `halfMoves`, `finishPlan`.
-- The link between the halves is a note line with `#` + first 8 characters of the other entry's id (notes are HR-only). No server change.
+  `MoveEntryDialog` and the resume dialog. Model in `sendingModel.ts`: `fromMark`/`toMark`, `markedNote`, `pointsTo`, `cameFrom`, `halfMoves`, `finishPlan`.
+- The link between the halves is a note line with `#from-`/`#to-` + first 8 characters of the other entry's id (notes are HR-only). No server change.
 - `node_modules` came from `web-t0229` (merged): the `@datropix/*` junctions pointed to the old worktree, and `node_modules/.vitest-cache` kept the old paths.
   Repoint the junctions (`mklink /J`) and delete `.vitest-cache` after every move. The mock dev server needs `vite --mode mock`.
+- 2026-12-19 q552-1: links are now `#from-xxxxxxxx` (in the rest) and `#to-xxxxxxxx` (in the entry here, lowered): `fromMark`, `toMark`, `loweredNote`,
+  `cameFrom`, `withoutLinks`. `restOf(entry, stays, fromText)` writes the one "from" itself and never copies old link lines. Lesson: a link copied with a note
+  is a lie about a later step — every chain test must go two steps deep and look from the first month.
