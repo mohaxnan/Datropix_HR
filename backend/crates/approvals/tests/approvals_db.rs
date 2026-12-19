@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use access::testing::{member_with_role, tenant_with_roles};
 use access::{Caller, DefaultRole, Principal, Registry, RoleAccess, Subject};
-use approvals::chain::{OnTimeout, StepActor, StepSpec};
+use approvals::chain::{IfNoActor, OnTimeout, StepActor, StepSpec};
 use approvals::condition::Facts;
 use approvals::config::{ChainInput, RequestTypeInput, SubmitMode};
 use approvals::delegations::DelegationInput;
@@ -94,6 +94,8 @@ struct World {
     manager2: Principal,
     employee: Principal,
     other: Principal,
+    /// The employee's manager line, direct manager first (default: manager, manager2).
+    line: Vec<Uuid>,
 }
 
 impl World {
@@ -116,6 +118,7 @@ impl World {
             hr,
             manager,
             manager2,
+            line: vec![manager.membership_id, manager2.membership_id],
             employee,
             other,
         }
@@ -123,10 +126,8 @@ impl World {
 
     fn engine(&self) -> Approvals {
         let mut org = FakeOrg::default();
-        org.managers.insert(
-            self.employee.membership_id,
-            vec![self.manager.membership_id, self.manager2.membership_id],
-        );
+        org.managers
+            .insert(self.employee.membership_id, self.line.clone());
         Approvals::new(
             self.db.app_user().clone(),
             Arc::new(org),
@@ -1149,4 +1150,394 @@ async fn history_is_append_only_and_a_terminal_status_never_changes() {
             assert!(result.is_err(), "{statement}");
         }
     }
+}
+
+/// A step the system decides (T-0236).
+fn system_step(actor: StepActor) -> StepSpec {
+    step(actor, 0, OnTimeout::Escalate)
+}
+
+#[tokio::test]
+async fn manager_levels_up_to_five_and_a_missing_level_falls_back() {
+    let mut w = World::new().await;
+    let mut people = vec![w.manager, w.manager2];
+    for _ in 0..3 {
+        people.push(
+            member_with_role(
+                w.db.migrator(),
+                w.db.app_user(),
+                w.tenant,
+                DefaultRole::Manager,
+            )
+            .await,
+        );
+    }
+    w.line = people.iter().map(|p| p.membership_id).collect();
+    w.request_type(
+        "up",
+        vec![(
+            0,
+            None,
+            (1..=5)
+                .map(|level| manager_step(level, 0, OnTimeout::Escalate))
+                .collect(),
+        )],
+    )
+    .await;
+    // Each step goes one level higher up the employee's line.
+    let mut request = w.submit(w.employee, "up", json!({})).await.unwrap();
+    for (index, who) in people.iter().enumerate() {
+        let level = i32::try_from(index).unwrap() + 1;
+        assert_eq!(request.current_step, Some(level));
+        assert_eq!(
+            request.assignee_membership_id,
+            Some(who.membership_id),
+            "level {level}"
+        );
+        request = w
+            .decide(*who, request.id, Decision::Approve, request.activation)
+            .await
+            .unwrap();
+    }
+    assert_eq!(request.status, RequestStatus::Approved);
+
+    // A line of two: level 4 is missing → HR admin, with the reason in the history.
+    w.line.truncate(2);
+    w.request_type(
+        "short",
+        vec![(0, None, vec![manager_step(4, 0, OnTimeout::Escalate)])],
+    )
+    .await;
+    let held = w.submit(w.employee, "short", json!({})).await.unwrap();
+    assert_eq!(held.assignee_role_code.as_deref(), Some("hr_admin"));
+    let history = w.history(held.id).await;
+    assert_eq!(history[1].event, HistoryEvent::Escalate);
+    assert_eq!(history[1].reason.as_deref(), Some("no_actor"));
+    // The same missing level with SKIP is passed over; the next step takes the request.
+    let skipped = StepSpec {
+        if_no_actor: Some(IfNoActor::Skip),
+        ..manager_step(5, 0, OnTimeout::Escalate)
+    };
+    w.request_type(
+        "skip_up",
+        vec![(
+            0,
+            None,
+            vec![skipped, manager_step(2, 0, OnTimeout::Escalate)],
+        )],
+    )
+    .await;
+    let passed = w.submit(w.employee, "skip_up", json!({})).await.unwrap();
+    assert_eq!(passed.current_step, Some(2));
+    assert_eq!(
+        passed.assignee_membership_id,
+        Some(w.manager2.membership_id)
+    );
+    let history = w.history(passed.id).await;
+    assert_eq!(events(&history), [HistoryEvent::Submit, HistoryEvent::Skip]);
+    assert_eq!(history[1].reason.as_deref(), Some("no_actor"));
+}
+
+#[tokio::test]
+async fn the_system_approves_or_rejects_a_step_by_itself() {
+    let w = World::new().await;
+    // AUTO_APPROVE between two people: the path goes on to the next step by itself.
+    w.request_type(
+        "middle",
+        vec![(
+            0,
+            None,
+            vec![
+                manager_step(1, 0, OnTimeout::Escalate),
+                system_step(StepActor::AutoApprove),
+                role_step("hr_admin"),
+            ],
+        )],
+    )
+    .await;
+    let request = w.submit(w.employee, "middle", json!({})).await.unwrap();
+    assert_eq!(request.current_step, Some(1));
+    let third = w
+        .decide(w.manager, request.id, Decision::Approve, request.activation)
+        .await
+        .unwrap();
+    assert_eq!(third.current_step, Some(3));
+    assert_eq!(third.assignee_role_code.as_deref(), Some("hr_admin"));
+    let history = w.history(request.id).await;
+    assert_eq!(
+        events(&history),
+        [
+            HistoryEvent::Submit,
+            HistoryEvent::Approve,
+            HistoryEvent::Approve
+        ]
+    );
+    assert_eq!(history[2].step, Some(2));
+    assert_eq!(history[2].actor_membership_id, None);
+    assert_eq!(history[2].reason.as_deref(), Some("auto_approved"));
+
+    // A path of the system alone: approved at submit, with its event and the requester's notice.
+    w.request_type(
+        "instant",
+        vec![(0, None, vec![system_step(StepActor::AutoApprove)])],
+    )
+    .await;
+    let instant = w.submit(w.employee, "instant", json!({})).await.unwrap();
+    assert_eq!(instant.status, RequestStatus::Approved);
+    assert_eq!(instant.current_step, None);
+    assert_eq!(instant.assignee_role_code, None);
+    let approved = w.outbox("request.approved").await;
+    assert_eq!(approved.len(), 1);
+    assert_eq!(approved[0]["request_id"], json!(instant.id));
+    assert_eq!(
+        events(&w.history(instant.id).await),
+        [HistoryEvent::Submit, HistoryEvent::Approve]
+    );
+    assert!(
+        w.notifications(w.employee)
+            .await
+            .contains(&"REQUEST_APPROVED".to_owned())
+    );
+
+    // AUTO_REJECT after a manager: he approves, the system rejects, later steps never run.
+    w.request_type(
+        "refuse",
+        vec![(
+            0,
+            None,
+            vec![
+                manager_step(1, 0, OnTimeout::Escalate),
+                system_step(StepActor::AutoReject),
+                role_step("hr_admin"),
+            ],
+        )],
+    )
+    .await;
+    let refused = w.submit(w.employee, "refuse", json!({})).await.unwrap();
+    let refused = w
+        .decide(w.manager, refused.id, Decision::Approve, refused.activation)
+        .await
+        .unwrap();
+    assert_eq!(refused.status, RequestStatus::Rejected);
+    assert_eq!(w.outbox("request.rejected").await.len(), 1);
+    let history = w.history(refused.id).await;
+    assert_eq!(
+        events(&history),
+        [
+            HistoryEvent::Submit,
+            HistoryEvent::Approve,
+            HistoryEvent::Reject
+        ]
+    );
+    assert_eq!(history[2].reason.as_deref(), Some("auto_rejected"));
+    assert_eq!(history[2].actor_membership_id, None);
+
+    // With a condition: big amounts are refused at once, the rest goes to the manager.
+    let big = json!({"field": "request.amount_halalas", "op": "gte", "value": 1_000_000});
+    w.request_type(
+        "capped",
+        vec![
+            (0, None, vec![manager_step(1, 0, OnTimeout::Escalate)]),
+            (10, Some(big), vec![system_step(StepActor::AutoReject)]),
+        ],
+    )
+    .await;
+    let over = w
+        .submit(w.employee, "capped", json!({"amount_halalas": 5_000_000}))
+        .await
+        .unwrap();
+    assert_eq!(over.status, RequestStatus::Rejected);
+    let under = w
+        .submit(w.employee, "capped", json!({"amount_halalas": 1}))
+        .await
+        .unwrap();
+    assert_eq!(under.status, RequestStatus::InApproval);
+    assert_eq!(under.assignee_membership_id, Some(w.manager.membership_id));
+
+    // Auto-skip after N days through the timeout, onto an AUTO_APPROVE last step: approved.
+    w.request_type(
+        "late",
+        vec![(
+            0,
+            None,
+            vec![
+                manager_step(1, 3, OnTimeout::AutoSkip),
+                system_step(StepActor::AutoApprove),
+            ],
+        )],
+    )
+    .await;
+    let late = w.submit(w.employee, "late", json!({})).await.unwrap();
+    w.clock.advance(TimeDelta::days(3));
+    assert_eq!(
+        w.timeout(late.id, late.activation).await,
+        TimeoutOutcome::Skipped
+    );
+    let detail = approvals::requests::get(&w.engine(), &w.caller(w.hr), late.id)
+        .await
+        .unwrap();
+    assert_eq!(detail.request.status, RequestStatus::Approved);
+    assert_eq!(
+        events(&detail.history),
+        [
+            HistoryEvent::Submit,
+            HistoryEvent::Skip,
+            HistoryEvent::Approve
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_resubmitted_request_takes_the_automatic_path_its_new_facts_choose() {
+    let w = World::new().await;
+    let long = json!({"field": "request.days", "op": "gte", "value": 30});
+    w.request_type_of(
+        None,
+        "parcel",
+        vec![
+            (0, None, vec![manager_step(1, 0, OnTimeout::Escalate)]),
+            (10, Some(long), vec![system_step(StepActor::AutoReject)]),
+        ],
+    )
+    .await;
+    let request = w
+        .submit_by_hand(w.employee, &new_request("parcel", json!({"days": 5})))
+        .await
+        .unwrap();
+    w.decide(w.manager, request.id, Decision::Return, request.activation)
+        .await
+        .unwrap();
+    let again = approvals::requests::resubmit(
+        &w.engine(),
+        &w.caller(w.employee),
+        &RequestMeta::default(),
+        request.id,
+        &ResubmitInput {
+            facts: Some(json!({"days": 40})),
+            comment: None,
+            answers: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!((again.status, again.round), (RequestStatus::Rejected, 2));
+    assert_eq!(
+        events(&w.history(request.id).await),
+        [
+            HistoryEvent::Submit,
+            HistoryEvent::Return,
+            HistoryEvent::Resubmit,
+            HistoryEvent::Reject
+        ]
+    );
+}
+
+/// Refuses every approval of the type `guarded`, as a module's rule would.
+struct RefuseApproval;
+
+impl approvals::DecideGuard for RefuseApproval {
+    fn check<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        attempt: approvals::DecideAttempt<'a>,
+    ) -> approvals::GuardFuture<'a> {
+        Box::pin(async move {
+            if attempt.request_type_code == "guarded" && attempt.decision == Decision::Approve {
+                return Err(AppError {
+                    code: ErrorCode::Conflict,
+                    message: "Not now.".to_owned(),
+                    details: Vec::new(),
+                });
+            }
+            Ok(())
+        })
+    }
+}
+
+#[tokio::test]
+async fn the_system_never_approves_money_or_past_a_module_rule() {
+    let w = World::new().await;
+    // Money: a path that lets the system approve a step is refused when it is saved.
+    let loan = w.request_type_of(Some("loans"), "loan", Vec::new()).await;
+    let error = approvals::config::create_chain(
+        &w.engine(),
+        &w.caller(w.hr),
+        &RequestMeta::default(),
+        loan,
+        &ChainInput {
+            name: "system".into(),
+            priority: 0,
+            condition: None,
+            steps: vec![system_step(StepActor::AutoApprove)],
+            active: true,
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.code, ErrorCode::ValidationFailed);
+    assert_eq!(error.details[0].field, "steps[0].actor");
+    assert_eq!(error.details[0].code, "NOT_ALLOWED_FOR_MONEY");
+    // Rejecting by the system moves no money: allowed.
+    approvals::config::create_chain(
+        &w.engine(),
+        &w.caller(w.hr),
+        &RequestMeta::default(),
+        loan,
+        &ChainInput {
+            name: "refuse".into(),
+            priority: 5,
+            condition: None,
+            steps: vec![system_step(StepActor::AutoReject)],
+            active: true,
+        },
+    )
+    .await
+    .unwrap();
+    // A stored path that still says so (written around the rule): a person decides, never the
+    // system, and nothing is approved.
+    let mut tx = w.db.migrator().begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+        .bind(w.tenant.tenant_id.as_uuid().to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE approval_chains SET steps = $2 WHERE tenant_id = $1 AND request_type_id = $3",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(json!([{"actor": "AUTO_APPROVE", "sla_days": 0, "on_timeout": "ESCALATE"}]))
+    .bind(loan)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let held = w.submit(w.employee, "loan", json!({})).await.unwrap();
+    assert_eq!(held.status, RequestStatus::InApproval);
+    assert_eq!(held.assignee_role_code.as_deref(), Some("hr_admin"));
+    let history = w.history(held.id).await;
+    assert_eq!(
+        events(&history),
+        [HistoryEvent::Submit, HistoryEvent::Escalate]
+    );
+    assert_eq!(history[1].reason.as_deref(), Some("auto_held"));
+    assert!(w.outbox("request.approved").await.is_empty());
+
+    // A module's rule refuses the approval now: the step waits for HR admin instead.
+    w.request_type(
+        "guarded",
+        vec![(0, None, vec![system_step(StepActor::AutoApprove)])],
+    )
+    .await;
+    let guarded = w.engine().with_decide_guard(Arc::new(RefuseApproval));
+    let waiting = w
+        .submit_with(&guarded, w.employee, &new_request("guarded", json!({})))
+        .await
+        .unwrap();
+    assert_eq!(waiting.status, RequestStatus::InApproval);
+    assert_eq!(waiting.assignee_role_code.as_deref(), Some("hr_admin"));
+    assert_eq!(
+        w.history(waiting.id).await[1].reason.as_deref(),
+        Some("auto_held")
+    );
+    assert!(w.outbox("request.approved").await.is_empty());
 }

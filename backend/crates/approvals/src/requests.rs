@@ -514,13 +514,26 @@ async fn submit_core(
     let (chain_id, chain_version, steps) =
         select(engine, tx, &request_type, subject_ref, &facts).await?;
     let parties = engine::parties(engine, tx, me, subject_ref, subject_membership).await?;
-    let (step_no, resolution, skipped) =
-        engine::first_active(engine, tx, &parties, &steps, 1).await?;
+    let of = engine::PathOf {
+        type_code: &request_type.code,
+        module: request_type.module.as_deref(),
+        entity_ref: input.entity_ref,
+    };
+    let path = engine::first_active(engine, tx, &parties, &steps, 1, of).await?;
+    let step_no = path.step_no;
+    let (resolution, decided) = match path.landing {
+        engine::Landing::Assigned(resolution) => (resolution, None),
+        engine::Landing::Decided(status) => (engine::passing_holder(), Some(status)),
+    };
     let active = usize::try_from(step_no - 1)
         .ok()
         .and_then(|index| steps.get(index))
         .ok_or_else(AppError::internal)?;
-    let due = engine::due_at(active, now);
+    let due = if decided.is_some() {
+        None
+    } else {
+        engine::due_at(active, now)
+    };
     let (member, role) = engine::split(&resolution.assignee);
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO approval_requests (tenant_id, request_type_id, requester_membership_id, subject_ref, \
@@ -555,8 +568,17 @@ async fn submit_core(
         history(id, 1, Some(1), HistoryEvent::Submit, Some(me), None),
     )
     .await?;
-    engine::record_skips(tx, id, 1, &skipped).await?;
-    engine::after_activation(tx, id, 1, step_no, 1, &resolution, due).await?;
+    engine::record_passed(tx, id, 1, &path.passed).await?;
+    match decided {
+        None => engine::after_activation(tx, id, 1, step_no, 1, &resolution, due).await?,
+        // The system decided the whole path (T-0236): the request ends in this transaction.
+        Some(status) => {
+            let row = engine::load(tx, id, true)
+                .await?
+                .ok_or_else(AppError::internal)?;
+            engine::conclude(engine, tx, &row, status, now).await?;
+        }
+    }
     record(tx, caller, meta, REQUEST_SUBMITTED, id, json!({
         "request_type_code": request_type.code, "chain_id": chain_id, "chain_version": chain_version,
         "on_behalf": on_behalf,
@@ -1027,13 +1049,26 @@ pub async fn resubmit(
         request.subject_membership,
     )
     .await?;
-    let (step_no, resolution, skipped): (i32, Resolution, Vec<engine::SkippedStep>) =
-        engine::first_active(engine, &mut tx, &parties, &steps, 1).await?;
+    let of = engine::PathOf {
+        type_code: &request_type.code,
+        module: request_type.module.as_deref(),
+        entity_ref: request.entity_ref,
+    };
+    let path = engine::first_active(engine, &mut tx, &parties, &steps, 1, of).await?;
+    let step_no = path.step_no;
+    let (resolution, decided): (Resolution, Option<RequestStatus>) = match path.landing {
+        engine::Landing::Assigned(resolution) => (resolution, None),
+        engine::Landing::Decided(status) => (engine::passing_holder(), Some(status)),
+    };
     let active = usize::try_from(step_no - 1)
         .ok()
         .and_then(|index| steps.get(index))
         .ok_or_else(AppError::internal)?;
-    let due = engine::due_at(active, now);
+    let due = if decided.is_some() {
+        None
+    } else {
+        engine::due_at(active, now)
+    };
     let (member, role) = engine::split(&resolution.assignee);
     let row = sqlx::query(
         "UPDATE approval_requests SET status = 'IN_APPROVAL', round = round + 1, facts = $3, chain_id = $4, \
@@ -1073,8 +1108,20 @@ pub async fn resubmit(
         ),
     )
     .await?;
-    engine::record_skips(&mut tx, id, round, &skipped).await?;
-    engine::after_activation(&mut tx, id, round, step_no, activation, &resolution, due).await?;
+    engine::record_passed(&mut tx, id, round, &path.passed).await?;
+    match decided {
+        None => {
+            engine::after_activation(&mut tx, id, round, step_no, activation, &resolution, due)
+                .await?;
+        }
+        // The system decided the whole path (T-0236): the new round ends in this transaction.
+        Some(status) => {
+            let row = engine::load(&mut tx, id, true)
+                .await?
+                .ok_or_else(AppError::internal)?;
+            engine::conclude(engine, &mut tx, &row, status, now).await?;
+        }
+    }
     record(
         &mut tx,
         caller,

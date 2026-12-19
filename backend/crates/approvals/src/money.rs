@@ -3,8 +3,10 @@
 //! their descriptor ([`crate::kinds::REQUEST_KINDS`], `money`, T-0234); this module holds the rules.
 //!
 //! On such a type:
-//! - no step may say AUTO_APPROVE, and the last step may not say AUTO_SKIP or `if_no_actor` SKIP
-//!   (refused when a chain is saved, created with the type, or published);
+//! - no step may say AUTO_APPROVE (neither as its timeout nor as its actor, T-0236), and the last step
+//!   may not say AUTO_SKIP or `if_no_actor` SKIP (refused when a chain is saved, created with the
+//!   type, or published); an AUTO_APPROVE actor stored around the rule waits for HR admin instead
+//!   (`engine::first_active`, reason `auto_held`);
 //! - at run time a stored path that still says so (saved before this rule) is treated as ESCALATE:
 //!   the request stays pending with a person and an audit row records it ([`crate::timeout`]).
 //!
@@ -14,7 +16,7 @@
 use access::Permission;
 use kernel::{AppError, FieldError};
 
-use crate::chain::{IfNoActor, OnTimeout, StepSpec};
+use crate::chain::{IfNoActor, OnTimeout, StepActor, StepSpec};
 use crate::condition::Facts;
 use crate::field_error;
 
@@ -129,6 +131,10 @@ pub fn step_problems(steps: &[StepSpec]) -> Vec<FieldError> {
         };
         if auto {
             problems.push(refused(i, "on_timeout"));
+        }
+        // T-0236: the system never approves a step of money either (rejecting stays allowed).
+        if step.actor == StepActor::AutoApprove {
+            problems.push(refused(i, "actor"));
         }
         if last && step.if_no_actor == Some(IfNoActor::Skip) {
             problems.push(refused(i, "if_no_actor"));
@@ -322,6 +328,38 @@ mod tests {
         );
         assert!(check_steps("loan", None, &bad).is_err());
         assert!(check_steps("leave", Some("leave"), &bad).is_ok());
+    }
+
+    #[test]
+    fn money_paths_never_let_the_system_approve_a_step() {
+        let system = |actor| StepSpec {
+            actor,
+            membership_id: None,
+            role_code: None,
+            manager_level: None,
+            sla_days: 0,
+            on_timeout: OnTimeout::Escalate,
+            if_no_actor: None,
+        };
+        let path = vec![
+            system(StepActor::AutoApprove),
+            step(OnTimeout::Escalate, None),
+        ];
+        let fields: Vec<String> = step_problems(&path).into_iter().map(|p| p.field).collect();
+        assert_eq!(fields, ["steps[0].actor"]);
+        for (code, module) in [
+            ("payroll_run", None),
+            ("loan", None),
+            ("eos_settlement", None),
+            ("company_x", Some("loans")),
+        ] {
+            let error = check_steps(code, module, &path).unwrap_err();
+            assert_eq!(error.details[0].code, NOT_ALLOWED_FOR_MONEY, "{code}");
+        }
+        // Rejecting by the system moves no money: allowed on a money type.
+        assert!(check_steps("loan", None, &[system(StepActor::AutoReject)]).is_ok());
+        // Not a money type: the system may approve.
+        assert!(check_steps("leave", Some("leave"), &path).is_ok());
     }
 
     #[test]
