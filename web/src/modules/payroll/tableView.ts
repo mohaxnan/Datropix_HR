@@ -6,8 +6,11 @@ import { ROW_FACTS, type RowFact } from './runSelectionModel';
 
 const AMOUNT_COLUMNS = ['basic', 'allowances', 'overtime', 'deductions', 'gosi', 'net', 'diff'] as const;
 export type AmountColumn = (typeof AMOUNT_COLUMNS)[number];
-/** The two totals of the grouped table (T-0235): every earning, every deduction (GOSI too). */
-export const TOTAL_COLUMNS = ['gross', 'deductionTotal'] as const;
+/**
+ * The totals of the grouped table (T-0235): the salary and the additions (the server's groups), every earning, every
+ * deduction (GOSI too). Each cell is an amount the server sent, never a sum made here.
+ */
+export const TOTAL_COLUMNS = ['fixedPay', 'additionTotal', 'gross', 'deductionTotal'] as const;
 export type TotalColumn = (typeof TOTAL_COLUMNS)[number];
 /** One item of the run as a column of its own: `itemKey` of its lines. */
 export type ItemColumn = `${'EARNING' | 'DEDUCTION'}:${string}`;

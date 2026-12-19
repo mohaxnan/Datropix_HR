@@ -5,7 +5,7 @@ import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { callApi } from '@/lib/apiResult';
 import { useMonthLabel } from '@/modules/time/timeUi';
-import { itemSums, linesOf } from './amountParts';
+import { type ItemGroups, itemSums, linesOf } from './amountParts';
 import { CarriedForwardSection } from './CarriedForward';
 import { Lines, Section } from './EmployeePayPanel';
 import { payrollApi } from './payrollApi';
@@ -85,9 +85,12 @@ export function AmountPanel({
   lineLabel,
   diff,
   comparison,
+  groups,
   onWhole,
   onClose,
 }: {
+  /** The server's group of each item: the lines of the salary and of the additions. */
+  groups?: ItemGroups;
   run: PayrollRun;
   payslip: Payslip;
   name: string;
@@ -106,7 +109,7 @@ export function AmountPanel({
 }) {
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
-  const lines = linesOf(payslip.lines, column);
+  const lines = linesOf(payslip.lines, column, groups);
   const parts = { entries, lineLabel, facts: payslip.facts };
   const changed = (diff?.changed_codes ?? []).map((code) => {
     const printed = comparison?.names?.find((one) => one.code === code);
@@ -224,11 +227,14 @@ export function TotalPanel({
   column,
   columnLabel,
   lineLabel,
+  groups,
   onClose,
 }: {
   run: PayrollRun;
   /** The people shown. */
   payslips: readonly Payslip[];
+  /** The server's group of each item: the lines of the salary and of the additions. */
+  groups?: ItemGroups;
   column: string;
   columnLabel: string;
   lineLabel: (line: PayLine) => string;
@@ -283,7 +289,7 @@ export function TotalPanel({
             {sums(t('payslip.deductions'), (lines) => linesOfKind(lines, 'DEDUCTION'))}
           </>
         ) : (
-          sums(columnLabel, (lines) => linesOf(lines, column))
+          sums(columnLabel, (lines) => linesOf(lines, column, groups))
         )
       }
     </Frame>

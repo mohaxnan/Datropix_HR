@@ -31,6 +31,7 @@ import { useEmployeeDirectory, useMonthLabel } from '@/modules/time/timeUi';
 import { CarriedForwardNote } from './CarriedForward';
 import { CellEntriesDialog } from './CellEntriesDialog';
 import { AmountButton, AmountPanel, TotalPanel } from './AmountPanel';
+import type { ItemGroups } from './amountParts';
 import { DeleteRunDialog, isDeletable, rememberDeleted, wasSent } from './DeleteRun';
 import { EmployeePayPanel } from './EmployeePayPanel';
 import { EditEntryButton, EditEntryDialog } from './EntryList';
@@ -104,7 +105,7 @@ import { type Chosen, PickBox, PrintResult, SelectionBar, usePayslipPrint } from
 import { ROW_FACTS, type RowFact, factText } from './runSelectionModel';
 import { RunTableActions } from './RunTableActions';
 import { RunRowMenu } from './RunRowMenu';
-import { extraOffered, groupedColumns, groupedItems, salaryAndAdditions } from './groupedTable';
+import { extraOffered, groupTotal, groupedColumns, groupedItems, rowGroupTotals, runGroupTotals, totalAmount } from './groupedTable';
 import { useIdSearch } from './useIdSearch';
 import { SortButton, TableTools, ariaSort, useTableView } from './RunTableView';
 import {
@@ -115,6 +116,7 @@ import {
   type FilterOption,
   type Filters,
   type SortBy,
+  type TotalColumn,
   filterOptions,
   isFactColumn,
   isItemColumn,
@@ -346,7 +348,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
       />
       {/* Above the totals and in none of them (spec 16 §6.3); read again with every new state of the run. */}
       <CarriedSalaries key={`${run.status}-${run.calculated_at ?? ''}`} run={run} className="mb-4" />
-      <RunTotals run={run} entries={items} outdated={open && changed} />
+      <RunTotals run={run} outdated={open && changed} />
       {run.warning_count > 0 ? (
         <InlineMessage tone="warning" role="status" className="mb-4">
           {t(actionsFor(run.status).includes('entries') ? 'run.openWarnings' : 'run.keptWarnings', { count: run.warning_count })}
@@ -854,7 +856,7 @@ function useComparison(run: PayrollRun) {
   );
 }
 
-function RunTotals({ run, entries, outdated }: { run: PayrollRun; entries: readonly RunEntry[]; /** Something changed after the calculation. */ outdated: boolean }) {
+function RunTotals({ run, outdated }: { run: PayrollRun; /** Something changed after the calculation. */ outdated: boolean }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
   const monthLabel = useMonthLabel();
@@ -871,8 +873,8 @@ function RunTotals({ run, entries, outdated }: { run: PayrollRun; entries: reado
     );
   }
   const previous = comparison.state.status === 'ready' ? comparison.state.data : null;
-  // The columns of an earlier calculation would split another total.
-  const split = named.state.status === 'ready' && named.state.data?.run_id === run.id ? salaryAndAdditions(named.state.data.columns, entries) : null;
+  // The server's sums by group (q563-1): salary and additions are never split here. Another run's columns split nothing.
+  const split = named.state.status === 'ready' ? runGroupTotals(named.state.data, run.id) : null;
   const sar = (halalas: number) => <Sar halalas={halalas} unit />;
   // The two tiles of the split keep their places while the columns load (q563-2): nothing moves when they come.
   const splitting = !split && named.state.status === 'loading';
@@ -886,18 +888,19 @@ function RunTotals({ run, entries, outdated }: { run: PayrollRun; entries: reado
   const main: Array<{ key: string; label: string; value: ReactNode; wide?: boolean }> = [
     ...(split || splitting
       ? [
-          { key: 'salaries', label: t('totals.salaries'), value: split ? sar(split.salaries) : waiting },
+          { key: 'salaries', label: t('totals.salaries'), value: split ? sar(split.fixed_pay) : waiting },
           { key: 'additions', label: t('totals.additions'), value: split ? sar(split.additions) : waiting },
         ]
       : [{ key: 'gross', label: t('totals.gross'), value: sar(run.gross_total), wide: true }]),
-    { key: 'deductions', label: t('totals.deductions'), value: sar(run.deduction_total) },
-    { key: 'net', label: t('totals.net'), value: sar(run.net_total) },
+    // With the groups every figure comes from the same answer, so the four always belong together.
+    { key: 'deductions', label: t('totals.deductions'), value: sar(split ? split.deductions : run.deduction_total) },
+    { key: 'net', label: t('totals.net'), value: sar(split ? split.net : run.net_total) },
   ];
   const more: Array<{ key: string; label: string; value: ReactNode }> = [
     { key: 'employees', label: t('totals.employees'), value: <span className="tabular-nums">{run.employee_count}</span> },
     // Said while the split loads too, so this line does not move either.
-    ...(split || splitting ? [{ key: 'gross', label: t('totals.gross'), value: sar(run.gross_total) }] : []),
-    { key: 'employer', label: t('totals.employer'), value: sar(run.employer_contribution_total) },
+    ...(split || splitting ? [{ key: 'gross', label: t('totals.gross'), value: sar(split ? split.gross : run.gross_total) }] : []),
+    { key: 'employer', label: t('totals.employer'), value: sar(split ? split.employer : run.employer_contribution_total) },
   ];
   return (
     <section aria-label={t('totals.label')} className="mb-6">
@@ -1303,6 +1306,11 @@ function EmployeesTable({
   // The order and the printed names of the items; the amounts come from the payslips themselves.
   const named = useApiLoad(() => payrollApi.columns(client, run.id), [client, run.id, run.calculated_at]);
   const printed = named.state.status === 'ready' ? named.state.data.columns : [];
+  // The server's groups and sums (T-0235 slice 2 server); the columns of another run say nothing about this one.
+  const grouping = named.state.status === 'ready' && named.state.data.run_id === run.id ? named.state.data : null;
+  const runSums = runGroupTotals(grouping, run.id);
+  const rowSums = rowGroupTotals(grouping);
+  const itemGroups: ItemGroups = new Map(printed.map((column) => [itemKey(column), column.group]));
   const lineLabel = useLineLabel(printed);
   const wide = useIsWide();
   const [opened, setOpened] = useState<Record<ItemGroup, boolean>>({ allowances: false, deductions: false });
@@ -1358,7 +1366,14 @@ function EmployeesTable({
   /** Found by national ID or iqama number; null while the server is asked, or when the search is no such number. */
   const byIdNumber = idSearch.asked && idSearch.state.status === 'ready' ? idSearch.state.data : null;
   const matching = all
-    .map((payslip) => ({ payslip, columns: payslipColumns(payslip), amounts: itemAmounts(payslip), diff: diffs.get(payslip.employee_id), name: nameOf(payslip.employee_id) }))
+    .map((payslip) => ({
+      payslip,
+      columns: payslipColumns(payslip),
+      amounts: itemAmounts(payslip),
+      sums: rowSums.get(payslip.employee_id),
+      diff: diffs.get(payslip.employee_id),
+      name: nameOf(payslip.employee_id),
+    }))
     .filter(({ payslip, diff, name }) => {
       if (changedOnly && !isChanged(diff)) return false;
       if (warningsOnly && payslip.warnings.length === 0) return false;
@@ -1381,19 +1396,21 @@ function EmployeesTable({
   const previous = comparison.state.status === 'ready' ? compared !== undefined : null;
   const extras = extraOffered(offered, previous);
   const added = view.extra.filter((id) => extras.includes(id));
+  // The salary and the additions get a band each only when the server sent the groups and the sums of the rows.
+  const split = rowSums.size > 0 ? everyItem.split : null;
   const bands = grouped
-    ? groupedColumns(everyItem, { facts: added.filter(isFactColumn), payment: offered.includes('payment'), diff: added.includes('diff') })
+    ? groupedColumns({ ...everyItem, split }, { facts: added.filter(isFactColumn), payment: offered.includes('payment'), diff: added.includes('diff') })
     : [];
   const bandStarts = new Set(bands.map(({ columns }) => columns[0]));
   const visible = grouped ? bands.flatMap(({ columns }) => columns) : (wide ? view.columns : DEFAULT_VIEW.columns).filter((id) => offeredIds.includes(id));
   const factColumns = visible.filter(isFactColumn);
   const missing = wide && !grouped ? view.columns.filter((id) => isItemColumn(id) && !offeredIds.includes(id)).length : 0;
-  const valueOf = (by: SortBy) => ({ payslip, columns, amounts, diff, name }: (typeof matching)[number]) => {
+  const valueOf = (by: SortBy) => ({ payslip, columns, amounts, sums, diff, name }: (typeof matching)[number]) => {
     if (by === 'employee') return name;
     if (by === 'workDays') return payslip.work_days?.days_paid ?? null;
     if (isFactColumn(by)) return factOf(payslip.employee_id, by);
     if (by === 'diff') return diff && diff.change !== 'NEW' ? diff.net_difference : null;
-    if (by === 'deductionTotal') return columns.deductions + columns.gosi;
+    if (isTotalColumn(by)) return totalAmount(by, payslip, sums) ?? null;
     return isItemColumn(by) ? amounts.get(by) ?? null : columns[by];
   };
   // Never sorted by a column that is not on screen.
@@ -1446,6 +1463,20 @@ function EmployeesTable({
   );
   const partsOf = parts?.person ? all.find((payslip) => payslip.employee_id === parts.person?.id) : undefined;
   const sumItem = (key: string) => rows.reduce((total, row) => total + (row.amounts.get(key) ?? 0), 0);
+  /**
+   * A total of the last row: the whole run is the server's own sum; for a part of it, the server's amounts of the rows
+   * on screen added up (whole halalas). Unknown when any row's amount is.
+   */
+  const shownTotal = (id: TotalColumn): number | undefined => {
+    if (!partial && runSums) return groupTotal(id, runSums);
+    let total = 0;
+    for (const row of rows) {
+      const amount = totalAmount(id, row.payslip, row.sums);
+      if (amount === undefined) return undefined;
+      total += amount;
+    }
+    return total;
+  };
   // With many columns the table scrolls sideways: the employee stays in view.
   const scrolls = grouped || anyOpen || visible.some((id) => isFactColumn(id) || isItemColumn(id));
   /** A band starts with a line, so the eye finds where the deductions begin. */
@@ -1508,10 +1539,10 @@ function EmployeesTable({
     if (isFactColumn(id) || id === 'diff') return <td key={id} className={cn(tdClasses, edge(id))} />;
     if (grouped && isItemColumn(id)) return <td key={id} className={cn(moneyClasses, edge(id))}>{amountOf(null, id, labelOf(id), sumItem(id))}</td>;
     if (isItemColumn(id)) return <td key={id} className={itemClasses}>{amountOf(null, id, labelOf(id), sumItem(id))}</td>;
-    if (id === 'deductionTotal') {
-      return <td key={id} className={cn(moneyClasses, 'bg-accent')}>{amountOf(null, id, labelOf(id), sum((c) => c.deductions + c.gosi))}</td>;
+    if (isTotalColumn(id)) {
+      const amount = shownTotal(id);
+      return <td key={id} className={cn(moneyClasses, edge(id), 'bg-accent')}>{amount === undefined ? '—' : amountOf(null, id, labelOf(id), amount)}</td>;
     }
-    if (id === 'gross') return <td key={id} className={cn(moneyClasses, 'bg-accent')}>{amountOf(null, id, labelOf(id), sum((c) => c.gross))}</td>;
     return (
       <Fragment key={id}>
         <td className={cn(moneyClasses, edge(id))}>{amountOf(null, id, labelOf(id), sum((c) => c[id]))}</td>
@@ -1580,7 +1611,6 @@ function EmployeesTable({
       {wide && rows.length > 0 ? (
         <p className="mb-2 text-sm text-muted-foreground">{t(grouped ? 'wide.hint' : 'table.openHint')}</p>
       ) : null}
-      {grouped && rows.length > 0 ? <p className="mb-2 text-sm text-muted-foreground">{t('wide.fileNote')}</p> : null}
       {(anyOpen || grouped) && named.state.status === 'failed' ? (
         <InlineMessage tone="warning" role="status" className="mb-2">
           <p>{t('table.namesFailed')}</p>
@@ -1635,7 +1665,7 @@ function EmployeesTable({
               </tr>
             </thead>
             <tbody>
-              {rows.map(({ payslip, columns, amounts, diff, name }) => {
+              {rows.map(({ payslip, columns, amounts, sums, diff, name }) => {
                 const highlighted = isChanged(diff);
                 const person = { id: payslip.employee_id, name };
                 const itemCell = (key: string, label: string) => {
@@ -1666,18 +1696,23 @@ function EmployeesTable({
                   </td>
                 );
                 /** A total of the grouped table, with what is entered for it and not calculated yet. */
-                const totalCell = (id: 'gross' | 'deductionTotal', amount: number, kinds: readonly EntryKind[]) => (
-                  <td key={id} className={cn(moneyClasses, 'bg-accent font-semibold')}>
-                    <div className="flex flex-col items-end gap-1.5">
-                      {amountOf(person, id, labelOf(id), amount)}
-                      {kinds.map((kind) => (
-                        <EntryMarks key={kind} changes={changes} employeeId={payslip.employee_id} name={name} kind={kind} onShow={show} editable={add !== null} />
-                      ))}
-                      {/* The row stays the place to work (T-0197): what is added lands in this total. */}
-                      {add ? kinds.map((kind) => <AddEntryButton key={kind} kind={kind} name={name} onAdd={add} />) : null}
-                    </div>
-                  </td>
-                );
+                const totalCell = (id: TotalColumn, kinds: readonly EntryKind[]) => {
+                  const amount = totalAmount(id, payslip, sums);
+                  return (
+                    <td key={id} className={cn(moneyClasses, edge(id), 'bg-accent font-semibold')}>
+                      <div className="flex flex-col items-end gap-1.5">
+                        {amount === undefined ? '—' : amountOf(person, id, labelOf(id), amount)}
+                        {kinds.map((kind) => (
+                          <EntryMarks key={kind} changes={changes} employeeId={payslip.employee_id} name={name} kind={kind} onShow={show} editable={add !== null} />
+                        ))}
+                        {/* The row stays the place to work (T-0197): what is added lands in this total. */}
+                        {add ? kinds.map((kind) => <AddEntryButton key={kind} kind={kind} name={name} onAdd={add} />) : null}
+                      </div>
+                    </td>
+                  );
+                };
+                /** Where what HR adds lands: the additions when the server groups them, else the gross. */
+                const addsTo: TotalColumn = split ? 'additionTotal' : 'gross';
                 const cells = (id: ColumnId) => {
                   if (isFactColumn(id)) return <td key={id} className={cn(tdClasses, edge(id))}>{(id === 'workDays' ? dayCount(payslip) : factOf(payslip.employee_id, id)) ?? '—'}</td>;
                   if (grouped && isItemColumn(id)) {
@@ -1689,8 +1724,8 @@ function EmployeesTable({
                       </td>
                     );
                   }
-                  if (id === 'gross') return totalCell(id, columns.gross, ['ADDITION', 'OVERTIME']);
-                  if (id === 'deductionTotal') return totalCell(id, columns.deductions + columns.gosi, ['DEDUCTION']);
+                  if (id === 'deductionTotal') return totalCell(id, ['DEDUCTION']);
+                  if (isTotalColumn(id)) return totalCell(id, id === addsTo ? ['ADDITION', 'OVERTIME'] : []);
                   if (isItemColumn(id)) return itemCell(id, labelOf(id));
                   if (isGroup(id)) {
                     return (
@@ -1703,7 +1738,7 @@ function EmployeesTable({
                   if (id === 'overtime') return <Fragment key={id}>{entryCell('OVERTIME', id, columns.overtime)}</Fragment>;
                   if (id === 'diff') {
                     return (
-                      <td key={id} className={moneyClasses}>
+                      <td key={id} className={cn(moneyClasses, edge(id))}>
                         <DiffCell diff={diff} amount={(halalas) => amountOf(person, id, labelOf(id), halalas, true)} joined={directory.byId.get(payslip.employee_id)?.hire_date?.slice(0, 7) === run.month} />
                       </td>
                     );
@@ -1778,7 +1813,7 @@ function EmployeesTable({
         <PrintResult print={print} scope="chosen" run={run} outdated={changed} nameOf={nameOf} />
       </SelectionBar>
       {parts && !parts.person ? (
-        <TotalPanel run={run} payslips={rows.map(({ payslip }) => payslip)} column={parts.column} columnLabel={parts.label} lineLabel={lineLabel} onClose={() => setParts(null)} />
+        <TotalPanel run={run} payslips={rows.map(({ payslip }) => payslip)} column={parts.column} columnLabel={parts.label} lineLabel={lineLabel} groups={itemGroups} onClose={() => setParts(null)} />
       ) : null}
       {parts?.person && partsOf ? (
         <AmountPanel
@@ -1792,6 +1827,7 @@ function EmployeesTable({
           lineLabel={lineLabel}
           diff={diffs.get(partsOf.employee_id)}
           comparison={comparison.state.status === 'ready' ? comparison.state.data : null}
+          groups={itemGroups}
           onWhole={() => setPanel(parts.person)}
           onClose={() => setParts(null)}
         />

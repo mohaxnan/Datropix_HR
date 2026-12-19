@@ -1,12 +1,16 @@
-import { lineSource } from './lineSource';
 import { type RunItem, itemKey, runItems } from './payrollModel';
-import type { Payslip, RunColumn, RunEntry } from './payrollTypes';
+import type { Payslip, RunColumn, RunColumns, RunGroupTotals } from './payrollTypes';
 import type { RowFact } from './runSelectionModel';
-import { type ColumnId, EXTRA_COLUMNS, type ExtraColumn, type ItemColumn, isItemColumn } from './tableView';
+import { type ColumnId, EXTRA_COLUMNS, type ExtraColumn, type TotalColumn, isItemColumn } from './tableView';
 
-// The run's table as a payroll officer reads it (T-0235): one column per item of the run, grouped under four bands.
+// The run's table as a payroll officer reads it (T-0235): one column per item of the run, grouped under its bands.
+// Which earning is salary and which an addition is the server's word (`RunColumn.group`, slice 2 server): never guessed here.
 
-export const BANDS = ['employee', 'earnings', 'deductions', 'payment'] as const;
+/**
+ * `fixedPay` + `additions` + `total` (the gross alone) when the server sent the group of every earning; otherwise the
+ * one band `earnings` that ends with the gross, as before the server knew the groups.
+ */
+export const BANDS = ['employee', 'fixedPay', 'additions', 'earnings', 'total', 'deductions', 'payment'] as const;
 export type Band = (typeof BANDS)[number];
 
 export interface BandColumns {
@@ -14,31 +18,51 @@ export interface BandColumns {
   columns: ColumnId[];
 }
 
+export interface GroupedItems {
+  earnings: RunItem[];
+  deductions: RunItem[];
+  /** The earnings by the server's group; null when any earning came without one (an older server, or `/columns` not read). */
+  split: { fixedPay: RunItem[]; additions: RunItem[] } | null;
+}
+
 /** The items that are columns of their own: every earning and every deduction (loans, penalties, GOSI…), never the employer's share. */
 export function groupedItems(
   payslips: ReadonlyArray<Pick<Payslip, 'lines'>>,
-  order: ReadonlyArray<Pick<RunColumn, 'code' | 'kind'>>,
-): { earnings: RunItem[]; deductions: RunItem[] } {
+  order: ReadonlyArray<Pick<RunColumn, 'code' | 'kind' | 'group'>>,
+): GroupedItems {
   const items = runItems(payslips, order).filter((item) => isItemColumn(itemKey(item)));
+  const earnings = items.filter((item) => item.kind === 'EARNING');
+  const groupOf = new Map(order.map((column) => [itemKey(column), column.group]));
+  const fixedPay = earnings.filter((item) => groupOf.get(itemKey(item)) === 'FIXED_PAY');
+  const additions = earnings.filter((item) => groupOf.get(itemKey(item)) === 'ADDITION');
   return {
-    earnings: items.filter((item) => item.kind === 'EARNING'),
+    earnings,
     deductions: items.filter((item) => item.kind === 'DEDUCTION'),
+    split: fixedPay.length + additions.length === earnings.length ? { fixedPay, additions } : null,
   };
 }
 
 /**
  * The bands with their columns, in the order they stand: each band of amounts ends with its total. `facts` are the
  * facts about the employee the reader added, in his order; the payment method stands in the payment band, and the
- * difference from last month after the net it compares.
+ * difference from last month after the net it compares. With the server's groups the salary and the additions have a
+ * band and a total each, and the gross stands alone after them.
  */
 export function groupedColumns(
-  items: { earnings: readonly RunItem[]; deductions: readonly RunItem[] },
+  items: Pick<GroupedItems, 'earnings' | 'deductions'> & { split?: GroupedItems['split'] },
   { facts, payment, diff = false }: { facts: readonly ColumnId[]; payment: boolean; diff?: boolean },
 ): BandColumns[] {
   const keys = (list: readonly RunItem[]) => list.map((item) => itemKey(item)).filter(isItemColumn);
+  const earnings: BandColumns[] = items.split
+    ? [
+        { band: 'fixedPay', columns: [...keys(items.split.fixedPay), 'fixedPay'] },
+        { band: 'additions', columns: [...keys(items.split.additions), 'additionTotal'] },
+        { band: 'total', columns: ['gross'] },
+      ]
+    : [{ band: 'earnings', columns: [...keys(items.earnings), 'gross'] }];
   const bands: BandColumns[] = [
     { band: 'employee', columns: [...facts] },
-    { band: 'earnings', columns: [...keys(items.earnings), 'gross'] },
+    ...earnings,
     { band: 'deductions', columns: [...keys(items.deductions), 'deductionTotal'] },
     { band: 'payment', columns: ['net', ...(diff ? (['diff'] as const) : []), ...(payment ? (['payment'] as const) : [])] },
   ];
@@ -55,34 +79,38 @@ export function extraOffered(facts: readonly RowFact[], previous: boolean | null
 }
 
 /**
- * The earnings of the run split in two: the salary of the contract and its fixed components, and what was added this
- * month (overtime, entries, differences of earlier months, corrections). Read from the run's `columns`, whose earnings
- * add up exactly to the run's gross total. Null when the run has no columns yet.
+ * The run's sums by group as the server sent them with these columns (q563-1: the page never splits the gross
+ * itself). Null while they are not there: no columns yet, the columns of another run, or an older server.
  */
-export function salaryAndAdditions(
-  columns: readonly Pick<RunColumn, 'code' | 'kind' | 'amount'>[] | null,
-  entries: readonly RunEntry[],
-): { salaries: number; additions: number } | null {
-  if (!columns || columns.length === 0) return null;
-  let salaries = 0;
-  let additions = 0;
-  for (const column of columns) {
-    if (column.kind !== 'EARNING') continue;
-    // The printed name is no sign of an entry here: every column carries one.
-    const source = lineSource({ code: column.code, kind: column.kind, name_ar: null }, entries);
-    if (source === 'contract' || source === 'component') salaries += column.amount;
-    else additions += column.amount;
-  }
-  return { salaries, additions };
+export function runGroupTotals(columns: Pick<RunColumns, 'run_id' | 'totals'> | null | undefined, runId: string): RunGroupTotals | null {
+  return columns?.run_id === runId ? (columns.totals ?? null) : null;
 }
 
-/** The total of an item column or of a band's total for one payslip, in halalas. */
-export function groupedAmount(
-  id: ItemColumn | 'gross' | 'deductionTotal',
+/** The server's sums of each payslip by employee; empty without them. */
+export function rowGroupTotals(columns: Pick<RunColumns, 'rows'> | null | undefined): ReadonlyMap<string, RunGroupTotals> {
+  return new Map((columns?.rows ?? []).map((row) => [row.employee_id, row.totals]));
+}
+
+const GROUP_OF: Readonly<Record<TotalColumn, keyof RunGroupTotals>> = {
+  fixedPay: 'fixed_pay',
+  additionTotal: 'additions',
+  gross: 'gross',
+  deductionTotal: 'deductions',
+};
+
+/** A total column of the server's sums (of the run, or of one payslip). */
+export const groupTotal = (id: TotalColumn, totals: RunGroupTotals): number => totals[GROUP_OF[id]];
+
+/**
+ * The amount of a total column for one payslip, in halalas, always as the server wrote it: its group sums when they
+ * came, else the payslip's own gross and deductions; salary and additions are unknown without the groups.
+ */
+export function totalAmount(
+  id: TotalColumn,
   payslip: Pick<Payslip, 'gross_amount' | 'deduction_amount'>,
-  amounts: ReadonlyMap<string, number>,
+  groups: RunGroupTotals | undefined,
 ): number | undefined {
+  if (groups) return groupTotal(id, groups);
   if (id === 'gross') return payslip.gross_amount;
-  if (id === 'deductionTotal') return payslip.deduction_amount;
-  return amounts.get(id);
+  return id === 'deductionTotal' ? payslip.deduction_amount : undefined;
 }

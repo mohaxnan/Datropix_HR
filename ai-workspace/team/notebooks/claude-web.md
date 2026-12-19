@@ -1131,3 +1131,15 @@
 - Tiles: `splitting` keeps salaries/additions with a placeholder while `/columns` loads; without a split the gross tile is `col-span-2`.
 - This sandbox: no `for` loops/`$?` in Bash, no `cd … && git` (use `git -C`), eslint must run with cwd = `web/` (else "outside base path").
   Own `npm ci --ignore-scripts` at the worktree root (~5 min); tsc ~2 min; payroll files 15–35 s each.
+
+## 71. 2026-12-19 — T-0235 web slice 3: groups and totals from the server (IN REVIEW, branch `task/T-0235-s3-web`)
+- `/columns` now has `group` per column, `totals` (run) and `rows[]` (per employee), `RunGroupTotals` (fixed_pay, additions, gross,
+  deductions, net, employer). `groupedTable.ts`: `groupedItems(...).split` (null if any earning lacks a group), `runGroupTotals`,
+  `rowGroupTotals`, `groupTotal`, `totalAmount` (server sums, else payslip gross/deductions, else undefined → «—»).
+- `TOTAL_COLUMNS` = fixedPay, additionTotal, gross, deductionTotal; `fileColumns` maps them to FIXED_PAY_TOTAL / ADDITIONS_TOTAL /
+  GROSS / DEDUCTIONS_TOTAL. Bands `fixedPay`, `additions`, `total` (gross alone) when split, else the old `earnings`.
+- Labels: `col.fixedPay` «إجمالي الراتب»; `col.gross` is now «إجمالي الاستحقاقات». Add buttons live in `addsTo` (additionTotal when split).
+- `linesOf(lines, column, groups?)` and `groups` prop on AmountPanel/TotalPanel for the parts of the two new totals.
+- Mock: `runColumnsOf(db, runId, slips)` exported; `setup(first)` in payRunTable.test takes `(db) => handlers` to tamper with sums.
+- Rule kept: a test that proves "the server's number" uses sums the page could never compute (odd values in an override).
+- Decided by orch: no bank name per row; later a stored bank code at IBAN write.

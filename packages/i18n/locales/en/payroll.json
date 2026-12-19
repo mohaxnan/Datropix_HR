@@ -50,7 +50,9 @@
     "gosi": "GOSI (employee share)",
     "net": "Net",
     "diff": "Change from last month",
-    "gross": "Total salary",
+    "fixedPay": "Total salary",
+    "additionTotal": "Total additions",
+    "gross": "Total earnings",
     "deductionTotal": "Total deductions",
     "kind": "Type",
     "code": "Code",
@@ -1609,6 +1611,9 @@
     "band": {
       "employee": "Employee details",
       "earnings": "Salary and allowances",
+      "fixedPay": "Fixed salary",
+      "additions": "Additions this month",
+      "total": "Total",
       "deductions": "Deductions",
       "payment": "Payment"
     },
@@ -1618,7 +1623,6 @@
       "compact": "Totals only"
     },
     "hint": "Select any amount to see what it is made of, and any column name to sort by it. The ⋮ menu beside each name has what you can do for that employee.",
-    "fileNote": "The Excel file has every item, the net and the payment method, but not the “Total salary” and “Total deductions” columns.",
     "searchWithId": "Search by name, employee number, department, job title, or national ID / iqama number",
     "idSearching": "Looking for the holder of this ID number…",
     "idFailed": "Searching by ID number isn't possible right now. Searching by name and employee number still works."
