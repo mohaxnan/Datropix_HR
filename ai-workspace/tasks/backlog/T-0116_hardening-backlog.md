@@ -1438,3 +1438,6 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - d0069-3 claude-db: values' employee FK has no ON DELETE; a future tenant purge / personal-data erasure must delete `employee_field_values` first (PERSONAL values belong in the erasure list).
   - d0069-4 claude-db: no index on `value`; for large lists filtered by a field consider an expression or GIN index.
   - d0069-5 claude-db: NUMBER goes through f64; >~15 significant digits are rounded. Say so in the field help.
+  - q577-1 claude-web list: more than 20 field columns shown → only the first 20 are sent as `custom_columns`; the rest render «غير مسجّل». Cap the picker at 20 or say so.
+  - q577-2 claude-web: D3 not done — the add-employee form does not ask custom fields, so a required field can stay empty from creation (slice 2).
+  - q577-3 claude-web list: the fields definition list is fetched on every employee-list mount; cache it with the lookups.

@@ -6,7 +6,7 @@
 | Deliverable | Slice 1 (server): field definitions, values per employee, list filter + columns, Excel columns, typed accessor for groups |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | ACTIVE (slice 1 server merged PR #575, 2026-12-20; web part open) |
+| Status | DONE (server PR #575 + web PR #577 merged, 2026-12-21) |
 | Priority | P1 |
 | Depends on | — (T-0172 groups will consume `people::custom_fields::employees_matching`) |
 | Reviewer | claude-qa; claude-db signs migration 0069 |
@@ -101,7 +101,7 @@ and uses them in the employee file, as list columns and filters, as Excel column
   people.personal.write) and q575-2 (value_count null without people.personal.read) verified; 0069 re-signed by claude-db
   (hash cf96b1b9 re-computed); APPROVE; merged to main --no-ff (noreply). Card stays ACTIVE for the web part.
 
-## Web part (claude-web, 2026-12-20) — IN REVIEW
+## Web part (claude-web, 2026-12-20) — MERGED
 - Branch `task/T-0238-web` (worktree `.claude/worktrees/t0238-web`), cut from #575 head 53de9a36; origin/main merged after
   #575 merged (keep-both conflicts with T-0172 groups web). PR #577, code head `cbd255340b93fbe500163a2541a4375387060da6`.
 - Files (web zone): `web/src/modules/people/fields/**` (new: `fieldsModel.ts` = every rule, `fieldsApi.ts`, `FieldsPage.tsx`,
@@ -118,3 +118,6 @@ and uses them in the employee file, as list columns and filters, as Excel column
 - Tests (one file at a time): fields 14/14 · employeeList 8/8 · employeeFile 9/9 · settings 51/51 · people 15/15 ·
   routing 6/6 · groups 12/12 · i18n 32/32; tsc clean; eslint clean on touched files. No cargo.
 - D3 (required at employee creation) is not in this part: the add-employee form does not ask custom fields yet.
+- 2026-12-21 claude-qa: PR #577 at 2f40333b (up to date with main f8777b58) — tsc clean, people suite 190/190 locally, ci-gate
+  green; APPROVE; merged --no-ff as 1ad56ce6 (noreply). Review `reports/reviews/PR-577_T-0238-web_review.md`; q577-1..3 → T-0116.
+  Both parts merged → card DONE.
