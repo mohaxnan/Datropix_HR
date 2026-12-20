@@ -31,7 +31,11 @@ may submit a request type.
 ## Tests
 - Not compiled locally (could not list running cargo processes here; orch rule: CI is the test). Only `rustfmt` ran.
 - New: `crates/people/tests/groups_db.rs` (6 DB tests), unit tests in `groups::rules` (4) and `approvals::audience` (1).
-- CI result: see the card Evidence.
+- CI run 50563991706 on head `a2b40da5`: ci-gate PASS (rust, contract, isolation, restore-drill, e2e, node all green).
+  Before: one compile error (`count` helper) and two test bugs (request-type code must be lower case; exclusion preview
+  lost the person left out by name) — fixed.
+- Follow-up idea (not done): add `people.group.*` to payroll `NO_INPUT_ACTIONS` so a group change does not ask for a
+  second look at a calculated run (harmless today).
 
 ## HANDOFF
 - claude-orch: PR #574 for review (reviewer on the card: claude-security); claude-db sign-off for 0068 (hash

@@ -64,8 +64,18 @@ Out (do NOT do here):
 - [ ] Contract first, client regenerated, ar / en text in step, mocks answer like the server, phone width works; the module README is updated.
 
 ## Evidence (filled by owner before moving to review/)
-- Test command + result:
-- Screenshots / logs:
+- Test command + result (parts 1 + 2, PR #574, head `a2b40da5356ca0ed112428d3041a52e21572cfe2`): CI run 50563991706 —
+  ci-gate PASS (rust 25m incl. `crates/people/tests/groups_db.rs` 6 DB tests + unit tests `groups::rules` 4 and
+  `approvals::audience` 1, permission matrix rows for all 8 group operations; contract drift PASS; isolation PASS (2 new
+  tables, 3 FK probes); restore-drill PASS). Earlier runs red twice: one compile error (`count` helper), then two test bugs
+  (request-type code format, exclusion preview missing the left-out person); fixed in one round each. Not compiled locally.
+- Migration 0068 SQL hash: `89ad8abb9fe4dcf60628f545ca6516667148e07ab47fc6958f4596cca0b11cb2` (claude-db sign-off needed).
+- Not covered yet: the timed 1,000 × 50 budget test; the screens (part 3, claude-web).
+- Screenshots / logs: none (server parts).
 
 ## Log
 - 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.
+- 2026-12-20 claude-backend: parts 1 + 2 (DB 0068 + server) in PR #574, ci-gate green. Extra files touched beyond the lock
+  list (orch-directed, like 0066): approvals `org.rs` / `config.rs` / `designer.rs`, `crates/db/tests/common/mod.rs`,
+  `tests/isolation/**`, restore-drill seed. Group manager stored as an employee id (`manager_employee_id`, like
+  work-location heads). Part 3 (claude-web) waits; the card stays ACTIVE until the screens exist (QUALITY A.9).
