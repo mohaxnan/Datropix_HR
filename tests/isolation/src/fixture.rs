@@ -82,6 +82,8 @@ pub struct Tenant {
     pub employment_change: Uuid,
     /// T-0237: an attendance policy of this tenant (policy target FK probe).
     pub time_policy: Uuid,
+    /// T-0172: an employee group of this tenant, managed by and naming its employee (group FK probe).
+    pub employee_group: Uuid,
     /// A user who is a member of this tenant only.
     pub only_user: Uuid,
 }
@@ -535,6 +537,7 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
         work_location: Uuid::nil(),
         employment_change: Uuid::nil(),
         time_policy: Uuid::nil(),
+        employee_group: Uuid::nil(),
         only_user: Uuid::nil(),
     };
     for code in DEFAULT_ROLES {
@@ -755,6 +758,27 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .execute(&mut *tx)
     .await
     .expect("time policy target");
+    // T-0172: a group managed by the tenant's employee, who is also named in it.
+    tenant.employee_group = sqlx::query_scalar(
+        "INSERT INTO employee_groups (tenant_id, name_ar, name_en, kind, manager_employee_id) \
+         VALUES ($1, 'مجموعة', $2, 'STATIC', $3) RETURNING id",
+    )
+    .bind(id)
+    .bind(&tenant.marker)
+    .bind(employee)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("employee group");
+    sqlx::query(
+        "INSERT INTO employee_group_people (tenant_id, group_id, employee_id, mode) \
+         VALUES ($1, $2, $3, 'INCLUDE')",
+    )
+    .bind(id)
+    .bind(tenant.employee_group)
+    .bind(employee)
+    .execute(&mut *tx)
+    .await
+    .expect("employee group person");
     // T-0200: one row per table of the employee file.
     tenant.work_location = sqlx::query_scalar(
         "INSERT INTO work_locations (tenant_id, name_ar, name_en) VALUES ($1, 'موقع', $2) RETURNING id",

@@ -3049,6 +3049,211 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  # --- employee groups (T-0172) ---
+  /v1/people/groups:
+    get:
+      tags:
+        - people
+      operationId: listEmployeeGroups
+      responses:
+        "200":
+          description: Every employee group of the company, by Arabic name, with its member count today. Needs people.employee.read for the whole company.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GroupList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - people
+      operationId: createEmployeeGroup
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GroupInput"
+        required: true
+      responses:
+        "201":
+          description: The created group (version 1). Needs people.employee.write for the whole company. 400 on the shape (field paths such as `rules.include[0].conditions[1].ids`) and NOT_FOUND for an id that is not of this company; `manager_employee_id` INACTIVE; `rules` / `people[i].mode` NOT_ALLOWED in a STATIC group; 409 DUPLICATE `name_ar` / `name_en`. Audited.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Group"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/groups/preview:
+    post:
+      tags:
+        - people
+      operationId: previewEmployeeGroup
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GroupMembershipInput"
+        required: true
+      responses:
+        "200":
+          description: Live preview of an unsaved definition, who would be a member today and why (at most 1000 listed, `total` exact). Needs people.employee.read at any scope; only the people the caller may read are listed (`limited`). 400 as for create.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GroupMembers"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/groups/{group_id}:
+    get:
+      tags:
+        - people
+      operationId: getEmployeeGroup
+      parameters:
+        - name: group_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The group with its rules, named people, manager and member count today. Needs people.employee.read for the whole company. 404 unknown group (also another company's).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Group"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      tags:
+        - people
+      operationId: updateEmployeeGroup
+      parameters:
+        - name: group_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: expected_version
+          in: query
+          description: "The `version` of the group the person saw. Another one now: 409 `expected_version` STALE_VERSION and nothing changes."
+          required: true
+          schema:
+            type: integer
+            format: int32
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GroupInput"
+        required: true
+      responses:
+        "200":
+          description: The group after the change (version + 1 when something changed). Needs people.employee.write for the whole company. 404 unknown group; 409 `expected_version` STALE_VERSION; otherwise as create. Audited.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Group"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags:
+        - people
+      operationId: deleteEmployeeGroup
+      parameters:
+        - name: group_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: expected_version
+          in: query
+          description: "The `version` of the group the person saw. Another one now: 409 `expected_version` STALE_VERSION and nothing changes."
+          required: true
+          schema:
+            type: integer
+            format: int32
+      responses:
+        "204":
+          description: Deleted. Needs people.employee.write for the whole company. 404 unknown group; 409 `expected_version` STALE_VERSION; 409 `id` IN_USE while a setting names the group (see `/uses`). Audited.
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/groups/{group_id}/members:
+    get:
+      tags:
+        - people
+      operationId: listEmployeeGroupMembers
+      parameters:
+        - name: group_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The members today, oldest hire first, and why each one is in (at most 1000 listed, `total` exact). Needs people.employee.read at any scope; only the people the caller may read are listed (`limited`). 404 unknown group.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GroupMembers"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/groups/{group_id}/uses:
+    get:
+      tags:
+        - people
+      operationId: listEmployeeGroupUses
+      parameters:
+        - name: group_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Every setting that names the group (shown before a change or a delete). Needs people.employee.read for the whole company. 404 unknown group.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GroupUses"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/people/employees/{employee_id}/employment-changes:
     get:
       tags:
@@ -17654,6 +17859,348 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/WorkLocation"
+    # --- employee groups (T-0172) ---
+    GroupConditionField:
+      type: string
+      description: What a condition looks at.
+      enum:
+        - LEGAL_ENTITY
+        - ORG_UNIT
+        - WORK_LOCATION
+        - POSITION
+        - MANAGER
+        - CONTRACT_TYPE
+        - SERVICE_MONTHS
+        - PROBATION
+    GroupCondition:
+      type: object
+      description: One condition. Only the members its `field` reads are sent; the others stay empty.
+      required:
+        - field
+      properties:
+        field:
+          $ref: "#/components/schemas/GroupConditionField"
+        ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: "LEGAL_ENTITY, ORG_UNIT (with its sub-units), WORK_LOCATION, POSITION, MANAGER (the direct manager, employee ids): 1–50 ids of this company."
+        values:
+          type: array
+          items:
+            type: string
+          description: "CONTRACT_TYPE: FIXED and/or INDEFINITE (of the latest contract)."
+        min:
+          type:
+            - integer
+            - "null"
+          format: int32
+          minimum: 0
+          description: "SERVICE_MONTHS: at least this many full months since the hire date (0–600)."
+        max:
+          type:
+            - integer
+            - "null"
+          format: int32
+          minimum: 0
+          description: "SERVICE_MONTHS: at most this many full months (0–600, not below `min`)."
+        in_probation:
+          type:
+            - boolean
+            - "null"
+          description: "PROBATION: true = the probation of the latest contract has not ended today; false = it has ended or there is none."
+      additionalProperties: false
+    GroupRuleSet:
+      type: object
+      description: Conditions that must ALL hold (1–10).
+      required:
+        - conditions
+      properties:
+        conditions:
+          type: array
+          items:
+            $ref: "#/components/schemas/GroupCondition"
+      additionalProperties: false
+    GroupRules:
+      type: object
+      description: The rule sets of a group (empty for a STATIC group). Ids and codes only. A person is a member when ANY include set holds and NO exclude set holds.
+      properties:
+        include:
+          type: array
+          items:
+            $ref: "#/components/schemas/GroupRuleSet"
+          description: A person matching ANY of these sets is a member (≤ 20).
+        exclude:
+          type: array
+          items:
+            $ref: "#/components/schemas/GroupRuleSet"
+          description: A person matching ANY of these sets is never a member, whatever else holds (≤ 20).
+      additionalProperties: false
+    GroupKind:
+      type: string
+      description: DYNAMIC = members follow the rule sets (plus people named in the group); STATIC = the people added by name, no rule sets.
+      enum:
+        - DYNAMIC
+        - STATIC
+    NamedMode:
+      type: string
+      description: How a person is named in a group. INCLUDE adds him (unless excluded); EXCLUDE leaves him out whatever anything else says.
+      enum:
+        - INCLUDE
+        - EXCLUDE
+    NamedPersonInput:
+      type: object
+      description: A person named in a group.
+      required:
+        - employee_id
+        - mode
+      properties:
+        employee_id:
+          type: string
+          format: uuid
+          description: An employee of this company.
+        mode:
+          $ref: "#/components/schemas/NamedMode"
+      additionalProperties: false
+    GroupMembershipInput:
+      type: object
+      description: Whom a group holds; what the live preview evaluates.
+      required:
+        - kind
+      properties:
+        kind:
+          $ref: "#/components/schemas/GroupKind"
+        rules:
+          $ref: "#/components/schemas/GroupRules"
+        people:
+          type: array
+          items:
+            $ref: "#/components/schemas/NamedPersonInput"
+          description: People added or left out by name (≤ 500, each once).
+      additionalProperties: false
+    GroupInput:
+      type: object
+      description: The writable fields of a group (create and full replace).
+      required:
+        - name_ar
+        - name_en
+        - kind
+      properties:
+        name_ar:
+          type: string
+          description: 1–200 characters; unique in the company.
+        name_en:
+          type: string
+          description: 1–200 characters; unique in the company.
+        description:
+          type:
+            - string
+            - "null"
+          description: 1–1000 characters.
+        kind:
+          $ref: "#/components/schemas/GroupKind"
+        rules:
+          $ref: "#/components/schemas/GroupRules"
+        people:
+          type: array
+          items:
+            $ref: "#/components/schemas/NamedPersonInput"
+          description: People added or left out by name (≤ 500, each once).
+        manager_employee_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: The manager of the group, an ACTIVE employee of this company; null = none. He answers a future approval step «group manager».
+      additionalProperties: false
+    NamedPerson:
+      type: object
+      description: A person named in a group.
+      required:
+        - employee
+        - mode
+      properties:
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        mode:
+          $ref: "#/components/schemas/NamedMode"
+    Group:
+      type: object
+      description: A group with its rules, its named people and how many members it has today.
+      required:
+        - id
+        - name_ar
+        - name_en
+        - description
+        - kind
+        - rules
+        - people
+        - manager
+        - member_count
+        - version
+      properties:
+        id:
+          type: string
+          format: uuid
+        name_ar:
+          type: string
+        name_en:
+          type: string
+        description:
+          type:
+            - string
+            - "null"
+        kind:
+          $ref: "#/components/schemas/GroupKind"
+        rules:
+          $ref: "#/components/schemas/GroupRules"
+        people:
+          type: array
+          items:
+            $ref: "#/components/schemas/NamedPerson"
+        manager:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmployeeRef"
+        member_count:
+          type: integer
+          format: int64
+          description: Members today. 0 = the group applies to nobody (the screen warns).
+        version:
+          type: integer
+          format: int32
+          description: "+1 on every change; a change or a delete names the version the person saw."
+    GroupSummary:
+      type: object
+      description: A group in the list (without its rules and named people).
+      required:
+        - id
+        - name_ar
+        - name_en
+        - description
+        - kind
+        - manager
+        - member_count
+        - version
+      properties:
+        id:
+          type: string
+          format: uuid
+        name_ar:
+          type: string
+        name_en:
+          type: string
+        description:
+          type:
+            - string
+            - "null"
+        kind:
+          $ref: "#/components/schemas/GroupKind"
+        manager:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmployeeRef"
+        member_count:
+          type: integer
+          format: int64
+          description: Members today.
+        version:
+          type: integer
+          format: int32
+    GroupList:
+      type: object
+      description: Every group of the company, by Arabic name.
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/GroupSummary"
+    MemberReason:
+      type: string
+      description: Why a person is a member. NAMED = added by name; RULE_SET = an include rule set holds.
+      enum:
+        - NAMED
+        - RULE_SET
+    GroupMember:
+      type: object
+      description: One member and why he is in.
+      required:
+        - employee
+        - reason
+        - rule_set
+      properties:
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        reason:
+          $ref: "#/components/schemas/MemberReason"
+        rule_set:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: RULE_SET = the index (from 0) of the first include rule set that holds; null for NAMED.
+    GroupMembers:
+      type: object
+      description: The members of a group today, oldest hire first (at most 1000 listed).
+      required:
+        - items
+        - total
+        - limited
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/GroupMember"
+        total:
+          type: integer
+          format: int64
+          description: Every member the caller may read (may be more than listed).
+        limited:
+          type: boolean
+          description: True when the caller may read only some employees; members he may not read are left out.
+    GroupUseKind:
+      type: string
+      description: What kind of setting names the group.
+      enum:
+        - REQUEST_TYPE_AUDIENCE
+    GroupUse:
+      type: object
+      description: One setting that names the group.
+      required:
+        - kind
+        - id
+        - code
+        - name_ar
+        - name_en
+      properties:
+        kind:
+          $ref: "#/components/schemas/GroupUseKind"
+        id:
+          type: string
+          format: uuid
+          description: The id of the thing that holds the setting (REQUEST_TYPE_AUDIENCE = the request type).
+        code:
+          type:
+            - string
+            - "null"
+          description: Its code, when it has one.
+        name_ar:
+          type: string
+        name_en:
+          type: string
+    GroupUses:
+      type: object
+      description: Where a group is used.
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/GroupUse"
     EmploymentField:
       type: string
       enum:
@@ -20072,6 +20619,12 @@ components:
           items:
             type: "string"
           description: "The employee's user holds one of these roles (≤ 20)."
+        group_ids:
+          type: "array"
+          items:
+            type: "string"
+            format: "uuid"
+          description: "The employee is a member of one of these employee groups today (≤ 20, T-0172). A group that no longer exists admits nobody. Not sent when empty."
         include:
           type: "array"
           items:

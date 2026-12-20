@@ -275,6 +275,14 @@ VALUES (:'tenant'::uuid, 'OVERTIME', 'Synthetic policy', 1, false,
 INSERT INTO time_policy_targets (tenant_id, policy_id, employee_id)
 SELECT e.tenant_id, p.id, e.id FROM employees e JOIN time_policies p ON p.tenant_id = e.tenant_id
 WHERE e.tenant_id = :'tenant'::uuid;
+-- T-0172: a dynamic group (rule sets) and a static one naming every synthetic employee.
+INSERT INTO employee_groups (tenant_id, name_ar, name_en, kind, rules)
+VALUES (:'tenant'::uuid, 'مجموعة اصطناعية', 'Synthetic group', 'DYNAMIC',
+        '{"include": [{"conditions": [{"field": "SERVICE_MONTHS", "min": 3}]}], "exclude": []}'::jsonb),
+       (:'tenant'::uuid, 'قائمة اصطناعية', 'Synthetic list', 'STATIC', '{"include": [], "exclude": []}'::jsonb);
+INSERT INTO employee_group_people (tenant_id, group_id, employee_id, mode)
+SELECT e.tenant_id, g.id, e.id, 'INCLUDE' FROM employees e JOIN employee_groups g ON g.tenant_id = e.tenant_id
+WHERE e.tenant_id = :'tenant'::uuid AND g.kind = 'STATIC';
 -- T-0121 payroll (migration 0020): a GOSI rate, a component per employee, one run with an entry and payslips.
 INSERT INTO payroll_gosi_rates (tenant_id, regime, effective_from, employee_rate_bp, employer_rate_bp, min_wage, max_wage)
 VALUES (:'tenant'::uuid, 'SAUDI_LEGACY', DATE '2000-01-01', 975, 1175, 150000, 4500000);

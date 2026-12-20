@@ -49,7 +49,7 @@ macro_rules! sheet_version_cte {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 105] = [
+pub const TENANT_TABLES: [TenantTable; 107] = [
     // T-0113 approvals: parents (type, request) are created in the same statement; codes derive
     // from the user id so the fixture can run once per runtime role in the same tenant.
     TenantTable {
@@ -329,6 +329,21 @@ pub const TENANT_TABLES: [TenantTable; 105] = [
                  RETURNING tenant_id, id) \
                  INSERT INTO time_policy_targets (tenant_id, policy_id, employee_id) \
                  SELECT pol.tenant_id, pol.id, e.id FROM pol, employees e LIMIT 1",
+    },
+    // T-0172: an employee group, and a person named in one (the group in the same statement). The names
+    // derive from the user id, so the fixture can run once per runtime role.
+    TenantTable {
+        name: "employee_groups",
+        insert: "INSERT INTO employee_groups (tenant_id, name_ar, name_en, kind) \
+                 VALUES ($1, 'مجموعة ' || left(md5($2::text), 12), 'Fixture ' || left(md5($2::text), 12), 'DYNAMIC')",
+    },
+    TenantTable {
+        name: "employee_group_people",
+        insert: "WITH g AS (INSERT INTO employee_groups (tenant_id, name_ar, name_en, kind) \
+                 VALUES ($1, 'قائمة ' || left(md5($2::text), 12), 'List ' || left(md5($2::text), 12), 'STATIC') \
+                 RETURNING tenant_id, id) \
+                 INSERT INTO employee_group_people (tenant_id, group_id, employee_id, mode) \
+                 SELECT g.tenant_id, g.id, e.id, 'INCLUDE' FROM g, employees e LIMIT 1",
     },
     TenantTable {
         name: "time_punches",
@@ -1037,6 +1052,12 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
         "INSERT INTO time_policy_targets (tenant_id, policy_id, employee_id) \
          SELECT $1, p.id, e.id FROM time_policies p JOIN employees e ON e.tenant_id = p.tenant_id \
          WHERE p.tenant_id = $1",
+        // T-0172: a group managed by the seed employee, who is also named in it.
+        "INSERT INTO employee_groups (tenant_id, name_ar, name_en, kind, manager_employee_id) \
+         SELECT $1, 'مجموعة', 'Seed group', 'STATIC', id FROM employees WHERE tenant_id = $1 LIMIT 1",
+        "INSERT INTO employee_group_people (tenant_id, group_id, employee_id, mode) \
+         SELECT $1, g.id, e.id, 'INCLUDE' FROM employee_groups g JOIN employees e ON e.tenant_id = g.tenant_id \
+         WHERE g.tenant_id = $1",
         // T-0144: one period of the seed shift and one special case.
         "INSERT INTO time_shift_periods (tenant_id, shift_id, weekday, seq, start_time, end_time, ends_next_day) \
          SELECT $1, id, 7, 1, TIME '08:00', TIME '17:00', false FROM time_shifts WHERE tenant_id = $1",

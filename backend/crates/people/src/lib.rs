@@ -27,6 +27,7 @@ pub mod employees;
 pub mod employment_changes;
 pub mod entities;
 pub mod events;
+pub mod groups;
 pub mod heads;
 pub mod home;
 pub mod insights;

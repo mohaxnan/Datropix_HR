@@ -374,6 +374,7 @@ fn probe_value(tenant: &Tenant, target: FkTarget) -> String {
         FkTarget::WorkLocation => tenant.work_location.to_string(),
         FkTarget::EmploymentChange => tenant.employment_change.to_string(),
         FkTarget::TimePolicy => tenant.time_policy.to_string(),
+        FkTarget::EmployeeGroup => tenant.employee_group.to_string(),
     }
 }
 

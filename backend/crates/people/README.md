@@ -59,7 +59,23 @@ contract block in `contracts/openapi.yaml`).
 - `drafts` (T-0210, migration 0053): half-entered people, sealed as one JSON, deleted 30 days after the last save. Never read that table elsewhere.
   A new field of `EmployeeInput` also belongs in `EmployeeDraftData`.
 
+## Employee groups (T-0172, migration 0068)
+- `groups`: a named group, DYNAMIC (include rule sets OR-ed, each an AND of conditions; exclude rule sets) or STATIC (a named
+  list). Conditions (`groups::rules`): legal entity, org unit and below, work location, position, direct manager, contract type,
+  months of service, probation. Never nationality, sex, salary or health (counsel first). Exclusion always wins: an exclude set
+  or a person left out by name beats every inclusion. An empty group has nobody.
+- ONE resolver (`groups::resolve`): membership is computed on read from today's ACTIVE employees, never stored, so a joiner or
+  a move enters or leaves by himself. The approvals port `OrgDirectory::group_members` calls it (request-type audience
+  `group_ids`).
+- ONE registry of uses (`groups::uses`): a new use = a `GroupUseKind` value + one block in `uses_of`, and the module that stores
+  the setting locks the group while saving (`OrgDirectory::lock_groups` → `groups::lock_shared`). A group in use is not deleted
+  (409 `id` IN_USE). Every change names `expected_version` (409 STALE_VERSION). Audited `people.group.*` (ids and codes only).
+- Rights: definitions need `people.employee.read` / `.write` for the whole company; members and the live preview need
+  `people.employee.read` at any scope and list only the people the caller may read (`limited`).
+
 ## Tests
+`tests/groups_db.rs` (T-0172): rules with why, joiner and move, exclusion wins, static list, another company's ids and groups,
+stale version, the request-type audience by group, delete refused while used, a reader with a limited reach.
 `tests/drafts_db.rs`: counted nowhere, finished all or nothing, ended, rights, another company.
 `tests/people_db.rs` (real PostgreSQL + test keyring): lifecycle, encryption at rest, search, history,
 contracts, documents expiry, cross-tenant 404, permissions, demo seed + paging.

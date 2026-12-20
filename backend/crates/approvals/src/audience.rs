@@ -1,6 +1,8 @@
 //! Who may submit a request type (card T-0147, spec 10 §3.3, decision D5): one level of AND rules
-//! (legal entity, org unit with sub-units, months of service, role) plus include / exclude lists.
-//! Ids and codes only. Enforced on the server for submit, on-behalf submit, the picker and dry-run.
+//! (legal entity, org unit with sub-units, months of service, role, employee group) plus include /
+//! exclude lists. Ids and codes only. Enforced on the server for submit, on-behalf submit, the
+//! picker and dry-run. Group membership is read through the org port
+//! ([`crate::org::OrgDirectory::group_members`], card T-0172).
 
 use std::collections::HashMap;
 
@@ -10,10 +12,11 @@ use kernel::AppError;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::org::AudienceCandidate;
+use crate::org::{AudienceCandidate, GroupMembers};
 use crate::{field_error, query_failed};
 
 const MAX_IDS: usize = 50;
+const MAX_GROUPS: usize = 20;
 const MAX_ROLES: usize = 20;
 const MAX_PEOPLE: usize = 200;
 const MAX_MONTHS: u16 = 600;
@@ -36,6 +39,12 @@ pub struct Audience {
     /// The employee's user holds one of these roles (≤ 20).
     #[serde(default)]
     pub role_codes: Vec<String>,
+    /// The employee is a member of one of these employee groups today (≤ 20, T-0172). A group
+    /// that no longer exists admits nobody. Not written when empty, so older audiences read back
+    /// unchanged.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub group_ids: Vec<Uuid>,
     /// Employees always allowed, even when the rules exclude them (≤ 200).
     #[serde(default)]
     pub include: Vec<Uuid>,
@@ -55,6 +64,7 @@ impl Audience {
             && self.org_unit_ids.is_empty()
             && self.min_service_months.is_none()
             && self.role_codes.is_empty()
+            && self.group_ids.is_empty()
     }
 
     /// Shape checks (sizes, role code format); role existence is checked by the caller.
@@ -64,6 +74,7 @@ impl Audience {
             ("legal_entity_ids", self.legal_entity_ids.len(), MAX_IDS),
             ("org_unit_ids", self.org_unit_ids.len(), MAX_IDS),
             ("role_codes", self.role_codes.len(), MAX_ROLES),
+            ("group_ids", self.group_ids.len(), MAX_GROUPS),
             ("include", self.include.len(), MAX_PEOPLE),
             ("exclude", self.exclude.len(), MAX_PEOPLE),
         ] {
@@ -90,12 +101,14 @@ impl Audience {
     }
 
     /// Does the audience admit `subject_ref` on `today`? `candidate` = the subject as an ACTIVE
-    /// employee (None: not one); `roles` = the role codes of his user.
+    /// employee (None: not one); `roles` = the role codes of his user; `groups` = the members of
+    /// (at least) the audience's groups ([`group_members`]).
     pub fn admits(
         &self,
         subject_ref: Uuid,
         candidate: Option<&AudienceCandidate>,
         roles: &[String],
+        groups: &GroupMembers,
         today: NaiveDate,
     ) -> bool {
         if self.exclude.contains(&subject_ref) {
@@ -123,8 +136,35 @@ impl Audience {
         });
         let role =
             self.role_codes.is_empty() || roles.iter().any(|code| self.role_codes.contains(code));
-        entity && unit && service && role
+        let group = self.group_ids.is_empty()
+            || self.group_ids.iter().any(|group| {
+                groups
+                    .get(group)
+                    .is_some_and(|members| members.contains(&subject_ref))
+            });
+        entity && unit && service && role && group
     }
+}
+
+/// The members of the groups `audiences` name (one read for all of them; nothing is read when none
+/// names a group). `only` = just that subject.
+pub(crate) async fn group_members<'a>(
+    engine: &crate::Approvals,
+    tx: &mut TenantTx,
+    audiences: impl IntoIterator<Item = &'a Audience>,
+    only: Option<Uuid>,
+    today: NaiveDate,
+) -> Result<GroupMembers, AppError> {
+    let mut groups: Vec<Uuid> = audiences
+        .into_iter()
+        .flat_map(|audience| audience.group_ids.iter().copied())
+        .collect();
+    groups.sort_unstable();
+    groups.dedup();
+    if groups.is_empty() {
+        return Ok(GroupMembers::new());
+    }
+    engine.org.group_members(tx, &groups, only, today).await
 }
 
 /// Full months from `from` to `to` (0 when `to` is earlier).
@@ -183,7 +223,8 @@ pub(crate) async fn subject_admitted(
             .unwrap_or_default(),
         None => Vec::new(),
     };
-    Ok(audience.admits(subject_ref, candidate, &roles, today))
+    let groups = group_members(engine, tx, [audience], Some(subject_ref), today).await?;
+    Ok(audience.admits(subject_ref, candidate, &roles, &groups, today))
 }
 
 /// Every active employee the audience admits now (ids, oldest first as the port lists them).
@@ -196,6 +237,7 @@ pub(crate) async fn members(
     let candidates = engine.org.audience_candidates(tx, None).await?;
     let memberships: Vec<Uuid> = candidates.iter().filter_map(|c| c.membership_id).collect();
     let roles = roles_of(tx, &memberships).await?;
+    let groups = group_members(engine, tx, [audience], None, today).await?;
     Ok(candidates
         .iter()
         .filter(|c| {
@@ -204,7 +246,7 @@ pub(crate) async fn members(
                 .and_then(|m| roles.get(&m))
                 .map(Vec::as_slice)
                 .unwrap_or_default();
-            audience.admits(c.subject_ref, Some(c), codes, today)
+            audience.admits(c.subject_ref, Some(c), codes, &groups, today)
         })
         .map(|c| c.subject_ref)
         .collect())
@@ -246,7 +288,7 @@ mod tests {
             ..Audience::default()
         };
         let admits = |audience: &Audience, c: &AudienceCandidate| {
-            audience.admits(c.subject_ref, Some(c), &[], today)
+            audience.admits(c.subject_ref, Some(c), &[], &GroupMembers::new(), today)
         };
         assert!(admits(&audience, &senior));
         assert!(!admits(&audience, &junior));
@@ -256,8 +298,9 @@ mod tests {
         assert!(admits(&audience, &elsewhere));
         assert!(!admits(&audience, &senior));
         // A subject that is not an active employee only passes an audience without rules.
-        assert!(!audience.admits(Uuid::now_v7(), None, &[], today));
-        assert!(Audience::default().admits(Uuid::now_v7(), None, &[], today));
+        let none = GroupMembers::new();
+        assert!(!audience.admits(Uuid::now_v7(), None, &[], &none, today));
+        assert!(Audience::default().admits(Uuid::now_v7(), None, &[], &none, today));
         // Roles.
         let managers = Audience {
             role_codes: vec!["manager".into()],
@@ -267,14 +310,56 @@ mod tests {
             junior.subject_ref,
             Some(&junior),
             &["manager".into()],
+            &none,
             today
         ));
         assert!(!managers.admits(
             junior.subject_ref,
             Some(&junior),
             &["employee".into()],
+            &none,
             today
         ));
+    }
+
+    #[test]
+    fn a_group_rule_admits_its_members_only() {
+        let today = date(2026, 12, 20);
+        let warehouse = Uuid::now_v7();
+        let candidate = |id: Uuid| AudienceCandidate {
+            subject_ref: id,
+            membership_id: None,
+            legal_entity_id: Some(Uuid::now_v7()),
+            org_units: Vec::new(),
+            hire_date: Some(date(2020, 1, 1)),
+        };
+        let member = candidate(Uuid::now_v7());
+        let outsider = candidate(Uuid::now_v7());
+        let groups = GroupMembers::from([(warehouse, [member.subject_ref].into())]);
+        let mut audience = Audience {
+            group_ids: vec![warehouse],
+            ..Audience::default()
+        };
+        assert!(!audience.is_everyone());
+        let admits = |audience: &Audience, c: &AudienceCandidate, groups: &GroupMembers| {
+            audience.admits(c.subject_ref, Some(c), &[], groups, today)
+        };
+        assert!(admits(&audience, &member, &groups));
+        assert!(!admits(&audience, &outsider, &groups));
+        // A group that no longer exists (absent from the map) admits nobody, never everybody.
+        assert!(!admits(&audience, &member, &GroupMembers::new()));
+        // Exclude still wins; include still adds.
+        audience.exclude.push(member.subject_ref);
+        audience.include.push(outsider.subject_ref);
+        assert!(!admits(&audience, &member, &groups));
+        assert!(admits(&audience, &outsider, &groups));
+        // An audience without groups is written exactly as before (no `group_ids` key).
+        let plain = serde_json::to_value(Audience {
+            min_service_months: Some(3),
+            ..Audience::default()
+        })
+        .unwrap();
+        assert!(plain.get("group_ids").is_none());
     }
 
     #[test]
