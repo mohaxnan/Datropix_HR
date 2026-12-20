@@ -7,7 +7,7 @@
 --                                  facts of the place check: the matched location, the verdict (INSIDE / OUTSIDE /
 --                                  NOT_CHECKED; NULL on older rows reads NOT_CHECKED), the distance to the matched or the
 --                                  nearest fence, the reported accuracy, flags, and the device (FK in slice 3).
--- (3) time_punch_positions        the raw point of a punch, rounded to 5 decimals (about 1 m), kept ONLY for a punch not
+-- (3) time_punch_positions        the raw point of a punch, rounded to 4 decimals (about 11 m), kept ONLY for a punch not
 --                                  inside a fence, deleted after `purge_after` by a job (slice 4). Personal data (PDPL):
 --                                  never copied into audit events, logs or exports.
 -- (4) time_punch_location_groups  a named list of work locations a location policy can name; with `separate_in_out` one
@@ -89,8 +89,9 @@ CREATE TABLE time_punch_positions (
     id           uuid         PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id    uuid         NOT NULL REFERENCES tenants (id),
     punch_id     uuid         NOT NULL,
-    latitude     numeric(8,5) NOT NULL CHECK (latitude BETWEEN -90 AND 90),
-    longitude    numeric(8,5) NOT NULL CHECK (longitude BETWEEN -180 AND 180),
+    -- 4 decimals = about 11 m (PDPL note of the card, PR #580): enough to tell where, not which house.
+    latitude     numeric(6,4) NOT NULL CHECK (latitude BETWEEN -90 AND 90),
+    longitude    numeric(7,4) NOT NULL CHECK (longitude BETWEEN -180 AND 180),
     purge_after  date         NOT NULL,
     created_at   timestamptz  NOT NULL DEFAULT now(),
     UNIQUE (tenant_id, id),
@@ -100,7 +101,7 @@ CREATE TABLE time_punch_positions (
 );
 CREATE INDEX time_punch_positions_purge ON time_punch_positions (purge_after);
 COMMENT ON TABLE time_punch_positions IS
-    'Tenant-owned. PII: the point of a punch outside every fence, rounded to 1 m; deleted after purge_after (T-0242).';
+    'Tenant-owned. PII: the point of a punch outside every fence, rounded to 4 decimals (~11 m); deleted after purge_after (T-0242).';
 
 ALTER TABLE time_punch_positions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE time_punch_positions FORCE ROW LEVEL SECURITY;

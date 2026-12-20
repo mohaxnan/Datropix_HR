@@ -1,4 +1,5 @@
-//! Named attendance policies (card T-0237, migration 0066): overtime, excuse and punch correction. Each kind is
+//! Named attendance policies (card T-0237, migration 0066): overtime, excuse, punch correction and (T-0242, migration
+//! 0072) punch location, whose rules and per-employee override live in [`crate::punch_location`]. Each kind is
 //! an ordered list; a policy covers everybody, or chosen org units (with their sub-units) and employees. When an
 //! employee is covered by several policies of a kind, the one with the lowest position wins ([`winner`]).
 //!
@@ -49,13 +50,16 @@ pub enum TimePolicyKind {
     /// Permission to be away for part of a day (short absence) or a whole day.
     Excuse,
     PunchCorrection,
+    /// From where and through which channel an employee may punch himself (T-0242, [`crate::punch_location`]).
+    PunchLocation,
 }
 
 impl TimePolicyKind {
-    pub const ALL: [TimePolicyKind; 3] = [
+    pub const ALL: [TimePolicyKind; 4] = [
         TimePolicyKind::Overtime,
         TimePolicyKind::Excuse,
         TimePolicyKind::PunchCorrection,
+        TimePolicyKind::PunchLocation,
     ];
 
     pub const fn db_value(self) -> &'static str {
@@ -63,6 +67,7 @@ impl TimePolicyKind {
             TimePolicyKind::Overtime => "OVERTIME",
             TimePolicyKind::Excuse => "EXCUSE",
             TimePolicyKind::PunchCorrection => "PUNCH_CORRECTION",
+            TimePolicyKind::PunchLocation => "PUNCH_LOCATION",
         }
     }
 

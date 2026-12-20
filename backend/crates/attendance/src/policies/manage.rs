@@ -17,6 +17,7 @@ use super::{
     Resolved, TimePolicyKind, check_excuse, check_punch_correction, checked_overtime, load_kind,
     resolve, winner,
 };
+use crate::punch_location::{PunchLocationRules, check_punch_location, groups, overrides};
 use crate::{
     ATTENDANCE_READ, Attendance, SHIFT_MANAGE, field_error, query_failed, require_on_employee,
 };
@@ -49,7 +50,11 @@ pub struct TimePolicy {
     pub excuse: Option<ExcuseRules>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub punch_correction: Option<PunchCorrectionRules>,
-    /// Active employees for whom it wins today.
+    /// The rules of a PUNCH_LOCATION policy (T-0242). Always sent (not required in the contract so that older
+    /// clients and mocks stay valid).
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub punch_location: Option<PunchLocationRules>,
+    /// Active employees for whom it wins today (for PUNCH_LOCATION: an employee's own policy counts first).
     pub employee_count: i64,
     /// Send it back as `expected_version` to change or delete it.
     pub version: i32,
@@ -85,6 +90,9 @@ pub struct TimePolicyInput {
     pub excuse: Option<ExcuseRules>,
     /// Required for PUNCH_CORRECTION, otherwise absent.
     pub punch_correction: Option<PunchCorrectionRules>,
+    /// Required for PUNCH_LOCATION, otherwise absent (T-0242).
+    #[serde(default)]
+    pub punch_location: Option<PunchLocationRules>,
     /// Required to change: the `version` you read. Ignored on create.
     pub expected_version: Option<i32>,
 }
@@ -191,6 +199,11 @@ fn normalize(input: &TimePolicyInput) -> Result<Normalized, AppError> {
             "punch_correction",
             input.punch_correction.is_some(),
         ),
+        (
+            TimePolicyKind::PunchLocation,
+            "punch_location",
+            input.punch_location.is_some(),
+        ),
     ];
     for (kind, field, set) in present {
         match (kind == input.kind, set) {
@@ -209,6 +222,10 @@ fn normalize(input: &TimePolicyInput) -> Result<Normalized, AppError> {
         }),
         TimePolicyKind::PunchCorrection => input.punch_correction.map(|rules| {
             check_punch_correction(&rules, &mut problems);
+            serde_json::to_value(rules)
+        }),
+        TimePolicyKind::PunchLocation => input.punch_location.as_ref().map(|rules| {
+            check_punch_location(rules, &mut problems);
             serde_json::to_value(rules)
         }),
     }
@@ -255,6 +272,7 @@ fn view(policy: &PolicyRow, employee_count: i64) -> Result<TimePolicy, AppError>
         overtime: None,
         excuse: None,
         punch_correction: None,
+        punch_location: None,
         employee_count,
         version: policy.version,
         created_at: Timestamp::from_datetime(policy.created_at),
@@ -264,6 +282,7 @@ fn view(policy: &PolicyRow, employee_count: i64) -> Result<TimePolicy, AppError>
         TimePolicyKind::Overtime => shown.overtime = Some(decode(policy)?),
         TimePolicyKind::Excuse => shown.excuse = Some(decode(policy)?),
         TimePolicyKind::PunchCorrection => shown.punch_correction = Some(decode(policy)?),
+        TimePolicyKind::PunchLocation => shown.punch_location = Some(decode(policy)?),
     }
     Ok(shown)
 }
@@ -272,11 +291,20 @@ fn view(policy: &PolicyRow, employee_count: i64) -> Result<TimePolicy, AppError>
 async fn counts(tx: &mut TenantTx, policies: &[PolicyRow]) -> Result<HashMap<Uuid, i64>, AppError> {
     let employees = people::directory::active_employees(tx).await?;
     let chains = crate::book::unit_chains(tx, &employees).await?;
+    // An employee's own location policy wins over the order (T-0242).
+    let own = match policies.first().map(|policy| policy.kind) {
+        Some(TimePolicyKind::PunchLocation) => overrides::override_map(tx).await?,
+        _ => HashMap::new(),
+    };
     let mut counts: HashMap<Uuid, i64> = HashMap::new();
     for employee in &employees {
         let chain = chains.get(&employee.id).map_or(&[][..], Vec::as_slice);
-        if let Some(policy) = winner(policies, employee.id, chain) {
-            *counts.entry(policy.id).or_default() += 1;
+        let named = own
+            .get(&employee.id)
+            .filter(|id| policies.iter().any(|policy| policy.id == **id))
+            .copied();
+        if let Some(id) = named.or_else(|| winner(policies, employee.id, chain).map(|p| p.id)) {
+            *counts.entry(id).or_default() += 1;
         }
     }
     Ok(counts)
@@ -317,8 +345,8 @@ async fn kind_of(tx: &mut TenantTx, id: Uuid) -> Result<TimePolicyKind, AppError
 
 // --- writes ---------------------------------------------------------------------------------------
 
-/// Changes of one kind wait for each other.
-async fn lock_kind(tx: &mut TenantTx, kind: TimePolicyKind) -> Result<(), AppError> {
+/// Changes of one kind wait for each other (also location groups and overrides: [`TimePolicyKind::PunchLocation`]).
+pub(crate) async fn lock_kind(tx: &mut TenantTx, kind: TimePolicyKind) -> Result<(), AppError> {
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('time.policy:' || $1::text || ':' || $2, 0))")
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(kind.db_value())
@@ -346,6 +374,8 @@ async fn ensure_default(tx: &mut TenantTx, kind: TimePolicyKind) -> Result<(), A
         TimePolicyKind::Overtime => serde_json::to_value(OvertimeRules::builtin()),
         TimePolicyKind::Excuse => serde_json::to_value(ExcuseRules::builtin()),
         TimePolicyKind::PunchCorrection => serde_json::to_value(PunchCorrectionRules::default()),
+        // Nobody punches himself: the behaviour before T-0242.
+        TimePolicyKind::PunchLocation => serde_json::to_value(PunchLocationRules::builtin()),
     }
     .map_err(|_| AppError::internal())?;
     let arabic = tenancy::current_settings(tx).await?.default_language == "ar";
@@ -399,6 +429,53 @@ async fn check_targets(tx: &mut TenantTx, n: &Normalized) -> Result<(), AppError
     }
 }
 
+/// The location group a PUNCH_LOCATION policy names is one of this company's (400 UNKNOWN_ID). Called with the kind
+/// locked, so the group cannot be deleted meanwhile.
+async fn check_group(tx: &mut TenantTx, input: &TimePolicyInput) -> Result<(), AppError> {
+    let group = input
+        .punch_location
+        .as_ref()
+        .and_then(|rules| rules.location_group_id);
+    match group {
+        Some(group) if !groups::exists(tx, group).await? => Err(crate::invalid(
+            "punch_location.location_group_id",
+            "UNKNOWN_ID",
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// The position of a new policy: the bottom of its list. A location policy goes above a last policy that covers
+/// everybody: that one is the rule for everybody else, new hires included (T-0242), and stays last.
+async fn new_position(tx: &mut TenantTx, kind: TimePolicyKind) -> Result<i32, AppError> {
+    let last: Option<(i32, bool, Uuid)> = sqlx::query_as(
+        "SELECT position, applies_to_all, id FROM time_policies WHERE tenant_id = $1 AND kind = $2 \
+         ORDER BY position DESC LIMIT 1",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(kind.db_value())
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("read last time policy"))?;
+    match last {
+        Some((position, true, id)) if kind == TimePolicyKind::PunchLocation => {
+            // The unique position is checked at commit.
+            sqlx::query(
+                "UPDATE time_policies SET position = position + 1, version = version + 1 \
+                 WHERE tenant_id = $1 AND id = $2",
+            )
+            .bind(tx.tenant().tenant_id.as_uuid())
+            .bind(id)
+            .execute(&mut **tx)
+            .await
+            .map_err(query_failed("move the catch-all time policy down"))?;
+            Ok(position)
+        }
+        Some((position, _, _)) => Ok(position + 1),
+        None => Ok(1),
+    }
+}
+
 /// Another policy of the kind has the name (names compare without case and outer spaces).
 async fn name_taken(
     tx: &mut TenantTx,
@@ -447,7 +524,7 @@ fn audit_of(policy: &TimePolicy) -> Value {
         "kind": policy.kind, "name": policy.name, "position": policy.position,
         "applies_to_all": policy.applies_to_all, "org_unit_ids": policy.org_unit_ids,
         "employee_ids": policy.employee_ids, "overtime": policy.overtime, "excuse": policy.excuse,
-        "punch_correction": policy.punch_correction,
+        "punch_correction": policy.punch_correction, "punch_location": policy.punch_location,
     })
 }
 
@@ -509,7 +586,7 @@ pub async fn get(
 }
 
 /// Needs `time.shift.manage` (company-wide). The new policy goes to the bottom of its list; the first one of a
-/// kind comes below the default. Audited.
+/// kind comes below the default. A location policy goes above a last policy that covers everybody. Audited.
 pub async fn create(
     module: &Attendance,
     caller: &Caller<'_>,
@@ -532,8 +609,9 @@ pub async fn create(
             "Another policy of this kind has this name.",
         ));
     }
-    let (count, last): (i64, Option<i32>) = sqlx::query_as(
-        "SELECT count(*), max(position) FROM time_policies WHERE tenant_id = $1 AND kind = $2",
+    check_group(&mut tx, input).await?;
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM time_policies WHERE tenant_id = $1 AND kind = $2",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(input.kind.db_value())
@@ -547,6 +625,7 @@ pub async fn create(
             "This kind has as many policies as allowed.",
         ));
     }
+    let position = new_position(&mut tx, input.kind).await?;
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO time_policies (tenant_id, kind, name, position, applies_to_all, rules) \
          VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
@@ -554,7 +633,7 @@ pub async fn create(
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(input.kind.db_value())
     .bind(&n.name)
-    .bind(last.unwrap_or(0) + 1)
+    .bind(position)
     .bind(n.applies_to_all)
     .bind(&n.rules)
     .fetch_one(&mut *tx)
@@ -602,6 +681,7 @@ pub async fn update(
         return Err(stale());
     }
     check_targets(&mut tx, &n).await?;
+    check_group(&mut tx, input).await?;
     if name_taken(&mut tx, kind, &n.name, Some(id)).await? {
         return Err(conflict(
             "name",
@@ -638,7 +718,8 @@ fn stale() -> AppError {
 }
 
 /// Needs `time.shift.manage` (company-wide). The last policy of a kind stays (409 `id` LAST_POLICY): a company
-/// that wants nobody covered narrows it instead. Audited.
+/// that wants nobody covered narrows it instead. A location policy some employee has as his own stays (409 `id`
+/// IN_USE). Audited.
 pub async fn delete(
     module: &Attendance,
     caller: &Caller<'_>,
@@ -667,6 +748,13 @@ pub async fn delete(
             "id",
             "LAST_POLICY",
             "The last policy of a kind cannot be deleted.",
+        ));
+    }
+    if kind == TimePolicyKind::PunchLocation && overrides::holders(&mut tx, id).await? > 0 {
+        return Err(conflict(
+            "id",
+            "IN_USE",
+            "Some employees have this policy as their own.",
         ));
     }
     sqlx::query("DELETE FROM time_policies WHERE tenant_id = $1 AND id = $2")
@@ -804,6 +892,7 @@ mod tests {
             overtime: None,
             excuse: None,
             punch_correction: None,
+            punch_location: None,
             expected_version: None,
         }
     }

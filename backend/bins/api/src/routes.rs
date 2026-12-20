@@ -31,6 +31,7 @@ pub mod people;
 pub mod people_fields;
 pub mod people_file;
 pub mod people_groups;
+pub mod punch_places;
 pub mod reports;
 pub mod roles;
 pub mod settings;
@@ -317,6 +318,11 @@ fn people_file_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState
         ))
         .routes(routes!(people_file::update_work_location))
         .routes(routes!(people_file::set_work_location_head))
+        // T-0242: the geofence of a work location.
+        .routes(routes!(
+            people_file::set_work_location_fence,
+            people_file::clear_work_location_fence
+        ))
         // T-0172: employee groups.
         .routes(routes!(
             people_groups::list_employee_groups,
@@ -412,6 +418,21 @@ fn time_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             time_policies::update_time_policy,
             time_policies::delete_time_policy
         ))
+        // T-0242: location groups, an employee's own location policy and the effective one.
+        .routes(routes!(
+            punch_places::list_punch_location_groups,
+            punch_places::create_punch_location_group
+        ))
+        .routes(routes!(
+            punch_places::get_punch_location_group,
+            punch_places::update_punch_location_group,
+            punch_places::delete_punch_location_group
+        ))
+        .routes(routes!(
+            punch_places::set_employee_punch_policy,
+            punch_places::clear_employee_punch_policy
+        ))
+        .routes(routes!(punch_places::get_effective_punch_policy))
         .routes(routes!(time::list_work_patterns, time::create_work_pattern))
         .routes(routes!(time::get_work_pattern, time::update_work_pattern))
         .routes(routes!(time::deactivate_work_pattern))

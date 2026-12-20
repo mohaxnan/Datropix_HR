@@ -555,6 +555,50 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT pol.tenant_id, pol.id, e.id FROM pol, e"
         ),
     },
+    // T-0242 (0072): the kept position of a punch, a location group and one of its places (group and location in
+    // the same statement), and an employee's own location policy (policy and employee in the same statement).
+    TenantTable {
+        name: "public.time_punch_positions",
+        insert: with_params!(
+            employee_cte!(),
+            ", pu AS (INSERT INTO time_punches (tenant_id, employee_id, punched_at, direction, source, location_verdict, \
+                 flags) SELECT tenant_id, id, TIMESTAMPTZ '2026-02-01 05:00Z', 'IN', 'SELF_WEB', 'OUTSIDE', \
+                 '{OUTSIDE_FENCE}' FROM e RETURNING tenant_id, id) \
+             INSERT INTO time_punch_positions (tenant_id, punch_id, latitude, longitude, purge_after) \
+             SELECT tenant_id, id, 24.7136, 46.6753, DATE '2026-08-01' FROM pu"
+        ),
+    },
+    TenantTable {
+        name: "public.time_punch_location_groups",
+        insert: with_params!(
+            "INSERT INTO time_punch_location_groups (tenant_id, name_ar, name_en) \
+             SELECT tenant_id, left('م ' || tag, 100), left(marker || ' ' || tag, 100) FROM p"
+        ),
+    },
+    TenantTable {
+        name: "public.time_punch_location_group_items",
+        insert: with_params!(
+            ", g AS (INSERT INTO time_punch_location_groups (tenant_id, name_ar, name_en) \
+                 SELECT tenant_id, left('ق ' || tag, 100), left('Items ' || marker || ' ' || tag, 100) FROM p \
+                 RETURNING tenant_id, id), \
+             l AS (INSERT INTO work_locations (tenant_id, code, name_ar, name_en) \
+                 SELECT tenant_id, 'qg_' || tag, 'موقع', marker FROM p RETURNING tenant_id, id) \
+             INSERT INTO time_punch_location_group_items (tenant_id, group_id, work_location_id, side) \
+             SELECT g.tenant_id, g.id, l.id, 'BOTH' FROM g, l"
+        ),
+    },
+    TenantTable {
+        name: "public.time_punch_policy_overrides",
+        insert: with_params!(
+            employee_cte!(),
+            ", pol AS (INSERT INTO time_policies (tenant_id, kind, name, position, applies_to_all, rules) \
+                 SELECT e.tenant_id, 'PUNCH_LOCATION', left(p.marker || ' ' || p.tag, 100), \
+                 1 + (('x' || left(md5(p.tag), 6))::bit(24)::int % 999), true, \
+                 '{\"mode\": \"BLOCKED\", \"channels\": []}'::jsonb FROM e, p RETURNING tenant_id, id) \
+             INSERT INTO time_punch_policy_overrides (tenant_id, employee_id, policy_id, set_by_membership_id) \
+             SELECT pol.tenant_id, e.id, pol.id, p.membership_id FROM pol, e, p"
+        ),
+    },
     // T-0172: an employee group, and a person named in one (group and employee in the same statement).
     TenantTable {
         name: "public.employee_groups",
@@ -1319,6 +1363,9 @@ pub enum FkTarget {
     EmployeeGroup,
     /// T-0238: a company-defined employee field of B.
     CustomField,
+    /// T-0242: a punch of B and a punch location group of B.
+    TimePunch,
+    PunchLocationGroup,
 }
 
 /// I-SQL-7: one probe per foreign key between two tenant tables. Run as a runtime role inside tenant
@@ -1604,6 +1651,55 @@ pub const FK_PROBES: &[FkProbe] = &[
                     withdrawn_by_membership_id = $1::uuid, withdraw_reason = 'Synthetic reason' WHERE tenant_id = $2 \
                     AND id = (SELECT id FROM time_overtime_requests WHERE tenant_id = $2 AND status = 'APPROVED' \
                     ORDER BY id LIMIT 1)",
+    },
+    // T-0242 (0072): the place of a punch, its kept position, location groups and an employee's own location policy.
+    FkProbe {
+        constraint: "public.time_punches.time_punches_work_location_fk",
+        target: FkTarget::WorkLocation,
+        statement: "INSERT INTO time_punches (tenant_id, employee_id, punched_at, direction, source, location_verdict, \
+                    work_location_id) SELECT $2, e.id, TIMESTAMPTZ '2026-02-07 05:00Z', 'IN', 'SELF_WEB', 'INSIDE', \
+                    $1::uuid FROM employees e WHERE e.tenant_id = $2 ORDER BY e.id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.time_punch_positions.time_punch_positions_punch_fk",
+        target: FkTarget::TimePunch,
+        statement: "INSERT INTO time_punch_positions (tenant_id, punch_id, latitude, longitude, purge_after) \
+                    VALUES ($2, $1::uuid, 24.7136, 46.6753, DATE '2026-08-01')",
+    },
+    FkProbe {
+        constraint: "public.time_punch_location_group_items.time_punch_location_group_items_group_fk",
+        target: FkTarget::PunchLocationGroup,
+        statement: "INSERT INTO time_punch_location_group_items (tenant_id, group_id, work_location_id, side) \
+                    SELECT $2, $1::uuid, l.id, 'BOTH' FROM work_locations l WHERE l.tenant_id = $2 ORDER BY l.id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.time_punch_location_group_items.time_punch_location_group_items_work_location_fk",
+        target: FkTarget::WorkLocation,
+        statement: "INSERT INTO time_punch_location_group_items (tenant_id, group_id, work_location_id, side) \
+                    SELECT $2, g.id, $1::uuid, 'BOTH' FROM time_punch_location_groups g WHERE g.tenant_id = $2 \
+                    ORDER BY g.id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.time_punch_policy_overrides.time_punch_policy_overrides_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO time_punch_policy_overrides (tenant_id, employee_id, policy_id, set_by_membership_id) \
+                    SELECT $2, $1::uuid, p.id, $3 FROM time_policies p WHERE p.tenant_id = $2 ORDER BY p.id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.time_punch_policy_overrides.time_punch_policy_overrides_policy_fk",
+        target: FkTarget::TimePolicy,
+        statement: "INSERT INTO time_punch_policy_overrides (tenant_id, employee_id, policy_id, set_by_membership_id) \
+                    SELECT $2, e.id, $1::uuid, $3 FROM employees e WHERE e.tenant_id = $2 AND NOT EXISTS \
+                    (SELECT 1 FROM time_punch_policy_overrides o WHERE o.tenant_id = $2 AND o.employee_id = e.id) \
+                    ORDER BY e.id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.time_punch_policy_overrides.time_punch_policy_overrides_set_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO time_punch_policy_overrides (tenant_id, employee_id, policy_id, set_by_membership_id) \
+                    SELECT $2, e.id, p.id, $1::uuid FROM employees e JOIN time_policies p ON p.tenant_id = e.tenant_id \
+                    WHERE e.tenant_id = $2 AND NOT EXISTS (SELECT 1 FROM time_punch_policy_overrides o \
+                    WHERE o.tenant_id = $2 AND o.employee_id = e.id) ORDER BY e.id, p.id LIMIT 1",
     },
     // T-0237 (0066): whom an attendance policy covers.
     FkProbe {

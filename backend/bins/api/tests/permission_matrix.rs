@@ -4665,6 +4665,7 @@ async fn time_ids(
             .then(attendance::policies::ExcuseRules::builtin),
         punch_correction: (kind == attendance::policies::TimePolicyKind::PunchCorrection)
             .then(attendance::policies::PunchCorrectionRules::default),
+        punch_location: None,
         expected_version: None,
     };
     let policy = attendance::policies::manage::create(
