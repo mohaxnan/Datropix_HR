@@ -174,6 +174,8 @@ export function useStepActorLabel(roles?: readonly RoleView[] | null) {
       }
       case 'AUTO_APPROVE':
       case 'AUTO_REJECT':
+      case 'MAIN_DEPARTMENT_HEAD':
+      case 'BRANCH_MANAGER':
         return t(`actor.${step.actor}`);
       default:
         return t('actor.DEPARTMENT_HEAD');

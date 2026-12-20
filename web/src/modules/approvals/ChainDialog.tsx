@@ -371,6 +371,8 @@ function StepEditor({
   const timeouts = allowed.includes(step.on_timeout) ? allowed : [...allowed, step.on_timeout];
   const offered = actorChoices(money);
   const actors = offered.includes(step.actor) ? offered : [...offered, step.actor];
+  // T-0236: the two new head kinds explain whom they mean and what happens when there is nobody.
+  const headKind = step.actor === 'MAIN_DEPARTMENT_HEAD' || step.actor === 'BRANCH_MANAGER' ? step.actor : null;
   return (
     <fieldset className="flex flex-col gap-3 rounded-input border border-border p-3">
       <legend className="px-1 text-sm font-medium">{t('chains.step', { n })}</legend>
@@ -387,7 +389,11 @@ function StepEditor({
         </Button>
       </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <Field label={t('chains.stepActor')} hint={money ? t('chains.moneyNoAutoApproveHint') : undefined} error={error('actor')}>
+        <Field
+          label={t('chains.stepActor')}
+          hint={headKind ? t(`chains.actorHint.${headKind}`) : money ? t('chains.moneyNoAutoApproveHint') : undefined}
+          error={error('actor')}
+        >
           {(control) => (
             <Select {...control} name={`step-actor-${n}`} value={step.actor} onChange={(e) => onChange({ actor: e.target.value as StepActor })}>
               {actors.map((actor) => (
@@ -453,7 +459,15 @@ function StepEditor({
             {!last || step.if_no_actor === 'SKIP' ? (
               <Field
                 label={t('chains.ifNoActor')}
-                hint={last ? t('chains.ifNoActorLast') : step.actor === 'DIRECT_MANAGER' ? t('chains.ifNoActorManager') : undefined}
+                hint={
+                  last
+                    ? t('chains.ifNoActorLast')
+                    : step.actor === 'DIRECT_MANAGER'
+                      ? t('chains.ifNoActorManager')
+                      : headKind
+                        ? t(`chains.ifNoActorHead.${headKind}`)
+                        : undefined
+                }
                 error={error('if_no_actor')}
               >
                 {(control) => (
@@ -470,6 +484,8 @@ function StepEditor({
               </Field>
             ) : step.actor === 'DIRECT_MANAGER' ? (
               <p className="text-xs text-muted-foreground sm:col-span-2">{t('chains.ifNoActorManagerLast')}</p>
+            ) : headKind ? (
+              <p className="text-xs text-muted-foreground sm:col-span-2">{t(`chains.ifNoActorHeadLast.${headKind}`)}</p>
             ) : null}
           </>
         )}
