@@ -349,6 +349,245 @@ Default policy BLOCKED; new policy channels MOBILE only; radius 50–2000 defaul
 sessions; coordinates rounded to 1 m and kept only outside a fence; new rights `time.punch.self`, `time.punch.position.read`,
 `time.device.manage`.
 
+## PDPL note (O3)
+> claude-research, 2026-12-21. **Non-legal engineering reading**, not legal advice; the points marked **Counsel** go to a
+> Saudi-licensed lawyer (pdpl-checklist §14). Sources read in full on 2026-12-21: PDPL English text (S1 in
+> `knowledge/pdpl-checklist.md` §0, https://sdaia.gov.sa/en/SDAIA/about/Documents/PersonalDataProtectionLaw.pdf) and the
+> Implementing Regulation (S2, https://sdaia.gov.sa/en/SDAIA/about/Documents/ImplementingRegulation.pdf). The Arabic Umm
+> Al-Qura text binds; these are SDAIA translations. "L" = Law, "IR" = Implementing Regulation. Labor Law articles from
+> `knowledge/saudi-labor-rules.md` (R-DP-04, R-DP-06, HIGH). The Oct 2026 draft IR amendments: a search on 2026-12-21 found
+> commentary on the consultation only, no adoption notice (UNVERIFIED; checklist Q12), e.g.
+> https://www.akingump.com/en/insights/alerts/saudi-data-and-ai-authority-proposes-amendments-to-implementing-regulations-of-the-pdpl-10-key-proposed-changes.
+
+**Verdict.** The design fits the PDPL. Two changes are needed before S2 merges: the acknowledgement is not consent, and
+the notice must carry the full IR 4(1) list. The other points below are recommendations.
+
+**1. What the data is.**
+- A punch position is **personal data** (L 1(4): any data that may identify a person directly or indirectly).
+- It is **not sensitive data**. The closed list in L 1(11) (origin, belief, criminal record, biometric, genetic, health,
+  unknown parents) has no location. Because of that, legitimate interest (L 6(4)) is open to the controller. A selfie would
+  add biometric data and close that door (already out of scope).
+- **Roles.** The tenant company is the controller and we are its processor (pdpl-checklist §1). The legal basis, the notice
+  and the DPIA/LIA are the company's. The product ships defaults and templates the company can edit.
+
+**2. Legal basis to state (not consent).**
+- **(a) Verdict, matched location, distance, flags, device id:** basis `contract`, L 6(2), "implementation of a previous
+  agreement to which the Data Subject is a party". The employment contract makes the employer record attendance at the
+  place of work (working hours, Labor Law Art. 98 ff.; absence and lateness feed pay).
+- **(b) Raw coordinates of a non-inside punch:** basis `legitimate_interest`, L 6(4) + IR 16. The purpose is to verify an
+  exceptional punch and to detect attendance fraud. IR 16(2) names "disclosure of fraud operations" as a legitimate
+  interest. Conditions:
+  - IR 16(1): lawful purpose, balance with the employee's interests, no sensitive data, within his reasonable
+    expectations. The notice is what makes it "expected".
+  - IR 16(3): the company documents a balancing assessment (LIA) **before** processing. We ship a pre-filled LIA paragraph
+    in the attendance DPIA template.
+  - L 6(2) alone may cover (b) too. **Counsel C1:** is contract enough for the coordinates, and must the company's Work
+    Regulation (لائحة تنظيم العمل) mention location-checked self-punch?
+- **Why not consent.**
+  - Consent must be "given freely" (IR 11(1)(a)). That is doubtful between an employer and an employee.
+  - Consent can be withdrawn at any time (L 5(2), IR 12(1)), and processing must then stop (IR 12(3)). Attendance proof
+    could not survive a withdrawal.
+  - Consent is not needed at all when an L 6 case applies.
+- **Text for the notice (Arabic first, per the IR 4(1)(c) wording).** Draft for claude-ux:
+  «نقرأ موقعك مرة واحدة عند الضغط على تسجيل الحضور أو الانصراف، لتنفيذ عقد العمل (التحقق من الحضور في مكان العمل).
+  وإذا كان التسجيل خارج نطاق مواقع العمل نحتفظ بالإحداثيات للتحقق منه ومنع التلاعب (مصلحة مشروعة لصاحب العمل)».
+
+**3. Notice vs acknowledgement. Card changes C-1 and C-2 (must-do).**
+- **C-1.** §4 and S2 say the acknowledgement "records the employee's acknowledgement in the consent ledger".
+  - The ledger (spec ux/04 §2) is a ConsentRecord list. It has a "withdraw" action whose effect is "this use of the data
+    stops immediately".
+  - A record there would declare consent as the basis and offer a withdrawal the design cannot honour. That is
+    misleading, and L 11(2) forbids misleading collection.
+  - Store it as a **notice acknowledgement** instead: subject, notice key `time.self_punch`, text version, shown/acknowledged
+    at, channel. It has no withdraw action.
+  - Either a `kind = NOTICE_ACK` on the ledger (shown under its own label) or a small `privacy_notice_acks` table. claude-db
+    and claude-backend choose; the S2 endpoint wording changes accordingly.
+  - A new text version (for example a changed retention period) shows the notice again (IR 4(6) for any new purpose).
+- **C-2.** The notice must contain the IR 4(1) list, not only "what is read / kept / how long":
+  - (a) the company's identity and privacy contact;
+  - (b) the DPO contact, if any;
+  - (c) the legal basis and the purpose (above);
+  - (d) the retention period;
+  - (e) his rights (L 4: access, copy, correction, destruction) and how to use them;
+  - (g) that the position is **mandatory for a self-punch**, and the consequence of refusing (L 13(5)): he cannot
+    self-punch, and HR records his attendance by the other channels;
+  - recipients, and that the data stays in the Kingdom (L 13(4));
+  - (f) "how to withdraw consent" does not apply, so it is left out.
+  - Values (a), (b), (d) come from company settings and the data map, not hard-coded text.
+  - IR 4(5) adds items for "continuous monitoring": the protection measures. One position at a tap is not continuous
+    monitoring in our reading, but the extra line costs nothing. Add "how we protect it".
+  - Acknowledging is not agreeing. The button says «اطلعت» (I have read), not «أوافق» (I agree).
+- L 12 (privacy policy before collection): the company's employee privacy policy must list self-punch positions. Our policy
+  template gains one line, generated from the data-map rows.
+
+**4. Minimisation: is "no coordinates inside a fence" enough?**
+- Yes, it is the core of it: the location id proves the place (L 11(3), IR 19(1)-(2): collect and keep the minimum per
+  purpose, with a data map).
+- **(should)** Round to **4 decimals (≈ 11 m), not 5 (≈ 1 m).**
+  - The accuracy gate accepts up to 100 m (default), so 1 m precision is false precision.
+  - 11 m still shows which building or client site he was at.
+  - This is a design choice, not a legal rule.
+- **(should)** In `ANYWHERE` with few or no fences, every punch of a field employee is "outside". The table then becomes a
+  twice-a-day location history for 180 days, which is the heaviest case.
+  - Add a policy flag `keep_outside_position` (default **true**) so a company that will not review positions keeps none.
+  - Name this case in the DPIA.
+- **(must, already in the card, add a test)** Coordinates never in logs. The request body of `POST /v1/me/punches`
+  carries lat/lng. Add an S2 test that the HTTP tracing layer and error reports do not record the body, and that 422
+  refusals (which store nothing) do not log the position either.
+- **(note)** `distance_m` + nearest location name on an outside punch is coarse location data kept as long as the punch.
+  That is acceptable as part of the attendance record. List it in the data map as `PII`, basis `contract`, retention =
+  attendance records, and do not leave it out of the map.
+- Device rows already avoid IMEI/serial/advertising id and keep `last_seen_on` as a date, which is good minimisation.
+
+**5. Retention: keep 180 days as the default and maximum.**
+- PDPL sets no number. L 11(4), L 18(1) and IR 8(1)(b) require destruction without undue delay once the purpose ends.
+- The purpose here is to settle an exceptional punch, including the disciplinary path it can open. That path is bounded by
+  the Labor Law:
+  - a charge within **30 days** of discovery (Art. 69);
+  - the penalty within **30 days** after the investigation ends (Art. 69);
+  - the employee's grievance within **30 days**, the employer's answer within **15**, and an objection before the labor
+    court within **30** (Art. 72 as amended 2025; model Work Regulation Art. 71).
+  - In total that is roughly 135 days plus the investigation itself. **180 days covers the full chain from the punch date**
+    with a small margin. A shorter period (for example 90) could destroy the proof while a grievance is still open.
+- Past 180 days the purpose has lapsed.
+  - A case that is actually opened is kept by a **legal hold** (L 18(2)(b): data tied to a case before a judicial
+    authority is kept until it ends).
+  - The card's per-employee hold already does this. Prefer letting the hold be placed from the disciplinary or grievance
+    record of that punch.
+- **(should)** Make it a company setting `time.punch.position.retention_days`, range **30–180**, default **180**, so a
+  company may keep less but never more. The notice shows the company's value.
+- **Counsel C2:** does any MHRSD or GOSI rule set a minimum keeping period for attendance evidence? Checklist Q13 is still
+  open. It would affect the attendance record, not the raw coordinates.
+
+**6. DPIA.**
+- IR 25(1)(c) requires a DPIA for processing that "by [its] nature require[s] continuous monitoring" or uses "new
+  technologies".
+- Geofenced punching is arguably one or both. **Counsel C3:** is a DPIA mandatory for it?
+- Either way, pdpl-checklist §9 already plans an attendance/mobile DPIA template. Add self-punch positions to it, together
+  with the LIA of §2(b) and the `ANYWHERE` case.
+
+**7. Card changes, in short** (for claude-ux / claude-orch; I edited only this section):
+1. **C-1 (must, S2):** a notice acknowledgement, not a consent-ledger entry, and no withdraw action.
+2. **C-2 (must, S2 + W2):** notice content per IR 4(1) + L 13 as in §3, values from settings, «اطلعت» button.
+3. **(must, S2)** a test that no position reaches logs, traces or error reports, refusals included.
+4. **(should, S1/S2)** round to 4 decimals (≈ 11 m).
+5. **(should, S2/S4)** `time.punch.position.retention_days` 30–180, default 180.
+6. **(should, S2)** policy flag `keep_outside_position`, default true.
+7. **(should, S4)** data-map rows:
+   - coordinates: basis `legitimate_interest`, purpose "verify an exceptional punch / prevent attendance fraud";
+   - verdict, distance and location: basis `contract`;
+   - plus a legal hold placeable from a disciplinary or grievance record.
+8. **(Owner O3)** answer "yes, 180 days" stands, with the reasoning of §5. S1 does not depend on any of the above. Only
+   S2, S4 and W2 do.
+
+## Security review (design)
+> claude-security, 2026-12-21, design-level threat review before S2/S3 start (S1 in build). Read: this card at main
+> 8cb26c67, the PDPL note above (not repeated here), `bins/api/src/{middleware.rs,throttle.rs,routes/me.rs}`,
+> `migrations/{0004,0040,0041}`, `crates/access/src/scope.rs`, `crates/approvals/src/engine.rs`. Static design reading only.
+> **B** = blocks the slice's merge in review (fast-lane classes: other company's data, a way round a right / policy /
+> binding check, data loss or personal data shown to someone without the right). **H** = hardening, goes to T-0116 when the
+> slice merges. Each line is written as a test the builder can add.
+
+**Findings that change the design (read first)**
+- **F1 — the channel is chosen by the client.** `POST /v1/me/punches` takes `channel` from the body, and `sessions` (0004)
+  has no client kind. A browser session can send `channel: "MOBILE"` with an invented `X-Device-Key`: it then passes a
+  MOBILE-only policy, and with binding on, the first-bind rule binds the browser as "his phone". Fix: the channel is derived
+  on the server from the session (a client kind written at sign-in from the OIDC client, web vs app); the body field must
+  match it or the punch is refused. Until app sessions exist (Phase 5) every `MOBILE` punch is refused `CHANNEL_NOT_ALLOWED`.
+- **F2 — `BLOCK_APP` keyed on the header can be skipped.** §5/S3 apply `BLOCK_APP` only to requests that *carry*
+  `X-Device-Key`; an app session that drops the header is treated as web. Fix: `BLOCK_APP` and `BLOCK_PUNCH` key on the
+  session's client kind; an app session without a valid key is `DEVICE_NOT_BOUND`. `BLOCK_APP` also covers every
+  authenticated route an app session calls (inbox, tasks, approvals), not only `/v1/me/*`.
+- **F3 — the idempotency key must be scoped to the employee.** The only existing pattern (0041) is unique per tenant. A
+  per-tenant key that "returns the first answer" would hand one employee another's punch answer (time, place, distance).
+- **F4 — position, accuracy and `mocked` are claims, not proof.** Browser devtools and any HTTP client can send any point
+  with `accuracy_m: 5`, `mocked: false`. The fence check stops casual misuse only; the UI and the policy screen must not
+  call a punch "verified". Real proof needs app attestation (Play Integrity / App Attest), an external service → Owner
+  question for M1, not this card.
+- **F5 — S4 depends on parts that do not exist yet.** No per-employee legal hold (only `files.legal_hold`, 0040), no consent
+  ledger / notice table, no data-map seed in the code today. S4 cannot "skip held rows" against nothing: build the hold
+  (or the link to an open correction / violation) in S4 or before it.
+
+**S1 — fences, punch columns, groups, policy kind**
+| ID | Control (testable) | |
+|---|---|---|
+| S1-1 | RLS ENABLE + FORCE + `tenant_isolation` on `time_punch_positions`, `time_punch_location_groups`, `…_items`, `time_punch_policy_overrides`; isolation suite reads/writes B-rows from A → 0 rows / refused. | B |
+| S1-2 | Every new reference is a composite FK `(tenant_id, id)`: `time_punches.work_location_id`, `device_id` (S3), group items → `work_locations`, override → `time_policies`, positions → `time_punches`. FK probe with another tenant's id gives the same error as a random id (no oracle). | B |
+| S1-3 | Fence PUT/DELETE, group CRUD, override PUT/DELETE, `…/punch-policy/effective`: right + data scope on the employee / location; out of scope or other tenant → 404; permission-matrix rows. | B |
+| S1-4 | Positions table: no UPDATE grant; the runtime role is not BYPASSRLS; no SECURITY DEFINER function reads it. | B |
+| S1-5 | Fence change audited with before/after (company coordinates may be in audit); punch-side audit events carry ids, verdict, flags only (test greps the event JSON for `latitude`). | B |
+| S1-6 | Override names a policy of kind `PUNCH_LOCATION` only (else 400); fence edit needs the HR-level right, not a location manager's scoped right (a manager could otherwise widen a fence to 2000 m around any place). | H |
+
+**S2 — the self-punch**
+| ID | Control (testable) | |
+|---|---|---|
+| S2-1 | F1: channel from the session's client kind; body `channel` ≠ session kind → 422 `CHANNEL_NOT_ALLOWED`; `MOBILE` refused while no app session kind exists. | B |
+| S2-2 | Every decision is the server's: body has no `employee_id`, `verdict`, `location_id`, `punched_at`; unknown fields → 400 (`deny_unknown_fields`); the punch always lands on the caller's own employee; a member with no employee → no row. | B |
+| S2-3 | F3: `Idempotency-Key` required (missing / not a uuid → 400); stored on the punch with a unique index `(tenant_id, employee_id, idempotency_key)`; same key from another employee is a separate key; same key + different body → 422 `IDEMPOTENCY_KEY_REUSED`. | B |
+| S2-4 | `punched_at` = server clock (DB `now()`), never from the client; `captured_at` older than 120 s **or more than 30 s in the future** → `STALE_POSITION`; `captured_at` is not stored. | B |
+| S2-5 | Input bounds: lat −90..90, lng −180..180, finite numbers only, `accuracy_m` > 0 and ≤ 10 000; else 422 before any DB call (a NaN would make every distance test false and every CHECK fail as 500). | B |
+| S2-6 | No position in logs, traces, error reports, metrics labels or 4xx bodies: log-capture test over a 201, every 422 code and a 400 JSON rejection (serde messages echo values — use a fixed message). | B |
+| S2-7 | `GET /v1/time/punches/{id}/position`: `time.punch.position.read` **and** data scope on the punch's employee; out of scope / other tenant / none kept → 404 (one answer, no oracle); every 200 writes audit `time.punch.position.viewed` (actor, punch id, employee id; no coordinates). | B |
+| S2-8 | Punch lists, day view, month sheet, exports, notifications, e-mails never carry lat/lng (contract test: no `latitude` property outside the position endpoint and `punch-status.allowed_locations`). | B |
+| S2-9 | CSRF: a cookie session without `X-CSRF-Token` → 403 on `POST /v1/me/punches` and the notice acknowledgement (no exemption added to `middleware.rs`). | B |
+| S2-10 | Settings `time.self_punch.*` writable only with `time.shift.manage` (a generic settings writer without it → 403); changes audited. | B |
+| S2-11 | Rate limit keyed on the membership, not the client IP (one office shares one IP); reuse `governor` as in `throttle.rs`. Note: the limiter is per api process (limit × processes). | H |
+| S2-12 | Plausibility flags (record, do not refuse): impossible travel since the last punch (> 200 km/h), the same coordinates repeated exactly on different days, accuracy reported as exactly round numbers; HR filter on the flag. | H |
+| S2-13 | Minimum gap between two punches of the same direction (e.g. 60 s) → 409 `TOO_SOON` (double taps with two keys). | H |
+| S2-14 | `OUTSIDE_FENCE.nearest` only among the locations his policy allows (no probing of other fences); managers see the verdict, and distance only with HR rights (a field employee's distance to the office twice a day is a coarse track). | H |
+
+**S3 — device binding**
+| ID | Control (testable) | |
+|---|---|---|
+| S3-1 | F2: `BLOCK_APP` / `BLOCK_PUNCH` decided by the session's client kind; app session with no / malformed key → `DEVICE_NOT_BOUND`; `BLOCK_APP` covers every authenticated route of an app session except an explicit allow-list (own devices, binding request create/withdraw, sign-out). A test walks the router: any new route is blocked by default. | B |
+| S3-2 | Key format checked (32 bytes, base64url, else 400); only the hash stored; the key and its hash never in logs, audit, approval payloads or API answers (log-capture + DB read test). | B |
+| S3-3 | One ACTIVE device per employee and one ACTIVE `key_hash` per tenant enforced by partial unique indexes; two parallel first-bind requests with different keys → exactly one ACTIVE (concurrency test). | B |
+| S3-4 | Lookup by key only inside the caller's tenant under RLS; no API takes a key / hash / device id and returns its owner; `DEVICE_BOUND_TO_OTHER` body has no name, employee id or device id. | B |
+| S3-5 | Binding request: the hash comes from the request's own `X-Device-Key`, never from the body; refused at creation when that key is ACTIVE for someone else; re-checked at approval under row lock (bound elsewhere meanwhile → request fails closed, nothing changes). | B |
+| S3-6 | The requester never decides his own binding request (engine rule, spec §6) — test with a chain where he is his own manager. | B |
+| S3-7 | HR list / release: `time.device.manage` + data scope; out of scope → 404; release reason required, audited; `time.device_binding.mode` writable only with `time.device.manage`. | B |
+| S3-8 | Store `SHA-256(tenant_id ‖ key)` (or HMAC with a per-tenant key) so the same phone in two companies is not linkable in a DB dump. | H |
+| S3-9 | First bind and every rebind: audit + a notice to the employee ("a phone was linked to your account"), so a colleague who signs in first with his password is seen. `DEVICE_BOUND_TO_OTHER` attempts counted per employee and shown to HR. | H |
+| S3-10 | W1 warns when the `time.device_binding` chain has an `AUTO_APPROVE` step (binding then means nothing). Binding requests limited (one open + 3 per day). | H |
+
+**S4 — retention and data map**
+| ID | Control (testable) | |
+|---|---|---|
+| S4-1 | F5: a position is not deleted while a hold exists (per-employee hold, or an open punch correction / violation tied to that punch); test with held and not-held rows. | B |
+| S4-2 | Every deleted position id goes to the deletion ledger (ADR-0013 A1.8); restore drill replays it: a restored backup does not bring the coordinates back. | B |
+| S4-3 | The job runs per tenant under that tenant's context with the normal app role (no BYPASSRLS); if a definer function is used: fixed `search_path`, no row input, deletes only `purge_after < current_date`, EXECUTE only for the job role; audit with counts only. | B |
+| S4-4 | DSR export of employee X contains X's positions only (isolation test with two employees and two tenants). | B |
+| S4-5 | Retention setting 30–180 (PDPL note item 5) clamps `purge_after` at write; a lowered setting also shortens rows already kept (next run). | H |
+
+**W2 — employee punch in the browser**
+| ID | Control (testable) | |
+|---|---|---|
+| W2-1 | Position only in the POST body: never in a URL, query string, `localStorage` / `IndexedDB`, analytics or an error reporter (e2e asserts the request URL and storage). | B |
+| W2-2 | Geolocation asked only after the button tap (no watch, no `watchPosition`, no prefetch on page load); `maximumAge: 0`. | B |
+| W2-3 | `Permissions-Policy: geolocation=(self)` on the web app, so no embedded third-party frame can read the position. | H |
+| W2-4 | The chip and texts never say "verified location" for a web punch (F4). | H |
+
+**M1 — phone app (Phase 5)**
+| ID | Control (testable) | |
+|---|---|---|
+| M1-1 | Foreground permission only: no `ACCESS_BACKGROUND_LOCATION`, no `UIBackgroundModes: location`, no `expo-task-manager` location task (CI check on `app.json` / the built manifest). | B |
+| M1-2 | Device key in `expo-secure-store` with `WHEN_UNLOCKED_THIS_DEVICE_ONLY` and excluded from Android Auto Backup, so a backup restored on a new phone does not clone the binding. | B |
+| M1-3 | Key sent only over TLS in `X-Device-Key`; never logged, never in crash reports. | B |
+| M1-4 | App attestation (Play Integrity / App Attest) and a device-held key pair that signs each punch instead of a bearer key: Owner question (external services) before M1. | H |
+| M1-5 | Certificate pinning for the API host. | H |
+
+**Manager tracking (across slices).** One position per tap, no endpoint takes a position except `POST /v1/me/punches`, no
+"ask for location" push, no background location (M1-1), raw coordinates only with `time.punch.position.read` and every
+read audited (S2-7). Remaining risk: a company can grant that right to managers and run `ANYWHERE` without fences, which
+keeps two positions a day per field employee for 180 days — the PDPL note's `keep_outside_position` flag and the DPIA cover
+it; also H: alert HR admins when one reader opens more than 50 positions in a day.
+
+**Blockers per slice, short:** S1: S1-1..5 · S2: S2-1..10 (F1 channel from session, F3 idempotency per employee, position
+read right + scope + audit, no coordinates in logs / lists) · S3: S3-1..7 (F2 block by session kind, all routes; one ACTIVE
+per employee and per key; key never stored or shown) · S4: S4-1..4 (hold, deletion ledger, no BYPASSRLS) · W2: W2-1..2 ·
+M1: M1-1..3. Card text to change (by the card owner): §1/§5/S2/S3 "channel" and the `BLOCK_APP` middleware sentence (F1,
+F2); S2 Idempotency-Key sentence (F3); S4 dependency (F5).
+
 ## Evidence
 - Card only, no code. Reading list: main 9a99a689 — `backend/migrations/{0019,0033,0046,0066,0067,0068}`,
   `backend/crates/attendance/src/{punches.rs,policies/**,corrections.rs}`, `backend/bins/api/src/routes/people_file.rs`,

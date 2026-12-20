@@ -161,7 +161,14 @@
   Core idea: a punch inside a fence keeps no coordinates; the location id is the proof.
   Tip: today `work_locations` has no coordinates and `time_shift_assignments` no place; `time_punches.source` is MANUAL/IMPORT.
 
+- 2026-12-21 T-0243: web card `tasks/active/T-0243_employee-list-and-groups-web.md` for T-0239 (list) + T-0240 (groups 2).
+  W1 cards/states/filters/sort/paging, W2 protected columns + download, W3 saved views, W4 managers + UNDER_EMPLOYEE +
+  CUSTOM_FIELD + summary, W5 salary (waits S1 pay column). Server asks S1–S6. T-0210 still locks web/src/modules/people/**.
+  Tip: counts DOCUMENTS / never-signed-in count only people at work → the card filter must add employment_state=ACTIVE.
+  Tip: list 403 on `columns` names no column → offer protected columns from can() + the page's `limited`.
+
 ## 8. Messages from orch
+- 2026-12-21 T-0243 card (list + groups web) on main 130619ce: docs only, own worktree, PR, merge if CI green.
 - 2026-12-21 T-0242 card (self-punch parity) on main 9a99a689: docs only, own worktree, PR, merge myself if CI green.
 - 2026-12-12 wave-1 parity specs (Owner: "demo of a demo" → depth first): one spec per card in specs/ux, cards
   T-0143…T-0147 in backlog, commit per spec, push once, one PR, don't merge, decide defaults and record them.
