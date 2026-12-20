@@ -1199,3 +1199,17 @@
   `companyRead/companyWrite` false → 403); `linkGroupsToApprovals(groups, approvals)` gives `/uses` and `ApprovalsDb.groupIds`.
 - Tests with many options + a debounced preview need `vi.setConfig({ testTimeout: 30_000 })`; wait for the region
   (`inPreview`), never `within(getByRole(...))` before the page has loaded.
+
+## 75. 2026-12-20 — T-0238 web: the company's own employee fields (IN REVIEW, PR #577, branch `task/T-0238-web`)
+- `people/fields/`: `fieldsModel.ts` (THE rules: rights `mayRead`/`mayWriteValues`/`mayDefine`, `readNumber` decimal text,
+  definition form `validateField`/`toFieldInput`/`toFieldUpdate`/`fieldRefusals`, `movePlan` (free position = 1 PUT, else swap),
+  values `draftOf`/`readDraft`/`valuesPlan`/`valueRefusals`/`valueText`, list `fieldColumn` = `field:<uuid>`,
+  `customColumnsParam`, conditions `readCondition`/`conditionsFromText`/`conditionsText`, `refusedListFields`).
+- Pages: `FieldsPage` (`/people/fields`, hub link `employee_fields` under ORG), `FieldDialog`, `EmployeeFieldsTab` (file tab
+  `fields`, loads on opening), `FieldConditions` (inside `MoreEmployeeFilters` via its new `children`).
+- List: `ShownColumn = ListColumn | FieldColumn` in `listModel`; `EmployeeFilters.custom_filters` (JSON text, normalised in
+  `filtersFromUrl`); `fileColumns` keeps only standard codes, field ids go as `custom_columns` (the file puts them last).
+- Mock: `mocks/customFieldsMock.ts` (`PeopleDb.customFields`; `personalRead`/`personalWrite` knobs play the caller's rights;
+  seeds: SIZE choice held by employees 0 and 1, HOUSING personal yes/no, YEARS required number).
+- Traps: a `required` Field's label text ends with " *" → `getByLabelText(/…/)`; FormDialog has two «إلغاء» buttons
+  (Radix X) → Escape; JSON "both added at the end" conflicts = close the HEAD block with `}` + `},` and drop the markers.
