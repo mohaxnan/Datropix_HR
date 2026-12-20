@@ -223,3 +223,5 @@ my notebook, my daily report.
   group (no entity) → G7a. In review; not merged.
 - 2026-12-20 claude-qa: fast-lane review of PR #571 (slice 3 server) @ aff7155d → APPROVE, merged locally (noreply, --no-ff)
   onto f6465808; review reports/reviews/PR-571_T-0236-s3-server_review.md; backlog q571-1..3. Card stays ACTIVE (later slices).
+- 2026-12-20 claude-qa: fast-lane review of PR #573 (slice 3 web) @ b0343daa → APPROVE, merged locally (noreply, --no-ff)
+  onto 924a0602; review reports/reviews/PR-573_T-0236-s3-web_review.md; backlog q573-1..4. Card stays ACTIVE (later slices).
