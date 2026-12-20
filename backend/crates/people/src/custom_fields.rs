@@ -429,7 +429,7 @@ pub struct CustomFieldDeletion {
 
 /// A value: exactly the member of the field's type is set (`option_ids`: one id for a single choice,
 /// one or more for a multi choice).
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(deny_unknown_fields)]
 pub struct CustomFieldValue {
@@ -563,7 +563,7 @@ pub struct CustomFieldCondition {
 }
 
 /// The value of a chosen column of the employee list; null = empty.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct EmployeeCustomValue {
     pub field_id: Uuid,
@@ -866,7 +866,7 @@ fn checked_options(
                 check.fail(&format!("options[{index}].id"), "NOT_FOUND");
                 continue;
             }
-            None => Uuid::new_v4().to_string(),
+            None => Uuid::now_v7().to_string(),
         };
         if !seen_ids.insert(id.clone()) {
             check.fail(&format!("options[{index}].id"), "DUPLICATE");
@@ -1136,7 +1136,7 @@ async fn write_value(
     value: Option<&Value>,
     exists: bool,
 ) -> Result<(), AppError> {
-    let tenant = tx.tenant().tenant_id.as_uuid();
+    let tenant: Uuid = *tx.tenant().tenant_id.as_uuid();
     let done = match (value, exists) {
         (None, _) => sqlx::query(
             "DELETE FROM employee_field_values WHERE tenant_id = $1 AND employee_id = $2 AND field_id = $3",
@@ -1437,7 +1437,7 @@ pub fn display_ar(field: &CustomField, value: Option<&CustomFieldValue>) -> Opti
             .map(|ids| ids.iter().filter_map(choice).collect::<Vec<_>>().join("، ")),
         CustomFieldType::YesNo => value
             .yes
-            .map(|yes| if yes { "نعم" } else { "لا" }.to_owned()),
+            .map(|yes| String::from(if yes { "نعم" } else { "لا" })),
     }
 }
 
@@ -1739,7 +1739,7 @@ mod tests {
 
     #[test]
     fn list_parameters_are_parsed_or_refused() {
-        let id = Uuid::new_v4();
+        let id = Uuid::now_v7();
         let filters = format!(r#"[{{"field_id":"{id}","test":"IS","yes":true}}]"#);
         let query = ListQuery::parse(Some(&filters), Some(&format!("{id}"))).expect("parsed");
         assert_eq!(query.conditions.len(), 1);
