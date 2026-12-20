@@ -21,8 +21,11 @@ export function ColumnPanel<Id extends string>({
   /** Every column of this table in its standard order. */
   offered: readonly Id[];
   labelOf: (id: Id) => string;
-  /** Parts of the hidden columns under a title of their own; the rest stands under "Hidden columns". */
-  hiddenGroups?: ReadonlyArray<{ key: string; label: string; has: (id: Id) => boolean }>;
+  /**
+   * Parts of the hidden columns under a title of their own; the rest stands under "Hidden columns".
+   * `max` = at most this many of the group may be shown: `note` says so, and once full its boxes are closed.
+   */
+  hiddenGroups?: ReadonlyArray<{ key: string; label: string; has: (id: Id) => boolean; max?: number; note?: string }>;
   /** `hidden` = the column that has just been taken away. */
   onChange: (next: Id[], hidden: Id | null) => void;
   onReset: () => void;
@@ -43,8 +46,14 @@ export function ColumnPanel<Id extends string>({
   const hidden = offered.filter((id) => !shown.includes(id));
   const own = hiddenGroups ?? [];
   const groups = [
-    { key: 'columns', label: t('columns.hidden'), ids: hidden.filter((id) => !own.some(({ has }) => has(id))) },
-    ...own.map(({ key, label, has }) => ({ key, label, ids: hidden.filter(has) })),
+    { key: 'columns', label: t('columns.hidden'), ids: hidden.filter((id) => !own.some(({ has }) => has(id))), note: undefined, full: false },
+    ...own.map(({ key, label, has, max, note }) => ({
+      key,
+      label,
+      ids: hidden.filter(has),
+      note,
+      full: max !== undefined && shown.filter(has).length >= max,
+    })),
   ].filter(({ ids }) => ids.length > 0);
 
   function set(id: Id, on: boolean) {
@@ -58,7 +67,9 @@ export function ColumnPanel<Id extends string>({
     setSaid(t('columns.movedTo', { name: labelOf(id), n: next.filter((one) => offered.includes(one)).indexOf(id) + 1, of: shown.length }));
     setFollow({ id, part: step === 1 ? 'later' : 'earlier' });
   }
-  const box = (id: Id, on: boolean) => <CheckboxField name={`column-${id}`} label={labelOf(id)} checked={on} onChange={(next) => set(id, next)} />;
+  const box = (id: Id, on: boolean, closed = false) => (
+    <CheckboxField name={`column-${id}`} label={labelOf(id)} checked={on} disabled={closed} onChange={(next) => set(id, next)} />
+  );
 
   return (
     <fieldset ref={ref} className="basis-full rounded-card border border-border bg-card p-4 text-sm">
@@ -90,11 +101,16 @@ export function ColumnPanel<Id extends string>({
           </li>
         ))}
       </ol>
-      {groups.map(({ key, label, ids }) => (
-        <div key={key} role="group" aria-label={label} className="mt-3">
+      {groups.map(({ key, label, ids, note, full }) => (
+        <div key={key} role="group" aria-label={label} aria-describedby={note ? `columns-note-${key}` : undefined} className="mt-3">
           <p className="font-medium text-muted-foreground" aria-hidden="true">{label}</p>
+          {note ? (
+            <p id={`columns-note-${key}`} className={full ? 'text-warning-fg' : 'text-muted-foreground'}>
+              {note}
+            </p>
+          ) : null}
           <div className="flex flex-wrap gap-x-6">
-            {ids.map((id) => <div key={id} data-column={id}>{box(id, false)}</div>)}
+            {ids.map((id) => <div key={id} data-column={id}>{box(id, false, full)}</div>)}
           </div>
         </div>
       ))}
