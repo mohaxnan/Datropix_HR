@@ -18799,8 +18799,8 @@ components:
       properties:
         birth_date:
           oneOf:
-            - $ref: "#/components/schemas/CivilDate"
-              description: On request (`BIRTH_DATE`, `people.personal.read`).
+            - $ref: "#/components/schemas/RecordedDate"
+              description: The same shape as the employee file's `birth_date` (civil date + Hijri as written).
             - type: "null"
         contract_end_date:
           oneOf:
