@@ -1,0 +1,124 @@
+# T-0244 — Payroll run at parity: summary, reopen, cell-edit right, background actions, period order, exclusions
+
+| Field | Value |
+|-------|-------|
+| Phase | Phase 4 — Core HR (parity slices) · `phases/ROADMAP_CORE_HR.md`, Payroll |
+| Deliverable | payroll: the gaps of the run lifecycle and run screen against the reference product, as ordered build slices |
+| Role | claude-backend (each slice server first) → claude-web; claude-db for every migration; claude-research for official file layouts |
+| Owner | _(unclaimed)_ |
+| Status | BACKLOG (gap analysis written by claude-research 2026-12-21; nothing built) |
+| Priority | P1 |
+| Depends on | T-0121, T-0150, T-0185, T-0198, T-0235 (all DONE). Slice-level dependencies are in each slice. |
+| Reviewer | claude-qa (never the owner); payroll slices also need Owner sign-off (PROTOCOL §7) — routine ones decided by claude-orch under the 2026-12-11 delegation |
+| Branch | task/T-0244-s<N>-<slug> (one branch per slice) |
+| Created / Started / Done | 2026-12-21 / — / — |
+| Source | (private: Datropix_HR-private/ai-workspace/knowledge/jisr/live/22-payroll-run.md) · (private: Datropix_HR-private/ai-workspace/knowledge/jisr/understanding/payroll.md) — features only, our own design; nothing from there is copied here |
+
+## Goal
+A payroll officer runs the month in our product with nothing missing that the reference product's run offers:
+a summary that approvers read in one glance, a controlled and audited way to reopen a locked run, a separate right
+to edit amounts in the table, long actions that never time out or run twice, months that close in order, and
+every left-out employee named with a reason.
+
+## Gap table (code read at main `8cb26c67`, nothing run)
+Legend: **have** = built and tested · **partial** = the core exists, a named piece is missing · **missing**.
+
+| # | Point | Verdict | What we have (code) | What is missing | Slice |
+|---|-------|---------|---------------------|-----------------|-------|
+| 1 | Run stages and statuses (calculate → review → pay) | **partial** | `DRAFT → CALCULATED → REVIEWED → APPROVED → LOCKED` (`backend/migrations/0020_payroll.sql:76`, trigger `payroll_runs_check_status`; `0032` adds APPROVED → CALCULATED); `RunStatus` in `backend/crates/payroll/src/runs.rs:78`. "Changes required" = approval RETURNED → run back to CALCULATED (`decision.rs`, T-0185; `web/src/modules/payroll/ReturnedRun.tsx`). Paid / handed over / received / carried is tracked **per employee** (`0056`, `0057`, `0063`, `payments.rs`), not on the run. Steps of the month: `GET /v1/payroll/months/state` (`month.rs`). | A **skipped** month; a run-level **paid / completed** reading (derived from the per-employee places, not a stored status); an explicit three-stage reading (calculate / review / pay) on the run read model; a LOCKED run can never be reopened (see 9). | S2, S5, S7 |
+| 2 | Approval reuses our approvals engine, no fixed approver | **have** | Request kind `payroll_run` (`backend/crates/approvals/src/kinds.rs:171`, `money: true`, decision job `payroll.run.decided`, `on_returned: true`); the chain is the company's own (designer, T-0147 / T-0236): ordered steps, conditions on totals, reminders (`approvals/src/remind.rs`, T-0206), return for changes (T-0185), timeout rules; sending submits in the same transaction (`runs.rs:2176 review_with`). Screen: `ApprovalProgress.tsx`. | Nothing in the engine. Keep. (Only: the summary of S1 should be what an approver reads.) | — |
+| 3 | Attendance review as a separate gate before payroll (and before final / vacation settlements) | **partial** | The company picks the source (`payroll.attendance_source`: CONFIRMED sheet / LIVE / NONE, `attendance_month.rs`); with CONFIRMED an open sheet makes the calculation a trial and sending is refused (409 `ATTENDANCE_NOT_CONFIRMED` / `ATTENDANCE_CHANGED`, `runs.rs` doc of `review_with`; sheet confirmation `0042`). Final settlement refuses while attendance differences are open (`backend/crates/eos/src/settlements.rs:201`). | The sheet is confirmed by one click of one right, not reviewed through an **approval chain** (ordered reviewers, return, reminders); no gate for **leave pay in advance** (T-0205 not built); final settlement checks differences, not a confirmed sheet of its last month. | S6 |
+| 4 | Heavy actions as background jobs with idempotency keys | **partial** | PostgreSQL job queue (`backend/crates/jobs`, ADR-0010); the approval decision is applied by a job (`decision.rs`, idempotent by row lock); bulk entries carry a client key (`runs.rs:753 stored_with_bulk_key`, `:989 entry_with_key`); external writes have `IdempotencyKey` (`jobs/src/external.rs`). Calculate / send / lock run **inside the HTTP request** (409 `PAYROLL_BUSY` after retries, T-0223). | Calculate, send, lock, reopen, PDF-of-all-payslips and exports as **queued operations**: `Idempotency-Key` header, `202` + operation id, a status read, the screen polls. No `202` pattern exists in `contracts/openapi.yaml` yet. | S4 |
+| 5 | Company-defined pay items fed by leave, absence, overtime, loans, violations, assets, expenses, GOSI | **partial** | Recurring components effective-dated (`components.rs`, `payroll_pay_components`); the company's own entry names with legal basis, rename / stop / join (`company_names.rs`, `entry_names.rs`, `0041`, `0044`, `0054`); kinds ADDITION / DEDUCTION / OVERTIME (`0020:156`). Feeders: unpaid and sick leave (`leave::payroll`, `sick_review.rs`), absence and late (`attendance_month.rs`, `calc.rs`), overtime Art. 107 (`overtime.rs`), loans (`inputs.rs`, eos loans `0021`/`0036`), violations (`discipline::payroll`, caps `0024`), custody damage (`custody_damage.rs`, `0059`), GOSI (`gosi.rs`, rates as data), corrections of earlier months (`corrections.rs`). | **Expenses** feed (T-0177, backlog). A company-defined **category** per item (earning / addition / deduction) used by the summary and exports is implicit in the kind, not a setting. | (T-0177) |
+| 6 | Run summary by item type, payment method, full / part time, and vs last month | **partial** | Group and per-item totals that add up to the run (`columns.rs:70 RunGroupTotals`, T-0235); comparison with the previous month per person (`payslips.rs:903-1010`, `GET …/comparison`); payment method on the table row: only `BANK_TRANSFER` / `NO_BANK_ACCOUNT` (`payslips.rs:271`). | One **summary** read: totals + per item, per payment method (count + net), per employment kind, included / left-out counts, previous run's totals and the change. People has no part-time field (only `weekly_hours` on the contract, `0015_people_core.sql:168`) and no cash / international payment method. "Why the total changed" belongs to T-0204 slice 1. | S1, S8 |
+| 7 | Exclusions with reason; exports PDF / Excel / WPS / Mudad / GOSI; test payroll | **partial** | Before the run: who will not be paid, or not rightly, with the place to fix it (`month.rs check`, `GET /v1/payroll/months/check`); bank file skips with a reason (`wps.rs:40 SkipReason`); salary carried to a later run (`carry.rs`, `0063`). Exports: run table Excel (`run_table.rs`, rust_xlsxwriter), payslip PDF one / many (`payslip_pdf.rs`, Typst), WPS SIF (`wps.rs`; the user uploads it to the bank / Mudad himself, `wps.rs:5`). A dry run that always rolls back (`month.rs check`). | Left-out people **stored on the run** with a typed reason and counted in the summary; a **manual salary hold** with a reason; run **summary PDF**; **GOSI** monthly file and a **Mudad**-specific layout (official layouts UNVERIFIED — research first); a **trial run** that can be calculated and exported but never sent (before a company's first live month). | S7, S8, S9 |
+| 8 | Editable payroll table with a cell-edit permission, every edit audited | **partial** | A cell opens its entries and edits them in place (`web/src/modules/payroll/CellEntriesDialog.tsx`, `RunTableView.tsx`); entries carry `version` (409 `STALE_VERSION`) and every write is audited (`runs.rs:55-57 ENTRY_CREATED/UPDATED/DELETED`). Gated by `payroll.run.manage` (`backend/crates/access/src/catalog.rs:109`). | A **separate right** to change amounts in the table (an officer who prepares the run is not always the one who may change money); the audit row should say the change came from a table cell. "What happened on this run" (per-run activity) is T-0201 slice 3 — not repeated here. | S3 |
+| 9 | Who may reopen a confirmed (locked) run | **missing** | A LOCKED run never changes (`0032` trigger first line); a wrong locked payslip is fixed by a correction paid in the next open run (`corrections.rs`, T-0203). The reference product has no customer-side reopen at all (support does it, whole run only). | **Decision (claude-orch delegation, this card):** a dedicated right `payroll.run.reopen`, held by nobody by default, a written reason, audited, only while nothing has been paid or corrected from the run; the run goes back to CALCULATED and needs a new approval. | S2 |
+
+Ours beyond the reference (keep): approval by our engine with money guards (T-0160), attendance-source choice and
+attendance differences paid later (T-0149), legal limits on deductions (T-0229), corrections of locked payslips
+(T-0203), salary carried to a later run (T-0150), a run that was ever sent is never deleted (`0058`).
+
+Out of scope here (own cards if wanted): pay groups / several pay schedules per legal entity (today one run per legal
+entity and month, `0020` UNIQUE); outsourcing costs; accounting journal (T-0204 slice 3); own bank layouts (T-0204
+slice 2); the second, client-side grid layout of the table (the reference offers it as a per-user preference — ours is
+already one table with chosen columns, T-0201 slice 1).
+
+## Build slices (smallest valuable first; server first in every slice)
+Migration numbers are given by claude-orch at dispatch (the next free one after `0069` on main); each migration needs
+claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS rules 5–7), and its `AREA.md` row.
+
+### S1 — Run summary (server → web). No migration.
+- **Endpoint:** `GET /v1/payroll/runs/{run_id}/summary` → `{ totals {gross, additions, deductions, net, employer_contribution}, by_item [{code, name_ar, name_en, group, amount, people}], by_payment_method [{method, people, net}], counts {included, left_out}, previous {run_id, month, totals} | null, change {gross, deductions, net} }` — integer halalas; `previous` = the latest LOCKED run of the same legal entity before this month.
+- **Rights:** `payroll.run.read`; the same pay-facts band rule as the approval request (`approvals/src/kinds.rs:174`) so an approver without the payroll right sees bands only.
+- **Reuse:** `columns::run_columns` group / item sums, `payslips::compare`, `PaymentMethod` — no second calculation. `left_out` = 0 until S7 (field present).
+- **Files / locks:** `backend/crates/payroll/src/summary.rs` (new), `lib.rs` (one `pub mod`), `backend/bins/api` (route + permission matrix row), `contracts/openapi.yaml`, `packages/api-client/src/schema.d.ts`, `backend/crates/payroll/tests/summary_db.rs` (new); web: `web/src/modules/payroll/RunSummary*.tsx` (new) + mock in `web/src/mocks/payrollHandlers.ts`.
+- **Libraries:** none new.
+- **Acceptance:** sums of `by_item` per group equal the run totals; `by_payment_method` people add up to `employee_count`; first run → `previous: null`; DRAFT run → 409 `NOT_CALCULATED`; tenant B's run → 404 (isolation); a reader without `payroll.run.read` → 403; web: the four cards + per-item list + "vs last month" with arrows, RTL / LTR, loading / empty / error / no-right states.
+
+### S2 — Reopen a locked run, by its own right (server → web). Migration.
+- **Migration:** permission row `payroll.run.reopen` (granted to no role); trigger `payroll_runs_check_status` gains exactly LOCKED → CALCULATED, allowed only when no `payroll_salary_places` row of the run's payslips exists, no payslip correction was made from it, and no later run of the same legal entity was sent; columns `reopened_at timestamptz`, `reopen_count integer NOT NULL DEFAULT 0`; `locked_at` / `locked_by` cleared (the `0020` CHECK stays true); the `0058` never-delete rule still holds (the run was sent).
+- **Endpoint:** `POST /v1/payroll/runs/{run_id}/reopen` body `{reason (10–500 chars), expected_version}`; 409 `RUN_NOT_LOCKED`, `RUN_HAS_PAYMENTS`, `RUN_HAS_CORRECTIONS`, `LATER_RUN_SENT`; 403 without the right; audited `payroll.run.reopen` with before / after and the reason (the existing `RUN_REOPENED` action, `runs.rs:54`, `reason: "REOPENED_BY_HAND"`).
+- **Effects:** employees no longer see that month's payslip (own payslips read LOCKED runs only, `payslips.rs list_own`) until it is locked again; the next send creates a new approval request; locking again notifies once more (acceptable, the notice says "updated").
+- **Files / locks:** migration file + `backend/migrations/AREA.md` row, `backend/crates/payroll/src/runs.rs` (reopen fn), `backend/crates/access/src/catalog.rs` (one row), `backend/bins/api`, OpenAPI + client, `backend/crates/payroll/tests/reopen_db.rs` (new); web: `ReopenRun.tsx` (new) on the locked run page, reason dialog.
+- **Libraries:** none new.
+- **Acceptance:** reopen with the right + reason → CALCULATED, audit row with reason; without the right → 403 and nothing changes; with one payment recorded → 409 `RUN_HAS_PAYMENTS`; the trigger refuses the same move by SQL with a payment present (DB test, not only API); reopened then re-sent → new `approval_request_id`, old request kept; isolation test; role × action matrix row.
+
+### S3 — A separate right to change amounts in the run table (server → web). Migration (permission data only).
+- **Migration:** permission row `payroll.run.edit_amounts` (implies `payroll.run.read`), granted to every role that holds `payroll.run.manage` today, so nobody loses a right on deploy.
+- **Server:** entry create / update / delete / bulk / Excel import require `payroll.run.edit_amounts` (instead of `payroll.run.manage`); calculate / send keep `payroll.run.manage`. Audit `after` gains `source` (`TABLE_CELL` / `ENTRY_LIST` / `EXCEL` / `BULK`) from a request field the screen sends.
+- **Files / locks:** `backend/crates/payroll/src/runs.rs` (entry fns), `entry_import.rs`, `lib.rs` (const), `access/src/catalog.rs`, migration + AREA row, `backend/bins/api` permission matrix, OpenAPI + client, tests in `payroll_db.rs` / `entry_import_db.rs`; web: `CellEntriesDialog.tsx`, `EntryDialog.tsx` (hide edit without the right).
+- **Acceptance:** a role with `manage` but not `edit_amounts` can calculate and send but gets 403 on an entry write; deploy keeps every existing role able to edit (migration test); every entry write has `source` in its audit row; matrix test.
+
+### S4 — Long run actions as queued operations with an idempotency key (server → web). Migration.
+- **Migration:** generic tenant table `async_operations (tenant_id, id, kind, idempotency_key, requested_by_membership_id, status QUEUED|RUNNING|SUCCEEDED|FAILED, result jsonb ≤ 8 KiB ids/codes only, error_code, created_at, finished_at, UNIQUE (tenant_id, kind, idempotency_key))`, RLS + isolation test; owned by the `jobs` crate (Layer 1), used by payroll first.
+- **Endpoints:** `POST /v1/payroll/runs/{run_id}/calculate|review|lock|reopen` and `…/payslips/pdf` accept `Idempotency-Key`; with `Prefer: respond-async` → `202 {operation_id, status}` + `Retry-After`; same key again → the same operation (never a second run); `GET /v1/operations/{operation_id}` (caller's own or with the action's read right). Synchronous form stays until the web has moved, then is removed in the same card.
+- **Server:** the job runs the existing function (`calculate_run`, `review_with`, `lock`, …) under the requester's rights re-checked at run time; PAYROLL_BUSY becomes a retry of the job, not an error to the user.
+- **Files / locks:** `backend/crates/jobs/**` (operations module), migration + AREA row, `backend/crates/payroll/src/runs.rs` (job handlers), `backend/bins/api`, `backend/bins/worker` (registry), OpenAPI + client; web: `payrollApi.ts` + one polling hook.
+- **Libraries:** the `jobs` crate (ADR-0010) only; no new queue. Web polling with the existing fetch client (no new dependency).
+- **Acceptance:** two POSTs with one key → one job, one audit row, same operation id; a failed job → `FAILED` + error code, run unchanged; key reused for another run → 422 `IDEMPOTENCY_KEY_REUSED`; isolation test on `async_operations`; worker restart mid-job → the stale claim is retried and the result is still single.
+
+### S5 — Months close in order: skip a month, an open earlier month blocks a new one (server → web). Migration.
+- **Migration:** status `SKIPPED` (+ `skipped_at`, `skip_reason`); trigger: DRAFT / CALCULATED → SKIPPED (only with no entries and never sent) and SKIPPED → DRAFT (undo); `0058` delete rule unchanged.
+- **Endpoints:** `POST …/runs/{id}/skip {reason}`, `POST …/runs/{id}/unskip`; `POST /v1/payroll/runs` refuses 409 `PREVIOUS_UNCLOSED` (detail = the earlier month) when an earlier run of the same legal entity exists that is neither LOCKED nor SKIPPED. A company's first run is never blocked.
+- **Open point for claude-orch before building:** what a skip does to loan instalments of that month (the reference postpones them) — needs a public function in the loans area (`loans::postpone_month`), so S5 locks that crate's file too.
+- **Acceptance:** create Jan, leave it CALCULATED, create Feb → 409 `PREVIOUS_UNCLOSED`; skip Jan → Feb allowed; skip with an entry → 409 `HAS_ENTRIES`; a sent run cannot be skipped (DB test); audit rows; isolation.
+
+### S6 — Attendance review through an approval chain, as the gate (server → web). Migration (request kind data) — after T-0237.
+- **Server:** new approvals request kind `attendance_review` (module `attendance`, entity = the month's sheet, `money: false`); confirming the sheet becomes "send the sheet for review" when the company setting `attendance.review_by_chain` is on (default off = today's one-click confirm, so nothing changes for existing companies); APPROVED = confirmed (the payroll gate in `attendance_month.rs` reads "confirmed" as today); RETURNED reopens the sheet.
+- **Same gate elsewhere:** final settlement refuses while the sheet of its last month is not confirmed (`eos/src/settlements.rs`, new 409 `ATTENDANCE_NOT_CONFIRMED`); leave pay in advance follows when T-0205 builds it.
+- **Acceptance:** setting on → payroll send refused until the chain approves; returned → sheet open again, payroll still refused; setting off → today's behaviour (regression test); the chain is the company's own (no fixed approver), tested with a two-step chain.
+
+### S7 — Left-out employees stored with a reason, and a manual salary hold (server → web). Migration.
+- **Migration:** `payroll_run_exclusions (tenant_id, run_id, employee_id, reason_code, detail, created_at)` written by the calculation (reasons from today's `month.rs` / `wps.rs` rules: `SERVICE_ENDED` (paid in the final settlement), `NO_SALARY`, `NOT_STARTED`, `SALARY_HELD`, `WITH_LATER_SALARY`); `payroll_salary_holds (tenant_id, employee_id, from_month, to_month null, reason, created_by, released_at)` with right `payroll.salary.hold`. RLS + isolation tests on both.
+- **Endpoints:** `GET …/runs/{id}/exclusions` (grouped by reason with counts); `POST /v1/payroll/employees/{id}/salary-holds`, `POST …/salary-holds/{hold_id}/release`; S1 `counts.left_out` filled.
+- **Acceptance:** a held employee gets no payslip and appears once with `SALARY_HELD`; releasing before the calculation brings him back; held amounts are never lost (released → normal pay of that month, earlier months via the existing carry rules — claude-orch to confirm before building); every hold / release audited.
+
+### S8 — Summary by employment kind and more payment methods (claude-db → server → web). Migration in people.
+- Needs people fields first: `employment_kind` (FULL_TIME / PART_TIME; legal definition UNVERIFIED → claude-research checks the official text before the migration) and `payment_method` (BANK / CASH / INTERNATIONAL_TRANSFER) per employee; WPS keeps skipping non-bank people with a reason. Then S1 gains `by_employment_kind` and the new methods.
+- Coordinate with T-0204 (bank layouts) so the payment method is defined once.
+
+### S9 — Exports: run summary PDF, GOSI file, Mudad layout, trial run (research → server → web).
+- **Research first (claude-research, own card):** official layouts of the GOSI monthly contribution file and of the Mudad WPS upload (sources + access dates); until then both are UNVERIFIED and not built.
+- **Run summary PDF:** Typst via `documents` (existing `payslip_pdf.rs` pattern), Arabic / English; `GET …/runs/{id}/summary/pdf`, right `payroll.run.export`.
+- **Trial run:** `payroll_runs.is_trial boolean` — calculated and exported, never sent / locked, never paid, deletable; allowed only while the legal entity has no LOCKED run; payslips of a trial run are never shown to employees.
+- Every export audited (who, which run, which format), no personal data in logs.
+
+## Files / areas locked
+- This card only: `ai-workspace/tasks/backlog/T-0244_payroll-parity.md`, one row in `ai-workspace/tasks/BOARD.md`.
+- Each slice adds its own locks (listed above) when claude-orch dispatches it; `backend/migrations/` and
+  `contracts/openapi.yaml` are serialized hot spots (PROTOCOL §3).
+
+## Acceptance criteria (this card as a whole)
+- [ ] S1–S4 built, reviewed and merged (each with its own acceptance list above and evidence in the Log).
+- [ ] S5–S7 built or explicitly moved to their own cards by claude-orch.
+- [ ] S8–S9 started only after their research / people dependencies are DONE.
+- [ ] Every new tenant table has RLS + an isolation test; every money write is audited; payroll slices have Owner (or delegated claude-orch) sign-off.
+- [ ] The private gap map row for payroll is updated in the private repo (claude-jisr / claude-research), not here.
+
+## Evidence (filled by owner before moving to review/)
+- Test command + result:
+- Screenshots / logs:
+
+## Log
+- 2026-12-21 claude-research: gap analysis from the private payroll-run notes (live round 22, read-only) and the private payroll understanding note, against main `8cb26c67` (backend payroll / eos / approvals / jobs / access crates, migrations 0020–0069, web `src/modules/payroll`, cards T-0121, T-0150, T-0185, T-0198, T-0201, T-0204, T-0205, T-0177). Docs only; nothing built or run. Point 9 decided under the claude-orch delegation: a dedicated, audited reopen right (S2).
