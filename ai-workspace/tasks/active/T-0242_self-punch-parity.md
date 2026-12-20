@@ -480,6 +480,114 @@ the notice must carry the full IR 4(1) list. The other points below are recommen
 8. **(Owner O3)** answer "yes, 180 days" stands, with the reasoning of §5. S1 does not depend on any of the above. Only
    S2, S4 and W2 do.
 
+## Security review (design)
+> claude-security, 2026-12-21, design-level threat review before S2/S3 start (S1 in build). Read: this card at main
+> 8cb26c67, the PDPL note above (not repeated here), `bins/api/src/{middleware.rs,throttle.rs,routes/me.rs}`,
+> `migrations/{0004,0040,0041}`, `crates/access/src/scope.rs`, `crates/approvals/src/engine.rs`. Static design reading only.
+> **B** = blocks the slice's merge in review (fast-lane classes: other company's data, a way round a right / policy /
+> binding check, data loss or personal data shown to someone without the right). **H** = hardening, goes to T-0116 when the
+> slice merges. Each line is written as a test the builder can add.
+
+**Findings that change the design (read first)**
+- **F1 — the channel is chosen by the client.** `POST /v1/me/punches` takes `channel` from the body, and `sessions` (0004)
+  has no client kind. A browser session can send `channel: "MOBILE"` with an invented `X-Device-Key`: it then passes a
+  MOBILE-only policy, and with binding on, the first-bind rule binds the browser as "his phone". Fix: the channel is derived
+  on the server from the session (a client kind written at sign-in from the OIDC client, web vs app); the body field must
+  match it or the punch is refused. Until app sessions exist (Phase 5) every `MOBILE` punch is refused `CHANNEL_NOT_ALLOWED`.
+- **F2 — `BLOCK_APP` keyed on the header can be skipped.** §5/S3 apply `BLOCK_APP` only to requests that *carry*
+  `X-Device-Key`; an app session that drops the header is treated as web. Fix: `BLOCK_APP` and `BLOCK_PUNCH` key on the
+  session's client kind; an app session without a valid key is `DEVICE_NOT_BOUND`. `BLOCK_APP` also covers every
+  authenticated route an app session calls (inbox, tasks, approvals), not only `/v1/me/*`.
+- **F3 — the idempotency key must be scoped to the employee.** The only existing pattern (0041) is unique per tenant. A
+  per-tenant key that "returns the first answer" would hand one employee another's punch answer (time, place, distance).
+- **F4 — position, accuracy and `mocked` are claims, not proof.** Browser devtools and any HTTP client can send any point
+  with `accuracy_m: 5`, `mocked: false`. The fence check stops casual misuse only; the UI and the policy screen must not
+  call a punch "verified". Real proof needs app attestation (Play Integrity / App Attest), an external service → Owner
+  question for M1, not this card.
+- **F5 — S4 depends on parts that do not exist yet.** No per-employee legal hold (only `files.legal_hold`, 0040), no consent
+  ledger / notice table, no data-map seed in the code today. S4 cannot "skip held rows" against nothing: build the hold
+  (or the link to an open correction / violation) in S4 or before it.
+
+**S1 — fences, punch columns, groups, policy kind**
+| ID | Control (testable) | |
+|---|---|---|
+| S1-1 | RLS ENABLE + FORCE + `tenant_isolation` on `time_punch_positions`, `time_punch_location_groups`, `…_items`, `time_punch_policy_overrides`; isolation suite reads/writes B-rows from A → 0 rows / refused. | B |
+| S1-2 | Every new reference is a composite FK `(tenant_id, id)`: `time_punches.work_location_id`, `device_id` (S3), group items → `work_locations`, override → `time_policies`, positions → `time_punches`. FK probe with another tenant's id gives the same error as a random id (no oracle). | B |
+| S1-3 | Fence PUT/DELETE, group CRUD, override PUT/DELETE, `…/punch-policy/effective`: right + data scope on the employee / location; out of scope or other tenant → 404; permission-matrix rows. | B |
+| S1-4 | Positions table: no UPDATE grant; the runtime role is not BYPASSRLS; no SECURITY DEFINER function reads it. | B |
+| S1-5 | Fence change audited with before/after (company coordinates may be in audit); punch-side audit events carry ids, verdict, flags only (test greps the event JSON for `latitude`). | B |
+| S1-6 | Override names a policy of kind `PUNCH_LOCATION` only (else 400); fence edit needs the HR-level right, not a location manager's scoped right (a manager could otherwise widen a fence to 2000 m around any place). | H |
+
+**S2 — the self-punch**
+| ID | Control (testable) | |
+|---|---|---|
+| S2-1 | F1: channel from the session's client kind; body `channel` ≠ session kind → 422 `CHANNEL_NOT_ALLOWED`; `MOBILE` refused while no app session kind exists. | B |
+| S2-2 | Every decision is the server's: body has no `employee_id`, `verdict`, `location_id`, `punched_at`; unknown fields → 400 (`deny_unknown_fields`); the punch always lands on the caller's own employee; a member with no employee → no row. | B |
+| S2-3 | F3: `Idempotency-Key` required (missing / not a uuid → 400); stored on the punch with a unique index `(tenant_id, employee_id, idempotency_key)`; same key from another employee is a separate key; same key + different body → 422 `IDEMPOTENCY_KEY_REUSED`. | B |
+| S2-4 | `punched_at` = server clock (DB `now()`), never from the client; `captured_at` older than 120 s **or more than 30 s in the future** → `STALE_POSITION`; `captured_at` is not stored. | B |
+| S2-5 | Input bounds: lat −90..90, lng −180..180, finite numbers only, `accuracy_m` > 0 and ≤ 10 000; else 422 before any DB call (a NaN would make every distance test false and every CHECK fail as 500). | B |
+| S2-6 | No position in logs, traces, error reports, metrics labels or 4xx bodies: log-capture test over a 201, every 422 code and a 400 JSON rejection (serde messages echo values — use a fixed message). | B |
+| S2-7 | `GET /v1/time/punches/{id}/position`: `time.punch.position.read` **and** data scope on the punch's employee; out of scope / other tenant / none kept → 404 (one answer, no oracle); every 200 writes audit `time.punch.position.viewed` (actor, punch id, employee id; no coordinates). | B |
+| S2-8 | Punch lists, day view, month sheet, exports, notifications, e-mails never carry lat/lng (contract test: no `latitude` property outside the position endpoint and `punch-status.allowed_locations`). | B |
+| S2-9 | CSRF: a cookie session without `X-CSRF-Token` → 403 on `POST /v1/me/punches` and the notice acknowledgement (no exemption added to `middleware.rs`). | B |
+| S2-10 | Settings `time.self_punch.*` writable only with `time.shift.manage` (a generic settings writer without it → 403); changes audited. | B |
+| S2-11 | Rate limit keyed on the membership, not the client IP (one office shares one IP); reuse `governor` as in `throttle.rs`. Note: the limiter is per api process (limit × processes). | H |
+| S2-12 | Plausibility flags (record, do not refuse): impossible travel since the last punch (> 200 km/h), the same coordinates repeated exactly on different days, accuracy reported as exactly round numbers; HR filter on the flag. | H |
+| S2-13 | Minimum gap between two punches of the same direction (e.g. 60 s) → 409 `TOO_SOON` (double taps with two keys). | H |
+| S2-14 | `OUTSIDE_FENCE.nearest` only among the locations his policy allows (no probing of other fences); managers see the verdict, and distance only with HR rights (a field employee's distance to the office twice a day is a coarse track). | H |
+
+**S3 — device binding**
+| ID | Control (testable) | |
+|---|---|---|
+| S3-1 | F2: `BLOCK_APP` / `BLOCK_PUNCH` decided by the session's client kind; app session with no / malformed key → `DEVICE_NOT_BOUND`; `BLOCK_APP` covers every authenticated route of an app session except an explicit allow-list (own devices, binding request create/withdraw, sign-out). A test walks the router: any new route is blocked by default. | B |
+| S3-2 | Key format checked (32 bytes, base64url, else 400); only the hash stored; the key and its hash never in logs, audit, approval payloads or API answers (log-capture + DB read test). | B |
+| S3-3 | One ACTIVE device per employee and one ACTIVE `key_hash` per tenant enforced by partial unique indexes; two parallel first-bind requests with different keys → exactly one ACTIVE (concurrency test). | B |
+| S3-4 | Lookup by key only inside the caller's tenant under RLS; no API takes a key / hash / device id and returns its owner; `DEVICE_BOUND_TO_OTHER` body has no name, employee id or device id. | B |
+| S3-5 | Binding request: the hash comes from the request's own `X-Device-Key`, never from the body; refused at creation when that key is ACTIVE for someone else; re-checked at approval under row lock (bound elsewhere meanwhile → request fails closed, nothing changes). | B |
+| S3-6 | The requester never decides his own binding request (engine rule, spec §6) — test with a chain where he is his own manager. | B |
+| S3-7 | HR list / release: `time.device.manage` + data scope; out of scope → 404; release reason required, audited; `time.device_binding.mode` writable only with `time.device.manage`. | B |
+| S3-8 | Store `SHA-256(tenant_id ‖ key)` (or HMAC with a per-tenant key) so the same phone in two companies is not linkable in a DB dump. | H |
+| S3-9 | First bind and every rebind: audit + a notice to the employee ("a phone was linked to your account"), so a colleague who signs in first with his password is seen. `DEVICE_BOUND_TO_OTHER` attempts counted per employee and shown to HR. | H |
+| S3-10 | W1 warns when the `time.device_binding` chain has an `AUTO_APPROVE` step (binding then means nothing). Binding requests limited (one open + 3 per day). | H |
+
+**S4 — retention and data map**
+| ID | Control (testable) | |
+|---|---|---|
+| S4-1 | F5: a position is not deleted while a hold exists (per-employee hold, or an open punch correction / violation tied to that punch); test with held and not-held rows. | B |
+| S4-2 | Every deleted position id goes to the deletion ledger (ADR-0013 A1.8); restore drill replays it: a restored backup does not bring the coordinates back. | B |
+| S4-3 | The job runs per tenant under that tenant's context with the normal app role (no BYPASSRLS); if a definer function is used: fixed `search_path`, no row input, deletes only `purge_after < current_date`, EXECUTE only for the job role; audit with counts only. | B |
+| S4-4 | DSR export of employee X contains X's positions only (isolation test with two employees and two tenants). | B |
+| S4-5 | Retention setting 30–180 (PDPL note item 5) clamps `purge_after` at write; a lowered setting also shortens rows already kept (next run). | H |
+
+**W2 — employee punch in the browser**
+| ID | Control (testable) | |
+|---|---|---|
+| W2-1 | Position only in the POST body: never in a URL, query string, `localStorage` / `IndexedDB`, analytics or an error reporter (e2e asserts the request URL and storage). | B |
+| W2-2 | Geolocation asked only after the button tap (no watch, no `watchPosition`, no prefetch on page load); `maximumAge: 0`. | B |
+| W2-3 | `Permissions-Policy: geolocation=(self)` on the web app, so no embedded third-party frame can read the position. | H |
+| W2-4 | The chip and texts never say "verified location" for a web punch (F4). | H |
+
+**M1 — phone app (Phase 5)**
+| ID | Control (testable) | |
+|---|---|---|
+| M1-1 | Foreground permission only: no `ACCESS_BACKGROUND_LOCATION`, no `UIBackgroundModes: location`, no `expo-task-manager` location task (CI check on `app.json` / the built manifest). | B |
+| M1-2 | Device key in `expo-secure-store` with `WHEN_UNLOCKED_THIS_DEVICE_ONLY` and excluded from Android Auto Backup, so a backup restored on a new phone does not clone the binding. | B |
+| M1-3 | Key sent only over TLS in `X-Device-Key`; never logged, never in crash reports. | B |
+| M1-4 | App attestation (Play Integrity / App Attest) and a device-held key pair that signs each punch instead of a bearer key: Owner question (external services) before M1. | H |
+| M1-5 | Certificate pinning for the API host. | H |
+
+**Manager tracking (across slices).** One position per tap, no endpoint takes a position except `POST /v1/me/punches`, no
+"ask for location" push, no background location (M1-1), raw coordinates only with `time.punch.position.read` and every
+read audited (S2-7). Remaining risk: a company can grant that right to managers and run `ANYWHERE` without fences, which
+keeps two positions a day per field employee for 180 days — the PDPL note's `keep_outside_position` flag and the DPIA cover
+it; also H: alert HR admins when one reader opens more than 50 positions in a day.
+
+**Blockers per slice, short:** S1: S1-1..5 · S2: S2-1..10 (F1 channel from session, F3 idempotency per employee, position
+read right + scope + audit, no coordinates in logs / lists) · S3: S3-1..7 (F2 block by session kind, all routes; one ACTIVE
+per employee and per key; key never stored or shown) · S4: S4-1..4 (hold, deletion ledger, no BYPASSRLS) · W2: W2-1..2 ·
+M1: M1-1..3. Card text to change (by the card owner): §1/§5/S2/S3 "channel" and the `BLOCK_APP` middleware sentence (F1,
+F2); S2 Idempotency-Key sentence (F3); S4 dependency (F5).
+
 ## Evidence
 - Card only, no code. Reading list: main 9a99a689 — `backend/migrations/{0019,0033,0046,0066,0067,0068}`,
   `backend/crates/attendance/src/{punches.rs,policies/**,corrections.rs}`, `backend/bins/api/src/routes/people_file.rs`,
