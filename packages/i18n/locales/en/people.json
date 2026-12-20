@@ -1247,5 +1247,177 @@
       "dropFields": "Remove the conditions and columns of extra fields",
       "fileAtEnd": "The columns of extra fields come at the end of the file."
     }
+  },
+  "groups": {
+    "title": "Employee groups",
+    "subtitle": "Define a group once and use it wherever a setting asks \"who\". A group built on rules keeps itself up to date: whoever joins the unit or reaches the service length becomes a member with no other step.",
+    "add": "New group",
+    "create": "Create group",
+    "emptyTitle": "No groups yet",
+    "empty": "Create the first group, such as \"Warehouse staff in Jeddah past probation\", then choose it in the request settings.",
+    "saved": "Group saved. It applies at once wherever it is used.",
+    "loading": "Loading the group…",
+    "newTitle": "New group",
+    "editTitle": "Edit {{name}}",
+    "editorSubtitle": "Choose who the group holds, and see beside it who that means today and why.",
+    "backToList": "All groups",
+    "readOnly": "You can only view this group. Changing it needs the right to change employee data for the whole company.",
+    "stale": "Someone else changed this group after you opened it, so nothing was saved. Reload it, then make your change again.",
+    "reload": "Reload the group",
+    "reloadList": "Reload the list",
+    "nobody": "Holds nobody today",
+    "memberCount": "Members today: {{n}}",
+    "managerIs": "Group manager: {{name}}",
+    "noManager": "No manager",
+    "noManagerOption": "No manager",
+    "choose": "Choose…",
+    "chosen": "Chosen in “{{label}}”",
+    "remove": "Remove {{name}}",
+    "full": "You reached the limit ({{n}}).",
+    "unknownPerson": "An employee you cannot see",
+    "unknownItem": "An item that no longer exists",
+    "findPerson": "Find an employee",
+    "kind": {
+      "DYNAMIC": "By rules",
+      "STATIC": "List of names"
+    },
+    "kindHint": {
+      "DYNAMIC": "Members change by themselves as employee data changes. You can also add or leave out people by name.",
+      "STATIC": "Members are only the people you add by name; they change only when you edit the list."
+    },
+    "field": {
+      "nameAr": "Arabic name",
+      "nameEn": "English name",
+      "description": "Description (optional)",
+      "manager": "Group manager (optional)",
+      "managerHint": "Someone to turn to about the group. This does not make him approve its requests; the approval path decides who approves.",
+      "kind": "How members are chosen"
+    },
+    "sets": {
+      "or": "or",
+      "and": "and",
+      "allMustHold": "Every condition in this set must hold.",
+      "addCondition": "Add a condition to set {{n}}",
+      "include": {
+        "title": "Who is in",
+        "hint": "An employee is a member when any of these rule sets holds for him.",
+        "none": "No rule sets: only people added by name are members.",
+        "set": "Rule set {{n}}",
+        "remove": "Delete rule set {{n}}",
+        "add": "Add a rule set"
+      },
+      "exclude": {
+        "title": "Who is always left out",
+        "hint": "Whoever matches any of these sets is never a member, even when added by name.",
+        "none": "Nobody is left out by rules.",
+        "set": "Leave-out set {{n}}",
+        "remove": "Delete leave-out set {{n}}",
+        "add": "Add a leave-out set"
+      }
+    },
+    "condition": {
+      "field": "Condition {{n}}",
+      "remove": "Delete condition {{n}}",
+      "fields": {
+        "LEGAL_ENTITY": "Legal entity",
+        "ORG_UNIT": "Org unit",
+        "WORK_LOCATION": "Work location",
+        "POSITION": "Position",
+        "MANAGER": "Direct manager",
+        "CONTRACT_TYPE": "Contract type",
+        "SERVICE_MONTHS": "Length of service",
+        "PROBATION": "Probation"
+      },
+      "pick": {
+        "LEGAL_ENTITY": "Belongs to one of the entities",
+        "ORG_UNIT": "Works in one of the units",
+        "WORK_LOCATION": "Works at one of the places",
+        "POSITION": "Holds one of the positions",
+        "MANAGER": "Reports directly to one of these people"
+      },
+      "unitHint": "A unit includes every unit below it.",
+      "contractLegend": "Type of his latest contract",
+      "contract": {
+        "INDEFINITE": "Indefinite",
+        "FIXED": "Fixed term"
+      },
+      "minMonths": "At least (months)",
+      "maxMonths": "At most (months)",
+      "monthsHint": "Full months since the hire date, 0 to 600. One of the two is enough.",
+      "probationLabel": "Probation today",
+      "probation": {
+        "true": "Still in probation",
+        "false": "Probation ended, or none"
+      }
+    },
+    "people": {
+      "members": "Members",
+      "membersHint": "Add each person by name.",
+      "added": "Added by name",
+      "addedHint": "They are members even when no rule set holds, unless a leave-out set matches them.",
+      "add": "Add an employee",
+      "excludedTitle": "Left out by name",
+      "excludedHint": "They are never members, whatever the rules say.",
+      "leave": "Leave out an employee"
+    },
+    "preview": {
+      "title": "Who it holds today",
+      "loading": "Working it out…",
+      "updating": "Updating after your change… The result below is from before it.",
+      "invalid": "Complete the marked conditions to see the members.",
+      "total": "Count: {{n}}",
+      "limited": "Only the employees you can see are listed and counted here. The group may hold others.",
+      "empty": "This group holds nobody today. A setting that uses it applies to nobody, never to everybody.",
+      "noRules": "There are no rule sets and nobody added by name, so the group holds nobody. A setting that uses it applies to nobody.",
+      "listLabel": "Members and why each one is in",
+      "showAll": "Show all ({{n}})",
+      "showFewer": "Show fewer",
+      "firstOnly": "Only the first {{n}} names are listed."
+    },
+    "reason": {
+      "named": "Added by name",
+      "set": "Rule set {{n}}"
+    },
+    "uses": {
+      "loading": "Looking for where it is used…",
+      "title": "This group is used in:",
+      "appliesNow": "A change you save applies there at once.",
+      "kind": {
+        "REQUEST_TYPE_AUDIENCE": "Who can submit the request"
+      }
+    },
+    "delete": {
+      "action": "Delete",
+      "title": "Delete “{{name}}”",
+      "description": "Deleting cannot be undone.",
+      "unused": "No setting uses it, so it can be deleted.",
+      "inUse": "It cannot be deleted because it is in use. Remove it from these places first:",
+      "confirm": "Delete group",
+      "deleting": "Deleting…",
+      "close": "Close",
+      "done": "Group deleted."
+    },
+    "error": {
+      "nameRequired": "Enter the name.",
+      "nameTooLong": "The name is longer than 200 characters.",
+      "nameTaken": "A group already has this name. Choose another.",
+      "descriptionTooLong": "The description is longer than 1000 characters.",
+      "managerInactive": "This employee has left. Choose someone else.",
+      "setSize": "Each rule set needs at least one condition and at most ten.",
+      "tooManySets": "At most 20 rule sets.",
+      "pickSome": "Choose at least one (at most 50).",
+      "pickContract": "Choose at least one contract type.",
+      "monthsRequired": "Enter the least length, the most, or both.",
+      "monthsRange": "Enter whole months from 0 to 600.",
+      "maxBeforeMin": "The most is less than the least.",
+      "probationRequired": "Choose the probation state.",
+      "personTwice": "This person is named twice.",
+      "tooManyPeople": "At most 500 people by name.",
+      "leftOutInStatic": "A list of names cannot leave people out.",
+      "rulesInStatic": "A list of names takes no rules.",
+      "notFound": "It no longer exists. Remove it and choose from the list.",
+      "notAllowed": "This value is not accepted here.",
+      "invalid": "The value is not valid."
+    }
   }
 }

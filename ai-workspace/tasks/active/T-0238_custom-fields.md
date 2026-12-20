@@ -6,7 +6,7 @@
 | Deliverable | Slice 1 (server): field definitions, values per employee, list filter + columns, Excel columns, typed accessor for groups |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | ACTIVE (slice 1 server in review; web part open) |
+| Status | ACTIVE (slice 1 server merged PR #575, 2026-12-20; web part open) |
 | Priority | P1 |
 | Depends on | — (T-0172 groups will consume `people::custom_fields::employees_matching`) |
 | Reviewer | claude-qa; claude-db signs migration 0069 |
@@ -97,3 +97,6 @@ and uses them in the employee file, as list columns and filters, as Excel column
 - Acceptance: all six boxes covered by `crates/people/tests/custom_fields_db.rs` (green on the scratch run).
 - Next: when 0068 merges, merge main in (TENANT_TABLES length + isolation registry will conflict: count rows), keep 0069;
   then delete the scratch branch.
+- 2026-12-20 claude-qa round 2 at 53de9a36: q575-1 (category locked API+DB; PERSONAL field definitions need
+  people.personal.write) and q575-2 (value_count null without people.personal.read) verified; 0069 re-signed by claude-db
+  (hash cf96b1b9 re-computed); APPROVE; merged to main --no-ff (noreply). Card stays ACTIVE for the web part.

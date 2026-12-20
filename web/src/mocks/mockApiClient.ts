@@ -17,6 +17,7 @@ import { seedDrafts } from './draftHandlers';
 import { createDisciplineDb, createDisciplineHandlers } from './disciplineHandlers';
 import { createEosDb, createEosHandlers } from './eosHandlers';
 import { createFilesDb, createFilesHandlers } from './filesHandlers';
+import { linkGroupsToApprovals } from './groupsHandlers';
 import { createLeaveDb, createLeaveHandlers } from './leaveHandlers';
 import { createLettersDb, createLettersHandlers } from './lettersHandlers';
 import { createLoansDb, createLoansHandlers, linkLoanPapers, loanGuard, seedConsents } from './loansHandlers';
@@ -100,6 +101,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   seedShortAbsences(time);
   seedOvertimeRequests(time);
   approvals.departmentHead = (subjectRef, requester) => departmentHeadFor(people, subjectRef, requester);
+  linkGroupsToApprovals(people.groups, approvals);
   const tasks = createTasksDb({ people });
   seedAnswerTasks(tasks);
   const taskRules = createTaskRulesDb();

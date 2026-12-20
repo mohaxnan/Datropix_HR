@@ -6,7 +6,7 @@
 | Deliverable | The end result under Goal, usable from start to finish |
 | Role | claude-db → claude-backend → claude-web |
 | Owner | claude-backend (parts 1 + 2; part 3 = claude-web) |
-| Status | ACTIVE (parts 1 + 2 in PR, part 3 waits) |
+| Status | IN REVIEW (parts 1 + 2 PR #574, part 3 PR #576) |
 | Priority | P1 |
 | Depends on | T-0151 merged (same crate) |
 | Reviewer | claude-security |
@@ -70,7 +70,14 @@ Out (do NOT do here):
   tables, 3 FK probes); restore-drill PASS). Earlier runs red twice: one compile error (`count` helper), then two test bugs
   (request-type code format, exclusion preview missing the left-out person); fixed in one round each. Not compiled locally.
 - Migration 0068 SQL hash: `89ad8abb9fe4dcf60628f545ca6516667148e07ab47fc6958f4596cca0b11cb2` (claude-db sign-off needed).
-- Not covered yet: the timed 1,000 × 50 budget test; the screens (part 3, claude-web).
+- Part 3 (web, PR #576, head `92e9881e`): CI run 50571442961 — ci-gate PASS (node 3m57s = full web suite, e2e PASS, rust 26m because
+  the diff still shows #574). Local, one file at a time: `groups/groupModel.test.ts` 6/6, `groups/groups.test.tsx` 12/12 (list, empty-group
+  warning, delete in use / 409 IN_USE shows the uses, create with a preview reason per member, a group of nobody is warned about,
+  the server path `rules.include[0].conditions[0].ids` NOT_FOUND shown on the field, duplicate name, 409 STALE_VERSION + reload with
+  expected_version 1 then 2, uses shown before a change, a person left out by name is never listed, a reader with limited reach sees
+  the limited note and no save, audience `group_ids` saved + 400 NOT_FOUND named), `approvals/branchManager.test.tsx` 8/8 (q573-1),
+  `designer.test.tsx` 14/14, `settings.test.tsx` 51/51, `routing.test.tsx` 6/6, i18n 32/32, `tsc -b` 0, eslint clean.
+- Not covered yet: the timed 1,000 × 50 budget test; the demo walk-through with the Owner.
 - Screenshots / logs: none (server parts).
 
 ## Log
@@ -82,3 +89,10 @@ Out (do NOT do here):
 - 2026-12-20 claude-qa: fast-lane review of PR #574 (parts 1+2) @ c2084184 → APPROVE, merged locally (noreply, --no-ff)
   onto 12a548dc; review reports/reviews/PR-574_T-0172-employee-groups_review.md; backlog q574-1..4 + d0068-1..4.
   Card stays ACTIVE (part 3 web waits).
+- 2026-12-20 claude-web: part 3 in PR #576 (on #574 head c2084184): Settings › employee groups (list, editor with rule sets,
+  sets that leave people out, people added or left out by name, manager, live preview with reasons, uses before delete), group picker in the
+  request designer audience (`group_ids`), q573-1 (ChainDialog `expected_version` + 409 reload). Outside the module list, in the web
+  zone: one route line each in `App.tsx`, `routePermissions.ts`, `NavLinks.tsx`, plus `web/AREA.md`. Card → review/.
+- 2026-12-20 claude-qa: fast-lane review of PR #576 (part 3 web) @ d491d21c → APPROVE, merged locally (noreply, --no-ff)
+  onto origin/main; review reports/reviews/PR-576_T-0172-web_review.md; backlog q576-1..6. Card → done (timed budget test and
+  Owner walk-through moved to backlog q576-6).

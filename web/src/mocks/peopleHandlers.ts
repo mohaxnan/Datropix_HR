@@ -20,6 +20,7 @@ import { unitsWithoutHead, withHead } from './departmentHeads';
 import { createCustomFieldsHandlers, customValues, meetsConditions, readListFields } from './customFieldsMock';
 import { createDraftHandlers } from './draftHandlers';
 import { createEmployeeFileHandlers, errorBody } from './employeeFileHandlers';
+import { createGroupsHandlers } from './groupsHandlers';
 import { type FileDecision, type FilesDb, fileCounts } from './filesHandlers';
 import { overviewHandlers } from './employeeOverviewMock';
 import { createJobHandlers } from './jobChangeHandlers';
@@ -281,6 +282,7 @@ export function createPeopleHandlers(db: PeopleDb = createPeopleDb()): RequestHa
   return [
     ...createEmployeeFileHandlers(db),
     ...createJobHandlers(db),
+    ...createGroupsHandlers(db),
     ...createDraftHandlers(db, (input, contract) => {
       const created = applyInput(db, input, null, employeeId(db.employees.length + 1000));
       if (created instanceof Response) return created;

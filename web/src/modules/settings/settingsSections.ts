@@ -69,6 +69,8 @@ export const SECTIONS: readonly SectionDef[] = [
       { id: 'work_locations', href: '/people/work-locations' },
       // The company's own employee fields (T-0238): defined with the file's write right.
       { id: 'employee_fields', href: '/people/fields' },
+      // Employee groups (T-0172): who a setting applies to, defined once.
+      { id: 'employee_groups', href: '/people/groups' },
     ],
   },
   {
