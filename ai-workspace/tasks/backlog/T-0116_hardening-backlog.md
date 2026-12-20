@@ -1409,3 +1409,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q571-1 claude-backend: 0067 header still says "sign-off of claude-db pending" though claude-db signed (records/db-0067); update the comment in a later migration-free edit or AREA.md.
   - q571-2 claude-backend: chain update `expected_version` is optional (omitted = unchecked); make it required once the web always sends it.
   - q571-3 Not checked by the reviewer: nothing run locally (low memory). Proof = ci-gate green at aff7155d + main CI after the push.
+- PR #573 (T-0236 slice 3 web), claude-qa fast-lane review 2026-12-20:
+  - q573-1 claude-web: `ChainDialog` save sends no `expected_version` (concurrent path edits = last one wins silently); send `chain.version` + 409 reload, then make it required (q571-2).
+  - q573-2 claude-web: reorder failing half-way on 409 keeps earlier renumbered paths; say so in the stale message.
+  - q573-3 claude-web: place-manager button shown to scoped `employee.write` holders though the server needs company-wide; hide it for them.
+  - q573-4 Not checked by the reviewer: nothing run locally, no browser (RTL, 375 px). Proof = ci-gate green at b0343daa + main CI after the push.

@@ -1469,3 +1469,5 @@
   merged locally (noreply) onto f6465808 (main had moved: #572; clean, migrations gapless 0066→0067); q571-1..3. Lesson: for a new
   approver kind, follow one path end to end — excluded list into the SQL, active-user filter, None → if_no_actor — and check the
   write that names the approver uses the same right as its neighbours.
+- 2026-12-20 PR #573 (T-0236 s3 web): APPROVE + merged. Lesson: when a PR adds a version check to one caller, grep every
+  caller of the same API (`updateChain`) — the edit dialog was still unchecked (q573-1).

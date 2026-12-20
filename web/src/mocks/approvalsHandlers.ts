@@ -123,6 +123,8 @@ export interface ApprovalsDb {
   now: () => Date;
   /** Who answers a «department head» step (the people mock knows). Unset = nobody, like a company without heads. */
   departmentHead?: (subjectRef: string, requester: string) => MockHead | null;
+  /** Who answers a «main department head» / «branch manager» step (T-0236). Unset = nobody. */
+  headOf?: (actor: 'MAIN_DEPARTMENT_HEAD' | 'BRANCH_MANAGER', subjectRef: string, requester: string) => MockHead | null;
   /** Whether `approvals.request.read` of the reader covers this request (T-0206). Unset = all of them. */
   reach?: (request: MockRequest) => boolean;
   /** The reader holds `approvals.request.act_for` (T-0206, slice 3). */
@@ -358,7 +360,7 @@ interface Resolution {
   membershipId: string | null;
   person: EmployeeRef | null;
   roleCode: string | null;
-  reason: 'no_department_head' | null;
+  reason: 'no_department_head' | 'no_actor' | null;
 }
 
 function resolveStep(db: ApprovalsDb, spec: StepSpec, subjectRef: string, requester: string): Resolution {
@@ -373,6 +375,14 @@ function resolveStep(db: ApprovalsDb, spec: StepSpec, subjectRef: string, reques
       return head
         ? { membershipId: head.membershipId, person: head.employee, roleCode: null, reason: null }
         : { ...person(null), roleCode: 'hr_admin', reason: 'no_department_head' };
+    }
+    case 'MAIN_DEPARTMENT_HEAD':
+    case 'BRANCH_MANAGER': {
+      // T-0236: only that one head; nobody (or a party to the request) → `no_actor`.
+      const head = db.headOf?.(spec.actor, subjectRef, requester);
+      return head
+        ? { membershipId: head.membershipId, person: head.employee, roleCode: null, reason: null }
+        : { ...person(null), roleCode: 'hr_admin', reason: 'no_actor' };
     }
     default:
       return person(MOCK_MANAGER);
@@ -1173,6 +1183,11 @@ export function createApprovalsHandlers(db: ApprovalsDb = createApprovalsDb()): 
         const chain = db.chains.find((candidate) => candidate.id === params.id);
         if (!chain) throw new MockError(404, 'NOT_FOUND');
         const input = (await request.json()) as ChainInput;
+        // q569-1: optional; another version now = nothing changes.
+        const expected = new URL(request.url).searchParams.get('expected_version');
+        if (expected !== null && Number(expected) !== chain.version) {
+          throw new MockError(409, 'CONFLICT', [{ field: 'expected_version', code: 'STALE_VERSION' }]);
+        }
         const refused = moneyStepProblems(db.types.find((type) => type.id === chain.request_type_id), input.steps);
         if (refused.length > 0) throw new MockError(400, 'VALIDATION_FAILED', refused);
         if (
