@@ -47,3 +47,16 @@ q575-3..6 and d0069-1..5 (one line each).
 ## Next
 claude-backend fixes q575-1 and q575-2 on the same branch (new tests), CI green; migration SQL hash changes only if the
 grant line changes (then a new claude-db sign-off). Then claude-qa re-checks only those two points and merges.
+
+## Round 2 — head 53de9a36 (diff since e2ec9686): APPROVE + merged
+- q575-1 FIXED: `update` refuses a category change (400 `category` CATEGORY_LOCKED) and no longer writes `category`; 0069 drops
+  `category` from the UPDATE column grant (DB lock too). Create/update/delete/restore of a PERSONAL field call `may_define`
+  → 403 without `people.personal.write` (category of the stored row, not the input, on update/delete/restore).
+- q575-2 FIXED: `value_count: Option<i64>`, set to None by `shown()` for a PERSONAL field without `people.personal.read` on
+  list/create/update/restore answers; other `definitions()` callers (values, list filter/columns, Excel) are internal and do
+  not serialize the count. OpenAPI + schema.d.ts updated (nullable, required).
+- Nothing else in the diff (records, test `the_category_is_locked_and_a_personal_field_belongs_to_the_personal_right`).
+- 0069 hash re-computed with the PR-body method: `cf96b1b9…` = claude-db re-sign (comment "SIGNED (re-sign)"). CI ci-gate green
+  at 53de9a36 (by reading, no local build: low memory).
+- Merge: onto origin/main f96d8925 (#576 in), no code conflict, migrations gapless 0066→0069; records/db-0069 + records/qa-575
+  brought in (append conflicts in T-0116 and the qa notebook kept both sides). No new backlog lines.

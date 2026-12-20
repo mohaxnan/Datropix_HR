@@ -1481,3 +1481,5 @@
   employee.write exposes all personal values; q575-2 value_count of PERSONAL fields). Lesson: when rights follow a
   CATEGORY of a row, check who may CHANGE the category — it is a rights change in disguise; and look for aggregates
   (counts) on the definitions endpoint, not only values.
+- 2026-12-20 PR #575 round 2 (head 53de9a36): q575-1/2 fixed → APPROVE + merged (noreply). Lesson: when a count is hidden
+  by rights, check every caller of the shared loader for a serialized copy, not only the endpoint that was flagged.
