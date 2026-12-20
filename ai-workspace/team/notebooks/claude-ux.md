@@ -154,7 +154,15 @@
   the word «مُرحَّل» belongs to deductions moved by a legal limit, never to a salary. The bank file must leave out who was paid.
   Waits for the Owner: O1 (hold: approval or notice), O2 (anybody paid in cash?). Neither stops slice 1.
 
+- 2026-12-21 T-0242: build-ready card `tasks/active/T-0242_self-punch-parity.md` (self check-in/out). Slices S1 fences +
+  location policies (5 modes as a new `time_policies` kind PUNCH_LOCATION) + groups + overrides, S2 the punch + place of a
+  shift, S3 device binding (hash of an app key, company chain for `time.device_binding`), S4 retention; W1 HR settings, W2
+  employee punch (browser geolocation), W3 HR views; M1 phone (Phase 5). Owner O1 map tiles, O2 web punch, O3 180 days.
+  Core idea: a punch inside a fence keeps no coordinates; the location id is the proof.
+  Tip: today `work_locations` has no coordinates and `time_shift_assignments` no place; `time_punches.source` is MANUAL/IMPORT.
+
 ## 8. Messages from orch
+- 2026-12-21 T-0242 card (self-punch parity) on main 9a99a689: docs only, own worktree, PR, merge myself if CI green.
 - 2026-12-12 wave-1 parity specs (Owner: "demo of a demo" → depth first): one spec per card in specs/ux, cards
   T-0143…T-0147 in backlog, commit per spec, push once, one PR, don't merge, decide defaults and record them.
 - 2026-12-07 named session created; assigned UX review of T-0011 (PR #4).
