@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-research
 
-> Role: Non-code research: naming, trademarks, third-party API terms, PDPL, government integration docs (Mudad/GOSI/Qiwa/Muqeem), Saudi labor law rules for payroll/leave (team/ROSTER.md) · Last updated: 2026-12-17
+> Role: Non-code research: naming, trademarks, third-party API terms, PDPL, government integration docs (Mudad/GOSI/Qiwa/Muqeem), Saudi labor law rules for payroll/leave (team/ROSTER.md) · Last updated: 2026-12-21
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/knowledge/**` (the private reference map is claude-jisr's, private repo), `ai-workspace/reports/analysis/**`.
@@ -32,6 +32,9 @@
   `reports/issues/2026-12-17_questions-for-the-lawyer.md` when the next lawyer batch is carded.
 - DONE 2026-12-21 (orch brief, no card): Q-L1..Q-L6 and Q-E1..Q-E5 added to the lawyer page as questions 18–28
   (each: question, article, الأثر, نعمل الآن, card id). The page now has 28 questions.
+- REVIEW: T-0244 payroll parity gap card (2026-12-21, branch task/T-0244-payroll-parity, orch brief). 9 points: 1 have
+  (approval by our engine), 7 partial, 1 missing (reopen → decided: own right `payroll.run.reopen`). Slices S1..S9, S1 = run
+  summary (no migration). Source: private live/22 + understanding/payroll; card says "the reference product" only.
 
 ## 3. Decisions that bind my area (links + one-line why)
 - CONSTRAINTS.md §1 — source-of-truth order; two files disagree → issue, never pick silently.
@@ -94,3 +97,4 @@
 - 2026-12-21 — add Q-L/Q-E to the lawyer page (docs-only PR, merge if CI green).
 - 2026-12-21 — make T-0178 + T-0152 build-ready (slices, rules with articles, locks, open legal questions); docs only; one PR, merge if CI green.
 - 2026-12-21 — T-0242 O3 brief (PDPL check of self-punch positions; write a section in the card; docs PR; merge if green). Done: "PDPL note (O3)" in the card.
+- 2026-12-21 — T-0244 brief (payroll parity gap analysis from private live/22; backlog card with slices; docs PR; merge if green).
