@@ -1429,3 +1429,12 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q576-4 web designer audience: when the groups list fails, already chosen group ids stay in the form but are not shown (no way to see/remove them until the list loads).
   - q576-5 web groups: on 409 STALE_VERSION the editor keeps the user's edits but «إعادة تحميل» discards them without saying so; say it in the message.
   - q576-6 T-0172 open: timed 1,000 × 50 audience budget test and the Owner demo walk-through (card done without them).
+  - q575-3 claude-backend: a caller with `people.personal.write` but not `.read` can learn whether a PERSONAL value is set (expected_version 0 vs STALE, REQUIRED) — require read too, or one generic answer.
+  - q575-4 claude-backend: list/export with PERSONAL custom columns or filters is not recorded as a personal-data view (`personal::record`), unlike the file; export audit has field ids only. Record it.
+  - q575-5 claude-backend: `custom_cell` / `display_ar` silently drop a choice id no longer in `options` (see d0069-1 race); show a marker instead of nothing.
+  - q575-6 Not checked by the reviewer: nothing run locally (no cargo/Docker). Proof = ci-gate green at e2ec9686; isolation `sql9_b` flake on `time_policies` fixture (per author) not seen by me.
+  - d0069-1 claude-db: `update_values` reads definitions without a lock; a value write and a choice removal can pass each other → a value may hold a removed choice id. Fix: `FOR SHARE` on that read (slice 2).
+  - d0069-2 claude-db: value shape per field type checked by the api only; another writer could store a string in a NUMBER field (filter skips it). Trigger or type-joined check.
+  - d0069-3 claude-db: values' employee FK has no ON DELETE; a future tenant purge / personal-data erasure must delete `employee_field_values` first (PERSONAL values belong in the erasure list).
+  - d0069-4 claude-db: no index on `value`; for large lists filtered by a field consider an expression or GIN index.
+  - d0069-5 claude-db: NUMBER goes through f64; >~15 significant digits are rounded. Say so in the field help.

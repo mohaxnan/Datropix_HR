@@ -1477,3 +1477,7 @@
 - 2026-12-20 PR #576 (T-0172 web: groups page, audience picker, q573-1): APPROVE + merged; card → done; q576-1..6. Lesson:
   for a limited-reader screen, check every number shown comes straight from the server field (no `.length` of a filtered
   list presented as a total); and the q573-1 fix closed the loop flagged last review.
+- 2026-12-20 PR #575 (T-0238 custom fields server, 0069): CHANGES REQUESTED (q575-1 category change PERSONAL→JOB with only
+  employee.write exposes all personal values; q575-2 value_count of PERSONAL fields). Lesson: when rights follow a
+  CATEGORY of a row, check who may CHANGE the category — it is a rights change in disguise; and look for aggregates
+  (counts) on the definitions endpoint, not only values.
