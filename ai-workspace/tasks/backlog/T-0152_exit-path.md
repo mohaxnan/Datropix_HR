@@ -4,42 +4,231 @@
 |-------|-------|
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md`, Joining and leaving slice 2 |
 | Deliverable | The end result under Goal, usable from start to finish |
-| Role | claude-ux (spec) → claude-db → claude-backend → claude-web |
+| Role | claude-research (rules, DONE 2026-12-21) → claude-db → claude-backend → claude-web (claude-ux reviews the S6 screens; no separate spec part) |
 | Owner | _(unclaimed)_ |
-| Status | BACKLOG |
+| Status | BACKLOG — **build-ready** (slices below; S1 can start now) |
 | Priority | P0 |
-| Depends on | T-0150 (paid status) · T-0148 part A3 (exit plan) · T-0154 part B3 (custody at exit) · T-0142b (refunds) |
-| Reviewer | claude-security |
-| Branch | task/T-0152-exit-path |
+| Depends on | S1, S2, S4, S5: nothing open. S3 (clearance gate) needs T-0148 part A3 (exit plan + `CLEARANCE_OPEN`). Payment (S2) follows the method rules of T-0150 slice 1 (merged, 0056). T-0142b (refunds) slots into the settlement after S2 without changing this card. T-0154 B3 (custody at exit) is merged. |
+| Reviewer | claude-security (S1, S4: access closing and reassignment) · claude-qa (S2, S3, S5, S6) · claude-db signs each migration |
+| Branch | task/T-0152-<slice>, for example task/T-0152-s1-exit-case |
 | Created / Started / Done | 2026-12-15 / — / — |
 
 ## Goal
-HR starts one exit case and follows it to the end: notice, clearance, settlement, payment, closed login. He prints one sheet that shows everything the leaver is owed and has returned.
+HR starts one exit case and follows it to the end: notice, clearance, settlement, payment, closed login. He prints
+one sheet that shows everything the leaver is owed and has returned.
 
-## Scope
-In:
-- One exit case: who ended it, reason, notice date, last working day. The reason drives the settlement that exists today.
-- Clearance from the exit plan of spec 11 §8.2: custody, loans, handover. Settlement confirmation stops while it is open; an override needs its own right and a reason.
-- Last salary days and settlement on one printed leaver sheet, with room for signatures.
-- Settlement gets a payment record: date, method, reference. Today it stops at "confirmed".
-- On the last day the login closes, and his direct reports, waiting approvals and head-of-unit role move to a named person.
-- Cancel the exit up to the last day; everything planned is undone.
+## What exists today (read at origin/main 9a99a689, migrations up to 0069)
+- `eos_settlements` (0021, custody 0024): DRAFT → PENDING_APPROVAL (approvals type `eos_settlement`) → CONFIRMED,
+  or CANCELLED; one open settlement per employee. `termination_type` is one of CONTRACT_END, EMPLOYER_TERMINATION,
+  ART_80_DISMISSAL, ART_81_EMPLOYEE_EXIT, RESIGNATION, RETIREMENT, DEATH, FORCE_MAJEURE. Lines: award (Art. 84/85),
+  leave pay (Art. 111), loans, custody charges. Wage base default = basic + housing + other (actual wage, T-0128);
+  the crate README still says basic + housing: fix the README in S2.
+- Not in the settlement: notice pay (Art. 76), unlawful-termination compensation (Art. 77), probation as a
+  reason, mutual agreement, the Art. 87 cases, closure; no payment record; no due date (Art. 88).
+- `people::employees::deactivate` sets INACTIVE + `end_date` and a TERMINATION event. It does not touch the login:
+  `user_memberships.status` (`active` / `suspended`), `sessions` and `user_invites` stay as they were; direct
+  reports (`employees.manager_id`), unit heads (`org_units.head_employee_id`, 0038), work location heads (0067),
+  group managers (0068) and open approval steps (`approval_requests.assignee_membership_id`) still point at him.
+- `jobs::NewJob::run_at` (one-off delayed job) and `jobs::schedule` (cron, Saudi offset) exist. `documents::render_pdf`
+  (Typst, sealed world, bundled Arabic font) exists. T-0148 A3 plans the exit tasks (spec `ux/11-tasks.md` §8.2) and
+  the gate `CLEARANCE_OPEN` with `eos.clearance.override`; today only custody blocks sending (409 CUSTODY_OUTSTANDING).
 
-Out (do NOT do here):
-- A second pay run in the same month (payroll slice 4); signed files (T-0111); talking to government services; rehire.
+## Rules (source: `knowledge/saudi-labor-rules.md` §6–§7; law text S1, S2; regulation S5; read 2026-12-07 and 2026-12-17)
 
-## Build steps (each part is one agent session, in this order)
-| Part | Role | Steps |
-|------|------|-------|
-| 0 | claude-ux | Spec: case page, order of steps, leaver sheet. |
-| 1 | claude-db | Exit case, settlement payment record, planned handover of reports and approvals. |
-| 2 | claude-backend | eos: case, gate, payment, sheet (Typst). identity: close sessions on the date. people and approvals: move what is open. A scheduled job for the last day. |
-| 3 | claude-web | Case page from the employee file · list of open exits · sheet. |
+### Exit reasons (our list, from the law) and what each drives
+`legal_reason` on the case. `settlement_type` = the value written to `eos_settlements.termination_type`
+(new values added by S1 are marked +). Notice = R-NT rules below.
 
-## Files / areas locked
-- Hot spots, one card at a time: backend/migrations/<next, reserved by orch>, contracts/openapi.yaml, packages/api-client/src/**
-- backend/crates/eos/**, backend/crates/people/** (status and reports), backend/crates/identity/** (close access), backend/crates/approvals/** (reassign), backend/bins/worker/**
-- web/src/modules/eos/**, web/src/modules/people/EmployeeProfilePage.tsx, their mocks and i18n files
+| `legal_reason` | Who ends it | Article | Award | Notice owed | Other | `settlement_type` |
+|----------------|-------------|---------|-------|-------------|-------|-------------------|
+| RESIGNATION | employee | 74(3 bis), 79 bis, 85 | Art. 85 scale: < 2 y none; 2–5 y 1/3; > 5 and < 10 y 2/3; ≥ 10 y full (R-EOS-04, R-EOS-05) | employee 30 days (indefinite) | resignation process R7 | RESIGNATION |
+| RESIGNATION_FULL_AWARD | employee | 87 | full: female within 6 months of her marriage contract or 3 months of a birth; or force majeure on her / his side (R-EOS-06) | employee 30 days | HR records which case and its date | + RESIGNATION_ART_87 |
+| EMPLOYEE_LEAVES_ART_81 | employee | 81 | full (R-EOS-07) | none | "all statutory rights"; Art. 77 too? Q16 | ART_81_EMPLOYEE_EXIT |
+| EMPLOYER_WITH_NOTICE | employer | 74(3), 75 | full (R-EOS-11) | employer 60 days (indefinite, monthly pay) | — | EMPLOYER_TERMINATION |
+| EMPLOYER_NO_VALID_REASON | employer | 77 | full | employer 60 days if not given (Q18) | compensation: contract amount, else indefinite 15 days' wage per year, fixed term the wage of the rest of the term, minimum 2 months' wage (TC-A77-01..03) | + ART_77_UNLAWFUL |
+| DISMISSAL_ART_80 | employer | 80 | none (R-EOS-08) | none | the worker must have had the chance to object: date required | ART_80_DISMISSAL |
+| PROBATION | either | 53, 54, 80(6) | none (R-PR-05) | none | still owed: days worked, leave pay pro rata (Q22), comp-OT leave, return ticket for a non-Saudi | + PROBATION |
+| MUTUAL_AGREEMENT | both | 74(1) | full | as agreed | written consent of the worker (date required) | + MUTUAL_AGREEMENT |
+| FIXED_TERM_END | — | 74(2) | full (Q19 when the worker declines renewal) | none (R-NT-05) | — | CONTRACT_END |
+| RETIREMENT | — | 74(4) | full | none | — | RETIREMENT |
+| FORCE_MAJEURE | — | 74(5) | full | none | — | FORCE_MAJEURE |
+| CLOSURE | employer | 74(6)–(7 bis) | full | none | closure, end of the activity, bankruptcy order | + CLOSURE |
+| DEATH_OR_INCAPACITY | — | 79 | full | none | dues go to the heirs: payment record names the payee as free text | DEATH |
+
+`internal_reason`: a company list later; in S1 optional free text (≤ 200, HR only, never shown to the leaver or in
+lists). `rehire_eligible`: optional yes / no / not said, HR only.
+
+### Rules the server enforces
+- **R1 Notice (R-NT-01..05, Art. 75).** Required notice: indefinite contract — employee 30 days, employer 60 days;
+  fixed-term — none. A case may carry a longer notice (contract), never a shorter one without the reason being
+  "notice paid instead" (R2). Contracts hold no "monthly or not" field today: all are treated as monthly pay and the
+  case page says so (Art. 75(2) gives 30 days to both sides for non-monthly pay; open item for a later field).
+- **R2 Notice not kept (R-NT-03, Art. 76).** `notice_given_days = last_working_day − notice_date + 1`; shortfall =
+  required − given (≥ 0). Employer short → settlement line `NOTICE_PAY` owed to the worker = shortfall × daily
+  actual wage (/30, C2 convention). Employee short → line `NOTICE_OWED` deducted, shown, and HR must tick that it is
+  set off against the dues (Art. 88 allows set-off of work-related debts; MEDIUM). Partial notice pays the missing
+  part only (MEDIUM, R-NT-03).
+- **R3 Notice-period rights (R-NT-04, Art. 78).** Employer notice: the case shows "one paid day a week to look for
+  work" as information. No attendance change in this card.
+- **R4 Award (R-EOS-01..13).** Unchanged formula in `eos::rules`; the reason maps to the award policy above. New
+  policies: RESIGNATION_ART_87 → FULL, ART_77_UNLAWFUL → FULL, PROBATION → NONE, MUTUAL_AGREEMENT → FULL,
+  CLOSURE → FULL. These go into `rules::default_rules()` and into a new rules version for existing companies, flagged
+  `needs_verification` like the rest.
+- **R5 Art. 77 compensation.** Line `ART_77_COMPENSATION` computed as in TC-A77-01..03 unless HR types the contract
+  amount; both Art. 76 and Art. 77 lines may appear on one case (Q18 open: the case shows a warning
+  `NOTICE_AND_COMPENSATION_BOTH`, HR confirms).
+- **R6 Payment deadline (R-EOS-12, Art. 88).** `due_by = last_working_day + 7` when the employer ended it (employer
+  reasons, closure, Art. 80, probation by employer), `+ 14` when the worker ended it (resignation, Art. 81, probation by
+  worker). Neither side (death, retirement, fixed term, force majeure, mutual): `+ 7` (the stricter; Q-E3). Shown on
+  the case and the sheet; overdue cases are listed for HR.
+- **R7 Resignation process (R-EOS-10, Art. 79 bis).** The case records `resignation_submitted_on`. Deemed accepted
+  on day 30 without a reply; the employer may defer acceptance up to 60 days by a reasoned notice given inside the
+  30 days (`deferred_until` ≤ submitted + 60, reason required); the worker may withdraw within 7 days unless already
+  accepted (withdraw = cancel the case, reason WITHDRAWN). A resignation dated in the future is not accepted as a
+  future date (R-EOS-10): `resignation_submitted_on` ≤ today.
+- **R8 Art. 80 objection.** DISMISSAL_ART_80 cannot be confirmed without `objection_heard_on` (the date the worker
+  was told and could answer).
+- **R9 Clearance gate (S3).** Sending the settlement for approval is blocked while a blocking clearance line is open
+  (custody, loans, open requests, handover); `eos.clearance.override` may send with a reason (≥ 10 characters),
+  shown as a badge. Confirmation of end of service stays a human decision (approvals).
+- **R10 Access and handover on the last day (S4).** Access closes first, then the handover, then the status change.
+  See S4.
+- **R11 Only administrator.** A case of the company's only active holder of the admin role cannot be confirmed
+  (`employee_id` LAST_ADMIN) until another member holds it.
+- **R12 Cancel.** Up to and including the last working day; everything planned is undone (S4 job no-ops, draft
+  settlement CANCELLED, plan tasks CANCELLED via the T-0148 event). After the last day: refused
+  (`status` AFTER_LAST_DAY); rehire is another card. A settlement already CONFIRMED or a payment recorded blocks cancel.
+- **R13 Last day moved.** Notice, shortfall, due date, settlement DRAFT and the planned job are recalculated; a
+  settlement in PENDING_APPROVAL goes back to DRAFT (approval request cancelled by the engine). The case history shows
+  old and new dates.
+
+## Slices (each slice = one PR, one agent session; server first, then web)
+
+### S1 — server: the exit case (claude-db → claude-backend)
+- **Migration** (next number, reserved by orch; NOT 0070 / 0071, which are in flight):
+  - `exit_cases` (tenant-owned, RLS FORCE + `tenant_isolation` policy as 0021): `id`, `tenant_id`, `employee_id`
+    (composite FK), `initiated_by` (EMPLOYEE / EMPLOYER / BOTH / NONE), `legal_reason` (CHECK list above),
+    `internal_reason` text ≤ 200, `rehire_eligible` boolean NULL, `notice_date` date, `last_working_day` date,
+    `notice_required_days` int, `notice_given_days` int, `resignation_submitted_on` date, `deferred_until` date,
+    `deferral_reason` text, `objection_heard_on` date, `consent_on` date, `art87_case` (MARRIAGE / BIRTH /
+    FORCE_MAJEURE) + `art87_date`, `takeover_employee_id` uuid NULL (composite FK), `access_ends` (END_OF_LAST_DAY /
+    ON_CONFIRM), `status` (DRAFT / IN_PROGRESS / COMPLETED / CANCELLED), `settlement_id` (composite FK to
+    `eos_settlements`), `version` int, `cancel_reason`, timestamps, `created_by_membership_id`. One open case per
+    employee (partial unique index `status IN ('DRAFT','IN_PROGRESS')`). CHECKs: `last_working_day >= notice_date`;
+    DISMISSAL_ART_80 confirmed ⇒ `objection_heard_on` NOT NULL (trigger on status change); status moves only
+    DRAFT → IN_PROGRESS / CANCELLED, IN_PROGRESS → COMPLETED / CANCELLED (trigger, like 0021).
+  - `exit_case_events` insert-only history (who, when, what changed: dates, reason, status), RLS.
+  - `eos_settlements.termination_type` CHECK widened with the + values of the table; new nullable `exit_case_id`.
+  - Isolation probes for both tables in `backend/crates/db/tests/isolation.rs`.
+- **Endpoints** (contract first; permissions `eos.exit.read`, `eos.exit.manage` new, seeded to `hr_admin`; rows in
+  `permission_matrix.rs`):
+  - `POST /v1/eos/exit-cases` `{employee_id, initiated_by, legal_reason, notice_date, last_working_day,
+    internal_reason?, rehire_eligible?, resignation_submitted_on?, objection_heard_on?, consent_on?, art87_case?,
+    art87_date?, notice_days?}` → `ExitCase` with computed `notice_required_days`, `notice_shortfall_days`,
+    `due_by`, `deemed_accepted_on` (resignation), `warnings[]`. 409 `employee_id` OPEN_CASE.
+  - `GET /v1/eos/exit-cases?status=&employee_id=&cursor=` (list of open exits), `GET /v1/eos/exit-cases/{id}`
+    (with `events[]`), `GET /v1/people/employees/{id}/exit-case` (the open one or 404) for the profile.
+  - `PATCH /v1/eos/exit-cases/{id}` `{version, …same fields}` (R13; 409 STALE_VERSION).
+  - `POST /v1/eos/exit-cases/{id}/confirm` `{version}` → IN_PROGRESS; creates (or recalculates) the settlement DRAFT
+    with the mapped `termination_type` and `exit_case_id`; R8, R11 checks.
+  - `POST /v1/eos/exit-cases/{id}/cancel` `{version, reason}` (R12).
+- **Ready parts**: `eos::settlements` create / recalculate (call, do not copy), `eos::rules` award policy,
+  `approvals` for the settlement as today, `audit::record`, `kernel::field_error`, `chrono`.
+- **Tests**: notice per reason (R1); shortfall both sides (TC-NT-01, TC-NT-02); due date per side (R6); resignation
+  deemed accepted / deferral cap / withdraw within 7 days (R7); Art. 80 without objection date refused; last admin
+  refused; one open case; moved date recalculates the DRAFT; another company's case id gives 404.
+- **Acceptance**: card step 1 via the API; existing settlements without a case read and confirm as before (test).
+- **File locks**: `backend/migrations/<S1 number>`, `backend/crates/eos/**`, `backend/crates/access/**` (only the
+  "last admin" read, if not public already), `backend/bins/api/src/routes/eos.rs`,
+  `backend/bins/api/src/routes/people.rs` (one route), `backend/bins/api/tests/permission_matrix.rs`,
+  `backend/crates/db/tests/isolation.rs`, `contracts/openapi.yaml`, `packages/api-client/src/**`.
+
+### S2 — server: settlement lines and the payment record (claude-db → claude-backend)
+- **Migration**: `eos_settlements` ADD `notice_pay bigint NOT NULL DEFAULT 0`, `notice_owed bigint NOT NULL DEFAULT 0`,
+  `compensation bigint NOT NULL DEFAULT 0` (halalas, ≥ 0); replace `eos_settlements_net_check` with
+  `net = award + leave + notice_pay + compensation − loans − custody − notice_owed` (find the constraint by its
+  definition, as 0024 did); freeze the new columns after DRAFT in `eos_settlements_check_status()`.
+  `eos_settlement_payments` (RLS): `settlement_id` UNIQUE (one payment per settlement: pressing twice = 409
+  `ALREADY_PAID`, and an `Idempotency-Key` header returns the first result), `paid_on`, `method` / `reference` /
+  `method_reason` with the SAME checks as `payroll_salary_places` (0056: reference unless cash, reason unless bank
+  transfer), `payee_note` (heirs), `recorded_by_membership_id`, `recorded_at`. Only for CONFIRMED settlements
+  (trigger). Isolation probe.
+- **Endpoints**: settlement responses add the three lines, `due_by`, `payment`; `POST
+  /v1/eos/settlements/{id}/payment` `{paid_on, method, reference?, method_reason?, payee_note?}` (`eos.settlement.manage`);
+  cash and cheque follow whatever T-0150 allows at that time (today: written reason; see `saudi-labor-rules.md` §14 7a —
+  the cash rule is being tightened there, not here).
+- **Rules**: R2, R4, R5, R6. Fix the `eos` README wage-base line.
+- **Tests**: TC-NT-01, TC-NT-02, TC-A77-01..03, TC-EOS-01..10 still green, TC-PR-03 (probation: award 0, leave pay
+  863.01); payment twice → one row; refunds and loans settled once (existing `loans::settlement` test extended; T-0142b
+  adds discipline refunds later).
+- **File locks**: `backend/migrations/<S2 number>`, `backend/crates/eos/**`, `backend/bins/api/src/routes/eos.rs`,
+  `backend/crates/db/tests/isolation.rs`, `contracts/openapi.yaml`, `packages/api-client/src/**`.
+
+### S3 — server: clearance gate from the exit plan (claude-backend; after T-0148 A3 merges)
+- No migration of its own (A3 owns the plan tables).
+- Confirming a case (S1) publishes the outbox event that starts the exit plan (`record.state_changed` with
+  `record_type = exit_case`), instead of "settlement DRAFT created"; cancelling it publishes `cancelled: true`
+  (A3 cancels the open tasks). Coordinate the one-line change in A3's seed with the A3 owner.
+- Settlement submit uses A3's `CLEARANCE_OPEN` gate (R9) in addition to today's custody gate; the case returns
+  `clearance: {done, total, open_lines[]}` for the strip «إخلاء الطرف: n من m».
+- **Tests**: card steps 2–3 (laptop + loan block, then clear); override with reason; cancel closes the tasks.
+- **File locks**: `backend/crates/eos/**`, `backend/crates/tasks/**` (seed line only, with the A3 owner's agreement),
+  `contracts/openapi.yaml`, `packages/api-client/src/**`.
+
+### S4 — server: the last day — close access, hand over, set inactive (claude-backend; claude-security reviews)
+- **Migration**: `exit_case_handover` (RLS): one row per thing to move, planned at confirm and shown before it runs:
+  `kind` (DIRECT_REPORT / UNIT_HEAD / LOCATION_HEAD / GROUP_MANAGER / APPROVAL_STEP / DELEGATION), `target_id`,
+  `to_employee_id`, `done_at`, `error`. Isolation probe.
+- **Job** `eos.exit.last_day` (worker): enqueued at confirm with `NewJob::run_at` = the end of the last working day
+  (23:59 Asia/Riyadh, UTC+3) or at once when `access_ends = ON_CONFIRM`; payload `{case_id, last_working_day}`. The
+  handler re-reads the case and does nothing when it is not IN_PROGRESS or the date changed (R12, R13). A daily
+  cron sweep (`jobs::schedule`, 00:30 Riyadh) runs any IN_PROGRESS case whose last day has passed (safety net).
+  Order, each step idempotent, each in its own transaction:
+  1. **Access** (identity / access): membership of THIS company → `suspended`; every session of that membership
+     revoked (`identity::store::revoke_session_in` per session, or one new `revoke_sessions_of_membership`); open
+     `user_invites` for him in this company revoked. The Keycloak account and other companies' memberships are not
+     touched. Access first: a failure later never leaves him signed in.
+  2. **Handover**: direct reports' `manager_id` → takeover person (none named → the leaver's own manager; none → left
+     empty and listed for HR); unit, location and group manager roles → takeover; open approval steps assigned to his
+     membership → the takeover's membership (new `approvals` function `reassign_open(from, to, reason)` with history
+     rows); his delegations revoked (`approvals::delegations::revoke`).
+  3. **Status**: `people::employees::deactivate` with `end_date = last_working_day`; case → COMPLETED.
+  Failures: retried (`jobs::Retry`), then an alert to HR (`alerts`) naming the step; access already closed.
+- **Tests**: after the job, the old session token gets 401, a new login to this company is refused, an invite link
+  is refused (card acceptance); his team's pending request waits on the takeover person; moved date → old job no-op;
+  running the job twice changes nothing; another company's membership of the same user still works.
+- **File locks**: `backend/migrations/<S4 number>`, `backend/crates/eos/**`, `backend/crates/identity/**` (close
+  access), `backend/crates/access/**` (membership status), `backend/crates/people/**` (manager, heads),
+  `backend/crates/approvals/**` (reassign), `backend/bins/worker/**`, `backend/crates/db/tests/isolation.rs`,
+  `contracts/openapi.yaml`, `packages/api-client/src/**`.
+
+### S5 — server: the leaver sheet (claude-backend)
+- `GET /v1/eos/exit-cases/{id}/sheet.pdf` (`eos.exit.read`): one Typst layout in `crates/eos` rendered by
+  `documents::render_pdf` (no tenant markup; data as inputs): employee and contract facts, reason and article,
+  notice and last day, last month's wage (from the payroll run of that month if it exists, else "paid in the payroll
+  of <month>"), leave days paid, award with the years and fraction, notice and Art. 77 lines, deductions (loans,
+  custody, notice owed), net, due date, payment (date, method, reference), custody returned (from `custody`
+  clearance), and signature boxes for HR and the leaver. Arabic first, Hijri date beside Gregorian
+  (`knowledge/dates-convention.md`).
+- **Tests**: renders for each reason group; no personal data in logs; another company's id → 404.
+- **File locks**: `backend/crates/eos/**`, `backend/bins/api/src/routes/eos.rs`, `contracts/openapi.yaml`,
+  `packages/api-client/src/**`.
+
+### S6 — web: case page, list of exits, sheet (claude-web; claude-ux reviews)
+- From `EmployeeProfilePage.tsx`: «إنهاء الخدمة» opens a case form (reason first, then the fields the reason needs:
+  resignation dates, objection date, consent date, Art. 87 case). Case page: steps strip (notice → clearance →
+  settlement → payment → access closed), the computed notice, shortfall and due date with the article, takeover
+  person picker, handover preview (S4 rows), cancel with reason, history. `/eos/exits`: open cases with last day,
+  due date and overdue flag. Payment dialog. "Print the leaver sheet" button (S5).
+- **File locks**: `web/src/modules/eos/**`, `web/src/modules/people/EmployeeProfilePage.tsx`, `web/src/mocks/eosHandlers.ts`,
+  the eos and people i18n files.
+- **Acceptance**: card steps 1–6 on the demo; ar / en in step; phone width; mocks answer like the server; module README.
+
+## Out (do NOT do here)
+A second pay run in the same month (payroll slice 4); signed files (T-0111); talking to government services (Qiwa,
+GOSI, Mudad, Muqeem); rehire; a company list of internal reasons; medical insurance removal; return-ticket booking
+(the ticket cost of a non-Saudi, Art. 40(1), is a settlement line HR may type — later); the unpaid-leave suspension
+effect on service (Q9).
 
 ## How an HR person tries it (invented data only)
 1. Start an exit for an invented manager who holds a laptop and has a loan.
@@ -50,22 +239,39 @@ Out (do NOT do here):
 6. On the last day his login no longer works and his team's requests wait for the new manager.
 
 ## States and error cases
-- Last day moved: notice, settlement and planned steps are recalculated and the change is shown.
-- The person is the company's only administrator: HR must name another before the exit is confirmed.
-- No takeover person chosen: reports go to his manager, and HR sees it.
-- A job that fails on the last day is retried and shown to HR; access is closed first.
+- Last day moved: notice, settlement and planned steps are recalculated and the change is shown (R13).
+- The person is the company's only administrator: HR must name another before the exit is confirmed (R11).
+- No takeover person chosen: reports go to his manager, and HR sees it (S4).
+- A job that fails on the last day is retried and shown to HR; access is closed first (S4).
+- Resignation withdrawn within 7 days: the case is cancelled with reason WITHDRAWN (R7).
 
-## To check at the official source
-- Award and reductions: R-EOS-01 to R-EOS-11. Payment deadline: R-EOS-12.
-- Notice: R-NT-01 to R-NT-05. Probation: R-PR-05.
+## Open legal questions (do not guess; existing numbers from `saudi-labor-rules.md` §13)
+- **Q8** service fraction (days / 365 or years + months + days) and exactly 5.00 years on resignation (1/3 our reading).
+- **Q16** Art. 81 exit: is Art. 77 compensation due on top of the full award?
+- **Q17** partial-month wage on leaving: / 30 or / days of the month.
+- **Q18** unlawful termination without notice: are both Art. 76 notice pay and Art. 77 compensation due?
+- **Q19** worker declines to renew a fixed-term contract: full award or the resignation scale?
+- **Q21** does Art. 79 bis "all his rights" change the Art. 85 resignation scale? (We read: no.)
+- **Q22** probation exit: is pro-rata annual-leave pay owed? (We read: yes.)
+- **Q-E1** (new) employee leaves without keeping notice: may the employer set off the Art. 76 amount against the final
+  dues without the worker's written consent (Art. 88 set-off vs Art. 92/93 limits)? Product: shown, HR confirms.
+- **Q-E2** (new) does the Art. 88 deadline run from the last working day or from the end of the notice when the
+  employer releases the worker early (Art. 78)? Product: from the last working day.
+- **Q-E3** (new) Art. 88 deadline when neither side ended it (death, fixed-term expiry, retirement, force majeure):
+  1 or 2 weeks? Product: 1 week (the stricter).
+- **Q-E4** (new) are end-of-service dues paid through the wage protection channel (Mudad) like wages, and does the
+  bank-only rule apply to them? Product: same method rules as salaries (T-0150).
+- **Q-E5** (new) Art. 79 bis: may the employer accept a resignation earlier than 30 days and set an earlier last day
+  than the worker's notice? Product: yes with the worker's written consent date (`consent_on`).
 
 ## Acceptance criteria
 - [ ] The steps under "How an HR person tries it" pass on the demo, and the Owner says the slice is done.
-- [ ] After the last day no session, token or invitation of that person works (test).
-- [ ] A payment is recorded once, even when pressed twice.
-- [ ] Refunds and loans are settled once, in payroll or in the settlement (test).
+- [ ] After the last day no session, token or invitation of that person works (test, S4).
+- [ ] A payment is recorded once, even when pressed twice (S2).
+- [ ] Refunds and loans are settled once, in payroll or in the settlement (test, S2; refunds with T-0142b).
 - [ ] Every new company-owned table has RLS and a row in the isolation suite; another company's ids give 404.
-- [ ] Contract first, client regenerated, ar / en text in step, mocks answer like the server, phone width works; the module README is updated.
+- [ ] Contract first, client regenerated, ar / en text in step, mocks answer like the server, phone width works; the
+      module README is updated.
 
 ## Evidence (filled by owner before moving to review/)
 - Test command + result:
@@ -73,3 +279,7 @@ Out (do NOT do here):
 
 ## Log
 - 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.
+- 2026-12-21 claude-research: made build-ready (orch brief). Rules checked against `knowledge/saudi-labor-rules.md`
+  §6–§7 (official texts read 2026-12-07 / 2026-12-17); code read at 9a99a689 (migrations ≤ 0069). Slices S1–S6, rules
+  R1–R13, 13 exit reasons from the law, open questions Q8 Q16–Q19 Q21 Q22 + Q-E1..Q-E5. The claude-ux spec part is
+  folded into S6 review. Docs only; nothing built or run.
