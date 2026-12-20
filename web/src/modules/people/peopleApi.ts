@@ -3,12 +3,13 @@ import type {
   ContractInput,
   DeactivateInput,
   EmployeeInput,
-  EmployeeListQuery,
   IdentityDocumentInput,
   OrgUnitHeadInput,
   OrgUnitInput,
   PositionInput,
 } from './peopleTypes';
+import type { EmployeeListQuery } from './listModel';
+import type { EmployeeViewInput } from './list/viewModel';
 
 /** Drops empty filters so the URL only carries what the user chose. */
 function compact<T extends object>(query: T): T {
@@ -21,9 +22,23 @@ export const PEOPLE_PAGE_SIZE = 25;
 export const peopleApi = {
   listEmployees: (client: ApiClient, query: EmployeeListQuery) =>
     client.GET('/v1/people/employees', { params: { query: compact(query) } }),
-  /** The same people as `listEmployees` finds, as a workbook; `columns` = codes in the order of the file. */
-  downloadEmployees: (client: ApiClient, filters: Omit<EmployeeListQuery, 'limit' | 'cursor'>, columns: string) =>
+  /** How many people each quick card finds among those the other filters find (T-0239). */
+  countEmployees: (client: ApiClient, query: Omit<EmployeeListQuery, 'limit' | 'cursor' | 'columns' | 'sort' | 'descending'>) =>
+    client.GET('/v1/people/employees/counts', { params: { query: compact(query) } }),
+  /** The same people as `listEmployees` finds, in its order, as a workbook; `columns` = codes in the order of the file. */
+  downloadEmployees: (client: ApiClient, filters: Omit<EmployeeListQuery, 'limit' | 'cursor' | 'columns'>, columns: string) =>
     client.GET('/v1/people/employees/xlsx', { params: { query: compact({ ...filters, columns }) }, parseAs: 'blob' }),
+  /** Saved views of the list (T-0239): the reader's own, then those shared with the company. */
+  listEmployeeViews: (client: ApiClient) => client.GET('/v1/people/employee-views'),
+  createEmployeeView: (client: ApiClient, body: EmployeeViewInput) => client.POST('/v1/people/employee-views', { body }),
+  /** `expectedVersion`: the view's `version` the person saw; another one now = 409 STALE_VERSION. */
+  updateEmployeeView: (client: ApiClient, id: string, body: EmployeeViewInput, expectedVersion: number) =>
+    client.PUT('/v1/people/employee-views/{view_id}', { params: { path: { view_id: id }, query: { expected_version: expectedVersion } }, body }),
+  /** 204 has no body: `data` is `true` when the status says it went. */
+  deleteEmployeeView: async (client: ApiClient, id: string, expectedVersion: number) => {
+    const result = await client.DELETE('/v1/people/employee-views/{view_id}', { params: { path: { view_id: id }, query: { expected_version: expectedVersion } } });
+    return { ...result, data: result.response.ok ? true : undefined };
+  },
   /** The first page of the file in one call (T-0210). */
   getOverview: (client: ApiClient, id: string) =>
     client.GET('/v1/people/employees/{employee_id}/overview', { params: { path: { employee_id: id } } }),
@@ -53,7 +68,7 @@ export const peopleApi = {
     client.DELETE('/v1/people/employees/{employee_id}/documents/{document_id}', {
       params: { path: { employee_id: id, document_id: documentId } },
     }),
-  createContract:(client: ApiClient, id: string, body: ContractInput) =>
+  createContract: (client: ApiClient, id: string, body: ContractInput) =>
     client.POST('/v1/people/employees/{employee_id}/contracts', { params: { path: { employee_id: id } }, body }),
   updateContract: (client: ApiClient, id: string, contractId: string, body: ContractInput) =>
     client.PUT('/v1/people/employees/{employee_id}/contracts/{contract_id}', {
