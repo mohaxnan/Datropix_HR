@@ -46,6 +46,7 @@ const PositionsPage = lazy(() =>
 const JobChangesPage = lazy(() =>
   import('@/modules/people/job/JobChangesPage').then((module) => ({ default: module.JobChangesPage })),
 );
+const FieldsPage = lazy(() => import('@/modules/people/fields/FieldsPage').then((module) => ({ default: module.FieldsPage })));
 const GroupsPage = lazy(() => import('@/modules/people/groups/GroupsPage').then((module) => ({ default: module.GroupsPage })));
 const GroupRoutePage = lazy(() =>
   import('@/modules/people/groups/GroupEditorPage').then((module) => ({ default: module.GroupRoutePage })),
@@ -260,6 +261,7 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/people/positions': PositionsPage,
   '/people/job-changes': JobChangesPage,
   '/people/work-locations': WorkLocationsPage,
+  '/people/fields': FieldsPage,
   '/people/groups': GroupsPage,
   '/people/expiring-documents': ExpiringDocumentsPage,
   '/people/import': JisrImportPage,

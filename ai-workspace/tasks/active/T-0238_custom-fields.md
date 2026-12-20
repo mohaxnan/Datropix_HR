@@ -100,3 +100,21 @@ and uses them in the employee file, as list columns and filters, as Excel column
 - 2026-12-20 claude-qa round 2 at 53de9a36: q575-1 (category locked API+DB; PERSONAL field definitions need
   people.personal.write) and q575-2 (value_count null without people.personal.read) verified; 0069 re-signed by claude-db
   (hash cf96b1b9 re-computed); APPROVE; merged to main --no-ff (noreply). Card stays ACTIVE for the web part.
+
+## Web part (claude-web, 2026-12-20) — IN REVIEW
+- Branch `task/T-0238-web` (worktree `.claude/worktrees/t0238-web`), cut from #575 head 53de9a36; origin/main merged after
+  #575 merged (keep-both conflicts with T-0172 groups web). PR #577, code head `cbd255340b93fbe500163a2541a4375387060da6`.
+- Files (web zone): `web/src/modules/people/fields/**` (new: `fieldsModel.ts` = every rule, `fieldsApi.ts`, `FieldsPage.tsx`,
+  `FieldDialog.tsx`, `EmployeeFieldsTab.tsx`, `FieldConditions.tsx`, `fields.test.tsx`), `EmployeesPage.tsx`,
+  `EmployeeFilterFields.tsx`, `EmployeeProfilePage.tsx`, `listModel.ts`, `peopleTypes.ts`, `paths.ts`, `mocks/customFieldsMock.ts`
+  (new), `mocks/peopleData.ts`, `mocks/peopleHandlers.ts`, `app/App.tsx`, `app/routePermissions.ts`,
+  `settings/settingsSections.ts`, `web/AREA.md`, `packages/i18n/locales/{ar,en}/{people,admin}.json`.
+- What: (1) `/people/fields` (hub link under ORG): add, edit, order, remove (ARCHIVED when held), restore; type and kind of data
+  locked after creation with the reason; choices keep server ids, OPTION_IN_USE explained; PERSONAL fields only with
+  people.personal.write; `value_count` null = nothing shown. (2) File tab «بيانات إضافية», loaded on opening: values by kind,
+  missing_required, one dialog sending only changed values with expected_version (0 = never set), 409 → reload + warning.
+  (3) List: field columns (own group in the picker), condition builder (`custom_filters` in the address, applied with one
+  button), Excel passes `custom_filters` + `custom_columns`; a 403/400 on them says why and offers to remove them.
+- Tests (one file at a time): fields 14/14 · employeeList 8/8 · employeeFile 9/9 · settings 51/51 · people 15/15 ·
+  routing 6/6 · groups 12/12 · i18n 32/32; tsc clean; eslint clean on touched files. No cargo.
+- D3 (required at employee creation) is not in this part: the add-employee form does not ask custom fields yet.

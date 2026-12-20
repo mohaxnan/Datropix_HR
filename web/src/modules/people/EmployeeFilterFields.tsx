@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Field, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
@@ -15,10 +15,13 @@ export function MoreEmployeeFilters({
   filters,
   lookups,
   onChange,
+  children,
 }: {
   filters: EmployeeFilters;
   lookups: ReturnType<typeof usePeopleLookups>;
   onChange: (change: Partial<EmployeeFilters>) => void;
+  /** More filters of the same panel (the conditions on the company's own fields, T-0238). */
+  children?: ReactNode;
 }) {
   const { t } = usePeopleTranslation();
   const client = useApiClient();
@@ -66,6 +69,7 @@ export function MoreEmployeeFilters({
         )}
       </Field>
       <ContractEndFilter from={filters.contract_end_from} to={filters.contract_end_to} onChange={onChange} />
+      {children}
     </div>
   );
 }

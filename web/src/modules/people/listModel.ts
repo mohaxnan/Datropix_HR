@@ -1,4 +1,5 @@
 import { isCivilDate } from '@datropix/date-utils';
+import { type FieldColumn, conditionsFromText, conditionsText, isFieldColumn } from './fields/fieldsModel';
 import { EMPLOYEE_STATUSES, type EmployeeStatus } from './peopleTypes';
 
 // The employee list as one person works with it (T-0210): whom it shows, and which columns in which order.
@@ -16,6 +17,8 @@ export interface EmployeeFilters {
   nationality: string;
   contract_end_from: string;
   contract_end_to: string;
+  /** Conditions on the company's own fields (T-0238): the contract's JSON text, '' = none. */
+  custom_filters: string;
 }
 
 export const NO_FILTERS: EmployeeFilters = {
@@ -29,6 +32,7 @@ export const NO_FILTERS: EmployeeFilters = {
   nationality: '',
   contract_end_from: '',
   contract_end_to: '',
+  custom_filters: '',
 };
 
 /** The filters behind "more filters". */
@@ -48,6 +52,7 @@ const VALID: Record<keyof EmployeeFilters, (value: string) => boolean> = {
   nationality: (value) => /^[A-Z]{3}$/.test(value),
   contract_end_from: isDay,
   contract_end_to: isDay,
+  custom_filters: (value) => conditionsFromText(value).length > 0,
 };
 
 /** Links lead here with filters (`?org_unit_id=…` from the org chart); what is not valid is ignored. */
@@ -55,7 +60,9 @@ export function filtersFromUrl(search: string): EmployeeFilters {
   const params = new URLSearchParams(search);
   const found = Object.keys(NO_FILTERS).flatMap((key) => {
     const value = params.get(key) ?? '';
-    return value && VALID[key as keyof EmployeeFilters](value) ? [[key, value]] : [];
+    if (!value || !VALID[key as keyof EmployeeFilters](value)) return [];
+    // Only the well-formed conditions are kept, written the one way this page writes them.
+    return [[key, key === 'custom_filters' ? conditionsText(conditionsFromText(value)) : value]];
   });
   const filters: EmployeeFilters = { ...NO_FILTERS, ...Object.fromEntries(found) };
   return rangeProblem(filters.contract_end_from, filters.contract_end_to) ? { ...filters, contract_end_from: '', contract_end_to: '' } : filters;
@@ -93,16 +100,26 @@ export const LIST_COLUMNS = [
 export type ListColumn = (typeof LIST_COLUMNS)[number];
 export const DEFAULT_COLUMNS: readonly ListColumn[] = ['EMPLOYEE_CODE', 'POSITION', 'ORG_UNIT', 'LEGAL_ENTITY', 'HIRE_DATE', 'STATUS'];
 
-const isColumn = (id: unknown): id is ListColumn => (LIST_COLUMNS as readonly unknown[]).includes(id);
+/** A column of the list: a standard one, or one of the company's own fields (T-0238, `field:<id>`). */
+export type ShownColumn = ListColumn | FieldColumn;
 
-/** The name comes first on the screen, in both languages, so also in the file. */
-export const fileColumns = (columns: readonly ListColumn[]) => ['NAME_AR', 'NAME_EN', ...columns].join(',');
+export const isListColumn = (id: unknown): id is ListColumn => (LIST_COLUMNS as readonly unknown[]).includes(id);
+const isColumn = (id: unknown): id is ShownColumn => isListColumn(id) || isFieldColumn(id);
+
+/**
+ * The name comes first on the screen, in both languages, so also in the file. The company's fields go
+ * as `custom_columns`: the file puts them after these.
+ */
+export const fileColumns = (columns: readonly ShownColumn[]) => ['NAME_AR', 'NAME_EN', ...columns.filter(isListColumn)].join(',');
 
 /** `who` is the membership: one person in one company. */
 export const columnsKey = (who: string | undefined) => `datropix.people.list.${who ?? 'local'}`;
 
-/** The columns this person chose in this browser. Only their codes are stored. Storage may be blocked. */
-export function loadColumns(who: string | undefined): readonly ListColumn[] {
+/**
+ * The columns this person chose in this browser. Only their codes (and field ids) are stored; a field
+ * that is gone or closed to him is simply not offered. Storage may be blocked.
+ */
+export function loadColumns(who: string | undefined): readonly ShownColumn[] {
   try {
     const stored = JSON.parse(window.localStorage.getItem(columnsKey(who)) ?? 'null') as { columns?: unknown } | null;
     return Array.isArray(stored?.columns) ? [...new Set(stored.columns.filter(isColumn))] : DEFAULT_COLUMNS;
@@ -111,7 +128,7 @@ export function loadColumns(who: string | undefined): readonly ListColumn[] {
   }
 }
 
-export function saveColumns(who: string | undefined, columns: readonly ListColumn[]): void {
+export function saveColumns(who: string | undefined, columns: readonly ShownColumn[]): void {
   try {
     window.localStorage.setItem(columnsKey(who), JSON.stringify({ columns }));
   } catch {

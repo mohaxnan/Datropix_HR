@@ -16,13 +16,27 @@ import { useOptionalSession } from '@/modules/auth/session';
 import { saveBlob } from '@/modules/letters/lettersModel';
 import { DraftsLine } from './drafts/DraftsLine';
 import { MoreEmployeeFilters } from './EmployeeFilterFields';
+import { FieldConditions } from './fields/FieldConditions';
+import { fieldsApi } from './fields/fieldsApi';
+import {
+  type CustomField,
+  conditionsFromText,
+  customColumnsParam,
+  fieldColumn,
+  fieldIdOf,
+  isFieldColumn,
+  listedFields,
+  refusedListFields,
+  valueText,
+} from './fields/fieldsModel';
+import { useValueWords } from './fields/EmployeeFieldsTab';
 import {
   DEFAULT_COLUMNS,
   type EmployeeFilters,
   LIST_COLUMNS,
-  type ListColumn,
   MORE_FILTERS,
   NO_FILTERS,
+  type ShownColumn,
   activeFilters,
   fileColumns,
   filtersFromUrl,
@@ -43,7 +57,7 @@ function useListColumns() {
   const [columns, setColumns] = useState(() => loadColumns(who));
   return {
     columns,
-    change(next: readonly ListColumn[]) {
+    change(next: readonly ShownColumn[]) {
       setColumns(next);
       saveColumns(who, next);
     },
@@ -51,12 +65,20 @@ function useListColumns() {
 }
 
 /** One cell of a row as text or badge; null = not recorded. */
-function useCell(lookups: ReturnType<typeof usePeopleLookups>) {
+function useCell(lookups: ReturnType<typeof usePeopleLookups>, fields: readonly CustomField[]) {
   const { t } = usePeopleTranslation();
   const dates = useDateFormatters();
+  const words = useValueWords();
   const { pick, locale } = useBilingual();
   const name = (ar: string | null | undefined, en: string | null | undefined) => (ar || en ? pick(ar || en!, en || ar!) : null);
-  return (employee: EmployeeSummary, column: ListColumn): ReactNode => {
+  return (employee: EmployeeSummary, column: ShownColumn): ReactNode => {
+    if (isFieldColumn(column)) {
+      const id = fieldIdOf(column);
+      const field = fields.find((one) => one.id === id);
+      const value = employee.custom_values?.find((one) => one.field_id === id)?.value;
+      const text = field ? valueText(field, value, words) : null;
+      return text === null ? null : field?.field_type === 'NUMBER' ? <Ltr>{text}</Ltr> : <bdi>{text}</bdi>;
+    }
     switch (column) {
       case 'EMPLOYEE_CODE':
         return (
@@ -105,7 +127,8 @@ export function EmployeesPage() {
 
   const [filters, setFilters] = useState<EmployeeFilters>(() => filtersFromUrl(window.location.search));
   const [searchText, setSearchText] = useState(filters.q);
-  const moreCount = MORE_FILTERS.filter((key) => filters[key] !== '').length;
+  const conditionCount = conditionsFromText(filters.custom_filters).length;
+  const moreCount = MORE_FILTERS.filter((key) => filters[key] !== '').length + conditionCount;
   const [moreOpen, setMoreOpen] = useState(moreCount > 0);
   /** Clearing empties the fields of the panel too. */
   const [cleared, setCleared] = useState(0);
@@ -116,12 +139,37 @@ export function EmployeesPage() {
   const pageIndex = cursors.length - 1;
   const cursor = cursors[pageIndex];
 
+  // The company's own fields (T-0238) this reader may see: offered as columns and conditions.
+  const { state: fieldsState } = useApiLoad(() => fieldsApi.list(client), [client]);
+  const fields = fieldsState.status === 'ready' ? listedFields(fieldsState.data.items, can) : [];
+  const offered: readonly ShownColumn[] = [...LIST_COLUMNS, ...fields.map((field) => fieldColumn(field.id))];
+  const shown = columns.filter((column) => offered.includes(column));
+  const customColumns = customColumnsParam(columns, offered);
+
   const { state, reload } = useApiLoad(
-    () => peopleApi.listEmployees(client, { ...activeFilters(filters), limit: PEOPLE_PAGE_SIZE, cursor }),
-    [client, filters, cursor],
+    () =>
+      peopleApi.listEmployees(client, {
+        ...activeFilters(filters),
+        custom_columns: customColumns || undefined,
+        limit: PEOPLE_PAGE_SIZE,
+        cursor,
+      }),
+    [client, filters, customColumns, cursor],
   );
   const lookups = usePeopleLookups();
-  const cell = useCell(lookups);
+  const cell = useCell(lookups, fields);
+  const labelOf = (column: ShownColumn) => {
+    if (!isFieldColumn(column)) return t(`list.col.${column}`);
+    const field = fields.find((one) => one.id === fieldIdOf(column));
+    return field ? pick(field.label_ar, field.label_en) : '';
+  };
+  const refused = state.status === 'failed' ? refusedListFields(state.failure, Boolean(filters.custom_filters || customColumns)) : null;
+  /** Takes away what the list was refused for: the conditions and the columns of the company's fields. */
+  function dropFields() {
+    setColumns(columns.filter((column) => !isFieldColumn(column)));
+    setCleared((n) => n + 1);
+    applyFilters({ ...filters, custom_filters: '' });
+  }
 
   function applyFilters(next: EmployeeFilters) {
     setFilters(next);
@@ -235,11 +283,24 @@ export function EmployeesPage() {
             </Button>
           ) : null}
         </div>
-        {moreOpen ? <MoreEmployeeFilters key={cleared} filters={filters} lookups={lookups} onChange={change} /> : null}
+        {moreOpen ? (
+          <MoreEmployeeFilters key={cleared} filters={filters} lookups={lookups} onChange={change}>
+            {fields.length > 0 || filters.custom_filters ? (
+              <FieldConditions fields={fields} applied={filters.custom_filters} onApply={(custom_filters) => change({ custom_filters })} />
+            ) : null}
+          </MoreEmployeeFilters>
+        ) : null}
       </section>
 
       {state.status === 'loading' ? (
         <LoadingState lines={6} />
+      ) : refused ? (
+        <InlineMessage tone="warning" role="alert" className="flex flex-col items-start gap-3">
+          <p>{t(refused === 'personal' ? 'fields.list.personalRefused' : 'fields.list.fieldRefused')}</p>
+          <Button type="button" variant="outline" size="sm" onClick={dropFields}>
+            {t('fields.list.dropFields')}
+          </Button>
+        </InlineMessage>
       ) : state.status === 'failed' ? (
         <ApiFailureState failure={state.failure} onRetry={reload} />
       ) : state.data.items.length === 0 ? (
@@ -255,7 +316,7 @@ export function EmployeesPage() {
               <Columns3Icon aria-hidden="true" />
               {t('list.columns')}
             </Button>
-            <Download filters={filters} columns={columns} />
+            <Download filters={filters} columns={shown} customColumns={customColumns} />
             <p role="status" className="self-center text-sm text-muted-foreground">
               {state.data.page.has_more
                 ? t('list.range', { from: pageIndex * PEOPLE_PAGE_SIZE + 1, to: pageIndex * PEOPLE_PAGE_SIZE + state.data.items.length })
@@ -264,8 +325,9 @@ export function EmployeesPage() {
             {choosing ? (
               <ColumnPanel
                 columns={columns}
-                offered={LIST_COLUMNS}
-                labelOf={(id) => t(`list.col.${id}`)}
+                offered={offered}
+                labelOf={labelOf}
+                hiddenGroups={[{ key: 'fields', label: t('fields.list.group'), has: isFieldColumn }]}
                 onChange={(next) => setColumns(next)}
                 onReset={() => setColumns(DEFAULT_COLUMNS)}
               />
@@ -285,9 +347,9 @@ export function EmployeesPage() {
                   <th scope="col" className={cn(thClasses, 'min-w-40 bg-muted md:sticky md:start-0')}>
                     {t('list.col.NAME')}
                   </th>
-                  {columns.map((column) => (
+                  {shown.map((column) => (
                     <th key={column} scope="col" className={thClasses}>
-                      {t(`list.col.${column}`)}
+                      {labelOf(column)}
                     </th>
                   ))}
                 </tr>
@@ -306,7 +368,7 @@ export function EmployeesPage() {
                         {other(employee.full_name_ar, employee.full_name_en)}
                       </bdi>
                     </th>
-                    {columns.map((column) => (
+                    {shown.map((column) => (
                       <td key={column} className={tdClasses}>
                         {cell(employee, column) ?? <NotSet />}
                       </td>
@@ -343,24 +405,27 @@ export function EmployeesPage() {
 }
 
 /** Everybody the filters find, not only this page, with the columns shown and in their order. */
-function Download({ filters, columns }: { filters: EmployeeFilters; columns: readonly ListColumn[] }) {
+function Download({ filters, columns, customColumns }: { filters: EmployeeFilters; columns: readonly ShownColumn[]; customColumns: string }) {
   const { t } = usePeopleTranslation();
   const client = useApiClient();
   const today = useTodayCivilDate();
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<{ of: EmployeeFilters; by: readonly ListColumn[]; failure: ApiFailure | null } | null>(null);
+  const asked = `${fileColumns(columns)}|${customColumns}`;
+  const [result, setResult] = useState<{ of: EmployeeFilters; by: string; failure: ApiFailure | null } | null>(null);
   // A message about another list would be wrong now.
-  const shown = result?.of === filters && result.by === columns ? result : null;
+  const shown = result?.of === filters && result.by === asked ? result : null;
   const tooMany = shown?.failure?.details.some((detail) => detail.code === 'TOO_MANY_ROWS');
 
   async function download() {
     if (busy) return;
     setBusy(true);
     setResult(null);
-    const outcome = await callApi<unknown>(() => peopleApi.downloadEmployees(client, activeFilters(filters), fileColumns(columns)));
+    const outcome = await callApi<unknown>(() =>
+      peopleApi.downloadEmployees(client, { ...activeFilters(filters), custom_columns: customColumns || undefined }, fileColumns(columns)),
+    );
     setBusy(false);
     if (outcome.ok) saveBlob(`employees-${today}.xlsx`, outcome.data as Blob);
-    setResult({ of: filters, by: columns, failure: outcome.ok ? null : outcome.failure });
+    setResult({ of: filters, by: asked, failure: outcome.ok ? null : outcome.failure });
   }
   return (
     <>
@@ -370,6 +435,7 @@ function Download({ filters, columns }: { filters: EmployeeFilters; columns: rea
       </Button>
       <p id="list-download-hint" className="min-w-0 flex-1 basis-60 self-center text-xs text-muted-foreground">
         {t('list.downloadHint')}
+        {customColumns ? ` ${t('fields.list.fileAtEnd')}` : null}
       </p>
       <div role="status" className="basis-full text-sm empty:hidden">
         {busy ? t('list.downloading') : shown && !shown.failure ? t('list.downloaded') : null}
