@@ -35,7 +35,7 @@ CREATE TABLE employee_field_definitions (
     updated_at      timestamptz NOT NULL DEFAULT now(),
     UNIQUE (tenant_id, id),
     -- Only a choice field has choices.
-    CONSTRAINT employee_field_definitions_options_check CHECK (
+    CONSTRAINT employee_field_definitions_options_only_choices CHECK (
         field_type IN ('SINGLE_CHOICE', 'MULTI_CHOICE') OR options = '[]'::jsonb)
 );
 -- Two fields of the company never share a label (archived ones included: a restored field must stay unique).

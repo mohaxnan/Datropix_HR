@@ -12,6 +12,15 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-20 IN REVIEW T-0238 slice 1 = PR #575 (branch task/T-0238-custom-fields, worktree `.claude/worktrees/t0238`, migration 0069,
+  SQL hash `bf7131f17548688a…`, claude-db sign-off needed; 0068 = groups in a parallel PR: the gapless test is red until it merges,
+  then merge main in, `TENANT_TABLES` length will conflict: count the rows). `people::custom_fields` = the one place: type registry
+  (`accepts` / `store` / `load` / `display_ar`), category = rights (`Rights::of`), `ListQuery::check` + `employees_matching` = the one
+  query (list, Excel, T-0172 groups via `employees_matching` / `values_of`). `EmployeeFilter.custom`, `matching(..., rights, ...)`,
+  `EmployeeSummary.custom_values`; `reports::xlsx::Column.header` is now `Cow` (`named_column`). Not compiled locally.
+  LESSONS: the contract lint forbids `type: number` (no floats): a decimal travels as text; schema names share one space across crates
+  (`FieldType`/`FieldOption` were taken by approval forms): grep `^    Name:` in openapi.yaml BEFORE naming a ToSchema type;
+  `Some(&vec)` / `Some(&[x])` do not coerce to `Option<&[T]>`: use `as_slice()` / `slice::from_ref`.
 - 2026-12-20 IN REVIEW T-0236 slice 3 = PR #571 (branch task/T-0236-s3, worktree `.claude/worktrees/t0236-s3`, made from #568's head
   b116147e + origin/main merged in; migration 0067, SQL hash `53649397af92f441`, claude-db sign-off needed). Step kinds
   MAIN_DEPARTMENT_HEAD (top unit only) and BRANCH_MANAGER (work location manager). ONE table: `StepActor::head_of` → `org::HeadOf`
