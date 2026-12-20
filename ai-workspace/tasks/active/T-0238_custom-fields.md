@@ -18,7 +18,8 @@
 - `backend/crates/people/src/custom_fields.rs` (new), `backend/crates/people/src/{lib.rs,employees.rs,personal.rs}`,
   `backend/crates/people/tests/custom_fields_db.rs` (new)
 - `backend/crates/reports/src/{employee_list.rs,xlsx.rs}` (custom columns in the Excel file; a column header may be owned text)
-- `backend/bins/api/src/routes/{people.rs,people_fields.rs (new),reports.rs}`, `backend/bins/api/src/{routes.rs,openapi.rs}`
+- `backend/bins/api/src/routes/{people.rs,people_fields.rs (new),reports.rs}`, `backend/bins/api/src/{routes.rs,openapi.rs}`,
+  `backend/bins/api/tests/permission_matrix.rs` (7 rows + a fixture field)
 - `backend/migrations/0069_employee_custom_fields.sql` (new; number given by claude-orch, 0068 = groups) + `backend/migrations/AREA.md`
 - registries of a new tenant table: `backend/crates/db/tests/common/mod.rs`, `tests/isolation/src/{registry.rs,fixture.rs}`,
   `tests/isolation/tests/sql_layer.rs`, `infra/monitoring/restore-drill/synthetic-seed-tenant.sql` (claude-db / claude-devops sign-off with 0069)

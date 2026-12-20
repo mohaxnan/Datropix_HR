@@ -1013,13 +1013,12 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          SELECT $1, id, 'SON', '{MEDICAL_INSURANCE}' FROM employees WHERE tenant_id = $1",
         "INSERT INTO employee_qualifications (tenant_id, employee_id, level, subject) \
          SELECT $1, id, 'BACHELOR', 'Synthetic subject' FROM employees WHERE tenant_id = $1",
-        // T-0238: a company field of each category and the seed employee's values.
+        // T-0238: one company field and its value (the isolation test wants exactly one row per table).
         "INSERT INTO employee_field_definitions (tenant_id, field_type, category, label_ar, label_en, position, options) \
          VALUES ($1, 'SINGLE_CHOICE', 'JOB', 'مقاس الزي', 'Uniform size', 1, \
-         '[{\"id\": \"m\", \"label_ar\": \"وسط\", \"label_en\": \"Medium\"}]'::jsonb), \
-         ($1, 'YES_NO', 'PERSONAL', 'مدخن', 'Smoker', 2, '[]'::jsonb)",
+         '[{\"id\": \"m\", \"label_ar\": \"وسط\", \"label_en\": \"Medium\"}]'::jsonb)",
         "INSERT INTO employee_field_values (tenant_id, employee_id, field_id, value) \
-         SELECT $1, e.id, d.id, CASE d.field_type WHEN 'YES_NO' THEN 'false'::jsonb ELSE '\"m\"'::jsonb END \
+         SELECT $1, e.id, d.id, '\"m\"'::jsonb \
          FROM employees e JOIN employee_field_definitions d ON d.tenant_id = e.tenant_id WHERE e.tenant_id = $1",
         "INSERT INTO employee_drafts (tenant_id, created_by_membership_id) VALUES ($1, $3)",
         "INSERT INTO employment_changes (tenant_id, employee_id, effective_date, reason, fields, work_location_id, \
