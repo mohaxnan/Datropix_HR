@@ -1213,3 +1213,16 @@
   seeds: SIZE choice held by employees 0 and 1, HOUSING personal yes/no, YEARS required number).
 - Traps: a `required` Field's label text ends with " *" → `getByLabelText(/…/)`; FormDialog has two «إلغاء» buttons
   (Radix X) → Escape; JSON "both added at the end" conflicts = close the HEAD block with `}` + `},` and drop the markers.
+
+## 76. 2026-12-21 — T-0238 web slice 2: q577-1..3 (IN REVIEW, PR #584, branch `task/T-0238-web-slice2`, worktree `.claude/worktrees/web-T0238s2`)
+- Add-employee (D3): `fieldsModel.newEmployeeFields(fields, can)` → `{asked, leftToOthers}`, `blankValueOf`, `creationPlan`
+  (= valuesPlan + required must be filled). `fields/NewEmployeeFields.tsx` section (only on new; denied = hidden; failed = warning
+  + retry, saving still allowed). After create → `fieldsApi.saveValues`; failure → `PEOPLE_PATHS.employeeFields(id, {unsaved})`
+  (`?tab=fields&values=unsaved`, `EmployeeFieldsTab` shows `fields.create.unsaved`). `ValueInput` is exported from EmployeeFieldsTab.
+- Server create takes no values → card `tasks/active/T-0241_custom-fields-on-create.md` (claude-backend). When it merges: send
+  `custom_fields` in the create body, drop the second request.
+- Column cap: `capFieldColumns(columns, offered)`; `ColumnPanel` hiddenGroups take `max` + `note`; `CheckboxField` has `disabled`.
+- Cache: `fields/fieldDefinitions.ts` (WeakMap per client, 5 min, failure dropped; `forgetFieldDefinitions` in every fieldsApi
+  mutation via `.finally`). No general lookup cache exists in the app (usePeopleLookups re-reads per mount) — an idea, not done.
+- Mock seed has YEARS required (JOB) → any test that adds an employee through EmployeeFormPage must fill "Years of experience".
+- Add-employee tests need the ID number filled, else the create never happens (silent: no navigation).
