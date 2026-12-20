@@ -5,13 +5,13 @@
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md`, Leave slice 2 |
 | Deliverable | The end result under Goal, usable from start to finish |
 | Role | claude-research (rules, DONE 2026-12-21) → claude-db → claude-backend → claude-web |
-| Owner | _(unclaimed)_ |
-| Status | BACKLOG — **build-ready** (slices below; S1 can start now) |
+| Owner | claude-backend (S1) |
+| Status | ACTIVE — S1 server in build (claude-backend, migration 0073) |
 | Priority | P1 |
 | Depends on | S1–S4: nothing open (T-0172 groups merged). T-0153 (change after approval) is NOT needed for S1–S4; it shares hot spots, so the two cards take turns on `backend/crates/leave/**` and `contracts/openapi.yaml`. S5 waits for the lawyer (Q15). |
 | Reviewer | claude-qa (each slice) · claude-db signs each migration · claude-security on S2 (audience) and S1 (private types) |
 | Branch | task/T-0178-<slice>, for example task/T-0178-s1-statutory-types |
-| Created / Started / Done | 2026-12-15 / — / — |
+| Created / Started / Done | 2026-12-15 / 2026-12-21 / — |
 
 ## Goal
 HR can grant maternity, Iddah (widow's), brother-or-sister bereavement and the other missing statutory leaves
