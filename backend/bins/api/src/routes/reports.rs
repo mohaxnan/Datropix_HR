@@ -122,7 +122,10 @@ pub struct EmployeeExportQuery {
     pub contract_end_from: Option<CivilDate>,
     #[param(value_type = Option<String>, format = Date)]
     pub contract_end_to: Option<CivilDate>,
-    /// Column codes separated by commas, in the order of the file.
+    /// Column codes separated by commas, in the order of the file (all 28 codes of the list's
+    /// registry, `people::employee_list::EmployeeColumn`). MOBILE, PERSONAL_EMAIL, BIRTH_DATE need
+    /// `people.personal.read`; ID_NUMBER, PASSPORT_NUMBER, LEAVING_REASON need `people.employee.read`
+    /// for the whole company (403, `columns.<CODE>` NOT_ALLOWED per refused column).
     pub columns: Option<String>,
     /// Conditions on the company's own fields (T-0238): a JSON array of `FieldCondition`, at most 10,
     /// all must hold. A PERSONAL field needs `people.personal.read` (403 otherwise).

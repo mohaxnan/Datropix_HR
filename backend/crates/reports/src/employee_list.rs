@@ -230,7 +230,7 @@ fn about(
     }
     if filter.work_location_id.is_some() {
         let name = first.and_then(|person| person.work_location_name_ar.as_deref());
-        row("موقع العمل", Cell::opt_text(name));
+        row("مكان العمل", Cell::opt_text(name));
     }
     if let Some(nationality) = &filter.nationality {
         row("الجنسية", Cell::text(nationality));
@@ -249,10 +249,10 @@ fn about(
         row("وثائق منتهية أو قريبة الانتهاء", Cell::text("نعم"));
     }
     if let Some(from) = filter.hire_date_from {
-        row("التعيين من", Cell::Date(from.as_naive()));
+        row("المباشرة من", Cell::Date(from.as_naive()));
     }
     if let Some(to) = filter.hire_date_to {
-        row("التعيين إلى", Cell::Date(to.as_naive()));
+        row("المباشرة إلى", Cell::Date(to.as_naive()));
     }
     if filter.group_id.is_some() {
         row("مجموعة موظفين", Cell::text("نعم"));

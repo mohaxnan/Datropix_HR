@@ -436,16 +436,22 @@ impl ListReader {
 
     /// 403 when one of `columns` needs a right he does not hold.
     pub fn check_columns(&self, columns: &[EmployeeColumn]) -> Result<(), AppError> {
-        let refused = columns.iter().any(|column| match column.need() {
-            ColumnNeed::List => false,
-            ColumnNeed::Personal => !self.rights.may_read(CustomFieldCategory::Personal),
-            ColumnNeed::CompanyFile => self.limited(),
-        });
-        if refused {
-            return Err(AppError::new(
-                kernel::ErrorCode::Forbidden,
-                "You do not have permission to do this.",
-            ));
+        // Each refused column is named (`columns.<CODE>` NOT_ALLOWED), so the screen can drop just those.
+        let refused: Vec<_> = columns
+            .iter()
+            .filter(|column| match column.need() {
+                ColumnNeed::List => false,
+                ColumnNeed::Personal => !self.rights.may_read(CustomFieldCategory::Personal),
+                ColumnNeed::CompanyFile => self.limited(),
+            })
+            .map(|column| field_error(&format!("columns.{}", column.code()), "NOT_ALLOWED"))
+            .collect();
+        if !refused.is_empty() {
+            return Err(AppError {
+                code: kernel::ErrorCode::Forbidden,
+                message: "You do not have permission to see some of these columns.".to_owned(),
+                details: refused,
+            });
         }
         Ok(())
     }
