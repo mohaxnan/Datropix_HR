@@ -137,6 +137,8 @@ export interface ApprovalsDb {
   files?: FilesDb;
   /** What stands in the way of the last approval of a request (the modules' guards); unset = nothing. */
   lastApproval?: (request: MockRequest) => { field: string; code: string } | null;
+  /** The employee groups of the company (T-0172, the people mock knows them). Unset = any id is taken. */
+  groupIds?: () => readonly string[];
   /** Runs after a request is approved, rejected, returned or cancelled: the module moves its own record (like the server's events). */
   onClosed?: (request: MockRequest) => void;
 }
@@ -964,7 +966,15 @@ function createDesignerHandlers(db: ApprovalsDb): RequestHandler[] {
     http.put('*/v1/approvals/request-types/:id/audience', async ({ request, params }) =>
       guard(async () => {
         const type = typeOf(params.id);
-        type.audience = (await request.json()) as RequestType['audience'];
+        const audience = (await request.json()) as RequestType['audience'];
+        const groups = audience.group_ids ?? [];
+        if (groups.length > 20) throw new MockError(400, 'VALIDATION_FAILED', [{ field: 'group_ids', code: 'TOO_MANY' }]);
+        const known = db.groupIds?.();
+        const missing = known ? groups.flatMap((id, i) => (known.includes(id) ? [] : [{ field: `group_ids[${i}]`, code: 'NOT_FOUND' }])) : [];
+        if (missing.length > 0) throw new MockError(400, 'VALIDATION_FAILED', missing);
+        // An audience without groups is stored without the key (like the server).
+        if (groups.length === 0) delete audience.group_ids;
+        type.audience = audience;
         type.updated_at = at();
         return HttpResponse.json(withCounts(db, type));
       }),

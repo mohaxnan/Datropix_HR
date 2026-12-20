@@ -58,6 +58,7 @@ export function isAllEmployees(audience: Audience | null | undefined): boolean {
     !(audience.legal_entity_ids?.length ?? 0) &&
     !(audience.org_unit_ids?.length ?? 0) &&
     !(audience.role_codes?.length ?? 0) &&
+    !(audience.group_ids?.length ?? 0) &&
     !audience.min_service_months &&
     !(audience.include?.length ?? 0) &&
     !(audience.exclude?.length ?? 0)
@@ -73,6 +74,7 @@ export function useAudienceSummary() {
       (audience?.legal_entity_ids?.length ? 1 : 0) +
       (audience?.org_unit_ids?.length ? 1 : 0) +
       (audience?.role_codes?.length ? 1 : 0) +
+      (audience?.group_ids?.length ? 1 : 0) +
       (audience?.min_service_months ? 1 : 0);
     return t('rd.audience.summary', { rules, include: audience?.include?.length ?? 0, exclude: audience?.exclude?.length ?? 0 });
   };

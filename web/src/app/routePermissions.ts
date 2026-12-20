@@ -16,6 +16,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, readonly string[]>> = {
   '/people/positions': [PERMISSION.employeeRead],
   '/people/job-changes': [PERMISSION.employeeRead],
   '/people/work-locations': [PERMISSION.employeeRead],
+  '/people/groups': [PERMISSION.employeeRead],
   '/people/expiring-documents': [PERMISSION.employeeRead],
   '/custody/assets': [PERMISSION.custodyAssetRead],
   '/custody/assignments': [PERMISSION.custodyAssignmentManage],

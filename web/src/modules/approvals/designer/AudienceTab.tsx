@@ -1,4 +1,5 @@
 import { UsersIcon, XIcon } from 'lucide-react';
+import { Link } from '@/app/router';
 import { useEffect, useState } from 'react';
 import { SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
@@ -7,6 +8,8 @@ import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { toLatinDigits } from '@/lib/digits';
 import { useVisibleEmployees } from '@/modules/people/employeeDirectory';
+import { groupsApi } from '@/modules/people/groups/groupsApi';
+import { PEOPLE_PATHS } from '@/modules/people/paths';
 import { shortRef } from '../approvalsForms';
 import { approvalsApi } from '../approvalsApi';
 import type { Audience, AudiencePreview } from '../approvalsTypes';
@@ -16,12 +19,17 @@ import { useApprovalsTranslation } from '../useApprovalsTranslation';
 import { isAllEmployees } from './designerUi';
 import type { DesignerContext } from './RequestTypeDesigner';
 
+/** The most groups one audience may name (contract `Audience.group_ids`). */
+const MAX_AUDIENCE_GROUPS = 20;
+
 interface Values {
   mode: 'all' | 'rules';
   legal_entity_ids: string[];
   org_unit_ids: string[];
   min_service_months: string;
   role_codes: string[];
+  /** Employee groups (T-0172): a member of any of them passes this rule. */
+  group_ids: string[];
   include: string[];
   exclude: string[];
 }
@@ -33,6 +41,7 @@ function valuesOf(audience: Audience | null | undefined): Values {
     org_unit_ids: [...(audience?.org_unit_ids ?? [])],
     min_service_months: audience?.min_service_months ? String(audience.min_service_months) : '',
     role_codes: [...(audience?.role_codes ?? [])],
+    group_ids: [...(audience?.group_ids ?? [])],
     include: [...(audience?.include ?? [])],
     exclude: [...(audience?.exclude ?? [])],
   };
@@ -52,6 +61,8 @@ export function toAudience(values: Values): Audience | null {
     org_unit_ids: values.org_unit_ids,
     min_service_months: months,
     role_codes: values.role_codes,
+    // Not sent when empty (contract): an audience without groups stays exactly as before.
+    ...(values.group_ids.length > 0 ? { group_ids: values.group_ids } : {}),
     include: values.include,
     exclude: values.exclude,
   };
@@ -171,6 +182,7 @@ export function AudienceTab({ context }: { context: DesignerContext }) {
             {roles === null ? <p className="text-sm text-muted-foreground">{t('rd.audience.list_failed')}</p> : null}
             {(roles ?? []).map((role) => checkbox('role_codes', role.code, pick(role.name_ar, role.name_en)))}
           </fieldset>
+          <GroupsField ids={values.group_ids} failure={failure} onChange={(ids) => set('group_ids', ids)} />
           <PeopleList
             label={t('rd.audience.include')}
             hint={t('rd.audience.include_hint')}
@@ -309,6 +321,73 @@ function PeopleList({
           {t('rd.audience.add_person', { list: label })}
         </Button>
       </div>
+    </fieldset>
+  );
+}
+
+/** «ضمن إحدى المجموعات» (T-0172): up to 20 employee groups; a member of any of them passes this rule. */
+function GroupsField({ ids, failure, onChange }: { ids: string[]; failure: ApiFailure | null; onChange: (ids: string[]) => void }) {
+  const { t } = useApprovalsTranslation();
+  const client = useApiClient();
+  const pick = usePick();
+  const groups = useApiLoad(() => groupsApi.list(client), [client]);
+  const items = groups.state.status === 'ready' ? groups.state.data.items : [];
+  const nameOf = (id: string) => {
+    const group = items.find((candidate) => candidate.id === id);
+    return group ? pick(group.name_ar, group.name_en) : t('rd.audience.group_gone');
+  };
+  // The server names each group that no longer exists (group_ids[i] NOT_FOUND), or too many.
+  const refused = (failure?.details ?? []).filter((detail) => detail.field.startsWith('group_ids'));
+  const missing = refused.flatMap((detail) => {
+    const index = /^group_ids\[(\d+)\]$/.exec(detail.field)?.[1];
+    return detail.code === 'NOT_FOUND' && index !== undefined && ids[Number(index)] ? [nameOf(ids[Number(index)]!)] : [];
+  });
+  const errorText =
+    missing.length > 0
+      ? t('rd.audience.group_not_found', { names: missing.join(pick('، ', ', ')) })
+      : refused.some((detail) => detail.code === 'TOO_MANY')
+        ? t('rd.audience.group_limit', { n: MAX_AUDIENCE_GROUPS })
+        : refused.length > 0
+          ? t('rd.audience.group_invalid')
+          : null;
+  const full = ids.length >= MAX_AUDIENCE_GROUPS;
+  // A chosen group the list no longer holds stays visible, so it can be taken out.
+  const gone = groups.state.status === 'ready' ? ids.filter((id) => !items.some((group) => group.id === id)) : [];
+  const toggle = (id: string, on: boolean) => onChange(on ? [...ids, id] : ids.filter((value) => value !== id));
+  return (
+    <fieldset aria-describedby={errorText ? 'rd-audience-groups-error' : undefined} className="flex flex-col gap-1 rounded-card border border-border p-4">
+      <legend className="px-1 text-sm font-semibold">{t('rd.audience.group')}</legend>
+      <p className="text-xs text-muted-foreground">{t('rd.audience.group_hint', { n: MAX_AUDIENCE_GROUPS })}</p>
+      {groups.state.status === 'loading' ? <p className="text-sm text-muted-foreground">{t('common.loadingMore')}</p> : null}
+      {groups.state.status === 'failed' ? <p className="text-sm text-muted-foreground">{t('rd.audience.list_failed')}</p> : null}
+      {groups.state.status === 'ready' && items.length === 0 ? <p className="text-sm text-muted-foreground">{t('rd.audience.group_none')}</p> : null}
+      {items.map((group) => {
+        const on = ids.includes(group.id);
+        return (
+          <label key={group.id} className="flex min-h-(--control-height) flex-wrap items-center gap-x-2 text-sm">
+            <input type="checkbox" className="size-4 accent-primary" checked={on} disabled={!on && full} onChange={(e) => toggle(group.id, e.target.checked)} />
+            {pick(group.name_ar, group.name_en)}
+            <span className="text-xs text-muted-foreground">
+              {group.member_count === 0 ? t('rd.audience.group_empty') : t('rd.audience.group_members', { n: group.member_count })}
+            </span>
+          </label>
+        );
+      })}
+      {gone.map((id) => (
+        <label key={id} className="flex min-h-(--control-height) items-center gap-2 text-sm">
+          <input type="checkbox" className="size-4 accent-primary" checked onChange={() => toggle(id, false)} />
+          {t('rd.audience.group_gone')}
+        </label>
+      ))}
+      {full ? <p className="text-xs text-muted-foreground">{t('rd.audience.group_full', { n: MAX_AUDIENCE_GROUPS })}</p> : null}
+      {errorText ? (
+        <p id="rd-audience-groups-error" role="alert" className="text-xs font-medium text-danger-fg">
+          {errorText}
+        </p>
+      ) : null}
+      <Link href={PEOPLE_PATHS.groups} className="self-start text-sm underline underline-offset-4">
+        {t('rd.audience.group_manage')}
+      </Link>
     </fieldset>
   );
 }

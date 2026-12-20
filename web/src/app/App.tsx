@@ -46,6 +46,10 @@ const PositionsPage = lazy(() =>
 const JobChangesPage = lazy(() =>
   import('@/modules/people/job/JobChangesPage').then((module) => ({ default: module.JobChangesPage })),
 );
+const GroupsPage = lazy(() => import('@/modules/people/groups/GroupsPage').then((module) => ({ default: module.GroupsPage })));
+const GroupRoutePage = lazy(() =>
+  import('@/modules/people/groups/GroupEditorPage').then((module) => ({ default: module.GroupRoutePage })),
+);
 const WorkLocationsPage = lazy(() =>
   import('@/modules/people/job/WorkLocationsPage').then((module) => ({ default: module.WorkLocationsPage })),
 );
@@ -256,6 +260,7 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/people/positions': PositionsPage,
   '/people/job-changes': JobChangesPage,
   '/people/work-locations': WorkLocationsPage,
+  '/people/groups': GroupsPage,
   '/people/expiring-documents': ExpiringDocumentsPage,
   '/people/import': JisrImportPage,
   '/requests': MyRequestsPage,
@@ -326,6 +331,7 @@ const DRAFTS_PREFIX = '/people/employee-drafts/';
 const PREFIX_ROUTES: ReadonlyArray<{ prefix: string; page: ComponentType }> = [
   { prefix: '/people/employees/', page: EmployeeRoutePage },
   { prefix: DRAFTS_PREFIX, page: DraftRoutePage },
+  { prefix: '/people/groups/', page: GroupRoutePage },
   { prefix: '/requests/', page: RequestRoutePage },
   { prefix: '/admin/request-types/', page: RequestTypeRoutePage },
   { prefix: '/payroll/runs/', page: PayrollRoutePage },

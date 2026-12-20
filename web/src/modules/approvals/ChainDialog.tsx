@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
+import { isStaleVersion } from '@/modules/people/job/jobForm';
 import {
   type ChainErrors,
   type ChainValues,
@@ -49,6 +50,7 @@ export function ChainDialog({
   money = false,
   onClose,
   onSaved,
+  onReload,
 }: {
   typeId: string;
   chain: Chain | null;
@@ -59,6 +61,8 @@ export function ChainDialog({
   money?: boolean;
   onClose: () => void;
   onSaved: (chain: Chain) => void;
+  /** The path changed since the screen read it (409 STALE_VERSION): close and read the paths again. */
+  onReload?: () => void;
 }) {
   const { t } = useApprovalsTranslation();
   const client = useApiClient();
@@ -68,6 +72,7 @@ export function ChainDialog({
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const [moved, setMoved] = useState<string | null>(null);
+  const [stale, setStale] = useState(false);
 
   const update = (patch: Partial<ChainValues>) => setValues((prev) => ({ ...prev, ...patch }));
   const setStep = (index: number, patch: Partial<StepValues>) =>
@@ -75,17 +80,23 @@ export function ChainDialog({
 
   async function submit(): Promise<boolean> {
     setFailure(null);
+    setStale(false);
     const { errors: found, input } = validateChain(values, { money });
     setErrors(found);
     if (!input) return true;
     setSaving(true);
+    // The version this dialog opened with (q573-1): a path someone else changed meanwhile is never overwritten.
     const outcome = await callApi(() =>
-      chain ? approvalsApi.updateChain(client, chain.id, input) : approvalsApi.createChain(client, typeId, input),
+      chain ? approvalsApi.updateChain(client, chain.id, input, chain.version) : approvalsApi.createChain(client, typeId, input),
     );
     setSaving(false);
     if (outcome.ok) {
       onSaved(outcome.data);
       return false;
+    }
+    if (isStaleVersion(outcome.failure.details)) {
+      setStale(true);
+      return true;
     }
     // Field errors: name / priority / steps / steps[i].<field>.
     const top = serverFieldErrors(outcome.failure.details, ['name', 'priority', 'steps'] as const, {
@@ -136,6 +147,16 @@ export function ChainDialog({
       onClose={onClose}
       onSubmit={submit}
     >
+      {stale ? (
+        <InlineMessage tone="warning" role="alert">
+          {t('chains.staleEdit')}{' '}
+          {onReload ? (
+            <Button type="button" size="sm" variant="outline" onClick={onReload}>
+              {t('chains.order.reload')}
+            </Button>
+          ) : null}
+        </InlineMessage>
+      ) : null}
       <Field label={t('chains.field.name')} required error={errors.name ? t(errors.name) : undefined}>
         {(control) => (
           <Input {...control} name="name" maxLength={NAME_MAX} value={values.name === chain?.name ? chainName(values.name) : values.name} onChange={(e) => update({ name: e.target.value })} />
