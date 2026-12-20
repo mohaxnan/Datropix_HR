@@ -5,7 +5,8 @@ requests that run through the `approvals` engine. Migration `0017_leave.sql`.
 
 | Module | What |
 |--------|------|
-| `law` | the Saudi defaults (annual 21 → 30 after 5 years, sick 30/60/30 tiers, marriage 5, bereavement 5, paternity 3, hajj 10–15 once after 2 years, exam, unpaid; holidays 2025–2027) and the pure arithmetic (accrual, working days, sick tiers, the sick days of a payroll month per tier) — unit-tested |
+| `law` | the Saudi defaults (18 statutory types, T-0178: annual 21 → 30 after 5 years, sick 30/60/30 tiers, marriage 5, bereavement 5, brother or sister 3, paternity 3 within 7 days, maternity 84 + unpaid extension, newborn care 30 + 30, Iddah 130 / 15 + unpaid extension, hajj 10–15 once after 2 years, exam and unpaid exam with 15 days notice, dialysis, unpaid; holidays 2025–2027), the statutory floor (`below_floor`), the product readings of the open legal questions Q-L1..Q-L6 as named constants, and the pure arithmetic (accrual, working days, sick tiers, the sick days of a payroll month per tier) — unit-tested |
+| `events` | the event a leave belongs to (`leave_requests.event_date`, T-0178): date rules of one request, and the rules that read the employee's leaves of the same birth or death (maternity limit and mandatory weeks, extensions, newborn care) |
 | `types` | the company's leave types; a law change = a new version row (`effective_from`) |
 | `holidays` | public holidays (seeded; add / delete) |
 | `balances` | accrued / adjustments / used / pending / available, hundredths of a day; opening-balance adjustments |
@@ -15,8 +16,17 @@ requests that run through the `approvals` engine. Migration `0017_leave.sql`.
 | `cancel` | HR takes back an approved leave: preview and cancel, with a reason (T-0221) |
 | `demo` | synthetic demo data (bin `demo-seed-leave`, local only) |
 
-- First use seeds the company's data (`ensure_setup`): 8 types, the holidays, the approvals type `leave` with the
-  default chain direct manager (3 days, escalate) → `hr_admin`.
+- First use seeds the company's data (`ensure_setup`): 18 statutory types, the holidays, the approvals type `leave` with the
+  default chain direct manager (3 days, escalate) → `hr_admin`. A company that used leave before T-0178 gets, once, every default
+  code it lacks, and ONE new version from today of marriage / bereavement / paternity / exam that adds the event rule, window,
+  notice and law reference (guard: a version with `law_ref`). Existing versions are never changed (migration 0073).
+- Statutory floor (T-0178 R9): a new version of a statutory type below the law is refused with `BELOW_STATUTORY_MINIMUM` per field;
+  `GET /v1/leave/types` sends the `floor`. T-0178 fields omitted in a new version are kept from the version before.
+- Private types (newborn care, Iddah, dialysis; T-0178 R8): outside the employee and the holders of `leave.paper.open` (the circle of
+  the paper) a request shows as code `private`, nil type id, no event date: in `requests::get` / `list`, in the facts of its approval
+  request (written so at submit), on the Today board (`absences`, for everyone). NOT masked yet: the attendance roster and sheet
+  (they read `calendar`, whose codes payroll needs): issue filed with T-0178.
+- HR-only types (`self_service` false, Iddah) are refused to the employee herself (`HR_ONLY`) and left out of `me.requestable_types`.
 - People data only through `people::directory` (facts, scope subject, user link). The approvals engine gets the
   `PeopleDirectory` (subject = employee; manager chain = managers' users).
 - Carry-over cap (T-0118b) = company setting `leave.annual_carry_over_max_days` (default 30, 0–366): at the end of

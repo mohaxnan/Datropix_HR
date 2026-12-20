@@ -18,7 +18,7 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use crate::requests::LeaveStatus;
-use crate::{LEAVE_READ, PAPER_OPEN, conflict, field_error, query_failed, require_on_employee};
+use crate::{LEAVE_READ, PAPER_OPEN, conflict, field_error, holds_on, query_failed};
 
 /// The `owner_type` of these files. Stored with every file: never changes.
 pub const PAPER_OWNER_TYPE: &str = "leave_request_paper";
@@ -154,20 +154,6 @@ async fn authorize(
             "leave_request_id",
             REQUEST_CLOSED,
         )),
-    }
-}
-
-/// Does the caller hold `permission` with this employee in scope?
-async fn holds_on(
-    tx: &mut TenantTx,
-    caller: &Caller<'_>,
-    permission: Permission,
-    employee_id: Uuid,
-) -> Result<bool, AppError> {
-    match require_on_employee(tx, caller, permission, employee_id).await {
-        Ok(_) => Ok(true),
-        Err(error) if matches!(error.code, ErrorCode::Forbidden | ErrorCode::NotFound) => Ok(false),
-        Err(error) => Err(error),
     }
 }
 

@@ -7,23 +7,26 @@ use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::NaiveDate;
 use db::TenantTx;
 use kernel::{AppError, CivilDate, ErrorCode};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
-use crate::law::{BalanceRule, DayCount, PayTier};
+use crate::law::{self, BalanceRule, DayCount, EventRule, LeaveOrigin, PayTier, VersionTerms};
 use crate::{
     LEAVE_MANAGE, LEAVE_READ, Leave, ensure_setup, field_error, is_type_code, query_failed,
 };
 
 pub const TYPE_VERSION_CREATE: Action = Action::new("leave.type.version_create");
+/// The detail code of a value below the statutory floor (T-0178 R9).
+pub const BELOW_STATUTORY_MINIMUM: &str = "BELOW_STATUTORY_MINIMUM";
 
 macro_rules! type_columns {
     () => {
         "id, code, effective_from, name_ar, name_en, enabled, balance_rule, day_count, annual_days, \
          annual_days_after, threshold_years, pay_tiers, pay_bp, min_days, max_days, once_per_employment, \
-         min_service_days, gender, paper_after_days"
+         min_service_days, gender, paper_after_days, origin, event_rule, event_window_days, self_service, private, \
+         min_notice_days, law_ref"
     };
 }
 
@@ -70,6 +73,99 @@ pub struct LeaveType {
     /// `paper_after_days` 0 (or another number), or set `leave.sick_paper_less_chosen` to true (T-0229).
     #[serde(default)]
     pub paper_choice_open: bool,
+    /// STATUTORY = a type of the labour law, never below its `floor`; COMPANY = the company's own (T-0178). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub origin: LeaveOrigin,
+    /// Does a request carry the date of its event (death, birth, marriage, exam)? Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub event_rule: EventRule,
+    /// Every day of a request lies within this many days from the event date (paternity: 7); null = no window.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub event_window_days: Option<i32>,
+    /// false = only HR records it, on behalf of the employee (Iddah); not offered to the employee. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub self_service: bool,
+    /// The type tells a health or family reason: outside the employee and HR its requests show as code `private`
+    /// ("Leave"). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub private: bool,
+    /// A request the employee sends herself starts at least this many days later (exam: 15). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub min_notice_days: i32,
+    /// The article the type comes from, for example `Art. 151(1)`.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub law_ref: Option<String>,
+    /// The law's minimum of a statutory type: a new version below it is refused with `BELOW_STATUTORY_MINIMUM` on the
+    /// field. Null for a company type.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub floor: Option<LeaveTypeFloor>,
+}
+
+/// What the labour law gives for a statutory type (T-0178 R9). A version may give more, never less: more days, more
+/// pay, working days where the law counts calendar days, no window, no notice.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LeaveTypeFloor {
+    pub balance_rule: BalanceRule,
+    /// WORKING: the version may not count calendar days.
+    pub day_count: DayCount,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub annual_days: Option<i32>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub annual_days_after: Option<i32>,
+    /// The version's threshold is at most this.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub threshold_years: Option<i32>,
+    /// Every day of these tiers is paid at least as well, and the version's tiers hold at least as many days.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub pay_tiers: Option<Vec<PayTier>>,
+    pub pay_bp: i32,
+    /// The version's minimum is at most this (null = 1 day).
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub min_days: Option<i32>,
+    /// The version's maximum is at least this; null = the version may set none.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub max_days: Option<i32>,
+    /// The version asks for at most this much service.
+    pub min_service_days: i32,
+    /// null = the version may not limit the type to one gender.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub gender: Option<String>,
+    /// The version asks for a paper after this many days or later (null = it may ask for none).
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub paper_after_days: Option<i32>,
+    /// The version's window is at least this, or none.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub event_window_days: Option<i32>,
+    /// The version asks for at most this notice.
+    pub min_notice_days: i32,
+    /// true = the version stays private.
+    pub private: bool,
+}
+
+impl LeaveTypeFloor {
+    fn of(law: &law::TypeDefault) -> Self {
+        let (annual_days, annual_days_after, threshold_years) = law
+            .accrual
+            .map_or((None, None, None), |(a, b, c)| (Some(a), Some(b), Some(c)));
+        LeaveTypeFloor {
+            balance_rule: law.balance_rule,
+            day_count: law.day_count,
+            annual_days,
+            annual_days_after,
+            threshold_years,
+            pay_tiers: (!law.pay_tiers.is_empty()).then(|| law.pay_tiers.to_vec()),
+            pay_bp: law.pay_bp,
+            min_days: law.min_days,
+            max_days: law.max_days,
+            min_service_days: law.min_service_days,
+            gender: law.gender.map(str::to_owned),
+            paper_after_days: law.paper_after_days,
+            event_window_days: law.event_window_days,
+            min_notice_days: law.min_notice_days,
+            private: law.private,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -102,6 +198,59 @@ pub struct LeaveTypeVersionInput {
     /// 0–366: a paper must come with a request of more counted days than this (0 = always). Omit =
     /// never, also when the version before had a rule.
     pub paper_after_days: Option<i32>,
+    /// Omit (or null) = as the version in force on `effective_from` (T-0178; the same for the fields below).
+    #[serde(default)]
+    pub event_rule: Option<EventRule>,
+    /// 1–366; null = no window. Omit = as the version before.
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<i32>))]
+    #[serde(default, deserialize_with = "present")]
+    pub event_window_days: Option<Option<i32>>,
+    #[serde(default)]
+    pub self_service: Option<bool>,
+    #[serde(default)]
+    pub private: Option<bool>,
+    /// 0–90.
+    #[serde(default)]
+    pub min_notice_days: Option<i32>,
+    /// 1–60 characters; null = none. Omit = as the version before.
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<String>))]
+    #[serde(default, deserialize_with = "present")]
+    pub law_ref: Option<Option<String>>,
+}
+
+/// A field that is present (`Some`), with its value or null.
+fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    deserializer: D,
+) -> Result<Option<Option<T>>, D::Error> {
+    Option::<T>::deserialize(deserializer).map(Some)
+}
+
+/// The T-0178 fields of a new version: sent, or taken over from the version before.
+struct Kept {
+    origin: LeaveOrigin,
+    event_rule: EventRule,
+    event_window_days: Option<i32>,
+    self_service: bool,
+    private: bool,
+    min_notice_days: i32,
+    law_ref: Option<String>,
+}
+
+impl Kept {
+    fn of(input: &LeaveTypeVersionInput, before: &LeaveType) -> Self {
+        Kept {
+            origin: before.origin,
+            event_rule: input.event_rule.unwrap_or(before.event_rule),
+            event_window_days: input.event_window_days.unwrap_or(before.event_window_days),
+            self_service: input.self_service.unwrap_or(before.self_service),
+            private: input.private.unwrap_or(before.private),
+            min_notice_days: input.min_notice_days.unwrap_or(before.min_notice_days),
+            law_ref: match &input.law_ref {
+                Some(sent) => sent.as_deref().map(str::trim).map(str::to_owned),
+                None => before.law_ref.clone(),
+            },
+        }
+    }
 }
 
 /// Needs `leave.read` (any scope). The version of every type in force today, by code.
@@ -136,7 +285,8 @@ async fn ask_for_the_paper_rule(
 }
 
 /// Needs `leave.manage` (company-wide). 404 for an unknown code; 409 when a version with the same
-/// `effective_from` exists. Audited.
+/// `effective_from` exists; 422 `BELOW_STATUTORY_MINIMUM` on every field of a statutory type that gives less than the
+/// law (T-0178 R9, [`law::below_floor`]). Audited.
 pub async fn create_version(
     leave: &Leave,
     caller: &Caller<'_>,
@@ -150,10 +300,20 @@ pub async fn create_version(
         .await?;
     caller.require(&mut tx, LEAVE_MANAGE).await?;
     ensure_setup(&mut tx).await?;
-    if !is_type_code(code) || version_at(&mut tx, code, NaiveDate::MAX).await?.is_none() {
+    if !is_type_code(code) {
         return Err(AppError::not_found());
     }
-    validate(input)?;
+    let before = match version_at(&mut tx, code, input.effective_from.as_naive()).await? {
+        Some(before) => before,
+        None => first_version(&mut tx, code)
+            .await?
+            .ok_or_else(AppError::not_found)?,
+    };
+    let kept = Kept::of(input, &before);
+    validate(input, &kept)?;
+    if kept.origin == LeaveOrigin::Statutory {
+        check_floor(code, input, &kept)?;
+    }
     let tiers = input
         .pay_tiers
         .as_ref()
@@ -163,8 +323,10 @@ pub async fn create_version(
     let row = sqlx::query(concat!(
         "INSERT INTO leave_types (tenant_id, code, effective_from, name_ar, name_en, enabled, balance_rule, \
          day_count, annual_days, annual_days_after, threshold_years, pay_tiers, pay_bp, min_days, max_days, \
-         once_per_employment, min_service_days, gender, paper_after_days) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19) \
+         once_per_employment, min_service_days, gender, paper_after_days, origin, event_rule, event_window_days, \
+         self_service, private, min_notice_days, law_ref) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, \
+         $23, $24, $25, $26) \
          ON CONFLICT DO NOTHING RETURNING ",
         type_columns!()
     ))
@@ -187,6 +349,13 @@ pub async fn create_version(
     .bind(input.min_service_days)
     .bind(&input.gender)
     .bind(input.paper_after_days)
+    .bind(kept.origin.db_value())
+    .bind(kept.event_rule.db_value())
+    .bind(kept.event_window_days)
+    .bind(kept.self_service)
+    .bind(kept.private)
+    .bind(kept.min_notice_days)
+    .bind(&kept.law_ref)
     .fetch_optional(&mut *tx)
     .await
     .map_err(query_failed("insert leave type version"))?;
@@ -217,6 +386,9 @@ pub async fn create_version(
                 "once_per_employment": created.once_per_employment,
                 "min_service_days": created.min_service_days, "gender": created.gender,
                 "paper_after_days": created.paper_after_days, "enabled": created.enabled,
+                "origin": created.origin, "event_rule": created.event_rule,
+                "event_window_days": created.event_window_days, "self_service": created.self_service,
+                "private": created.private, "min_notice_days": created.min_notice_days, "law_ref": created.law_ref,
             })),
         },
     )
@@ -225,7 +397,42 @@ pub async fn create_version(
     Ok(created)
 }
 
-fn validate(input: &LeaveTypeVersionInput) -> Result<(), AppError> {
+/// R9: every field of the version below the law, refused at once.
+fn check_floor(code: &str, input: &LeaveTypeVersionInput, kept: &Kept) -> Result<(), AppError> {
+    let accrual = match (input.annual_days, input.annual_days_after, input.threshold_years) {
+        (Some(a), Some(b), Some(c)) => Some((a, b, c)),
+        _ => None,
+    };
+    let terms = VersionTerms {
+        enabled: input.enabled,
+        balance_rule: input.balance_rule,
+        day_count: input.day_count,
+        accrual,
+        pay_tiers: input.pay_tiers.as_deref().unwrap_or_default(),
+        pay_bp: input.pay_bp,
+        min_days: input.min_days,
+        max_days: input.max_days,
+        once_per_employment: input.once_per_employment,
+        min_service_days: input.min_service_days,
+        gender: input.gender.as_deref(),
+        paper_after_days: input.paper_after_days,
+        event_window_days: kept.event_window_days,
+        min_notice_days: kept.min_notice_days,
+        private: kept.private,
+    };
+    let below = law::below_floor(code, &terms);
+    if below.is_empty() {
+        return Ok(());
+    }
+    Err(AppError::validation(
+        below
+            .into_iter()
+            .map(|field| field_error(field, BELOW_STATUTORY_MINIMUM))
+            .collect(),
+    ))
+}
+
+fn validate(input: &LeaveTypeVersionInput, kept: &Kept) -> Result<(), AppError> {
     let mut problems = Vec::new();
     let mut fail = |field: &str, code: &str| problems.push(field_error(field, code));
     for (field, value) in [("name_ar", &input.name_ar), ("name_en", &input.name_en)] {
@@ -293,6 +500,22 @@ fn validate(input: &LeaveTypeVersionInput) -> Result<(), AppError> {
     {
         fail("gender", "INVALID_VALUE");
     }
+    if !in_range(kept.event_window_days, 1, 366) {
+        fail("event_window_days", "OUT_OF_RANGE");
+    }
+    if kept.event_window_days.is_some() && kept.event_rule != EventRule::Required {
+        fail("event_window_days", "FIELDS_DO_NOT_MATCH_RULE");
+    }
+    if !(0..=90).contains(&kept.min_notice_days) {
+        fail("min_notice_days", "OUT_OF_RANGE");
+    }
+    if kept
+        .law_ref
+        .as_deref()
+        .is_some_and(|text| !(1..=60).contains(&text.chars().count()))
+    {
+        fail("law_ref", "INVALID_VALUE");
+    }
     if problems.is_empty() {
         Ok(())
     } else {
@@ -320,6 +543,24 @@ pub(crate) async fn current_versions(
     rows.iter()
         .map(to_type)
         .collect::<Result<Vec<_>, _>>()
+        .map_err(query_failed("read leave type"))
+}
+
+/// The first version of `code` (one that starts later than the date asked for), if any.
+async fn first_version(tx: &mut TenantTx, code: &str) -> Result<Option<LeaveType>, AppError> {
+    let row = sqlx::query(concat!(
+        "SELECT ",
+        type_columns!(),
+        " FROM leave_types WHERE tenant_id = $1 AND code = $2 ORDER BY effective_from LIMIT 1"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(code)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("find leave type"))?;
+    row.as_ref()
+        .map(to_type)
+        .transpose()
         .map_err(query_failed("read leave type"))
 }
 
@@ -357,9 +598,17 @@ pub(crate) fn to_type(row: &sqlx::postgres::PgRow) -> Result<LeaveType, sqlx::Er
         .transpose()
         .map_err(|_| decode("pay tiers"))?;
     let effective_from: NaiveDate = row.try_get("effective_from")?;
+    let origin: String = row.try_get("origin")?;
+    let origin = LeaveOrigin::from_db(&origin).ok_or_else(|| decode("origin"))?;
+    let event_rule: String = row.try_get("event_rule")?;
+    let code: String = row.try_get("code")?;
+    let floor = match origin {
+        LeaveOrigin::Statutory => law::statutory(&code).map(|law| LeaveTypeFloor::of(&law)),
+        LeaveOrigin::Company => None,
+    };
     Ok(LeaveType {
         id: row.try_get("id")?,
-        code: row.try_get("code")?,
+        code,
         effective_from: CivilDate::from_naive(effective_from),
         name_ar: row.try_get("name_ar")?,
         name_en: row.try_get("name_en")?,
@@ -378,5 +627,13 @@ pub(crate) fn to_type(row: &sqlx::postgres::PgRow) -> Result<LeaveType, sqlx::Er
         gender: row.try_get("gender")?,
         paper_after_days: row.try_get("paper_after_days")?,
         paper_choice_open: false,
+        origin,
+        event_rule: EventRule::from_db(&event_rule).ok_or_else(|| decode("event rule"))?,
+        event_window_days: row.try_get("event_window_days")?,
+        self_service: row.try_get("self_service")?,
+        private: row.try_get("private")?,
+        min_notice_days: row.try_get("min_notice_days")?,
+        law_ref: row.try_get("law_ref")?,
+        floor,
     })
 }
