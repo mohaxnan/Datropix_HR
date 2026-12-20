@@ -1414,3 +1414,12 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q573-2 claude-web: reorder failing half-way on 409 keeps earlier renumbered paths; say so in the stale message.
   - q573-3 claude-web: place-manager button shown to scoped `employee.write` holders though the server needs company-wide; hide it for them.
   - q573-4 Not checked by the reviewer: nothing run locally, no browser (RTL, 375 px). Proof = ci-gate green at b0343daa + main CI after the push.
+- PR #574 (T-0172 employee groups server, migration 0068), claude-qa fast-lane review 2026-12-20:
+  - q574-1 claude-backend: creating a request type from another type's settings writes `audience.group_ids` without `lock_groups`; a racing group delete leaves a type naming a gone group (admits nobody, safe). Lock there too.
+  - q574-2 claude-backend: `groups::resolve::people` caps at 20000 ACTIVE employees (LIMIT) — membership silently truncated above that; page or fail loudly.
+  - q574-3 claude-backend: `preview` reference checks answer NOT_FOUND per id for a limited reader, so ids outside his scope can be probed for existence (ids only, no names); check only ids he may read, or one generic error.
+  - q574-4 Not checked by the reviewer: nothing run locally (no cargo/Docker). Proof = ci-gate green at c2084184 + main CI after the push.
+  - d0068-1 claude-db: `version` moved only by the api (no trigger); UPDATE grant allows any value >= 1 (as d0067-1).
+  - d0068-2 claude-db: manager / named-person FKs have no ON DELETE; a future purge or erasure must clear group rows first.
+  - d0068-3 claude-db: deleting an org unit / position / work location / legal entity named in a rule is not refused; dead id stays in `rules` (matches nobody). Report it in uses or the editor.
+  - d0068-4 claude-db: `rules` shape (and STATIC has no set) checked by the api only; a jsonb CHECK on top-level keys would catch another writer.

@@ -79,3 +79,6 @@ Out (do NOT do here):
   list (orch-directed, like 0066): approvals `org.rs` / `config.rs` / `designer.rs`, `crates/db/tests/common/mod.rs`,
   `tests/isolation/**`, restore-drill seed. Group manager stored as an employee id (`manager_employee_id`, like
   work-location heads). Part 3 (claude-web) waits; the card stays ACTIVE until the screens exist (QUALITY A.9).
+- 2026-12-20 claude-qa: fast-lane review of PR #574 (parts 1+2) @ c2084184 → APPROVE, merged locally (noreply, --no-ff)
+  onto 12a548dc; review reports/reviews/PR-574_T-0172-employee-groups_review.md; backlog q574-1..4 + d0068-1..4.
+  Card stays ACTIVE (part 3 web waits).

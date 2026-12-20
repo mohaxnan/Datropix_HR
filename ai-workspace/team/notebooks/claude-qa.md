@@ -1471,3 +1471,6 @@
   write that names the approver uses the same right as its neighbours.
 - 2026-12-20 PR #573 (T-0236 s3 web): APPROVE + merged. Lesson: when a PR adds a version check to one caller, grep every
   caller of the same API (`updateChain`) — the edit dialog was still unchecked (q573-1).
+- 2026-12-20 PR #574 (T-0172 groups server, 0068): APPROVE + merged. Lesson: for a "delete refused while used" registry,
+  grep EVERY writer of the referencing column (here the type-copy INSERT), not only the obvious setter (q574-1). Re-compute
+  the signed SQL hash with the method written in the sign-off before merging.
