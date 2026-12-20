@@ -444,7 +444,7 @@ impl ListReader {
                 ColumnNeed::Personal => !self.rights.may_read(CustomFieldCategory::Personal),
                 ColumnNeed::CompanyFile => self.limited(),
             })
-            .map(|column| field_error(&format!("columns.{}", column.code()), "NOT_ALLOWED"))
+            .map(|column| field_error(format!("columns.{}", column.code()), "NOT_ALLOWED"))
             .collect();
         if !refused.is_empty() {
             return Err(AppError {
