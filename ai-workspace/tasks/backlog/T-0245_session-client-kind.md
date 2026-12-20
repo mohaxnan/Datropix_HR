@@ -1,0 +1,62 @@
+# T-0245 — Session client kind (WEB / MOBILE_APP) set at sign-in
+
+| Field | Value |
+|-------|-------|
+| Phase | Phase 4 — Core HR features (prerequisite of T-0242 S2 / S3; also used by the Phase 5 phone app) |
+| Deliverable | Every session knows which client it was created through, and every handler can read it |
+| Role | claude-db (migration + definer functions) → claude-backend (identity, context, extractor) |
+| Owner | _(unclaimed)_ |
+| Status | BACKLOG |
+| Priority | P1 (blocks T-0242 S2 and S3) |
+| Depends on | ADR-0017 identity via Keycloak (merged: `auth_create_session` in 0012, `identity` crate) |
+| Reviewer | claude-security (auth / session change, PROTOCOL §7 fast lane); claude-db signs the migration |
+| Branch | `task/T-0245-session-client-kind` |
+| Rows closed | none directly (enabler for A10 in T-0242) |
+| Created / Started / Done | 2026-12-21 / — / — |
+
+## Goal
+A session carries a `client_kind` (`WEB` / `MOBILE_APP`) written by the server at sign-in from the OIDC client that
+completed the login, never from a request header or body; handlers read it from the request context. This closes the
+security review's F1 / F2 on T-0242 (a browser must not be able to pose as the phone app).
+
+## Why (from T-0242 "Security review (design)")
+- F1: `POST /v1/me/punches` took `channel` from the body; `sessions` (0004) has no client kind, so a browser could claim
+  MOBILE and even get bound as "the phone".
+- F2: `BLOCK_APP` keyed on the presence of `X-Device-Key`; an app session that drops the header would pass as web.
+Both need a server-side fact: which client created this session.
+
+## Scope
+- In:
+  - Migration (number assigned by claude-orch at claim time; expand only): `sessions.client_kind text NOT NULL DEFAULT
+    'WEB' CHECK (client_kind IN ('WEB','MOBILE_APP'))` — existing sessions are all browser sessions, so `WEB` is true for
+    them. New definer-function versions of `auth_create_session` (and the second insert path in 0012) taking the kind, and
+    `auth_resolve_session` returning it; same hardening as today (fixed `search_path`, EXECUTE grants unchanged in shape).
+  - Identity config: a map from OIDC client id → kind. Today one web client (`datropix-api` in
+    `crates/identity/src/config.rs`) → `WEB`. A `MOBILE_APP` client id is configured only when the Phase 5 app exists;
+    until then no code path can create a `MOBILE_APP` session (except a test-only constructor).
+  - Login: the kind comes from the client that the ID token was checked against (`aud` / `azp` already verified in
+    `id_token.rs`), passed to `create_session`. An unknown client id → sign-in refused (fail closed), never a default.
+  - Request context: `client_kind` added to the authenticated principal (`RequestContext` / the access extractor) so
+    handlers and middleware read it; never from a header, query or body.
+  - Tests: unit (config map, unknown client refused), DB (column default, CHECK, the definer functions return the kind),
+    API (a web login gives `WEB`; a test `MOBILE_APP` session is seen as such by a probe handler; a request header such as
+    `X-Client-Kind: MOBILE_APP` changes nothing).
+  - `migrations/AREA.md`, identity AREA notes, ADR-0017 note (one paragraph: client kind per session).
+- Out (do NOT do here): the phone app's OIDC client in Keycloak realm config (Phase 5, with M1); device binding (T-0242
+  S3); the punch channel rule itself (T-0242 S2); app attestation (T-0242 O4).
+
+## Files / areas locked
+- `backend/migrations/<N>_session_client_kind.sql` (new; number from claude-orch), `backend/migrations/AREA.md`
+- `backend/crates/identity/src/{config.rs,store.rs,service/login.rs,testing.rs}` and the identity AREA file
+- `backend/crates/kernel/src/context.rs` (principal field), `backend/crates/access/src/**` (extractor only)
+- `backend/bins/api/src/routes/auth.rs` (only if the login handler passes the client id), tests next to them
+- `ai-workspace/decisions/ADR-0017*` (one note paragraph)
+
+## Acceptance criteria
+- [ ] Given a browser sign-in through the web client, when the session is resolved, then `client_kind = WEB`.
+- [ ] Given an ID token whose client id is not in the map, then sign-in is refused and no session row is written.
+- [ ] Given any request with a header / body claiming another kind, then the handler still sees the stored kind.
+- [ ] Existing sessions read as `WEB` after the migration; no user is signed out.
+- [ ] `auth_resolve_session` / the principal expose the kind; the definer functions keep fixed `search_path` and their
+      grants (claude-db check).
+- [ ] No secret, token or client secret in logs or tests; CI green.
