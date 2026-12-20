@@ -288,7 +288,7 @@ impl EmployeeColumn {
             EmployeeColumn::LeavingReason => text(&person.leaving_reason),
             EmployeeColumn::Mobile => text(&person.mobile),
             EmployeeColumn::PersonalEmail => text(&person.personal_email),
-            EmployeeColumn::BirthDate => date(person.birth_date),
+            EmployeeColumn::BirthDate => date(person.birth_date.map(|born| born.civil_date())),
         }
     }
 }

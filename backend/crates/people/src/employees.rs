@@ -302,7 +302,8 @@ pub struct EmployeeSummary {
     pub personal_email: Option<String>,
     /// On request (`BIRTH_DATE`, `people.personal.read`).
     #[cfg_attr(feature = "openapi", schema(required = false))]
-    pub birth_date: Option<CivilDate>,
+    /// The same shape as the employee file's `birth_date` (civil date + Hijri as written).
+    pub birth_date: Option<RecordedDate>,
 }
 
 /// A page of employees, by employee code.
@@ -863,7 +864,7 @@ pub async fn matching(
                e.work_location_id, w.name_ar AS work_location_name_ar, w.name_en AS work_location_name_en, \
                e.work_email, m.contract_type, m.contract_end_date, m.probation_end_date, m.id_expiry_date, \
                m.passport_expiry_date, m.has_iban, (m.membership_id IS NOT NULL) AS has_user_account, m.states, \
-               e.mobile, e.birth_date, e.national_id_enc, e.iqama_number_enc, e.passport_number_enc, \
+               e.mobile, e.birth_date, e.birth_date_hijri, e.national_id_enc, e.iqama_number_enc, e.passport_number_enc, \
                pd.id AS private_id, pd.personal_email_enc, t.reason AS leaving_reason \
              FROM m \
              JOIN employees e ON e.tenant_id = $1 AND e.id = m.id \
@@ -955,10 +956,13 @@ pub async fn matching(
             item.mobile = text("mobile")?;
         }
         if asked(EmployeeColumn::BirthDate) {
-            let born: Option<NaiveDate> = row
-                .try_get("birth_date")
-                .map_err(query_failed("read employee"))?;
-            item.birth_date = born.map(CivilDate::from_naive);
+            item.birth_date = recorded(
+                row.try_get("birth_date")
+                    .map_err(query_failed("read employee"))?,
+                row.try_get("birth_date_hijri")
+                    .map_err(query_failed("read employee"))?,
+            )
+            .map_err(query_failed("read employee"))?;
         }
         items.push(item);
     }
