@@ -480,6 +480,8 @@ struct FileIds {
     qualification: Uuid,
     /// SCHEDULED: cancelled by the case.
     change: Uuid,
+    /// T-0238: a JOB text field of the company, version 1.
+    custom_field: Uuid,
 }
 
 #[derive(Clone, Copy)]
@@ -3550,6 +3552,7 @@ fn employee_file_cases(fixture: &Fixture) -> Vec<Case> {
         dependant,
         qualification,
         change,
+        custom_field,
     } = fixture.file;
     let case = |method, template: &'static str, row: Uuid, body| Case {
         method,
@@ -3560,7 +3563,8 @@ fn employee_file_cases(fixture: &Fixture) -> Vec<Case> {
             .replace("{dependant_id}", &row.to_string())
             .replace("{qualification_id}", &row.to_string())
             .replace("{work_location_id}", &row.to_string())
-            .replace("{change_id}", &row.to_string()),
+            .replace("{change_id}", &row.to_string())
+            .replace("{field_id}", &row.to_string()),
         body,
         allowed: HR,
     };
@@ -3681,6 +3685,56 @@ fn employee_file_cases(fixture: &Fixture) -> Vec<Case> {
             work_location,
             Some(json!({"employee_id": null, "expected_version": 1})),
         ),
+        // T-0238: the company's own fields. The PUT sends the fixture's values (version stays 1), the value makes the
+        // DELETE archive the field; restoring an active field changes nothing.
+        case("GET", "/v1/people/custom-fields", none, None),
+        case(
+            "POST",
+            "/v1/people/custom-fields",
+            none,
+            Some(
+                json!({"field_type": "YES_NO", "category": "JOB", "label_ar": "عن بعد", "label_en": "Remote"}),
+            ),
+        ),
+        case(
+            "PUT",
+            "/v1/people/custom-fields/{field_id}",
+            custom_field,
+            Some(
+                json!({"field_type": "TEXT", "category": "JOB", "label_ar": "حقل", "label_en": "Field",
+                "required": false, "position": 1, "expected_version": 1}),
+            ),
+        ),
+        case(
+            "GET",
+            "/v1/people/employees/{employee_id}/custom-fields",
+            none,
+            None,
+        ),
+        case(
+            "PUT",
+            "/v1/people/employees/{employee_id}/custom-fields",
+            none,
+            Some(json!({"values": [{"field_id": custom_field, "value": {"text": "A-1"}}]})),
+        ),
+        Case {
+            uri: format!("/v1/people/custom-fields/{custom_field}/restore?expected_version=1"),
+            ..case(
+                "POST",
+                "/v1/people/custom-fields/{field_id}/restore",
+                custom_field,
+                None,
+            )
+        },
+        Case {
+            uri: format!("/v1/people/custom-fields/{custom_field}?expected_version=1"),
+            ..case(
+                "DELETE",
+                "/v1/people/custom-fields/{field_id}",
+                custom_field,
+                None,
+            )
+        },
         case(
             "GET",
             "/v1/people/employees/{employee_id}/employment-changes",
@@ -4291,6 +4345,13 @@ async fn file_ids(
     }
     ids.work_location = sqlx::query_scalar(
         "INSERT INTO work_locations (tenant_id, name_ar, name_en) VALUES ($1, 'موقع', 'Location') RETURNING id",
+    )
+    .bind(tenant.tenant_id.as_uuid())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    ids.custom_field = sqlx::query_scalar(
+        "INSERT INTO employee_field_definitions (tenant_id, field_type, category, label_ar, label_en, position)          VALUES ($1, 'TEXT', 'JOB', 'حقل', 'Field', 1) RETURNING id",
     )
     .bind(tenant.tenant_id.as_uuid())
     .fetch_one(&mut *tx)
