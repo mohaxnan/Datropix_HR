@@ -30,6 +30,8 @@
 - REVIEW: T-0178 and T-0152 made build-ready (2026-12-21, branch docs/T-0178-T-0152-build-ready, orch brief). Cards stay in backlog/
   with slices S1.. (server first). Open legal questions Q-L1..Q-L6 (leave) and Q-E1..Q-E5 (exit) live in the cards: add them to
   `reports/issues/2026-12-17_questions-for-the-lawyer.md` when the next lawyer batch is carded.
+- DONE 2026-12-21 (orch brief, no card): Q-L1..Q-L6 and Q-E1..Q-E5 added to the lawyer page as questions 18–28
+  (each: question, article, الأثر, نعمل الآن, card id). The page now has 28 questions.
 
 ## 3. Decisions that bind my area (links + one-line why)
 - CONSTRAINTS.md §1 — source-of-truth order; two files disagree → issue, never pick silently.
@@ -88,4 +90,5 @@
 - 2026-12-10 — build-vs-reuse brief (Owner direction: reuse permissive + foundation-governed parts; Keycloak chosen; T-0091 paused). No card existed → I wrote T-0101 (orch may renumber). Worktree `C:\dev\dhr-research-bvr`.
 - 2026-12-12 — T-0127 brief (verify discipline table / caps / EOS / GOSI vs official texts; one PR; no merge; push at end).
 - 2026-12-09 — re-check PR #45 @ 29495d4 → signed off. The main checkout `C:\dev\Datropix_HR` is dirty with other agents' notebooks, so I used a worktree under `.claude/worktrees/` (the only one allowed in this session).
+- 2026-12-21 — add Q-L/Q-E to the lawyer page (docs-only PR, merge if CI green).
 - 2026-12-21 — make T-0178 + T-0152 build-ready (slices, rules with articles, locks, open legal questions); docs only; one PR, merge if CI green.
