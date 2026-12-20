@@ -12,6 +12,17 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-20 IN REVIEW T-0172 parts 1 + 2 = PR #574 (branch task/T-0172-employee-groups, worktree `.claude/worktrees/t0172`, migration 0068,
+  SQL hash `89ad8abb9fe4dcf6`, claude-db sign-off needed). `people::groups`: `rules` (pure: GroupCondition / GroupRuleSet / GroupRules,
+  `evaluate` → `Why`), `resolve` (THE resolver: `resolve(tx, groups, only, today)`, membership never stored), `uses` (THE registry:
+  `GroupUseKind` + `uses_of`), `mod` (CRUD `?expected_version=`, preview, members with `limited`, uses, delete 409 IN_USE). Approvals:
+  `Audience.group_ids` (skip when empty), port `group_members` / `lock_groups`, `config::types_using_group`. Group manager = an EMPLOYEE
+  id (`manager_employee_id`, like work-location heads), not a membership: G7a maps it through `heads`. Part 3 (web) waits. Touched
+  outside the card's lock list (orch-directed, precedent 0066): approvals org/config/designer.rs, db tests registry, tests/isolation,
+  restore-drill seed. LESSONS: the isolation static scan refuses a lowercase variable as sqlx query text — use an UPPER_CASE const
+  table and index it (`EXISTING_IDS[i].1`); a schema name must be unique across crates (custody already had `Condition`): prefix
+  new DTOs; `sed \bX\b` renames also hit enum VARIANTS of the same name — grep the variants after; without process listing allowed,
+  run only `rustfmt` locally (no build) and let CI compile.
 - 2026-12-20 IN REVIEW T-0238 slice 1 = PR #575 (branch task/T-0238-custom-fields, worktree `.claude/worktrees/t0238`, migration 0069,
   SQL hash `bf7131f17548688a…`, claude-db sign-off needed; 0068 = groups in a parallel PR: the gapless test is red until it merges,
   then merge main in, `TENANT_TABLES` length will conflict: count the rows). `people::custom_fields` = the one place: type registry

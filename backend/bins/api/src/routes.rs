@@ -30,6 +30,7 @@ pub mod payroll_payments;
 pub mod people;
 pub mod people_fields;
 pub mod people_file;
+pub mod people_groups;
 pub mod reports;
 pub mod roles;
 pub mod settings;
@@ -316,6 +317,19 @@ fn people_file_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState
         ))
         .routes(routes!(people_file::update_work_location))
         .routes(routes!(people_file::set_work_location_head))
+        // T-0172: employee groups.
+        .routes(routes!(
+            people_groups::list_employee_groups,
+            people_groups::create_employee_group
+        ))
+        .routes(routes!(people_groups::preview_employee_group))
+        .routes(routes!(
+            people_groups::get_employee_group,
+            people_groups::update_employee_group,
+            people_groups::delete_employee_group
+        ))
+        .routes(routes!(people_groups::list_employee_group_members))
+        .routes(routes!(people_groups::list_employee_group_uses))
         .routes(routes!(
             people_file::list_employee_changes,
             people_file::create_employment_change

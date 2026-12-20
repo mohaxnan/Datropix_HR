@@ -587,6 +587,31 @@ impl OrgDirectory for PeopleDirectory {
     ) -> OrgFuture<'a, Vec<AudienceCandidate>> {
         Box::pin(audience_candidates(tx, only))
     }
+
+    fn group_members<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        groups: &'a [Uuid],
+        only: Option<Uuid>,
+        today: NaiveDate,
+    ) -> OrgFuture<'a, approvals::org::GroupMembers> {
+        Box::pin(async move {
+            let resolved = crate::groups::resolve::resolve(tx, groups, only, today).await?;
+            let members: approvals::org::GroupMembers = resolved
+                .into_iter()
+                .map(|(group, members)| (group, members.into_iter().map(|(id, _)| id).collect()))
+                .collect();
+            Ok(members)
+        })
+    }
+
+    fn lock_groups<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        groups: &'a [Uuid],
+    ) -> OrgFuture<'a, std::collections::HashSet<Uuid>> {
+        Box::pin(crate::groups::lock_shared(tx, groups))
+    }
 }
 
 /// (employee id, own user, legal entity, org unit, hire date).
@@ -609,37 +634,48 @@ async fn audience_candidates(
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("list audience employees"))?;
-    let units: HashMap<Uuid, Option<Uuid>> = sqlx::query_as::<_, (Uuid, Option<Uuid>)>(
+    let units = unit_parents(tx).await?;
+    Ok(employees
+        .into_iter()
+        .map(
+            |(id, membership_id, legal_entity_id, unit, hire_date)| AudienceCandidate {
+                subject_ref: id,
+                membership_id,
+                legal_entity_id: Some(legal_entity_id),
+                org_units: units_up(&units, unit),
+                hire_date: Some(hire_date),
+            },
+        )
+        .collect())
+}
+
+/// Every org unit of the tenant → its parent.
+pub(crate) async fn unit_parents(
+    tx: &mut TenantTx,
+) -> Result<HashMap<Uuid, Option<Uuid>>, AppError> {
+    Ok(sqlx::query_as::<_, (Uuid, Option<Uuid>)>(
         "SELECT id, parent_id FROM org_units WHERE tenant_id = $1",
     )
-    .bind(tenant)
+    .bind(tx.tenant().tenant_id.as_uuid())
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("list org units"))?
     .into_iter()
-    .collect();
-    Ok(employees
-        .into_iter()
-        .map(|(id, membership_id, legal_entity_id, unit, hire_date)| {
-            let mut org_units = Vec::new();
-            let mut at = unit;
-            // Bounded walk up the tree (a cycle cannot loop forever).
-            while let Some(current) = at {
-                if org_units.len() >= 50 || org_units.contains(&current) {
-                    break;
-                }
-                org_units.push(current);
-                at = units.get(&current).copied().flatten();
-            }
-            AudienceCandidate {
-                subject_ref: id,
-                membership_id,
-                legal_entity_id: Some(legal_entity_id),
-                org_units,
-                hire_date: Some(hire_date),
-            }
-        })
-        .collect())
+    .collect())
+}
+
+/// `unit` and every unit above it (bounded walk: a cycle cannot loop forever).
+pub(crate) fn units_up(parents: &HashMap<Uuid, Option<Uuid>>, unit: Option<Uuid>) -> Vec<Uuid> {
+    let mut chain = Vec::new();
+    let mut at = unit;
+    while let Some(current) = at {
+        if chain.len() >= 50 || chain.contains(&current) {
+            break;
+        }
+        chain.push(current);
+        at = parents.get(&current).copied().flatten();
+    }
+    chain
 }
 
 // --- the user link --------------------------------------------------------------------------------

@@ -133,7 +133,34 @@ pub trait OrgDirectory: Send + Sync {
     ) -> OrgFuture<'a, Vec<AudienceCandidate>> {
         Box::pin(membership_candidates(tx, only))
     }
+
+    /// Employee groups (T-0172): for each of `groups` that exists in this tenant, the subject
+    /// references of its ACTIVE members on `today` (`only` = just that subject, or nobody). A group
+    /// that does not exist is left out, so it admits nobody. Default: no group exists.
+    fn group_members<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _groups: &'a [Uuid],
+        _only: Option<Uuid>,
+        _today: NaiveDate,
+    ) -> OrgFuture<'a, GroupMembers> {
+        Box::pin(async { Ok(GroupMembers::new()) })
+    }
+
+    /// Those of `groups` that exist in this tenant, locked against a delete until the caller's
+    /// transaction ends (a setting that names a group is saved under this lock, T-0172).
+    /// Default: no group exists.
+    fn lock_groups<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _groups: &'a [Uuid],
+    ) -> OrgFuture<'a, HashSet<Uuid>> {
+        Box::pin(async { Ok(HashSet::new()) })
+    }
 }
+
+/// Group id → the subject references of its members ([`OrgDirectory::group_members`]).
+pub type GroupMembers = HashMap<Uuid, HashSet<Uuid>>;
 
 /// Active memberships as audience candidates (no legal entity, unit or hire date).
 pub async fn membership_candidates(

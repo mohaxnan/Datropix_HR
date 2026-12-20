@@ -1,6 +1,13 @@
 import { addDays } from '@datropix/date-utils';
 import { http, HttpResponse, type RequestHandler } from 'msw';
-import type { EmploymentChange, EmploymentChangeInput, EmploymentField, WorkLocation, WorkLocationInput } from '@/modules/people/job/jobApi';
+import type {
+  EmploymentChange,
+  EmploymentChangeInput,
+  EmploymentField,
+  WorkLocation,
+  WorkLocationHeadInput,
+  WorkLocationInput,
+} from '@/modules/people/job/jobApi';
 import type { Employee } from '@/modules/people/peopleTypes';
 import { errorBody } from './employeeFileHandlers';
 import { fileCounts } from './filesHandlers';
@@ -36,6 +43,8 @@ const location = (n: number, name_ar: string, name_en: string, city: string, sta
   city,
   status,
   active_employee_count: 0,
+  head: null,
+  version: 1,
 });
 
 /** Employee 1 moves to Jeddah next month; one change of employee 2 could not be done. */
@@ -231,7 +240,15 @@ export function createJobHandlers(people: PeopleDb): RequestHandler[] {
     http.post('*/v1/people/work-locations', async ({ request }) => {
       const input = (await request.json()) as WorkLocationInput;
       if (input.code && db.locations.some((l) => l.code === input.code)) return conflict('code', 'DUPLICATE');
-      const created: WorkLocation = { ...input, city: input.city ?? null, code: input.code ?? null, id: newId('0e600000'), active_employee_count: 0 };
+      const created: WorkLocation = {
+        ...input,
+        city: input.city ?? null,
+        code: input.code ?? null,
+        id: newId('0e600000'),
+        active_employee_count: 0,
+        head: null,
+        version: 1,
+      };
       db.locations.push(created);
       return HttpResponse.json(created, { status: 201 });
     }),
@@ -240,7 +257,29 @@ export function createJobHandlers(people: PeopleDb): RequestHandler[] {
       const base = db.locations.find((l) => l.id === params.location);
       if (!base) return notFound();
       if (input.code && db.locations.some((l) => l.code === input.code && l.id !== base.id)) return conflict('code', 'DUPLICATE');
-      Object.assign(base, input);
+      Object.assign(base, input, { version: (base.version ?? 1) + 1 });
+      return HttpResponse.json(base);
+    }),
+    // T-0236: the manager of a place (`people::work_locations::set_head`).
+    http.put('*/v1/people/work-locations/:location/head', async ({ params, request }) => {
+      const input = (await request.json()) as WorkLocationHeadInput;
+      const base = db.locations.find((l) => l.id === params.location);
+      if (!base) return notFound();
+      if (input.expected_version !== (base.version ?? 1)) return conflict('expected_version', 'STALE_VERSION');
+      const invalid = (field: string, code: string) => errorBody(400, 'VALIDATION_FAILED', [{ field, code }]);
+      if (input.employee_id === null) {
+        if (input.since) return invalid('since', 'NOT_ALLOWED');
+        Object.assign(base, { head: null, version: (base.version ?? 1) + 1 });
+        return HttpResponse.json(base);
+      }
+      const employee = find(input.employee_id);
+      if (!employee) return invalid('employee_id', 'NOT_FOUND');
+      if (employee.status !== 'ACTIVE') return invalid('employee_id', 'INACTIVE');
+      const kept = base.head?.employee.id === employee.id ? base.head.since : people.today;
+      const since = input.since ?? kept;
+      if (since > people.today) return invalid('since', 'IN_THE_FUTURE');
+      if (since < employee.hire_date) return invalid('since', 'BEFORE_HIRE_DATE');
+      Object.assign(base, { head: { employee: ref(employee), issue: null, since }, version: (base.version ?? 1) + 1 });
       return HttpResponse.json(base);
     }),
   ];

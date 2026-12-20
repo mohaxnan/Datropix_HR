@@ -43,6 +43,8 @@
     "DIRECT_MANAGER_2": "Second-level manager",
     "DIRECT_MANAGER_3": "Third-level manager",
     "DEPARTMENT_HEAD": "Department head",
+    "MAIN_DEPARTMENT_HEAD": "Main department head",
+    "BRANCH_MANAGER": "Branch manager",
     "roleNamed": "Role: {{role}}",
     "DIRECT_MANAGER_4": "Fourth-level manager",
     "DIRECT_MANAGER_5": "Fifth-level manager",
@@ -582,7 +584,9 @@
       "moved": "“{{name}}” is now in place {{n}}.",
       "blocked": "The order couldn't be changed. Reload the page and try again.",
       "shadowed": "A published path without a condition comes before other published paths: every request stops there, so the paths after it are never used. Move it to the end of the list.",
-      "neverApplies": "Never used: a path without a condition comes first"
+      "neverApplies": "Never used: a path without a condition comes first",
+      "stale": "Someone else changed these paths after you opened them, so the order was not saved. Reload them, then reorder.",
+      "reload": "Reload the paths"
     },
     "state": {
       "legend": "Path state",
@@ -594,6 +598,18 @@
     "managerLevelHint": "Counted up the employee's reporting line, from the direct manager.",
     "ifNoActorManager": "This includes an employee whose reporting line doesn't reach this level.",
     "ifNoActorManagerLast": "If the employee's reporting line doesn't reach this level, the step goes to the HR admin.",
+    "actorHint": {
+      "MAIN_DEPARTMENT_HEAD": "The head of the top department above the employee's department (the one that belongs to no other). No other head is looked for.",
+      "BRANCH_MANAGER": "The manager of the employee's work location, as set on the work locations page. No other manager is looked for."
+    },
+    "ifNoActorHead": {
+      "MAIN_DEPARTMENT_HEAD": "This includes a main department without a head, or a head who is the requester or the person the request is about.",
+      "BRANCH_MANAGER": "This includes an employee without a work location, a location without a manager, or a manager who is the requester or the person the request is about."
+    },
+    "ifNoActorHeadLast": {
+      "MAIN_DEPARTMENT_HEAD": "If no main department head can approve, the step goes to the HR admin.",
+      "BRANCH_MANAGER": "If no manager of the employee's work location can approve, the step goes to the HR admin."
+    },
     "automatic": {
       "approve": "The system approves this step the moment the request reaches it, and the request moves on. If it is the last step, the request is approved. This step has no time limit and no approver.",
       "reject": "The system rejects the request the moment it reaches this step; no later step runs. Use it with the path condition to turn down what the company does not accept.",
@@ -984,6 +1000,10 @@
         "skipped_department_head": "No department head can approve, in the employee’s department or above it; the step will be skipped.",
         "no_manager": "The employee's reporting line doesn't reach this level; the step goes to the HR admin.",
         "skipped_manager": "The employee's reporting line doesn't reach this level; the step will be skipped.",
+        "no_main_department_head": "No main department head can approve; the step goes to the HR admin.",
+        "skipped_main_department_head": "No main department head can approve; the step will be skipped.",
+        "no_branch_manager": "No manager of the employee's work location can approve; the step goes to the HR admin.",
+        "skipped_branch_manager": "No manager of the employee's work location can approve; the step will be skipped.",
         "auto_approved": "The system approves this step automatically.",
         "auto_rejected": "The system rejects the request at this step; no steps follow.",
         "auto_held": "The system can't approve this step (a money request, or a rule of the module concerned); it goes to the HR admin."

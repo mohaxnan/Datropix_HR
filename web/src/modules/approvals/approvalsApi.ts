@@ -79,8 +79,12 @@ export const approvalsApi = {
       params: { path: { request_type_id: typeId } },
       body,
     }),
-  updateChain: (client: ApiClient, id: string, body: ChainInput) =>
-    client.PUT('/v1/approvals/chains/{chain_id}', { params: { path: { chain_id: id } }, body }),
+  /** `expectedVersion`: the chain's `version` on the screen; another one now = 409 STALE_VERSION (q569-1). */
+  updateChain: (client: ApiClient, id: string, body: ChainInput, expectedVersion?: number) =>
+    client.PUT('/v1/approvals/chains/{chain_id}', {
+      params: { path: { chain_id: id }, query: expectedVersion === undefined ? {} : { expected_version: expectedVersion } },
+      body,
+    }),
 
   listMyRequests: (client: ApiClient, query: Paging = {}) =>
     client.GET('/v1/approvals/requests', { params: { query: paging({ limit: APPROVALS_PAGE_SIZE, ...query }) } }),

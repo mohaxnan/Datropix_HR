@@ -83,7 +83,26 @@ export function asApiObject(value: Record<string, unknown>): ApiObject {
 }
 
 export const SUBMIT_MODES: readonly SubmitMode[] = ['SELF', 'ON_BEHALF', 'BOTH'];
-export const STEP_ACTORS: readonly StepActor[] = ['DIRECT_MANAGER', 'DEPARTMENT_HEAD', 'ROLE', 'PERSON', 'AUTO_APPROVE', 'AUTO_REJECT'];
+export const STEP_ACTORS: readonly StepActor[] = [
+  'DIRECT_MANAGER',
+  'DEPARTMENT_HEAD',
+  'MAIN_DEPARTMENT_HEAD',
+  'BRANCH_MANAGER',
+  'ROLE',
+  'PERSON',
+  'AUTO_APPROVE',
+  'AUTO_REJECT',
+];
+
+/**
+ * Step kinds that name the head of something the employee belongs to (T-0171, T-0236). Each may find nobody
+ * (no head, or the head is the requester / the person the request is about); then the step's "if nobody" rule applies.
+ */
+export const HEAD_ACTORS = ['DEPARTMENT_HEAD', 'MAIN_DEPARTMENT_HEAD', 'BRANCH_MANAGER'] as const;
+export type HeadActor = (typeof HEAD_ACTORS)[number];
+export function isHeadActor(actor: StepActor): actor is HeadActor {
+  return (HEAD_ACTORS as readonly StepActor[]).includes(actor);
+}
 export const ON_TIMEOUTS: readonly OnTimeout[] = ['ESCALATE', 'AUTO_SKIP', 'DELEGATE', 'AUTO_APPROVE'];
 
 /** Line manager levels a step may ask for (server `chain::MAX_MANAGER_LEVEL`, T-0236). */

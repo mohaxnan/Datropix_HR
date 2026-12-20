@@ -480,6 +480,8 @@ struct FileIds {
     qualification: Uuid,
     /// SCHEDULED: cancelled by the case.
     change: Uuid,
+    /// T-0172: an unused STATIC employee group (read, replaced with its own values, deleted last).
+    group: Uuid,
     /// T-0238: a JOB text field of the company, version 1.
     custom_field: Uuid,
 }
@@ -3552,6 +3554,7 @@ fn employee_file_cases(fixture: &Fixture) -> Vec<Case> {
         dependant,
         qualification,
         change,
+        group,
         custom_field,
     } = fixture.file;
     let case = |method, template: &'static str, row: Uuid, body| Case {
@@ -3758,7 +3761,47 @@ fn employee_file_cases(fixture: &Fixture) -> Vec<Case> {
             None,
         ),
         case("GET", "/v1/people/employment-changes", none, None),
+        // T-0172: employee groups. The PUT sends the fixture group's own values (version stays 1);
+        // the DELETE comes last.
+        case("GET", "/v1/people/groups", none, None),
+        case(
+            "POST",
+            "/v1/people/groups",
+            none,
+            Some(json!({"name_ar": "مجموعة جديدة", "name_en": "New group", "kind": "DYNAMIC"})),
+        ),
+        case(
+            "POST",
+            "/v1/people/groups/preview",
+            none,
+            Some(
+                json!({"kind": "STATIC", "people": [{"employee_id": employee, "mode": "INCLUDE"}]}),
+            ),
+        ),
+        case("GET", "/v1/people/groups/{group_id}", none, None),
+        case("GET", "/v1/people/groups/{group_id}/members", none, None),
+        case("GET", "/v1/people/groups/{group_id}/uses", none, None),
+        Case {
+            method: "PUT",
+            template: "/v1/people/groups/{group_id}",
+            uri: format!("/v1/people/groups/{group}?expected_version=1"),
+            body: Some(json!({"name_ar": "مجموعة", "name_en": "Matrix group", "kind": "STATIC"})),
+            allowed: HR,
+        },
+        Case {
+            method: "DELETE",
+            template: "/v1/people/groups/{group_id}",
+            uri: format!("/v1/people/groups/{group}?expected_version=1"),
+            body: None,
+            allowed: HR,
+        },
     ]
+    .into_iter()
+    .map(|mut case| {
+        case.uri = case.uri.replace("{group_id}", &group.to_string());
+        case
+    })
+    .collect()
 }
 
 /// T-0118: `/v1/leave/*`. Reads of the company's leave data: everyone; an employee's balances and
@@ -4366,6 +4409,14 @@ async fn file_ids(
     .bind(employee_id)
     .bind(ids.work_location)
     .bind(membership_id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    ids.group = sqlx::query_scalar(
+        "INSERT INTO employee_groups (tenant_id, name_ar, name_en, kind) \
+         VALUES ($1, 'مجموعة', 'Matrix group', 'STATIC') RETURNING id",
+    )
+    .bind(tenant.tenant_id.as_uuid())
     .fetch_one(&mut *tx)
     .await
     .unwrap();

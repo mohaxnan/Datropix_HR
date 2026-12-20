@@ -818,6 +818,29 @@
       "title": "Open {{name}} again?",
       "description": "It comes back to the list when employees are moved.",
       "done": "Work location open again."
+    },
+    "head": {
+      "action": "Manager",
+      "title": "Manager of {{name}}",
+      "description": "The “Branch manager” approval step of people who work here goes to them. Requests already waiting stay with whoever has them.",
+      "field": "Manager",
+      "hint": "Only active employees of your company are listed.",
+      "none": "No manager",
+      "since": "Manager since",
+      "saved": "Work location manager saved.",
+      "cleared": "Work location manager removed.",
+      "stale": "Someone else changed this work location after you opened it, so the manager was not saved. Reload to see what is saved now.",
+      "reload": "Reload",
+      "issue": {
+        "NO_HEAD": "No manager",
+        "INACTIVE": "The manager is no longer active",
+        "NO_USER": "The manager has no sign-in account"
+      },
+      "issueHelp": {
+        "NO_HEAD": "This place has no manager.",
+        "INACTIVE": "This place's manager is no longer active, so no requests reach them. Choose another manager.",
+        "NO_USER": "This place's manager has no sign-in account, so no requests reach them. Create one or choose another manager."
+      }
     }
   },
   "decision": {

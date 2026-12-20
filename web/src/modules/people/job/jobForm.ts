@@ -1,7 +1,7 @@
 import { addDays, isCivilDate } from '@datropix/date-utils';
 import { toLatinDigits } from '@/lib/digits';
 import type { Errors } from '../file/fileForms';
-import type { EmploymentChangeInput, EmploymentField, EmploymentPlacement, WorkLocation, WorkLocationInput } from './jobApi';
+import type { EmploymentChangeInput, EmploymentField, EmploymentPlacement, WorkLocation, WorkLocationHeadInput, WorkLocationInput } from './jobApi';
 
 /** What a dated change may move, in the order of the form. */
 export const JOB_FIELDS = [
@@ -131,3 +131,31 @@ export const toWorkLocation = (values: WorkLocationValues, status: WorkLocation[
   code: toLatinDigits(values.code.trim()) || null,
   status,
 });
+
+/** The manager part of a place (T-0236, step «branch manager»). Empty `employee_id` = no manager. */
+export interface LocationHeadValues {
+  employee_id: string;
+  since: string;
+}
+export const locationHeadValues = (location: WorkLocation): LocationHeadValues => ({
+  employee_id: location.head?.employee.id ?? '',
+  since: location.head?.since ?? '',
+});
+/** A newly chosen manager starts today; choosing the recorded one again brings his own date back. */
+export function chooseLocationHead(location: WorkLocation, employeeId: string, today: string): LocationHeadValues {
+  const recorded = locationHeadValues(location);
+  if (!employeeId) return { employee_id: '', since: '' };
+  return employeeId === recorded.employee_id ? recorded : { employee_id: employeeId, since: today };
+}
+export function locationHeadChanged(location: WorkLocation, values: LocationHeadValues): boolean {
+  const recorded = locationHeadValues(location);
+  return values.employee_id !== recorded.employee_id || values.since !== recorded.since;
+}
+/** The body of `PUT …/head`: always the version the person saw (409 STALE_VERSION when it moved on). */
+export const toLocationHeadInput = (values: LocationHeadValues, location: WorkLocation): WorkLocationHeadInput =>
+  values.employee_id
+    ? { employee_id: values.employee_id, since: values.since, expected_version: location.version ?? 0 }
+    : { employee_id: null, expected_version: location.version ?? 0 };
+/** 409 `expected_version` STALE_VERSION: someone changed the place after it was read. */
+export const isStaleVersion = (details: ReadonlyArray<{ field: string; code: string }>): boolean =>
+  details.some((detail) => detail.field === 'expected_version' && detail.code === 'STALE_VERSION');

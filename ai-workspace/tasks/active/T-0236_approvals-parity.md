@@ -168,6 +168,32 @@ Locks (orch dispatch 2026-12-19): `web/src/modules/approvals/**`, `web/src/mocks
   `designer/designer.test.tsx` 14/14 · `departmentHead.test.tsx` 10/10 · `packages/i18n` 32/32 ·
   `tsc -p tsconfig.json` exit 0 · `eslint --max-warnings=0` (13 touched files) exit 0. CI: see Log.
 
+### Web slice 3 (claude-web, branch `task/T-0236-s3-web` from #571 head aff7155d; G7 + q569-1 on the screen)
+Locks (orch dispatch 2026-12-20): `web/src/modules/approvals/**`, `web/src/mocks/approvalsHandlers.ts`,
+`web/src/modules/people/job/{WorkLocationsPage,WorkLocationHeadDialog,jobApi,jobForm,workLocationHead.test}.ts(x)`,
+`web/src/mocks/jobChangeHandlers.ts`, `packages/i18n/locales/{ar,en}/{approvals,people}.json`, this card's Evidence/Log,
+my notebook, my daily report.
+- Designer: step kinds «رئيس القسم الرئيسي» (MAIN_DEPARTMENT_HEAD) / «مدير الفرع» (BRANCH_MANAGER) in `STEP_ACTORS`
+  (`HEAD_ACTORS`, `isHeadActor`), labels in `useStepActorLabel`; the step editor says whom each means, and what its
+  "if nobody" choice covers (HR admin or skip; the last step always HR admin). Nobody is assumed to approve.
+- Dry run: server reason `no_actor` / `skipped` on these kinds → own sentences (`no_branch_manager`,
+  `skipped_branch_manager`, `no_main_department_head`, `skipped_main_department_head`).
+- Path order (q569-1): every PUT of a move sends `?expected_version=` (the version the screen holds; the second save of
+  the same path uses the version the first answer returned). 409 `expected_version` STALE_VERSION → «غيّر شخص آخر هذه
+  المسارات…» + «إعادة تحميل المسارات» (`DesignerContext.reloadChains`), nothing saved over the other change.
+- أماكن العمل: each place shows its manager (name, number, since) or a «بلا مدير» badge / issue badge; button «المدير»
+  (only with `people.employee.write`, like the other place edits) opens `WorkLocationHeadDialog`: active employees of
+  this company only (`useEmployeeDirectory({activeOnly})`), start date (today by default, the recorded one kept), clear =
+  «بلا مدير»; `PUT /v1/people/work-locations/{id}/head` with `expected_version`; 409 STALE_VERSION → «غيّر شخص آخر مكان
+  العمل…» + «إعادة التحميل» (closes, reads the list again); server field errors reuse the org-head messages.
+- Mock: chain PUT checks `expected_version` when sent; MAIN_DEPARTMENT_HEAD / BRANCH_MANAGER resolve through
+  `db.headOf` (unset = nobody → `no_actor`); work locations carry `head` + `version`, `PUT …/head` with the server's
+  checks (STALE_VERSION, NOT_FOUND, INACTIVE, IN_THE_FUTURE, BEFORE_HIRE_DATE, NOT_ALLOWED).
+- Local (worktree, one file at a time): new `approvals/branchManager.test.tsx` 7/7 · new `people/job/workLocationHead.test.tsx`
+  3/3 · `approvals.test.tsx` 21/21 · `designer/designer.test.tsx` 14/14 · `departmentHead.test.tsx` 10/10 ·
+  `people/job/jobChanges.test.tsx` 9/9 · `jobForm.test.ts` + `approvalsForms.test.ts` 25/25 · `packages/i18n` 32/32 ·
+  `tsc -p tsconfig.json --noEmit` exit 0 · `eslint --max-warnings=0` (15 touched files) clean. No cargo. CI: see Log.
+
 ## Log
 - 2026-12-19 claude-backend: card created; gap list from the private live notes against our crate and
   web forms; slice 1 built without migration.
@@ -197,3 +223,5 @@ Locks (orch dispatch 2026-12-19): `web/src/modules/approvals/**`, `web/src/mocks
   group (no entity) → G7a. In review; not merged.
 - 2026-12-20 claude-qa: fast-lane review of PR #571 (slice 3 server) @ aff7155d → APPROVE, merged locally (noreply, --no-ff)
   onto f6465808; review reports/reviews/PR-571_T-0236-s3-server_review.md; backlog q571-1..3. Card stays ACTIVE (later slices).
+- 2026-12-20 claude-qa: fast-lane review of PR #573 (slice 3 web) @ b0343daa → APPROVE, merged locally (noreply, --no-ff)
+  onto 924a0602; review reports/reviews/PR-573_T-0236-s3-web_review.md; backlog q573-1..4. Card stays ACTIVE (later slices).

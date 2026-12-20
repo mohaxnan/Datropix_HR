@@ -555,6 +555,25 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT pol.tenant_id, pol.id, e.id FROM pol, e"
         ),
     },
+    // T-0172: an employee group, and a person named in one (group and employee in the same statement).
+    TenantTable {
+        name: "public.employee_groups",
+        insert: with_params!(
+            "INSERT INTO employee_groups (tenant_id, name_ar, name_en, kind) \
+             SELECT tenant_id, left('م ' || tag, 200), left(marker || ' ' || tag, 200), 'DYNAMIC' FROM p"
+        ),
+    },
+    TenantTable {
+        name: "public.employee_group_people",
+        insert: with_params!(
+            employee_cte!(),
+            ", g AS (INSERT INTO employee_groups (tenant_id, name_ar, name_en, kind) \
+                 SELECT p.tenant_id, left('ق ' || p.tag, 200), left('List ' || p.marker || ' ' || p.tag, 200), \
+                 'STATIC' FROM p RETURNING tenant_id, id) \
+             INSERT INTO employee_group_people (tenant_id, group_id, employee_id, mode) \
+             SELECT g.tenant_id, g.id, e.id, 'INCLUDE' FROM g, e"
+        ),
+    },
     // T-0149 attendance month: the sheet, its version and the employee are created in the same statement. A
     // difference needs a confirmed version: it points at the tenant's own one (seed_tenant).
     TenantTable {
@@ -1296,6 +1315,8 @@ pub enum FkTarget {
     EmploymentChange,
     /// T-0237: an attendance policy of B.
     TimePolicy,
+    /// T-0172: an employee group of B.
+    EmployeeGroup,
     /// T-0238: a company-defined employee field of B.
     CustomField,
 }
@@ -1602,6 +1623,25 @@ pub const FK_PROBES: &[FkProbe] = &[
         target: FkTarget::Employee,
         statement: "INSERT INTO time_policy_targets (tenant_id, policy_id, employee_id) \
                     SELECT $2, p.id, $1::uuid FROM time_policies p WHERE p.tenant_id = $2 LIMIT 1",
+    },
+    // T-0172 (0068): the manager of a group, and the people named in one.
+    FkProbe {
+        constraint: "public.employee_groups.employee_groups_manager_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO employee_groups (tenant_id, name_ar, name_en, kind, manager_employee_id) \
+                    VALUES ($2, 'م ' || gen_random_uuid(), 'Probe ' || gen_random_uuid(), 'STATIC', $1::uuid)",
+    },
+    FkProbe {
+        constraint: "public.employee_group_people.employee_group_people_group_fk",
+        target: FkTarget::EmployeeGroup,
+        statement: "INSERT INTO employee_group_people (tenant_id, group_id, employee_id, mode) \
+                    SELECT $2, $1::uuid, e.id, 'INCLUDE' FROM employees e WHERE e.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.employee_group_people.employee_group_people_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO employee_group_people (tenant_id, group_id, employee_id, mode) \
+                    SELECT $2, g.id, $1::uuid, 'EXCLUDE' FROM employee_groups g WHERE g.tenant_id = $2 LIMIT 1",
     },
     FkProbe {
         constraint: "public.time_punches.time_punches_employee_fk",

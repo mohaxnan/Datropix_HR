@@ -70,6 +70,13 @@ who opens its papers.
 People come through the `org::OrgDirectory` port (this crate may not call `people`). Until the people module exists,
 `MembershipDirectory` is used: a subject is a membership, nobody has a manager → manager steps go to HR_ADMIN.
 
+**Who may submit by employee group** (T-0172): `Audience.group_ids` (≤ 20) is one more AND rule, "member of one of these
+groups today", read through `OrgDirectory::group_members` (people's one resolver; default: no group exists, so a group
+admits nobody). Saving an audience checks and locks the groups (`OrgDirectory::lock_groups`), so a group cannot be deleted
+while it is being put to use; people lists the uses through `config::types_using_group`. An audience without groups is
+stored exactly as before (no `group_ids` key). Rollback: an older release cannot read an audience WITH `group_ids`
+(`deny_unknown_fields`): take the groups out of those audiences first (`audience ? 'group_ids'`).
+
 **After the approval** (T-0230): a module that can take back what was approved answers through the port `TakenBack` (`taken_back_at`; the status stays
 APPROVED). **Notices that ask** for a decision count as read in the transaction that ends the step (`notices::settle`). **A task for a request**
 tells its doer only what `task_brief` lists, and a free text only when HR allowed it on the question (`FormField.show_in_tasks`): a new built-in type shows nothing until it is added there.

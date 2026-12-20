@@ -4203,6 +4203,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/people/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listEmployeeGroups"];
+        put?: never;
+        post: operations["createEmployeeGroup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/groups/{group_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getEmployeeGroup"];
+        put: operations["updateEmployeeGroup"];
+        post?: never;
+        delete: operations["deleteEmployeeGroup"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/groups/{group_id}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listEmployeeGroupMembers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/groups/{group_id}/uses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listEmployeeGroupUses"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/groups/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["previewEmployeeGroup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/people/org-units": {
         parameters: {
             query?: never;
@@ -7142,6 +7222,8 @@ export interface components {
         Audience: {
             /** @description Employees never allowed (≤ 200). */
             exclude?: string[];
+            /** @description The employee is a member of one of these employee groups today (≤ 20, T-0172). A group that no longer exists admits nobody. Not sent when empty. */
+            group_ids?: string[];
             /** @description Employees always allowed, even when the rules exclude them (≤ 200). */
             include?: string[];
             /** @description The employee's legal entity is one of these (≤ 50). */
@@ -9855,6 +9937,53 @@ export interface components {
             org_unit_id: string | null;
             role_code: string;
         };
+        /** @description A group with its rules, its named people and how many members it has today. */
+        Group: {
+            description: string | null;
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["GroupKind"];
+            manager: null | components["schemas"]["EmployeeRef"];
+            /**
+             * Format: int64
+             * @description Members today. 0 = the group applies to nobody (the screen warns).
+             */
+            member_count: number;
+            name_ar: string;
+            name_en: string;
+            people: components["schemas"]["NamedPerson"][];
+            rules: components["schemas"]["GroupRules"];
+            /**
+             * Format: int32
+             * @description +1 on every change; a change or a delete names the version the person saw.
+             */
+            version: number;
+        };
+        /** @description One condition. Only the members its `field` reads are sent; the others stay empty. */
+        GroupCondition: {
+            field: components["schemas"]["GroupConditionField"];
+            /** @description LEGAL_ENTITY, ORG_UNIT (with its sub-units), WORK_LOCATION, POSITION, MANAGER (the direct manager, employee ids): 1–50 ids of this company. */
+            ids?: string[];
+            /** @description PROBATION: true = the probation of the latest contract has not ended today; false = it has ended or there is none. */
+            in_probation?: boolean | null;
+            /**
+             * Format: int32
+             * @description SERVICE_MONTHS: at most this many full months (0–600, not below `min`).
+             */
+            max?: number | null;
+            /**
+             * Format: int32
+             * @description SERVICE_MONTHS: at least this many full months since the hire date (0–600).
+             */
+            min?: number | null;
+            /** @description CONTRACT_TYPE: FIXED and/or INDEFINITE (of the latest contract). */
+            values?: string[];
+        };
+        /**
+         * @description What a condition looks at.
+         * @enum {string}
+         */
+        GroupConditionField: "LEGAL_ENTITY" | "ORG_UNIT" | "WORK_LOCATION" | "POSITION" | "MANAGER" | "CONTRACT_TYPE" | "SERVICE_MONTHS" | "PROBATION";
         /**
          * @description A count per group (department, position, gender, …). `key` is the group's id or code; null =
          *     employees without one (e.g. no department).
@@ -9865,6 +9994,111 @@ export interface components {
             key: string | null;
             name_ar: string | null;
             name_en: string | null;
+        };
+        /** @description The writable fields of a group (create and full replace). */
+        GroupInput: {
+            /** @description 1–1000 characters. */
+            description?: string | null;
+            kind: components["schemas"]["GroupKind"];
+            /**
+             * Format: uuid
+             * @description The manager of the group, an ACTIVE employee of this company; null = none. He answers a future approval step «group manager».
+             */
+            manager_employee_id?: string | null;
+            /** @description 1–200 characters; unique in the company. */
+            name_ar: string;
+            /** @description 1–200 characters; unique in the company. */
+            name_en: string;
+            /** @description People added or left out by name (≤ 500, each once). */
+            people?: components["schemas"]["NamedPersonInput"][];
+            rules?: components["schemas"]["GroupRules"];
+        };
+        /**
+         * @description DYNAMIC = members follow the rule sets (plus people named in the group); STATIC = the people added by name, no rule sets.
+         * @enum {string}
+         */
+        GroupKind: "DYNAMIC" | "STATIC";
+        /** @description Every group of the company, by Arabic name. */
+        GroupList: {
+            items: components["schemas"]["GroupSummary"][];
+        };
+        /** @description One member and why he is in. */
+        GroupMember: {
+            employee: components["schemas"]["EmployeeRef"];
+            reason: components["schemas"]["MemberReason"];
+            /**
+             * Format: int32
+             * @description RULE_SET = the index (from 0) of the first include rule set that holds; null for NAMED.
+             */
+            rule_set: number | null;
+        };
+        /** @description The members of a group today, oldest hire first (at most 1000 listed). */
+        GroupMembers: {
+            items: components["schemas"]["GroupMember"][];
+            /** @description True when the caller may read only some employees; members he may not read are left out. */
+            limited: boolean;
+            /**
+             * Format: int64
+             * @description Every member the caller may read (may be more than listed).
+             */
+            total: number;
+        };
+        /** @description Whom a group holds; what the live preview evaluates. */
+        GroupMembershipInput: {
+            kind: components["schemas"]["GroupKind"];
+            /** @description People added or left out by name (≤ 500, each once). */
+            people?: components["schemas"]["NamedPersonInput"][];
+            rules?: components["schemas"]["GroupRules"];
+        };
+        /** @description The rule sets of a group (empty for a STATIC group). Ids and codes only. A person is a member when ANY include set holds and NO exclude set holds. */
+        GroupRules: {
+            /** @description A person matching ANY of these sets is never a member, whatever else holds (≤ 20). */
+            exclude?: components["schemas"]["GroupRuleSet"][];
+            /** @description A person matching ANY of these sets is a member (≤ 20). */
+            include?: components["schemas"]["GroupRuleSet"][];
+        };
+        /** @description Conditions that must ALL hold (1–10). */
+        GroupRuleSet: {
+            conditions: components["schemas"]["GroupCondition"][];
+        };
+        /** @description A group in the list (without its rules and named people). */
+        GroupSummary: {
+            description: string | null;
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["GroupKind"];
+            manager: null | components["schemas"]["EmployeeRef"];
+            /**
+             * Format: int64
+             * @description Members today.
+             */
+            member_count: number;
+            name_ar: string;
+            name_en: string;
+            /** Format: int32 */
+            version: number;
+        };
+        /** @description One setting that names the group. */
+        GroupUse: {
+            /** @description Its code, when it has one. */
+            code: string | null;
+            /**
+             * Format: uuid
+             * @description The id of the thing that holds the setting (REQUEST_TYPE_AUDIENCE = the request type).
+             */
+            id: string;
+            kind: components["schemas"]["GroupUseKind"];
+            name_ar: string;
+            name_en: string;
+        };
+        /**
+         * @description What kind of setting names the group.
+         * @enum {string}
+         */
+        GroupUseKind: "REQUEST_TYPE_AUDIENCE";
+        /** @description Where a group is used. */
+        GroupUses: {
+            items: components["schemas"]["GroupUse"][];
         };
         /**
          * @description Who is on the salary handover sheet (card T-0168): everyone in the run, one department with those under
@@ -11110,6 +11344,11 @@ export interface components {
             page: components["schemas"]["PageInfo"];
         };
         /**
+         * @description Why a person is a member. NAMED = added by name; RULE_SET = an include rule set holds.
+         * @enum {string}
+         */
+        MemberReason: "NAMED" | "RULE_SET";
+        /**
          * @description Status of a membership in this company.
          * @enum {string}
          */
@@ -11344,6 +11583,25 @@ export interface components {
         MyViolationPage: {
             items: components["schemas"]["MyViolation"][];
             page: components["schemas"]["PageInfo"];
+        };
+        /**
+         * @description How a person is named in a group. INCLUDE adds him (unless excluded); EXCLUDE leaves him out whatever anything else says.
+         * @enum {string}
+         */
+        NamedMode: "INCLUDE" | "EXCLUDE";
+        /** @description A person named in a group. */
+        NamedPerson: {
+            employee: components["schemas"]["EmployeeRef"];
+            mode: components["schemas"]["NamedMode"];
+        };
+        /** @description A person named in a group. */
+        NamedPersonInput: {
+            /**
+             * Format: uuid
+             * @description An employee of this company.
+             */
+            employee_id: string;
+            mode: components["schemas"]["NamedMode"];
         };
         /** @description A Saudi national address. Every field is optional, at least one is needed. */
         NationalAddress: {
@@ -27890,6 +28148,264 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EmploymentChangePage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listEmployeeGroups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every employee group of the company, by Arabic name, with its member count today. Needs people.employee.read for the whole company. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createEmployeeGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroupInput"];
+            };
+        };
+        responses: {
+            /** @description The created group (version 1). Needs people.employee.write for the whole company. 400 on the shape (field paths such as `rules.include[0].conditions[1].ids`) and NOT_FOUND for an id that is not of this company; `manager_employee_id` INACTIVE; `rules` / `people[i].mode` NOT_ALLOWED in a STATIC group; 409 DUPLICATE `name_ar` / `name_en`. Audited. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Group"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getEmployeeGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The group with its rules, named people, manager and member count today. Needs people.employee.read for the whole company. 404 unknown group (also another company's). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Group"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateEmployeeGroup: {
+        parameters: {
+            query: {
+                /** @description The `version` of the group the person saw. Another one now: 409 `expected_version` STALE_VERSION and nothing changes. */
+                expected_version: number;
+            };
+            header?: never;
+            path: {
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroupInput"];
+            };
+        };
+        responses: {
+            /** @description The group after the change (version + 1 when something changed). Needs people.employee.write for the whole company. 404 unknown group; 409 `expected_version` STALE_VERSION; otherwise as create. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Group"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteEmployeeGroup: {
+        parameters: {
+            query: {
+                /** @description The `version` of the group the person saw. Another one now: 409 `expected_version` STALE_VERSION and nothing changes. */
+                expected_version: number;
+            };
+            header?: never;
+            path: {
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. Needs people.employee.write for the whole company. 404 unknown group; 409 `expected_version` STALE_VERSION; 409 `id` IN_USE while a setting names the group (see `/uses`). Audited. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listEmployeeGroupMembers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The members today, oldest hire first, and why each one is in (at most 1000 listed, `total` exact). Needs people.employee.read at any scope; only the people the caller may read are listed (`limited`). 404 unknown group. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupMembers"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listEmployeeGroupUses: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every setting that names the group (shown before a change or a delete). Needs people.employee.read for the whole company. 404 unknown group. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupUses"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    previewEmployeeGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroupMembershipInput"];
+            };
+        };
+        responses: {
+            /** @description Live preview of an unsaved definition, who would be a member today and why (at most 1000 listed, `total` exact). Needs people.employee.read at any scope; only the people the caller may read are listed (`limited`). 400 as for create. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupMembers"];
                 };
             };
             /** @description Any error, in the standard error format. */
