@@ -17,6 +17,7 @@ pub mod contact;
 pub mod contracts;
 pub mod countries;
 mod crypto;
+pub mod custom_fields;
 pub mod demo;
 pub mod dependants;
 pub mod directory;

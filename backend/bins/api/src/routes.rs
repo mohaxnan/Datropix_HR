@@ -28,6 +28,7 @@ pub mod payroll_month;
 pub mod payroll_open;
 pub mod payroll_payments;
 pub mod people;
+pub mod people_fields;
 pub mod people_file;
 pub mod reports;
 pub mod roles;
@@ -115,6 +116,7 @@ pub fn documented() -> OpenApiRouter<AppState> {
     let router = company_routes(OpenApiRouter::with_openapi(ApiDoc::openapi()));
     let router = people_routes(router);
     let router = people_file_routes(router);
+    let router = people_field_routes(router);
     let router = time_routes(router);
     let router = payroll_routes(router);
     let router = benefit_routes(router);
@@ -256,6 +258,24 @@ fn people_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(
             leave::preview_leave_cancellation,
             leave::cancel_approved_leave
+        ))
+}
+
+/// The company's own employee fields and their values (T-0238).
+fn people_field_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
+    router
+        .routes(routes!(
+            people_fields::list_custom_fields,
+            people_fields::create_custom_field
+        ))
+        .routes(routes!(
+            people_fields::update_custom_field,
+            people_fields::delete_custom_field
+        ))
+        .routes(routes!(people_fields::restore_custom_field))
+        .routes(routes!(
+            people_fields::get_employee_custom_fields,
+            people_fields::update_employee_custom_fields
         ))
 }
 

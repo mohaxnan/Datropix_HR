@@ -49,7 +49,7 @@ macro_rules! sheet_version_cte {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 105] = [
+pub const TENANT_TABLES: [TenantTable; 107] = [
     // T-0113 approvals: parents (type, request) are created in the same statement; codes derive
     // from the user id so the fixture can run once per runtime role in the same tenant.
     TenantTable {
@@ -126,6 +126,21 @@ pub const TENANT_TABLES: [TenantTable; 105] = [
         name: "employee_emergency_contacts",
         insert: "INSERT INTO employee_emergency_contacts (tenant_id, employee_id, call_order, relationship) \
                  SELECT $1, id, 1, 'SIBLING' FROM employees LIMIT 1",
+    },
+    // T-0238: a company's own employee field, and a value of one (the field in the same statement). The labels
+    // derive from the user id, so the fixture can run once per runtime role.
+    TenantTable {
+        name: "employee_field_definitions",
+        insert: "INSERT INTO employee_field_definitions (tenant_id, field_type, category, label_ar, label_en, position) \
+                 VALUES ($1, 'TEXT', 'JOB', 'حقل ' || left(md5($2::text), 12), 'Field ' || left(md5($2::text), 12), 1)",
+    },
+    TenantTable {
+        name: "employee_field_values",
+        insert: "WITH d AS (INSERT INTO employee_field_definitions (tenant_id, field_type, category, label_ar, label_en, \
+                 position) VALUES ($1, 'YES_NO', 'PERSONAL', 'قيمة ' || left(md5($2::text), 12), \
+                 'Value ' || left(md5($2::text), 12), 1) RETURNING tenant_id, id) \
+                 INSERT INTO employee_field_values (tenant_id, employee_id, field_id, value) \
+                 SELECT d.tenant_id, e.id, d.id, 'true'::jsonb FROM d, employees e LIMIT 1",
     },
     // One row per employee: a new employee of the same tenant comes with it.
     TenantTable {
@@ -998,6 +1013,14 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          SELECT $1, id, 'SON', '{MEDICAL_INSURANCE}' FROM employees WHERE tenant_id = $1",
         "INSERT INTO employee_qualifications (tenant_id, employee_id, level, subject) \
          SELECT $1, id, 'BACHELOR', 'Synthetic subject' FROM employees WHERE tenant_id = $1",
+        // T-0238: a company field of each category and the seed employee's values.
+        "INSERT INTO employee_field_definitions (tenant_id, field_type, category, label_ar, label_en, position, options) \
+         VALUES ($1, 'SINGLE_CHOICE', 'JOB', 'مقاس الزي', 'Uniform size', 1, \
+         '[{\"id\": \"m\", \"label_ar\": \"وسط\", \"label_en\": \"Medium\"}]'::jsonb), \
+         ($1, 'YES_NO', 'PERSONAL', 'مدخن', 'Smoker', 2, '[]'::jsonb)",
+        "INSERT INTO employee_field_values (tenant_id, employee_id, field_id, value) \
+         SELECT $1, e.id, d.id, CASE d.field_type WHEN 'YES_NO' THEN 'false'::jsonb ELSE '\"m\"'::jsonb END \
+         FROM employees e JOIN employee_field_definitions d ON d.tenant_id = e.tenant_id WHERE e.tenant_id = $1",
         "INSERT INTO employee_drafts (tenant_id, created_by_membership_id) VALUES ($1, $3)",
         "INSERT INTO employment_changes (tenant_id, employee_id, effective_date, reason, fields, work_location_id, \
            requested_by_membership_id) \

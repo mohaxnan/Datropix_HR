@@ -35,7 +35,10 @@ use crate::routes::health::{HealthResponse, HealthStatus};
         kernel::CalendarSource,
         kernel::RecordedDate,
         kernel::Timestamp,
-        kernel::PageInfo
+        kernel::PageInfo,
+        // T-0238: the conditions of `custom_filters` (sent as JSON text in a query parameter).
+        people::custom_fields::CustomFieldCondition,
+        people::custom_fields::CustomFieldTest
     )),
     tags(
         (name = "ops", description = "Operational endpoints (health, API description)."),

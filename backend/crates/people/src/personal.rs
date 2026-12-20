@@ -19,6 +19,8 @@ pub(crate) enum Section {
     Home,
     Emergency,
     Dependants,
+    /// The company's own PERSONAL fields (T-0238); changed = field ids.
+    CustomFields,
 }
 
 impl Section {
@@ -27,6 +29,7 @@ impl Section {
             Section::Home => "HOME",
             Section::Emergency => "EMERGENCY",
             Section::Dependants => "DEPENDANTS",
+            Section::CustomFields => "CUSTOM_FIELDS",
         }
     }
 }

@@ -21,6 +21,7 @@ use crate::common::{
 };
 use crate::contracts::ContractType;
 use crate::crypto::{self, IBAN, IQAMA, NATIONAL_ID, PASSPORT, Sealed};
+use crate::custom_fields::{EmployeeCustomValue, ListQuery, Rights};
 use crate::employment_changes::{EmploymentPlacement, placement_of};
 use crate::events::{self, EmploymentEventType, FieldChange, change};
 use crate::service_dates::{self, ServiceDates, ServiceDaysChanged};
@@ -245,6 +246,10 @@ pub struct EmployeeSummary {
     pub contract_type: Option<ContractType>,
     /// The end of the latest contract; null for an open-ended one or without a contract.
     pub contract_end_date: Option<CivilDate>,
+    /// The values of the company's own fields asked for with `custom_columns`, in that order; empty
+    /// otherwise. Always sent (not required in the contract so that older clients stay valid, T-0238).
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub custom_values: Vec<EmployeeCustomValue>,
 }
 
 /// A page of employees, by employee code.
@@ -256,7 +261,7 @@ pub struct EmployeePage {
 }
 
 /// List filters (all optional, combined with AND).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct EmployeeFilter {
     /// Part of a name (ar/en) or employee code; a 10-digit national ID / iqama matches exactly.
     pub q: Option<String>,
@@ -274,6 +279,8 @@ pub struct EmployeeFilter {
     pub contract_end_from: Option<CivilDate>,
     /// The latest contract ends on or before this day.
     pub contract_end_to: Option<CivilDate>,
+    /// Conditions on the company's own fields, and which of them to send as columns (T-0238).
+    pub custom: ListQuery,
 }
 
 impl EmployeeFilter {
@@ -321,10 +328,16 @@ pub async fn list(
         .begin_tenant(&ctx.caller.principal.tenant)
         .await?;
     ctx.caller.require(&mut tx, EMPLOYEE_READ).await?;
+    let rights = if filter.custom.is_empty() {
+        Rights::none()
+    } else {
+        Rights::of(ctx.caller, &mut tx).await?
+    };
     let items = matching(
         &mut tx,
         ctx.keyring,
         filter,
+        rights,
         after,
         i64::from(page.limit) + 1,
     )
@@ -338,11 +351,13 @@ pub async fn list(
 
 /// The employees `filter` finds, by employee code, after the (code, id) of `after`, at most `limit`.
 /// The one query of the list and of its download, so that both hold the same people. No permission
-/// check: the caller has checked `people.employee.read` for the whole company.
+/// check: the caller has checked `people.employee.read` for the whole company; `rights` decide which
+/// of the company's own fields may be filtered by and sent (403 otherwise, T-0238).
 pub async fn matching(
     tx: &mut TenantTx,
     keyring: Option<&Keyring>,
     filter: &EmployeeFilter,
+    rights: Rights,
     after: Option<(String, Uuid)>,
     limit: i64,
 ) -> Result<Vec<EmployeeSummary>, AppError> {
@@ -354,6 +369,7 @@ pub async fn matching(
         indexes.extend(NATIONAL_ID.candidates(keyring, tx, q).await?);
         indexes.extend(IQAMA.candidates(keyring, tx, q).await?);
     }
+    let custom = filter.custom.check(tx, rights).await?;
     let rows = sqlx::query(
         "SELECT e.id, e.employee_code, e.first_name_ar, e.second_name_ar, e.third_name_ar, e.family_name_ar, \
            e.first_name_en, e.second_name_en, e.third_name_en, e.family_name_en, e.status, e.nationality, \
@@ -393,6 +409,7 @@ pub async fn matching(
            AND ($12::uuid IS NULL OR e.work_location_id = $12) \
            AND ($13::text IS NULL OR e.nationality = $13) \
            AND ($14::date IS NULL OR c.end_date >= $14) AND ($15::date IS NULL OR c.end_date <= $15) \
+           AND ($16::uuid[] IS NULL OR e.id = ANY($16)) \
          ORDER BY e.employee_code, e.id LIMIT $9",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -410,13 +427,23 @@ pub async fn matching(
     .bind(filter.nationality.as_deref())
     .bind(filter.contract_end_from.map(|day| day.as_naive()))
     .bind(filter.contract_end_to.map(|day| day.as_naive()))
+    .bind(custom.allowed.as_deref())
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("list employees"))?;
-    rows.iter()
+    let mut items = rows
+        .iter()
         .map(to_summary)
         .collect::<Result<Vec<_>, _>>()
-        .map_err(query_failed("read employee"))
+        .map_err(query_failed("read employee"))?;
+    if !custom.columns.is_empty() {
+        let ids: Vec<Uuid> = items.iter().map(|item| item.id).collect();
+        let mut values = custom.values(tx, &ids).await?;
+        for item in &mut items {
+            item.custom_values = values.remove(&item.id).unwrap_or_default();
+        }
+    }
+    Ok(items)
 }
 
 /// Needs `people.employee.read`. 404 when not one of the company's employees.
@@ -1108,6 +1135,7 @@ fn to_summary(row: &sqlx::postgres::PgRow) -> Result<EmployeeSummary, sqlx::Erro
         work_email: row.try_get("work_email")?,
         contract_type: contract_type.as_deref().map(ContractType::from_db),
         contract_end_date: contract_end_date.map(CivilDate::from_naive),
+        custom_values: Vec::new(),
     })
 }
 

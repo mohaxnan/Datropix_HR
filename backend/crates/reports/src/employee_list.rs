@@ -4,17 +4,20 @@
 //! (`people::employees::matching`), so the file never holds anybody or anything the screen does not.
 //!
 //! The columns are a closed list: no identity number, IBAN, mobile, birth date or pay can be asked for.
+//! After them come the company's own fields asked for with `custom_columns` (T-0238), with the rights
+//! of the list: a PERSONAL field needs `people.personal.read`.
 
 use std::collections::BTreeMap;
 
 use audit::{Actor, AuditEvent, RequestMeta};
 use kernel::{AppError, CivilDate};
 use people::contracts::ContractType;
+use people::custom_fields::{self, CustomField, Rights};
 use people::employees::{EmployeeFilter, EmployeeStatus, EmployeeSummary, Gender};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
-use crate::xlsx::{Cell, Column, Sheet, column, render_book};
+use crate::xlsx::{Cell, Column, Sheet, column, named_column, render_book};
 use crate::{ENTITY_LABEL, REPORT_EXPORTED, ReportFile, Reports, invalid};
 
 /// The most people in one file; more are refused, never cut off silently.
@@ -104,8 +107,14 @@ pub async fn export(
         .begin_tenant(&ctx.caller.principal.tenant)
         .await?;
     ctx.caller.require(&mut tx, people::EMPLOYEE_READ).await?;
+    let rights = if filter.custom.is_empty() {
+        Rights::none()
+    } else {
+        Rights::of(ctx.caller, &mut tx).await?
+    };
     let people =
-        people::employees::matching(&mut tx, ctx.keyring, filter, None, MAX_ROWS + 1).await?;
+        people::employees::matching(&mut tx, ctx.keyring, filter, rights, None, MAX_ROWS + 1)
+            .await?;
     if i64::try_from(people.len()).unwrap_or(i64::MAX) > MAX_ROWS {
         return Err(invalid("columns", "TOO_MANY_ROWS"));
     }
@@ -118,16 +127,34 @@ pub async fn export(
         Some(id) => people::reporting::org_unit_name(&mut tx, id).await?,
         None => None,
     };
+    // Checked by `matching` (known, active, readable): read here for their labels, in the order asked.
+    let found =
+        custom_fields::definitions(&mut tx, Some(filter.custom.columns.as_slice()), false).await?;
+    let custom: Vec<CustomField> = filter
+        .custom
+        .columns
+        .iter()
+        .filter_map(|id| found.iter().find(|field| field.id == *id).cloned())
+        .collect();
     let today = reports.today();
     let sheet = Sheet {
         name: "الموظفون",
-        columns: columns.iter().map(|column| column.column()).collect(),
+        columns: columns
+            .iter()
+            .map(|column| column.column())
+            .chain(
+                custom
+                    .iter()
+                    .map(|field| named_column(field.label_ar.clone(), 20.0)),
+            )
+            .collect(),
         rows: people
             .iter()
             .map(|person| {
                 columns
                     .iter()
                     .map(|column| cell(*column, person, &entities))
+                    .chain(custom.iter().map(|field| custom_cell(field, person)))
                     .collect()
             })
             .collect(),
@@ -206,6 +233,15 @@ fn cell(
         EmployeeColumn::ContractEnd => date(person.contract_end_date),
         EmployeeColumn::WorkEmail => Cell::opt_text(person.work_email.as_deref()),
     }
+}
+
+fn custom_cell(field: &CustomField, person: &EmployeeSummary) -> Cell {
+    let value = person
+        .custom_values
+        .iter()
+        .find(|value| value.field_id == field.id)
+        .and_then(|value| value.value.as_ref());
+    Cell::opt_text(custom_fields::display_ar(field, value).as_deref())
 }
 
 fn status_word(status: EmployeeStatus) -> &'static str {
@@ -289,6 +325,24 @@ fn audited(filter: &EmployeeFilter) -> Value {
         ("nationality", filter.nationality.as_ref().map(|n| json!(n))),
         ("contract_end_from", day(filter.contract_end_from)),
         ("contract_end_to", day(filter.contract_end_to)),
+        // Which fields were filtered by and shown, never the values asked for (T-0238).
+        (
+            "custom_filter_field_ids",
+            (!filter.custom.conditions.is_empty()).then(|| {
+                json!(
+                    filter
+                        .custom
+                        .conditions
+                        .iter()
+                        .map(|condition| condition.field_id)
+                        .collect::<Vec<_>>()
+                )
+            }),
+        ),
+        (
+            "custom_column_field_ids",
+            (!filter.custom.columns.is_empty()).then(|| json!(filter.custom.columns)),
+        ),
     ]
     .into_iter()
     .filter_map(|(key, value)| value.map(|value| (key.to_owned(), value)))
