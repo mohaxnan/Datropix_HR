@@ -125,4 +125,29 @@ describe('path order names the version it read (q569-1)', () => {
     await user.click(await screen.findByRole('button', { name: 'Move المسار العام earlier' }));
     expect(await screen.findByText('“المسار العام” is now in place 1.')).toBeInTheDocument();
   });
+
+  it('the edit dialog sends the version it opened with and offers a reload when the path changed (q573-1)', async () => {
+    const { client, db, puts } = mockApi();
+    open(db.types[0]!.id, 'paths');
+    const { user } = renderScreen(<RequestTypeDesigner id={db.types[0]!.id} />, { client, locale: 'en' });
+    await user.click(await screen.findByRole('button', { name: 'Edit المسار العام' }));
+    let dialog = within(await screen.findByRole('dialog'));
+    // Another admin saved the same path while this dialog was open.
+    const chain = db.chains.find((candidate) => candidate.name === 'المسار العام')!;
+    const opened = chain.version;
+    chain.version += 1;
+    const stepsBefore = JSON.stringify(chain.steps);
+    await user.click(dialog.getByRole('button', { name: 'Save' }));
+    expect(await dialog.findByRole('alert')).toHaveTextContent('Someone else changed this path after you opened it');
+    expect(puts.at(-1)!.searchParams.get('expected_version')).toBe(String(opened));
+    expect(JSON.stringify(chain.steps)).toBe(stepsBefore);
+
+    await user.click(dialog.getByRole('button', { name: 'Reload the paths' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await user.click(await screen.findByRole('button', { name: 'Edit المسار العام' }));
+    dialog = within(await screen.findByRole('dialog'));
+    await user.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(puts.at(-1)!.searchParams.get('expected_version')).toBe(String(opened + 1));
+  });
 });

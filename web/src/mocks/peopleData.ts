@@ -4,6 +4,7 @@ import { MOCK_ME } from './approvalsHandlers';
 import type { DraftDb } from './draftHandlers';
 import { type EmployeeFileDb, createEmployeeFileDb } from './employeeFileHandlers';
 import type { FilesDb } from './filesHandlers';
+import { type GroupsDb, createGroupsDb } from './groupsHandlers';
 import { type JobDb, createJobDb } from './jobChangeHandlers';
 import { syntheticIban } from './synthetic';
 
@@ -84,6 +85,8 @@ export interface PeopleDb {
   memberships: Map<string, string>;
   /** People who are not entered completely yet, and the printed summaries (T-0210). */
   drafts: DraftDb;
+  /** Employee groups (T-0172). */
+  groups: GroupsDb;
   today: string;
 }
 
@@ -239,18 +242,20 @@ export function createPeopleDb({ count = 32, today = todayCivilDate() }: { count
       return employee ? [[MOCK_ORG_UNITS[unitNumber - 1]!.id, { employee_id: employee.id, since: addDays(employee.hire_date, 30) }] as const] : [];
     }),
   );
+  const orgUnits = MOCK_ORG_UNITS.map((u) => ({ ...u }));
   return {
     employees,
     documents,
     contracts,
     events,
-    orgUnits: MOCK_ORG_UNITS.map((u) => ({ ...u })),
+    orgUnits,
     positions: MOCK_POSITIONS.map((p) => ({ ...p })),
     file: createEmployeeFileDb(employees, today),
     job: createJobDb(employees, today),
     heads,
     memberships,
     drafts: { drafts: [], prints: [] },
+    groups: createGroupsDb({ employees, orgUnits }),
     today,
   };
 }

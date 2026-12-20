@@ -223,7 +223,7 @@ export const MOCK_ACTIVE_EMPLOYEES = 128;
 
 export function audienceCount(audience: Audience | null | undefined): number {
   const rules =
-    (audience?.legal_entity_ids?.length ?? 0) + (audience?.org_unit_ids?.length ?? 0) + (audience?.role_codes?.length ?? 0) + (audience?.min_service_months ? 1 : 0);
+    (audience?.legal_entity_ids?.length ?? 0) + (audience?.org_unit_ids?.length ?? 0) + (audience?.role_codes?.length ?? 0) + (audience?.group_ids?.length ?? 0) + (audience?.min_service_months ? 1 : 0);
   const base = rules > 0 ? Math.max(0, 40 - rules * 7) : MOCK_ACTIVE_EMPLOYEES;
   return Math.max(0, base + (audience?.include?.length ?? 0) - (audience?.exclude?.length ?? 0));
 }

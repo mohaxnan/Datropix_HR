@@ -261,6 +261,10 @@ export function PathsTab({ context }: { context: DesignerContext }) {
           money={isMoneyType(type)}
           onClose={() => setEditing(null)}
           onSaved={(chain) => saved(chain, editing === 'new')}
+          onReload={() => {
+            setEditing(null);
+            reloadChains();
+          }}
         />
       ) : null}
     </div>

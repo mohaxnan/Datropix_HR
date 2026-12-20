@@ -1184,3 +1184,18 @@
   Arabic UI says «مكان العمل / أماكن العمل», never «موقع».
 - Mock: `ApprovalsDb.headOf(actor, subject, requester)` (unset = nobody → `no_actor`); jobChangeHandlers `PUT …/head`.
 - msw spy pattern: a handler before the real ones that records and returns `undefined` falls through.
+
+## 74. 2026-12-20 — T-0172 web: employee groups (IN REVIEW, PR #576, branch `task/T-0172-web`, worktree `.claude/worktrees/t0172-web`)
+- Built on #574 head c2084184 (server, still open). When #574 merges: merge origin/main, no rebase.
+- `people/groups/`: `groupsApi.ts` (`remove` turns the 204 into `data: true`: callApi needs data), `groupModel.ts` (THE rules:
+  values ↔ input, `checkGroup`/`checkMembership` keyed by contract paths, `serverErrors`, `looseErrors`, `personPath`:
+  people[i] = added first, then those left out), `GroupsPage` (list + delete dialog that reads `/uses`), `GroupEditorPage`
+  (`GroupRoutePage` route, `GroupLookups` context reads the lists once, debounced `usePreview`, `UsedBy`), `groupUi`
+  (`ChipPicker`, `PeoplePicker`, `GroupUsesList`). Strings `people:groups.*`; audience `approvals:rd.audience.group*`.
+- The form field for people left out is `excluded`: the lint rule `logical-properties-only` refuses the word `left` as a
+  key or string. An i18n key ending in `_many`/`_one`… is read as a plural form → the i18n test fails (`group_limit`).
+- A chip list with `aria-label` = the select's label makes `getByLabelText` find two → `groups.chosen`.
+- Mock: `mocks/groupsHandlers.ts` (`PeopleDb.groups`, `membersOf` like `rules::evaluate`, `reach` → limited,
+  `companyRead/companyWrite` false → 403); `linkGroupsToApprovals(groups, approvals)` gives `/uses` and `ApprovalsDb.groupIds`.
+- Tests with many options + a debounced preview need `vi.setConfig({ testTimeout: 30_000 })`; wait for the region
+  (`inPreview`), never `within(getByRole(...))` before the page has loaded.

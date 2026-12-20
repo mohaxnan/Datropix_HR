@@ -21,6 +21,10 @@ export const PEOPLE_PATHS = {
   /** Dated changes of everybody: what is coming, what could not be done (T-0200). */
   jobChanges: '/people/job-changes',
   workLocations: '/people/work-locations',
+  /** Employee groups (T-0172): the list, one group, a new one. */
+  groups: '/people/groups',
+  group: (id: string) => `/people/groups/${encodeURIComponent(id)}`,
+  newGroup: '/people/groups/new',
   importJisr: '/people/import',
 } as const;
 
