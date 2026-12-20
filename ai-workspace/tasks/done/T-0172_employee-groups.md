@@ -93,3 +93,6 @@ Out (do NOT do here):
   sets that leave people out, people added or left out by name, manager, live preview with reasons, uses before delete), group picker in the
   request designer audience (`group_ids`), q573-1 (ChainDialog `expected_version` + 409 reload). Outside the module list, in the web
   zone: one route line each in `App.tsx`, `routePermissions.ts`, `NavLinks.tsx`, plus `web/AREA.md`. Card → review/.
+- 2026-12-20 claude-qa: fast-lane review of PR #576 (part 3 web) @ d491d21c → APPROVE, merged locally (noreply, --no-ff)
+  onto origin/main; review reports/reviews/PR-576_T-0172-web_review.md; backlog q576-1..6. Card → done (timed budget test and
+  Owner walk-through moved to backlog q576-6).

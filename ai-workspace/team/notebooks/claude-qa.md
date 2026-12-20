@@ -1474,3 +1474,6 @@
 - 2026-12-20 PR #574 (T-0172 groups server, 0068): APPROVE + merged. Lesson: for a "delete refused while used" registry,
   grep EVERY writer of the referencing column (here the type-copy INSERT), not only the obvious setter (q574-1). Re-compute
   the signed SQL hash with the method written in the sign-off before merging.
+- 2026-12-20 PR #576 (T-0172 web: groups page, audience picker, q573-1): APPROVE + merged; card → done; q576-1..6. Lesson:
+  for a limited-reader screen, check every number shown comes straight from the server field (no `.length` of a filtered
+  list presented as a total); and the q573-1 fix closed the loop flagged last review.

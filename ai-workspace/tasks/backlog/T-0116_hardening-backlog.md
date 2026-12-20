@@ -1423,3 +1423,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - d0068-2 claude-db: manager / named-person FKs have no ON DELETE; a future purge or erasure must clear group rows first.
   - d0068-3 claude-db: deleting an org unit / position / work location / legal entity named in a rule is not refused; dead id stays in `rules` (matches nobody). Report it in uses or the editor.
   - d0068-4 claude-db: `rules` shape (and STATIC has no set) checked by the api only; a jsonb CHECK on top-level keys would catch another writer.
+  - q576-1 web groups: editor subtitle says the preview is «على اليسار»; on narrow screens it sits below the form. Say «في لوحة المعاينة».
+  - q576-2 Arabic: «مجموعة» is used both for the group and for a condition set («مجموعة الشروط»); `sets.allMustHold` «في هذه المجموعة» is ambiguous. Use «هذه المجموعة من الشروط» or «شروط الإدخال {{n}}».
+  - q576-3 Arabic: `preview.firstOnly` «أول {{n}} أسماء» wrong number agreement for n ≥ 11 (needs i18n plural forms).
+  - q576-4 web designer audience: when the groups list fails, already chosen group ids stay in the form but are not shown (no way to see/remove them until the list loads).
+  - q576-5 web groups: on 409 STALE_VERSION the editor keeps the user's edits but «إعادة تحميل» discards them without saying so; say it in the message.
+  - q576-6 T-0172 open: timed 1,000 × 50 audience budget test and the Owner demo walk-through (card done without them).
