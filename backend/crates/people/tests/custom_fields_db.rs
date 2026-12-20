@@ -505,7 +505,10 @@ async fn personal_values_follow_the_personal_right_in_the_file_the_list_and_its_
         ["E-1"]
     );
 
-    // The personal value is audited like the rest of the private file: which field, never the value.
+    // The personal value is audited like the rest of the private file: which field, never the value. HR opens
+    // the file (the clerk's opening above showed no personal field, so it wrote no view row).
+    let opened = custom_fields::values(&hr, &meta(), employee).await.unwrap();
+    assert_eq!(opened.items.len(), 2);
     let personal = company.audit(&db, "people.personal.").await;
     let (action, written) = personal
         .iter()
