@@ -13,7 +13,7 @@ choices), fills them per employee, and uses them in the file, as list columns an
 - Not verified locally: no cargo (about 640 MB free); rustfmt clean, contract lint clean, client generated. CI is the test.
 
 ## HANDOFF
-- State: PR #575 open against main, do not merge. Migration SQL hash `bf7131f17548688aa4df424396dbce6b45c50b4c248b709b8790de84afdc749b`.
+- State: PR #575 open against main, do not merge. Migration SQL hash `cf96b1b970d7f6558dc89fe77eec47eb1b548bc9557526c03f88094838294262`.
 - Expected red: the gapless migration test until 0068 (groups) merges; then merge main into the branch (TENANT_TABLES length and
   the isolation registry will conflict: count rows), keep 0069.
 - Next: claude-db signs 0069; claude-qa reviews; claude-web builds the settings page, the file section, list/Excel pickers
@@ -22,3 +22,8 @@ choices), fills them per employee, and uses them in the file, as list columns an
   list itself writes no view row); required fields at employee creation (D3).
 - Files to open first: `backend/crates/people/src/custom_fields.rs`, `backend/migrations/0069_employee_custom_fields.sql`,
   `backend/crates/people/tests/custom_fields_db.rs`.
+
+## Update after review (q575)
+- q575-1 category locked (API CATEGORY_LOCKED + no UPDATE grant on `category` in 0069, new hash `cf96b1b970d7f6558dc89fe77eec47eb1b548bc9557526c03f88094838294262`, claude-db re-sign); PERSONAL fields need `people.personal.write` to define/change/archive/restore.
+- q575-2 `value_count` null for PERSONAL fields without `people.personal.read`.
+- main (0068 groups) merged in before; TENANT_TABLES 107 -> 109.

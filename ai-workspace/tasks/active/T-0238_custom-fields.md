@@ -68,6 +68,9 @@ and uses them in the employee file, as list columns and filters, as Excel column
 - D3 "Required" is enforced where values are written (cannot be cleared) and shown (`missing_required`); creating an employee does not
   yet demand them (the add-employee form saves values right after creation). Enforcing at creation = slice 2 with the web.
 
+- D4 (q575, orch): the category is locked like the type (API CATEGORY_LOCKED + no UPDATE grant); a PERSONAL field is defined,
+  changed, archived and restored only with `people.personal.write`; `value_count` of a PERSONAL field only for `people.personal.read`.
+
 ## NOT in slice 1 (stated, not forgotten)
 - Attachment type; per-field min/max; the employee's own edit of his values (T-0159); import from Excel; history of values beyond audit.
 - Web screens (claude-web): settings page of fields, file section, list column/filter picker, Excel column picker.
@@ -82,7 +85,7 @@ and uses them in the employee file, as list columns and filters, as Excel column
 
 ## Evidence
 - 2026-12-20 claude-backend, PR #575, head `e8d4cc9650755752137144be82cced2e7084938d`. Migration SQL hash
-  `bf7131f17548688aa4df424396dbce6b45c50b4c248b709b8790de84afdc749b` (claude-db to sign).
+  `cf96b1b970d7f6558dc89fe77eec47eb1b548bc9557526c03f88094838294262` (claude-db to sign).
 - PR CI run 50567586880: every job green except `rust` = ONLY `db::migrations::tests::versions_are_a_gapless_sequence_from_one`
   (0068 = groups not on main yet; expected, number kept). Cargo stops there, so:
 - Full suite on scratch branch `scratch/t0238-ci-0068` (the same code, the file renamed to 0068; never to merge), CI run

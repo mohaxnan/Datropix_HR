@@ -3358,7 +3358,7 @@ paths:
         required: true
       responses:
         "200":
-          description: "The field; version + 1 when something changed. Needs people.employee.write. 404 unknown field; 409 `expected_version` STALE_VERSION; 400 `field_type` TYPE_LOCKED (the type never changes); 409 `options` OPTION_IN_USE (a left-out choice is held by an employee). Audited."
+          description: "The field; version + 1 when something changed. Needs people.employee.write. 404 unknown field; 409 `expected_version` STALE_VERSION; 400 `field_type` TYPE_LOCKED / `category` CATEGORY_LOCKED (type and category never change); a PERSONAL field needs people.personal.write (403); 409 `options` OPTION_IN_USE (a left-out choice is held by an employee). Audited."
           content:
             application/json:
               schema:
@@ -17652,9 +17652,11 @@ components:
           type: boolean
           description: Hidden from the file, the list and the filters; its values are kept.
         value_count:
-          type: integer
+          type:
+            - integer
+            - "null"
           format: int64
-          description: How many employees hold a value.
+          description: How many employees hold a value; null for a PERSONAL field when the reader lacks people.personal.read.
         version:
           type: integer
           format: int32

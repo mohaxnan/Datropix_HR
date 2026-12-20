@@ -371,6 +371,7 @@ pub struct CustomFieldInput {
 pub struct CustomFieldUpdate {
     /// Must be the field's type: 400 TYPE_LOCKED otherwise.
     pub field_type: CustomFieldType,
+    /// Must be the field's category: 400 CATEGORY_LOCKED otherwise.
     pub category: CustomFieldCategory,
     pub label_ar: String,
     pub label_en: String,
@@ -398,8 +399,10 @@ pub struct CustomField {
     pub options: Vec<CustomFieldOption>,
     /// Hidden from the file, the list and the filters; its values are kept.
     pub archived: bool,
-    /// How many employees hold a value.
-    pub value_count: i64,
+    /// How many employees hold a value; null for a PERSONAL field when the reader lacks
+    /// `people.personal.read` (the count itself tells something about people).
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub value_count: Option<i64>,
     pub version: i32,
 }
 
@@ -573,12 +576,41 @@ pub struct EmployeeCustomValue {
 
 // --- definitions --------------------------------------------------------------------------------
 
-/// Needs `people.employee.read`. Archived fields only with `include_archived`.
+/// Needs `people.employee.read`. Archived fields only with `include_archived`. The count of values of a
+/// PERSONAL field only for a reader with `people.personal.read`.
 pub async fn list(ctx: &Ctx<'_>, include_archived: bool) -> Result<CustomFieldList, AppError> {
     let mut tx = ctx.begin(EMPLOYEE_READ).await?;
-    let items = definitions(&mut tx, None, include_archived).await?;
+    let rights = Rights::of(ctx.caller, &mut tx).await?;
+    let items = definitions(&mut tx, None, include_archived)
+        .await?
+        .into_iter()
+        .map(|field| shown(field, rights))
+        .collect();
     tx.commit().await?;
     Ok(CustomFieldList { items })
+}
+
+/// The field as a reader with `rights` may see it: no count of values of a PERSONAL field without the
+/// personal-data right.
+fn shown(mut field: CustomField, rights: Rights) -> CustomField {
+    if !rights.may_read(field.category) {
+        field.value_count = None;
+    }
+    field
+}
+
+/// Defining, changing, archiving or restoring a PERSONAL field needs `people.personal.write` as well
+/// (q575-1): whoever shapes a field of personal data must hold the right on that data. Returns the rights.
+async fn may_define(
+    ctx: &Ctx<'_>,
+    tx: &mut TenantTx,
+    category: CustomFieldCategory,
+) -> Result<Rights, AppError> {
+    let rights = Rights::of(ctx.caller, tx).await?;
+    if category == CustomFieldCategory::Personal && !rights.may_write(category) {
+        return Err(forbidden());
+    }
+    Ok(rights)
 }
 
 /// Needs `people.employee.write`. 409 DUPLICATE on a label. Audited.
@@ -588,6 +620,7 @@ pub async fn create(
     input: &CustomFieldInput,
 ) -> Result<CustomField, AppError> {
     let mut tx = ctx.begin(EMPLOYEE_WRITE).await?;
+    let rights = may_define(ctx, &mut tx, input.category).await?;
     let mut check = Check::default();
     let label_ar = check.text("label_ar", &input.label_ar, LABEL_MAX);
     let label_en = check.text("label_en", &input.label_en, LABEL_MAX);
@@ -630,11 +663,11 @@ pub async fn create(
     )
     .await?;
     tx.commit().await?;
-    Ok(after)
+    Ok(shown(after, rights))
 }
 
 /// Replaces every writable part. Needs `people.employee.write`. 404 unknown field; 409
-/// `expected_version` STALE_VERSION; 400 `field_type` TYPE_LOCKED; 409 `options` OPTION_IN_USE when a
+/// `expected_version` STALE_VERSION; 400 `field_type` TYPE_LOCKED / `category` CATEGORY_LOCKED; 409 `options` OPTION_IN_USE when a
 /// left-out choice is held by an employee. Audited when something changes.
 pub async fn update(
     ctx: &Ctx<'_>,
@@ -644,9 +677,14 @@ pub async fn update(
 ) -> Result<CustomField, AppError> {
     let mut tx = ctx.begin(EMPLOYEE_WRITE).await?;
     let before = lock(&mut tx, id, input.expected_version).await?;
+    let rights = may_define(ctx, &mut tx, before.category).await?;
     let mut check = Check::default();
     if input.field_type != before.field_type {
         check.fail("field_type", "TYPE_LOCKED");
+    }
+    // Moving values between personal and job data would hand them to other readers (q575-1).
+    if input.category != before.category {
+        check.fail("category", "CATEGORY_LOCKED");
     }
     let label_ar = check.text("label_ar", &input.label_ar, LABEL_MAX);
     let label_en = check.text("label_en", &input.label_en, LABEL_MAX);
@@ -686,15 +724,14 @@ pub async fn update(
         }
     }
     sqlx::query(
-        "UPDATE employee_field_definitions SET category = $3, label_ar = $4, label_en = $5, required = $6, \
-           position = $7, options = $8, \
-           version = CASE WHEN (category, label_ar, label_en, required, position, options) \
-                               IS DISTINCT FROM ($3, $4, $5, $6, $7, $8) THEN version + 1 ELSE version END \
+        "UPDATE employee_field_definitions SET label_ar = $3, label_en = $4, required = $5, \
+           position = $6, options = $7, \
+           version = CASE WHEN (label_ar, label_en, required, position, options) \
+                               IS DISTINCT FROM ($3, $4, $5, $6, $7) THEN version + 1 ELSE version END \
          WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(id)
-    .bind(input.category.db_value())
     .bind(&label_ar)
     .bind(&label_en)
     .bind(input.required)
@@ -709,7 +746,7 @@ pub async fn update(
         record(&mut tx, ctx, meta, FIELD_UPDATE, id, Some(old), Some(new)).await?;
     }
     tx.commit().await?;
-    Ok(after)
+    Ok(shown(after, rights))
 }
 
 /// Deletes a field nobody holds a value of; archives one with values (never loses a value). Needs
@@ -722,7 +759,8 @@ pub async fn delete(
 ) -> Result<CustomFieldDeletion, AppError> {
     let mut tx = ctx.begin(EMPLOYEE_WRITE).await?;
     let before = lock(&mut tx, id, expected_version).await?;
-    let result = if before.value_count == 0 {
+    may_define(ctx, &mut tx, before.category).await?;
+    let result = if before.value_count == Some(0) {
         // The foreign key of the values refuses this when a value came in meanwhile.
         sqlx::query("DELETE FROM employee_field_definitions WHERE tenant_id = $1 AND id = $2")
             .bind(tx.tenant().tenant_id.as_uuid())
@@ -762,16 +800,17 @@ pub async fn restore(
 ) -> Result<CustomField, AppError> {
     let mut tx = ctx.begin(EMPLOYEE_WRITE).await?;
     let before = lock(&mut tx, id, expected_version).await?;
+    let rights = may_define(ctx, &mut tx, before.category).await?;
     if !before.archived {
         tx.commit().await?;
-        return Ok(before);
+        return Ok(shown(before, rights));
     }
     set_archived(&mut tx, id, false).await?;
     let after = find(&mut tx, id).await?;
     let (old, new) = (snapshot(&before), snapshot(&after));
     record(&mut tx, ctx, meta, FIELD_RESTORE, id, Some(old), Some(new)).await?;
     tx.commit().await?;
-    Ok(after)
+    Ok(shown(after, rights))
 }
 
 async fn set_archived(tx: &mut TenantTx, id: Uuid, archived: bool) -> Result<(), AppError> {

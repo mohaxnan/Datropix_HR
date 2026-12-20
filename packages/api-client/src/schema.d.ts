@@ -8241,9 +8241,9 @@ export interface components {
             required: boolean;
             /**
              * Format: int64
-             * @description How many employees hold a value.
+             * @description How many employees hold a value; null for a PERSONAL field when the reader lacks people.personal.read.
              */
-            value_count: number;
+            value_count: number | null;
             /** Format: int32 */
             version: number;
         };
@@ -26477,7 +26477,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The field; version + 1 when something changed. Needs people.employee.write. 404 unknown field; 409 `expected_version` STALE_VERSION; 400 `field_type` TYPE_LOCKED (the type never changes); 409 `options` OPTION_IN_USE (a left-out choice is held by an employee). Audited. */
+            /** @description The field; version + 1 when something changed. Needs people.employee.write. 404 unknown field; 409 `expected_version` STALE_VERSION; 400 `field_type` TYPE_LOCKED / `category` CATEGORY_LOCKED (type and category never change); a PERSONAL field needs people.personal.write (403); 409 `options` OPTION_IN_USE (a left-out choice is held by an employee). Audited. */
             200: {
                 headers: {
                     [name: string]: unknown;

@@ -24,11 +24,14 @@
   new DTOs; `sed \bX\b` renames also hit enum VARIANTS of the same name — grep the variants after; without process listing allowed,
   run only `rustfmt` locally (no build) and let CI compile.
 - 2026-12-20 IN REVIEW T-0238 slice 1 = PR #575 (branch task/T-0238-custom-fields, worktree `.claude/worktrees/t0238`, migration 0069,
-  SQL hash `bf7131f17548688a…`, claude-db sign-off needed; 0068 = groups in a parallel PR: the gapless test is red until it merges,
+  SQL hash `cf96b1b970d7f655…`, claude-db sign-off needed; 0068 = groups in a parallel PR: the gapless test is red until it merges,
   then merge main in, `TENANT_TABLES` length will conflict: count the rows). `people::custom_fields` = the one place: type registry
   (`accepts` / `store` / `load` / `display_ar`), category = rights (`Rights::of`), `ListQuery::check` + `employees_matching` = the one
   query (list, Excel, T-0172 groups via `employees_matching` / `values_of`). `EmployeeFilter.custom`, `matching(..., rights, ...)`,
   `EmployeeSummary.custom_values`; `reports::xlsx::Column.header` is now `Cow` (`named_column`). Not compiled locally.
+  q575 (review): category locked like the type (no UPDATE grant), PERSONAL fields need people.personal.write to
+  define, value_count null for non-personal readers. LESSON: a field that decides WHO reads data is itself a privacy
+  switch: lock it or guard it with the right of the data it moves.
   LESSONS: the contract lint forbids `type: number` (no floats): a decimal travels as text; schema names share one space across crates
   (`FieldType`/`FieldOption` were taken by approval forms): grep `^    Name:` in openapi.yaml BEFORE naming a ToSchema type;
   `Some(&vec)` / `Some(&[x])` do not coerce to `Option<&[T]>`: use `as_slice()` / `slice::from_ref`.

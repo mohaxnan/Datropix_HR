@@ -878,9 +878,136 @@ async fn a_field_with_values_is_archived_and_a_required_value_stays() {
     let restored = custom_fields::restore(&ctx, &meta(), locker.id, listed.items[0].version)
         .await
         .unwrap();
-    assert!(!restored.archived && restored.value_count == 1);
+    assert!(!restored.archived && restored.value_count == Some(1));
     let back = custom_fields::values(&ctx, &meta(), employee)
         .await
         .unwrap();
     assert_eq!(back.items[0].value, Some(number("12")));
+}
+
+/// q575-1 / q575-2: the category is locked like the type (api and database), a PERSONAL field is
+/// defined, changed, archived and restored only with the personal-data right, and the count of its
+/// values is not shown to a reader without that right.
+#[tokio::test]
+async fn the_category_is_locked_and_a_personal_field_belongs_to_the_personal_right() {
+    let db = TestDb::create().await;
+    let company = Company::new(&db).await;
+    let employee = company.employee(&db, "E-1").await;
+    context!(hr, db, company.hr, &ACCESS);
+    context!(clerk, db, company.hr, &FileOnly);
+
+    let smoker = custom_fields::create(
+        &hr,
+        &meta(),
+        &input(
+            CustomFieldType::YesNo,
+            CustomFieldCategory::Personal,
+            "Smoker",
+            vec![],
+        ),
+    )
+    .await
+    .unwrap();
+    custom_fields::update_values(&hr, &meta(), employee, &set(smoker.id, yes(true)))
+        .await
+        .unwrap();
+
+    // Without the personal right: no PERSONAL field can be made, changed, archived or restored.
+    let error = custom_fields::create(
+        &clerk,
+        &meta(),
+        &input(
+            CustomFieldType::Text,
+            CustomFieldCategory::Personal,
+            "Religion",
+            vec![],
+        ),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    let error = custom_fields::update(&clerk, &meta(), smoker.id, &update_of(&smoker, vec![]))
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    let error = custom_fields::delete(&clerk, &meta(), smoker.id, smoker.version)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    let error = custom_fields::restore(&clerk, &meta(), smoker.id, smoker.version)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    // A JOB field he may make.
+    let badge = custom_fields::create(
+        &clerk,
+        &meta(),
+        &input(
+            CustomFieldType::Text,
+            CustomFieldCategory::Job,
+            "Badge",
+            vec![],
+        ),
+    )
+    .await
+    .unwrap();
+
+    // Not even HR moves a field between personal and job data ...
+    let mut moved = update_of(&smoker, vec![]);
+    moved.category = CustomFieldCategory::Job;
+    let error = custom_fields::update(&hr, &meta(), smoker.id, &moved)
+        .await
+        .unwrap_err();
+    assert_eq!(first_detail(&error), ("category", "CATEGORY_LOCKED"));
+    let mut moved = update_of(&badge, vec![]);
+    moved.category = CustomFieldCategory::Personal;
+    let error = custom_fields::update(&clerk, &meta(), badge.id, &moved)
+        .await
+        .unwrap_err();
+    assert_eq!(first_detail(&error), ("category", "CATEGORY_LOCKED"));
+    // ... and the database refuses it to the runtime role as well.
+    let mut tx = db.app_user().begin_tenant(&company.tenant).await.unwrap();
+    let refused = sqlx::query(
+        "UPDATE employee_field_definitions SET category = 'JOB' WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(company.tenant.tenant_id.as_uuid())
+    .bind(smoker.id)
+    .execute(&mut *tx)
+    .await
+    .unwrap_err();
+    assert_eq!(
+        refused
+            .as_database_error()
+            .and_then(|error| error.code())
+            .as_deref(),
+        Some("42501")
+    );
+    tx.rollback().await.unwrap();
+
+    // The count of a PERSONAL field's values is the personal reader's only; a JOB count is everybody's.
+    let count = |list: &custom_fields::CustomFieldList, id: Uuid| {
+        list.items
+            .iter()
+            .find(|field| field.id == id)
+            .unwrap()
+            .value_count
+    };
+    let seen_by_clerk = custom_fields::list(&clerk, true).await.unwrap();
+    assert_eq!(count(&seen_by_clerk, smoker.id), None);
+    assert_eq!(count(&seen_by_clerk, badge.id), Some(0));
+    let seen_by_hr = custom_fields::list(&hr, true).await.unwrap();
+    assert_eq!(count(&seen_by_hr, smoker.id), Some(1));
+    // The field is still the same PERSONAL field with its value.
+    let mut tx = db.app_user().begin_tenant(&company.tenant).await.unwrap();
+    let category: String = sqlx::query_scalar(
+        "SELECT category FROM employee_field_definitions WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(company.tenant.tenant_id.as_uuid())
+    .bind(smoker.id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(category, "PERSONAL");
+    tx.rollback().await.unwrap();
+    assert_eq!(company.stored_values(&db, smoker.id).await, 1);
 }

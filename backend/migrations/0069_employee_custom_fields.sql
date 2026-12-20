@@ -53,11 +53,12 @@ CREATE POLICY tenant_isolation ON employee_field_definitions
     WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid);
 
 -- The api and the worker get the same rights (the FK probes of the isolation suite run as both). No UPDATE of
--- `field_type`: the type is locked in the database too.
+-- `field_type` nor of `category`: both are locked in the database too (moving a field between personal and job
+-- data would hand its values to other readers, q575-1).
 GRANT SELECT, DELETE ON employee_field_definitions TO app_user, app_worker;
 GRANT INSERT (tenant_id, field_type, category, label_ar, label_en, required, position, options)
     ON employee_field_definitions TO app_user, app_worker;
-GRANT UPDATE (category, label_ar, label_en, required, position, options, archived_at, version)
+GRANT UPDATE (label_ar, label_en, required, position, options, archived_at, version)
     ON employee_field_definitions TO app_user, app_worker;
 
 -- (2) -------------------------------------------------------------------------------------------
