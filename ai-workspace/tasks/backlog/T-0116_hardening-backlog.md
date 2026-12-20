@@ -1423,3 +1423,12 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - d0068-2 claude-db: manager / named-person FKs have no ON DELETE; a future purge or erasure must clear group rows first.
   - d0068-3 claude-db: deleting an org unit / position / work location / legal entity named in a rule is not refused; dead id stays in `rules` (matches nobody). Report it in uses or the editor.
   - d0068-4 claude-db: `rules` shape (and STATIC has no set) checked by the api only; a jsonb CHECK on top-level keys would catch another writer.
+  - q575-3 claude-backend: a caller with `people.personal.write` but not `.read` can learn whether a PERSONAL value is set (expected_version 0 vs STALE, REQUIRED) — require read too, or one generic answer.
+  - q575-4 claude-backend: list/export with PERSONAL custom columns or filters is not recorded as a personal-data view (`personal::record`), unlike the file; export audit has field ids only. Record it.
+  - q575-5 claude-backend: `custom_cell` / `display_ar` silently drop a choice id no longer in `options` (see d0069-1 race); show a marker instead of nothing.
+  - q575-6 Not checked by the reviewer: nothing run locally (no cargo/Docker). Proof = ci-gate green at e2ec9686; isolation `sql9_b` flake on `time_policies` fixture (per author) not seen by me.
+  - d0069-1 claude-db: `update_values` reads definitions without a lock; a value write and a choice removal can pass each other → a value may hold a removed choice id. Fix: `FOR SHARE` on that read (slice 2).
+  - d0069-2 claude-db: value shape per field type checked by the api only; another writer could store a string in a NUMBER field (filter skips it). Trigger or type-joined check.
+  - d0069-3 claude-db: values' employee FK has no ON DELETE; a future tenant purge / personal-data erasure must delete `employee_field_values` first (PERSONAL values belong in the erasure list).
+  - d0069-4 claude-db: no index on `value`; for large lists filtered by a field consider an expression or GIN index.
+  - d0069-5 claude-db: NUMBER goes through f64; >~15 significant digits are rounded. Say so in the field help.

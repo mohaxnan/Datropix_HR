@@ -1474,3 +1474,7 @@
 - 2026-12-20 PR #574 (T-0172 groups server, 0068): APPROVE + merged. Lesson: for a "delete refused while used" registry,
   grep EVERY writer of the referencing column (here the type-copy INSERT), not only the obvious setter (q574-1). Re-compute
   the signed SQL hash with the method written in the sign-off before merging.
+- 2026-12-20 PR #575 (T-0238 custom fields server, 0069): CHANGES REQUESTED (q575-1 category change PERSONAL→JOB with only
+  employee.write exposes all personal values; q575-2 value_count of PERSONAL fields). Lesson: when rights follow a
+  CATEGORY of a row, check who may CHANGE the category — it is a rights change in disguise; and look for aggregates
+  (counts) on the definitions endpoint, not only values.
