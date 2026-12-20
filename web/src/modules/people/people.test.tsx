@@ -208,6 +208,8 @@ describe('Employee form', () => {
     await user.type(screen.getByLabelText(/ID \/ iqama number/), '1000000009');
     await user.clear(screen.getByLabelText(/^IBAN/));
     await user.type(screen.getByLabelText(/^IBAN/), syntheticIban());
+    // The company's required field (T-0238 D3) is asked on adding too.
+    await user.type(screen.getByLabelText(/Years of experience/), '3');
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(window.location.pathname).toMatch(/^\/people\/employees\/0c/));
