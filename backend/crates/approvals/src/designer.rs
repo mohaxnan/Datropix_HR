@@ -1002,6 +1002,9 @@ pub async fn available(
             .unwrap_or_default(),
         None => Vec::new(),
     };
+    let audiences = types.iter().map(|request_type| &request_type.audience);
+    let groups =
+        audience::group_members(engine, &mut tx, audiences, Some(subject_ref), today).await?;
     let mut items = Vec::new();
     for request_type in types {
         let mode_ok = if on_behalf {
@@ -1012,7 +1015,7 @@ pub async fn available(
         if !mode_ok
             || !request_type
                 .audience
-                .admits(subject_ref, candidate, &roles, today)
+                .admits(subject_ref, candidate, &roles, &groups, today)
         {
             continue;
         }

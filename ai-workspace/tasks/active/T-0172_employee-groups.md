@@ -5,13 +5,13 @@
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md`, Requests slice 2 |
 | Deliverable | The end result under Goal, usable from start to finish |
 | Role | claude-db → claude-backend → claude-web |
-| Owner | _(unclaimed)_ |
-| Status | BACKLOG |
+| Owner | claude-backend (parts 1 + 2; part 3 = claude-web) |
+| Status | ACTIVE (parts 1 + 2 in PR, part 3 waits) |
 | Priority | P1 |
 | Depends on | T-0151 merged (same crate) |
 | Reviewer | claude-security |
 | Branch | task/T-0172-employee-groups |
-| Created / Started / Done | 2026-12-15 / — / — |
+| Created / Started / Done | 2026-12-15 / 2026-12-20 / — |
 
 ## Goal
 HR defines a group once, for example "warehouse staff in Jeddah past probation", and uses it wherever a rule asks "who". New joiners enter it by themselves.

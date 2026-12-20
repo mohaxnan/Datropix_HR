@@ -687,6 +687,13 @@ pub async fn set_audience(
             problems.push(field_error(format!("role_codes[{i}]"), "NOT_FOUND"));
         }
     }
+    // Locked until the commit: a group cannot be deleted while it is being put to use (T-0172).
+    let groups = engine.org.lock_groups(&mut tx, &audience.group_ids).await?;
+    for (i, group) in audience.group_ids.iter().enumerate() {
+        if !groups.contains(group) {
+            problems.push(field_error(format!("group_ids[{i}]"), "NOT_FOUND"));
+        }
+    }
     if !problems.is_empty() {
         return Err(AppError::validation(problems));
     }
@@ -968,6 +975,42 @@ fn description(
 }
 
 /// The stored audience: NULL when it admits every active employee (the old meaning).
+/// A request type whose audience names an employee group (T-0172: "where is this group used").
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TypeUsingGroup {
+    pub id: Uuid,
+    pub code: String,
+    pub name_ar: String,
+    pub name_en: String,
+}
+
+/// The request types (any lifecycle) whose audience names `group_id`, by code. No permission
+/// check: the caller (the people module's list of uses) has checked its own.
+pub async fn types_using_group(
+    tx: &mut TenantTx,
+    group_id: Uuid,
+) -> Result<Vec<TypeUsingGroup>, AppError> {
+    let rows: Vec<(Uuid, String, String, String)> = sqlx::query_as(
+        "SELECT id, code, name_ar, name_en FROM approval_request_types \
+         WHERE tenant_id = $1 AND audience -> 'group_ids' @> jsonb_build_array($2::text) \
+         ORDER BY code, id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(group_id.to_string())
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("list request types using a group"))?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, code, name_ar, name_en)| TypeUsingGroup {
+            id,
+            code,
+            name_ar,
+            name_en,
+        })
+        .collect())
+}
+
 fn audience_json(audience: &Audience) -> Option<Value> {
     if audience.is_everyone() {
         None
