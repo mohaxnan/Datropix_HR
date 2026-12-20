@@ -3686,6 +3686,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/people/custom-fields": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listCustomFields"];
+        put?: never;
+        post: operations["createCustomField"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/custom-fields/{field_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["updateCustomField"];
+        post?: never;
+        delete: operations["deleteCustomField"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/custom-fields/{field_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["restoreCustomField"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/people/documents/expiring": {
         parameters: {
             query?: never;
@@ -3829,6 +3877,22 @@ export interface paths {
         };
         get?: never;
         put: operations["updateContract"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/employees/{employee_id}/custom-fields": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getEmployeeCustomFields"];
+        put: operations["updateEmployeeCustomFields"];
         post?: never;
         delete?: never;
         options?: never;
@@ -8161,6 +8225,150 @@ export interface components {
             /** @description 1–1000 characters. The employee reads it. */
             reason: string;
         };
+        /** @description A field of the company (T-0238). */
+        CustomField: {
+            /** @description Hidden from the file, the list and the filters; its values are kept. */
+            archived: boolean;
+            category: components["schemas"]["CustomFieldCategory"];
+            field_type: components["schemas"]["CustomFieldType"];
+            /** Format: uuid */
+            id: string;
+            label_ar: string;
+            label_en: string;
+            options: components["schemas"]["CustomFieldOption"][];
+            /** Format: int32 */
+            position: number;
+            required: boolean;
+            /**
+             * Format: int64
+             * @description How many employees hold a value; null for a PERSONAL field when the reader lacks people.personal.read.
+             */
+            value_count: number | null;
+            /** Format: int32 */
+            version: number;
+        };
+        /**
+         * @description Who may see and change the values of a field: PERSONAL = people.personal.read / write, JOB = people.employee.read / write.
+         * @enum {string}
+         */
+        CustomFieldCategory: "PERSONAL" | "JOB";
+        /** @description One condition on a field's value: of the employee list's filter (`custom_filters`, a JSON array) and of a group. Only the members of its `test` are read. */
+        CustomFieldCondition: {
+            date_from?: null | components["schemas"]["CivilDate"];
+            date_to?: null | components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            field_id: string;
+            /** @description BETWEEN on a NUMBER field: decimal text as in `CustomFieldValue.number`; both ends included. */
+            number_from?: string | null;
+            number_to?: string | null;
+            /** @description ANY_OF: 1–100 choice ids of the field. */
+            option_ids?: string[] | null;
+            test: components["schemas"]["CustomFieldTest"];
+            /** @description CONTAINS: 1–100 characters. */
+            text?: string | null;
+            /** @description IS. */
+            yes?: boolean | null;
+        };
+        CustomFieldDeletion: {
+            result: components["schemas"]["CustomFieldRemoval"];
+        };
+        /** @description A new company field (T-0238). */
+        CustomFieldInput: {
+            category: components["schemas"]["CustomFieldCategory"];
+            field_type: components["schemas"]["CustomFieldType"];
+            /** @description 1–100 characters, unique in the company. */
+            label_ar: string;
+            /** @description 1–100 characters, unique in the company. */
+            label_en: string;
+            /** @description Choice fields only: 1–100 choices, labels unique within the field. */
+            options?: components["schemas"]["CustomFieldOptionInput"][];
+            /**
+             * Format: int32
+             * @description 1–1000; omitted = after the last field.
+             */
+            position?: number | null;
+            required?: boolean;
+        };
+        /** @description The company's fields by position (archived ones last, when asked for). */
+        CustomFieldList: {
+            items: components["schemas"]["CustomField"][];
+        };
+        /** @description One choice of a choice field. The id is given by the server and never changes. */
+        CustomFieldOption: {
+            id: string;
+            label_ar: string;
+            label_en: string;
+        };
+        /** @description A choice as sent: without `id` it is new; with it, an existing choice (its labels may change). */
+        CustomFieldOptionInput: {
+            id?: string | null;
+            /** @description 1–100 characters. */
+            label_ar: string;
+            /** @description 1–100 characters. */
+            label_en: string;
+        };
+        /**
+         * @description What a delete did.
+         * @enum {string}
+         */
+        CustomFieldRemoval: "DELETED" | "ARCHIVED";
+        /**
+         * @description How a condition tests a value: CONTAINS (TEXT), BETWEEN (NUMBER, DATE), ANY_OF (choices), IS (YES_NO), SET, NOT_SET.
+         * @enum {string}
+         */
+        CustomFieldTest: "CONTAINS" | "BETWEEN" | "ANY_OF" | "IS" | "SET" | "NOT_SET";
+        /**
+         * @description The type of a company field (T-0238); fixed once the field exists.
+         * @enum {string}
+         */
+        CustomFieldType: "TEXT" | "NUMBER" | "DATE" | "SINGLE_CHOICE" | "MULTI_CHOICE" | "YES_NO";
+        /** @description Every writable part of a field, with the version the person saw. */
+        CustomFieldUpdate: {
+            category: components["schemas"]["CustomFieldCategory"];
+            /** Format: int32 */
+            expected_version: number;
+            field_type: components["schemas"]["CustomFieldType"];
+            label_ar: string;
+            label_en: string;
+            /** @description The whole list: existing choices with their `id`, new ones without. Leaving out a choice that an employee holds is 409 OPTION_IN_USE. */
+            options?: components["schemas"]["CustomFieldOptionInput"][];
+            /**
+             * Format: int32
+             * @description 1–1000.
+             */
+            position: number;
+            required: boolean;
+        };
+        /** @description A value: exactly the member of the field's type is set (`option_ids`: one id for a single choice, one or more for a multi choice). */
+        CustomFieldValue: {
+            /** @description DATE. */
+            date?: null | components["schemas"]["CivilDate"];
+            /** @description NUMBER as decimal text: an optional `-`, 1–12 digits, optionally `.` and 1–3 digits. */
+            number?: string | null;
+            /** @description SINGLE_CHOICE / MULTI_CHOICE. */
+            option_ids?: string[] | null;
+            /** @description TEXT: 1–500 characters. */
+            text?: string | null;
+            /** @description YES_NO. */
+            yes?: boolean | null;
+        };
+        /** @description One value to write. */
+        CustomFieldValueInput: {
+            /**
+             * Format: int32
+             * @description The `version` the person saw (0 = it was empty); omitted = no check.
+             */
+            expected_version?: number | null;
+            /** Format: uuid */
+            field_id: string;
+            /** @description Null clears the value (refused for a required field). */
+            value: null | components["schemas"]["CustomFieldValue"];
+        };
+        /** @description Values to write; fields not named stay as they are. */
+        CustomFieldValuesInput: {
+            /** @description 1–100 values, each field once. */
+            values: components["schemas"]["CustomFieldValueInput"][];
+        };
         CustomPeriodInput: {
             end_time: string;
             start_time: string;
@@ -8610,6 +8818,38 @@ export interface components {
             /** @description 1–6 digits; needs a work phone. */
             work_phone_extension?: string | null;
         };
+        /** @description One company field of an employee's file, with its value. */
+        EmployeeCustomField: {
+            category: components["schemas"]["CustomFieldCategory"];
+            /** Format: uuid */
+            field_id: string;
+            field_type: components["schemas"]["CustomFieldType"];
+            label_ar: string;
+            label_en: string;
+            options: components["schemas"]["CustomFieldOption"][];
+            /** Format: int32 */
+            position: number;
+            required: boolean;
+            /** @description Null = empty. */
+            value: null | components["schemas"]["CustomFieldValue"];
+            /**
+             * Format: int32
+             * @description Of the value; 0 = never set (send it back as `expected_version`).
+             */
+            version: number;
+        };
+        /** @description The company fields of an employee the caller may read (PERSONAL ones only with people.personal.read). */
+        EmployeeCustomFields: {
+            items: components["schemas"]["EmployeeCustomField"][];
+            /** @description Required fields among `items` without a value. */
+            missing_required: string[];
+        };
+        /** @description The value of a chosen column of the employee list; null = empty. */
+        EmployeeCustomValue: {
+            /** Format: uuid */
+            field_id: string;
+            value: null | components["schemas"]["CustomFieldValue"];
+        };
         /** @description A draft with its content. */
         EmployeeDraft: {
             created_at: components["schemas"]["Timestamp"];
@@ -8861,6 +9101,11 @@ export interface components {
         EmployeeSummary: {
             contract_end_date?: null | components["schemas"]["CivilDate"];
             contract_type?: null | components["schemas"]["ContractType"];
+            /**
+             * @description The values of the company's own fields asked for with `custom_columns`, in that order; empty otherwise.
+             *     Always sent (T-0238).
+             */
+            custom_values?: components["schemas"]["EmployeeCustomValue"][];
             employee_code: string;
             end_date: components["schemas"]["CivilDate"] | null;
             full_name_ar: string;
@@ -26152,6 +26397,174 @@ export interface operations {
             };
         };
     };
+    listCustomFields: {
+        parameters: {
+            query?: {
+                /** @description Also the archived fields (after the others). Default false. */
+                include_archived?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The company's own employee fields by position (T-0238). Needs people.employee.read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomFieldList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createCustomField: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustomFieldInput"];
+            };
+        };
+        responses: {
+            /** @description The created field (T-0238). Needs people.employee.write. 409 `label_ar` / `label_en` DUPLICATE; 400 `options` NOT_FOR_TYPE / INVALID_VALUE. Audited. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomField"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateCustomField: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                field_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustomFieldUpdate"];
+            };
+        };
+        responses: {
+            /** @description The field; version + 1 when something changed. Needs people.employee.write. 404 unknown field; 409 `expected_version` STALE_VERSION; 400 `field_type` TYPE_LOCKED / `category` CATEGORY_LOCKED (type and category never change); a PERSONAL field needs people.personal.write (403); 409 `options` OPTION_IN_USE (a left-out choice is held by an employee). Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomField"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteCustomField: {
+        parameters: {
+            query: {
+                /** @description The `version` of the field that the person saw. */
+                expected_version: number;
+            };
+            header?: never;
+            path: {
+                field_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description DELETED when nobody held a value, ARCHIVED otherwise (hidden, values kept, can be restored): a value is never lost. Needs people.employee.write. 404 unknown field; 409 `expected_version` STALE_VERSION. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomFieldDeletion"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    restoreCustomField: {
+        parameters: {
+            query: {
+                /** @description The `version` of the field that the person saw. */
+                expected_version: number;
+            };
+            header?: never;
+            path: {
+                field_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The field, shown again with its values. Needs people.employee.write. 404 unknown field; 409 `expected_version` STALE_VERSION. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomField"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listExpiringDocuments: {
         parameters: {
             query?: {
@@ -26392,6 +26805,18 @@ export interface operations {
                 contract_end_to?: string;
                 /** @description `page.next_cursor` of the previous page; omit for the first page. */
                 cursor?: string;
+                /**
+                 * @description Ids of the company's own fields to send as `custom_values` (columns), comma-separated, at most 20,
+                 *     in this order (T-0238). A PERSONAL field needs `people.personal.read` (403 otherwise).
+                 */
+                custom_columns?: string;
+                /**
+                 * @description Conditions on the company's own fields (T-0238): a JSON array of `CustomFieldCondition`, at most 10,
+                 *     all must hold. A PERSONAL field needs `people.personal.read` (403 otherwise). 400
+                 *     `custom_filters` INVALID_FORMAT, `custom_filters[i].field_id` NOT_FOUND, `custom_filters[i].test`
+                 *     NOT_FOR_TYPE.
+                 */
+                custom_filters?: string;
                 /** @description Only employees of this legal entity. */
                 legal_entity_id?: string;
                 /** @description Page size, 1–200 (default 50). */
@@ -26694,6 +27119,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Contract"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getEmployeeCustomFields: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The company's own fields of the employee with their values: JOB fields with people.employee.read, PERSONAL ones only with people.personal.read as well (opening them is audited, without values). 404 unknown employee. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeCustomFields"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateEmployeeCustomFields: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustomFieldValuesInput"];
+            };
+        };
+        responses: {
+            /** @description The employee's fields after the change; fields not named stay. Each value needs the write right of its field's category (people.personal.write for PERSONAL, people.employee.write for JOB; 403 otherwise). 404 unknown employee; 400 `values[i].field_id` NOT_FOUND / DUPLICATE, `values[i].value` NOT_FOR_TYPE / INVALID_VALUE / REQUIRED; 409 `values[i].expected_version` STALE_VERSION. JOB values are audited with before/after, PERSONAL ones by field id only. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeCustomFields"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -27581,6 +28072,18 @@ export interface operations {
                 contract_end_from?: string;
                 /** @description Only employees whose latest contract ends on or before this day (`YYYY-MM-DD`). */
                 contract_end_to?: string;
+                /**
+                 * @description Ids of the company's own fields to send as `custom_values` (columns), comma-separated, at most 20,
+                 *     in this order (T-0238). A PERSONAL field needs `people.personal.read` (403 otherwise).
+                 */
+                custom_columns?: string;
+                /**
+                 * @description Conditions on the company's own fields (T-0238): a JSON array of `CustomFieldCondition`, at most 10,
+                 *     all must hold. A PERSONAL field needs `people.personal.read` (403 otherwise). 400
+                 *     `custom_filters` INVALID_FORMAT, `custom_filters[i].field_id` NOT_FOUND, `custom_filters[i].test`
+                 *     NOT_FOR_TYPE.
+                 */
+                custom_filters?: string;
                 legal_entity_id?: string;
                 /** @description Only employees who report directly to this employee. */
                 manager_id?: string;

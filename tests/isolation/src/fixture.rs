@@ -84,6 +84,8 @@ pub struct Tenant {
     pub time_policy: Uuid,
     /// T-0172: an employee group of this tenant, managed by and naming its employee (group FK probe).
     pub employee_group: Uuid,
+    /// T-0238: a company-defined employee field of this tenant (field value FK probes).
+    pub custom_field: Uuid,
     /// A user who is a member of this tenant only.
     pub only_user: Uuid,
 }
@@ -538,6 +540,7 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
         employment_change: Uuid::nil(),
         time_policy: Uuid::nil(),
         employee_group: Uuid::nil(),
+        custom_field: Uuid::nil(),
         only_user: Uuid::nil(),
     };
     for code in DEFAULT_ROLES {
@@ -779,6 +782,16 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .execute(&mut *tx)
     .await
     .expect("employee group person");
+    // T-0238: a company field of this tenant.
+    tenant.custom_field = sqlx::query_scalar(
+        "INSERT INTO employee_field_definitions (tenant_id, field_type, category, label_ar, label_en, position) \
+         VALUES ($1, 'YES_NO', 'JOB', 'حقل', $2, 1) RETURNING id",
+    )
+    .bind(id)
+    .bind(&tenant.marker)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("custom field");
     // T-0200: one row per table of the employee file.
     tenant.work_location = sqlx::query_scalar(
         "INSERT INTO work_locations (tenant_id, name_ar, name_en) VALUES ($1, 'موقع', $2) RETURNING id",

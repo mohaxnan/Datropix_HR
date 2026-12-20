@@ -1792,6 +1792,24 @@ paths:
           schema:
             type: string
             format: date
+        - name: custom_filters
+          in: query
+          description: |-
+            Conditions on the company's own fields (T-0238): a JSON array of `CustomFieldCondition`, at most 10,
+            all must hold. A PERSONAL field needs `people.personal.read` (403 otherwise). 400
+            `custom_filters` INVALID_FORMAT, `custom_filters[i].field_id` NOT_FOUND, `custom_filters[i].test`
+            NOT_FOR_TYPE.
+          required: false
+          schema:
+            type: string
+        - name: custom_columns
+          in: query
+          description: |-
+            Ids of the company's own fields to send as `custom_values` (columns), comma-separated, at most 20,
+            in this order (T-0238). A PERSONAL field needs `people.personal.read` (403 otherwise).
+          required: false
+          schema:
+            type: string
         - name: limit
           in: query
           description: Page size, 1–200 (default 50).
@@ -1928,6 +1946,24 @@ paths:
             `HIRE_DATE`, `END_DATE`, `CONTRACT_TYPE`, `CONTRACT_END`, `WORK_EMAIL`. Omitted = `EMPLOYEE_CODE`, `NAME_AR`,
             `LEGAL_ENTITY`, `ORG_UNIT`, `POSITION`, `HIRE_DATE`, `STATUS`. An unknown code is 400 `INVALID_VALUE`, a
             repeated one 400 `DUPLICATE`.
+          required: false
+          schema:
+            type: string
+        - name: custom_filters
+          in: query
+          description: |-
+            Conditions on the company's own fields (T-0238): a JSON array of `CustomFieldCondition`, at most 10,
+            all must hold. A PERSONAL field needs `people.personal.read` (403 otherwise). 400
+            `custom_filters` INVALID_FORMAT, `custom_filters[i].field_id` NOT_FOUND, `custom_filters[i].test`
+            NOT_FOR_TYPE.
+          required: false
+          schema:
+            type: string
+        - name: custom_columns
+          in: query
+          description: |-
+            Ids of the company's own fields to send as `custom_values` (columns), comma-separated, at most 20,
+            in this order (T-0238). A PERSONAL field needs `people.personal.read` (403 otherwise).
           required: false
           schema:
             type: string
@@ -3248,6 +3284,203 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/GroupUses"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/custom-fields:
+    get:
+      tags:
+        - people
+      operationId: listCustomFields
+      parameters:
+        - name: include_archived
+          in: query
+          description: Also the archived fields (after the others). Default false.
+          required: false
+          schema:
+            type: boolean
+      responses:
+        "200":
+          description: "The company's own employee fields by position (T-0238). Needs people.employee.read."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomFieldList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - people
+      operationId: createCustomField
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CustomFieldInput"
+        required: true
+      responses:
+        "201":
+          description: "The created field (T-0238). Needs people.employee.write. 409 `label_ar` / `label_en` DUPLICATE; 400 `options` NOT_FOR_TYPE / INVALID_VALUE. Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomField"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/custom-fields/{field_id}:
+    put:
+      tags:
+        - people
+      operationId: updateCustomField
+      parameters:
+        - name: field_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CustomFieldUpdate"
+        required: true
+      responses:
+        "200":
+          description: "The field; version + 1 when something changed. Needs people.employee.write. 404 unknown field; 409 `expected_version` STALE_VERSION; 400 `field_type` TYPE_LOCKED / `category` CATEGORY_LOCKED (type and category never change); a PERSONAL field needs people.personal.write (403); 409 `options` OPTION_IN_USE (a left-out choice is held by an employee). Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomField"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags:
+        - people
+      operationId: deleteCustomField
+      parameters:
+        - name: field_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: expected_version
+          in: query
+          description: The `version` of the field that the person saw.
+          required: true
+          schema:
+            type: integer
+            format: int32
+      responses:
+        "200":
+          description: "DELETED when nobody held a value, ARCHIVED otherwise (hidden, values kept, can be restored): a value is never lost. Needs people.employee.write. 404 unknown field; 409 `expected_version` STALE_VERSION. Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomFieldDeletion"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/custom-fields/{field_id}/restore:
+    post:
+      tags:
+        - people
+      operationId: restoreCustomField
+      parameters:
+        - name: field_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: expected_version
+          in: query
+          description: The `version` of the field that the person saw.
+          required: true
+          schema:
+            type: integer
+            format: int32
+      responses:
+        "200":
+          description: "The field, shown again with its values. Needs people.employee.write. 404 unknown field; 409 `expected_version` STALE_VERSION. Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomField"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/{employee_id}/custom-fields:
+    get:
+      tags:
+        - people
+      operationId: getEmployeeCustomFields
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "The company's own fields of the employee with their values: JOB fields with people.employee.read, PERSONAL ones only with people.personal.read as well (opening them is audited, without values). 404 unknown employee."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmployeeCustomFields"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      tags:
+        - people
+      operationId: updateEmployeeCustomFields
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CustomFieldValuesInput"
+        required: true
+      responses:
+        "200":
+          description: "The employee's fields after the change; fields not named stay. Each value needs the write right of its field's category (people.personal.write for PERSONAL, people.employee.write for JOB; 403 otherwise). 404 unknown employee; 400 `values[i].field_id` NOT_FOUND / DUPLICATE, `values[i].value` NOT_FOR_TYPE / INVALID_VALUE / REQUIRED; 409 `values[i].expected_version` STALE_VERSION. JOB values are audited with before/after, PERSONAL ones by field id only."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmployeeCustomFields"
         default:
           description: Any error, in the standard error format.
           content:
@@ -17263,6 +17496,391 @@ components:
       enum:
         - ACTIVE
         - INACTIVE
+    CustomFieldType:
+      type: string
+      description: The type of a company field (T-0238); fixed once the field exists.
+      enum:
+        - TEXT
+        - NUMBER
+        - DATE
+        - SINGLE_CHOICE
+        - MULTI_CHOICE
+        - YES_NO
+    CustomFieldCategory:
+      type: string
+      description: "Who may see and change the values of a field: PERSONAL = people.personal.read / write, JOB = people.employee.read / write."
+      enum:
+        - PERSONAL
+        - JOB
+    CustomFieldOption:
+      type: object
+      description: One choice of a choice field. The id is given by the server and never changes.
+      required:
+        - id
+        - label_ar
+        - label_en
+      properties:
+        id:
+          type: string
+        label_ar:
+          type: string
+        label_en:
+          type: string
+    CustomFieldOptionInput:
+      type: object
+      description: "A choice as sent: without `id` it is new; with it, an existing choice (its labels may change)."
+      required:
+        - label_ar
+        - label_en
+      properties:
+        id:
+          type:
+            - string
+            - "null"
+        label_ar:
+          type: string
+          description: 1–100 characters.
+        label_en:
+          type: string
+          description: 1–100 characters.
+      additionalProperties: false
+    CustomFieldInput:
+      type: object
+      description: A new company field (T-0238).
+      required:
+        - field_type
+        - category
+        - label_ar
+        - label_en
+      properties:
+        field_type:
+          $ref: "#/components/schemas/CustomFieldType"
+        category:
+          $ref: "#/components/schemas/CustomFieldCategory"
+        label_ar:
+          type: string
+          description: 1–100 characters, unique in the company.
+        label_en:
+          type: string
+          description: 1–100 characters, unique in the company.
+        required:
+          type: boolean
+        position:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: 1–1000; omitted = after the last field.
+        options:
+          type: array
+          description: "Choice fields only: 1–100 choices, labels unique within the field."
+          items:
+            $ref: "#/components/schemas/CustomFieldOptionInput"
+      additionalProperties: false
+    CustomFieldUpdate:
+      type: object
+      description: Every writable part of a field, with the version the person saw.
+      required:
+        - field_type
+        - category
+        - label_ar
+        - label_en
+        - required
+        - position
+        - expected_version
+      properties:
+        field_type:
+          $ref: "#/components/schemas/CustomFieldType"
+        category:
+          $ref: "#/components/schemas/CustomFieldCategory"
+        label_ar:
+          type: string
+        label_en:
+          type: string
+        required:
+          type: boolean
+        position:
+          type: integer
+          format: int32
+          description: 1–1000.
+        options:
+          type: array
+          description: "The whole list: existing choices with their `id`, new ones without. Leaving out a choice that an employee holds is 409 OPTION_IN_USE."
+          items:
+            $ref: "#/components/schemas/CustomFieldOptionInput"
+        expected_version:
+          type: integer
+          format: int32
+      additionalProperties: false
+    CustomField:
+      type: object
+      description: A field of the company (T-0238).
+      required:
+        - id
+        - field_type
+        - category
+        - label_ar
+        - label_en
+        - required
+        - position
+        - options
+        - archived
+        - value_count
+        - version
+      properties:
+        id:
+          type: string
+          format: uuid
+        field_type:
+          $ref: "#/components/schemas/CustomFieldType"
+        category:
+          $ref: "#/components/schemas/CustomFieldCategory"
+        label_ar:
+          type: string
+        label_en:
+          type: string
+        required:
+          type: boolean
+        position:
+          type: integer
+          format: int32
+        options:
+          type: array
+          items:
+            $ref: "#/components/schemas/CustomFieldOption"
+        archived:
+          type: boolean
+          description: Hidden from the file, the list and the filters; its values are kept.
+        value_count:
+          type:
+            - integer
+            - "null"
+          format: int64
+          description: How many employees hold a value; null for a PERSONAL field when the reader lacks people.personal.read.
+        version:
+          type: integer
+          format: int32
+    CustomFieldList:
+      type: object
+      description: The company's fields by position (archived ones last, when asked for).
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/CustomField"
+    CustomFieldRemoval:
+      type: string
+      description: What a delete did.
+      enum:
+        - DELETED
+        - ARCHIVED
+    CustomFieldDeletion:
+      type: object
+      required:
+        - result
+      properties:
+        result:
+          $ref: "#/components/schemas/CustomFieldRemoval"
+    CustomFieldValue:
+      type: object
+      description: "A value: exactly the member of the field's type is set (`option_ids`: one id for a single choice, one or more for a multi choice)."
+      properties:
+        text:
+          type:
+            - string
+            - "null"
+          description: "TEXT: 1–500 characters."
+        number:
+          type:
+            - string
+            - "null"
+          description: "NUMBER as decimal text: an optional `-`, 1–12 digits, optionally `.` and 1–3 digits."
+        date:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+          description: DATE.
+        option_ids:
+          type:
+            - array
+            - "null"
+          items:
+            type: string
+          description: SINGLE_CHOICE / MULTI_CHOICE.
+        yes:
+          type:
+            - boolean
+            - "null"
+          description: YES_NO.
+      additionalProperties: false
+    EmployeeCustomField:
+      type: object
+      description: One company field of an employee's file, with its value.
+      required:
+        - field_id
+        - field_type
+        - category
+        - label_ar
+        - label_en
+        - required
+        - position
+        - options
+        - value
+        - version
+      properties:
+        field_id:
+          type: string
+          format: uuid
+        field_type:
+          $ref: "#/components/schemas/CustomFieldType"
+        category:
+          $ref: "#/components/schemas/CustomFieldCategory"
+        label_ar:
+          type: string
+        label_en:
+          type: string
+        required:
+          type: boolean
+        position:
+          type: integer
+          format: int32
+        options:
+          type: array
+          items:
+            $ref: "#/components/schemas/CustomFieldOption"
+        value:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CustomFieldValue"
+          description: "Null = empty."
+        version:
+          type: integer
+          format: int32
+          description: Of the value; 0 = never set (send it back as `expected_version`).
+    EmployeeCustomFields:
+      type: object
+      description: The company fields of an employee the caller may read (PERSONAL ones only with people.personal.read).
+      required:
+        - items
+        - missing_required
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/EmployeeCustomField"
+        missing_required:
+          type: array
+          description: Required fields among `items` without a value.
+          items:
+            type: string
+            format: uuid
+    CustomFieldValueInput:
+      type: object
+      description: One value to write.
+      required:
+        - field_id
+        - value
+      properties:
+        field_id:
+          type: string
+          format: uuid
+        value:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CustomFieldValue"
+          description: "Null clears the value (refused for a required field)."
+        expected_version:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: The `version` the person saw (0 = it was empty); omitted = no check.
+      additionalProperties: false
+    CustomFieldValuesInput:
+      type: object
+      description: Values to write; fields not named stay as they are.
+      required:
+        - values
+      properties:
+        values:
+          type: array
+          description: 1–100 values, each field once.
+          items:
+            $ref: "#/components/schemas/CustomFieldValueInput"
+      additionalProperties: false
+    CustomFieldTest:
+      type: string
+      description: "How a condition tests a value: CONTAINS (TEXT), BETWEEN (NUMBER, DATE), ANY_OF (choices), IS (YES_NO), SET, NOT_SET."
+      enum:
+        - CONTAINS
+        - BETWEEN
+        - ANY_OF
+        - IS
+        - SET
+        - NOT_SET
+    CustomFieldCondition:
+      type: object
+      description: "One condition on a field's value: of the employee list's filter (`custom_filters`, a JSON array) and of a group. Only the members of its `test` are read."
+      required:
+        - field_id
+        - test
+      properties:
+        field_id:
+          type: string
+          format: uuid
+        test:
+          $ref: "#/components/schemas/CustomFieldTest"
+        text:
+          type:
+            - string
+            - "null"
+          description: "CONTAINS: 1–100 characters."
+        number_from:
+          type:
+            - string
+            - "null"
+          description: "BETWEEN on a NUMBER field: decimal text as in `CustomFieldValue.number`; both ends included."
+        number_to:
+          type:
+            - string
+            - "null"
+        date_from:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+        date_to:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+        option_ids:
+          type:
+            - array
+            - "null"
+          items:
+            type: string
+          description: "ANY_OF: 1–100 choice ids of the field."
+        yes:
+          type:
+            - boolean
+            - "null"
+          description: IS.
+      additionalProperties: false
+    EmployeeCustomValue:
+      type: object
+      description: The value of a chosen column of the employee list; null = empty.
+      required:
+        - field_id
+        - value
+      properties:
+        field_id:
+          type: string
+          format: uuid
+        value:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CustomFieldValue"
     EmployeeSummary:
       type: object
       description: An employee as listed (no identity numbers, no IBAN), with display names of unit and position.
@@ -17309,6 +17927,13 @@ components:
             - type: "null"
             - $ref: "#/components/schemas/CivilDate"
               description: The end of the latest contract; null for an open-ended one or without a contract.
+        custom_values:
+          type: array
+          description: |-
+            The values of the company's own fields asked for with `custom_columns`, in that order; empty otherwise.
+            Always sent (T-0238).
+          items:
+            $ref: "#/components/schemas/EmployeeCustomValue"
         employee_code:
           type: string
         end_date:

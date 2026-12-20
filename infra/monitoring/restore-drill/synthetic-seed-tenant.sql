@@ -214,6 +214,14 @@ INSERT INTO employee_dependants (tenant_id, employee_id, relationship, purposes)
 SELECT tenant_id, id, 'SON', '{MEDICAL_INSURANCE}' FROM employees WHERE tenant_id = :'tenant'::uuid;
 INSERT INTO employee_qualifications (tenant_id, employee_id, level, subject)
 SELECT tenant_id, id, 'BACHELOR', 'Synthetic subject' FROM employees WHERE tenant_id = :'tenant'::uuid;
+-- T-0238 (migration 0069): a company field of each category and the employees' values.
+INSERT INTO employee_field_definitions (tenant_id, field_type, category, label_ar, label_en, position, options)
+VALUES (:'tenant'::uuid, 'SINGLE_CHOICE', 'JOB', 'مقاس الزي', 'Uniform size', 1,
+        '[{"id": "m", "label_ar": "وسط", "label_en": "Medium"}]'::jsonb),
+       (:'tenant'::uuid, 'YES_NO', 'PERSONAL', 'مدخن', 'Smoker', 2, '[]'::jsonb);
+INSERT INTO employee_field_values (tenant_id, employee_id, field_id, value)
+SELECT e.tenant_id, e.id, d.id, CASE d.field_type WHEN 'YES_NO' THEN 'false'::jsonb ELSE '"m"'::jsonb END
+FROM employees e JOIN employee_field_definitions d ON d.tenant_id = e.tenant_id WHERE e.tenant_id = :'tenant'::uuid;
 INSERT INTO employment_changes (tenant_id, employee_id, effective_date, reason, fields, work_location_id,
                                 requested_by_membership_id)
 SELECT e.tenant_id, e.id, DATE '2027-01-01', 'Synthetic reason', '{WORK_LOCATION}', l.id, m.id

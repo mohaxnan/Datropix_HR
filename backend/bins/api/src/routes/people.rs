@@ -81,6 +81,12 @@ pub struct EmployeeQuery {
     /// Only employees whose latest contract ends on or before this day (`YYYY-MM-DD`).
     #[param(value_type = Option<String>, format = Date)]
     pub contract_end_to: Option<CivilDate>,
+    /// Conditions on the company's own fields (T-0238): a JSON array of `FieldCondition`, at most 10,
+    /// all must hold. A PERSONAL field needs `people.personal.read` (403 otherwise).
+    pub custom_filters: Option<String>,
+    /// Ids of the company's own fields to send as `custom_values` / columns, comma-separated, at most
+    /// 20, in this order (T-0238). A PERSONAL field needs `people.personal.read` (403 otherwise).
+    pub custom_columns: Option<String>,
     /// Page size, 1–200 (default 50).
     #[param(minimum = 1, maximum = 200)]
     pub limit: Option<u32>,
@@ -176,6 +182,10 @@ pub async fn list_employees(
         nationality: query.nationality,
         contract_end_from: query.contract_end_from,
         contract_end_to: query.contract_end_to,
+        custom: people::custom_fields::ListQuery::parse(
+            query.custom_filters.as_deref(),
+            query.custom_columns.as_deref(),
+        )?,
     };
     let caller = caller(&state, principal);
     Ok(ApiJson(

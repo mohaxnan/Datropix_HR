@@ -8,6 +8,8 @@
 //!   or `@` is shown as text and never evaluated as a formula;
 //! - money stays integer halalas until here: the cell value is halalas ÷ 100, formatted `#,##0.00`.
 
+use std::borrow::Cow;
+
 use chrono::{Datelike, NaiveDate};
 use kernel::AppError;
 use rust_xlsxwriter::{ExcelDateTime, Format, FormatAlign, Workbook, Worksheet, XlsxError};
@@ -42,14 +44,25 @@ impl Cell {
 }
 
 /// A column: its Arabic header and width (characters).
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Column {
-    pub header: &'static str,
+    pub header: Cow<'static, str>,
     pub width: f64,
 }
 
 pub const fn column(header: &'static str, width: f64) -> Column {
-    Column { header, width }
+    Column {
+        header: Cow::Borrowed(header),
+        width,
+    }
+}
+
+/// A column whose header is not known when the code is written (a company's own field, T-0238).
+pub fn named_column(header: String, width: f64) -> Column {
+    Column {
+        header: Cow::Owned(header),
+        width,
+    }
 }
 
 /// One worksheet.
@@ -160,7 +173,7 @@ fn write_sheet(
     let header = row_num(notes.len())?;
     for (index, column) in sheet.columns.iter().enumerate() {
         let col = col_num(index)?;
-        worksheet.write_string_with_format(header, col, column.header, &formats.header)?;
+        worksheet.write_string_with_format(header, col, column.header.as_ref(), &formats.header)?;
         worksheet.set_column_width(col, column.width)?;
     }
     worksheet.set_freeze_panes(header + 1, 0)?;

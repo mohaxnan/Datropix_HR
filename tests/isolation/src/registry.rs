@@ -261,6 +261,25 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT tenant_id, id, 1, 'SIBLING' FROM e"
         ),
     },
+    // T-0238 (0069): a company's own employee field, and a value of one (the field in the same statement).
+    TenantTable {
+        name: "public.employee_field_definitions",
+        insert: with_params!(
+            "INSERT INTO employee_field_definitions (tenant_id, field_type, category, label_ar, label_en, position) \
+             SELECT tenant_id, 'TEXT', 'JOB', left('حقل ' || tag, 100), left(marker || ' ' || tag, 100), 1 FROM p"
+        ),
+    },
+    TenantTable {
+        name: "public.employee_field_values",
+        insert: with_params!(
+            employee_cte!(),
+            ", d AS (INSERT INTO employee_field_definitions (tenant_id, field_type, category, label_ar, label_en, \
+                 position) SELECT tenant_id, 'YES_NO', 'PERSONAL', left('قيمة ' || tag, 100), \
+                 left('Value ' || marker || ' ' || tag, 100), 1 FROM p RETURNING tenant_id, id) \
+             INSERT INTO employee_field_values (tenant_id, employee_id, field_id, value) \
+             SELECT e.tenant_id, e.id, d.id, 'true'::jsonb FROM e, d"
+        ),
+    },
     TenantTable {
         name: "public.employee_private_details",
         insert: with_params!(
@@ -1298,6 +1317,8 @@ pub enum FkTarget {
     TimePolicy,
     /// T-0172: an employee group of B.
     EmployeeGroup,
+    /// T-0238: a company-defined employee field of B.
+    CustomField,
 }
 
 /// I-SQL-7: one probe per foreign key between two tenant tables. Run as a runtime role inside tenant
@@ -2046,6 +2067,21 @@ pub const FK_PROBES: &[FkProbe] = &[
         target: FkTarget::WorkLocation,
         statement: "UPDATE employees SET work_location_id = $1::uuid WHERE tenant_id = $2 \
                     AND id = (SELECT id FROM employees WHERE tenant_id = $2 ORDER BY id LIMIT 1)",
+    },
+    // T-0238 (0069): the value of a company field belongs to an employee and a field of the same company.
+    FkProbe {
+        constraint: "public.employee_field_values.employee_field_values_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO employee_field_values (tenant_id, employee_id, field_id, value) \
+                    SELECT $2, $1::uuid, d.id, 'true'::jsonb FROM employee_field_definitions d \
+                    WHERE d.tenant_id = $2 ORDER BY d.id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.employee_field_values.employee_field_values_field_fk",
+        target: FkTarget::CustomField,
+        statement: "INSERT INTO employee_field_values (tenant_id, employee_id, field_id, value) \
+                    SELECT $2, e.id, $1::uuid, 'true'::jsonb FROM employees e \
+                    WHERE e.tenant_id = $2 ORDER BY e.id LIMIT 1",
     },
     FkProbe {
         constraint: "public.employee_private_details.employee_private_details_employee_fk",
