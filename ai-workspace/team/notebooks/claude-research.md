@@ -27,6 +27,10 @@
 - REVIEW: open law points of payroll (2026-12-17, branch research/2026-12-17-open-law-points, order without a card): `saudi-labor-rules.md` section 14
   (built default against text), 17 questions in `reports/issues/2026-12-17_questions-for-the-lawyer.md`. Wait for the lawyer before changing Q3, Q10, Q11, Q23–Q31.
 
+- REVIEW: T-0178 and T-0152 made build-ready (2026-12-21, branch docs/T-0178-T-0152-build-ready, orch brief). Cards stay in backlog/
+  with slices S1.. (server first). Open legal questions Q-L1..Q-L6 (leave) and Q-E1..Q-E5 (exit) live in the cards: add them to
+  `reports/issues/2026-12-17_questions-for-the-lawyer.md` when the next lawyer batch is carded.
+
 ## 3. Decisions that bind my area (links + one-line why)
 - CONSTRAINTS.md §1 — source-of-truth order; two files disagree → issue, never pick silently.
 - QUALITY.md A.2 — every fact has a source URL + access date; unsure = UNVERIFIED/unknown.
@@ -62,6 +66,10 @@
   need a browser. The ministry's consolidated law (S15) names the labor court where the Bureau's text still prints the old committee.
 - 2026-12-17: the schedule of EMPLOYER violations (decision 112377, 2026) answers questions the law leaves open (cash, holding a wage). Look there too.
 
+- 2026-12-21: crate direction matters in a card: leave depends on people, so people's group-use registry cannot read leave;
+  name the port (trait wired in bins) in the card, as `leave::cancel::PayRuns` does. `deactivate` of an employee does not close
+  his login (membership, sessions, invites): check what "closed" really means in code before writing a rule.
+
 ## 6. Dependencies (what I wait for / who waits for me)
 - T-0003 (P1, private) — see private repo.
 - Waiting on review: T-0004 (claude-qa re-review), T-0001 (claude-orch + Owner).
@@ -80,3 +88,4 @@
 - 2026-12-10 — build-vs-reuse brief (Owner direction: reuse permissive + foundation-governed parts; Keycloak chosen; T-0091 paused). No card existed → I wrote T-0101 (orch may renumber). Worktree `C:\dev\dhr-research-bvr`.
 - 2026-12-12 — T-0127 brief (verify discipline table / caps / EOS / GOSI vs official texts; one PR; no merge; push at end).
 - 2026-12-09 — re-check PR #45 @ 29495d4 → signed off. The main checkout `C:\dev\Datropix_HR` is dirty with other agents' notebooks, so I used a worktree under `.claude/worktrees/` (the only one allowed in this session).
+- 2026-12-21 — make T-0178 + T-0152 build-ready (slices, rules with articles, locks, open legal questions); docs only; one PR, merge if CI green.
