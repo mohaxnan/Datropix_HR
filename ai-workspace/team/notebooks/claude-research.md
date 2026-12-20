@@ -71,6 +71,7 @@
 - 2026-12-21: crate direction matters in a card: leave depends on people, so people's group-use registry cannot read leave;
   name the port (trait wired in bins) in the card, as `leave::cancel::PayRuns` does. `deactivate` of an employee does not close
   his login (membership, sessions, invites): check what "closed" really means in code before writing a rule.
+- 2026-12-21: SDAIA PDFs need a browser User-Agent in curl (plain curl is reset); `pdftotext -layout` works. Consent ledger (ux/04 §2) has withdraw semantics, so never record a notice acknowledgement there as consent; HR location/attendance = contract (L 6(2)) + legitimate interest (L 6(4), IR 16) with an LIA. Retention reasoning for disciplinary evidence: Labor Law Art. 69 + 72 chain is about 135 days plus the investigation.
 
 ## 6. Dependencies (what I wait for / who waits for me)
 - T-0003 (P1, private) — see private repo.
@@ -92,3 +93,4 @@
 - 2026-12-09 — re-check PR #45 @ 29495d4 → signed off. The main checkout `C:\dev\Datropix_HR` is dirty with other agents' notebooks, so I used a worktree under `.claude/worktrees/` (the only one allowed in this session).
 - 2026-12-21 — add Q-L/Q-E to the lawyer page (docs-only PR, merge if CI green).
 - 2026-12-21 — make T-0178 + T-0152 build-ready (slices, rules with articles, locks, open legal questions); docs only; one PR, merge if CI green.
+- 2026-12-21 — T-0242 O3 brief (PDPL check of self-punch positions; write a section in the card; docs PR; merge if green). Done: "PDPL note (O3)" in the card.

@@ -349,6 +349,137 @@ Default policy BLOCKED; new policy channels MOBILE only; radius 50–2000 defaul
 sessions; coordinates rounded to 1 m and kept only outside a fence; new rights `time.punch.self`, `time.punch.position.read`,
 `time.device.manage`.
 
+## PDPL note (O3)
+> claude-research, 2026-12-21. **Non-legal engineering reading**, not legal advice; the points marked **Counsel** go to a
+> Saudi-licensed lawyer (pdpl-checklist §14). Sources read in full on 2026-12-21: PDPL English text (S1 in
+> `knowledge/pdpl-checklist.md` §0, https://sdaia.gov.sa/en/SDAIA/about/Documents/PersonalDataProtectionLaw.pdf) and the
+> Implementing Regulation (S2, https://sdaia.gov.sa/en/SDAIA/about/Documents/ImplementingRegulation.pdf). The Arabic Umm
+> Al-Qura text binds; these are SDAIA translations. "L" = Law, "IR" = Implementing Regulation. Labor Law articles from
+> `knowledge/saudi-labor-rules.md` (R-DP-04, R-DP-06, HIGH). The Oct 2026 draft IR amendments: a search on 2026-12-21 found
+> commentary on the consultation only, no adoption notice (UNVERIFIED; checklist Q12), e.g.
+> https://www.akingump.com/en/insights/alerts/saudi-data-and-ai-authority-proposes-amendments-to-implementing-regulations-of-the-pdpl-10-key-proposed-changes.
+
+**Verdict.** The design fits the PDPL. Two changes are needed before S2 merges: the acknowledgement is not consent, and
+the notice must carry the full IR 4(1) list. The other points below are recommendations.
+
+**1. What the data is.**
+- A punch position is **personal data** (L 1(4): any data that may identify a person directly or indirectly).
+- It is **not sensitive data**. The closed list in L 1(11) (origin, belief, criminal record, biometric, genetic, health,
+  unknown parents) has no location. Because of that, legitimate interest (L 6(4)) is open to the controller. A selfie would
+  add biometric data and close that door (already out of scope).
+- **Roles.** The tenant company is the controller and we are its processor (pdpl-checklist §1). The legal basis, the notice
+  and the DPIA/LIA are the company's. The product ships defaults and templates the company can edit.
+
+**2. Legal basis to state (not consent).**
+- **(a) Verdict, matched location, distance, flags, device id:** basis `contract`, L 6(2), "implementation of a previous
+  agreement to which the Data Subject is a party". The employment contract makes the employer record attendance at the
+  place of work (working hours, Labor Law Art. 98 ff.; absence and lateness feed pay).
+- **(b) Raw coordinates of a non-inside punch:** basis `legitimate_interest`, L 6(4) + IR 16. The purpose is to verify an
+  exceptional punch and to detect attendance fraud. IR 16(2) names "disclosure of fraud operations" as a legitimate
+  interest. Conditions:
+  - IR 16(1): lawful purpose, balance with the employee's interests, no sensitive data, within his reasonable
+    expectations. The notice is what makes it "expected".
+  - IR 16(3): the company documents a balancing assessment (LIA) **before** processing. We ship a pre-filled LIA paragraph
+    in the attendance DPIA template.
+  - L 6(2) alone may cover (b) too. **Counsel C1:** is contract enough for the coordinates, and must the company's Work
+    Regulation (لائحة تنظيم العمل) mention location-checked self-punch?
+- **Why not consent.**
+  - Consent must be "given freely" (IR 11(1)(a)). That is doubtful between an employer and an employee.
+  - Consent can be withdrawn at any time (L 5(2), IR 12(1)), and processing must then stop (IR 12(3)). Attendance proof
+    could not survive a withdrawal.
+  - Consent is not needed at all when an L 6 case applies.
+- **Text for the notice (Arabic first, per the IR 4(1)(c) wording).** Draft for claude-ux:
+  «نقرأ موقعك مرة واحدة عند الضغط على تسجيل الحضور أو الانصراف، لتنفيذ عقد العمل (التحقق من الحضور في مكان العمل).
+  وإذا كان التسجيل خارج نطاق مواقع العمل نحتفظ بالإحداثيات للتحقق منه ومنع التلاعب (مصلحة مشروعة لصاحب العمل)».
+
+**3. Notice vs acknowledgement. Card changes C-1 and C-2 (must-do).**
+- **C-1.** §4 and S2 say the acknowledgement "records the employee's acknowledgement in the consent ledger".
+  - The ledger (spec ux/04 §2) is a ConsentRecord list. It has a "withdraw" action whose effect is "this use of the data
+    stops immediately".
+  - A record there would declare consent as the basis and offer a withdrawal the design cannot honour. That is
+    misleading, and L 11(2) forbids misleading collection.
+  - Store it as a **notice acknowledgement** instead: subject, notice key `time.self_punch`, text version, shown/acknowledged
+    at, channel. It has no withdraw action.
+  - Either a `kind = NOTICE_ACK` on the ledger (shown under its own label) or a small `privacy_notice_acks` table. claude-db
+    and claude-backend choose; the S2 endpoint wording changes accordingly.
+  - A new text version (for example a changed retention period) shows the notice again (IR 4(6) for any new purpose).
+- **C-2.** The notice must contain the IR 4(1) list, not only "what is read / kept / how long":
+  - (a) the company's identity and privacy contact;
+  - (b) the DPO contact, if any;
+  - (c) the legal basis and the purpose (above);
+  - (d) the retention period;
+  - (e) his rights (L 4: access, copy, correction, destruction) and how to use them;
+  - (g) that the position is **mandatory for a self-punch**, and the consequence of refusing (L 13(5)): he cannot
+    self-punch, and HR records his attendance by the other channels;
+  - recipients, and that the data stays in the Kingdom (L 13(4));
+  - (f) "how to withdraw consent" does not apply, so it is left out.
+  - Values (a), (b), (d) come from company settings and the data map, not hard-coded text.
+  - IR 4(5) adds items for "continuous monitoring": the protection measures. One position at a tap is not continuous
+    monitoring in our reading, but the extra line costs nothing. Add "how we protect it".
+  - Acknowledging is not agreeing. The button says «اطلعت» (I have read), not «أوافق» (I agree).
+- L 12 (privacy policy before collection): the company's employee privacy policy must list self-punch positions. Our policy
+  template gains one line, generated from the data-map rows.
+
+**4. Minimisation: is "no coordinates inside a fence" enough?**
+- Yes, it is the core of it: the location id proves the place (L 11(3), IR 19(1)-(2): collect and keep the minimum per
+  purpose, with a data map).
+- **(should)** Round to **4 decimals (≈ 11 m), not 5 (≈ 1 m).**
+  - The accuracy gate accepts up to 100 m (default), so 1 m precision is false precision.
+  - 11 m still shows which building or client site he was at.
+  - This is a design choice, not a legal rule.
+- **(should)** In `ANYWHERE` with few or no fences, every punch of a field employee is "outside". The table then becomes a
+  twice-a-day location history for 180 days, which is the heaviest case.
+  - Add a policy flag `keep_outside_position` (default **true**) so a company that will not review positions keeps none.
+  - Name this case in the DPIA.
+- **(must, already in the card, add a test)** Coordinates never in logs. The request body of `POST /v1/me/punches`
+  carries lat/lng. Add an S2 test that the HTTP tracing layer and error reports do not record the body, and that 422
+  refusals (which store nothing) do not log the position either.
+- **(note)** `distance_m` + nearest location name on an outside punch is coarse location data kept as long as the punch.
+  That is acceptable as part of the attendance record. List it in the data map as `PII`, basis `contract`, retention =
+  attendance records, and do not leave it out of the map.
+- Device rows already avoid IMEI/serial/advertising id and keep `last_seen_on` as a date, which is good minimisation.
+
+**5. Retention: keep 180 days as the default and maximum.**
+- PDPL sets no number. L 11(4), L 18(1) and IR 8(1)(b) require destruction without undue delay once the purpose ends.
+- The purpose here is to settle an exceptional punch, including the disciplinary path it can open. That path is bounded by
+  the Labor Law:
+  - a charge within **30 days** of discovery (Art. 69);
+  - the penalty within **30 days** after the investigation ends (Art. 69);
+  - the employee's grievance within **30 days**, the employer's answer within **15**, and an objection before the labor
+    court within **30** (Art. 72 as amended 2025; model Work Regulation Art. 71).
+  - In total that is roughly 135 days plus the investigation itself. **180 days covers the full chain from the punch date**
+    with a small margin. A shorter period (for example 90) could destroy the proof while a grievance is still open.
+- Past 180 days the purpose has lapsed.
+  - A case that is actually opened is kept by a **legal hold** (L 18(2)(b): data tied to a case before a judicial
+    authority is kept until it ends).
+  - The card's per-employee hold already does this. Prefer letting the hold be placed from the disciplinary or grievance
+    record of that punch.
+- **(should)** Make it a company setting `time.punch.position.retention_days`, range **30–180**, default **180**, so a
+  company may keep less but never more. The notice shows the company's value.
+- **Counsel C2:** does any MHRSD or GOSI rule set a minimum keeping period for attendance evidence? Checklist Q13 is still
+  open. It would affect the attendance record, not the raw coordinates.
+
+**6. DPIA.**
+- IR 25(1)(c) requires a DPIA for processing that "by [its] nature require[s] continuous monitoring" or uses "new
+  technologies".
+- Geofenced punching is arguably one or both. **Counsel C3:** is a DPIA mandatory for it?
+- Either way, pdpl-checklist §9 already plans an attendance/mobile DPIA template. Add self-punch positions to it, together
+  with the LIA of §2(b) and the `ANYWHERE` case.
+
+**7. Card changes, in short** (for claude-ux / claude-orch; I edited only this section):
+1. **C-1 (must, S2):** a notice acknowledgement, not a consent-ledger entry, and no withdraw action.
+2. **C-2 (must, S2 + W2):** notice content per IR 4(1) + L 13 as in §3, values from settings, «اطلعت» button.
+3. **(must, S2)** a test that no position reaches logs, traces or error reports, refusals included.
+4. **(should, S1/S2)** round to 4 decimals (≈ 11 m).
+5. **(should, S2/S4)** `time.punch.position.retention_days` 30–180, default 180.
+6. **(should, S2)** policy flag `keep_outside_position`, default true.
+7. **(should, S4)** data-map rows:
+   - coordinates: basis `legitimate_interest`, purpose "verify an exceptional punch / prevent attendance fraud";
+   - verdict, distance and location: basis `contract`;
+   - plus a legal hold placeable from a disciplinary or grievance record.
+8. **(Owner O3)** answer "yes, 180 days" stands, with the reasoning of §5. S1 does not depend on any of the above. Only
+   S2, S4 and W2 do.
+
 ## Evidence
 - Card only, no code. Reading list: main 9a99a689 — `backend/migrations/{0019,0033,0046,0066,0067,0068}`,
   `backend/crates/attendance/src/{punches.rs,policies/**,corrections.rs}`, `backend/bins/api/src/routes/people_file.rs`,
