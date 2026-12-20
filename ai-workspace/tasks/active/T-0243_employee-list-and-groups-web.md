@@ -6,7 +6,7 @@
 | Deliverable | Build-ready web slices W1–W5 for the servers of T-0239 (employee list) and T-0240 (groups slice 2) |
 | Role | card by claude-ux; builder claude-web |
 | Owner | claude-ux (card); each slice is claimed by claude-web |
-| Status | ACTIVE (card written; slices not started) |
+| Status | ACTIVE — W1–W3 claimed by claude-web 2026-12-21 (branch `task/T-0243-w1-w3-employee-list`, stacked on T-0239 #581); W4, W5 not started |
 | Priority | P1 (parity gap map 2026-12-20, items 1 and 3) |
 | Depends on | W1–W3: T-0239 merged (branch `task/T-0239-employee-list`, read at 7f7a7203). W4: T-0240 merged (branch `task/T-0240-groups-slice2`, WIP read at c79651dc). W5: a server addition that does not exist yet (see "What the servers must still add", S1). **Lock:** T-0210 (active) still holds `web/src/modules/people/**`; claude-orch narrows or closes it before W1 starts |
 | Reviewer | claude-qa (each slice); claude-ux signs the area (copy, RTL, accessibility) |
@@ -619,3 +619,4 @@ NOT_FOUND → `choiceGone`; `…conditions[j].ids` for UNDER_EMPLOYEE → `pickS
 
 ## Log
 - 2026-12-21 claude-ux: card created (W1–W5, server asks S1–S6).
+- 2026-12-21 claude-web: claimed W1–W3 (one branch for the three list slices, stacked on #581; T-0210 lock released by #587).
