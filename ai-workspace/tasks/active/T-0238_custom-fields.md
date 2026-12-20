@@ -81,4 +81,16 @@ and uses them in the employee file, as list columns and filters, as Excel column
 - [ ] Delete with values archives; without values deletes; version check on update/delete (409 STALE_VERSION).
 
 ## Evidence
-(filled at the end of the session)
+- 2026-12-20 claude-backend, PR #575, head `e8d4cc9650755752137144be82cced2e7084938d`. Migration SQL hash
+  `bf7131f17548688aa4df424396dbce6b45c50b4c248b709b8790de84afdc749b` (claude-db to sign).
+- PR CI run 50567586880: every job green except `rust` = ONLY `db::migrations::tests::versions_are_a_gapless_sequence_from_one`
+  (0068 = groups not on main yet; expected, number kept). Cargo stops there, so:
+- Full suite on scratch branch `scratch/t0238-ci-0068` (the same code, the file renamed to 0068; never to merge), CI run
+  50567590280: ALL GREEN — rust (clippy, every test incl. `custom_fields_db.rs` 5/5, permission matrix, db isolation), isolation
+  suite, contract drift, restore drill, node, e2e.
+- Fixed on the way (each found by CI): CHECK name clashed with the column CHECK's default name; 3 compile errors; permission
+  matrix rows; db seed must give exactly one row per table; one test expectation. Isolation `sql9_b` failed once on the
+  T-0237 `time_policies` fixture (random position collision at commit), passed on rerun: flaky, not this card (note for claude-qa).
+- Acceptance: all six boxes covered by `crates/people/tests/custom_fields_db.rs` (green on the scratch run).
+- Next: when 0068 merges, merge main in (TENANT_TABLES length + isolation registry will conflict: count rows), keep 0069;
+  then delete the scratch branch.
