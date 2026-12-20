@@ -584,9 +584,7 @@ async fn manager_refs(
 }
 
 fn count(members: Option<usize>) -> i64 {
-    members.map_or(0, |members| {
-        i64::try_from(members.len()).unwrap_or(i64::MAX)
-    })
+    members.map_or(0, |len| i64::try_from(len).unwrap_or(i64::MAX))
 }
 
 /// The employees the caller may read (`people.employee.read` at any scope; 403 without it).
