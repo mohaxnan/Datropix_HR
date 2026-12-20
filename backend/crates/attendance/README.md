@@ -46,6 +46,20 @@ monthly attendance sheet. Migrations 0019, 0033, 0039 and 0042 (the sheet).
 - Since T-0237 also refused by his overtime policy (`OvertimePolicyProblem`, in the preview as `policy_problem` beside `problem`, so the
   web's exhaustive map of `OvertimeRequestProblem` stays valid).
 
+## Punch places (`punch_location`, T-0242 slice 1, migration 0072)
+- Fourth policy kind PUNCH_LOCATION in the same engine: `PunchLocationRules` {mode SCHEDULE / ANY_COMPANY_LOCATION / ANYWHERE /
+  BLOCKED / LOCATION_GROUP, channels MOBILE / WEB, location_group_id}. The default row (and a company without rows) is BLOCKED. A new
+  location policy goes ABOVE a last policy that covers everybody (`manage::new_position`): that one stays the rule for new hires.
+- `overrides`: one row per employee in `time_punch_policy_overrides` beats the order (`pick`); a policy someone has as his own is not
+  deleted (409 IN_USE); counts in the list count an override first.
+- `groups`: `time_punch_location_groups` + items (side IN / OUT / BOTH); 409 IN_USE while a policy names it. Groups, overrides and
+  policy writes of the kind share one advisory lock (`manage::lock_kind`).
+- `decide` is the whole place rule, pure, table-tested; `places_for` reads the fences (`people::fences`, ACTIVE locations with a fence
+  only). Distance: `geo::Haversine` in whole metres; inside = distance <= radius. Accuracy and mocked position are separate gates.
+  SCHEDULE reads the work location on the employee's record until slice 2 adds the place of the published shift.
+- Not here (slice 2+): the punch itself, `time.self_punch.*` settings, the kept position (`time_punch_positions` exists, nothing writes
+  it yet), devices, retention.
+
 ## Attendance policies (`policies`, T-0237, migration 0066)
 - Three kinds (OVERTIME, EXCUSE, PUNCH_CORRECTION), each an ordered list in `time_policies` (`rules` = the kind's JSON, checked by
   `policies::checked_overtime` / `check_excuse` / `check_punch_correction`), whom it covers in `time_policy_targets` (an org unit with

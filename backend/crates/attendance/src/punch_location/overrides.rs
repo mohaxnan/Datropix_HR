@@ -1,7 +1,7 @@
 //! The location policy of one employee (T-0242): a per-employee override beats the order of the policies; without one
 //! the first policy by position that covers him wins; a company without location policies reads the built-in BLOCKED
 //! one. HR sets and removes an override with `time.shift.manage` (company-wide), audited with ids only; the effective
-//! policy is read with `time.attendance.read` covering the employee (his own included).
+//! policy is read with `time.attendance.read` covering the employee (his own included); out of reach = 404.
 
 use std::collections::HashMap;
 
@@ -18,7 +18,7 @@ use super::{PunchChannel, PunchLocationMode, PunchLocationRules, PunchSide, plac
 use crate::policies::manage::lock_kind;
 use crate::policies::{PolicyRow, TimePolicyKind, load_kind, winner};
 use crate::{
-    ATTENDANCE_READ, Attendance, SHIFT_MANAGE, field_error, query_failed, require_on_employee,
+    ATTENDANCE_READ, Attendance, SHIFT_MANAGE, employee_target, field_error, query_failed,
 };
 
 pub const OVERRIDE_SET: Action = Action::new("time.punch_policy_override.set");
@@ -228,7 +228,8 @@ async fn effective_in(
 
 // --- services -------------------------------------------------------------------------------------
 
-/// Needs `time.attendance.read` covering the employee (his own included).
+/// Needs `time.attendance.read` covering the employee (his own included): 403 without the right anywhere, 404 for an
+/// unknown employee and for one out of the caller's reach.
 pub async fn effective(
     module: &Attendance,
     caller: &Caller<'_>,
@@ -238,7 +239,15 @@ pub async fn effective(
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    let employee = require_on_employee(&mut tx, caller, ATTENDANCE_READ, employee_id).await?;
+    // 403 when he holds the right nowhere; out of his reach the employee does not exist for him: 404, like an
+    // unknown one (security review of the card).
+    let grants = caller.grants(&mut tx, ATTENDANCE_READ).await?;
+    let (employee, target) = employee_target(&mut tx, employee_id)
+        .await?
+        .ok_or_else(AppError::not_found)?;
+    if !grants.covers(&caller.principal, &target) {
+        return Err(AppError::not_found());
+    }
     let effective = effective_in(&mut tx, &employee).await?;
     tx.commit().await?;
     Ok(effective)
