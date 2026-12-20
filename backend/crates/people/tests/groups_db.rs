@@ -444,7 +444,10 @@ async fn members_follow_the_rules_with_why_and_names_win() {
         &GroupMembershipInput {
             kind: GroupKind::Dynamic,
             rules,
-            people: vec![named(clerk.employee, NamedMode::Include)],
+            people: vec![
+                named(clerk.employee, NamedMode::Include),
+                named(banned.employee, NamedMode::Exclude),
+            ],
         },
     )
     .await
@@ -590,7 +593,7 @@ async fn another_companys_ids_are_refused_and_its_groups_are_not_found() {
         group_ids: vec![their_group.id],
         ..Audience::default()
     };
-    let error = w.request_type("THEIRS_GROUP", &audience).await.unwrap_err();
+    let error = w.request_type("theirs_group", &audience).await.unwrap_err();
     assert_eq!(
         code_of(&error),
         (ErrorCode::ValidationFailed, "group_ids[0]", "NOT_FOUND")
@@ -655,23 +658,23 @@ async fn a_group_offers_a_request_type_to_its_members_only_and_cannot_be_deleted
         group_ids: vec![group.id],
         ..Audience::default()
     };
-    let type_id = w.request_type("WAREHOUSE_ONLY", &audience).await.unwrap();
+    let type_id = w.request_type("warehouse_only", &audience).await.unwrap();
     // A type for everybody, as before groups existed.
-    w.request_type("EVERYBODY", &Audience::default())
+    w.request_type("everybody", &Audience::default())
         .await
         .unwrap();
 
     // The member sees it and may submit; the outsider sees only the other type and is refused.
     let offers = |codes: Vec<String>| {
         (
-            codes.iter().any(|c| c == "EVERYBODY"),
-            codes.iter().any(|c| c == "WAREHOUSE_ONLY"),
+            codes.iter().any(|c| c == "everybody"),
+            codes.iter().any(|c| c == "warehouse_only"),
         )
     };
     assert_eq!(offers(w.offered(member.user).await), (true, true));
     assert_eq!(offers(w.offered(outsider.user).await), (true, false));
-    w.submit(member.user, "WAREHOUSE_ONLY").await.unwrap();
-    let refused = w.submit(outsider.user, "WAREHOUSE_ONLY").await.unwrap_err();
+    w.submit(member.user, "warehouse_only").await.unwrap();
+    let refused = w.submit(outsider.user, "warehouse_only").await.unwrap_err();
     assert_eq!(
         code_of(&refused),
         (ErrorCode::Forbidden, "request_type_code", "NOT_ELIGIBLE")
@@ -692,7 +695,7 @@ async fn a_group_offers_a_request_type_to_its_members_only_and_cannot_be_deleted
         (
             GroupUseKind::RequestTypeAudience,
             type_id,
-            Some("WAREHOUSE_ONLY")
+            Some("warehouse_only")
         )
     );
     let refused = groups::delete(&c, &meta, group.id, 1).await.unwrap_err();
