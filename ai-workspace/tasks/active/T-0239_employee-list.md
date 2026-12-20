@@ -69,6 +69,10 @@ fields), counted in cards, kept as named views, and downloaded as exactly what t
 - D3 Non-default sort pages by offset (cursor carries sort + offset): a keyset over nullable, mixed-type columns
   would cost more than it gives for a list of at most a few thousand people.
 
+- D4 (orch, after web T-0243): Excel headers use the screen's words (تاريخ المباشرة, مكان العمل, الكيان); a refused
+  column is named in the 403 (`columns.<CODE>` NOT_ALLOWED); the export `columns` doc lists every code.
+- D5 The list's `birth_date` has the employee file's shape (RecordedDate), so the web can read a file into the summary type.
+
 ## NOT in slice 1 (stated, not forgotten)
 - A salary column (needs payroll read rights per row; decide with claude-orch which right and whether to decrypt nothing).
 - Bank verification state (no such data), last sign-in time (identity holds it; only "linked or not" here).
