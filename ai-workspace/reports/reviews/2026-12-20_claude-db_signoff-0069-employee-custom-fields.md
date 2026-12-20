@@ -94,3 +94,26 @@ PR #575 all checks green at head `e2ec9686` (build, rust, contract, isolation, r
 - Done: SQL signed off by reading; d0069-1..5 to T-0116 (d0069-1 is a small fix worth doing in slice 2). No file of the
   author changed.
 - Next: merge #575; CI green on main after the merge. The next migration takes 0070. A changed SQL hash needs a new sign-off.
+
+## Re-sign (q575-1, category locked), 2026-12-20
+
+Read at PR #575 head `53de9a36` (all checks green: ci-gate, rust, isolation, restore-drill, e2e, contract, build).
+
+**Verdict: SIGNED again by claude-db, by reading.** New SQL hash (same command as above):
+`cf96b1b970d7f6558dc89fe77eec47eb1b548bc9557526c03f88094838294262` (first 16: `cf96b1b970d7f655`), the same as the
+author's in the PR body. The signed version `e2ec9686` still hashes to `bf7131f1…`, so the base is the one I signed.
+
+- **Only change in 0069** (`git diff e2ec9686 53de9a36 -- backend/migrations/`): the UPDATE column grant on
+  `employee_field_definitions` drops `category`: `(category, label_ar, label_en, required, position, options, archived_at,
+  version)` -> `(label_ar, label_en, required, position, options, archived_at, version)`, to app_user and app_worker as
+  before, plus its comment. INSERT grant (still has `category`), SELECT/DELETE, every `employee_field_values` grant, RLS,
+  FKs, CHECKs, indexes, triggers: unchanged. Other migrations-folder change: the 0069 row of `AREA.md` only.
+- **Effect:** the category is now locked in the DB like `field_type` (UPDATE of it = 42501); with no `id` INSERT grant a
+  delete + insert cannot bring the same id back with another category. This closes the path where moving a field
+  PERSONAL -> JOB would hand its values to readers without `people.personal.read`.
+- **The legitimate write still works:** create = `INSERT … (tenant_id, field_type, category, …)` in
+  `people::custom_fields` (line ~640), covered by the INSERT grant. No app UPDATE sets `category`: `update` sets labels,
+  required, position, options, version; `set_archived` sets archived_at, version. No `ON CONFLICT DO UPDATE` on the table.
+  Seeds (db test registry, permission matrix, restore-drill SQL) only INSERT. Guard test:
+  `the_category_is_locked_and_a_personal_field_belongs_to_the_personal_right` (UPDATE `SET category` -> 42501).
+- Rollback and d0069-1..5 unchanged. Not checked: nothing run here; the API rights change is claude-qa's.
