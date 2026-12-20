@@ -21,6 +21,8 @@ export const PEOPLE_PATHS = {
   /** Dated changes of everybody: what is coming, what could not be done (T-0200). */
   jobChanges: '/people/job-changes',
   workLocations: '/people/work-locations',
+  /** The company's own employee fields (T-0238). */
+  fields: '/people/fields',
   importJisr: '/people/import',
 } as const;
 

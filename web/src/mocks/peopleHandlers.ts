@@ -17,6 +17,7 @@ import type {
   PositionInput,
 } from '@/modules/people/peopleTypes';
 import { unitsWithoutHead, withHead } from './departmentHeads';
+import { createCustomFieldsHandlers, customValues, meetsConditions, readListFields } from './customFieldsMock';
 import { createDraftHandlers } from './draftHandlers';
 import { createEmployeeFileHandlers, errorBody } from './employeeFileHandlers';
 import { type FileDecision, type FilesDb, fileCounts } from './filesHandlers';
@@ -298,14 +299,22 @@ export function createPeopleHandlers(db: PeopleDb = createPeopleDb()): RequestHa
           .map(({ id, employee_code, full_name_ar, full_name_en }) => ({ id, employee_code, full_name_ar, full_name_en })),
       }),
     ),
+    ...createCustomFieldsHandlers(db.customFields, (id) => Boolean(find(id))),
     http.get('*/v1/people/employees', ({ request }) => {
       const url = new URL(request.url);
-      return HttpResponse.json(page(matching(db, url.searchParams).map((e) => summary(db, e)), url));
+      const asked = readListFields(db.customFields, url.searchParams);
+      if (asked instanceof Response) return asked;
+      const found = matching(db, url.searchParams).filter((e) => meetsConditions(db.customFields, e.id, asked.conditions));
+      return HttpResponse.json(page(found.map((e) => ({ ...summary(db, e), custom_values: customValues(db.customFields, e.id, asked.columns) })), url));
     }),
     // Plain text instead of a workbook: the codes of the people and the columns.
     http.get('*/v1/people/employees/xlsx', ({ request }) => {
       const query = new URL(request.url).searchParams;
-      const codes = matching(db, query).map((e) => e.employee_code);
+      const asked = readListFields(db.customFields, query);
+      if (asked instanceof Response) return asked;
+      const codes = matching(db, query)
+        .filter((e) => meetsConditions(db.customFields, e.id, asked.conditions))
+        .map((e) => e.employee_code);
       return new HttpResponse(new Blob([[query.get('columns'), ...codes].join('\n')], { type: 'text/plain' }));
     }),
     ...overviewHandlers(db),

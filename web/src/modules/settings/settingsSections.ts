@@ -65,7 +65,11 @@ export const SECTIONS: readonly SectionDef[] = [
     groups: [],
     changeCode: 'people.employee.write',
     readCodes: ['people.employee.read'],
-    links: [{ id: 'work_locations', href: '/people/work-locations' }],
+    links: [
+      { id: 'work_locations', href: '/people/work-locations' },
+      // The company's own employee fields (T-0238): defined with the file's write right.
+      { id: 'employee_fields', href: '/people/fields' },
+    ],
   },
   {
     section: 'POSITIONS',

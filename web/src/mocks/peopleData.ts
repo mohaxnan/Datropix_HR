@@ -1,6 +1,7 @@
 import { addDays, civilDateToHijri, formatHijriParts, todayCivilDate } from '@datropix/date-utils';
 import type { Contract, DocumentType, Employee, EmploymentEvent, IdentityDocument, OrgUnit, Position } from '@/modules/people/peopleTypes';
 import { MOCK_ME } from './approvalsHandlers';
+import { type CustomFieldsDb, createCustomFieldsDb } from './customFieldsMock';
 import type { DraftDb } from './draftHandlers';
 import { type EmployeeFileDb, createEmployeeFileDb } from './employeeFileHandlers';
 import type { FilesDb } from './filesHandlers';
@@ -84,6 +85,8 @@ export interface PeopleDb {
   memberships: Map<string, string>;
   /** People who are not entered completely yet, and the printed summaries (T-0210). */
   drafts: DraftDb;
+  /** The company's own employee fields and their values (T-0238). */
+  customFields: CustomFieldsDb;
   today: string;
 }
 
@@ -251,6 +254,7 @@ export function createPeopleDb({ count = 32, today = todayCivilDate() }: { count
     heads,
     memberships,
     drafts: { drafts: [], prints: [] },
+    customFields: createCustomFieldsDb(employees.map((employee) => employee.id)),
     today,
   };
 }

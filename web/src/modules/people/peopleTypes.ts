@@ -42,6 +42,10 @@ export interface EmployeeListQuery {
   nationality?: string;
   contract_end_from?: string;
   contract_end_to?: string;
+  /** T-0238: a JSON array of `CustomFieldCondition`. */
+  custom_filters?: string;
+  /** T-0238: field ids, comma-separated, sent back as `custom_values`. */
+  custom_columns?: string;
   limit?: number;
   cursor?: string;
 }
