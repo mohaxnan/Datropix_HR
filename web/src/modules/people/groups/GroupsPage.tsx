@@ -80,7 +80,7 @@ export function GroupsPage() {
                     <Badge tone="warning" icon={TriangleAlertIcon}>
                       {t('groups.nobody')}
                     </Badge>
-                  ) : (
+                  ) : group.member_count === null ? null : (
                     <span className="inline-flex items-center gap-1">
                       <UsersIcon className="size-4" aria-hidden="true" />
                       {t('groups.memberCount', { n: group.member_count })}
