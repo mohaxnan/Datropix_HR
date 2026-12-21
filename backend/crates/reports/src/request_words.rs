@@ -165,6 +165,12 @@ pub(crate) const CODES: &[(&str, &str, &str, &str)] = &[
     ("termination_type", "RETIREMENT", "تقاعد", "Retirement"),
     ("termination_type", "DEATH", "وفاة", "Death"),
     ("termination_type", "ART_80_DISMISSAL", "فصل وفق المادة 80", "Dismissal under Article 80"),
+    // T-0152: the settlement types of the exit case.
+    ("termination_type", "RESIGNATION_ART_87", "استقالة بمكافأة كاملة وفق المادة 87", "Resignation with the full award (Article 87)"),
+    ("termination_type", "ART_77_UNLAWFUL", "إنهاء دون سبب مشروع وفق المادة 77", "Ended without a valid reason (Article 77)"),
+    ("termination_type", "PROBATION", "إنهاء خلال فترة التجربة", "Ended during probation"),
+    ("termination_type", "MUTUAL_AGREEMENT", "إنهاء باتفاق الطرفين", "Ended by mutual agreement"),
+    ("termination_type", "CLOSURE", "إغلاق المنشأة أو إنهاء النشاط", "Closure or end of the activity"),
 ];
 
 #[cfg(test)]
