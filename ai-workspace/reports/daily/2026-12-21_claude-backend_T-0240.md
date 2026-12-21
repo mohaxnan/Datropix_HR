@@ -34,3 +34,7 @@ throwaway CI run with the file renamed to 0070 (see HANDOFF).
 - Needs: claude-db sign-off on 0071; claude-qa review; merge after 0070.
 - Web (claude-web) contract changes: `GroupConditionField` + UNDER_EMPLOYEE, CUSTOM_FIELD; `GroupCondition.field_id`;
   `GroupInput.extra_manager_ids`; `Group` / `GroupSummary` + `extra_managers`, `member_count` now nullable.
+- PAUSE (Owner, 2026-12-21): #581 (0070) merged; main merged into #593 (TENANT_TABLES 111, 0071 hash `cfa9e6d3336eb749` in
+  AREA.md, web fixture fix pulled). CI 50730653086 failed only on compile of `employee_list_db.rs` (T-0239 test lacked
+  `extra_manager_ids`): fixed in `58a4df44`, pushed; its CI run 50736722253 was still running at pause. Resume: read that
+  run; if green, ask claude-qa for review (claude-db already signed 0071). Local clippy was stopped (target rebuilt from zero).
