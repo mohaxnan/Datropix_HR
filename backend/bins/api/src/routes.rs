@@ -31,6 +31,7 @@ pub mod people;
 pub mod people_fields;
 pub mod people_file;
 pub mod people_groups;
+pub mod people_views;
 pub mod reports;
 pub mod roles;
 pub mod settings;
@@ -219,6 +220,7 @@ fn company_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
 fn people_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
     router
         .routes(routes!(people::list_employees, people::create_employee))
+        .routes(routes!(people::count_employees))
         .routes(routes!(people::get_employee, people::update_employee))
         .routes(routes!(people::deactivate_employee))
         .routes(routes!(people::link_employee_user))
@@ -317,6 +319,15 @@ fn people_file_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState
         ))
         .routes(routes!(people_file::update_work_location))
         .routes(routes!(people_file::set_work_location_head))
+        // T-0239: saved views of the employee list.
+        .routes(routes!(
+            people_views::list_employee_views,
+            people_views::create_employee_view
+        ))
+        .routes(routes!(
+            people_views::update_employee_view,
+            people_views::delete_employee_view
+        ))
         // T-0172: employee groups.
         .routes(routes!(
             people_groups::list_employee_groups,

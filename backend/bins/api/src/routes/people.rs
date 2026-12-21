@@ -9,10 +9,15 @@ use access::Caller;
 use axum::extract::State;
 use axum::http::StatusCode;
 use kernel::{CivilDate, PageRequest};
+use people::contracts::ContractType;
 use people::contracts::{Contract, ContractInput, ContractList};
 use people::directory::{UserLink, UserLinkInput};
 use people::documents::{
     ExpiringDocumentPage, IdentityDocument, IdentityDocumentInput, IdentityDocumentList,
+};
+use people::employee_list::{
+    DocumentExpiry, EmployeeCounts, EmployeeListParams, EmployeeSort, EmploymentState,
+    ExpiryDocument, PaymentDetails, UserAccount,
 };
 use people::employees::{
     DeactivateInput, Employee, EmployeeFilter, EmployeeInput, EmployeePage, EmployeeStatus,
@@ -87,11 +92,92 @@ pub struct EmployeeQuery {
     /// Ids of the company's own fields to send as `custom_values` / columns, comma-separated, at most
     /// 20, in this order (T-0238). A PERSONAL field needs `people.personal.read` (403 otherwise).
     pub custom_columns: Option<String>,
+    /// Only employees in this state today (T-0239): ACTIVE (at work), NEW (at work, hired in the
+    /// last 30 days), PROBATION, NOTICE (last working day set, not yet passed), TERMINATED.
+    #[param(inline)]
+    pub employment_state: Option<EmploymentState>,
+    /// Only employees with a document expired / expiring within `expiry_within_days`.
+    #[param(inline)]
+    pub document_expiry: Option<DocumentExpiry>,
+    /// With `document_expiry`: only this document (contract end, national ID / iqama, passport).
+    #[param(inline)]
+    pub expiry_document: Option<ExpiryDocument>,
+    /// The window of `document_expiry` EXPIRING and of the documents count, 1–365 (default 30).
+    #[param(minimum = 1, maximum = 365)]
+    pub expiry_within_days: Option<u32>,
+    /// Only employees with (PRESENT) / without (MISSING) an IBAN on file.
+    #[param(inline)]
+    pub payment_details: Option<PaymentDetails>,
+    /// Only employees whose latest contract is of this type.
+    #[param(inline)]
+    pub contract_type: Option<ContractType>,
+    /// Only employees hired on or after this day (`YYYY-MM-DD`).
+    #[param(value_type = Option<String>, format = Date)]
+    pub hire_date_from: Option<CivilDate>,
+    /// Only employees hired on or before this day (`YYYY-MM-DD`).
+    #[param(value_type = Option<String>, format = Date)]
+    pub hire_date_to: Option<CivilDate>,
+    /// Only today's members of this employee group (400 `group_id` NOT_FOUND for an unknown one).
+    pub group_id: Option<Uuid>,
+    /// Only employees linked (LINKED) / not linked (NONE, never signed in) to a user.
+    #[param(inline)]
+    pub user_account: Option<UserAccount>,
+    /// Column codes to fill beyond the list (comma-separated): MOBILE, PERSONAL_EMAIL, BIRTH_DATE need
+    /// `people.personal.read`; ID_NUMBER, PASSPORT_NUMBER, LEAVING_REASON need `people.employee.read`
+    /// for the whole company (403 otherwise). A page that shows them is audited. Other codes are
+    /// accepted and always filled.
+    pub columns: Option<String>,
+    /// Order by this column code (T-0239): EMPLOYEE_CODE (default), NAME_AR, NAME_EN, STATUS,
+    /// ORG_UNIT, POSITION, MANAGER, WORK_LOCATION, NATIONALITY, GENDER, CONTRACT_TYPE, WORK_EMAIL,
+    /// HIRE_DATE, END_DATE, CONTRACT_END, PROBATION_END, ID_EXPIRY, PASSPORT_EXPIRY (400 `sort`
+    /// INVALID_VALUE otherwise). Empty values last; ties by employee code. A cursor belongs to its
+    /// order (400 `cursor` INVALID_VALUE after a change of order).
+    pub sort: Option<String>,
+    /// With `sort`: largest first.
+    pub descending: Option<bool>,
     /// Page size, 1–200 (default 50).
     #[param(minimum = 1, maximum = 200)]
     pub limit: Option<u32>,
     /// `page.next_cursor` of the previous page; omit for the first page.
     pub cursor: Option<String>,
+}
+
+impl EmployeeQuery {
+    /// The list filter (and the page) these parameters name.
+    fn filter(self) -> Result<(EmployeeFilter, PageRequest), ApiError> {
+        let page = PageRequest::new(self.limit, self.cursor)?;
+        let params = EmployeeListParams {
+            q: self.q,
+            legal_entity_id: self.legal_entity_id,
+            org_unit_id: self.org_unit_id,
+            status: self.status,
+            position_id: self.position_id,
+            manager_id: self.manager_id,
+            work_location_id: self.work_location_id,
+            nationality: self.nationality,
+            contract_end_from: self.contract_end_from,
+            contract_end_to: self.contract_end_to,
+            employment_state: self.employment_state,
+            document_expiry: self.document_expiry,
+            expiry_document: self.expiry_document,
+            expiry_within_days: self.expiry_within_days,
+            payment_details: self.payment_details,
+            contract_type: self.contract_type,
+            hire_date_from: self.hire_date_from,
+            hire_date_to: self.hire_date_to,
+            group_id: self.group_id,
+            user_account: self.user_account,
+            custom_filters: self.custom_filters,
+            custom_columns: self.custom_columns,
+        };
+        let mut filter = params.into_filter(self.columns.as_deref())?;
+        filter.sort = EmployeeSort::parse(
+            "sort",
+            self.sort.as_deref(),
+            self.descending.unwrap_or(false),
+        )?;
+        Ok((filter, page))
+    }
 }
 
 /// Filter of the org unit list.
@@ -161,35 +247,43 @@ pub struct PositionPath {
     operation_id = "listEmployees",
     params(EmployeeQuery),
     responses(
-        (status = 200, description = "A page of employees, by employee code.", body = EmployeePage),
+        (status = 200, description = "A page of employees, by employee code or by `sort`. Needs people.employee.read at any scope: a reader of some employees gets only those (`limited`). Columns asked for with `columns` need their right (403).", body = EmployeePage),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
 pub async fn list_employees(
     State(state): State<AppState>,
     Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
     ApiQuery(query): ApiQuery<EmployeeQuery>,
 ) -> Result<ApiJson<EmployeePage>, ApiError> {
-    let page = PageRequest::new(query.limit, query.cursor)?;
-    let filter = EmployeeFilter {
-        q: query.q,
-        legal_entity_id: query.legal_entity_id,
-        org_unit_id: query.org_unit_id,
-        status: query.status,
-        position_id: query.position_id,
-        manager_id: query.manager_id,
-        work_location_id: query.work_location_id,
-        nationality: query.nationality,
-        contract_end_from: query.contract_end_from,
-        contract_end_to: query.contract_end_to,
-        custom: people::custom_fields::ListQuery::parse(
-            query.custom_filters.as_deref(),
-            query.custom_columns.as_deref(),
-        )?,
-    };
+    let (filter, page) = query.filter()?;
     let caller = caller(&state, principal);
     Ok(ApiJson(
-        people::employees::list(&ctx(&state, &caller), &filter, &page).await?,
+        people::employees::list_audited(&ctx(&state, &caller), &meta, &filter, &page).await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/people/employees/counts",
+    tag = "people",
+    operation_id = "countEmployees",
+    params(EmployeeQuery),
+    responses(
+        (status = 200, description = "How many employees each quick filter finds today (all, active, new, probation, notice, terminated, documents due, active without a user = never signed in) among those the other filters find. `limit`, `cursor`, `columns`, `sort` and `descending` are ignored. Needs people.employee.read at any scope; counts only the employees the reader may read (`limited`).", body = EmployeeCounts),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn count_employees(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiQuery(query): ApiQuery<EmployeeQuery>,
+) -> Result<ApiJson<EmployeeCounts>, ApiError> {
+    let (filter, _) = query.filter()?;
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        people::employees::counts(&ctx(&state, &caller), &filter).await?,
     ))
 }
 

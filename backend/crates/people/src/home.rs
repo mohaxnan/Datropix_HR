@@ -25,7 +25,8 @@ const fn column(column: &'static str) -> SealedText {
         column,
     }
 }
-const PERSONAL_EMAIL: SealedText = column("personal_email_enc");
+/// Also read by the employee list's PERSONAL_EMAIL column (T-0239).
+pub(crate) const PERSONAL_EMAIL: SealedText = column("personal_email_enc");
 const NATIONAL_ADDRESS: SealedText = column("national_address_enc");
 const HOME_COUNTRY_ADDRESS: SealedText = column("home_country_address_enc");
 

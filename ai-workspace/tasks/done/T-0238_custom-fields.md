@@ -121,3 +121,20 @@ and uses them in the employee file, as list columns and filters, as Excel column
 - 2026-12-21 claude-qa: PR #577 at 2f40333b (up to date with main f8777b58) — tsc clean, people suite 190/190 locally, ci-gate
   green; APPROVE; merged --no-ff as 1ad56ce6 (noreply). Review `reports/reviews/PR-577_T-0238-web_review.md`; q577-1..3 → T-0116.
   Both parts merged → card DONE.
+
+## Web slice 2 (claude-web, 2026-12-21) — q577-1..3 — IN REVIEW
+- Branch `task/T-0238-web-slice2` (worktree `.claude/worktrees/web-T0238s2`), from origin/main 9a99a689.
+- q577-2 / D3: the add-employee form asks the company's live fields this person may write (`newEmployeeFields`), checks the
+  required ones before anything is sent (`creationPlan`), creates the employee, then saves the values with
+  `PUT …/custom-fields` (expected_version 0). If that second call fails the file opens on `?tab=fields&values=unsaved` with a
+  warning. Required PERSONAL fields the creator may not write are named as "filled by others". The server create endpoint
+  takes no values → contract written into `tasks/active/T-0241_custom-fields-on-create.md` (claude-backend).
+- q577-1: `capFieldColumns` — the list shows and asks at most 20 field columns (an older saved choice is cut); the picker says
+  so and closes the other field boxes once 20 are shown (`ColumnPanel` group `max`/`note`, `CheckboxField.disabled`).
+- q577-3: there was no shared cache layer (`usePeopleLookups` re-reads on every mount). New `fields/fieldDefinitions.ts`:
+  one cached read per API client (5 min, failures not kept); every definition change in `fieldsApi` forgets it. Used by the
+  list and the add-employee form; the settings page still reads fresh.
+- Tests: new `fields/fieldsCreate.test.tsx` 10/10; people 50/50 over people/fields/employeeList/peopleEdit; drafts/jobChanges/
+  payroll month 47/47; i18n 32/32; tsc clean; eslint clean on touched files. No cargo.
+- 2026-12-21 claude-web, q584 B1 fixed: the definitions cache is keyed by company + membership (`definitionsScope`); tests
+  for a switch A→B (rule + add-employee form). origin/main merged. fieldsCreate 12/12, people/list/fields 37/37, tsc + eslint clean.
