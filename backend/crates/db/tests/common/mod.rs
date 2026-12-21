@@ -49,7 +49,7 @@ macro_rules! sheet_version_cte {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 110] = [
+pub const TENANT_TABLES: [TenantTable; 111] = [
     // T-0113 approvals: parents (type, request) are created in the same statement; codes derive
     // from the user id so the fixture can run once per runtime role in the same tenant.
     TenantTable {
@@ -141,6 +141,12 @@ pub const TENANT_TABLES: [TenantTable; 110] = [
                  'Value ' || left(md5($2::text), 12), 1) RETURNING tenant_id, id) \
                  INSERT INTO employee_field_values (tenant_id, employee_id, field_id, value) \
                  SELECT d.tenant_id, e.id, d.id, 'true'::jsonb FROM d, employees e LIMIT 1",
+    },
+    // T-0239: a saved view of the employee list (name random: the fixture runs once per runtime role).
+    TenantTable {
+        name: "employee_list_views",
+        insert: "INSERT INTO employee_list_views (tenant_id, owner_membership_id, name, columns, filters) \
+                 VALUES ($1, $3, 'View ' || left(md5(random()::text), 12), '{NAME_AR}', '{}'::jsonb)",
     },
     // One row per employee: a new employee of the same tenant comes with it.
     TenantTable {
@@ -1045,6 +1051,9 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          SELECT $1, e.id, d.id, '\"m\"'::jsonb \
          FROM employees e JOIN employee_field_definitions d ON d.tenant_id = e.tenant_id WHERE e.tenant_id = $1",
         "INSERT INTO employee_drafts (tenant_id, created_by_membership_id) VALUES ($1, $3)",
+        // T-0239: one saved view of the employee list.
+        "INSERT INTO employee_list_views (tenant_id, owner_membership_id, name, columns, filters) \
+         VALUES ($1, $3, 'Seed view', '{NAME_AR,HIRE_DATE}', '{\"status\": \"ACTIVE\"}'::jsonb)",
         "INSERT INTO employment_changes (tenant_id, employee_id, effective_date, reason, fields, work_location_id, \
            requested_by_membership_id) \
          SELECT $1, e.id, DATE '2027-01-01', 'Synthetic reason', '{WORK_LOCATION}', l.id, $3 \
