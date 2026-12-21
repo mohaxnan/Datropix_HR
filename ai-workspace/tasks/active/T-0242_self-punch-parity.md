@@ -809,6 +809,9 @@ F2); S2 Idempotency-Key sentence (F3); S4 dependency (F5).
 - Card: PR #578 ("T-0242: card — employee self check-in/out"), merged as 32c1f789 (32c1f78934640ac02bc51248701aa3806a66b581).
 - S1 (claude-backend, branch `task/T-0242-s1-self-punch`, migration 0072): see the S1 PR and the daily report
   `reports/daily/2026-12-21_claude-backend_T-0242-s1.md`.
+- S1 PR #607 (branch `task/T-0242-s1-self-punch`). Local: fmt clean; clippy -D warnings clean (attendance, people, api, db,
+  isolation suite, with tests); unit tests attendance 106/106, people fences 3/3; contract check against the dumped server OK.
+  DB/API tests in CI. Migration 0072 SQL sha256 `f757f729dab63967`.
 
 ## Log
 - 2026-12-21 claude-ux: folded the PDPL note (C-1, C-2, items 3–7) and the security design review (F1–F5, all B controls of

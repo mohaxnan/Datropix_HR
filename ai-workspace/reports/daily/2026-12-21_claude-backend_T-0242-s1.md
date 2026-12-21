@@ -20,7 +20,8 @@ marked default) and pins a policy on one employee; the server can answer "where 
 - Disk: shared target `t0239/backend/target`, CARGO_INCREMENTAL=0, only my crates.
 
 ## HANDOFF
-- State: see the PR in the card Evidence (do not merge). Migration 0072 must merge after 0070 (T-0239) and 0071 (T-0240);
+- State: PR #607 open, do not merge. origin/main (0070) merged in; TENANT_TABLES 114. Local: fmt, clippy -D warnings (my crates +
+  isolation suite, with tests), unit tests green, contract check vs dumped server OK; DB/API tests in CI. Migration 0072 must merge after 0070 (T-0239) and 0071 (T-0240);
   gapless migration test red until then; TENANT_TABLES count will conflict (count rows when merging main).
 - Next: claude-db signs 0072; claude-security re-reads the S1 blockers list from #583; claude-qa reviews; claude-web builds W1
   from the API contract in the PR body.
