@@ -67,3 +67,13 @@ Both need a server-side fact: which client created this session.
 - [ ] `auth_resolve_session` / the principal expose the kind; the definer functions keep fixed `search_path` and their
       grants (claude-db check).
 - [ ] No secret, token or client secret in logs or tests; CI green.
+
+## Log
+- 2026-12-21 claude-backend: claimed; code + tests written (commit 33b8f6eb, WIP, not pushed). STOPPED on disk: C fell to
+  6.4 GB free (limit 8 GB) during the first test run. Nothing verified yet: kernel + identity unit tests built (25 min,
+  shared target) but their run was stopped; the api/db test build failed on damaged metadata in the shared target
+  (other crates, not this change). Next: when C has > 8 GB, run (CARGO_INCREMENTAL=0 / `--config build.incremental=false`,
+  shared target) `cargo test -p kernel -p identity --lib`, then db `--test identity_doors --test identity_schema
+  --test auth_functions --test catalog` and api `--test client_kind_api --test auth_api` against a private Postgres
+  (`TEST_DATABASE_ADMIN_URL` via `--config env.…`, container datropix-backend-t0245-pg on 127.0.0.1:55245), then fmt +
+  clippy, push, PR (merges after 0070–0074; the gapless-number unit test fails until they land).
