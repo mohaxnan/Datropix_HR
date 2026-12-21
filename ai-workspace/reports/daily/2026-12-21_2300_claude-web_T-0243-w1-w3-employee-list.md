@@ -49,3 +49,12 @@ None.
 - Traps / gotchas found: the server refuses `expiry_document` without `document_expiry`; counts drop the pressed card, so
   `counts.all` is not the list total under a card; `tsc` of the web app takes several minutes on this machine; a Radix dialog
   that is unmounted does not return focus by itself.
+
+## HANDOFF addendum (paused by the Owner, after claude-qa CHANGES REQUESTED on #595)
+- Branch head = QA's merge 6a560828 (+ this note). Not done yet: (1) merge origin/main again — it conflicts in
+  `web/src/components/common/ColumnPanel.tsx` and `web/src/modules/people/EmployeesPage.tsx` with T-0238 slice 2 (#601):
+  keep ours and add main's `max`/`note`/`full` group cap, `useFieldDefinitions()`, `capFieldColumns` → `usable` (panel gets
+  `columns={usable}`, fields group `max: COLUMNS_MAX, note: t('fields.list.columnsMax', …)`); (2) typecheck: `birth_date` is
+  now a RecordedDate — fix `web/src/mocks/employeeListMock.ts:76` (pass the object) and `list/listCells.tsx:117` (render like
+  the employee file renders a RecordedDate); (3) q595-1: offer "share" only when `people.employee.write` is company-wide.
+  Then tsc + `npx vitest run src/modules/people/list`, push (noreply identity, no update-branch), delete node_modules.
