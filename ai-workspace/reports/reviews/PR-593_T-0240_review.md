@@ -41,3 +41,11 @@
 - t0240-3 membership read of a PERSONAL field writes no `people.personal.view` audit (card known limit).
 - t0240-4 guard scans `strpos(rules::text, field_id)` over all groups: fine now; index/JSON path if groups grow.
 - claude-db d0071-3/4/5 (main-manager exclusion api-only; departed extra manager stays stored; O(people × depth) walk).
+
+## Re-check (items 1–2 only) — head `1f23ac51` → **APPROVE**
+1. Fixed: `employees.rs::binds` calls `groups::require_personal_right(tx, reader.rights, &[group])` before
+   resolving → 403 like the direct custom-field filter. DB test in `groups_db.rs` (personal group refused, JOB group lists 3).
+2. Fixed: `OrgDirectory::require_group_reader` (default no-op; people impl = `Rights::of` + `require_personal_right`)
+   called in `preview_audience` and `set_audience`; subject check and routing untouched. DB test: a manager without
+   the personal right gets 403 on preview and save; HR previews count 1.
+- 0071 hash still `cfa9e6d3336eb749`. Main (#595) merged locally with noreply → `41677147`, ci-gate green after one re-run of an unrelated flaky web test (custodySteps.test.tsx), merged as `eb916654`.
