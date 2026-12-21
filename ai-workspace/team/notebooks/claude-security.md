@@ -877,3 +877,10 @@
   F4 position/accuracy/mocked are claims; F5 no per-employee legal hold / notice table / data map in code for S4.
 - Lesson: for any "the app vs the web" rule, ask where the server learns which client it is; a header or body field the
   client chooses is not a channel. For binding, check the "absent header" path, not only the "wrong key" path.
+
+## 2026-12-21 — PR #594 T-0244 S1 run summary @ c53fde8f
+- CHANGES REQUIRED (comment 7901740566): a party without `payroll.run.read` got by_item / by_payment_method /
+  previous / change — more than the T-0206 approval request facts (run totals only). Fix: party view withholds
+  those four + `breakdown_withheld: true`. 403/404 ordering, tenant isolation, waiting_for (IN_APPROVAL/RETURNED only), logs: pass.
+- Lesson: "merge buckets below N into other" never holds when a total is also shown — total minus the listed
+  buckets gives the hidden one back. Withhold the breakdown or do complementary suppression, nothing in between.
