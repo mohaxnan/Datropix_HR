@@ -1,0 +1,55 @@
+{%- import lang ~ "/_strings.j2" as s -%}
+{%- set list = purpose == "DIGEST" or (purpose == "NOTICE" and kinds|length > 1) -%}
+{%- set dir = "rtl" if lang == "ar" else "ltr" -%}
+{%- set start = "right" if lang == "ar" else "left" -%}
+{%- set font = "'IBM Plex Sans Arabic', Tahoma, Arial, sans-serif" if lang == "ar" else "'IBM Plex Sans', Arial, Helvetica, sans-serif" -%}
+<!DOCTYPE html>
+<html lang="{{ lang }}" dir="{{ dir }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>{{ s.subject(purpose, period, kinds, total, company) }}</title>
+</head>
+<body dir="{{ dir }}" style="margin:0;padding:0;background-color:#F8FAFC;">
+<div style="display:none;max-height:0;overflow:hidden;mso-hide:all;">{{ s.heading(purpose, period, kinds, total) }}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#F8FAFC;">
+<tr><td align="center" style="padding:24px 12px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" dir="{{ dir }}" style="max-width:560px;background-color:#FFFFFF;border:1px solid #E2E8F0;border-radius:8px;">
+<tr><td dir="{{ dir }}" align="{{ start }}" style="padding:24px;text-align:{{ start }};font-family:{{ font }};font-size:16px;line-height:1.7;color:#0F172A;">
+<p style="margin:0 0 4px;font-size:14px;color:#475569;"><bdi>{{ company }}</bdi></p>
+<h1 style="margin:0 0 16px;font-size:20px;line-height:1.5;font-weight:700;color:#0F172A;">{{ s.heading(purpose, period, kinds, total) }}</h1>
+<p style="margin:0 0 16px;">{{ s.intro(purpose, kinds, total, company) }}</p>
+{%- if list %}
+<ul dir="{{ dir }}" style="margin:0 0 16px;padding-{{ start }}:20px;">
+{%- for k in kinds %}
+<li style="margin:0 0 4px;">{{ s.kind_line(k.code, k.n) }}</li>
+{%- endfor %}
+</ul>
+{%- endif %}
+{%- if purpose != "TEST" %}
+<p style="margin:0 0 20px;font-size:14px;color:#475569;">{{ s.privacy() }}</p>
+{%- endif %}
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 16px;">
+<tr><td style="border-radius:6px;background-color:#0F5E66;">
+<a href="{{ link }}" style="display:inline-block;padding:12px 24px;font-family:{{ font }};font-size:16px;line-height:20px;font-weight:600;color:#FFFFFF;text-decoration:none;border-radius:6px;">{{ s.action(purpose, kinds, total) }}</a>
+</td></tr>
+</table>
+<p style="margin:0 0 4px;font-size:14px;color:#475569;">{{ s.link_fallback() }}</p>
+<p dir="ltr" style="margin:0;font-size:14px;text-align:{{ start }};word-break:break-all;"><a href="{{ link }}" style="color:#0F5E66;">{{ link }}</a></p>
+</td></tr>
+</table>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" dir="{{ dir }}" style="max-width:560px;">
+<tr><td dir="{{ dir }}" align="{{ start }}" style="padding:16px 24px;text-align:{{ start }};font-family:{{ font }};font-size:13px;line-height:1.7;color:#475569;">
+<p style="margin:0 0 8px;">{{ s.reason(purpose, mode, company) }}</p>
+{%- if purpose != "TEST" %}
+<p style="margin:0 0 8px;">{{ s.change() }} <a href="{{ prefs_link }}" style="color:#0F5E66;">{{ s.change_link_text() }}</a></p>
+{%- endif %}
+<p style="margin:0 0 8px;">{{ s.safety() }} {{ s.replies(has_reply_to, company) }}</p>
+<p style="margin:0;">{{ s.sender(product, company) }}</p>
+</td></tr>
+</table>
+</td></tr>
+</table>
+</body>
+</html>

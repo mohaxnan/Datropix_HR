@@ -6,7 +6,7 @@
 
 ## What lives here (and what must not)
 - Text wireframes, states, UI copy (Arabic first + English), RTL and accessibility notes for each screen.
-- NOT here: code, i18n JSON (claude-web generates it from the copy tables), API shapes (contracts/openapi.yaml),
+- NOT here: code (exception: `email-templates/`, the minijinja text catalog of T-0173 that claude-backend copies unchanged), i18n JSON (claude-web generates it from the copy tables), API shapes (contracts/openapi.yaml),
   real personal data (all examples are synthetic — CONSTRAINTS rule 21), any text copied from Jisr (rule 20).
 
 | File | Screens |
@@ -27,6 +27,7 @@
 | [14-payroll-handover-history.md](14-payroll-handover-history.md) | Payroll slice 1: deduction / addition from the employee's file (which month, recalculation guard) · Salary handover sheet (page, A4 PDF, Excel) · Previous salaries in the employee's file · Names in the payroll report Excel (T-0168) |
 | [15-attendance-month-sheet.md](15-attendance-month-sheet.md) | Monthly attendance sheet: exceptions with one action each · bulk decisions · confirm, reopen · differences after confirmation · manager and employee views · print and Excel · payroll gate · deduction settings (T-0149) |
 | [16-pay-the-month.md](16-pay-the-month.md) | Paying the month: payments page with "still due" · record / undo · employee's answer and signed sheet · with the next salary · payment lists · hold, returned transfer · method and checks; statuses, allowed moves, sums (T-0150) |
+| [17-email-notifications.md](17-email-notifications.md) | Notification e-mails (subject, one / grouped / daily / weekly / test, footer) · Company e-mail settings · Mail log + blocked addresses · My e-mail choices · `EMAIL_DELIVERY_FAILING` · every refusal (T-0173 S0). Templates: [email-templates/](email-templates/README.md) (minijinja, copied by claude-backend) |
 
 ---
 
