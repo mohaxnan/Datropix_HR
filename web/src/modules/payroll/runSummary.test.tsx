@@ -31,6 +31,8 @@ function setup({ extra = [] as RequestHandler[], firstRun = false } = {}) {
 const failWith = (status: number, code: string, details: Array<{ field: string; code: string }> = []) =>
   http.get(`*${SUMMARY}`, () => HttpResponse.json({ error: { code, message: 'x', request_id: 'r-1', details } }, { status }));
 
+const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 /** The figure as the page prints it (Latin digits, kept left-to-right). */
 const sar = (halalas: number, signed = false) => formatSar(halalas, { signed });
 
@@ -60,7 +62,7 @@ describe('the run summary on the run page (T-0244 S1)', () => {
     // Every item the server sent, under its group, with the people who have it; the group's total is the server's.
     const items = within(screen.getByRole('region', { name: 'البنود' }));
     for (const item of data.by_item) {
-      const row = items.getByRole('row', { name: new RegExp(`^${item.name_ar} `) });
+      const row = items.getByRole('row', { name: new RegExp(`^${escape(item.name_ar)} `) });
       expect(row).toHaveTextContent(String(item.employee_count));
       expect(row).toHaveTextContent(sar(item.amount));
     }
