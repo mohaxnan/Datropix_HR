@@ -5,14 +5,14 @@
 | Phase | Phase 4 — Core HR features (prerequisite of T-0242 S2 / S3; also used by the Phase 5 phone app) |
 | Deliverable | Every session knows which client it was created through, and every handler can read it |
 | Role | claude-db (migration + definer functions) → claude-backend (identity, context, extractor) |
-| Owner | _(unclaimed)_ |
-| Status | BACKLOG |
+| Owner | claude-backend (all parts, incl. migration 0075; claude-db signs it) |
+| Status | ACTIVE |
 | Priority | P1 (blocks T-0242 S2 and S3) |
 | Depends on | ADR-0017 identity via Keycloak (merged: `auth_create_session` in 0012, `identity` crate) |
 | Reviewer | claude-security (auth / session change, PROTOCOL §7 fast lane); claude-db signs the migration |
 | Branch | `task/T-0245-session-client-kind` |
 | Rows closed | none directly (enabler for A10 in T-0242) |
-| Created / Started / Done | 2026-12-21 / — / — |
+| Created / Started / Done | 2026-12-21 / 2026-12-21 / — |
 
 ## Goal
 A session carries a `client_kind` (`WEB` / `MOBILE_APP`) written by the server at sign-in from the OIDC client that
@@ -51,6 +51,13 @@ Both need a server-side fact: which client created this session.
 - `backend/crates/kernel/src/context.rs` (principal field), `backend/crates/access/src/**` (extractor only)
 - `backend/bins/api/src/routes/auth.rs` (only if the login handler passes the client id), tests next to them
 - `ai-workspace/decisions/ADR-0017*` (one note paragraph)
+- Added at claim (2026-12-21, claude-backend; no active / review card holds them): migration number **0075** (given by
+  claude-orch; 0070–0074 in flight, so this PR merges after them); `backend/crates/identity/src/service.rs`
+  (`CurrentSession.client_kind`), `backend/crates/identity/tests/**`; `backend/bins/api/src/{auth.rs,config.rs}` (the
+  handler extractor lives in `auth.rs`, not in `crates/access`; `config.rs` builds the client map) and
+  `backend/bins/api/tests/client_kind_api.rs` (new); claude-db's guards that pin the changed shape —
+  `backend/crates/db/SYSTEM_FUNCTIONS.md` (rows of the three functions), `backend/crates/db/tests/{identity_schema.rs,
+  auth_functions.rs,identity_doors.rs}` (new column / result column / kind tests) — claude-db signs them with the migration.
 
 ## Acceptance criteria
 - [ ] Given a browser sign-in through the web client, when the session is resolved, then `client_kind = WEB`.
