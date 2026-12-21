@@ -600,7 +600,7 @@ export function runSummaryOf(db: PayrollDb, run: PayrollRun, slips: readonly Pay
   const previousRun = db.runs
     .filter((other) => other.legal_entity_id === run.legal_entity_id && other.status === 'LOCKED' && other.month < run.month)
     .sort((a, b) => b.month.localeCompare(a.month))[0];
-  const base = { run_id: run.id, month: run.month, status: run.status, totals, by_item: columns, by_payment_method };
+  const base = { run_id: run.id, month: run.month, status: run.status, breakdown_withheld: false, totals, by_item: columns, by_payment_method };
   const counts = { included: slips.length, left_out: 0 };
   if (!previousRun) return { ...base, counts, previous: null, change: null };
   const before = db.payslips.get(previousRun.id) ?? [];

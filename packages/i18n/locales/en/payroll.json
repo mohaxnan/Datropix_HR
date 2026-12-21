@@ -2320,6 +2320,7 @@
     "peopleTitle": "Employee changes since {{month}}",
     "peopleNew": "New in this run",
     "peopleRemoved": "No longer in the run",
-    "peopleChanged": "Pay changed"
+    "peopleChanged": "Pay changed",
+    "withheld": "The details are shown only to readers with the payroll right."
   }
 }

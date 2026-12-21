@@ -167,6 +167,24 @@ describe('the run summary states', () => {
     expect(calls).toBe(2);
   });
 
+  it('shows only the totals and counts to an approval party the server withholds the breakdown from', async () => {
+    const api = setup();
+    const data = api.summary();
+    const withheld: Schemas['RunSummary'] = { ...data, breakdown_withheld: true, by_item: [], by_payment_method: [], previous: null, change: null };
+    const client = createMockApiClient([http.get(`*${SUMMARY}`, () => HttpResponse.json(withheld))]);
+    const { user } = renderScreen(<RunSummary run={api.run} outdated={false} />, { client });
+    await openSummary(user);
+    const totals = within(await screen.findByRole('region', { name: 'الإجماليات (ر.س)' }));
+    expect(totals.getByText('صافي الرواتب').nextSibling).toHaveTextContent(sar(data.totals.net));
+    expect(screen.getByRole('region', { name: 'الموظفون' })).toBeInTheDocument();
+    expect(screen.getByText('التفاصيل تظهر لمن لديه صلاحية الرواتب فقط.')).toBeInTheDocument();
+    // No item list, no payment methods, and no comparison block (not even "first run").
+    expect(screen.queryByRole('region', { name: 'البنود' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'طرق الدفع' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'المقارنة بآخر مسير مقفل' })).toBeNull();
+    expect(screen.queryByText(/هذا أول مسير/)).toBeNull();
+  });
+
   it('warns that the figures are old when the run changed after the calculation', async () => {
     const api = setup();
     const client = createMockApiClient([http.get(`*${SUMMARY}`, () => HttpResponse.json(api.summary()))]);

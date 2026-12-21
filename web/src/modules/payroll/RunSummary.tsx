@@ -121,9 +121,16 @@ function SummaryBody({ summary, outdated }: { summary: RunSummaryData; outdated:
       ) : null}
       <div className={cn('flex flex-col gap-6', outdated && 'text-muted-foreground')}>
         <SummaryTotals totals={summary.totals} counts={summary.counts} />
-        <SummaryItems items={summary.by_item} totals={summary.totals} />
-        <SummaryMethods methods={summary.by_payment_method} />
-        <SummaryComparison summary={summary} />
+        {/* A reader who is only a party to the run's approval gets totals and counts (the server leaves the rest out). */}
+        {summary.breakdown_withheld ? (
+          <p className="text-sm text-muted-foreground">{t('runSummary.withheld')}</p>
+        ) : (
+          <>
+            <SummaryItems items={summary.by_item} totals={summary.totals} />
+            <SummaryMethods methods={summary.by_payment_method} />
+            <SummaryComparison summary={summary} />
+          </>
+        )}
       </div>
     </>
   );
