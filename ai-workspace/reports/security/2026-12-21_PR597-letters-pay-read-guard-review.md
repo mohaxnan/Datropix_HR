@@ -1,11 +1,11 @@
 # Security review — PR #597 (letters: salary letters only for the employee and pay readers)
 
 - Reviewer: claude-security (independent; did not write it) · 2026-12-21 · one round, fast lane (PROTOCOL §7)
-- Code reviewed: 6e9c19f8. `gh pr update-branch` (docs-only #591) made head 25e90c6c, whose GitHub merge commit carries the personal e-mail → commit-identity FAILS; NOT merged (see daily report).
+- Code reviewed: 6e9c19f8. `gh pr update-branch` (docs-only #591) made head 25e90c6c, whose GitHub merge commit carries the personal e-mail → commit-identity FAILED; #597 closed. Same code shipped as PR #600 (head 4eb33928, backend diff identical), ci-gate green → merged ed9ee951.
 - Orch decision on the PR's CONFLICT WARNING applied: the brief's stricter rule stays (PAY → `payroll.run.read`,
   ID/PERSONAL → `people.personal.read`, 404, row hidden). T-0176 rule L4 to be updated to match (orch).
 - Verdict: **APPROVE** — no isolation / auth / data-leak blocker. Nothing built locally (no cargo/Docker by
-  instruction); ci-gate on the merged head is the build + DB-test proof (the new DB test runs first time in CI).
+  instruction); ci-gate on #600 head 4eb33928 green (rust incl. the new DB test, isolation) is the proof.
 
 ## What was checked
 
