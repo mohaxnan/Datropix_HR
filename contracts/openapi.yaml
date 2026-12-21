@@ -16063,22 +16063,20 @@ components:
           type: [ integer, "null" ]
           format: int32
         event_rule:
-          oneOf:
-            - type: "null"
-            - $ref: "#/components/schemas/EventRule"
+          $ref: "#/components/schemas/EventRule"
           description: |-
-            Omit (or null) = as the version in force on `effective_from` (T-0178; the same for the fields below). A
+            Omit = as the version in force on `effective_from` (T-0178; the same for the fields below). A
             statutory type: 400 `BELOW_STATUTORY_MINIMUM` on every field that gives less than its `floor`.
         event_window_days:
           type: [ integer, "null" ]
           format: int32
           description: 1–366; null = no window. Omit = as the version before.
         self_service:
-          type: [ boolean, "null" ]
+          type: boolean
         private:
-          type: [ boolean, "null" ]
+          type: boolean
         min_notice_days:
-          type: [ integer, "null" ]
+          type: integer
           format: int32
           description: 0–90.
         law_ref:

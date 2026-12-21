@@ -198,18 +198,22 @@ pub struct LeaveTypeVersionInput {
     /// 0–366: a paper must come with a request of more counted days than this (0 = always). Omit =
     /// never, also when the version before had a rule.
     pub paper_after_days: Option<i32>,
-    /// Omit (or null) = as the version in force on `effective_from` (T-0178; the same for the fields below).
+    /// Omit = as the version in force on `effective_from` (T-0178; the same for the fields below).
+    #[cfg_attr(feature = "openapi", schema(value_type = EventRule))]
     #[serde(default)]
     pub event_rule: Option<EventRule>,
     /// 1–366; null = no window. Omit = as the version before.
     #[cfg_attr(feature = "openapi", schema(value_type = Option<i32>))]
     #[serde(default, deserialize_with = "present")]
     pub event_window_days: Option<Option<i32>>,
+    #[cfg_attr(feature = "openapi", schema(value_type = bool))]
     #[serde(default)]
     pub self_service: Option<bool>,
+    #[cfg_attr(feature = "openapi", schema(value_type = bool))]
     #[serde(default)]
     pub private: Option<bool>,
     /// 0–90.
+    #[cfg_attr(feature = "openapi", schema(value_type = i32))]
     #[serde(default)]
     pub min_notice_days: Option<i32>,
     /// 1–60 characters; null = none. Omit = as the version before.

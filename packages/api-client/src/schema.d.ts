@@ -9614,7 +9614,7 @@ export interface components {
             error: components["schemas"]["ErrorBody"];
         };
         /**
-         * @description Whether a request of a type carries the date of its event (T-0178). NONE: no event date (one sent is refused). OPTIONAL: may be given (marriage, exam). REQUIRED: no request without it (death, birth).
+         * @description Whether a request of a type carries the date of its event (T-0178). NONE: no event date (one sent along is kept, nothing is checked). OPTIONAL: may be given (marriage, exam). REQUIRED: no request without it (death, birth).
          * @enum {string}
          */
         EventRule: "NONE" | "OPTIONAL" | "REQUIRED";
@@ -10567,8 +10567,7 @@ export interface components {
             end_date: components["schemas"]["CivilDate"];
             /**
              * @description The date of the event the leave belongs to (death, birth or expected birth, marriage, exam; T-0178). 400
-             *     `event_date` REQUIRED for a type with `event_rule` REQUIRED, NOT_EXPECTED for a type with NONE, OUT_OF_RANGE
-             *     more than a year after the start. With it: `start_date` BEFORE_EVENT, TOO_EARLY (maternity: 4 weeks before),
+             *     `event_date` REQUIRED for a type with `event_rule` REQUIRED, OUT_OF_RANGE more than a year after the start. With it: `start_date` BEFORE_EVENT, TOO_EARLY (maternity: 4 weeks before),
              *     NOT_EVENT_DATE (Iddah), NOT_AFTER_PREVIOUS (an extension or newborn care starts the day after the leave it
              *     follows); `end_date` OUTSIDE_EVENT_WINDOW (paternity: 7 days from the birth), MANDATORY_AFTER_BIRTH (maternity
              *     covers 42 days from the birth), ABOVE_MAX_DAYS (84 maternity days, or the unpaid extension, per birth);
@@ -10787,10 +10786,10 @@ export interface components {
             effective_from: components["schemas"]["CivilDate"];
             enabled: boolean;
             /**
-             * @description Omit (or null) = as the version in force on `effective_from` (T-0178; the same for the fields below). A
-             *     statutory type: 422 `BELOW_STATUTORY_MINIMUM` on every field that gives less than its `floor`.
+             * @description Omit = as the version in force on `effective_from` (T-0178; the same for the fields below). A
+             *     statutory type: 400 `BELOW_STATUTORY_MINIMUM` on every field that gives less than its `floor`.
              */
-            event_rule?: null | components["schemas"]["EventRule"];
+            event_rule?: components["schemas"]["EventRule"];
             /**
              * Format: int32
              * @description 1–366; null = no window. Omit = as the version before.
@@ -10807,7 +10806,7 @@ export interface components {
              * Format: int32
              * @description 0–90.
              */
-            min_notice_days?: number | null;
+            min_notice_days?: number;
             /** Format: int32 */
             min_service_days: number;
             name_ar: string;
@@ -10821,8 +10820,8 @@ export interface components {
             /** Format: int32 */
             pay_bp: number;
             pay_tiers?: components["schemas"]["PayTier"][] | null;
-            private?: boolean | null;
-            self_service?: boolean | null;
+            private?: boolean;
+            self_service?: boolean;
             /** Format: int32 */
             threshold_years?: number | null;
         };

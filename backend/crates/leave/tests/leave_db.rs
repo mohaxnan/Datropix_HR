@@ -1684,7 +1684,6 @@ async fn maternity_follows_the_law_and_its_extension_adds_the_days_a_late_birth_
     let submit = |request: LeaveRequestInput| {
         let leave = w.leave.clone();
         let hr = w.hr;
-        let meta = meta.clone();
         async move { leave::requests::submit(&leave, &caller(&hr), &meta, &request).await }
     };
     let without = input(her, "maternity", plus(expected, -28), plus(expected, 55));
