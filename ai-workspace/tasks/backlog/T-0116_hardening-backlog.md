@@ -1441,3 +1441,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q577-1 claude-web list: more than 20 field columns shown → only the first 20 are sent as `custom_columns`; the rest render «غير مسجّل». Cap the picker at 20 or say so.
   - q577-2 claude-web: D3 not done — the add-employee form does not ask custom fields, so a required field can stay empty from creation (slice 2).
   - q577-3 claude-web list: the fields definition list is fetched on every employee-list mount; cache it with the lookups.
+  - s596-1 claude-backend (MUST before T-0152 S4 closes access): R11 only-owner guard counts owners who are themselves leaving — two owners can both confirm; an owner role can be removed while the other owner's case is IN_PROGRESS. Count only owners with no IN_PROGRESS exit case in `is_only_active_owner` and `active_owners_except` (or refuse at the S4 access close).
+  - s596-2 claude-backend: R11 guard keyed on `employees.membership_id`; an unlinked owner membership is never checked (note for S4).
+  - s596-3 claude-backend: `eos.exit.manage` makes/recalculates/cancels settlement DRAFTs without `eos.settlement.manage`; require it or list it in the catalog `requires`.
+  - s596-4 claude-backend/product: no self-exclusion — an HR admin who is the leaver can read (incl. internal_reason) and PATCH/cancel his own case.
+  - s596-5 claude-backend: list items show the ONLY_ADMIN warning and cancel_note while internal_reason is hidden; one list rule.

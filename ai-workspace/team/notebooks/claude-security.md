@@ -877,3 +877,10 @@
   F4 position/accuracy/mocked are claims; F5 no per-employee legal hold / notice table / data map in code for S4.
 - Lesson: for any "the app vs the web" rule, ask where the server learns which client it is; a header or body field the
   client chooses is not a channel. For binding, check the "absent header" path, not only the "wrong key" path.
+
+## 7z28. 2026-12-21 — PR #596 T-0152 S1 exit cases (read-only review)
+- APPROVE (security) @ 09918f71; no blocker. Records branch `records/security-pr596-review`.
+- s596-1 (before S4): R11 guard counts owners who are themselves leaving → two owners can both confirm.
+- CI red (not security): isolation sql3 positive control trips the version+1 trigger; node mock TS2345.
+- Lesson: a "last X" guard is only right if it counts X that are not themselves on the way out; serializing the
+  check (advisory lock) does not help when the guarded action does not change the counted set.
