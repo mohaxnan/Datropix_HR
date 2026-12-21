@@ -4446,6 +4446,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/people/work-locations/{work_location_id}/fence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["setWorkLocationFence"];
+        post?: never;
+        delete: operations["clearWorkLocationFence"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/people/work-locations/{work_location_id}/head": {
         parameters: {
             query?: never;
@@ -5540,6 +5556,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/time/employees/{employee_id}/punch-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["setEmployeePunchPolicy"];
+        post?: never;
+        delete: operations["clearEmployeePunchPolicy"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/employees/{employee_id}/punch-policy/effective": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getEffectivePunchPolicy"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/time/overtime-requests": {
         parameters: {
             query?: never;
@@ -5792,6 +5840,38 @@ export interface paths {
          */
         post: operations["orderTimePolicies"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/punch-location-groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listPunchLocationGroups"];
+        put?: never;
+        post: operations["createPunchLocationGroup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/punch-location-groups/{group_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getPunchLocationGroup"];
+        put: operations["updatePunchLocationGroup"];
+        post?: never;
+        delete: operations["deletePunchLocationGroup"];
         options?: never;
         head?: never;
         patch?: never;
@@ -6777,6 +6857,19 @@ export interface components {
             disabled_kinds?: components["schemas"]["NotificationKind"][];
             /** @description Days before an expiry / contract end / probation end at which HR and the direct manager are alerted (1–5 distinct values, each 1–365; default 60, 30, 7). An alert also comes on the date itself. */
             lead_days: number[];
+        };
+        /** @description A fenced place where the employee may punch himself. */
+        AllowedPunchLocation: {
+            /** Format: uuid */
+            id: string;
+            /** @description Fence centre, WGS84 degrees as text with 6 decimals. */
+            latitude: string;
+            longitude: string;
+            name_ar: string;
+            name_en: string;
+            /** Format: int32 */
+            radius_m: number;
+            side: components["schemas"]["PunchSide"];
         };
         /** @description Requests waiting for you (your approvals inbox) and how many are past their step due time. */
         ApprovalCounts: {
@@ -8680,6 +8773,30 @@ export interface components {
             /** Format: uuid */
             policy_id: string | null;
             rules: components["schemas"]["PunchCorrectionRules"];
+        };
+        /** @description The location policy that applies to one employee now (T-0242). */
+        EffectivePunchPolicy: {
+            channels: components["schemas"]["PunchChannel"][];
+            /** Format: uuid */
+            employee_id: string;
+            /**
+             * Format: uuid
+             * @description LOCATION_GROUP only.
+             */
+            location_group_id: string | null;
+            /** @description The fenced places he may punch at (ANYWHERE: every fence, used to flag punches outside them). SCHEDULE: the work location on his record until the self-punch slice. Empty for BLOCKED. */
+            locations: components["schemas"]["AllowedPunchLocation"][];
+            mode: components["schemas"]["PunchLocationMode"];
+            /** @description True for SCHEDULE without any place for him. */
+            no_place_today: boolean;
+            /**
+             * Format: int32
+             * @description The version of his own policy (send it to change or remove it); null when he has none.
+             */
+            override_version: number | null;
+            /** @description Null with BUILT_IN. */
+            policy: null | components["schemas"]["PunchPolicyRef"];
+            source: components["schemas"]["PunchPolicySource"];
         };
         EffectiveScope: {
             kind: components["schemas"]["EffectiveScopeKind"];
@@ -13707,6 +13824,11 @@ export interface components {
             /** @description e.g. `fields[2].options`, `chains[<id>].condition`, `audience`. */
             path: string;
         };
+        /**
+         * @description MOBILE = the phone app; WEB = the browser.
+         * @enum {string}
+         */
+        PunchChannel: "MOBILE" | "WEB";
         PunchCorrectionRules: {
             /**
              * Format: int64
@@ -13754,10 +13876,99 @@ export interface components {
             note?: string | null;
             punched_at: components["schemas"]["Timestamp"];
         };
+        /** @description A named set of work locations for LOCATION_GROUP policies (T-0242). */
+        PunchLocationGroup: {
+            /** @description Check-in places (empty without `separate_in_out`). */
+            check_in_location_ids: string[];
+            /** @description Check-out places (empty without `separate_in_out`). */
+            check_out_location_ids: string[];
+            created_at: components["schemas"]["Timestamp"];
+            /** Format: uuid */
+            id: string;
+            /** @description The one list (empty with `separate_in_out`). */
+            location_ids: string[];
+            name_ar: string;
+            name_en: string;
+            /**
+             * Format: int64
+             * @description Location policies that name it; it cannot be deleted while one does.
+             */
+            policy_count: number;
+            /** @description One list for check-in and another for check-out. */
+            separate_in_out: boolean;
+            updated_at: components["schemas"]["Timestamp"];
+            /**
+             * Format: int32
+             * @description Send it back as `expected_version` to change or delete it.
+             */
+            version: number;
+        };
+        /** @description A new location group, or the whole of a changed one. */
+        PunchLocationGroupInput: {
+            /** @description With `separate_in_out`: 1–500 locations; without it: absent or empty. */
+            check_in_location_ids?: string[];
+            /** @description With `separate_in_out`: 1–500 locations; without it: absent or empty. */
+            check_out_location_ids?: string[];
+            /**
+             * Format: int32
+             * @description Required to change: the `version` you read. Ignored on create.
+             */
+            expected_version?: number | null;
+            /** @description Without `separate_in_out`: 1–500 locations; with it: absent or empty. */
+            location_ids?: string[];
+            /** @description 1–100 characters, unique in the company. */
+            name_ar: string;
+            /** @description 1–100 characters, unique in the company. */
+            name_en: string;
+            separate_in_out: boolean;
+        };
+        PunchLocationGroupList: {
+            /** @description By Arabic name. */
+            items: components["schemas"]["PunchLocationGroup"][];
+        };
+        /**
+         * @description From where a self-punch is accepted. SCHEDULE = inside the fence of the day's place; ANY_COMPANY_LOCATION = inside any active fence; ANYWHERE = anywhere, outside every fence flagged OUTSIDE_FENCE; BLOCKED = no self-punch; LOCATION_GROUP = inside a fence of the named group.
+         * @enum {string}
+         */
+        PunchLocationMode: "SCHEDULE" | "ANY_COMPANY_LOCATION" | "ANYWHERE" | "BLOCKED" | "LOCATION_GROUP";
+        /** @description The rules of a PUNCH_LOCATION policy (T-0242). */
+        PunchLocationRules: {
+            /** @description At least one, each once, unless the mode is BLOCKED. A new policy on the screen starts with MOBILE only. */
+            channels: components["schemas"]["PunchChannel"][];
+            /**
+             * Format: uuid
+             * @description The location group: only and always with LOCATION_GROUP.
+             */
+            location_group_id: string | null;
+            mode: components["schemas"]["PunchLocationMode"];
+        };
         PunchPage: {
             items: components["schemas"]["PunchRecord"][];
             page: components["schemas"]["PageInfo"];
         };
+        /** @description Pin one PUNCH_LOCATION policy on one employee, whatever the order. */
+        PunchPolicyOverrideInput: {
+            /**
+             * Format: int32
+             * @description The `override_version` you read; null when he has no own policy yet.
+             */
+            expected_version: number | null;
+            /**
+             * Format: uuid
+             * @description A PUNCH_LOCATION policy of this company.
+             */
+            policy_id: string;
+        };
+        PunchPolicyRef: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        /**
+         * @description Where the effective location policy comes from: OVERRIDE = named for him; ORDER = the first policy in the order that covers him; DEFAULT = the company's default location policy; BUILT_IN = no location policy, nobody punches himself.
+         * @enum {string}
+         */
+        PunchPolicySource: "OVERRIDE" | "ORDER" | "DEFAULT" | "BUILT_IN";
         PunchRecord: {
             created_at: components["schemas"]["Timestamp"];
             direction: components["schemas"]["PunchDirection"];
@@ -13772,6 +13983,11 @@ export interface components {
             recorded_by_membership_id: string | null;
             source: components["schemas"]["PunchSource"];
         };
+        /**
+         * @description For which direction a place counts: IN = check-in only, OUT = check-out only, BOTH.
+         * @enum {string}
+         */
+        PunchSide: "IN" | "OUT" | "BOTH";
         /** @enum {string} */
         PunchSource: "MANUAL" | "IMPORT";
         /** @description A qualification of an employee. */
@@ -17082,6 +17298,8 @@ export interface components {
             excuse: components["schemas"]["ExcuseRules"] | null;
             /** Format: uuid */
             id: string;
+            /** @description PUNCH_LOCATION only: the policy of every employee no policy covers (new hires included); exactly one per company. Always sent. */
+            is_default?: boolean;
             kind: components["schemas"]["TimePolicyKind"];
             name: string;
             /** @description Org units it covers, with their sub-units. */
@@ -17093,6 +17311,8 @@ export interface components {
              */
             position: number;
             punch_correction: components["schemas"]["PunchCorrectionRules"] | null;
+            /** @description The rules of a PUNCH_LOCATION policy (T-0242). Always sent. */
+            punch_location?: components["schemas"]["PunchLocationRules"] | null;
             updated_at: components["schemas"]["Timestamp"];
             /**
              * Format: int32
@@ -17111,6 +17331,8 @@ export interface components {
              * @description Required to change: the `version` you read. Ignored on create.
              */
             expected_version?: number | null;
+            /** @description PUNCH_LOCATION only. True makes it the default location policy and clears the mark on the one before; false on the default is refused (mark another one instead); absent = unchanged (create: not the default). */
+            is_default?: boolean | null;
             /** @description Cannot change once created. */
             kind: components["schemas"]["TimePolicyKind"];
             /** @description 1–100 characters, unique among the policies of the kind. */
@@ -17121,12 +17343,14 @@ export interface components {
             overtime?: components["schemas"]["OvertimeRules"] | null;
             /** @description Required for PUNCH_CORRECTION, otherwise absent. */
             punch_correction?: components["schemas"]["PunchCorrectionRules"] | null;
+            /** @description Required for PUNCH_LOCATION, otherwise absent (T-0242). */
+            punch_location?: components["schemas"]["PunchLocationRules"] | null;
         };
         /**
          * @description EXCUSE = permission to be away for part of a day or a whole day.
          * @enum {string}
          */
-        TimePolicyKind: "OVERTIME" | "EXCUSE" | "PUNCH_CORRECTION";
+        TimePolicyKind: "OVERTIME" | "EXCUSE" | "PUNCH_CORRECTION" | "PUNCH_LOCATION";
         TimePolicyList: {
             /** @description In position order: the first one that covers an employee wins. */
             items: components["schemas"]["TimePolicy"][];
@@ -17580,6 +17804,8 @@ export interface components {
             active_employee_count: number;
             city: string | null;
             code: string | null;
+            /** @description The geofence for self check-in / check-out (T-0242); null = none, so self-punches never match it. Always sent. */
+            fence?: null | components["schemas"]["WorkLocationFence"];
             /** @description The manager of the location (approval step BRANCH_MANAGER, T-0236); null = none. Same shape as the head of an org unit. Always sent. */
             head?: null | components["schemas"]["OrgUnitHead"];
             /** Format: uuid */
@@ -17592,6 +17818,35 @@ export interface components {
              * @description +1 on every change (fields or manager). Always sent; a manager change names it.
              */
             version?: number;
+        };
+        /** @description The geofence of a work location (T-0242). */
+        WorkLocationFence: {
+            /** @description Centre, WGS84 degrees as text with 6 decimals, e.g. "24.713600". */
+            latitude: string;
+            /** @description Centre, WGS84 degrees as text with 6 decimals, e.g. "46.675300". */
+            longitude: string;
+            /**
+             * Format: int32
+             * @description 50–5000 metres. A punch at exactly this distance is inside.
+             */
+            radius_m: number;
+        };
+        /** @description Set or move the geofence of a work location. */
+        WorkLocationFenceInput: {
+            /**
+             * Format: int32
+             * @description The `version` of the location the person saw.
+             */
+            expected_version: number;
+            /** @description WGS84 degrees as text, −90..90, e.g. "24.7136"; more than 6 decimals are rounded to 6. */
+            latitude: string;
+            /** @description WGS84 degrees as text, −180..180, e.g. "46.6753"; more than 6 decimals are rounded to 6. */
+            longitude: string;
+            /**
+             * Format: int32
+             * @description 50–5000 metres (the screen proposes 150).
+             */
+            radius_m: number;
         };
         /** @description Set (or with a null `employee_id`, clear) the manager of a work location (T-0236). */
         WorkLocationHeadInput: {
@@ -28929,6 +29184,75 @@ export interface operations {
             };
         };
     };
+    setWorkLocationFence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_location_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkLocationFenceInput"];
+            };
+        };
+        responses: {
+            /** @description The work location with its geofence for self check-in / check-out (T-0242); version + 1 when something changed; new punches only. Needs people.employee.write for the whole company. 404 unknown location; 409 `expected_version` STALE_VERSION; 400 `latitude` / `longitude` INVALID_VALUE, `radius_m` OUT_OF_RANGE (50-5000). Audited without coordinates. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkLocation"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    clearWorkLocationFence: {
+        parameters: {
+            query: {
+                /** @description The `version` of the location you read. */
+                expected_version: number;
+            };
+            header?: never;
+            path: {
+                work_location_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The work location without a geofence; it no longer matches self-punches (T-0242). Needs people.employee.write for the whole company. 404 unknown location; 409 `expected_version` STALE_VERSION. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkLocation"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     setWorkLocationHead: {
         parameters: {
             query?: never;
@@ -31451,6 +31775,106 @@ export interface operations {
             };
         };
     };
+    setEmployeePunchPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PunchPolicyOverrideInput"];
+            };
+        };
+        responses: {
+            /** @description His effective location policy, the one named here whatever the order. Needs `time.shift.manage`. 404 unknown employee; 400 `policy_id` UNKNOWN_ID (not a PUNCH_LOCATION policy of this company); 409 `expected_version` STALE_VERSION (null while he has one, or a number while he has none). Audited with ids only. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EffectivePunchPolicy"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    clearEmployeePunchPolicy: {
+        parameters: {
+            query: {
+                /** @description The `override_version` you read. */
+                expected_version: number;
+            };
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description His effective location policy, from the order again. Needs `time.shift.manage`. 404 unknown employee or no own policy; 409 `expected_version` STALE_VERSION. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EffectivePunchPolicy"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getEffectivePunchPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The location policy that applies to him now (OVERRIDE, ORDER, DEFAULT or BUILT_IN = blocked), its mode, channels and the fenced places he may punch at. Needs `time.attendance.read` covering him (his own included); 404 unknown or out of reach. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EffectivePunchPolicy"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listOvertimeRequests: {
         parameters: {
             query?: {
@@ -31818,7 +32242,7 @@ export interface operations {
     listTimePolicies: {
         parameters: {
             query: {
-                kind: "OVERTIME" | "EXCUSE" | "PUNCH_CORRECTION";
+                kind: "OVERTIME" | "EXCUSE" | "PUNCH_CORRECTION" | "PUNCH_LOCATION";
             };
             header?: never;
             path?: never;
@@ -32029,6 +32453,166 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["TimePolicyList"];
                 };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listPunchLocationGroups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The company's location groups by Arabic name. Needs a company-wide `time.attendance.read`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PunchLocationGroupList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createPunchLocationGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PunchLocationGroupInput"];
+            };
+        };
+        responses: {
+            /** @description The group. Needs `time.shift.manage`. 400 `name_ar` / `name_en` INVALID_LENGTH; `location_ids` / `check_in_location_ids` / `check_out_location_ids` REQUIRED / NOT_ALLOWED / TOO_MANY / UNKNOWN_ID. 409 `name_ar` / `name_en` NAME_TAKEN; `name_ar` TOO_MANY. Audited. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PunchLocationGroup"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getPunchLocationGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The group. Needs a company-wide `time.attendance.read`. 404 unknown id. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PunchLocationGroup"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updatePunchLocationGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PunchLocationGroupInput"];
+            };
+        };
+        responses: {
+            /** @description The changed group; policies that name it read it from the next punch on. Needs `time.shift.manage`. The refusals of create, and 400 `expected_version` REQUIRED; 409 `expected_version` STALE_VERSION. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PunchLocationGroup"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deletePunchLocationGroup: {
+        parameters: {
+            query: {
+                /** @description The `version` you read. */
+                expected_version: number;
+            };
+            header?: never;
+            path: {
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. Needs `time.shift.manage`. 409 `id` IN_USE (a location policy names it); 409 `expected_version` STALE_VERSION. Audited. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Any error, in the standard error format. */
             default: {
