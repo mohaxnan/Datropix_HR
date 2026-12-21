@@ -2,44 +2,242 @@
 
 | Field | Value |
 |-------|-------|
-| Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md`, Requests slice 1 |
+| Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md`, Requests slice 1 (row 7) |
 | Deliverable | The end result under Goal, usable from start to finish |
-| Role | claude-ux (short spec) → claude-db → claude-backend → claude-web |
+| Role | claude-ux (short spec, S0) → claude-db → claude-backend → claude-web |
 | Owner | _(unclaimed)_ |
-| Status | BACKLOG |
+| Status | BACKLOG — **build-ready** (slices below; S1 can start now) |
 | Priority | P1 |
-| Depends on | — (the letters module is merged) |
-| Reviewer | claude-qa |
-| Branch | task/T-0176-own-letter-templates |
+| Depends on | S1–S4: nothing open (the letters module T-0123 is merged). S5 (stamp and signature images) waits for T-0111 F3 (files crate owners, in review PR #419). Shares `contracts/openapi.yaml` and the `approvals` web facts with other cards: one at a time. |
+| Reviewer | claude-qa (each slice) · claude-db signs each migration · **claude-security on S1 (template safety, field classes) and S2 (who opens a PDF)** |
+| Branch | task/T-0176-<slice>, for example task/T-0176-s1-kinds-and-versions |
 | Created / Started / Done | 2026-12-15 / — / — |
 
 ## Goal
-HR writes a new letter, for example a training letter, drops in fields like name and job, sees the finished page, and from then on employees can request it.
+HR writes a new letter, for example a training letter, drops in fields like name and job, sees the finished page, and
+from then on employees can request it.
 
-## Scope
-In:
-- New template with Arabic and English name and text; today there are five fixed letters whose text can be edited.
-- Fields picked from a list: name, job, unit, hire date, salary, and the request's own answers.
-- Preview with an invented employee before publishing.
-- Who may request it, and whether it needs approval.
-- Versions: a letter already issued keeps its text and its verification code.
-- Stop a template; used ones are never deleted.
+## What exists today (read at origin/main 2bc6a78e, migrations up to 0069)
+- `letters` crate (T-0123, migration 0023): five fixed types (`LetterType` enum: `SALARY_CERTIFICATE`, `EXPERIENCE`,
+  `NOC`, `EMBASSY`, `SALARY_TRANSFER`; `hr_letters.letter_type` and `letter_templates.letter_type` have a CHECK on
+  these five). One editable template per type and language (`letter_templates`, UNIQUE (tenant, type, language)),
+  edited IN PLACE by `PUT /v1/letters/templates/{letter_type}/{language}`: there are no versions.
+- A template is plain text with `{{placeholder}}` tokens from a fixed list (`templates::PLACEHOLDERS`: names, code,
+  honorific, nationality, job title, hire date, service end, contract type, salary basic / housing / other / total,
+  company name, addressee, purpose, letter date, and the `{{gender:…|…}}` switch). Unknown tokens are refused on
+  save. `templates::fill` replaces tokens once; the filled text goes to the Typst layout `letter.typ` as a STRING
+  input (`documents::render_pdf`, sealed world: no files, no packages, no `datetime.today()`), so tenant text is
+  typeset as text and cannot run. This is the safety the card needs; keep it.
+- Request (`letters::request`): the row + an approvals request of type `letter` in one transaction; facts sent to the
+  approvals engine are `letter_type` and `language` only (T-0194). The default chain is one HR-admin role step, and
+  the company changes it in the approvals designer, where conditions can read `request.letter_type`
+  (`approvals/src/kinds.rs` `condition_facts`). Chains also support AUTO_APPROVE steps. So no approver is fixed.
+- Issue (`decision.rs`, worker job `letters.letter.decided`): APPROVED → render with the template **as it is now** and
+  people data as of today, store PDF + SHA-256 + verification hash, `ISSUED`, in-app notice `LETTER_READY`. The job
+  writes **no audit row** for the issue. Printed reference = `HR-` + 8 hex of the letter id (no numbering).
+- Dates print `DD/MM/YYYY` Gregorian only. The backend has **no Hijri conversion** (`kernel::dates` keeps a Hijri
+  value as written; T-0012 put conversion in the web package `@datropix/date-utils` via `Intl` `islamic-umalqura`).
+- Who may open a PDF: `letters.letter.read` scoped on the employee. That right is held by every default role,
+  MANAGER with team scope: **a manager can download a salary certificate of his team today** (issue
+  `reports/issues/2026-12-21_1700_letters-manager-reads-salary-pdf.md`; S2 fixes it by field classes, L4).
+- Public verify (`letters_verify` door): valid, type, issue date only. Unchanged by this card.
+- Web: `web/src/modules/letters/` (`LetterTemplatesPage.tsx`, `RequestLetterDialog.tsx`, `LettersPages.tsx`,
+  `VerifyLetterPage.tsx`).
 
-Out (do NOT do here):
-- Stamp and signature images (T-0111); electronic signature; documents uploaded from Word.
+## Rules (all slices)
+- **L1 Kinds.** A letter kind has a code: the five built-in codes as today, or a company code `co_<slug>`
+  (`^co_[a-z0-9_]{1,27}$`, never collides with a future built-in). Arabic and English name, on / off, self-service on /
+  off, who may ask (`audience`, the approvals `Audience`: legal entity, org unit with sub-units, months of service,
+  role, employee group, include / exclude; empty = everyone), addressee / purpose asked or not, up to 5 own request
+  questions (`answer_fields`: key `^[a-z][a-z0-9_]{0,30}$`, label ar / en, type TEXT ≤ 200 chars | DATE | CHOICE ≤ 20
+  options, required or not), date style (L6). Never deleted: off = no new requests; a PENDING request still gets its
+  decision and its PDF (test).
+- **L2 Versions.** Every save of a template (kind × language) writes a new immutable version (no UPDATE / DELETE
+  grant on the versions table). An issued letter records the version it was printed with; its stored PDF and
+  verification code never change. The five built-ins become version 1 of their current text the first time the
+  module runs after the migration (`ensure_setup`), with no change to their wording.
+- **L3 Merge fields and their class.** Each placeholder has a class: `EMPLOYEE` (names, code, honorific, nationality,
+  job title, org unit, hire date, service end, contract type), `PAY` (salary fields), `ID` (national ID or iqama
+  number, passport number — from the employee's documents), `PERSONAL` (birth date; custom fields of category
+  PERSONAL), `COMPANY`, `LETTER` (date, number, addressee, purpose), `REQUEST` (`{{request.<key>}}` answers), plus
+  custom fields of category JOB as `EMPLOYEE`. The catalog is data in code, one list, served by the API (S1).
+- **L4 Read rights follow the field classes** (the reader's rights, not a fixed role):
+  - the employee himself may always request and open his own letter;
+  - anyone else (HR on behalf, a manager with `letters.letter.read`) needs, on that employee, `people.employee.read`
+    for `PAY` and `ID`, and `people.personal.read` for `PERSONAL`, in addition to the letters right. Requesting on
+    behalf without them → 403 (`letter_type` FIELD_RIGHTS); listing shows the row with `pdf_available: false`;
+    `GET …/pdf` → 403. The issued letter stores `field_classes` so the check does not depend on later edits;
+  - approvers see the facts only (kind code, language), never values (T-0194 stays);
+  - applies to the five built-ins too (salary letters carry `PAY`): this is the fix of the issue above.
+    claude-security signs it.
+- **L5 Missing value.** For company kinds, a placeholder with no value for this employee refuses the request
+  (`422`, detail `MISSING_VALUE` with the placeholder key) and, if data changed after approval, the issue job sets
+  `ISSUE_FAILED` with the key; HR fixes the data and presses "issue" again. The five built-ins keep today's "—"
+  (print exactly as before).
+- **L6 Dates.** Every date placeholder has three forms: `{{x}}` (the kind's date style: `COMPANY` = the company's
+  `display.calendar` setting, or `GREGORIAN`, `HIJRI`, `BOTH`), `{{x.gregorian}}` (`DD/MM/YYYY`), `{{x.hijri}}`
+  (`DD/MM/YYYY هـ` / `… AH`, Umm al-Qura). A Hijri value recorded as written (`calendar_source = HIJRI`) prints as
+  written; otherwise it is converted on the server with **icu_calendar** (`HijriUmmAlQura`), range 1300–1600 AH, out
+  of range = Gregorian only (same table and range as the web package, T-0012). Western digits (T-0012 decision 3).
+- **L7 Safety.** Template text and every value stay plain text: filled once (a value that contains `{{…}}` is not
+  filled again), passed to Typst as a string input, never as markup. Tests with Typst syntax in the body and in a
+  request answer (`#read("/etc/passwd")`, `#import`, `$x$`, `#{1+1}`, `]`, `\`) print them literally and render fine.
+- **L8 Numbering** (S2). Off by default (the reference stays `HR-xxxxxxxx`, so the five print exactly as before).
+  When HR turns it on: `<prefix>-<year>-<sequence>` per company (optionally per legal entity), year Gregorian or Hijri
+  or none, sequence padded 3–8 digits, assigned in the issue transaction under a row lock: no gap and no duplicate
+  among issued letters; a revoked letter keeps its number.
+- **L9 Audit.** Kind create / change, every template save (with `version_no`), every issue (System actor:
+  `letters.letter.issue` with kind, version, number, PDF SHA-256, field classes, approval request id), every
+  download (exists), revoke (exists), numbering change, signatory change (S5). No letter text or value in the audit.
+- **L10 Approval, no fixed approver.** Letters of every kind go through the approvals type `letter`. The fact
+  `letter_type` now carries the kind code (`co_training`), so a company routes each kind in the approvals designer
+  (a condition on `request.letter_type`; an AUTO_APPROVE path for "no approval needed"). Letters adds no approver
+  setting of its own. The kind editor links to the designer.
+- **L11 Long text.** The body flows to more pages; pages 2+ repeat the company line and the reference (layout
+  change only for page ≥ 2, so one-page letters are unchanged).
 
-## Build steps (each part is one agent session, in this order)
-| Part | Role | Steps |
-|------|------|-------|
-| 0 | claude-ux | Spec: list, editor, field picker, preview. |
-| 1 | claude-db | Own template codes and versions beside the five fixed ones. |
-| 2 | claude-backend | Contract · field list with rights · safe rendering in Typst · request by template. |
-| 3 | claude-web | Editor and preview · request dialog lists the new letters. |
+## Slices (each slice = one PR, one agent session; server first, then web)
 
-## Files / areas locked
-- Hot spots, one card at a time: backend/migrations/<next, reserved by orch>, contracts/openapi.yaml, packages/api-client/src/**
-- backend/crates/letters/**, backend/crates/approvals/src/templates.rs (only if a type changes)
-- web/src/modules/letters/**, its mocks and i18n files
+### S0 — short spec (claude-ux), can run beside S1
+- Kinds list, kind editor (names, who may ask, questions, date style, approval link), template editor with the field
+  picker grouped by class (L3) and a class badge on `PAY` / `ID` / `PERSONAL` fields, preview, versions list, the
+  request dialog with questions, the numbering page; Arabic and English texts. Output: `ai-workspace/specs/ux/` page.
+
+### S1 — server: own kinds, versions, the field catalog, preview (claude-db → claude-backend)
+- **Migration** (next number, reserved by orch):
+  - `letter_kinds (tenant_id, code text, origin text CHECK (origin IN ('BUILTIN','COMPANY')), name_ar text CHECK
+    (char_length(name_ar) BETWEEN 1 AND 120), name_en text CHECK (… 1–120), enabled boolean NOT NULL DEFAULT true,
+    self_service boolean NOT NULL DEFAULT true, audience jsonb CHECK (audience IS NULL OR jsonb_typeof(audience) =
+    'object'), needs_addressee boolean NOT NULL DEFAULT false, needs_purpose boolean NOT NULL DEFAULT false,
+    answer_fields jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(answer_fields) = 'array' AND
+    jsonb_array_length(answer_fields) <= 5), date_style text NOT NULL DEFAULT 'COMPANY' CHECK (date_style IN
+    ('COMPANY','GREGORIAN','HIJRI','BOTH')), created_at, updated_at, PRIMARY KEY (tenant_id, code),
+    CHECK ((origin = 'BUILTIN' AND code IN (the five)) OR (origin = 'COMPANY' AND code ~ '^co_[a-z0-9_]{1,27}$')))`.
+  - `letter_template_versions (tenant_id, id, kind_code, language, version_no integer, title, body (same limits as
+    0023), saved_by_membership_id, saved_at, UNIQUE (tenant_id, kind_code, language, version_no), FK (tenant_id,
+    kind_code) → letter_kinds)`. Grants: SELECT, INSERT only.
+  - `letter_templates`: replace the `letter_type` CHECK by an FK (tenant_id, letter_type) → `letter_kinds` (the head
+    row stays the "current text"); `hr_letters`: replace the CHECK the same way; ADD `template_version_id uuid` (FK),
+    `answers jsonb CHECK (answers IS NULL OR (jsonb_typeof(answers) = 'object' AND octet_length(answers::text) <=
+    2048))`, `field_classes text[]`, `letter_number text CHECK (char_length(letter_number) <= 40)`, `failure_code
+    text`, status CHECK adds `ISSUE_FAILED`. Grants on the new columns.
+  - The FK needs the kinds rows: the migration inserts the five BUILTIN kinds for every tenant that already has
+    `letter_templates` rows (names from the code defaults), so the FK holds; new tenants get them from `ensure_setup`.
+    Works with the code of the release before it (old code writes only the five codes).
+  - RLS + isolation rows for both new tables; permission catalog rows for any new permission (none planned in S1).
+- **Code**: `LetterType` enum → a `KindCode` string type (built-in constants kept for the special rules:
+  `shows_salary`, `needs_addressee`, `needs_purpose` become kind columns, seeded with today's values);
+  `templates::PLACEHOLDERS` → the catalog with classes (L3) and date forms (L6); `people::letters::letter_facts`
+  gains org unit name, ID / iqama and passport numbers, birth date and custom field values (the people port; read
+  only); `kernel::dates::to_hijri(NaiveDate) -> Option<HijriDate>` with **icu_calendar** (one function, unit-tested
+  with the same 11 pairs as `packages/date-utils/test/hijri.test.ts`, so web and server agree);
+  `letter.typ`: preview watermark input and the page ≥ 2 header (L11).
+- **Endpoints** (contract first, client regenerated):
+  - `GET /v1/letters/kinds` (`letters.template.read`) → `{items: [{code, origin, name_ar, name_en, enabled,
+    self_service, audience, needs_addressee, needs_purpose, answer_fields, date_style, field_classes, versions: {AR,
+    EN}}]}`.
+  - `POST /v1/letters/kinds` (`letters.template.manage`) — `{code, name_ar, name_en, self_service, audience?,
+    needs_addressee, needs_purpose, answer_fields, date_style, templates: {AR: {title, body}, EN: {title, body}}}` →
+    201 with version 1 of both languages. 409 `code` DUPLICATE; 422 `templates.AR.body` UNKNOWN_PLACEHOLDER (detail
+    lists the tokens), `answer_fields` INVALID, `audience` (approvals `Audience::validate` codes). Audited.
+  - `PATCH /v1/letters/kinds/{code}` — names (company kinds only), enabled, self_service, audience, needs_*,
+    answer_fields (removing a question still used in a template → 422 `answer_fields` IN_USE), date_style. Audited.
+    No DELETE route.
+  - `PUT /v1/letters/templates/{code}/{language}` — the path segment becomes the kind code (built-in values
+    unchanged, so today's web calls keep working); each save inserts a version; response adds `version_no`.
+  - `GET /v1/letters/templates/{code}/{language}/versions` → `[{version_no, title, body, saved_by (name), saved_at}]`.
+  - `GET /v1/letters/placeholders?kind={code}` → `[{key, class, description_ar, description_en, example}]`
+    (the kind's `request.*` answers included).
+  - `POST /v1/letters/preview` (`letters.template.manage`) — `{kind_code?, language, title, body, answer_fields?,
+    date_style}` → `application/pdf` with an **invented employee** fixed in code (never a real person), watermark
+    "معاينة — غير صالح / PREVIEW — not valid", no verification code and no QR. Rate-limited like other PDF routes.
+- **Ready parts / libraries**: `templates::fill` / `tokens` / `unknown_placeholders`, `documents::render_pdf`,
+  `approvals::audience::Audience` (`validate`, `admits`), `kernel::field_error`; **icu_calendar** 2.4.0
+  (Unicode-3.0, on the cargo-deny allow-list; ICU4X, the same Umm al-Qura data family the web uses through ICU; read
+  at crates.io / docs.rs 2026-12-21). No template engine is added: the existing single-pass filler is the safety
+  boundary (L7), and Typst is the PDF path (CONSTRAINTS §4).
+- **Tests**: the five built-ins print exactly as before (golden: layout inputs JSON per type × language for an
+  invented employee, captured from main before the change, plus page count); L7 injection cases; L6 date forms and
+  out-of-range; unknown token refused; IN_USE; versions immutable (UPDATE refused by grants, DB test); preview never
+  contains a code; isolation rows; another company's kind code → 404; permission matrix unchanged.
+- **Acceptance**: through the API on the demo, create "Training letter" with name, job, a `course` question and both
+  date forms, preview it; edit the text: version 2 exists, version 1 unchanged.
+- **File locks**: `backend/migrations/<S1 number>`, `backend/crates/letters/**`, `backend/crates/people/src/letters.rs`
+  (read port only), `backend/crates/kernel/src/dates.rs` + `backend/crates/kernel/Cargo.toml` (`to_hijri` only),
+  `backend/Cargo.toml` (one dependency), `backend/bins/api/src/routes/letters.rs`, `backend/crates/db/tests/isolation.rs`,
+  `contracts/openapi.yaml`, `packages/api-client/src/**`.
+
+### S2 — server: request by kind, issue with version, number, audit, rights (claude-db → claude-backend)
+- **Migration** (next number): `letter_number_series (tenant_id, legal_entity_id uuid NULL, prefix text CHECK (prefix ~
+  '^[A-Z0-9]{1,12}$'), year_basis text CHECK (year_basis IN ('GREGORIAN','HIJRI','NONE')), padding smallint CHECK
+  (padding BETWEEN 3 AND 8), UNIQUE NULLS NOT DISTINCT (tenant_id, legal_entity_id))`; `letter_number_counters
+  (tenant_id, series_legal_entity_id uuid NULL, year integer, next_value bigint, PRIMARY KEY …)`. RLS + isolation rows.
+  Company setting `letters.numbering` (OFF | PER_COMPANY | PER_LEGAL_ENTITY, default OFF) in `tenancy::settings`.
+  New permission `letters.letter.reissue` ("Issue an approved letter again after a failed issue", HR_ADMIN,
+  HR_OFFICER).
+- **Endpoints**:
+  - `GET /v1/letters/requestable?employee_id=` → `[{code, name_ar, name_en, needs_addressee, needs_purpose,
+    answer_fields, includes: ["PAY" | "ID" | "PERSONAL"]}]`: enabled kinds; for oneself also `self_service` and the
+    audience (`Audience::admits`); on behalf also the audience (one rule) and the class rights of L4.
+  - `POST /v1/letters` — `letter_type` is now a kind code (string; the five values unchanged), new `answers: {key:
+    value}` checked against `answer_fields` (`answers.<key>` REQUIRED / TOO_LONG / NOT_AN_OPTION / INVALID_DATE);
+    refusals: `letter_type` NOT_ELIGIBLE (audience / self-service), FIELD_RIGHTS (L4), MISSING_VALUE (L5),
+    TEMPLATE_INACTIVE (exists). Facts to approvals unchanged in shape (`letter_type` = the code, `language`).
+  - `Letter` adds `kind_name_ar`, `kind_name_en`, `template_version_no`, `letter_number`, `answers` (only for readers
+    who may open the PDF), `pdf_available`, `failure_code`.
+  - `GET /v1/letters/{id}/pdf` — L4 class check after the existing scope check (403 otherwise).
+  - `POST /v1/letters/{id}/issue` (`letters.letter.reissue`) — only `ISSUE_FAILED`; enqueues the issue again.
+  - `GET /v1/letters/numbering`, `PUT /v1/letters/numbering` (`letters.template.manage`) — `{mode, series: [{
+    legal_entity_id | null, prefix, year_basis, padding}]}`; audited; the next number shown.
+- **Issue job** (`decision.rs`): renders with the CURRENT version of the kind × language at approval time, stores
+  `template_version_id`, `field_classes`, `letter_number` (L8), writes the issue audit row (L9) in the same
+  transaction; missing value → `ISSUE_FAILED` + in-app notice to the requester and to `letters.letter.reissue`
+  holders (existing alerts kinds or one new kind `LETTER_ISSUE_FAILED`, decided at build).
+- **Web facts**: the approvals request page shows the kind name for a `co_` code (S4 lists the file).
+- **Tests**: request → approve → issue with version 1; edit to version 2; the first letter's PDF, version and code
+  unchanged (card step 5); numbering concurrent issues (two workers) give two consecutive numbers, no duplicate; L4
+  matrix (employee / manager / HR officer without `people.personal.read` / HR admin × classes); a PENDING request of a
+  kind turned off still issues; audit row per issue; verify page answers as before; isolation rows; 404 for another
+  company's letter.
+- **Acceptance**: card steps 2–5 through the API on the demo (approval through a company chain that names a role, and
+  one kind routed to AUTO_APPROVE in the designer).
+- **File locks**: `backend/migrations/<S2 number>`, `backend/crates/letters/**`, `backend/crates/tenancy/src/settings.rs`
+  (one key), `backend/bins/api/src/routes/letters.rs`, `backend/bins/api/tests/permission_matrix.rs`,
+  `backend/crates/db/tests/isolation.rs`, `contracts/openapi.yaml`, `packages/api-client/src/**`.
+
+### S3 — web: kinds and template editor (claude-web)
+- `LetterTemplatesPage.tsx` becomes the kinds list (built-in and company), on / off, versions count; kind editor
+  (names, who may ask: the audience picker reused from the request designer, questions, date style, "approval path"
+  link to the approvals designer with the `letter` type); template editor per language with the field picker by class,
+  class badges, unknown-token errors inline, "Preview" (opens the preview PDF), versions list (read-only view).
+  Numbering page under the same settings section. No delete button anywhere.
+- **File locks**: `web/src/modules/letters/**`, `web/src/modules/settings/**` (one section entry), letters mocks, the
+  letters and settings i18n files.
+- **Acceptance**: card steps 1–2 on the demo; ar / en; phone width; loading / empty / error / permission states.
+
+### S4 — web: request dialog and letters list (claude-web)
+- `RequestLetterDialog.tsx` lists `requestable` kinds (company ones beside the five), asks the kind's questions, says
+  "This letter shows your salary" when `includes` has `PAY`, shows server refusals in Arabic. Letters list shows the
+  number, the version and "PDF not available to you" (L4); HR sees `ISSUE_FAILED` with the missing field and "Issue
+  again". The approvals request page names `co_` kinds (`web/src/modules/approvals/requestFacts.ts`).
+- **File locks**: `web/src/modules/letters/**`, `web/src/modules/approvals/requestFacts.ts` (+ its test), letters mocks,
+  letters i18n files.
+- **Acceptance**: card steps 3–5 on the demo; phone width; mocks answer like the server (same codes).
+
+### S5 — server + web: stamp and signature (after T-0111 F3 is merged)
+- `letter_signatories (tenant_id, id, legal_entity_id NULL, name_ar, name_en, title_ar, title_en, signature_file_id
+  NULL, stamp_file_id NULL, active, …)` + RLS + isolation row; a kind × language version names its signatory.
+  Images are files of the `files` crate with a `FileOwner` `letter_signatory` (only `letters.template.manage` may
+  add, open or remove them; PNG / JPEG as `files::content` already allows, ≤ 1 MB).
+- `documents` gains one function that passes image bytes to the layout as Typst bytes (no file system opened).
+- The images are placed **only on issued letters**: the preview shows an empty dashed box, so a preview PDF can never
+  pass for a stamped letter. Signatory changes are audited; issued PDFs never change.
+- **File locks**: `backend/migrations/<S5 number>`, `backend/crates/letters/**`, `backend/crates/documents/src/lib.rs`
+  (one function), `backend/bins/api/src/main.rs` (owner wiring), `web/src/modules/letters/**`, contract and client.
+
+## Out (do NOT do here)
+Electronic (cryptographic) signature of the PDF; documents uploaded from Word; rich text (bold, tables, images inside
+the body); sending the letter by email (T-0173 never attaches files); letters about people who are not employees.
 
 ## How an HR person tries it (invented data only)
 1. Create "Training letter", insert name, job and course, and preview it.
@@ -49,21 +247,27 @@ Out (do NOT do here):
 5. Change the text and issue another: the first letter is unchanged.
 
 ## States and error cases
-- Field with no value for this employee: the letter is not issued, and the missing field is named.
+- Field with no value for this employee: the letter is not issued, and the missing field is named (L5).
 - Unknown or misspelled field: refused when saving.
-- Salary field: only for those who may see salaries, and the requester is told it is included.
-- Text longer than a page: flows to page two with the header.
+- Salary field: only for those who may see salaries, and the requester is told it is included (L4).
+- Text longer than a page: flows to page two with the header (L11).
+- A kind turned off while a request waits: the request is decided and issued (L1).
+- Two letters issued at the same second: two different numbers (L8).
 
 ## To check at the official source
-- What a service certificate must and must not say at exit: UNVERIFIED; the fixed letter stays the default.
+- What a service certificate must and must not say at exit (article not yet in `knowledge/saudi-labor-rules.md`):
+  UNVERIFIED; the fixed
+  experience letter stays the default, and its built-in text is not changed here.
 
 ## Acceptance criteria
 - [ ] The steps under "How an HR person tries it" pass on the demo, and the Owner says the slice is done.
-- [ ] Template text cannot run code or read files during rendering (test).
-- [ ] The five existing letters print exactly as before (test).
+- [ ] Template text cannot run code or read files during rendering (test, L7).
+- [ ] The five existing letters print exactly as before (golden test, S1).
 - [ ] The public verification page shows no more than it shows today.
+- [ ] Every issued letter has an audit row with its version and number (S2).
 - [ ] Every new company-owned table has RLS and a row in the isolation suite; another company's ids give 404.
-- [ ] Contract first, client regenerated, ar / en text in step, mocks answer like the server, phone width works; the module README is updated.
+- [ ] Contract first, client regenerated, ar / en text in step, mocks answer like the server, phone width works; the
+      module README is updated.
 
 ## Evidence (filled by owner before moving to review/)
 - Test command + result:
@@ -71,3 +275,8 @@ Out (do NOT do here):
 
 ## Log
 - 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.
+- 2026-12-21 claude-research: made build-ready (orch brief). Code read at origin/main 2bc6a78e (letters, documents,
+  approvals audience / conditions / kinds, people letters facts and permissions, files owner port, kernel dates,
+  migration 0023). Found: managers can open salary letters of their team (issue filed; fixed by L4 in S2); issue is
+  not audited (L9). Stamp / signature moved in as S5 after T-0111 F3. icu_calendar read at crates.io / docs.rs
+  2026-12-21. Nothing built or run.

@@ -1,0 +1,27 @@
+{%- import lang ~ "/_strings.j2" as s -%}
+{%- set list = purpose == "DIGEST" or (purpose == "NOTICE" and kinds|length > 1) -%}
+{{ s.heading(purpose, period, kinds, total) }}
+
+{{ s.intro(purpose, kinds, total, company) }}
+{%- if list %}
+{% for k in kinds %}
+• {{ s.kind_line(k.code, k.n) }}
+{%- endfor %}
+{%- endif %}
+{%- if purpose != "TEST" %}
+
+{{ s.privacy() }}
+{%- endif %}
+
+{{ s.action(purpose, kinds, total) }}:
+{{ link }}
+
+--
+{{ s.reason(purpose, mode, company) }}
+{%- if purpose != "TEST" %}
+{{ s.change() }}
+{{ prefs_link }}
+{%- endif %}
+{{ s.safety() }}
+{{ s.replies(has_reply_to, company) }}
+{{ s.sender(product, company) }}
