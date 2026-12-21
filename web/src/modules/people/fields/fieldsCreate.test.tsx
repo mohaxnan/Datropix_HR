@@ -10,7 +10,7 @@ import { fakeApi, jsonResponse, renderScreen } from '@/test/fakeApi';
 import { EmployeeFormPage } from '../EmployeeFormPage';
 import { EmployeesPage } from '../EmployeesPage';
 import { DEFAULT_COLUMNS, saveColumns } from '../listModel';
-import { DEFINITIONS_FRESH_MS, cachedFieldDefinitions } from './fieldDefinitions';
+import { DEFINITIONS_FRESH_MS, cachedFieldDefinitions, definitionsScope } from './fieldDefinitions';
 import { fieldsApi } from './fieldsApi';
 import {
   COLUMNS_MAX,
@@ -25,6 +25,13 @@ import {
 // T-0238 slice 2: the company's fields when a person is added (D3), at most 20 field columns (q577-1),
 // the definitions read once and shared (q577-3).
 vi.setConfig({ testTimeout: 30_000 });
+
+// The session the screens see: none by default; the company-switch test signs in to A, then to B (q584 B1).
+const signedIn: { session: { tenant_id: string; membership_id: string } | null } = { session: null };
+vi.mock('@/modules/auth/session', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/modules/auth/session')>()),
+  useOptionalSession: () => (signedIn.session ? { state: { status: 'signed-in', session: signedIn.session } } : null),
+}));
 
 const FILE = [PERMISSION.employeeRead, PERMISSION.employeeWrite];
 const HR = grantedPermissions([...FILE, PERMISSION.personalRead, PERMISSION.personalWrite]);
@@ -49,6 +56,7 @@ const field = (part: Partial<CustomField>): CustomField => ({
 });
 
 beforeEach(() => {
+  signedIn.session = null;
   window.history.replaceState(null, '', '/');
   window.localStorage.clear();
   vi.restoreAllMocks();
@@ -109,22 +117,62 @@ describe('the cache of definitions (q577-3)', () => {
       [`PUT /v1/people/custom-fields/${fieldId(9)}`]: () => jsonResponse(200, list.items[0]),
     });
     const reads = () => requests.filter((one) => one.method === 'GET').length;
-    const first = await cachedFieldDefinitions(client, 1_000);
+    const first = await cachedFieldDefinitions(client, 'A', 1_000);
     expect(first.data).toEqual(list);
-    await cachedFieldDefinitions(client, 2_000);
+    await cachedFieldDefinitions(client, 'A', 2_000);
     expect(reads()).toBe(1);
 
     // Any change of a definition forgets it.
     await fieldsApi.update(client, fieldId(9), { label_ar: 'س', label_en: 'x', required: false, position: 1, options: [], expected_version: 1 } as never);
-    const failed = await cachedFieldDefinitions(client, 3_000);
+    const failed = await cachedFieldDefinitions(client, 'A', 3_000);
     expect(failed.response.ok).toBe(false);
     expect(reads()).toBe(2);
     // The failure was not kept.
-    expect((await cachedFieldDefinitions(client, 3_100)).data).toEqual(list);
+    expect((await cachedFieldDefinitions(client, 'A', 3_100)).data).toEqual(list);
     expect(reads()).toBe(3);
     // Old → asked again.
-    await cachedFieldDefinitions(client, 3_100 + DEFINITIONS_FRESH_MS);
+    await cachedFieldDefinitions(client, 'A', 3_100 + DEFINITIONS_FRESH_MS);
     expect(reads()).toBe(4);
+  });
+
+  it('never serves one company the cached fields of another after a switch (q584 B1)', async () => {
+    const companyA = { items: [field({ id: fieldId(301), label_ar: 'حقل الشركة أ', label_en: 'Field of A' })] };
+    const companyB = { items: [field({ id: fieldId(302), label_ar: 'حقل الشركة ب', label_en: 'Field of B' })] };
+    const { client, requests } = fakeApi({
+      'GET /v1/people/custom-fields': (_, index) => jsonResponse(200, index === 0 ? companyA : companyB),
+    });
+    const reads = () => requests.filter((one) => one.path === '/v1/people/custom-fields').length;
+    const scopeA = definitionsScope({ tenant_id: 'tenant-a', membership_id: 'member-a' });
+    const scopeB = definitionsScope({ tenant_id: 'tenant-b', membership_id: 'member-b' });
+    expect((await cachedFieldDefinitions(client, scopeA, 1_000)).data).toEqual(companyA);
+    expect((await cachedFieldDefinitions(client, scopeB, 1_001)).data).toEqual(companyB);
+    expect(reads()).toBe(2);
+    // B's list replaced A's: going back to A asks the server again, it is never A's old list served to B.
+    await cachedFieldDefinitions(client, scopeB, 1_002);
+    expect(reads()).toBe(2);
+  });
+
+  it('the add-employee form asks the new company for its fields right after a company switch (q584 B1)', async () => {
+    const db = createPeopleDb({ count: 4 });
+    let asked = 0;
+    const client = createMockApiClient([
+      http.get('*/v1/people/custom-fields', () => {
+        asked += 1;
+        if (asked === 1) return undefined;
+        return HttpResponse.json({ items: [field({ id: fieldId(302), label_ar: 'حقل الشركة ب', label_en: 'Field of B' })] });
+      }),
+      ...createPeopleHandlers(db),
+    ]);
+    signedIn.session = { tenant_id: 'tenant-a', membership_id: 'member-a' };
+    const inA = renderScreen(<EmployeeFormPage />, { client, permissions: HR, locale: 'en' });
+    expect(await screen.findByLabelText(/Years of experience/)).toBeInTheDocument();
+    inA.unmount();
+
+    signedIn.session = { tenant_id: 'tenant-b', membership_id: 'member-b' };
+    renderScreen(<EmployeeFormPage />, { client, permissions: HR, locale: 'en' });
+    expect(await screen.findByLabelText(/Field of B/)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Years of experience/)).toBeNull();
+    expect(asked).toBe(2);
   });
 
   it('opening the employee list again does not ask for the definitions again', async () => {
