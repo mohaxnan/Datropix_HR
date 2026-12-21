@@ -1499,3 +1499,6 @@
   the employee-list `group_id` filter and the approvals audience preview (no `people.personal.read` check). Lesson:
   when a slice adds a permission-gated criterion, grep EVERY caller of the shared resolver, not only the new endpoints.
 - 2026-12-21 (resume): #595 re-check closed (RecordedDate + q595-1) → APPROVE, merged `86da94f0`.
+- 2026-12-21/22: PR #593 re-check → APPROVE, merged `eb916654` (main merged locally first; one flaky node test
+  `custodySteps.test.tsx` re-run with `gh run rerun --failed` only after the whole run completed). GitHub refuses
+  `gh pr review --approve` on our own-account PRs: record the verdict as a PR comment instead.
