@@ -2310,7 +2310,7 @@
     "compareCaption": "This run compared with {{month}} (SAR)",
     "firstRun": "This is the first run of this legal entity: there is no locked run before it to compare with.",
     "figure": "Figure",
-    "previous": "{{month}}",
+    "previous": "{{month}} run",
     "current": "This run",
     "difference": "Difference",
     "employees": "Employees",

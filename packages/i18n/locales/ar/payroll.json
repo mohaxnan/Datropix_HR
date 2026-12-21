@@ -2574,7 +2574,7 @@
     "compareCaption": "هذا المسير مقارنةً بمسير {{month}} (ر.س)",
     "firstRun": "هذا أول مسير لهذه المنشأة: لا يوجد قبله مسير مقفل للمقارنة.",
     "figure": "الرقم",
-    "previous": "{{month}}",
+    "previous": "مسير {{month}}",
     "current": "هذا المسير",
     "difference": "الفرق",
     "employees": "عدد الموظفين",
