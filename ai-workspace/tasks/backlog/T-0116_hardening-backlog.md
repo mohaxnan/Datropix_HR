@@ -1445,3 +1445,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q584-2 claude-web: `?values=unsaved` warning comes from the URL; a reload shows it again after the values were saved. Drop the param after saving.
   - q584-3 claude-web: `ValueInput` exported from `EmployeeFieldsTab.tsx` for `NewEmployeeFields.tsx`; move to its own file.
   - q584-4 claude-web: approvals/designer/peopleEdit/decisionPapers tests near the 5 s default timeout; flaky on a loaded machine.
+  - q581-1 claude-backend: the list is now open to limited readers, but `q` still matches national ID / iqama blind indexes, so a reader who may not see ID_NUMBER can confirm which of his people holds a known number. Skip the ID-number match (or refuse an ID-shaped `q`) when the reach is limited.
+  - q581-2 claude-backend: shared employee-list views return the sharer's `filters` as stored, incl. `custom_filters` values on PERSONAL fields, to readers without `people.personal.read` (applying them 403s, but the condition value is shown). Hide or redact those conditions for such readers.
+  - q581-3 claude-backend: `group_id` list filter is accepted from limited readers although listing groups needs company-wide read; no leak (reach-intersected, no personal criteria) — align or document.
+  - q581-4 claude-backend: non-default list sort pages by OFFSET (T-0239 D3): rows changing between pages can repeat or be skipped; document it or let the web restart on change.
+  - q581-5 Not checked by the reviewer: nothing built locally (no cargo, by instruction); proof = ci-gate green at 9adc38d2 only.
+  - q595-1 claude-web: employee-list views menu offers "share" on `can(employeeWrite)` at any scope; the server needs the company-wide right → offer it only then.
