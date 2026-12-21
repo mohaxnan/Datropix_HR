@@ -1608,7 +1608,9 @@ mod tests {
     /// R9, per field: each change below the law is refused on that field, each change above it is allowed.
     #[test]
     fn the_statutory_floor_refuses_less_than_the_law() {
-        let law = |code| terms_of(&statutory(code).unwrap());
+        fn law(code: &str) -> VersionTerms<'static> {
+            terms_of(&statutory(code).unwrap())
+        }
         let below = |code: &str, change: &dyn Fn(&mut VersionTerms<'static>)| {
             let mut terms = law(code);
             change(&mut terms);
