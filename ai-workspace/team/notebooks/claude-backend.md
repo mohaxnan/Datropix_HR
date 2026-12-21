@@ -18,6 +18,13 @@
   lives only in `eos_settlements.exit_case_id`. Contract section written by hand (no local dump: disk); CI proves it.
   LESSONS: with many agents on one target dir, a check waits minutes on the lock: commit first, compile once, let CI do the rest;
   `ErrorCode` is `ValidationFailed`, not `Validation`; a trigger that demands `version + 1` also binds every FK probe UPDATE.
+- 2026-12-21 IN REVIEW T-0239 slice 1 (branch task/T-0239-employee-list, worktree `.claude/worktrees/t0239`, migration 0070,
+  SQL hash `19a0d241d61583bf`, claude-db sign-off needed). `people::employee_list` = THE registry (columns + need + sort kind,
+  states, filter enums, `EmployeeListParams` = query = stored view filters); `employees::filtered!` = one filter SQL for list,
+  counts, Excel; `ListStart` (keyset for default order, offset cursor `~CODE.DIR.N` + nil id otherwise); `employee_views`
+  (per membership, shared needs company-wide write). LESSONS: commit WIP every step (two process restarts in one card);
+  the contract can be spliced from the dumped server JSON with the `yaml` package of contracts/tools (structure exact,
+  then `generate`); `db_text!` on a write-only enum trips dead_code on `from_db` (allowed in the macro now).
 - 2026-12-20 IN REVIEW T-0172 parts 1 + 2 = PR #574 (branch task/T-0172-employee-groups, worktree `.claude/worktrees/t0172`, migration 0068,
   SQL hash `89ad8abb9fe4dcf6`, claude-db sign-off needed). `people::groups`: `rules` (pure: GroupCondition / GroupRuleSet / GroupRules,
   `evaluate` → `Why`), `resolve` (THE resolver: `resolve(tx, groups, only, today)`, membership never stored), `uses` (THE registry:

@@ -280,6 +280,14 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT e.tenant_id, e.id, d.id, 'true'::jsonb FROM e, d"
         ),
     },
+    // T-0239 (0070): a saved view of the employee list, owned by the fixture member.
+    TenantTable {
+        name: "public.employee_list_views",
+        insert: with_params!(
+            "INSERT INTO employee_list_views (tenant_id, owner_membership_id, name, columns, filters) \
+             SELECT tenant_id, membership_id, left('View ' || marker || ' ' || tag, 100), '{NAME_AR}', '{}'::jsonb FROM p"
+        ),
+    },
     TenantTable {
         name: "public.employee_private_details",
         insert: with_params!(
@@ -2107,6 +2115,13 @@ pub const FK_PROBES: &[FkProbe] = &[
         statement: "INSERT INTO employee_field_values (tenant_id, employee_id, field_id, value) \
                     SELECT $2, e.id, $1::uuid, 'true'::jsonb FROM employees e \
                     WHERE e.tenant_id = $2 ORDER BY e.id LIMIT 1",
+    },
+    // T-0239 (0070): a saved view belongs to a member of the same company.
+    FkProbe {
+        constraint: "public.employee_list_views.employee_list_views_owner_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO employee_list_views (tenant_id, owner_membership_id, name) \
+                    VALUES ($2, $1::uuid, 'probe')",
     },
     FkProbe {
         constraint: "public.employee_private_details.employee_private_details_employee_fk",

@@ -167,7 +167,24 @@
   Tip: counts DOCUMENTS / never-signed-in count only people at work → the card filter must add employment_state=ACTIVE.
   Tip: list 403 on `columns` names no column → offer protected columns from can() + the page's `limited`.
 
+- 2026-12-21 T-0242 fold: PDPL note + security design review folded into the slices (branch `docs/T-0242-fold-reviews`).
+  Build order now S1 → S4 → S2 → S3; S4 = privacy parts (notice acks, legal holds from discipline records, data-map seed,
+  retention setting 30–180). New card T-0245 (session client kind WEB / MOBILE_APP from the OIDC client). Owner O4 = app
+  attestation. Core ideas: notice acknowledgement is NOT consent (no withdraw, button «اطلعت»); channel and device gate come
+  from the session, never the client; idempotency key unique per employee.
+  Tip: no privacy crate, consent table or data-map code exists yet — only `files.legal_hold` (0040); discipline objections
+  (`discipline_objections`, 0030) are the closest thing to a grievance record.
+
+- 2026-12-21 T-0173 S0: notification e-mail texts as minijinja templates `specs/ux/email-templates/` (subject / body.txt /
+  body.html shared, text catalog per language in `ar|en/_strings.j2`, dynamic `{% import lang ~ "/_strings.j2" %}`) + screen
+  copy spec `specs/ux/17-email-notifications.md` (settings, log, my choices, refusals incl. E9). Decisions D1–D6 in the spec.
+  Tip: the minijinja Python wheel (pip download minijinja==3.1.0 into a scratch venv) renders with the same engine as the
+  Rust crate: auto-escape follows the `.html.j2` name, `/` is escaped as `&#x2f;`. Scratchpad is wiped on restart.
+  Tip: Arabic CLDR plural in a template = `n % 100` ranges (3–10 few, 11–99 many); 101/102 are `other`.
+
 ## 8. Messages from orch
+- 2026-12-21 T-0173 S0 email texts (Arabic first, templates, settings copy, E9 refusal); docs PR, merge if CI green.
+- 2026-12-21 fold the PDPL + security reviews into T-0242 slices, new card T-0245, O4; docs PR, merge if CI green.
 - 2026-12-21 T-0243 card (list + groups web) on main 130619ce: docs only, own worktree, PR, merge if CI green.
 - 2026-12-21 T-0242 card (self-punch parity) on main 9a99a689: docs only, own worktree, PR, merge myself if CI green.
 - 2026-12-12 wave-1 parity specs (Owner: "demo of a demo" → depth first): one spec per card in specs/ux, cards

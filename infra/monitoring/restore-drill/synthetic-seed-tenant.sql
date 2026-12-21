@@ -232,6 +232,11 @@ WHERE e.tenant_id = :'tenant'::uuid;
 -- T-0210 (migration 0053): one half-entered person (the content is ciphertext, left empty here).
 INSERT INTO employee_drafts (tenant_id, created_by_membership_id)
 SELECT tenant_id, id FROM user_memberships WHERE tenant_id = :'tenant'::uuid ORDER BY id LIMIT 1;
+-- T-0239 (migration 0070): one saved view of the employee list, shared with the company.
+INSERT INTO employee_list_views (tenant_id, owner_membership_id, name, shared, columns, filters, sort_column)
+SELECT tenant_id, id, 'Synthetic view', true, '{EMPLOYEE_CODE,NAME_AR,HIRE_DATE}', '{"status": "ACTIVE"}'::jsonb,
+       'HIRE_DATE'
+FROM user_memberships WHERE tenant_id = :'tenant'::uuid ORDER BY id LIMIT 1;
 -- T-0118 leave (migration 0017): one type, two holidays, a balance and one approved request per employee.
 INSERT INTO leave_types (tenant_id, code, effective_from, name_ar, name_en, balance_rule, day_count,
                          annual_days, annual_days_after, threshold_years)

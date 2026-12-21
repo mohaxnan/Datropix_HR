@@ -142,6 +142,8 @@ macro_rules! db_text {
                 match self { $($name::$variant => $text),+ }
             }
 
+            // Some enums are only written (filter parameters bound into a query, T-0239).
+            #[allow(dead_code)]
             pub(crate) fn from_db(value: &str) -> Result<Self, sqlx::Error> {
                 match value {
                     $($text => Ok($name::$variant),)+
