@@ -75,10 +75,10 @@ describe('Employees list', () => {
     expect(window.location.search).toBe('?q=E1002');
 
     await user.click(screen.getByRole('button', { name: 'Clear filters' }));
-    await user.selectOptions(screen.getByLabelText('Status'), 'INACTIVE');
+    await user.selectOptions(screen.getByLabelText('Situation'), 'TERMINATED');
     await waitFor(() => {
       expect(rows().length).toBe(5);
-      for (const row of rows()) expect(within(row).getByText('Left')).toBeInTheDocument();
+      for (const row of rows()) expect(within(row).getByText('Service ended')).toBeInTheDocument();
     });
   });
 
@@ -208,6 +208,8 @@ describe('Employee form', () => {
     await user.type(screen.getByLabelText(/ID \/ iqama number/), '1000000009');
     await user.clear(screen.getByLabelText(/^IBAN/));
     await user.type(screen.getByLabelText(/^IBAN/), syntheticIban());
+    // The company's required field (T-0238 D3) is asked on adding too.
+    await user.type(screen.getByLabelText(/Years of experience/), '3');
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(window.location.pathname).toMatch(/^\/people\/employees\/0c/));

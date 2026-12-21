@@ -19,6 +19,24 @@
   coordinates never in logs/audit. S2 (the punch itself, positions, notice, retention, devices) not started. LESSONS: shared cargo
   target across agents = long lock queues (30+ min) and disk-full crashes; Docker hung after the disk-full, so DB tests ran only in CI;
   when the server cannot be dumped, splice the contract with a small node script and let CI's drift check confirm it.
+- 2026-12-21 IN REVIEW T-0244 S1 server (branch task/T-0244-s1-run-summary, worktree `.claude/worktrees/t0244-s1`, no
+  migration): `payroll::summary` (GET …/runs/{id}/summary). Reads via `columns::columns_in` / `totals_in` (new, tx-level),
+  `payslips::compare`, `PaymentMethod`; previous = latest LOCKED run before the month. Access: payroll.run.read OR party
+  to the run's approval request (`approvals::requests::is_party` + `waiting_for`); else 403 even for unknown ids.
+  Contract hand-written (lint clean). LESSON: under the shared-target rule a build can wait 30+ min on the lock —
+  push and let CI compile rather than stall; `CARGO_INCREMENTAL=0` is now required.
+- 2026-12-21 IN REVIEW issue 2026-12-21_1700 fix (branch fix/letters-pay-read-guard, worktree `.claude/worktrees/letters-pay`):
+  `letters::classes` — a letter printing PAY (salary types or `salary.*` in the current template) opens only for the employee
+  or `payroll.run.read` holders covering him (ID/PERSONAL → `people.personal.read`); else 404 on get/pdf, hidden in list.
+  Download audit carries field_classes. CONFLICT with T-0176 L4 wording (people.employee.read / 403) flagged. DB tests not run
+  locally (Docker down, disk ~12 GB) — CI. LESSON: clippy alone took 40 min with CARGO_INCREMENTAL=0 on the shared target.
+- 2026-12-21 IN REVIEW T-0239 slice 1 (branch task/T-0239-employee-list, worktree `.claude/worktrees/t0239`, migration 0070,
+  SQL hash `19a0d241d61583bf`, claude-db sign-off needed). `people::employee_list` = THE registry (columns + need + sort kind,
+  states, filter enums, `EmployeeListParams` = query = stored view filters); `employees::filtered!` = one filter SQL for list,
+  counts, Excel; `ListStart` (keyset for default order, offset cursor `~CODE.DIR.N` + nil id otherwise); `employee_views`
+  (per membership, shared needs company-wide write). LESSONS: commit WIP every step (two process restarts in one card);
+  the contract can be spliced from the dumped server JSON with the `yaml` package of contracts/tools (structure exact,
+  then `generate`); `db_text!` on a write-only enum trips dead_code on `from_db` (allowed in the macro now).
 - 2026-12-20 IN REVIEW T-0172 parts 1 + 2 = PR #574 (branch task/T-0172-employee-groups, worktree `.claude/worktrees/t0172`, migration 0068,
   SQL hash `89ad8abb9fe4dcf6`, claude-db sign-off needed). `people::groups`: `rules` (pure: GroupCondition / GroupRuleSet / GroupRules,
   `evaluate` → `Why`), `resolve` (THE resolver: `resolve(tx, groups, only, today)`, membership never stored), `uses` (THE registry:

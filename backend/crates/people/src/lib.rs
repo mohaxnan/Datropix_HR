@@ -24,6 +24,8 @@ pub mod directory;
 pub mod documents;
 pub mod drafts;
 pub mod emergency;
+pub mod employee_list;
+pub mod employee_views;
 pub mod employees;
 pub mod employment_changes;
 pub mod entities;

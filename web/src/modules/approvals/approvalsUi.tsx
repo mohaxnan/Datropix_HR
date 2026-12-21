@@ -414,18 +414,21 @@ export function CheckboxField({
   checked,
   onChange,
   name,
+  disabled = false,
 }: {
   label: string;
   checked: boolean;
   onChange: (checked: boolean) => void;
   name: string;
+  disabled?: boolean;
 }) {
   return (
-    <label className="flex min-h-(--control-height) items-center gap-2 text-sm font-medium">
+    <label className={`flex min-h-(--control-height) items-center gap-2 text-sm font-medium${disabled ? ' text-muted-foreground' : ''}`}>
       <input
         type="checkbox"
         name={name}
         className="size-4 accent-primary"
+        disabled={disabled}
         checked={checked}
         onChange={(event) => onChange(event.target.checked)}
       />

@@ -31,6 +31,7 @@ pub mod people;
 pub mod people_fields;
 pub mod people_file;
 pub mod people_groups;
+pub mod people_views;
 pub mod punch_places;
 pub mod reports;
 pub mod roles;
@@ -220,6 +221,7 @@ fn company_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
 fn people_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
     router
         .routes(routes!(people::list_employees, people::create_employee))
+        .routes(routes!(people::count_employees))
         .routes(routes!(people::get_employee, people::update_employee))
         .routes(routes!(people::deactivate_employee))
         .routes(routes!(people::link_employee_user))
@@ -322,6 +324,15 @@ fn people_file_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState
         .routes(routes!(
             people_file::set_work_location_fence,
             people_file::clear_work_location_fence
+        ))
+        // T-0239: saved views of the employee list.
+        .routes(routes!(
+            people_views::list_employee_views,
+            people_views::create_employee_view
+        ))
+        .routes(routes!(
+            people_views::update_employee_view,
+            people_views::delete_employee_view
         ))
         // T-0172: employee groups.
         .routes(routes!(
@@ -526,6 +537,7 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(payroll::create_payroll_run_table))
         .routes(routes!(payroll::get_payroll_run_columns))
         .routes(routes!(payroll::get_payroll_comparison))
+        .routes(routes!(payroll::get_payroll_run_summary))
         .routes(routes!(payroll::export_wps_file))
         .routes(routes!(payroll_payments::list_run_payments))
         .routes(routes!(payroll_payments::record_run_payments))

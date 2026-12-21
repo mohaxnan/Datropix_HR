@@ -877,3 +877,20 @@
   F4 position/accuracy/mocked are claims; F5 no per-employee legal hold / notice table / data map in code for S4.
 - Lesson: for any "the app vs the web" rule, ask where the server learns which client it is; a header or body field the
   client chooses is not a channel. For binding, check the "absent header" path, not only the "wrong key" path.
+
+## 7z28. 2026-12-21 — PR #597 letters pay read guard
+- APPROVE (one round). Salary letters: employee or `payroll.run.read` covering him; else 404 + hidden from list.
+- Checked list paging with hidden rows (scan until limit+1 visible; cursor on last visible; no count), class scanner
+  is the same as the render scanner, audit = classes only.
+- Gap: classes follow the CURRENT template → a template that drops `salary.*` reopens already-rendered PDFs (fails open);
+  logged s597-1. Lesson: when a guard reads "what the document contains" from a mutable source, ask what happens
+  when that source changes after the document was made — both directions.
+- Lesson (my mistake): never `gh pr update-branch` / web "Update branch" — GitHub authors that merge with the
+  Owner's personal e-mail and commit-identity fails. Merge main locally with the noreply identity instead.
+
+## 2026-12-21 — PR #594 T-0244 S1 run summary @ c53fde8f
+- CHANGES REQUIRED (comment 7901740566): a party without `payroll.run.read` got by_item / by_payment_method /
+  previous / change — more than the T-0206 approval request facts (run totals only). Fix: party view withholds
+  those four + `breakdown_withheld: true`. 403/404 ordering, tenant isolation, waiting_for (IN_APPROVAL/RETURNED only), logs: pass.
+- Lesson: "merge buckets below N into other" never holds when a total is also shown — total minus the listed
+  buckets gives the hidden one back. Withhold the breakdown or do complementary suppression, nothing in between.

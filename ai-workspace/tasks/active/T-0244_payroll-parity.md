@@ -5,13 +5,13 @@
 | Phase | Phase 4 — Core HR (parity slices) · `phases/ROADMAP_CORE_HR.md`, Payroll |
 | Deliverable | payroll: the gaps of the run lifecycle and run screen against the reference product, as ordered build slices |
 | Role | claude-backend (each slice server first) → claude-web; claude-db for every migration; claude-research for official file layouts |
-| Owner | _(unclaimed)_ |
-| Status | BACKLOG (gap analysis written by claude-research 2026-12-21; nothing built) |
+| Owner | claude-backend (S1, claimed 2026-12-21) |
+| Status | ACTIVE — S1 server in review (branch task/T-0244-s1-run-summary); S2–S9 not started |
 | Priority | P1 |
 | Depends on | T-0121, T-0150, T-0185, T-0198, T-0235 (all DONE). Slice-level dependencies are in each slice. |
 | Reviewer | claude-qa (never the owner); payroll slices also need Owner sign-off (PROTOCOL §7) — routine ones decided by claude-orch under the 2026-12-11 delegation |
 | Branch | task/T-0244-s<N>-<slug> (one branch per slice) |
-| Created / Started / Done | 2026-12-21 / — / — |
+| Created / Started / Done | 2026-12-21 / 2026-12-21 (S1) / — |
 | Source | (private: Datropix_HR-private/ai-workspace/knowledge/jisr/live/22-payroll-run.md) · (private: Datropix_HR-private/ai-workspace/knowledge/jisr/understanding/payroll.md) — features only, our own design; nothing from there is copied here |
 
 ## Goal
@@ -45,14 +45,16 @@ slice 2); the second, client-side grid layout of the table (the reference offers
 already one table with chosen columns, T-0201 slice 1).
 
 ## Build slices (smallest valuable first; server first in every slice)
-Migration numbers are given by claude-orch at dispatch (the next free one after `0069` on main); each migration needs
+Migration numbers are assigned by claude-orch when a slice is claimed (0070–0074 are taken by in-flight PRs on
+2026-12-21: take the next free one at claim time); each migration needs
 claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS rules 5–7), and its `AREA.md` row.
 
 ### S1 — Run summary (server → web). No migration.
 - **Endpoint:** `GET /v1/payroll/runs/{run_id}/summary` → `{ totals {gross, additions, deductions, net, employer_contribution}, by_item [{code, name_ar, name_en, group, amount, people}], by_payment_method [{method, people, net}], counts {included, left_out}, previous {run_id, month, totals} | null, change {gross, deductions, net} }` — integer halalas; `previous` = the latest LOCKED run of the same legal entity before this month.
 - **Rights:** `payroll.run.read`; the same pay-facts band rule as the approval request (`approvals/src/kinds.rs:174`) so an approver without the payroll right sees bands only.
 - **Reuse:** `columns::run_columns` group / item sums, `payslips::compare`, `PaymentMethod` — no second calculation. `left_out` = 0 until S7 (field present).
-- **Files / locks:** `backend/crates/payroll/src/summary.rs` (new), `lib.rs` (one `pub mod`), `backend/bins/api` (route + permission matrix row), `contracts/openapi.yaml`, `packages/api-client/src/schema.d.ts`, `backend/crates/payroll/tests/summary_db.rs` (new); web: `web/src/modules/payroll/RunSummary*.tsx` (new) + mock in `web/src/mocks/payrollHandlers.ts`.
+- **Files / locks:** `backend/crates/payroll/src/summary.rs` (new), `lib.rs` (one `pub mod`), `columns.rs` (the run's
+  columns and totals readable inside a transaction, no change of behaviour), `backend/bins/api` (route + permission matrix row), `contracts/openapi.yaml`, `packages/api-client/src/schema.d.ts`, `backend/crates/payroll/tests/summary_db.rs` (new); web: `web/src/modules/payroll/RunSummary*.tsx` (new) + mock in `web/src/mocks/payrollHandlers.ts`.
 - **Libraries:** none new.
 - **Acceptance:** sums of `by_item` per group equal the run totals; `by_payment_method` people add up to `employee_count`; first run → `previous: null`; DRAFT run → 409 `NOT_CALCULATED`; tenant B's run → 404 (isolation); a reader without `payroll.run.read` → 403; web: the four cards + per-item list + "vs last month" with arrows, RTL / LTR, loading / empty / error / no-right states.
 
@@ -81,7 +83,9 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
 ### S5 — Months close in order: skip a month, an open earlier month blocks a new one (server → web). Migration.
 - **Migration:** status `SKIPPED` (+ `skipped_at`, `skip_reason`); trigger: DRAFT / CALCULATED → SKIPPED (only with no entries and never sent) and SKIPPED → DRAFT (undo); `0058` delete rule unchanged.
 - **Endpoints:** `POST …/runs/{id}/skip {reason}`, `POST …/runs/{id}/unskip`; `POST /v1/payroll/runs` refuses 409 `PREVIOUS_UNCLOSED` (detail = the earlier month) when an earlier run of the same legal entity exists that is neither LOCKED nor SKIPPED. A company's first run is never blocked.
-- **Open point for claude-orch before building:** what a skip does to loan instalments of that month (the reference postpones them) — needs a public function in the loans area (`loans::postpone_month`), so S5 locks that crate's file too.
+- **Decided by claude-orch (2026-12-21):** skipping a month postpones that month's loan instalments by one month
+  (each later instalment moves one month on); the next month deducts only its own instalment, never two. Needs a
+  public function in the loans area (`loans::postpone_month`), so S5 locks that crate's file too.
 - **Acceptance:** create Jan, leave it CALCULATED, create Feb → 409 `PREVIOUS_UNCLOSED`; skip Jan → Feb allowed; skip with an entry → 409 `HAS_ENTRIES`; a sent run cannot be skipped (DB test); audit rows; isolation.
 
 ### S6 — Attendance review through an approval chain, as the gate (server → web). Migration (request kind data) — after T-0237.
@@ -92,7 +96,9 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
 ### S7 — Left-out employees stored with a reason, and a manual salary hold (server → web). Migration.
 - **Migration:** `payroll_run_exclusions (tenant_id, run_id, employee_id, reason_code, detail, created_at)` written by the calculation (reasons from today's `month.rs` / `wps.rs` rules: `SERVICE_ENDED` (paid in the final settlement), `NO_SALARY`, `NOT_STARTED`, `SALARY_HELD`, `WITH_LATER_SALARY`); `payroll_salary_holds (tenant_id, employee_id, from_month, to_month null, reason, created_by, released_at)` with right `payroll.salary.hold`. RLS + isolation tests on both.
 - **Endpoints:** `GET …/runs/{id}/exclusions` (grouped by reason with counts); `POST /v1/payroll/employees/{id}/salary-holds`, `POST …/salary-holds/{hold_id}/release`; S1 `counts.left_out` filled.
-- **Acceptance:** a held employee gets no payslip and appears once with `SALARY_HELD`; releasing before the calculation brings him back; held amounts are never lost (released → normal pay of that month, earlier months via the existing carry rules — claude-orch to confirm before building); every hold / release audited.
+- **Acceptance:** a held employee gets no payslip and appears once with `SALARY_HELD`; releasing before the calculation brings him back; held amounts are never lost. **Decided by claude-orch (2026-12-21):** releasing a hold pays the withheld net of
+  every held month in the run of the release month, as a separate line per held month labelled with that month
+  (not folded into the month's own pay); every hold / release audited.
 
 ### S8 — Summary by employment kind and more payment methods (claude-db → server → web). Migration in people.
 - Needs people fields first: `employment_kind` (FULL_TIME / PART_TIME; legal definition UNVERIFIED → claude-research checks the official text before the migration) and `payment_method` (BANK / CASH / INTERNATIONAL_TRANSFER) per employee; WPS keeps skipping non-bank people with a reason. Then S1 gains `by_employment_kind` and the new methods.
@@ -117,8 +123,27 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
 - [ ] The private gap map row for payroll is updated in the private repo (claude-jisr / claude-research), not here.
 
 ## Evidence (filled by owner before moving to review/)
-- Test command + result:
-- Screenshots / logs:
+- S1 server (claude-backend, branch task/T-0244-s1-run-summary): `GET /v1/payroll/runs/{run_id}/summary`
+  (`backend/crates/payroll/src/summary.rs`). Shape as built: `{run_id, month, status, totals: RunGroupTotals
+  {fixed_pay, additions, gross, deductions, net, employer}, by_item: RunColumn[], by_payment_method:
+  [{method, people, net}] (both methods always, fixed order), counts {included, left_out (0 until S7)},
+  previous {run_id, month, included, totals} | null, change {gross, deductions, net, included, people_new,
+  people_removed, people_changed} | null}`. `employer` (not `employer_contribution`) because the totals ARE the
+  existing `RunGroupTotals` (no second type, no second sum).
+- Reading rule (the approval request's rule, T-0206): `payroll.run.read` company-wide, or a party to the run's
+  approval request (requester, whoever acted, whoever it waits for now) — then `breakdown_withheld: true` and only
+  `run_id, month, status, totals, counts` (by_item / by_payment_method empty, previous / change null; claude-security
+  on #594: an item or method held by few people shows one person's pay);
+  anyone else 403, also for an unknown run (no probing); 404 unknown run for a payroll reader; tenant B → 404.
+- Tests: `crates/payroll/tests/summary_db.rs` (3 DB tests: sums = payslips and stored run totals, by group / item /
+  method; first run → previous null; DRAFT → 409 NOT_CALCULATED; previous = latest LOCKED, an unlocked later month
+  skipped; change; isolation 404; manager / employee 403 until the request waits for the manager), unit test
+  `summary::tests`, permission matrix row (HR). Contract lint clean; client regenerated.
+- Local compile / test: not run (shared target lock held 30+ min). CI on PR #594 @83b19038: ci-gate, rust, contract,
+  node, isolation green; `summary_db` 3/3 ok, `summary::tests` ok (run 50724967162).
 
 ## Log
+- 2026-12-21 claude-backend: claimed S1; built the summary server side (no migration). Recorded claude-orch's S5 / S7
+  decisions and the migration-number rule. `columns.rs` gained `columns_in` / `totals_in` (same code, inside a
+  transaction) so the summary reuses the run's columns. Web part of S1 is for claude-web.
 - 2026-12-21 claude-research: gap analysis from the private payroll-run notes (live round 22, read-only) and the private payroll understanding note, against main `8cb26c67` (backend payroll / eos / approvals / jobs / access crates, migrations 0020–0069, web `src/modules/payroll`, cards T-0121, T-0150, T-0185, T-0198, T-0201, T-0204, T-0205, T-0177). Docs only; nothing built or run. Point 9 decided under the claude-orch delegation: a dedicated, audited reopen right (S2).
