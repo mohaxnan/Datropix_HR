@@ -17,10 +17,12 @@ import { saveBlob } from '@/modules/letters/lettersModel';
 import { DraftsLine } from './drafts/DraftsLine';
 import { MoreEmployeeFilters } from './EmployeeFilterFields';
 import { FieldConditions } from './fields/FieldConditions';
-import { fieldsApi } from './fields/fieldsApi';
+import { useFieldDefinitions } from './fields/fieldDefinitions';
 import {
   type CustomField,
   conditionsFromText,
+  COLUMNS_MAX,
+  capFieldColumns,
   customColumnsParam,
   fieldColumn,
   fieldIdOf,
@@ -140,10 +142,13 @@ export function EmployeesPage() {
   const cursor = cursors[pageIndex];
 
   // The company's own fields (T-0238) this reader may see: offered as columns and conditions.
-  const { state: fieldsState } = useApiLoad(() => fieldsApi.list(client), [client]);
+  // Read once per session with the other lookups (q577-3), not on every visit of the list.
+  const { state: fieldsState } = useFieldDefinitions();
   const fields = fieldsState.status === 'ready' ? listedFields(fieldsState.data.items, can) : [];
   const offered: readonly ShownColumn[] = [...LIST_COLUMNS, ...fields.map((field) => fieldColumn(field.id))];
-  const shown = columns.filter((column) => offered.includes(column));
+  // At most COLUMNS_MAX field columns travel to the server: the picker stops there and an older choice is cut (q577-1).
+  const usable = capFieldColumns(columns, offered);
+  const shown = usable.filter((column) => offered.includes(column));
   const customColumns = customColumnsParam(columns, offered);
 
   const { state, reload } = useApiLoad(
@@ -324,10 +329,12 @@ export function EmployeesPage() {
             </p>
             {choosing ? (
               <ColumnPanel
-                columns={columns}
+                columns={usable}
                 offered={offered}
                 labelOf={labelOf}
-                hiddenGroups={[{ key: 'fields', label: t('fields.list.group'), has: isFieldColumn }]}
+                hiddenGroups={[
+                  { key: 'fields', label: t('fields.list.group'), has: isFieldColumn, max: COLUMNS_MAX, note: t('fields.list.columnsMax', { n: COLUMNS_MAX }) },
+                ]}
                 onChange={(next) => setColumns(next)}
                 onReset={() => setColumns(DEFAULT_COLUMNS)}
               />
