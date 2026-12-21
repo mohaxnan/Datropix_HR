@@ -82,7 +82,7 @@ export function listCells(db: PeopleDb, e: Employee, columns: string[]): Partial
     passport_expiry_date: PASSPORT,
     ...(ask('MOBILE') ? { mobile: e.mobile } : {}),
     ...(ask('PERSONAL_EMAIL') ? { personal_email: db.file.homes.get(e.id)?.personal_email ?? null } : {}),
-    ...(ask('BIRTH_DATE') ? { birth_date: e.birth_date?.gregorian ?? null } : {}),
+    ...(ask('BIRTH_DATE') ? { birth_date: e.birth_date ?? null } : {}),
     ...(ask('ID_NUMBER') ? { id_number: e.national_id ?? e.iqama_number } : {}),
     ...(ask('PASSPORT_NUMBER') ? { passport_number: e.passport_number } : {}),
     ...(ask('LEAVING_REASON') ? { leaving_reason: e.status === 'INACTIVE' ? 'استقالة' : null } : {}),

@@ -516,6 +516,7 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(payroll::create_payroll_run_table))
         .routes(routes!(payroll::get_payroll_run_columns))
         .routes(routes!(payroll::get_payroll_comparison))
+        .routes(routes!(payroll::get_payroll_run_summary))
         .routes(routes!(payroll::export_wps_file))
         .routes(routes!(payroll_payments::list_run_payments))
         .routes(routes!(payroll_payments::record_run_payments))

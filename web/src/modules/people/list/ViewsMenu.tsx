@@ -37,6 +37,7 @@ export function ViewsMenu({
   onDefault,
   onChanged,
   onReload,
+  companyWide,
 }: {
   views: LoadState<{ items: EmployeeView[] }>;
   appliedId: string | null;
@@ -46,11 +47,16 @@ export function ViewsMenu({
   /** A view was saved (`saved` = it, now applied) or deleted (`saved` = null); the list of views reloads. */
   onChanged: (saved: EmployeeView | null, message: 'saved' | 'deleted') => void;
   onReload: () => void;
+  /** The last list answer said the reader sees the whole company (`limited: false`). */
+  companyWide: boolean;
 }) {
   const { t } = usePeopleTranslation();
   const client = useApiClient();
   const { can } = usePermissions();
-  const mayShare = can(PERMISSION.employeeWrite);
+  // q595-1: sharing needs people.employee.write for the whole company. The web holds the codes, not their scope:
+  // a reader limited to part of the company is not company-wide, so the offer waits for `limited: false`.
+  // A narrower write scope than the read one is still refused by the server (403 → shareRefused).
+  const mayShare = can(PERMISSION.employeeWrite) && companyWide;
   const trigger = useRef<HTMLButtonElement>(null);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [problem, setProblem] = useState<MenuProblem | null>(null);

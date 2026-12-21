@@ -174,6 +174,21 @@ describe('saved views', () => {
     expect(codes()).toHaveLength(4);
   });
 
+  it('offers sharing only to a writer who sees the whole company (q595-1)', async () => {
+    const { user } = await openList({
+      prepare: (db) => {
+        seedView(db, 1);
+        db.list.limited = true;
+      },
+    });
+    await user.click(within(await menu(user)).getByRole('menuitemradio', { name: 'عرض 1' }));
+    const list = await menu(user);
+    expect(within(list).getByRole('menuitem', { name: 'إعادة تسمية «عرض 1»…' })).toBeInTheDocument();
+    expect(within(list).queryByRole('menuitem', { name: 'مشاركة مع الشركة' })).toBeNull();
+    await user.click(within(list).getByRole('menuitem', { name: 'حفظ كعرض جديد…' }));
+    expect(within(await screen.findByRole('dialog')).queryByRole('checkbox')).toBeNull();
+  });
+
   it('opens on the view applied last time (D7)', async () => {
     window.localStorage.setItem(viewKey(undefined), VIEW_ID(1));
     await openList({ prepare: (db) => seedView(db, 1) });

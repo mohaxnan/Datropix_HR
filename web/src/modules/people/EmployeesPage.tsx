@@ -15,8 +15,8 @@ import { useOptionalSession } from '@/modules/auth/session';
 import { DraftsLine } from './drafts/DraftsLine';
 import { MoreEmployeeFilters } from './EmployeeFilterFields';
 import { FieldConditions } from './fields/FieldConditions';
-import { fieldsApi } from './fields/fieldsApi';
-import { conditionsFromText, customColumnsParam, fieldColumn, fieldIdOf, isFieldColumn, listedFields, refusedListFields } from './fields/fieldsModel';
+import { useFieldDefinitions } from './fields/fieldDefinitions';
+import { COLUMNS_MAX, capFieldColumns, conditionsFromText, customColumnsParam, fieldColumn, fieldIdOf, isFieldColumn, listedFields, refusedListFields } from './fields/fieldsModel';
 import { groupsApi } from './groups/groupsApi';
 import { CountCards, LimitedNote, useListCounts } from './list/CountCards';
 import { FilterChips } from './list/FilterChips';
@@ -134,12 +134,15 @@ export function EmployeesPage() {
   const clearButton = useRef<HTMLButtonElement>(null);
 
   // The company's own fields (T-0238) this reader may see: offered as columns and conditions.
-  const { state: fieldsState } = useApiLoad(() => fieldsApi.list(client), [client]);
+  // Read once per session with the other lookups (q577-3), not on every visit of the list.
+  const { state: fieldsState } = useFieldDefinitions();
   const fields = fieldsState.status === 'ready' ? listedFields(fieldsState.data.items, can) : [];
   const personal = can(PERMISSION.personalRead);
   const standard = offeredListColumns({ personal, companyWide: limited === false });
   const offered: readonly ShownColumn[] = [...standard, ...fields.map((field) => fieldColumn(field.id))];
-  const shown = columns.filter((column) => offered.includes(column));
+  // At most COLUMNS_MAX field columns travel to the server: the picker stops there and an older choice is cut (q577-1).
+  const usable = capFieldColumns(columns, offered);
+  const shown = usable.filter((column) => offered.includes(column));
   const customColumns = customColumnsParam(columns, offered);
   const askColumns = requestColumns(shown);
   /** Remembered columns this reader may no longer see: dropped once, with a notice (D9, W2). */
@@ -321,6 +324,7 @@ export function EmployeesPage() {
             setSaid(t(`list.views.${message}`));
           }}
           onReload={reloadViews}
+          companyWide={limited === false}
         />
         {viewGone ? (
           <InlineMessage tone="warning" role="alert">
@@ -477,13 +481,13 @@ export function EmployeesPage() {
             </p>
             {choosing ? (
               <ColumnPanel
-                columns={columns}
+                columns={usable}
                 offered={offered}
                 labelOf={labelOf}
                 hiddenGroups={[
                   { key: 'personal', label: t('list.colGroup.personal'), has: isPersonalColumn, locked: true },
                   { key: 'identity', label: t('list.colGroup.identity'), has: isIdentityColumn, locked: true },
-                  { key: 'fields', label: t('fields.list.group'), has: isFieldColumn },
+                  { key: 'fields', label: t('fields.list.group'), has: isFieldColumn, max: COLUMNS_MAX, note: t('fields.list.columnsMax', { n: COLUMNS_MAX }) },
                 ]}
                 footnote={standard.some(isOnRequest) ? t('list.colAudited') : undefined}
                 onChange={(next) => setColumns(next)}

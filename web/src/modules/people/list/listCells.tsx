@@ -114,7 +114,8 @@ export function useCell(lookups: ReturnType<typeof usePeopleLookups>, fields: re
       case 'PERSONAL_EMAIL':
         return employee.personal_email ? <bdi dir="ltr">{employee.personal_email}</bdi> : null;
       case 'BIRTH_DATE':
-        return day(dates.civil, employee.birth_date);
+        // A recorded date (D5): the original calendar is kept, shown as the employee file shows it.
+        return employee.birth_date ? <span className="whitespace-nowrap">{dates.recorded(employee.birth_date)}</span> : null;
       case 'ID_NUMBER':
         return employee.id_number ? <Ltr>{employee.id_number}</Ltr> : null;
       case 'PASSPORT_NUMBER':
