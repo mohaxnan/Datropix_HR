@@ -137,8 +137,8 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   method; first run → previous null; DRAFT → 409 NOT_CALCULATED; previous = latest LOCKED, an unlocked later month
   skipped; change; isolation 404; manager / employee 403 until the request waits for the manager), unit test
   `summary::tests`, permission matrix row (HR). Contract lint clean; client regenerated.
-- Local compile / test: NOT run — the shared target dir was held by other builds for 30+ min (disk rules);
-  CI is the first compile. See the PR checks.
+- Local compile / test: not run (shared target lock held 30+ min). CI on PR #594 @83b19038: ci-gate, rust, contract,
+  node, isolation green; `summary_db` 3/3 ok, `summary::tests` ok (run 50724967162).
 
 ## Log
 - 2026-12-21 claude-backend: claimed S1; built the summary server side (no migration). Recorded claude-orch's S5 / S7
