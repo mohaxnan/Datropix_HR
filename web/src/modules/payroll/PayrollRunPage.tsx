@@ -92,6 +92,7 @@ import {
   EntryValue,
 } from './payrollUi';
 import { useReturnToRow } from './returnToRow';
+import { RunSummary } from './RunSummary';
 import { MoneyWarnings, generalWarnings, moneyWarnings } from './MoneyWarnings';
 import { CarriedSalaries } from './payments/CarriedSalaries';
 import { PaidTwiceDialog } from './PaidTwiceDialog';
@@ -349,6 +350,8 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
       {/* Above the totals and in none of them (spec 16 §6.3); read again with every new state of the run. */}
       <CarriedSalaries key={`${run.status}-${run.calculated_at ?? ''}`} run={run} className="mb-4" />
       <RunTotals run={run} outdated={open && changed} />
+      {/* What an approver reads (T-0244 S1): read again with every calculation; hidden from a reader without the right. */}
+      {run.calculated_at ? <RunSummary key={run.calculated_at} run={run} outdated={open && changed} /> : null}
       {run.warning_count > 0 ? (
         <InlineMessage tone="warning" role="status" className="mb-4">
           {t(actionsFor(run.status).includes('entries') ? 'run.openWarnings' : 'run.keptWarnings', { count: run.warning_count })}

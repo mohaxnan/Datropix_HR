@@ -1,3 +1,4 @@
+import type { Schemas } from '@datropix/api-client';
 import { todayCivilDate } from '@datropix/date-utils';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
@@ -582,6 +583,55 @@ export function runColumnsOf(db: PayrollDb, runId: string, slips: readonly Paysl
   return { run_id: runId, columns: runColumns(db, slips), totals, rows };
 }
 
+const SUMMARY_METHODS: ReadonlyArray<Schemas['PaymentMethod']> = ['BANK_TRANSFER', 'NO_BANK_ACCOUNT'];
+
+/**
+ * `GET …/runs/{id}/summary` (T-0244 S1, `payroll::summary`): the run's columns and group totals as they are, the people
+ * and net per payment method (every method, fixed order), and the latest LOCKED run of the same legal entity before
+ * this month with the change. Nothing is left out in the mock (`left_out` 0, as the server until slice 7).
+ */
+export function runSummaryOf(db: PayrollDb, run: PayrollRun, slips: readonly Payslip[]): Schemas['RunSummary'] {
+  const { columns, totals } = runColumnsOf(db, run.id, slips);
+  const methodOf = (slip: Payslip) => rowFacts(db, slip).payment_method;
+  const by_payment_method = SUMMARY_METHODS.map((method) => {
+    const paid = slips.filter((slip) => methodOf(slip) === method);
+    return { method, people: paid.length, net: paid.reduce((sum, slip) => sum + slip.net_amount, 0) };
+  });
+  const previousRun = db.runs
+    .filter((other) => other.legal_entity_id === run.legal_entity_id && other.status === 'LOCKED' && other.month < run.month)
+    .sort((a, b) => b.month.localeCompare(a.month))[0];
+  const base = { run_id: run.id, month: run.month, status: run.status, totals, by_item: columns, by_payment_method };
+  const counts = { included: slips.length, left_out: 0 };
+  if (!previousRun) return { ...base, counts, previous: null, change: null };
+  const before = db.payslips.get(previousRun.id) ?? [];
+  const then = runColumnsOf(db, previousRun.id, before).totals;
+  const beforeOf = new Map(before.map((slip) => [slip.employee_id, slip]));
+  const nowIds = new Set(slips.map((slip) => slip.employee_id));
+  const linesKey = (slip: Payslip) =>
+    slip.lines
+      .map((line) => `${line.kind}:${line.code}:${line.amount}`)
+      .sort()
+      .join('|');
+  const changed = slips.filter((slip) => {
+    const old = beforeOf.get(slip.employee_id);
+    return old !== undefined && (old.net_amount !== slip.net_amount || linesKey(old) !== linesKey(slip));
+  }).length;
+  return {
+    ...base,
+    counts,
+    previous: { run_id: previousRun.id, month: previousRun.month, included: before.length, totals: then },
+    change: {
+      gross: totals.gross - then.gross,
+      deductions: totals.deductions - then.deductions,
+      net: totals.net - then.net,
+      included: slips.length - before.length,
+      people_new: slips.filter((slip) => !beforeOf.has(slip.employee_id)).length,
+      people_removed: before.filter((slip) => !nowIds.has(slip.employee_id)).length,
+      people_changed: changed,
+    },
+  };
+}
+
 /** `GET /v1/payroll/entry-names`: the listed types, then the remembered names, of one kind. */
 function suggest(db: PayrollDb, kind: 'ADDITION' | 'DEDUCTION', q: string) {
   const key = matchKey(q);
@@ -1001,6 +1051,13 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       const run = findRun(String(params.runId));
       if (!run) return error(404, 'NOT_FOUND');
       return HttpResponse.json(runColumnsOf(db, run.id, db.payslips.get(run.id) ?? []));
+    }),
+    http.get('*/v1/payroll/runs/:runId/summary', ({ params }) => {
+      const run = findRun(String(params.runId));
+      if (!run) return error(404, 'NOT_FOUND');
+      const slips = db.payslips.get(run.id);
+      if (!run.calculated_at || !slips) return error(409, 'CONFLICT', [{ field: 'status', code: 'NOT_CALCULATED' }]);
+      return HttpResponse.json(runSummaryOf(db, run, slips));
     }),
     http.get('*/v1/payroll/runs/:runId/payslips', ({ params, request }) => {
       if (!findRun(String(params.runId))) return error(404, 'NOT_FOUND');
