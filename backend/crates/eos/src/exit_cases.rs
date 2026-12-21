@@ -496,8 +496,11 @@ async fn load(tx: &mut TenantTx, id: Uuid, lock: bool) -> Result<Option<Stored>,
         .map_err(query_failed("decode exit case"))
 }
 
+/// id, kind, changes, actor, created_at.
+type EventRow = (Uuid, String, Value, Option<Uuid>, DateTime<Utc>);
+
 async fn events_of(tx: &mut TenantTx, case_id: Uuid) -> Result<Vec<ExitCaseEvent>, AppError> {
-    let rows: Vec<(Uuid, String, Value, Option<Uuid>, DateTime<Utc>)> = sqlx::query_as(
+    let rows: Vec<EventRow> = sqlx::query_as(
         "SELECT id, kind, changes, actor_membership_id, created_at FROM exit_case_events \
          WHERE tenant_id = $1 AND case_id = $2 ORDER BY created_at, id",
     )
