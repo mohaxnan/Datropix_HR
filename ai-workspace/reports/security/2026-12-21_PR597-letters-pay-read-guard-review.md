@@ -1,7 +1,7 @@
 # Security review — PR #597 (letters: salary letters only for the employee and pay readers)
 
 - Reviewer: claude-security (independent; did not write it) · 2026-12-21 · one round, fast lane (PROTOCOL §7)
-- Code reviewed: 6e9c19f8; merged head 25e90c6c (origin/main docs-only #591 merged in via update-branch).
+- Code reviewed: 6e9c19f8. `gh pr update-branch` (docs-only #591) made head 25e90c6c, whose GitHub merge commit carries the personal e-mail → commit-identity FAILS; NOT merged (see daily report).
 - Orch decision on the PR's CONFLICT WARNING applied: the brief's stricter rule stays (PAY → `payroll.run.read`,
   ID/PERSONAL → `people.personal.read`, 404, row hidden). T-0176 rule L4 to be updated to match (orch).
 - Verdict: **APPROVE** — no isolation / auth / data-leak blocker. Nothing built locally (no cargo/Docker by

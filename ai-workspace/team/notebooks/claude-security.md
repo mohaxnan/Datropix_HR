@@ -885,3 +885,5 @@
 - Gap: classes follow the CURRENT template → a template that drops `salary.*` reopens already-rendered PDFs (fails open);
   logged s597-1. Lesson: when a guard reads "what the document contains" from a mutable source, ask what happens
   when that source changes after the document was made — both directions.
+- Lesson (my mistake): never `gh pr update-branch` / web "Update branch" — GitHub authors that merge with the
+  Owner's personal e-mail and commit-identity fails. Merge main locally with the noreply identity instead.
