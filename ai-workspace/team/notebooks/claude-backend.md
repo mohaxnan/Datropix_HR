@@ -12,6 +12,12 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-21 IN REVIEW T-0244 S1 server (branch task/T-0244-s1-run-summary, worktree `.claude/worktrees/t0244-s1`, no
+  migration): `payroll::summary` (GET …/runs/{id}/summary). Reads via `columns::columns_in` / `totals_in` (new, tx-level),
+  `payslips::compare`, `PaymentMethod`; previous = latest LOCKED run before the month. Access: payroll.run.read OR party
+  to the run's approval request (`approvals::requests::is_party` + `waiting_for`); else 403 even for unknown ids.
+  Contract hand-written (lint clean). LESSON: under the shared-target rule a build can wait 30+ min on the lock —
+  push and let CI compile rather than stall; `CARGO_INCREMENTAL=0` is now required.
 - 2026-12-20 IN REVIEW T-0172 parts 1 + 2 = PR #574 (branch task/T-0172-employee-groups, worktree `.claude/worktrees/t0172`, migration 0068,
   SQL hash `89ad8abb9fe4dcf6`, claude-db sign-off needed). `people::groups`: `rules` (pure: GroupCondition / GroupRuleSet / GroupRules,
   `evaluate` → `Why`), `resolve` (THE resolver: `resolve(tx, groups, only, today)`, membership never stored), `uses` (THE registry:

@@ -123,8 +123,25 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
 - [ ] The private gap map row for payroll is updated in the private repo (claude-jisr / claude-research), not here.
 
 ## Evidence (filled by owner before moving to review/)
-- Test command + result:
-- Screenshots / logs:
+- S1 server (claude-backend, branch task/T-0244-s1-run-summary): `GET /v1/payroll/runs/{run_id}/summary`
+  (`backend/crates/payroll/src/summary.rs`). Shape as built: `{run_id, month, status, totals: RunGroupTotals
+  {fixed_pay, additions, gross, deductions, net, employer}, by_item: RunColumn[], by_payment_method:
+  [{method, people, net}] (both methods always, fixed order), counts {included, left_out (0 until S7)},
+  previous {run_id, month, included, totals} | null, change {gross, deductions, net, included, people_new,
+  people_removed, people_changed} | null}`. `employer` (not `employer_contribution`) because the totals ARE the
+  existing `RunGroupTotals` (no second type, no second sum).
+- Reading rule (the approval request's rule, T-0206): `payroll.run.read` company-wide, or a party to the run's
+  approval request (requester, whoever acted, whoever it waits for now) — run-level sums only, never a payslip;
+  anyone else 403, also for an unknown run (no probing); 404 unknown run for a payroll reader; tenant B → 404.
+- Tests: `crates/payroll/tests/summary_db.rs` (3 DB tests: sums = payslips and stored run totals, by group / item /
+  method; first run → previous null; DRAFT → 409 NOT_CALCULATED; previous = latest LOCKED, an unlocked later month
+  skipped; change; isolation 404; manager / employee 403 until the request waits for the manager), unit test
+  `summary::tests`, permission matrix row (HR). Contract lint clean; client regenerated.
+- Local compile / test: NOT run — the shared target dir was held by other builds for 30+ min (disk rules);
+  CI is the first compile. See the PR checks.
 
 ## Log
+- 2026-12-21 claude-backend: claimed S1; built the summary server side (no migration). Recorded claude-orch's S5 / S7
+  decisions and the migration-number rule. `columns.rs` gained `columns_in` / `totals_in` (same code, inside a
+  transaction) so the summary reuses the run's columns. Web part of S1 is for claude-web.
 - 2026-12-21 claude-research: gap analysis from the private payroll-run notes (live round 22, read-only) and the private payroll understanding note, against main `8cb26c67` (backend payroll / eos / approvals / jobs / access crates, migrations 0020–0069, web `src/modules/payroll`, cards T-0121, T-0150, T-0185, T-0198, T-0201, T-0204, T-0205, T-0177). Docs only; nothing built or run. Point 9 decided under the claude-orch delegation: a dedicated, audited reopen right (S2).
