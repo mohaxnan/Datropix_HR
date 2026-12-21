@@ -139,12 +139,11 @@ pub(crate) async fn columns_in(
     let mut columns = columns_of(payslips, &groups);
     let codes: BTreeSet<String> = columns.iter().map(|c| c.code.clone()).collect();
     let codes: Vec<String> = codes.into_iter().collect();
-    let names: HashMap<String, PayComponentName> =
-        printed_names(tx, &codes, &free_names(payslips))
-            .await?
-            .into_iter()
-            .map(|name| (name.code.clone(), name))
-            .collect();
+    let names: HashMap<String, PayComponentName> = printed_names(tx, &codes, &free_names(payslips))
+        .await?
+        .into_iter()
+        .map(|name| (name.code.clone(), name))
+        .collect();
     for column in &mut columns {
         if let Some(name) = names.get(&column.code) {
             column.name_ar.clone_from(&name.name_ar);

@@ -24,11 +24,11 @@ use payroll::history::PayHistory;
 use payroll::name_join::{EntryNameJoinInput, EntryNameJoinPreview, EntryNamesJoined};
 use payroll::payslips::{Payslip, PayslipPage, PayslipsPdfInput, RunComparison};
 use payroll::run_table::RunTableInput;
-use payroll::summary::RunSummary;
 use payroll::runs::{
     EntryKind, PayrollRun, PayrollRunInput, PayrollRunPage, RunEntriesInput, RunEntry,
     RunEntryInput, RunEntryList, RunEntryUpdate, RunFilter, RunStatus,
 };
+use payroll::summary::RunSummary;
 use payroll::wps::{WpsFile, WpsFileInput};
 use serde::Deserialize;
 use utoipa::IntoParams;

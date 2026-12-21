@@ -179,7 +179,8 @@ pub async fn summary(
                 )
             };
             let then = count(previous_slips.len());
-            let minus = |now: Money, then: Money| Money::from_halalas(now.halalas() - then.halalas());
+            let minus =
+                |now: Money, then: Money| Money::from_halalas(now.halalas() - then.halalas());
             (
                 Some(RunSummaryPrevious {
                     run_id: previous_run.id,
@@ -312,8 +313,13 @@ mod tests {
         let money = Money::from_halalas;
         let none = group_by_method(std::iter::empty());
         assert_eq!(
-            none.iter().map(|g| (g.method, g.people, g.net.halalas())).collect::<Vec<_>>(),
-            [(PaymentMethod::BankTransfer, 0, 0), (PaymentMethod::NoBankAccount, 0, 0)]
+            none.iter()
+                .map(|g| (g.method, g.people, g.net.halalas()))
+                .collect::<Vec<_>>(),
+            [
+                (PaymentMethod::BankTransfer, 0, 0),
+                (PaymentMethod::NoBankAccount, 0, 0)
+            ]
         );
         let slips = [
             (PaymentMethod::NoBankAccount, money(-9)),
@@ -322,8 +328,14 @@ mod tests {
         ];
         let groups = group_by_method(slips.into_iter());
         assert_eq!(
-            groups.iter().map(|g| (g.method, g.people, g.net.halalas())).collect::<Vec<_>>(),
-            [(PaymentMethod::BankTransfer, 2, 1_000_003), (PaymentMethod::NoBankAccount, 1, -9)]
+            groups
+                .iter()
+                .map(|g| (g.method, g.people, g.net.halalas()))
+                .collect::<Vec<_>>(),
+            [
+                (PaymentMethod::BankTransfer, 2, 1_000_003),
+                (PaymentMethod::NoBankAccount, 1, -9)
+            ]
         );
         assert_eq!(groups.iter().map(|g| g.people).sum::<i64>(), 3);
     }

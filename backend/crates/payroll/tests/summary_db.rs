@@ -234,7 +234,10 @@ async fn assert_adds_up(w: &World, run: Uuid, found: &RunSummary) {
     assert_eq!(t.gross.halalas(), sum(&slips, |s| s.gross_amount));
     assert_eq!(t.deductions.halalas(), sum(&slips, |s| s.deduction_amount));
     assert_eq!(t.net.halalas(), sum(&slips, |s| s.net_amount));
-    assert_eq!(t.employer.halalas(), sum(&slips, |s| s.employer_contribution));
+    assert_eq!(
+        t.employer.halalas(),
+        sum(&slips, |s| s.employer_contribution)
+    );
     assert_eq!(t.gross, stored.gross_total);
     assert_eq!(t.deductions, stored.deduction_total);
     assert_eq!(t.net, stored.net_total);
@@ -313,13 +316,19 @@ async fn the_summary_is_the_sum_of_the_payslips_and_compares_with_the_last_locke
     let january = calculated(
         &w,
         "2027-01",
-        &[(0, Addition, "BONUS", 100_003), (1, Deduction, "ADVANCE", 7_001)],
+        &[
+            (0, Addition, "BONUS", 100_003),
+            (1, Deduction, "ADVANCE", 7_001),
+        ],
     )
     .await;
     let found = summary(&w, &w.hr, january).await.unwrap();
     assert_adds_up(&w, january, &found).await;
     let previous = found.previous.clone().unwrap();
-    assert_eq!((previous.run_id, previous.month.as_str()), (december, "2026-12"));
+    assert_eq!(
+        (previous.run_id, previous.month.as_str()),
+        (december, "2026-12")
+    );
     assert_eq!(previous.totals, first.totals);
     let change = found.change.unwrap();
     assert_eq!(
@@ -335,7 +344,11 @@ async fn the_summary_is_the_sum_of_the_payslips_and_compares_with_the_last_locke
         found.totals.deductions.halalas() - first.totals.deductions.halalas()
     );
     assert_eq!(
-        (change.people_new, change.people_removed, change.people_changed),
+        (
+            change.people_new,
+            change.people_removed,
+            change.people_changed
+        ),
         (0, 0, 2)
     );
     let bonus = found
