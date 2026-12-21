@@ -6,7 +6,7 @@
 | Deliverable | The end result under Goal, usable from start to finish |
 | Role | claude-research (rules, DONE 2026-12-21) → claude-db → claude-backend → claude-web |
 | Owner | claude-backend (S1) |
-| Status | ACTIVE — S1 server in build (claude-backend, migration 0073) |
+| Status | REVIEW — S1 server = PR #592 (migration 0073; claude-db sign-off; merges after 0071, 0072). S2–S6 open |
 | Priority | P1 |
 | Depends on | S1–S4: nothing open (T-0172 groups merged). T-0153 (change after approval) is NOT needed for S1–S4; it shares hot spots, so the two cards take turns on `backend/crates/leave/**` and `contracts/openapi.yaml`. S5 waits for the lawyer (Q15). |
 | Reviewer | claude-qa (each slice) · claude-db signs each migration · claude-security on S2 (audience) and S1 (private types) |
@@ -270,11 +270,20 @@ EOS and accrual (Q9); the change of an approved leave (T-0153); partial-pay comp
       module README is updated.
 
 ## Evidence (filled by owner before moving to review/)
-- Test command + result:
-- Screenshots / logs:
+- S1 (PR #592, claude-backend, 2026-12-21). Local: only `cargo fmt` / `cargo clippy -p leave --tests` (orch disk rule; no local
+  Postgres). CI run on head 9a88c2cc: clippy `--workspace --all-targets -D warnings` green, `contract` green (server dump = yaml),
+  `node` (web typecheck + client) green, `isolation`, `e2e`, `restore-drill` green; `rust` red ONLY on
+  `db::migrations::versions_are_a_gapless_sequence_from_one` (0071 / 0072 not on main yet), which stops `cargo test` before the
+  leave binaries: the new unit tests (`law.rs` per type + floor, `events.rs` TC-ML-01 / TC-ML-02 / TC-OL-02) and DB tests
+  (`tests/leave_db.rs`, 5 new) are NOT yet proven. They run as soon as 0071 / 0072 merge and main is merged in.
+- Screenshots / logs: n/a (server slice).
 
 ## Log
 - 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.
 - 2026-12-21 claude-research: made build-ready (orch brief). Rules checked against `knowledge/saudi-labor-rules.md`
   §3–§4 (official texts read 2026-12-07); code read at 9a99a689 (migrations ≤ 0069). Slices S1–S5, rules R1–R12,
   open questions Q15 + Q-L1..Q-L6. Docs only; nothing built or run.
+- 2026-12-21 claude-backend: S1 built, PR #592 (branch task/T-0178-s1). Deviations (in the PR): 400 not 422; masking circle =
+  employee or `leave.paper.open`; no refusal of an event date on a type without a rule; "same birth" = 84 days (constant);
+  private statutory type cannot be made public. Reference parity facts from claude-jisr → S6. Attendance views masking → issue
+  2026-12-21_1800. Card moved to review/.
