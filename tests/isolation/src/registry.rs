@@ -574,6 +574,18 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT g.tenant_id, g.id, e.id, 'INCLUDE' FROM g, e"
         ),
     },
+    // T-0240: an extra manager of a group (group and employee in the same statement).
+    TenantTable {
+        name: "public.employee_group_managers",
+        insert: with_params!(
+            employee_cte!(),
+            ", g AS (INSERT INTO employee_groups (tenant_id, name_ar, name_en, kind) \
+                 SELECT p.tenant_id, left('د ' || p.tag, 200), left('Managed ' || p.marker || ' ' || p.tag, 200), \
+                 'STATIC' FROM p RETURNING tenant_id, id) \
+             INSERT INTO employee_group_managers (tenant_id, group_id, employee_id) \
+             SELECT g.tenant_id, g.id, e.id FROM g, e"
+        ),
+    },
     // T-0149 attendance month: the sheet, its version and the employee are created in the same statement. A
     // difference needs a confirmed version: it points at the tenant's own one (seed_tenant).
     TenantTable {
@@ -1642,6 +1654,19 @@ pub const FK_PROBES: &[FkProbe] = &[
         target: FkTarget::Employee,
         statement: "INSERT INTO employee_group_people (tenant_id, group_id, employee_id, mode) \
                     SELECT $2, g.id, $1::uuid, 'EXCLUDE' FROM employee_groups g WHERE g.tenant_id = $2 LIMIT 1",
+    },
+    // T-0240 (0071): an extra manager names a group and an employee of the same company.
+    FkProbe {
+        constraint: "public.employee_group_managers.employee_group_managers_group_fk",
+        target: FkTarget::EmployeeGroup,
+        statement: "INSERT INTO employee_group_managers (tenant_id, group_id, employee_id) \
+                    SELECT $2, $1::uuid, e.id FROM employees e WHERE e.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.employee_group_managers.employee_group_managers_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO employee_group_managers (tenant_id, group_id, employee_id) \
+                    SELECT $2, g.id, $1::uuid FROM employee_groups g WHERE g.tenant_id = $2 LIMIT 1",
     },
     FkProbe {
         constraint: "public.time_punches.time_punches_employee_fk",

@@ -9940,15 +9940,18 @@ export interface components {
         /** @description A group with its rules, its named people and how many members it has today. */
         Group: {
             description: string | null;
+            /** @description Extra managers beside the main one, by employee code. */
+            extra_managers: components["schemas"]["EmployeeRef"][];
             /** Format: uuid */
             id: string;
             kind: components["schemas"]["GroupKind"];
+            /** @description The main manager. */
             manager: null | components["schemas"]["EmployeeRef"];
             /**
              * Format: int64
-             * @description Members today. 0 = the group applies to nobody (the screen warns).
+             * @description Members today. 0 = the group applies to nobody (the screen warns). Null = a condition reads a PERSONAL company field and the caller lacks people.personal.read.
              */
-            member_count: number;
+            member_count: number | null;
             name_ar: string;
             name_en: string;
             people: components["schemas"]["NamedPerson"][];
@@ -9962,7 +9965,12 @@ export interface components {
         /** @description One condition. Only the members its `field` reads are sent; the others stay empty. */
         GroupCondition: {
             field: components["schemas"]["GroupConditionField"];
-            /** @description LEGAL_ENTITY, ORG_UNIT (with its sub-units), WORK_LOCATION, POSITION, MANAGER (the direct manager, employee ids): 1–50 ids of this company. */
+            /**
+             * Format: uuid
+             * @description CUSTOM_FIELD: an active SINGLE_CHOICE or MULTI_CHOICE company field (NOT_FOUND unknown or archived, NOT_ALLOWED another type). A PERSONAL field needs people.personal.read (403).
+             */
+            field_id?: string | null;
+            /** @description LEGAL_ENTITY, ORG_UNIT (with its sub-units), WORK_LOCATION, POSITION, MANAGER (the direct manager, employee ids), UNDER_EMPLOYEE (employee ids; the person is a member when one of them is above him in the reporting line, at any depth; nobody is under himself): 1–50 ids of this company. */
             ids?: string[];
             /** @description PROBATION: true = the probation of the latest contract has not ended today; false = it has ended or there is none. */
             in_probation?: boolean | null;
@@ -9976,14 +9984,14 @@ export interface components {
              * @description SERVICE_MONTHS: at least this many full months since the hire date (0–600).
              */
             min?: number | null;
-            /** @description CONTRACT_TYPE: FIXED and/or INDEFINITE (of the latest contract). */
+            /** @description CONTRACT_TYPE: FIXED and/or INDEFINITE (of the latest contract). CUSTOM_FIELD: 1–100 choice ids of the field; holds when the employee's value holds any of them. */
             values?: string[];
         };
         /**
          * @description What a condition looks at.
          * @enum {string}
          */
-        GroupConditionField: "LEGAL_ENTITY" | "ORG_UNIT" | "WORK_LOCATION" | "POSITION" | "MANAGER" | "CONTRACT_TYPE" | "SERVICE_MONTHS" | "PROBATION";
+        GroupConditionField: "LEGAL_ENTITY" | "ORG_UNIT" | "WORK_LOCATION" | "POSITION" | "MANAGER" | "UNDER_EMPLOYEE" | "CUSTOM_FIELD" | "CONTRACT_TYPE" | "SERVICE_MONTHS" | "PROBATION";
         /**
          * @description A count per group (department, position, gender, …). `key` is the group's id or code; null =
          *     employees without one (e.g. no department).
@@ -9999,10 +10007,12 @@ export interface components {
         GroupInput: {
             /** @description 1–1000 characters. */
             description?: string | null;
+            /** @description Extra managers beside the main one (≤ 10 ACTIVE employees of this company, each once, never the main manager; only with a main manager). */
+            extra_manager_ids?: string[];
             kind: components["schemas"]["GroupKind"];
             /**
              * Format: uuid
-             * @description The manager of the group, an ACTIVE employee of this company; null = none. He answers a future approval step «group manager».
+             * @description The main manager of the group, an ACTIVE employee of this company; null = none. Managers are stored only; they matter where a workflow step or a role scope names them.
              */
             manager_employee_id?: string | null;
             /** @description 1–200 characters; unique in the company. */
@@ -10064,15 +10074,18 @@ export interface components {
         /** @description A group in the list (without its rules and named people). */
         GroupSummary: {
             description: string | null;
+            /** @description Extra managers beside the main one, by employee code. */
+            extra_managers: components["schemas"]["EmployeeRef"][];
             /** Format: uuid */
             id: string;
             kind: components["schemas"]["GroupKind"];
+            /** @description The main manager. */
             manager: null | components["schemas"]["EmployeeRef"];
             /**
              * Format: int64
-             * @description Members today.
+             * @description Members today; null as in Group.member_count.
              */
-            member_count: number;
+            member_count: number | null;
             name_ar: string;
             name_en: string;
             /** Format: int32 */
@@ -26477,7 +26490,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The field; version + 1 when something changed. Needs people.employee.write. 404 unknown field; 409 `expected_version` STALE_VERSION; 400 `field_type` TYPE_LOCKED / `category` CATEGORY_LOCKED (type and category never change); a PERSONAL field needs people.personal.write (403); 409 `options` OPTION_IN_USE (a left-out choice is held by an employee). Audited. */
+            /** @description The field; version + 1 when something changed. Needs people.employee.write. 404 unknown field; 409 `expected_version` STALE_VERSION; 400 `field_type` TYPE_LOCKED / `category` CATEGORY_LOCKED (type and category never change); a PERSONAL field needs people.personal.write (403); 409 `options` OPTION_IN_USE (a left-out choice is held by an employee); 409 `options` FIELD_USED_BY_GROUP (an employee group reads a left-out choice; the message names the groups). Audited. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -26511,7 +26524,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description DELETED when nobody held a value, ARCHIVED otherwise (hidden, values kept, can be restored): a value is never lost. Needs people.employee.write. 404 unknown field; 409 `expected_version` STALE_VERSION. Audited. */
+            /** @description DELETED when nobody held a value, ARCHIVED otherwise (hidden, values kept, can be restored): a value is never lost. Needs people.employee.write. 404 unknown field; 409 `expected_version` STALE_VERSION; 409 `id` FIELD_USED_BY_GROUP while an employee group reads the field (the message names the groups). Audited. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -28170,7 +28183,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Every employee group of the company, by Arabic name, with its member count today. Needs people.employee.read for the whole company. */
+            /** @description Every employee group of the company, by Arabic name, with its managers and member count today (null when the group reads a PERSONAL company field and the caller lacks people.personal.read). Needs people.employee.read for the whole company. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -28203,7 +28216,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The created group (version 1). Needs people.employee.write for the whole company. 400 on the shape (field paths such as `rules.include[0].conditions[1].ids`) and NOT_FOUND for an id that is not of this company; `manager_employee_id` INACTIVE; `rules` / `people[i].mode` NOT_ALLOWED in a STATIC group; 409 DUPLICATE `name_ar` / `name_en`. Audited. */
+            /** @description The created group (version 1). Needs people.employee.write for the whole company. 400 on the shape (field paths such as `rules.include[0].conditions[1].ids`) and NOT_FOUND for an id that is not of this company; `manager_employee_id` / `extra_manager_ids[i]` INACTIVE; `manager_employee_id` REQUIRED with extra managers; `extra_manager_ids[i]` DUPLICATE, `extra_manager_ids` TOO_MANY; `rules` / `people[i].mode` NOT_ALLOWED in a STATIC group; 403 for a condition on a PERSONAL company field without people.personal.read; 409 DUPLICATE `name_ar` / `name_en`. Audited. */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -28234,7 +28247,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The group with its rules, named people, manager and member count today. Needs people.employee.read for the whole company. 404 unknown group (also another company's). */
+            /** @description The group with its rules, named people, managers and member count today (null as in the list). Needs people.employee.read for the whole company. 404 unknown group (also another company's). */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -28335,7 +28348,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The members today, oldest hire first, and why each one is in (at most 1000 listed, `total` exact). Needs people.employee.read at any scope; only the people the caller may read are listed (`limited`). 404 unknown group. */
+            /** @description The members today, oldest hire first, and why each one is in (at most 1000 listed, `total` exact). Needs people.employee.read at any scope; only the people the caller may read are listed (`limited`). 404 unknown group; 403 when the group reads a PERSONAL company field and the caller lacks people.personal.read. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -28399,7 +28412,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Live preview of an unsaved definition, who would be a member today and why (at most 1000 listed, `total` exact). Needs people.employee.read at any scope; only the people the caller may read are listed (`limited`). 400 as for create. */
+            /** @description Live preview of an unsaved definition, who would be a member today and why (at most 1000 listed, `total` exact). Needs people.employee.read at any scope; only the people the caller may read are listed (`limited`). 400 as for create; 403 for a condition on a PERSONAL company field without people.personal.read. */
             200: {
                 headers: {
                     [name: string]: unknown;

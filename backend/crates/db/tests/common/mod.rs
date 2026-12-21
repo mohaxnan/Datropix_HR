@@ -49,7 +49,7 @@ macro_rules! sheet_version_cte {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 109] = [
+pub const TENANT_TABLES: [TenantTable; 110] = [
     // T-0113 approvals: parents (type, request) are created in the same statement; codes derive
     // from the user id so the fixture can run once per runtime role in the same tenant.
     TenantTable {
@@ -359,6 +359,15 @@ pub const TENANT_TABLES: [TenantTable; 109] = [
                  RETURNING tenant_id, id) \
                  INSERT INTO employee_group_people (tenant_id, group_id, employee_id, mode) \
                  SELECT g.tenant_id, g.id, e.id, 'INCLUDE' FROM g, employees e LIMIT 1",
+    },
+    // T-0240: an extra manager of a group (the group in the same statement).
+    TenantTable {
+        name: "employee_group_managers",
+        insert: "WITH g AS (INSERT INTO employee_groups (tenant_id, name_ar, name_en, kind) \
+                 VALUES ($1, 'مدراء ' || left(md5($2::text), 12), 'Managed ' || left(md5($2::text), 12), 'STATIC') \
+                 RETURNING tenant_id, id) \
+                 INSERT INTO employee_group_managers (tenant_id, group_id, employee_id) \
+                 SELECT g.tenant_id, g.id, e.id FROM g, employees e LIMIT 1",
     },
     TenantTable {
         name: "time_punches",
@@ -1080,6 +1089,10 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
         "INSERT INTO employee_group_people (tenant_id, group_id, employee_id, mode) \
          SELECT $1, g.id, e.id, 'INCLUDE' FROM employee_groups g JOIN employees e ON e.tenant_id = g.tenant_id \
          WHERE g.tenant_id = $1",
+        // T-0240: the seed employee is also an extra manager of that group.
+        "INSERT INTO employee_group_managers (tenant_id, group_id, employee_id) \
+         SELECT $1, g.id, e.id FROM employee_groups g JOIN employees e ON e.tenant_id = g.tenant_id \
+         WHERE g.tenant_id = $1 LIMIT 1",
         // T-0144: one period of the seed shift and one special case.
         "INSERT INTO time_shift_periods (tenant_id, shift_id, weekday, seq, start_time, end_time, ends_next_day) \
          SELECT $1, id, 7, 1, TIME '08:00', TIME '17:00', false FROM time_shifts WHERE tenant_id = $1",

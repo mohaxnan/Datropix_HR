@@ -1125,6 +1125,11 @@
 - Lesson (s383-9): a CSS selector LIST in `querySelector` matches in document order, not in list order.
 
 ## 8. Messages from orch
+- 2026-12-21 — T-0240 groups parity slice 2 (card made by me): extra managers (0071, merge after 0070), UNDER_EMPLOYEE,
+  CUSTOM_FIELD (choice fields, personal right), defer outsourcing / payroll group / role scope. Disk tight: build ONLY with
+  `--target-dir C:/dev/Datropix_HR/.claude/worktrees/t0239/backend/target` (shared, do not delete); commit WIP often
+  (the Claude process restarted twice mid-card). Lesson: a gapless-migration unit test makes a PR with 0071 red while 0070
+  is unmerged; verify on a throwaway branch with the number renumbered.
 - 2026-12-12 — extend T-0136 / PR #353: block self-record + self-cancel of one's own penalty on every path
   (generic guard in approvals if none exists, leave/loans cancel unchanged), web codes AR+EN, DB tests, merge
   main, one push, wait for green ci-gate, do not merge, report head SHA.
