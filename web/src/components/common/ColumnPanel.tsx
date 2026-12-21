@@ -1,4 +1,4 @@
-import { ChevronLeftIcon, ChevronRightIcon } from 'lucide-react';
+import { ChevronLeftIcon, ChevronRightIcon, LockIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
@@ -14,6 +14,7 @@ export function ColumnPanel<Id extends string>({
   offered,
   labelOf,
   hiddenGroups,
+  footnote,
   onChange,
   onReset,
 }: {
@@ -21,8 +22,12 @@ export function ColumnPanel<Id extends string>({
   /** Every column of this table in its standard order. */
   offered: readonly Id[];
   labelOf: (id: Id) => string;
-  /** Parts of the hidden columns under a title of their own; the rest stands under "Hidden columns". */
-  hiddenGroups?: ReadonlyArray<{ key: string; label: string; has: (id: Id) => boolean }>;
+  /**
+   * Parts of the hidden columns under a title of their own; the rest stands under "Hidden columns".
+   * `locked` = protected columns (a lock beside the title); `footnote` then says what showing them means.
+   */
+  hiddenGroups?: ReadonlyArray<{ key: string; label: string; has: (id: Id) => boolean; locked?: boolean }>;
+  footnote?: string;
   /** `hidden` = the column that has just been taken away. */
   onChange: (next: Id[], hidden: Id | null) => void;
   onReset: () => void;
@@ -43,8 +48,8 @@ export function ColumnPanel<Id extends string>({
   const hidden = offered.filter((id) => !shown.includes(id));
   const own = hiddenGroups ?? [];
   const groups = [
-    { key: 'columns', label: t('columns.hidden'), ids: hidden.filter((id) => !own.some(({ has }) => has(id))) },
-    ...own.map(({ key, label, has }) => ({ key, label, ids: hidden.filter(has) })),
+    { key: 'columns', label: t('columns.hidden'), locked: false, ids: hidden.filter((id) => !own.some(({ has }) => has(id))) },
+    ...own.map(({ key, label, has, locked = false }) => ({ key, label, locked, ids: hidden.filter(has) })),
   ].filter(({ ids }) => ids.length > 0);
 
   function set(id: Id, on: boolean) {
@@ -90,14 +95,23 @@ export function ColumnPanel<Id extends string>({
           </li>
         ))}
       </ol>
-      {groups.map(({ key, label, ids }) => (
-        <div key={key} role="group" aria-label={label} className="mt-3">
-          <p className="font-medium text-muted-foreground" aria-hidden="true">{label}</p>
+      {groups.map(({ key, label, locked, ids }) => (
+        <fieldset key={key} className="mt-3">
+          <legend className="flex items-center gap-1 font-medium text-muted-foreground">
+            {label}
+            {locked ? <LockIcon className="size-3.5" aria-hidden="true" /> : null}
+          </legend>
           <div className="flex flex-wrap gap-x-6">
             {ids.map((id) => <div key={id} data-column={id}>{box(id, false)}</div>)}
           </div>
-        </div>
+        </fieldset>
       ))}
+      {footnote ? (
+        <p className="mt-3 flex items-center gap-1 text-xs text-muted-foreground">
+          <LockIcon className="size-3.5 shrink-0" aria-hidden="true" />
+          {footnote}
+        </p>
+      ) : null}
       <p role="status" className="sr-only">{said}</p>
     </fieldset>
   );
