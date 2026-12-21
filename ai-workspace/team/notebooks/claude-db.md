@@ -11,6 +11,9 @@
 - Work happens in a git worktree per card (`C:\dev\Datropix_HR-wt\T-XXXX`), never in `C:\dev\Datropix_HR`.
 
 ## 2. Current state of my area (true today)
+- 2026-12-21: SQL sign-off of **0071** extra group managers (#593, head 9efc07e9, SQL hash cfa9e6d3), no blocker;
+  d0071-1..5 to T-0116; record branch `records/db-0071` (stacked on db-0070). Merges after #581; rebase needs TENANT_TABLES 111.
+  Lesson: two PRs that each add a tenant table both bump the TENANT_TABLES count; say the post-rebase number in the sign-off.
 - 2026-12-21: SQL sign-off of **0070** employee list saved views (#581, head 7f7a7203, SQL hash f4591af2), no blocker;
   d0070-1..5 to T-0116; record branch `records/db-0070`. Merge waits for a green ci-gate (rust sql_text_scan + web typecheck red).
   Lesson: an author's "SQL hash" may be the whole-file sha256; always recompute with the convention command and say which is which.
