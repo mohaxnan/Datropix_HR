@@ -247,6 +247,7 @@ impl World {
              VALUES ($1, $2, 'موظف', 'تجريبي', 'Synthetic', $2, 'SAU', 'MALE', {hired}, $3, $4, $5, {end}) RETURNING id"
         );
         let mut tx = self.db.app_user().begin_tenant(&self.tenant).await.unwrap();
+        // Audited: `statement` above is built from this file's constant date expressions only.
         let id = sqlx::query_scalar(sqlx::AssertSqlSafe(statement))
             .bind(self.tenant.tenant_id.as_uuid())
             .bind(code)
