@@ -870,13 +870,14 @@ async fn saved_views_stay_with_their_owner_and_company() {
     employee_views::delete(&ctx(&w.db, &hr), &meta, mine.id, 2)
         .await
         .unwrap();
-    assert!(
-        employee_views::list(&ctx(&w.db, &other))
-            .await
-            .unwrap()
-            .items
-            .is_empty()
-    );
+    // The colleague keeps only his own private view; the deleted shared one is gone.
+    let left = employee_views::list(&ctx(&w.db, &other))
+        .await
+        .unwrap()
+        .items;
+    assert!(left.iter().all(|seen| seen.id != mine.id));
+    assert_eq!(left.len(), 1);
+    assert!(left[0].mine && left[0].name == "Private");
 }
 
 #[tokio::test]
