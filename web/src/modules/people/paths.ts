@@ -13,6 +13,9 @@ export const PEOPLE_PATHS = {
   employeeJob: (id: string) => `/people/employees/${encodeURIComponent(id)}?tab=job`,
   /** The employee's file opened on his contracts (T-0202). */
   employeeContract: (id: string) => `/people/employees/${encodeURIComponent(id)}?tab=contract`,
+  /** The employee's file opened on the company's own fields; `unsaved` = the values typed on adding him were not saved. */
+  employeeFields: (id: string, { unsaved = false }: { unsaved?: boolean } = {}) =>
+    `/people/employees/${encodeURIComponent(id)}?tab=fields${unsaved ? '&values=unsaved' : ''}`,
   /** `field` = the field that gets the focus. */
   editEmployee: (id: string, field?: 'iban' | 'id_number') => `/people/employees/${encodeURIComponent(id)}/edit${field ? `?field=${field}` : ''}`,
   org: '/people/org',

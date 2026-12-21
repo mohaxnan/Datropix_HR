@@ -9,11 +9,14 @@
 //!   layout (`documents` crate) → PDF with a verification code + QR code;
 //! - [`decision`] — the worker job that applies an approval decision: APPROVED renders and stores
 //!   the PDF (ISSUED), REJECTED / CANCELLED close the request;
-//! - [`verify`] — the public check of a printed letter (validity + type + issue date only).
+//! - [`verify`] — the public check of a printed letter (validity + type + issue date only);
+//! - [`classes`] — who besides the employee may open a letter that prints pay (or ID / personal
+//!   data): the matching right on the employee, otherwise 404 and hidden from lists.
 //!
 //! Every API service opens the caller's tenant transaction, checks its permission FIRST (scoped on
 //! the employee through the people directory), and audits every write in the same transaction.
 
+pub mod classes;
 pub mod decision;
 #[allow(clippy::module_inception)]
 pub mod letters;

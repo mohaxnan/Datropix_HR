@@ -14,6 +14,7 @@ use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
+use crate::classes::{ClassView, SubjectCache};
 use crate::render::reference;
 use crate::{
     APPROVAL_TYPE_CODE, LETTER_READ, LETTER_REQUEST, LETTER_REQUEST_ON_BEHALF, LETTER_REVOKE,
@@ -291,7 +292,9 @@ async fn resolve_employee(
 
 // --- read ---------------------------------------------------------------------------------------
 
-/// Needs `letters.letter.read` on the letter's employee. 404 unknown.
+/// Needs `letters.letter.read` on the letter's employee, and for a letter that prints pay (ID,
+/// personal data) the matching right as well unless it is the caller's own ([`crate::classes`]).
+/// 404 unknown or protected.
 pub async fn get(module: &Letters, caller: &Caller<'_>, id: Uuid) -> Result<Letter, AppError> {
     let mut tx = module
         .database
@@ -300,19 +303,26 @@ pub async fn get(module: &Letters, caller: &Caller<'_>, id: Uuid) -> Result<Lett
     caller.grants(&mut tx, LETTER_READ).await?;
     let letter = load(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
     require_on_employee(&mut tx, caller, LETTER_READ, letter.employee_id).await?;
+    let view = ClassView::of(&mut tx, caller).await?;
+    if !view
+        .may_open(&mut tx, caller, &letter, &mut SubjectCache::default())
+        .await?
+    {
+        return Err(AppError::not_found());
+    }
     tx.commit().await?;
     Ok(letter)
 }
 
 /// With `employee_id`: needs `letters.letter.read` on that employee; without it: company-wide read
-/// (scope ALL). Newest first.
+/// (scope ALL). Letters the caller may not open ([`crate::classes`]) are left out. Newest first.
 pub async fn list(
     module: &Letters,
     caller: &Caller<'_>,
     filter: LetterFilter,
     page: &PageRequest,
 ) -> Result<LetterPage, AppError> {
-    let after = page.cursor.as_deref().map(decode_cursor).transpose()?;
+    let mut after = page.cursor.as_deref().map(decode_cursor).transpose()?;
     let mut tx = module
         .database
         .begin_tenant(&caller.principal.tenant)
@@ -323,31 +333,52 @@ pub async fn list(
         }
         None => caller.require(&mut tx, LETTER_READ).await?,
     }
-    let (after_at, after_id) = after.unzip();
-    let rows = sqlx::query(concat!(
-        "SELECT ",
-        letter_columns!(),
-        " FROM hr_letters WHERE tenant_id = $1 \
-           AND ($2::uuid IS NULL OR employee_id = $2) AND ($3::text IS NULL OR status = $3) \
-           AND ($4::timestamptz IS NULL OR (created_at, id) < ($4, $5)) \
-         ORDER BY created_at DESC, id DESC LIMIT $6"
-    ))
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(filter.employee_id)
-    .bind(filter.status.map(LetterStatus::db_value))
-    .bind(after_at)
-    .bind(after_id)
-    .bind(i64::from(page.limit) + 1)
-    .fetch_all(&mut *tx)
-    .await
-    .map_err(query_failed("list letters"))?;
-    let mut items = rows
-        .iter()
-        .map(to_letter)
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(query_failed("decode letter"))?;
-    tx.commit().await?;
+    let view = ClassView::of(&mut tx, caller).await?;
+    let mut subjects = SubjectCache::default();
     let limit = usize::try_from(page.limit).unwrap_or(usize::MAX);
+    let mut items = Vec::new();
+    // Hidden letters shorten a batch: read on until the page (+ 1 to know of more) is full.
+    loop {
+        let (after_at, after_id) = after.unzip();
+        let rows = sqlx::query(concat!(
+            "SELECT ",
+            letter_columns!(),
+            " FROM hr_letters WHERE tenant_id = $1 \
+               AND ($2::uuid IS NULL OR employee_id = $2) AND ($3::text IS NULL OR status = $3) \
+               AND ($4::timestamptz IS NULL OR (created_at, id) < ($4, $5)) \
+             ORDER BY created_at DESC, id DESC LIMIT $6"
+        ))
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(filter.employee_id)
+        .bind(filter.status.map(LetterStatus::db_value))
+        .bind(after_at)
+        .bind(after_id)
+        .bind(i64::from(page.limit) + 1)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(query_failed("list letters"))?;
+        let batch = rows
+            .iter()
+            .map(to_letter)
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(query_failed("decode letter"))?;
+        let exhausted = batch.len() <= limit;
+        after = batch
+            .last()
+            .map(|last| (last.created_at.as_datetime(), last.id));
+        for letter in batch {
+            if view
+                .may_open(&mut tx, caller, &letter, &mut subjects)
+                .await?
+            {
+                items.push(letter);
+            }
+        }
+        if exhausted || items.len() > limit {
+            break;
+        }
+    }
+    tx.commit().await?;
     let page = if items.len() > limit {
         items.truncate(limit);
         match items.last() {
@@ -372,8 +403,10 @@ fn decode_cursor(cursor: &str) -> Result<(DateTime<Utc>, Uuid), AppError> {
     Ok((at, Uuid::try_parse(id).map_err(|_| bad())?))
 }
 
-/// Needs `letters.letter.read` on the letter's employee. 404 unknown; 409 `NOT_ISSUED` (pending,
-/// rejected, cancelled) or `REVOKED`. Audited (who downloaded which letter).
+/// Needs `letters.letter.read` on the letter's employee, and for a letter that prints pay (ID,
+/// personal data) the matching right as well unless it is the caller's own ([`crate::classes`]).
+/// 404 unknown or protected; 409 `NOT_ISSUED` (pending, rejected, cancelled) or `REVOKED`.
+/// Audited (who downloaded which letter, with the classes it prints).
 pub async fn pdf(
     module: &Letters,
     caller: &Caller<'_>,
@@ -387,6 +420,14 @@ pub async fn pdf(
     caller.grants(&mut tx, LETTER_READ).await?;
     let letter = load(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
     require_on_employee(&mut tx, caller, LETTER_READ, letter.employee_id).await?;
+    let view = ClassView::of(&mut tx, caller).await?;
+    if !view
+        .may_open(&mut tx, caller, &letter, &mut SubjectCache::default())
+        .await?
+    {
+        return Err(AppError::not_found());
+    }
+    let classes = view.classes(&letter);
     match letter.status {
         LetterStatus::Issued => {}
         LetterStatus::Revoked => {
@@ -416,7 +457,8 @@ pub async fn pdf(
             entity_type: "hr_letter",
             entity_id: Some(id),
             before: None,
-            after: None,
+            // The classes only, never a value.
+            after: Some(json!({ "employee_id": letter.employee_id, "field_classes": classes })),
         },
     )
     .await?;
