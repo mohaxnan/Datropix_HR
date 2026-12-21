@@ -30528,6 +30528,11 @@ components:
               - RETIREMENT
               - DEATH
               - FORCE_MAJEURE
+              - RESIGNATION_ART_87
+              - ART_77_UNLAWFUL
+              - PROBATION
+              - MUTUAL_AGREEMENT
+              - CLOSURE
         days_per_year:
           type: integer
           format: int64

@@ -74,6 +74,8 @@
     "loans_loan_disburse": "Record the payout of salary advances (never one's own)",
     "eos_settlement_read": "View end-of-service amounts and rules",
     "eos_settlement_manage": "Calculate end-of-service amounts and send them for approval",
+    "eos_exit_read": "View exit cases",
+    "eos_exit_manage": "Start, change, confirm and cancel exit cases",
     "eos_rule_manage": "Manage end-of-service rules",
     "custody_asset_read": "View the custody register",
     "custody_asset_manage": "Add, edit and retire custody items",

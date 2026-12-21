@@ -540,8 +540,13 @@ async fn the_only_owner_cannot_be_let_go() {
 async fn two_leaving_owners_cannot_confirm_each_other_out() {
     let w = world().await;
     let hr = caller(&w.hr);
-    let second =
-        member_with_role(w.db.migrator(), w.db.app_user(), w.tenant, DefaultRole::Owner).await;
+    let second = member_with_role(
+        w.db.migrator(),
+        w.db.app_user(),
+        w.tenant,
+        DefaultRole::Owner,
+    )
+    .await;
     let first_boss = employee(&w, "EX31", "MALE", Some("INDEFINITE")).await;
     let second_boss = employee(&w, "EX32", "MALE", Some("INDEFINITE")).await;
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
@@ -575,15 +580,10 @@ async fn two_leaving_owners_cannot_confirm_each_other_out() {
         .unwrap();
     // Each is the only owner who is not leaving.
     for case in [first.id, second_case.id] {
-        let refused = eos::exit_cases::confirm(
-            &w.eos,
-            &hr,
-            &meta(),
-            case,
-            &ExitConfirmInput { version: 1 },
-        )
-        .await
-        .unwrap_err();
+        let refused =
+            eos::exit_cases::confirm(&w.eos, &hr, &meta(), case, &ExitConfirmInput { version: 1 })
+                .await
+                .unwrap_err();
         assert_eq!(codes(&refused), one("employee_id", "LAST_ADMIN"));
     }
     // The second stays: the first may go, and then the second may not.

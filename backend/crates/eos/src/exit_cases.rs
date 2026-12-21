@@ -1000,7 +1000,14 @@ pub async fn create(
     )
     .await?;
     let events = events_of(&mut tx, id).await?;
-    let created = view(&mut tx, stored, today, Some(caller.principal.membership_id), events).await?;
+    let created = view(
+        &mut tx,
+        stored,
+        today,
+        Some(caller.principal.membership_id),
+        events,
+    )
+    .await?;
     tx.commit().await?;
     Ok(created)
 }
@@ -1084,7 +1091,14 @@ pub async fn get(module: &Eos, caller: &Caller<'_>, id: Uuid) -> Result<ExitCase
         .await?
         .ok_or_else(AppError::not_found)?;
     let events = events_of(&mut tx, id).await?;
-    let found = view(&mut tx, stored, today, Some(caller.principal.membership_id), events).await?;
+    let found = view(
+        &mut tx,
+        stored,
+        today,
+        Some(caller.principal.membership_id),
+        events,
+    )
+    .await?;
     tx.commit().await?;
     Ok(found)
 }
@@ -1115,7 +1129,14 @@ pub async fn open_of_employee(
         .await?
         .ok_or_else(AppError::internal)?;
     let events = events_of(&mut tx, id).await?;
-    let found = view(&mut tx, stored, today, Some(caller.principal.membership_id), events).await?;
+    let found = view(
+        &mut tx,
+        stored,
+        today,
+        Some(caller.principal.membership_id),
+        events,
+    )
+    .await?;
     tx.commit().await?;
     Ok(found)
 }
@@ -1278,7 +1299,14 @@ pub async fn update(
         .await?
         .ok_or_else(AppError::internal)?;
     let events = events_of(&mut tx, id).await?;
-    let updated = view(&mut tx, stored, today, Some(caller.principal.membership_id), events).await?;
+    let updated = view(
+        &mut tx,
+        stored,
+        today,
+        Some(caller.principal.membership_id),
+        events,
+    )
+    .await?;
     tx.commit().await?;
     Ok(updated)
 }
@@ -1369,7 +1397,14 @@ pub async fn confirm(
         .await?
         .ok_or_else(AppError::internal)?;
     let events = events_of(&mut tx, id).await?;
-    let confirmed = view(&mut tx, stored, today, Some(caller.principal.membership_id), events).await?;
+    let confirmed = view(
+        &mut tx,
+        stored,
+        today,
+        Some(caller.principal.membership_id),
+        events,
+    )
+    .await?;
     tx.commit().await?;
     Ok(confirmed)
 }
@@ -1505,7 +1540,14 @@ pub async fn cancel(
         .await?
         .ok_or_else(AppError::internal)?;
     let events = events_of(&mut tx, id).await?;
-    let cancelled = view(&mut tx, stored, today, Some(caller.principal.membership_id), events).await?;
+    let cancelled = view(
+        &mut tx,
+        stored,
+        today,
+        Some(caller.principal.membership_id),
+        events,
+    )
+    .await?;
     tx.commit().await?;
     Ok(cancelled)
 }
