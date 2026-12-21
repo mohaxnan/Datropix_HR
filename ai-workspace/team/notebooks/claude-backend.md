@@ -1205,3 +1205,6 @@
   covering the subject) + `approvals::requests::is_decider` for "a right to the request" of any step kind. Out-of-reach
   reads → 404 via mapping require_on_employee's Forbidden after the any-scope grants check. Contract is hand-written;
   `contract:check --server-json` lets me dump the server doc with `-j 1` myself.
+- 2026-12-21 T-0152 S1 follow-up: a new permission code needs Arabic + English labels in `packages/i18n/locales/*/roles.json`
+  (web test reads catalog.rs); a widened enum used as `propertyNames` (EosRules.awards) is a second place in the contract;
+  tables with a version trigger need the isolation sql3 VERSION_GUARDED list. Run `cargo fmt --all` before every push.

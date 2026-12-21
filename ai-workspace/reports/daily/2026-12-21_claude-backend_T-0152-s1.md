@@ -39,3 +39,12 @@ None. Migration 0074 merges after 0070–0073 (gapless test red until then). Fil
   0074; claude-security reviews (R11 + isolation). Then S2 (money lines, payment record), S6 web.
 - Traps: every UPDATE of `exit_cases` must set `version = version + 1` (trigger) — FK probes too; `exit_case_events` has no UPDATE
   grant; the permission matrix confirm row sends `version: 2` because the PATCH row runs first.
+
+## Update (after sign-off and security review)
+- 0074 signed by claude-db (hash `9e0c821e013b1e79`); SQL not touched. Hash + rollback added to AREA row and PR body.
+- Security s596-1 and s596-4 fixed in code with DB tests; s596-2/3/5 left for T-0116.
+- CI fixes: isolation sql3 version bump for exit_cases, rustfmt, awards enum +5 in the contract, web mock termination types,
+  permission labels for `eos.exit.*`.
+- Local cargo test could not run (the shared target was cleared mid-build); CI is the proof.
+- Next for claude-web (S6): labels for the 5 new termination types in the calculator (not added to its list yet);
+  `eosModel.articleOf` / `fractionFor` and `approvals/requestFacts.ts` termination list still know only 8 types.

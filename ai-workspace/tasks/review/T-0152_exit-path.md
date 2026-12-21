@@ -303,3 +303,11 @@ effect on service (Q9).
   `TENANT_TABLES`, `tests/isolation` registry/fixture/probe value, restore-drill seed, `bins/api/src/routes.rs`. For claude-web
   (S6): names of `eos.exit.*` in `packages/i18n/locales/*/roles.json` and labels of the 5 new `TerminationType` values.
 
+- 2026-12-21 claude-backend: claude-db signed 0074 (hash `9e0c821e013b1e79`, SQL untouched since; hash + rollback in AREA row and PR
+  body). claude-security approved #596; fixed in code: s596-1 (an owner with a DRAFT / IN_PROGRESS exit case of his own is not
+  counted as "another owner" in `is_only_active_owner` and `active_owners_except` — confirm and owner-role removal; stricter than
+  "not yet past the last day": an IN_PROGRESS owner past his last day has left and also does not count), s596-4 (403 `employee_id`
+  SELF_EXIT_CASE on create / PATCH / confirm / cancel of one's own case; his own internal reason hidden from him). Tests
+  `two_leaving_owners_cannot_confirm_each_other_out`, `nobody_handles_his_own_exit_case`. s596-2/3/5 → T-0116. CI fixes: isolation
+  sql3 no-op UPDATE bumps `version` on `public.exit_cases` (VERSION_GUARDED), rustfmt, `EosRules.awards` propertyNames +5, web mock
+  `ALL_TERMINATION_TYPES` (calculator list unchanged), `eos.exit.*` labels in `packages/i18n/locales/*/roles.json`.
