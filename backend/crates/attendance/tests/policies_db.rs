@@ -33,6 +33,7 @@ fn overtime(name: &str, rules: OvertimeRules) -> TimePolicyInput {
         excuse: None,
         punch_correction: None,
         punch_location: None,
+        is_default: None,
         expected_version: None,
     }
 }
@@ -449,6 +450,7 @@ async fn a_punch_correction_follows_the_window_and_the_monthly_cap_of_his_policy
         excuse: None,
         punch_correction: Some(rules),
         punch_location: None,
+        is_default: None,
         expected_version: None,
     };
     let policy = create(&w, &w.owner, &input).await.unwrap();

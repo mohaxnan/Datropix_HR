@@ -1,7 +1,7 @@
 //! Location policies of the employee's own check-in / check-out (card T-0242, migration 0072): the fifth kind of the
 //! T-0237 policy engine, `PUNCH_LOCATION`. A policy says from where (the mode) and through which channels (phone,
 //! browser) an employee may punch; the first policy by position that covers him wins, unless HR named one for him
-//! ([`overrides`]). A company without a location policy reads the built-in one: [`PunchLocationRules::builtin`],
+//! ([`overrides`]); covered by none, the company's default location policy (`is_default`, exactly one, seeded BLOCKED). A company without a location policy reads the built-in one: [`PunchLocationRules::builtin`],
 //! BLOCKED (nobody punches himself, the behaviour before this card).
 //!
 //! | mode                   | accepted when                                                  | outside the fence      |

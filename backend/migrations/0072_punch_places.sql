@@ -1,7 +1,7 @@
 -- 0072 — T-0242 slice 1: punch places. Geofences on work locations, the place facts of a punch, the raw position of a
 -- punch outside every fence, named groups of locations, the location-policy kind and a per-employee policy override.
 --
--- (1) work_locations              + latitude / longitude (WGS84 degrees, numeric(9,6)) and fence_radius_m (50–2000):
+-- (1) work_locations              + latitude / longitude (WGS84 degrees, numeric(9,6)) and fence_radius_m (50–5000):
 --                                  all three set or none. A location without them has no fence and never matches a punch.
 -- (2) time_punches                source widened with SELF_WEB / SELF_MOBILE (the employee's own punch, slice 2), and the
 --                                  facts of the place check: the matched location, the verdict (INSIDE / OUTSIDE /
@@ -13,7 +13,9 @@
 -- (4) time_punch_location_groups  a named list of work locations a location policy can name; with `separate_in_out` one
 -- (5) time_punch_location_group_items  list for check-in and another for check-out (items IN / OUT), otherwise one list
 --                                  (items BOTH). The api checks that the sides fit the group.
--- (6) time_policies.kind          + PUNCH_LOCATION (T-0237 engine: named, ordered, first by position wins).
+-- (6) time_policies.kind          + PUNCH_LOCATION (T-0237 engine: named, ordered, first by position wins), and
+--     time_policies.is_default    the location policy of everybody no policy covers: at most one per company (the api
+--                                  keeps exactly one once the kind has rows), PUNCH_LOCATION only.
 -- (7) time_punch_policy_overrides one row per employee naming the location policy that applies to him whatever the order.
 --
 -- Expand only: works with the code of the release before it. New columns are nullable without a default (no table
@@ -38,11 +40,11 @@ ALTER TABLE work_locations
         num_nonnulls(latitude, longitude, fence_radius_m) IN (0, 3)
         AND latitude BETWEEN -90 AND 90
         AND longitude BETWEEN -180 AND 180
-        AND fence_radius_m BETWEEN 50 AND 2000);
+        AND fence_radius_m BETWEEN 50 AND 5000);
 
 COMMENT ON COLUMN work_locations.latitude IS 'Fence centre, WGS84 degrees; set with longitude and fence_radius_m (T-0242).';
 COMMENT ON COLUMN work_locations.longitude IS 'Fence centre, WGS84 degrees; set with latitude and fence_radius_m (T-0242).';
-COMMENT ON COLUMN work_locations.fence_radius_m IS 'Fence radius in metres, 50–2000; NULL = no fence (T-0242).';
+COMMENT ON COLUMN work_locations.fence_radius_m IS 'Fence radius in metres, 50–5000; NULL = no fence (T-0242).';
 
 GRANT UPDATE (latitude, longitude, fence_radius_m) ON work_locations TO app_user, app_worker;
 
@@ -179,6 +181,13 @@ ALTER TABLE time_policies DROP CONSTRAINT time_policies_kind_check;
 ALTER TABLE time_policies ADD CONSTRAINT time_policies_kind_check
     CHECK (kind IN ('OVERTIME', 'EXCUSE', 'PUNCH_CORRECTION', 'PUNCH_LOCATION')) NOT VALID;
 ALTER TABLE time_policies VALIDATE CONSTRAINT time_policies_kind_check;
+
+ALTER TABLE time_policies ADD COLUMN is_default boolean NOT NULL DEFAULT false;
+ALTER TABLE time_policies ADD CONSTRAINT time_policies_default_kind CHECK (NOT is_default OR kind = 'PUNCH_LOCATION');
+CREATE UNIQUE INDEX time_policies_one_default ON time_policies (tenant_id, kind) WHERE is_default;
+COMMENT ON COLUMN time_policies.is_default IS
+    'PUNCH_LOCATION only: the policy of every employee no policy covers; one per company (T-0242).';
+GRANT INSERT (is_default), UPDATE (is_default) ON time_policies TO app_user, app_worker;
 
 -- (7) -------------------------------------------------------------------------------------------
 

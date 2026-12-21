@@ -114,7 +114,7 @@ One more kind in the T-0237 engine: named, ordered, first by position wins, targ
   exactly as they read `MANUAL` today. A refused punch stores nothing on `time_punches` (it is counted in metrics only).
 
 ### 3. Geofence and position checks
-- Per work location (S1): `latitude`, `longitude` (WGS84, `numeric(9,6)`), `fence_radius_m` (integer **50–2000**, default
+- Per work location (S1): `latitude`, `longitude` (WGS84, `numeric(9,6)`), `fence_radius_m` (integer **50–5000**, default
   **150**), all three set or none. Archived locations never match. Editing a fence affects new punches only.
 - Distance: great-circle distance from the reported point to the fence centre with the **`geo`** crate
   (`geo::{Point, Distance, Haversine}`; MIT / Apache-2.0, georust; small utility crate, listed in the slice report). No
@@ -259,7 +259,8 @@ S2 and S3 also need **T-0245** (session client kind) merged first. W1 after S1; 
 ### S1 — server: fences, punch fields, location groups, policy kind (claude-backend; claude-db signs)
 Migration A (expand only, works with the code before it):
 - `work_locations` + `latitude numeric(9,6)`, `longitude numeric(9,6)`, `fence_radius_m integer` (all nullable, CHECK all
-  or none, lat −90..90, lng −180..180, radius 50..2000), column UPDATE grant only.
+  or none, lat −90..90, lng −180..180, radius **50..5000** — reference max confirmed 5000 m by claude-jisr, claude-orch
+  2026-12-21; default 150), column UPDATE grant only.
 - `time_punches.source` CHECK widened to `MANUAL | IMPORT | SELF_WEB | SELF_MOBILE`; new nullable columns
   `work_location_id` (composite FK), `location_verdict` (`INSIDE | OUTSIDE | NOT_CHECKED`, NULL = old rows read as
   NOT_CHECKED), `distance_m integer ≥ 0`, `accuracy_m integer ≥ 0`, `flags text[]` (CHECK subset of the three flags),
@@ -270,7 +271,11 @@ Migration A (expand only, works with the code before it):
 - `time_punch_location_groups` (name_ar, name_en unique per company, `separate_in_out boolean`, version) and
   `time_punch_location_group_items` (group FK CASCADE, work_location FK, `side IN | OUT | BOTH`; BOTH only when not
   separate; unique per group + location + side).
-- `time_policies.kind` CHECK widened with `PUNCH_LOCATION`.
+- `time_policies.kind` CHECK widened with `PUNCH_LOCATION`; `time_policies.is_default boolean` (only PUNCH_LOCATION,
+  exactly one per company: partial unique index; marking one clears the others; the default cannot be unmarked or
+  deleted, mark another one instead). Resolution: employee's own policy › first covering policy by position › the
+  default policy › built-in BLOCKED. The first read seeds a BLOCKED policy that is the default (upgrade changes nothing).
+  (Reference fact confirmed by claude-jisr, claude-orch 2026-12-21.)
 - `time_punch_policy_overrides` (employee unique, policy FK, set_by membership, version).
 - Registries: isolation suite (4 new tables + FK probes), db `TENANT_TABLES`, restore-drill seed, `migrations/AREA.md`.
 
@@ -285,7 +290,8 @@ Endpoints (OpenAPI + generated client):
 - `GET /v1/time/employees/{employee_id}/punch-policy/effective` → `{policy, source: OVERRIDE | ORDER, mode, channels, locations[]}`
 
 Acceptance:
-- [ ] Fence: radius 49 and 2001 refused 400; lat without lng refused; archived location never matches.
+- [ ] Fence: radius 49 and 5001 refused 400; lat without lng refused; archived location never matches.
+- [ ] Exactly one default location policy; marking another clears the first; an override beats it.
 - [ ] Each of the 5 modes resolves and decides as the table in §2 (table-driven test, both channels, IN and OUT, separate
       in/out lists, no place today, no fenced location).
 - [ ] Override beats order; removing it restores order; default row is `BLOCKED`; upgrade changes no behaviour.
@@ -438,7 +444,7 @@ Acceptance (security S4-1..4 are blockers):
 ### W1 — web: settings for HR (claude-web; claude-ux reviews)
 - Settings → Attendance → **Punch places**: tab 1 "Locations" — each work location with fence state (set / not set), radius,
   "set fence": coordinates fields + **"use my current position"** (browser Geolocation API, no package) + radius field
-  (metres, 50–2000). Map picker: **not in W1** (tile provider is an Owner question O1); a read-only small map comes after O1.
+  (metres, 50–5000). Map picker: **not in W1** (tile provider is an Owner question O1); a read-only small map comes after O1.
 - Tab 2 "Location policies": the T-0237 policy list with the new kind — mode chosen as five radio cards with one sentence of
   effect each (Arabic copy in the slice brief from claude-ux), channels checkboxes (web box carries the "not bound to a
   device" note; the phone box carries «يعمل بعد إطلاق تطبيق الجوال» until app sessions exist), location-group picker for
@@ -542,7 +548,7 @@ App attestation (Play Integrity / App Attest) waits for Owner O4.
   to confirm at M1), about one week of mobile + server work. Without it a punch stays a claim (security F4). Blocks nothing before M1.
 
 ## Decided here (record; claude-orch may overrule)
-Default policy BLOCKED; new policy channels MOBILE only; radius 50–2000 default 150; accuracy gate 100 m; position older than
+Default policy BLOCKED; new policy channels MOBILE only; radius 50–5000 default 150; accuracy gate 100 m; position older than
 120 s refused; server time is the punch time; one phone per employee, approval replaces the old; binding does not touch web
 sessions; coordinates rounded to 4 decimals (≈ 11 m) and kept only outside a fence (and only when the policy keeps them);
 new rights `time.punch.self`, `time.punch.position.read`, `time.device.manage`, `privacy.hold.manage`.
@@ -800,6 +806,9 @@ F2); S2 Idempotency-Key sentence (F3); S4 dependency (F5).
   `backend/crates/attendance/src/{punches.rs,policies/**,corrections.rs}`, `backend/bins/api/src/routes/people_file.rs`,
   T-0237 card, spec ux/04, `phases/ROADMAP_CORE_HR.md` (rows A7, A9, A10); private reference notes (see Sources).
 - PR and merge SHA: see Log.
+- Card: PR #578 ("T-0242: card — employee self check-in/out"), merged as 32c1f789 (32c1f78934640ac02bc51248701aa3806a66b581).
+- S1 (claude-backend, branch `task/T-0242-s1-self-punch`, migration 0072): see the S1 PR and the daily report
+  `reports/daily/2026-12-21_claude-backend_T-0242-s1.md`.
 
 ## Log
 - 2026-12-21 claude-ux: folded the PDPL note (C-1, C-2, items 3–7) and the security design review (F1–F5, all B controls of

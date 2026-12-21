@@ -1,6 +1,6 @@
 //! The location policy of one employee (T-0242): a per-employee override beats the order of the policies; without one
-//! the first policy by position that covers him wins; a company without location policies reads the built-in BLOCKED
-//! one. HR sets and removes an override with `time.shift.manage` (company-wide), audited with ids only; the effective
+//! the first policy by position that covers him wins; covered by none, the company's default location policy
+//! (`is_default`, exactly one); a company without location policies reads the built-in BLOCKED one. HR sets and removes an override with `time.shift.manage` (company-wide), audited with ids only; the effective
 //! policy is read with `time.attendance.read` covering the employee (his own included); out of reach = 404.
 
 use std::collections::HashMap;
@@ -48,6 +48,8 @@ pub enum PunchPolicySource {
     Override,
     /// The first policy in the order that covers him.
     Order,
+    /// No policy covers him: the company's default location policy.
+    Default,
     /// The company has no location policy covering him: nobody punches himself.
     BuiltIn,
 }
@@ -144,7 +146,8 @@ fn decoded(policy: &PolicyRow) -> Result<PunchLocationRules, AppError> {
     })
 }
 
-/// The pure order: the override's policy when it is one of `policies`, else the first that covers him, else built in.
+/// The pure order: the override's policy when it is one of `policies`, else the first that covers him, else the
+/// default policy, else built in (BLOCKED).
 pub(crate) fn pick(
     policies: &[PolicyRow],
     own: Option<(Uuid, i32)>,
@@ -157,7 +160,10 @@ pub(crate) fn pick(
         Some(policy) => (Some(policy), PunchPolicySource::Override),
         None => match winner(policies, employee, units) {
             Some(policy) => (Some(policy), PunchPolicySource::Order),
-            None => (None, PunchPolicySource::BuiltIn),
+            None => match policies.iter().find(|policy| policy.is_default) {
+                Some(policy) => (Some(policy), PunchPolicySource::Default),
+                None => (None, PunchPolicySource::BuiltIn),
+            },
         },
     };
     Ok(match chosen {
@@ -412,6 +418,7 @@ mod tests {
             org_unit_ids: Vec::new(),
             employee_ids: employees.to_vec(),
             rules: serde_json::to_value(rules).unwrap(),
+            is_default: false,
             version: 1,
             created_at: at,
             updated_at: at,
@@ -445,8 +452,16 @@ mod tests {
         assert_eq!(none.rules, PunchLocationRules::builtin());
         assert_eq!(none.rules.mode, PunchLocationMode::Blocked);
         let other = row(1, false, &[Uuid::from_u128(9)], PunchLocationMode::Anywhere);
-        let uncovered = pick(&[other], None, me, &[]).unwrap();
+        let uncovered = pick(std::slice::from_ref(&other), None, me, &[]).unwrap();
         assert_eq!(uncovered.source, PunchPolicySource::BuiltIn);
         assert!(uncovered.policy.is_none());
+        // The company's default policy takes whoever no policy covers; his own policy still beats it.
+        let mut fallback = row(2, false, &[Uuid::from_u128(8)], PunchLocationMode::Schedule);
+        fallback.is_default = true;
+        let policies = [other.clone(), fallback.clone()];
+        let by_default = pick(&policies, None, me, &[]).unwrap();
+        assert_eq!((by_default.source, by_default.rules.mode), (PunchPolicySource::Default, PunchLocationMode::Schedule));
+        let own = pick(&policies, Some((other.id, 1)), me, &[]).unwrap();
+        assert_eq!((own.source, own.rules.mode), (PunchPolicySource::Override, PunchLocationMode::Anywhere));
     }
 }

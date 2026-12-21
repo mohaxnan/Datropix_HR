@@ -92,6 +92,7 @@ fn policy_input(name: &str, employees: &[Uuid], rules: PunchLocationRules) -> Ti
         excuse: None,
         punch_correction: None,
         punch_location: Some(rules),
+        is_default: None,
         expected_version: None,
     }
 }
@@ -133,7 +134,7 @@ async fn a_fence_is_checked_versioned_and_audited_without_coordinates() {
     let w = world().await;
     let site = location(&w, "Fenced").await;
     assert_eq!(site.fence, None);
-    for (radius, field) in [(49, "radius_m"), (2_001, "radius_m")] {
+    for (radius, field) in [(49, "radius_m"), (5_001, "radius_m")] {
         let refused = fence(&w, site.id, ("24.7136", "46.6753", radius), site.version)
             .await
             .unwrap_err();
@@ -225,6 +226,7 @@ async fn the_default_is_blocked_and_an_override_beats_the_order() {
     let default = list(&w).await;
     assert_eq!(default.len(), 1);
     assert_eq!(default[0].punch_location.as_ref().unwrap().mode, PunchLocationMode::Blocked);
+    assert!(default[0].is_default);
 
     // A new location policy goes above the catch-all default, which stays last.
     let anywhere = create(&w, &policy_input("Anywhere", &[w.staff_employee], rules(PunchLocationMode::Anywhere, None)))
@@ -250,11 +252,19 @@ async fn the_default_is_blocked_and_an_override_beats_the_order() {
     let counts: Vec<(Uuid, i64)> = list(&w).await.iter().map(|p| (p.id, p.employee_count)).collect();
     assert_eq!(counts.iter().find(|(id, _)| *id == anywhere.id).unwrap().1, 0);
 
-    // A policy somebody has as his own is not deleted.
-    let held = list(&w).await.into_iter().find(|p| p.id == default[0].id).unwrap();
-    let deleted =
-        manage::delete(&w.module, &caller(&w.owner), &RequestMeta::default(), held.id, held.version).await;
-    assert_eq!(codes(&deleted.unwrap_err()), (ErrorCode::Conflict, vec![("id", "IN_USE")]));
+    // A policy somebody has as his own is not deleted; nor is the default one.
+    set_own(&w, w.unit_employee, anywhere.id, None).await.unwrap();
+    let policies = list(&w).await;
+    let held = policies.iter().find(|p| p.id == anywhere.id).unwrap();
+    let in_use = manage::delete(&w.module, &caller(&w.owner), &RequestMeta::default(), held.id, held.version)
+        .await
+        .unwrap_err();
+    assert_eq!(codes(&in_use), (ErrorCode::Conflict, vec![("id", "IN_USE")]));
+    let fallback = policies.iter().find(|p| p.id == default[0].id).unwrap();
+    let is_default = manage::delete(&w.module, &caller(&w.owner), &RequestMeta::default(), fallback.id, fallback.version)
+        .await
+        .unwrap_err();
+    assert_eq!(codes(&is_default), (ErrorCode::Conflict, vec![("id", "IS_DEFAULT")]));
 
     // Removing it returns him to the order.
     let back = overrides::clear(&w.module, &caller(&w.owner), &RequestMeta::default(), w.staff_employee, 1)
@@ -271,7 +281,7 @@ async fn the_default_is_blocked_and_an_override_beats_the_order() {
         "SELECT count(*) FROM audit_events WHERE tenant_id = $1 AND action LIKE 'time.punch_policy_override.%'",
     )
     .await;
-    assert_eq!(events, 2);
+    assert_eq!(events, 3);
 }
 
 #[tokio::test]
@@ -357,4 +367,61 @@ async fn the_effective_policy_of_someone_out_of_reach_does_not_exist() {
         .await
         .unwrap_err();
     assert_eq!(refused.code, ErrorCode::Forbidden);
+}
+
+#[tokio::test]
+async fn exactly_one_location_policy_is_the_default_and_takes_whoever_no_policy_covers() {
+    let w = world().await;
+    let seeded = list(&w).await.remove(0);
+    assert!(seeded.is_default, "the seeded BLOCKED policy is the default");
+    let mut field = policy_input("Field", &[w.staff_employee], rules(PunchLocationMode::Anywhere, None));
+    field.is_default = Some(true);
+    let field = create(&w, &field).await.unwrap();
+    let marked: Vec<(Uuid, bool)> = list(&w).await.iter().map(|p| (p.id, p.is_default)).collect();
+    assert!(marked.contains(&(field.id, true)));
+    assert!(marked.contains(&(seeded.id, false)));
+    let defaults = count(
+        &w,
+        "SELECT count(*) FROM time_policies WHERE tenant_id = $1 AND kind = 'PUNCH_LOCATION' AND is_default",
+    )
+    .await;
+    assert_eq!(defaults, 1);
+
+    // The seeded policy no longer covers everybody: whoever no policy covers gets the default.
+    let seeded = list(&w).await.into_iter().find(|p| p.id == seeded.id).unwrap();
+    let mut narrowed = policy_input("Default", &[w.staff_employee], rules(PunchLocationMode::Blocked, None));
+    narrowed.expected_version = Some(seeded.version);
+    manage::update(&w.module, &caller(&w.owner), &RequestMeta::default(), seeded.id, &narrowed)
+        .await
+        .unwrap();
+    let nobody_covers = effective(&w, &w.hr, w.unit_employee).await.unwrap();
+    assert_eq!(
+        (nobody_covers.source, nobody_covers.mode, nobody_covers.policy.map(|p| p.id)),
+        (PunchPolicySource::Default, PunchLocationMode::Anywhere, Some(field.id))
+    );
+    // His own policy beats the default.
+    let own = set_own(&w, w.unit_employee, seeded.id, None).await.unwrap();
+    assert_eq!((own.source, own.mode), (PunchPolicySource::Override, PunchLocationMode::Blocked));
+
+    // The default is not unmarked nor deleted; another one is marked instead.
+    let field = list(&w).await.into_iter().find(|p| p.id == field.id).unwrap();
+    let mut unmark = policy_input("Field", &[w.staff_employee], rules(PunchLocationMode::Anywhere, None));
+    unmark.is_default = Some(false);
+    unmark.expected_version = Some(field.version);
+    let refused = manage::update(&w.module, &caller(&w.owner), &RequestMeta::default(), field.id, &unmark)
+        .await
+        .unwrap_err();
+    assert_eq!(codes(&refused), (ErrorCode::Conflict, vec![("is_default", "DEFAULT_REQUIRED")]));
+    let deleted = manage::delete(&w.module, &caller(&w.owner), &RequestMeta::default(), field.id, field.version)
+        .await
+        .unwrap_err();
+    assert_eq!(codes(&deleted), (ErrorCode::Conflict, vec![("id", "IS_DEFAULT")]));
+    // Only a location policy can be the default.
+    let mut excuse = policy_input("Excuse", &[], rules(PunchLocationMode::Blocked, None));
+    excuse.kind = TimePolicyKind::Excuse;
+    excuse.punch_location = None;
+    excuse.excuse = Some(attendance::policies::ExcuseRules::builtin());
+    excuse.is_default = Some(true);
+    let wrong = create(&w, &excuse).await.unwrap_err();
+    assert_eq!(codes(&wrong), (ErrorCode::Validation, vec![("is_default", "NOT_FOR_KIND")]));
 }

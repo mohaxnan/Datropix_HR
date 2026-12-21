@@ -31,7 +31,7 @@ import {
   validatePolicy,
 } from './policyModel';
 
-const WORD: Record<TimePolicyKind, string> = { OVERTIME: 'overtime', EXCUSE: 'excuse', PUNCH_CORRECTION: 'correction' };
+const WORD: Record<TimePolicyKind, string> = { OVERTIME: 'overtime', EXCUSE: 'excuse', PUNCH_CORRECTION: 'correction', PUNCH_LOCATION: 'location' };
 
 /** A short red line under a group of boxes (a group has no single field to mark). */
 function GroupError({ text }: { text: string | undefined }) {

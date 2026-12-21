@@ -28,7 +28,8 @@ export function readPolicyKind(search: string): TimePolicyKind {
   return POLICY_KINDS.find((candidate) => candidate === kind) ?? 'OVERTIME';
 }
 
-const TAB_KEY: Record<TimePolicyKind, string> = { OVERTIME: 'overtime', EXCUSE: 'excuse', PUNCH_CORRECTION: 'correction' };
+// PUNCH_LOCATION (T-0242) has its own screen (W1); it is never a tab here (POLICY_KINDS).
+const TAB_KEY: Record<TimePolicyKind, string> = { OVERTIME: 'overtime', EXCUSE: 'excuse', PUNCH_CORRECTION: 'correction', PUNCH_LOCATION: 'location' };
 
 /**
  * `/admin/time/policies` — the company's overtime, excuse and punch-correction policies (T-0237), one tab per kind.

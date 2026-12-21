@@ -408,6 +408,8 @@ pub(crate) struct PolicyRow {
     pub org_unit_ids: Vec<Uuid>,
     pub employee_ids: Vec<Uuid>,
     pub rules: Value,
+    /// PUNCH_LOCATION only: the policy of everybody no policy covers (T-0242).
+    pub is_default: bool,
     pub version: i32,
     pub created_at: chrono::DateTime<chrono::Utc>,
     pub updated_at: chrono::DateTime<chrono::Utc>,
@@ -496,7 +498,8 @@ pub(crate) async fn load_kind(
     kind: TimePolicyKind,
 ) -> Result<Vec<PolicyRow>, AppError> {
     let rows: Vec<PolicyRecord> = sqlx::query_as(
-        "SELECT p.id, p.kind, p.name, p.position, p.applies_to_all, p.rules, p.version, p.created_at, p.updated_at, \
+        "SELECT p.id, p.kind, p.name, p.position, p.applies_to_all, p.rules, p.is_default, p.version, p.created_at, \
+                p.updated_at, \
                 coalesce(array_agg(t.org_unit_id) FILTER (WHERE t.org_unit_id IS NOT NULL), '{}') AS org_unit_ids, \
                 coalesce(array_agg(t.employee_id) FILTER (WHERE t.employee_id IS NOT NULL), '{}') AS employee_ids \
          FROM time_policies p \
@@ -520,6 +523,7 @@ struct PolicyRecord {
     position: i32,
     applies_to_all: bool,
     rules: Value,
+    is_default: bool,
     version: i32,
     created_at: chrono::DateTime<chrono::Utc>,
     updated_at: chrono::DateTime<chrono::Utc>,
@@ -539,6 +543,7 @@ impl PolicyRecord {
             org_unit_ids: self.org_unit_ids,
             employee_ids: self.employee_ids,
             rules: self.rules,
+            is_default: self.is_default,
             version: self.version,
             created_at: self.created_at,
             updated_at: self.updated_at,
@@ -617,6 +622,7 @@ mod tests {
             org_unit_ids: units.to_vec(),
             employee_ids: employees.to_vec(),
             rules: serde_json::to_value(OvertimeRules::builtin()).unwrap(),
+            is_default: false,
             version: 1,
             created_at: at,
             updated_at: at,

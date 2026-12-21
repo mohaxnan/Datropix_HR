@@ -622,7 +622,7 @@ pub struct WorkLocationVersionQuery {
     params(WorkLocationPath),
     request_body = WorkLocationFenceInput,
     responses(
-        (status = 200, description = "The work location with its geofence for self check-in / check-out (T-0242); version + 1 when something changed; new punches only. Needs people.employee.write for the whole company. 404 unknown location; 409 `expected_version` STALE_VERSION; 400 `latitude` / `longitude` INVALID_VALUE, `radius_m` OUT_OF_RANGE (50-2000). Audited without coordinates.", body = WorkLocation),
+        (status = 200, description = "The work location with its geofence for self check-in / check-out (T-0242); version + 1 when something changed; new punches only. Needs people.employee.write for the whole company. 404 unknown location; 409 `expected_version` STALE_VERSION; 400 `latitude` / `longitude` INVALID_VALUE, `radius_m` OUT_OF_RANGE (50-5000). Audited without coordinates.", body = WorkLocation),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

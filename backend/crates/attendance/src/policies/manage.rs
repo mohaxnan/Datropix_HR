@@ -54,6 +54,10 @@ pub struct TimePolicy {
     /// clients and mocks stay valid).
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub punch_location: Option<PunchLocationRules>,
+    /// PUNCH_LOCATION only: the policy of every employee no policy covers (new hires included); exactly one per
+    /// company. Always sent (not required in the contract, see `punch_location`).
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub is_default: bool,
     /// Active employees for whom it wins today (for PUNCH_LOCATION: an employee's own policy counts first).
     pub employee_count: i64,
     /// Send it back as `expected_version` to change or delete it.
@@ -93,6 +97,10 @@ pub struct TimePolicyInput {
     /// Required for PUNCH_LOCATION, otherwise absent (T-0242).
     #[serde(default)]
     pub punch_location: Option<PunchLocationRules>,
+    /// PUNCH_LOCATION only. True makes it the default location policy and clears the mark on the one before; false on
+    /// the default is refused (mark another one instead); absent = unchanged (create: not the default).
+    #[serde(default)]
+    pub is_default: Option<bool>,
     /// Required to change: the `version` you read. Ignored on create.
     pub expected_version: Option<i32>,
 }
@@ -162,6 +170,7 @@ struct Normalized {
     org_unit_ids: Vec<Uuid>,
     employee_ids: Vec<Uuid>,
     rules: Value,
+    is_default: Option<bool>,
 }
 
 fn distinct(ids: &[Uuid]) -> Vec<Uuid> {
@@ -212,6 +221,9 @@ fn normalize(input: &TimePolicyInput) -> Result<Normalized, AppError> {
             _ => {}
         }
     }
+    if input.is_default == Some(true) && input.kind != TimePolicyKind::PunchLocation {
+        problems.push(field_error("is_default", "NOT_FOR_KIND"));
+    }
     let rules = match input.kind {
         TimePolicyKind::Overtime => input
             .overtime
@@ -238,6 +250,7 @@ fn normalize(input: &TimePolicyInput) -> Result<Normalized, AppError> {
             org_unit_ids: units,
             employee_ids: employees,
             rules,
+            is_default: input.is_default,
         }),
         _ => Err(AppError::validation(problems)),
     }
@@ -273,6 +286,7 @@ fn view(policy: &PolicyRow, employee_count: i64) -> Result<TimePolicy, AppError>
         excuse: None,
         punch_correction: None,
         punch_location: None,
+        is_default: policy.is_default,
         employee_count,
         version: policy.version,
         created_at: Timestamp::from_datetime(policy.created_at),
@@ -303,7 +317,10 @@ async fn counts(tx: &mut TenantTx, policies: &[PolicyRow]) -> Result<HashMap<Uui
             .get(&employee.id)
             .filter(|id| policies.iter().any(|policy| policy.id == **id))
             .copied();
-        if let Some(id) = named.or_else(|| winner(policies, employee.id, chain).map(|p| p.id)) {
+        let found = named
+            .or_else(|| winner(policies, employee.id, chain).map(|p| p.id))
+            .or_else(|| policies.iter().find(|p| p.is_default).map(|p| p.id));
+        if let Some(id) = found {
             *counts.entry(id).or_default() += 1;
         }
     }
@@ -384,14 +401,16 @@ async fn ensure_default(tx: &mut TenantTx, kind: TimePolicyKind) -> Result<(), A
     } else {
         "Default"
     };
+    // The location default is also THE default location policy (T-0242).
     sqlx::query(
-        "INSERT INTO time_policies (tenant_id, kind, name, position, applies_to_all, rules) \
-         VALUES ($1, $2, $3, 1, true, $4)",
+        "INSERT INTO time_policies (tenant_id, kind, name, position, applies_to_all, rules, is_default) \
+         VALUES ($1, $2, $3, 1, true, $4, $5)",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(kind.db_value())
     .bind(name)
     .bind(rules)
+    .bind(kind == TimePolicyKind::PunchLocation)
     .execute(&mut **tx)
     .await
     .map_err(query_failed("write default time policy"))?;
@@ -443,6 +462,32 @@ async fn check_group(tx: &mut TenantTx, input: &TimePolicyInput) -> Result<(), A
         )),
         _ => Ok(()),
     }
+}
+
+/// Takes the default mark from every other policy of the kind, before `id` gets it (one default per company).
+async fn clear_default(tx: &mut TenantTx, kind: TimePolicyKind, id: Uuid) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE time_policies SET is_default = false, version = version + 1 \
+         WHERE tenant_id = $1 AND kind = $2 AND is_default AND id <> $3",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(kind.db_value())
+    .bind(id)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("clear the default time policy"))?;
+    Ok(())
+}
+
+async fn set_default(tx: &mut TenantTx, kind: TimePolicyKind, id: Uuid) -> Result<(), AppError> {
+    clear_default(tx, kind, id).await?;
+    sqlx::query("UPDATE time_policies SET is_default = true WHERE tenant_id = $1 AND id = $2 AND NOT is_default")
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(id)
+        .execute(&mut **tx)
+        .await
+        .map_err(query_failed("mark the default time policy"))?;
+    Ok(())
 }
 
 /// The position of a new policy: the bottom of its list. A location policy goes above a last policy that covers
@@ -525,6 +570,7 @@ fn audit_of(policy: &TimePolicy) -> Value {
         "applies_to_all": policy.applies_to_all, "org_unit_ids": policy.org_unit_ids,
         "employee_ids": policy.employee_ids, "overtime": policy.overtime, "excuse": policy.excuse,
         "punch_correction": policy.punch_correction, "punch_location": policy.punch_location,
+        "is_default": policy.is_default,
     })
 }
 
@@ -640,6 +686,9 @@ pub async fn create(
     .await
     .map_err(query_failed("insert time policy"))?;
     write_targets(&mut tx, id, &n).await?;
+    if n.is_default == Some(true) {
+        set_default(&mut tx, input.kind, id).await?;
+    }
     let created = shown(&mut tx, input.kind, id).await?;
     record(
         &mut tx,
@@ -702,6 +751,17 @@ pub async fn update(
     .await
     .map_err(query_failed("update time policy"))?;
     write_targets(&mut tx, id, &n).await?;
+    match (before.is_default, n.is_default) {
+        (false, Some(true)) => set_default(&mut tx, kind, id).await?,
+        (true, Some(false)) => {
+            return Err(conflict(
+                "is_default",
+                "DEFAULT_REQUIRED",
+                "The company needs a default location policy: mark another one instead.",
+            ));
+        }
+        _ => {}
+    }
     let after = shown(&mut tx, kind, id).await?;
     let change = (Some(audit_of(&before)), Some(audit_of(&after)));
     record(&mut tx, caller, meta, (POLICY_UPDATE, id), change).await?;
@@ -748,6 +808,13 @@ pub async fn delete(
             "id",
             "LAST_POLICY",
             "The last policy of a kind cannot be deleted.",
+        ));
+    }
+    if before.is_default {
+        return Err(conflict(
+            "id",
+            "IS_DEFAULT",
+            "The default location policy cannot be deleted: mark another one first.",
         ));
     }
     if kind == TimePolicyKind::PunchLocation && overrides::holders(&mut tx, id).await? > 0 {
@@ -893,6 +960,7 @@ mod tests {
             excuse: None,
             punch_correction: None,
             punch_location: None,
+            is_default: None,
             expected_version: None,
         }
     }

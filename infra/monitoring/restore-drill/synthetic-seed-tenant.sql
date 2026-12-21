@@ -292,9 +292,9 @@ VALUES (:'tenant'::uuid, 'مواقع اصطناعية', 'Synthetic sites');
 INSERT INTO time_punch_location_group_items (tenant_id, group_id, work_location_id, side)
 SELECT g.tenant_id, g.id, l.id, 'BOTH' FROM time_punch_location_groups g JOIN work_locations l ON l.tenant_id = g.tenant_id
 WHERE g.tenant_id = :'tenant'::uuid;
-INSERT INTO time_policies (tenant_id, kind, name, position, applies_to_all, rules)
+INSERT INTO time_policies (tenant_id, kind, name, position, applies_to_all, rules, is_default)
 VALUES (:'tenant'::uuid, 'PUNCH_LOCATION', 'Synthetic places', 1, true,
-        '{"mode": "ANYWHERE", "channels": ["WEB"], "location_group_id": null}'::jsonb);
+        '{"mode": "ANYWHERE", "channels": ["WEB"], "location_group_id": null}'::jsonb, true);
 INSERT INTO time_punch_policy_overrides (tenant_id, employee_id, policy_id, set_by_membership_id)
 SELECT e.tenant_id, e.id, p.id, m.id FROM employees e
 JOIN time_policies p ON p.tenant_id = e.tenant_id AND p.kind = 'PUNCH_LOCATION'

@@ -1,4 +1,4 @@
-//! Geofences of work locations (T-0242): a centre point (WGS84 degrees) and a radius in metres, 50–2000. A location
+//! Geofences of work locations (T-0242): a centre point (WGS84 degrees) and a radius in metres, 50–5000. A location
 //! without a fence, or an archived one, never matches a punch. Changing a fence affects new punches only: a punch keeps
 //! the location it matched.
 //!
@@ -23,7 +23,7 @@ pub const WORK_LOCATION_CLEAR_FENCE: Action = Action::new("people.work_location.
 /// The smallest fence radius, metres.
 pub const MIN_RADIUS_M: i32 = 50;
 /// The largest fence radius, metres.
-pub const MAX_RADIUS_M: i32 = 2_000;
+pub const MAX_RADIUS_M: i32 = 5_000;
 /// Millionths of a degree in a degree.
 const E6: i64 = 1_000_000;
 /// Decimals accepted in a degree text; more than 6 are rounded to 6.
@@ -145,7 +145,7 @@ pub struct WorkLocationFence {
     pub latitude: String,
     /// Centre, WGS84 degrees as text with 6 decimals, e.g. "46.675300".
     pub longitude: String,
-    /// 50–2000 metres. A punch at exactly this distance is inside.
+    /// 50–5000 metres. A punch at exactly this distance is inside.
     pub radius_m: i32,
 }
 
@@ -158,7 +158,7 @@ pub struct WorkLocationFenceInput {
     pub latitude: String,
     /// WGS84 degrees as text, −180..180, e.g. "46.6753"; more than 6 decimals are rounded to 6.
     pub longitude: String,
-    /// 50–2000 metres (the screen proposes 150).
+    /// 50–5000 metres (the screen proposes 150).
     pub radius_m: i32,
     /// The `version` of the location the person saw.
     pub expected_version: i32,
@@ -195,7 +195,7 @@ pub(crate) fn fence_of(row: &sqlx::postgres::PgRow) -> Result<Option<WorkLocatio
 
 /// Sets or moves the fence. Needs `people.employee.write` for the whole company (the right that edits work locations).
 /// 404 unknown location; 409 `expected_version` STALE_VERSION; 400 `latitude` / `longitude` INVALID_VALUE, `radius_m`
-/// OUT_OF_RANGE (50–2000). The same fence again changes nothing. Audited when something changes, without coordinates.
+/// OUT_OF_RANGE (50–5000). The same fence again changes nothing. Audited when something changes, without coordinates.
 pub async fn set_fence(
     ctx: &Ctx<'_>,
     meta: &RequestMeta,
@@ -424,10 +424,10 @@ mod tests {
     }
 
     #[test]
-    fn a_fence_needs_both_coordinates_and_a_radius_of_50_to_2000_metres() {
+    fn a_fence_needs_both_coordinates_and_a_radius_of_50_to_5000_metres() {
         assert!(checked(&input("24.7136", "46.6753", 50)).is_ok());
-        assert!(checked(&input("24.7136", "46.6753", 2_000)).is_ok());
-        for radius in [49, 2_001] {
+        assert!(checked(&input("24.7136", "46.6753", 5_000)).is_ok());
+        for radius in [49, 5_001] {
             assert_eq!(
                 codes(&checked(&input("24.7136", "46.6753", radius)).unwrap_err()),
                 [("radius_m", "OUT_OF_RANGE")]
