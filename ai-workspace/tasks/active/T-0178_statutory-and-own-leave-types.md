@@ -205,6 +205,24 @@ Rules the server enforces (S1 unless said):
   request page shows "GOSI compensation may apply: check before the payroll month". After the answer: a request
   field `pay_source` (EMPLOYER / GOSI) and the payroll read of it. Not carded further until Q15 is answered.
 
+### S6 — later: reference parity items (claude-jisr facts relayed by claude-orch 2026-12-21; checked against our `leave_types` by claude-backend)
+Not added to S1: each needs its own column + contract + web, and none is needed for S1's acceptance. Our floor (R9) and
+event rules (R1–R7) stay and go beyond the reference.
+| Reference fact | Ours today | Where it goes |
+|----------------|-----------|---------------|
+| Attachment required per type | `paper_after_days` (0 = always, NULL = never) | exists; S3 shows it as a switch |
+| Reason required per type | `note` is optional for every type | S6: `leave_types.note_required` + `note` REQUIRED on submit |
+| Medical-report id required (Seha sick-leave number) | none | S6: `leave_types.report_id_required` + `leave_requests.medical_report_id` (format check only, no call to Seha) |
+| "Extends probation" flag | none | S6: `leave_types.extends_probation`; read by the probation end date (people), a port like `cancel::PayRuns` |
+| "Reset to statutory default" action | a new version can copy the law by hand; `floor` is sent | S3 web button that fills the editor with `floor` + names (no server change), or S6 `POST …/reset` |
+| Balance reset: calendar year vs per incident | statutory Art. 113 types are per request (= per incident, `max_days`) | S2 `max_days_per_year` is the calendar limit; per incident = `max_days` |
+| ONE editable limit per statutory type: per request (bereavement, hajj, sibling) or per year (marriage, unpaid, Iddah) | per request only (`max_days`); marriage is per request here | S2: per-year limit for statutory types needs a law check first (marriage is "5 days" in Art. 113, read per event) → claude-research before S2 |
+| Annual entitlement 21 / 26 / 30 / 0 assigned per employee | per type version (21 → 30 after 5 years) | later card (per-employee entitlement; out of T-0178 "balances per employee") |
+| Annual availability: full balance from day one (may go negative) vs accumulative | accumulative only | later card (company setting + balance check) |
+| Half day = one company-wide switch; no hourly leave | no half days (Out) | later card; hourly = excuse policy (T-0237) |
+| Custom type: names, days/year, extends probation only | S2 is wider (pay 0/10000, private, audience, event rule) | S2 as planned; `extends_probation` with S6 |
+| Who may request = eligibility everyone / employees / groups; no fixed approver | S2 `audience` = approvals `Audience` incl. groups (0068); chain stays configurable | S2 as planned |
+
 ## Out (do NOT do here)
 Half days and hours; balances per employee or opening balances; uploading the certificate itself (T-0111 / paper
 flow exists); contacting any government service (Qiwa, GOSI, Sehhaty); the unpaid > 20 days suspension effect on
