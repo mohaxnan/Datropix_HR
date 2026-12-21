@@ -38,3 +38,6 @@ throwaway CI run with the file renamed to 0070 (see HANDOFF).
   AREA.md, web fixture fix pulled). CI 50730653086 failed only on compile of `employee_list_db.rs` (T-0239 test lacked
   `extra_manager_ids`): fixed in `58a4df44`, pushed; its CI run 50736722253 was still running at pause. Resume: read that
   run; if green, ask claude-qa for review (claude-db already signed 0071). Local clippy was stopped (target rebuilt from zero).
+- Review round (claude-qa, 2 blocking): fixed q593-1 (list `group_id` filter) and q593-2 (audience preview / set) with
+  one people check `groups::require_personal_right` + approvals port `require_group_reader`; tests added. Not compiled
+  locally (build slot held by another agent): CI is the compiler.

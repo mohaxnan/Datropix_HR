@@ -20,7 +20,7 @@ use approvals::requests::{self, SubmitInput};
 use audit::RequestMeta;
 use db::TenantTx;
 use db::testing::TestDb;
-use kernel::{AppError, ErrorCode, SystemClock, TenantContext};
+use kernel::{AppError, ErrorCode, PageRequest, SystemClock, TenantContext};
 use people::Ctx;
 use people::custom_fields::{
     self, CustomField, CustomFieldCategory, CustomFieldInput, CustomFieldOptionInput,
@@ -28,6 +28,7 @@ use people::custom_fields::{
     CustomFieldValueInput, CustomFieldValuesInput,
 };
 use people::directory::PeopleDirectory;
+use people::employees::{self, EmployeeFilter};
 use people::groups::rules::{
     GroupCondition, GroupConditionField, GroupRuleSet, GroupRules, NamedMode,
 };
@@ -66,6 +67,29 @@ impl AccessControl for FileOnly {
     }
 }
 static FILE_ONLY: FileOnly = FileOnly;
+
+/// T-0240 q593: every right of the company except the personal-data ones (a request-type manager
+/// who may not read personal data).
+struct NoPersonal;
+
+impl AccessControl for NoPersonal {
+    fn grants<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _principal: &'a Principal,
+        permission: Permission,
+    ) -> GrantsFuture<'a> {
+        let allowed = permission != people::PERSONAL_READ && permission != people::PERSONAL_WRITE;
+        Box::pin(async move {
+            Ok(if allowed {
+                Grants::new([DataScope::All])
+            } else {
+                Grants::none()
+            })
+        })
+    }
+}
+static NO_PERSONAL: NoPersonal = NoPersonal;
 
 #[derive(Clone, Copy)]
 struct Person {
@@ -1258,6 +1282,56 @@ async fn a_choice_field_groups_by_value_and_a_personal_one_follows_the_personal_
     // A JOB field stays his: count and members.
     assert_eq!(count_of(group.id), Some(3));
     assert_eq!(groups::members(&c, group.id).await.unwrap().total, 3);
+    // q593: no way around it. The employee list filtered by that group is refused like a direct
+    // filter on the field; by the JOB group it works.
+    let page = PageRequest::new(Some(200), None).unwrap();
+    let by_group = |group: Uuid| EmployeeFilter {
+        group_id: Some(group),
+        ..EmployeeFilter::default()
+    };
+    forbidden(
+        employees::list(&c, &by_group(personal.id), &page)
+            .await
+            .map(|_| ()),
+    );
+    assert_eq!(
+        employees::list(&c, &by_group(group.id), &page)
+            .await
+            .unwrap()
+            .items
+            .len(),
+        3
+    );
+    // A request-type manager without the personal right neither previews nor sets an audience
+    // with that group; HR (with it) previews it.
+    let type_id = w
+        .request_type("personal_group", &Audience::default())
+        .await
+        .unwrap();
+    let audience = Audience {
+        group_ids: vec![personal.id],
+        ..Audience::default()
+    };
+    let manager = Caller {
+        principal: w.hr,
+        access: &NO_PERSONAL,
+    };
+    let engine = w.engine();
+    forbidden(
+        approvals::designer::preview_audience(&engine, &manager, type_id, &audience)
+            .await
+            .map(|_| ()),
+    );
+    forbidden(
+        approvals::config::set_audience(&engine, &manager, &meta, type_id, &audience)
+            .await
+            .map(|_| ()),
+    );
+    let seen = approvals::designer::preview_audience(&engine, &hr, type_id, &audience)
+        .await
+        .unwrap();
+    assert_eq!(seen.count, 1);
+
     // Deleting needs no evaluation: allowed with the write right.
     groups::delete(&c, &meta, personal.id, 1).await.unwrap();
 

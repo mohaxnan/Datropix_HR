@@ -695,10 +695,37 @@ async fn may_use_fields(
     {
         return Ok(());
     }
-    Err(AppError::new(
+    Err(personal_forbidden())
+}
+
+fn personal_forbidden() -> AppError {
+    AppError::new(
         ErrorCode::Forbidden,
         "This group reads personal data you may not see.",
-    ))
+    )
+}
+
+/// 403 when one of the stored `groups` reads a PERSONAL company field and `rights` cannot read
+/// personal data (T-0240): every reader of a group's members outside this module (the employee
+/// list filter, the request-type audience) asks this first. Unknown groups are skipped (the caller
+/// answers NOT_FOUND for them).
+pub async fn require_personal_right(
+    tx: &mut TenantTx,
+    rights: Rights,
+    groups: &[Uuid],
+) -> Result<(), AppError> {
+    if groups.is_empty() || rights.may_read(CustomFieldCategory::Personal) {
+        return Ok(());
+    }
+    let fields: Vec<Uuid> = resolve::definitions(tx, groups)
+        .await?
+        .values()
+        .flat_map(|definition| definition.rules.custom_fields())
+        .collect();
+    if personal_fields(tx, &fields).await?.is_empty() {
+        return Ok(());
+    }
+    Err(personal_forbidden())
 }
 
 /// The groups among `rows` whose member count the caller may not see: they read a PERSONAL field

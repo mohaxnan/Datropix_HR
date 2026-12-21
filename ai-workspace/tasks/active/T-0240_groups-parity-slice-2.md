@@ -74,6 +74,13 @@ Out (do NOT do here):
 - [ ] Logic of T-0172 unchanged: its tests pass with only `member_count` read as `Some(n)` (now nullable).
 - [ ] API tests through the router; contract drift check green; client regenerated.
 
+## Review fixes (claude-qa CHANGES REQUESTED on #593, `reports/reviews/PR-593_T-0240_review.md`)
+- q593-1: the employee list `group_id` filter asks `groups::require_personal_right` first: a group on a PERSONAL field
+  is 403 for a reader without `people.personal.read`, like the direct custom-field filter.
+- q593-2: approvals port `OrgDirectory::require_group_reader` (default: nothing to refuse; people implements it with the
+  same check) is asked by `designer::preview_audience` and `config::set_audience`: 403 for such a group. A request's
+  own subject (`admits`) and approver routing stay unchecked. Tests in `groups_db.rs` (choice-field test).
+
 ## Known limits (hardening backlog)
 - The guard and a concurrent group save are not serialized (the group save does not lock the field row).
 - Reading a PERSONAL field for membership writes no `people.personal.view` audit row (members show no value).
