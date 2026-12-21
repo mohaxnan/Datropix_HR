@@ -190,6 +190,8 @@ fn identity_from_env(env: &impl EnvSource) -> Result<Option<IdentityConfig>, Con
         },
         redirect_uri: url(OIDC_REDIRECT_URI_VAR)?,
         web_origin: required(WEB_ORIGIN_VAR)?.trim().to_owned(),
+        // T-0245: the login client is the browser client; no phone-app client before Phase 5.
+        client_kinds: identity::ClientKinds::web_only(required(OIDC_CLIENT_ID_VAR)?.trim()),
     };
     config.validate().map_err(|problem| ConfigError {
         name: match problem {

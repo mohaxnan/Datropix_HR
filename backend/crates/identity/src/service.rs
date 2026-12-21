@@ -18,7 +18,7 @@ use std::sync::Arc;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{DateTime, TimeDelta, Utc};
 use db::Database;
-use kernel::{AppError, Clock, ErrorCode, TenantContext, TenantId, UserId};
+use kernel::{AppError, ClientKind, Clock, ErrorCode, TenantContext, TenantId, UserId};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -58,6 +58,9 @@ pub struct CurrentSession {
     pub membership_id: Uuid,
     pub expires_at: DateTime<Utc>,
     pub idle_expires_at: DateTime<Utc>,
+    /// The client this session was opened through (T-0245): stored at sign-in from the checked
+    /// OIDC client, read back from the session row. Never taken from the request.
+    pub client_kind: ClientKind,
 }
 
 impl CurrentSession {
@@ -230,6 +233,7 @@ impl Identity {
             membership_id,
             expires_at: resolved.expires_at,
             idle_expires_at,
+            client_kind: resolved.client_kind,
         }))
     }
 

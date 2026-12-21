@@ -51,6 +51,38 @@ pub struct TenantContext {
     pub tenant_id: TenantId,
 }
 
+/// Which client a signed-in session was opened through (T-0245; `sessions.client_kind`).
+///
+/// The server sets it at sign-in from the OIDC client the ID token was checked against and stores
+/// it with the session; it is never read from a request (header, query or body). `Web` is the kind
+/// with fewer rights, so it is also the value of sessions created before the kind existed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ClientKind {
+    /// The browser app.
+    Web,
+    /// The phone app (Phase 5).
+    MobileApp,
+}
+
+impl ClientKind {
+    /// The stored code (`WEB` / `MOBILE_APP`).
+    pub const fn code(self) -> &'static str {
+        match self {
+            ClientKind::Web => "WEB",
+            ClientKind::MobileApp => "MOBILE_APP",
+        }
+    }
+
+    /// The kind of a stored code; `None` for anything else.
+    pub fn from_code(code: &str) -> Option<Self> {
+        match code {
+            "WEB" => Some(ClientKind::Web),
+            "MOBILE_APP" => Some(ClientKind::MobileApp),
+            _ => None,
+        }
+    }
+}
+
 /// Everything a service needs to know about who is calling. `tenant` and `user` stay `None`
 /// until authentication exists (Phase 2).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -93,6 +125,16 @@ mod tests {
             too_long.as_str(),
         ] {
             assert!(RequestId::parse(value).is_none(), "should reject {value:?}");
+        }
+    }
+
+    #[test]
+    fn client_kind_codes_round_trip_and_nothing_else_parses() {
+        for kind in [ClientKind::Web, ClientKind::MobileApp] {
+            assert_eq!(ClientKind::from_code(kind.code()), Some(kind));
+        }
+        for other in ["", "web", "mobile_app", "MOBILE", "APP", " WEB"] {
+            assert_eq!(ClientKind::from_code(other), None, "{other:?}");
         }
     }
 

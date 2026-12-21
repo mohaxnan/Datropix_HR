@@ -21,7 +21,7 @@ pub mod pii;
 #[cfg(feature = "test-util")]
 pub use clock::FakeClock;
 pub use clock::{Clock, SystemClock};
-pub use context::{RequestContext, RequestId, TenantContext};
+pub use context::{ClientKind, RequestContext, RequestId, TenantContext};
 pub use dates::{CalendarSource, CivilDate, HijriDate, RecordedDate};
 pub use error::{AppError, ErrorCode, FieldError};
 pub use ids::{TenantId, UserId};

@@ -4,8 +4,10 @@
 //! URL is derived from [`IdentityConfig::issuer`] only (ADR-0017 D2.1 allow-list, AC-I5): nothing
 //! is ever taken from a request or from a Keycloak response (no discovery document is fetched).
 
+use std::collections::BTreeMap;
 use std::fmt;
 
+use kernel::ClientKind;
 use url::Url;
 
 /// A secret value (client secret). `Debug` never prints it.
@@ -35,6 +37,32 @@ pub struct ClientCredentials {
     pub client_secret: Secret,
 }
 
+/// Which kind of client each OIDC client id is (T-0245). A sign-in whose ID token was checked
+/// against a client id that is not listed here opens no session (fail closed, never a default).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ClientKinds(BTreeMap<String, ClientKind>);
+
+impl ClientKinds {
+    /// Only `web_client_id`, as [`ClientKind::Web`]: the deployment today (one browser client). A
+    /// phone-app client id is added when the Phase 5 app's OIDC client exists.
+    pub fn web_only(web_client_id: &str) -> Self {
+        ClientKinds(BTreeMap::from([(
+            web_client_id.to_owned(),
+            ClientKind::Web,
+        )]))
+    }
+
+    /// Any mapping (tests and the future app client).
+    pub fn new(entries: impl IntoIterator<Item = (String, ClientKind)>) -> Self {
+        ClientKinds(entries.into_iter().collect())
+    }
+
+    /// The kind of `client_id` (exact match), `None` when it is not configured.
+    pub fn kind_of(&self, client_id: &str) -> Option<ClientKind> {
+        self.0.get(client_id).copied()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IdentityConfig {
     /// The realm issuer exactly as the ID token's `iss`, e.g. `https://auth.example/realms/datropix`.
@@ -49,6 +77,8 @@ pub struct IdentityConfig {
     /// The web app's origin (`scheme://host[:port]`). Every state-changing request that carries
     /// our cookies must send exactly this `Origin` (AC-C1–C3).
     pub web_origin: String,
+    /// OIDC client id → the kind of client its sessions are (T-0245); stored with each session.
+    pub client_kinds: ClientKinds,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -159,7 +189,24 @@ mod tests {
             },
             redirect_uri: Url::parse("https://app.example/auth/callback").unwrap(),
             web_origin: "https://app.example".into(),
+            client_kinds: ClientKinds::web_only("datropix-api"),
         }
+    }
+
+    #[test]
+    fn client_kinds_answer_only_configured_client_ids_exactly() {
+        let web = ClientKinds::web_only("datropix-api");
+        assert_eq!(web.kind_of("datropix-api"), Some(ClientKind::Web));
+        for unknown in ["", "datropix-app", "Datropix-api", "datropix-api ", "datropix"] {
+            assert_eq!(web.kind_of(unknown), None, "{unknown:?}");
+        }
+        let both = ClientKinds::new([
+            ("datropix-api".to_owned(), ClientKind::Web),
+            ("datropix-app".to_owned(), ClientKind::MobileApp),
+        ]);
+        assert_eq!(both.kind_of("datropix-app"), Some(ClientKind::MobileApp));
+        assert_eq!(both.kind_of("datropix-api"), Some(ClientKind::Web));
+        assert_eq!(ClientKinds::default().kind_of("datropix-api"), None);
     }
 
     #[test]

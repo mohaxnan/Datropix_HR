@@ -27,6 +27,12 @@ Rules this crate enforces (ADR-0017 D2/D5, T-0040):
   OTP / recovery code ran in that authentication, never enrols → a user with OTP is asked once, T-0139); a step-up
   or re-auth into a company that needs MFA asks `loa2-required` (OTP, enrolment if missing). `loa2` and
   `loa2-required` both count as MFA.
+- Client kind (T-0245, migration 0075): every session stores `WEB` or `MOBILE_APP`, taken at sign-in from the
+  OIDC client id the ID token was checked against through `IdentityConfig.client_kinds` (`ClientKinds`); a client
+  id with no kind there opens no session (fail closed). Today the api maps only the login client → `WEB`; a phone-app
+  client is added with the Phase 5 app. A company switch keeps the kind; sessions from before 0075 read `WEB`.
+  `CurrentSession.client_kind` carries it; api handlers read it with `api::auth::SessionClient`, never from a header,
+  query or body.
 - CSRF + Origin on every state-changing request that carries our cookies (the api's session layer).
 - The login callback never writes `users.email` (mismatch → security event, KC-13). Brokered (SSO) logins are
   refused until the SSO connection exists (D4.3, fail closed).

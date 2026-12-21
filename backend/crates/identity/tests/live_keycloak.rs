@@ -136,6 +136,7 @@ async fn live_login_token_checks_and_admin_logout() {
         },
         redirect_uri: Url::parse(REDIRECT_URI).unwrap(),
         web_origin: "http://localhost:5173".into(),
+        client_kinds: identity::ClientKinds::web_only("datropix-api"),
     };
     config.validate().unwrap();
     let keycloak = Keycloak::new(Arc::new(config.clone())).unwrap();

@@ -1343,3 +1343,91 @@ async fn security_events_keep_only_a_source_prefix_and_purge_removes_expired_row
     assert_eq!(sqlstate(error), "42501");
     w.finish().await;
 }
+
+/// T-0245 (migration 0075): the session's client kind is what `auth_create_session` was given,
+/// `auth_resolve_session` answers it, a company switch keeps it, a caller without the argument gets
+/// WEB, and nothing but WEB / MOBILE_APP is stored.
+#[tokio::test]
+async fn a_session_keeps_the_client_kind_it_was_created_with() {
+    let w = world().await;
+    let create = "SELECT * FROM auth_create_session($1, 'sub-member', $2, $3, clock_timestamp(), false, 'kc-sid-k', NULL, NULL, NULL, $4)";
+    let kind_of = |token: Vec<u8>| {
+        let pool = w.user_pool.clone();
+        async move {
+            sqlx::query_scalar::<_, String>(
+                "SELECT client_kind FROM auth_resolve_session($1)",
+            )
+            .bind(token)
+            .fetch_optional(&pool)
+            .await
+            .unwrap()
+        }
+    };
+
+    let app = secret();
+    let row: Option<SessionRow> = sqlx::query_as(create)
+        .bind(ISS)
+        .bind(w.tenant_a)
+        .bind(&app)
+        .bind("MOBILE_APP")
+        .fetch_optional(&w.user_pool)
+        .await
+        .unwrap();
+    assert!(row.is_some());
+    assert_eq!(kind_of(app.clone()).await.as_deref(), Some("MOBILE_APP"));
+
+    // A company switch never changes the client.
+    let switched = secret();
+    let row: Option<SessionRow> =
+        sqlx::query_as("SELECT * FROM auth_switch_session($1, $2, $3, NULL, NULL)")
+            .bind(&app)
+            .bind(w.tenant_b)
+            .bind(&switched)
+            .fetch_optional(&w.user_pool)
+            .await
+            .unwrap();
+    assert!(row.is_some());
+    assert_eq!(kind_of(switched).await.as_deref(), Some("MOBILE_APP"));
+
+    // The 10-argument call (the binary before 0075) still opens a session, as WEB.
+    let old_caller = secret();
+    let row: Option<SessionRow> = sqlx::query_as(
+        "SELECT * FROM auth_create_session($1, 'sub-member', $2, $3, clock_timestamp(), false, NULL, NULL, NULL, NULL)",
+    )
+    .bind(ISS)
+    .bind(w.tenant_a)
+    .bind(&old_caller)
+    .fetch_optional(&w.user_pool)
+    .await
+    .unwrap();
+    assert!(row.is_some());
+    assert_eq!(kind_of(old_caller).await.as_deref(), Some("WEB"));
+
+    // Anything else is refused by the CHECK / NOT NULL, and no row is written.
+    for (kind, state) in [(Some("TABLET"), "23514"), (Some("web"), "23514"), (None, "23502")] {
+        let token = secret();
+        let error = sqlx::query(create)
+            .bind(ISS)
+            .bind(w.tenant_a)
+            .bind(&token)
+            .bind(kind)
+            .execute(&w.user_pool)
+            .await
+            .unwrap_err();
+        assert_eq!(sqlstate(error), state, "{kind:?}");
+        let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM sessions WHERE token_hash = $1")
+            .bind(&token)
+            .fetch_one(w.owner())
+            .await
+            .unwrap();
+        assert_eq!(rows, 0, "{kind:?}: no session row");
+    }
+
+    // Runtime roles still cannot write the column directly (no grant on the global table).
+    let error = sqlx::query("UPDATE sessions SET client_kind = 'MOBILE_APP'")
+        .execute(&w.user_pool)
+        .await
+        .unwrap_err();
+    assert_eq!(sqlstate(error), "42501");
+    w.finish().await;
+}
