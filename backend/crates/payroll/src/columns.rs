@@ -123,17 +123,27 @@ pub async fn run_columns(
         .await?
         .ok_or_else(AppError::not_found)?;
     let payslips = payslips_of(&mut tx, run_id, None).await?;
-    let groups = Groups::read(&mut tx, &payslips).await?;
-    let mut columns = columns_of(&payslips, &groups);
+    let columns = columns_in(&mut tx, run_id, &payslips).await?;
+    tx.commit().await?;
+    Ok(columns)
+}
+
+/// The columns of `payslips`, the stored payslips of the run `run_id`, in the caller's transaction (no
+/// permission check): what [`run_columns`] answers and the run summary reads (T-0244).
+pub(crate) async fn columns_in(
+    tx: &mut TenantTx,
+    run_id: Uuid,
+    payslips: &[Payslip],
+) -> Result<RunColumns, AppError> {
+    let groups = Groups::read(tx, payslips).await?;
+    let mut columns = columns_of(payslips, &groups);
     let codes: BTreeSet<String> = columns.iter().map(|c| c.code.clone()).collect();
     let codes: Vec<String> = codes.into_iter().collect();
-    let names: HashMap<String, PayComponentName> =
-        printed_names(&mut tx, &codes, &free_names(&payslips))
-            .await?
-            .into_iter()
-            .map(|name| (name.code.clone(), name))
-            .collect();
-    tx.commit().await?;
+    let names: HashMap<String, PayComponentName> = printed_names(tx, &codes, &free_names(payslips))
+        .await?
+        .into_iter()
+        .map(|name| (name.code.clone(), name))
+        .collect();
     for column in &mut columns {
         if let Some(name) = names.get(&column.code) {
             column.name_ar.clone_from(&name.name_ar);
@@ -154,6 +164,22 @@ pub async fn run_columns(
         totals,
         rows,
     })
+}
+
+/// The sums of the groups over `payslips` (of one run), in the caller's transaction: the run's totals.
+pub(crate) async fn totals_in(
+    tx: &mut TenantTx,
+    payslips: &[Payslip],
+) -> Result<RunGroupTotals, AppError> {
+    let groups = Groups::read(tx, payslips).await?;
+    let rows: Vec<RunRowTotals> = payslips
+        .iter()
+        .map(|slip| RunRowTotals {
+            employee_id: slip.employee_id,
+            totals: groups.totals_of(slip),
+        })
+        .collect();
+    Ok(sum_of_rows(&rows))
 }
 
 /// The group of every item (code and kind) of some payslips.

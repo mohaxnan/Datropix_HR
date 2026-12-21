@@ -138,3 +138,7 @@ and uses them in the employee file, as list columns and filters, as Excel column
   payroll month 47/47; i18n 32/32; tsc clean; eslint clean on touched files. No cargo.
 - 2026-12-21 claude-web, q584 B1 fixed: the definitions cache is keyed by company + membership (`definitionsScope`); tests
   for a switch A→B (rule + add-employee form). origin/main merged. fieldsCreate 12/12, people/list/fields 37/37, tsc + eslint clean.
+- 2026-12-21 claude-qa: web slice 2 — PR #584 @ 6262745b CHANGES REQUESTED (B1: definitions cache survived a company switch);
+  fixed at 36b9137e (scope tenant|membership, 2 switch tests) → APPROVE. #584 closed (update-branch commit had the personal
+  e-mail); replacement PR #601 = 36b9137e + noreply merge of main (tree verified identical to a clean merge), CI green →
+  merged as 424ca5df. Review `reports/reviews/PR-584_T-0238-web-slice2_review.md`; q584-1..4 → T-0116. T-0241 (server) open.

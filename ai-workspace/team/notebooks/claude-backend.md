@@ -12,6 +12,12 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-21 IN REVIEW T-0244 S1 server (branch task/T-0244-s1-run-summary, worktree `.claude/worktrees/t0244-s1`, no
+  migration): `payroll::summary` (GET …/runs/{id}/summary). Reads via `columns::columns_in` / `totals_in` (new, tx-level),
+  `payslips::compare`, `PaymentMethod`; previous = latest LOCKED run before the month. Access: payroll.run.read OR party
+  to the run's approval request (`approvals::requests::is_party` + `waiting_for`); else 403 even for unknown ids.
+  Contract hand-written (lint clean). LESSON: under the shared-target rule a build can wait 30+ min on the lock —
+  push and let CI compile rather than stall; `CARGO_INCREMENTAL=0` is now required.
 - 2026-12-21 IN REVIEW issue 2026-12-21_1700 fix (branch fix/letters-pay-read-guard, worktree `.claude/worktrees/letters-pay`):
   `letters::classes` — a letter printing PAY (salary types or `salary.*` in the current template) opens only for the employee
   or `payroll.run.read` holders covering him (ID/PERSONAL → `people.personal.read`); else 404 on get/pdf, hidden in list.
