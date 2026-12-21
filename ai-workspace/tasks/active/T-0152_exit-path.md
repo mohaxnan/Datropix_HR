@@ -274,8 +274,11 @@ effect on service (Q9).
       module README is updated.
 
 ## Evidence (filled by owner before moving to review/)
-- Test command + result:
-- Screenshots / logs:
+- Test command + result: S1 — `cargo check -p eos --features openapi --tests` (CARGO_INCREMENTAL=0, shared target) compiled after
+  one test fix; contract lint (`lintContract`) clean; `npm run generate` regenerated the client. The DB tests
+  (`crates/eos/tests/exit_cases_db.rs`, 7 tests), the unit tests (`exit_rules`, `rules`), the isolation suite, the permission
+  matrix and the contract drift check run in CI (not locally: disk and the shared build lock).
+- Screenshots / logs: none (server slice).
 
 ## Log
 - 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.

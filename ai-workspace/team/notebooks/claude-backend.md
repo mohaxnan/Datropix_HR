@@ -12,6 +12,12 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-21 IN REVIEW T-0152 S1 exit case (branch task/T-0152-s1-exit-case, worktree `.claude/worktrees/t0152-s1`, migration 0074 after
+  0070–0073, claude-db sign-off needed): `eos::exit_rules` (pure; Q-E1..Q-E5 = named constants), `eos::exit_cases` (services),
+  5 new TerminationTypes (`default_policy`, `complete_awards` on read), `access::roles::is_only_active_owner`. Link case→settlement
+  lives only in `eos_settlements.exit_case_id`. Contract section written by hand (no local dump: disk); CI proves it.
+  LESSONS: with many agents on one target dir, a check waits minutes on the lock: commit first, compile once, let CI do the rest;
+  `ErrorCode` is `ValidationFailed`, not `Validation`; a trigger that demands `version + 1` also binds every FK probe UPDATE.
 - 2026-12-20 IN REVIEW T-0172 parts 1 + 2 = PR #574 (branch task/T-0172-employee-groups, worktree `.claude/worktrees/t0172`, migration 0068,
   SQL hash `89ad8abb9fe4dcf6`, claude-db sign-off needed). `people::groups`: `rules` (pure: GroupCondition / GroupRuleSet / GroupRules,
   `evaluate` → `Why`), `resolve` (THE resolver: `resolve(tx, groups, only, today)`, membership never stored), `uses` (THE registry:
