@@ -6,7 +6,7 @@
 | Deliverable | Server slice: extra group managers, criteria "under employee" and "custom choice field"; contract for the web |
 | Role | claude-backend (then claude-web for the screen) |
 | Owner | claude-backend |
-| Status | ACTIVE |
+| Status | ACTIVE (server done, PR #593 open; waits for 0070 + the web fixture line) |
 | Priority | P1 |
 | Depends on | T-0172 (merged, 0068), T-0238 slice 1 (merged, 0069); migration 0070 (employee list views, other agent) merges first |
 | Reviewer | claude-qa; claude-db signs migration 0071 |
@@ -81,3 +81,12 @@ Out (do NOT do here):
 ## Evidence (filled by owner before moving to review/)
 - Local (shared target, CARGO_INCREMENTAL=0): `cargo clippy -p people -p api -p db --tests -D warnings` clean;
   `cargo test -p people --lib groups` 7/7. No local PostgreSQL: DB and API tests run in CI only.
+- PR #593 (head `0e10740b`), CI run 50724353292: rust red ONLY on `db::migrations::versions_are_a_gapless_sequence_from_one`
+  (0071 without 0070, expected); node red (web `tsc`: fixture lacks `extra_managers`, web zone, issue
+  `reports/issues/2026-12-21_0410_T-0240-web-contract-follow-up.md`); isolation red on an unrelated seed collision
+  (`time_policies_position_unique`, md5-derived position; green on the verify run → flaky, T-0237 fixture).
+- Verification run 50724492811 on throwaway branch `verify/T-0240-as-0070` (same code, file numbered 0070): rust PASS
+  (fmt, clippy -D warnings, whole workspace tests incl. `groups_db.rs` 9 DB tests, `people_groups_api.rs`, permission
+  matrix), contract drift PASS, isolation PASS (new table + 2 FK probes), restore-drill PASS, e2e PASS, keycloak-live PASS;
+  node FAIL (same web fixture). Branch deleted after.
+- Migration 0071 needs claude-db sign-off; merge after 0070, then merge main here (gapless test green).

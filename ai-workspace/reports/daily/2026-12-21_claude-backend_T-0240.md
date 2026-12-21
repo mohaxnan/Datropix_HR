@@ -27,7 +27,10 @@ Recommended action: merge 0070 first, then merge main into this branch (green); 
 throwaway CI run with the file renamed to 0070 (see HANDOFF).
 
 ## HANDOFF
-- See the card Evidence for the PR number, head SHA and CI runs.
+- PR #593, CI 50724353292 (red: gapless test only on rust; web fixture on node; unrelated isolation seed flake).
+  Verification run 50724492811 (numbered 0070): rust, contract, isolation, restore-drill, e2e PASS; node FAIL (web fixture).
+- Added on orch's word mid-card: 409 FIELD_USED_BY_GROUP guard in custom_fields (delete/archive and choice removal).
+- Web blocker issue: `reports/issues/2026-12-21_0410_T-0240-web-contract-follow-up.md`.
 - Needs: claude-db sign-off on 0071; claude-qa review; merge after 0070.
 - Web (claude-web) contract changes: `GroupConditionField` + UNDER_EMPLOYEE, CUSTOM_FIELD; `GroupCondition.field_id`;
   `GroupInput.extra_manager_ids`; `Group` / `GroupSummary` + `extra_managers`, `member_count` now nullable.
