@@ -108,19 +108,19 @@ describe('whom the list shows', () => {
 describe('which columns', () => {
   it('shows, hides and moves columns and finds them again; only their codes are kept', async () => {
     const { user, unmount } = await open();
-    expect(heads()).toEqual(['الموظف', 'الرقم الوظيفي', 'المسمى الوظيفي', 'الإدارة', 'الكيان', 'تاريخ المباشرة', 'الحالة']);
+    expect(heads()).toEqual(['الموظف', 'الرقم الوظيفي', 'المسمى الوظيفي', 'الإدارة', 'الكيان', 'تاريخ المباشرة', 'الوضع الوظيفي']);
     await user.type(screen.getByRole('searchbox', { name: 'بحث' }), 'E10{Enter}');
     await screen.findByRole('table');
     await user.click(screen.getByRole('button', { name: 'الأعمدة' }));
     await user.click(screen.getByRole('checkbox', { name: 'مكان العمل' }));
     expect(screen.getByRole('checkbox', { name: 'مكان العمل' })).toHaveFocus();
     await user.click(screen.getByRole('checkbox', { name: 'الكيان' }));
-    await user.click(screen.getByRole('button', { name: 'قدّم عمود الحالة' }));
-    const chosen = ['الموظف', 'الرقم الوظيفي', 'المسمى الوظيفي', 'الإدارة', 'مكان العمل', 'الحالة', 'تاريخ المباشرة'];
+    await user.click(screen.getByRole('button', { name: 'قدّم عمود الوضع الوظيفي' }));
+    const chosen = ['الموظف', 'الرقم الوظيفي', 'المسمى الوظيفي', 'الإدارة', 'مكان العمل', 'الوضع الوظيفي', 'تاريخ المباشرة'];
     expect(heads()).toEqual(chosen);
     expect(within(screen.getByRole('table')).getAllByText('المقر الرئيسي').length).toBeGreaterThan(0);
     expect(JSON.parse(window.localStorage.getItem(columnsKey(undefined))!)).toEqual({
-      columns: ['EMPLOYEE_CODE', 'POSITION', 'ORG_UNIT', 'WORK_LOCATION', 'STATUS', 'HIRE_DATE'],
+      columns: ['EMPLOYEE_CODE', 'POSITION', 'ORG_UNIT', 'WORK_LOCATION', 'EMPLOYMENT_STATES', 'HIRE_DATE'],
     });
     unmount();
     window.history.replaceState(null, '', '/people/employees');
@@ -153,13 +153,13 @@ describe('the same list as a file', () => {
         }),
       ],
     });
-    await user.selectOptions(screen.getByLabelText('الحالة'), 'INACTIVE');
+    await user.selectOptions(screen.getByLabelText('الوضع الوظيفي'), 'TERMINATED');
     await waitFor(() => expect(codes()).toEqual(['E1006', 'E1012']));
     await user.click(screen.getByRole('button', { name: 'الأعمدة' }));
     await user.click(screen.getByRole('button', { name: 'أخّر عمود الرقم الوظيفي' }));
-    await user.click(screen.getByRole('button', { name: 'نزّل القائمة Excel' }));
+    await user.click(screen.getByRole('button', { name: 'نزّل العرض الحالي (Excel)' }));
     expect(await screen.findByText('نُزّل الملف.')).toBeInTheDocument();
-    expect(asked).toEqual(['?status=INACTIVE&columns=NAME_AR,NAME_EN,POSITION,EMPLOYEE_CODE,ORG_UNIT,LEGAL_ENTITY,HIRE_DATE,STATUS']);
+    expect(asked).toEqual(['?employment_state=TERMINATED&columns=NAME_AR,NAME_EN,POSITION,EMPLOYEE_CODE,ORG_UNIT,LEGAL_ENTITY,HIRE_DATE,EMPLOYMENT_STATES']);
     expect(save).toHaveBeenCalledWith(`employees-${db.today}.xlsx`, expect.any(Blob));
     // Another list: the message was about the last one.
     await user.click(screen.getByRole('button', { name: 'أخّر عمود الرقم الوظيفي' }));
@@ -181,7 +181,7 @@ describe('the same list as a file', () => {
         ),
       ],
     });
-    const button = screen.getByRole('button', { name: 'نزّل القائمة Excel' });
+    const button = screen.getByRole('button', { name: 'نزّل العرض الحالي (Excel)' });
     await user.click(button);
     expect(await screen.findByRole('alert')).toHaveTextContent('أكبر من 10,000 موظف');
     await user.click(button);
