@@ -1,9 +1,12 @@
 //! The employee list as an Excel workbook (T-0210): exactly the people the list's filters find, with
-//! the columns the reader chose, in his order. It has the right of the list itself
-//! (`people.employee.read` for the whole company) and the list's own query
-//! (`people::employees::matching`), so the file never holds anybody or anything the screen does not.
+//! the columns the reader chose, in his order. It has the right and the reach of the list itself
+//! (`people.employee.read` at any scope: a reader of some employees gets only those, T-0239) and the
+//! list's own query (`people::employees::matching`), so the file never holds anybody or anything
+//! the screen does not.
 //!
-//! The columns are a closed list: no identity number, IBAN, mobile, birth date or pay can be asked for.
+//! The columns are the list's one registry (`people::employee_list::EmployeeColumn`): personal
+//! columns need `people.personal.read`, identity numbers and the reason of leaving need
+//! `people.employee.read` for the whole company (403 otherwise); no IBAN or pay can be asked for.
 //! After them come the company's own fields asked for with `custom_columns` (T-0238), with the rights
 //! of the list: a PERSONAL field needs `people.personal.read`.
 
@@ -11,56 +14,19 @@ use std::collections::BTreeMap;
 
 use audit::{Actor, AuditEvent, RequestMeta};
 use kernel::{AppError, CivilDate};
-use people::contracts::ContractType;
-use people::custom_fields::{self, CustomField, Rights};
-use people::employees::{EmployeeFilter, EmployeeStatus, EmployeeSummary, Gender};
+use people::custom_fields::{self, CustomField};
+use people::employee_list::{ColumnValue, state_word, status_word};
+use people::employees::{EmployeeFilter, EmployeeSummary, ListReader, ListStart};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
-use crate::xlsx::{Cell, Column, Sheet, column, named_column, render_book};
+pub use people::employee_list::EmployeeColumn;
+
+use crate::xlsx::{Cell, Sheet, column, named_column, render_book};
 use crate::{ENTITY_LABEL, REPORT_EXPORTED, ReportFile, Reports, invalid};
 
 /// The most people in one file; more are refused, never cut off silently.
 pub const MAX_ROWS: i64 = 10_000;
-
-macro_rules! columns {
-    ($($variant:ident = $code:literal, $header:literal, $width:literal;)+) => {
-        /// A column of the list.
-        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-        pub enum EmployeeColumn { $($variant),+ }
-
-        impl EmployeeColumn {
-            pub const ALL: &'static [EmployeeColumn] = &[$(EmployeeColumn::$variant),+];
-
-            pub const fn code(self) -> &'static str {
-                match self { $(EmployeeColumn::$variant => $code),+ }
-            }
-
-            const fn column(self) -> Column {
-                match self { $(EmployeeColumn::$variant => column($header, $width)),+ }
-            }
-        }
-    };
-}
-
-columns! {
-    EmployeeCode = "EMPLOYEE_CODE", "الرقم الوظيفي", 14.0;
-    NameAr = "NAME_AR", "الاسم", 32.0;
-    NameEn = "NAME_EN", "الاسم بالإنجليزية", 32.0;
-    Status = "STATUS", "الحالة", 14.0;
-    LegalEntity = "LEGAL_ENTITY", "الكيان النظامي", 28.0;
-    OrgUnit = "ORG_UNIT", "الإدارة", 26.0;
-    Position = "POSITION", "المسمى الوظيفي", 26.0;
-    Manager = "MANAGER", "المدير المباشر", 32.0;
-    WorkLocation = "WORK_LOCATION", "موقع العمل", 24.0;
-    Nationality = "NATIONALITY", "الجنسية", 10.0;
-    Gender = "GENDER", "الجنس", 10.0;
-    HireDate = "HIRE_DATE", "تاريخ التعيين", 14.0;
-    EndDate = "END_DATE", "آخر يوم عمل", 14.0;
-    ContractType = "CONTRACT_TYPE", "نوع العقد", 14.0;
-    ContractEnd = "CONTRACT_END", "نهاية العقد", 14.0;
-    WorkEmail = "WORK_EMAIL", "بريد العمل", 32.0;
-}
 
 /// The columns of the list when nobody chose any.
 const DEFAULT: &[EmployeeColumn] = &[
@@ -76,24 +42,16 @@ const DEFAULT: &[EmployeeColumn] = &[
 /// The comma-separated codes of `columns`, in that order; the default columns when nothing is given.
 /// 400 for an unknown or repeated one.
 pub fn parse_columns(columns: Option<&str>) -> Result<Vec<EmployeeColumn>, AppError> {
-    let Some(text) = columns.map(str::trim).filter(|text| !text.is_empty()) else {
-        return Ok(DEFAULT.to_vec());
-    };
-    let mut chosen = Vec::new();
-    for code in text.split(',') {
-        let found = EmployeeColumn::ALL
-            .iter()
-            .find(|column| column.code() == code.trim())
-            .ok_or_else(|| invalid("columns", "INVALID_VALUE"))?;
-        if chosen.contains(found) {
-            return Err(invalid("columns", "DUPLICATE"));
-        }
-        chosen.push(*found);
-    }
-    Ok(chosen)
+    let chosen = people::employee_list::parse_columns("columns", columns)?;
+    Ok(if chosen.is_empty() {
+        DEFAULT.to_vec()
+    } else {
+        chosen
+    })
 }
 
-/// Needs `people.employee.read` for the whole company. 400 `TOO_MANY_ROWS` above [`MAX_ROWS`] people.
+/// Needs `people.employee.read` at any scope (a reader of some employees gets only those); each
+/// column beyond the list needs its right (403). 400 `TOO_MANY_ROWS` above [`MAX_ROWS`] people.
 /// Audited like every export; the search text is not written down, it may be a name or a number.
 pub async fn export(
     reports: &Reports,
@@ -106,15 +64,22 @@ pub async fn export(
         .database
         .begin_tenant(&ctx.caller.principal.tenant)
         .await?;
-    ctx.caller.require(&mut tx, people::EMPLOYEE_READ).await?;
-    let rights = if filter.custom.is_empty() {
-        Rights::none()
-    } else {
-        Rights::of(ctx.caller, &mut tx).await?
+    let reader = ListReader::of(ctx.caller, &mut tx).await?;
+    // The file fills exactly its own columns (the list's `columns` parameter is not used here).
+    let filter = EmployeeFilter {
+        columns: columns.to_vec(),
+        ..filter.clone()
     };
-    let people =
-        people::employees::matching(&mut tx, ctx.keyring, filter, rights, None, MAX_ROWS + 1)
-            .await?;
+    let filter = &filter;
+    let people = people::employees::matching(
+        &mut tx,
+        ctx.keyring,
+        filter,
+        &reader,
+        &ListStart::First,
+        MAX_ROWS + 1,
+    )
+    .await?;
     if i64::try_from(people.len()).unwrap_or(i64::MAX) > MAX_ROWS {
         return Err(invalid("columns", "TOO_MANY_ROWS"));
     }
@@ -141,7 +106,7 @@ pub async fn export(
         name: "الموظفون",
         columns: columns
             .iter()
-            .map(|column| column.column())
+            .map(|chosen| column(chosen.header_ar(), chosen.width()))
             .chain(
                 custom
                     .iter()
@@ -204,34 +169,11 @@ fn cell(
     person: &EmployeeSummary,
     entities: &BTreeMap<Uuid, String>,
 ) -> Cell {
-    let date = |day: Option<CivilDate>| Cell::opt_date(day.map(|day| day.as_naive()));
-    match column {
-        EmployeeColumn::EmployeeCode => Cell::text(&person.employee_code),
-        EmployeeColumn::NameAr => Cell::text(&person.full_name_ar),
-        EmployeeColumn::NameEn => Cell::text(&person.full_name_en),
-        EmployeeColumn::Status => Cell::text(status_word(person.status)),
-        EmployeeColumn::LegalEntity => {
-            Cell::opt_text(entities.get(&person.legal_entity_id).map(String::as_str))
-        }
-        EmployeeColumn::OrgUnit => Cell::opt_text(person.org_unit_name_ar.as_deref()),
-        EmployeeColumn::Position => Cell::opt_text(person.position_title_ar.as_deref()),
-        EmployeeColumn::Manager => Cell::opt_text(person.manager_name_ar.as_deref()),
-        EmployeeColumn::WorkLocation => Cell::opt_text(person.work_location_name_ar.as_deref()),
-        EmployeeColumn::Nationality => Cell::text(&person.nationality),
-        EmployeeColumn::Gender => Cell::text(match person.gender {
-            Gender::Male => "ذكر",
-            Gender::Female => "أنثى",
-        }),
-        EmployeeColumn::HireDate => date(Some(person.hire_date)),
-        EmployeeColumn::EndDate => date(person.end_date),
-        EmployeeColumn::ContractType => {
-            Cell::opt_text(person.contract_type.map(|kind| match kind {
-                ContractType::Fixed => "محدد المدة",
-                ContractType::Indefinite => "غير محدد المدة",
-            }))
-        }
-        EmployeeColumn::ContractEnd => date(person.contract_end_date),
-        EmployeeColumn::WorkEmail => Cell::opt_text(person.work_email.as_deref()),
+    match column.value(person) {
+        ColumnValue::Empty => Cell::opt_text(None),
+        ColumnValue::Text(text) => Cell::text(&text),
+        ColumnValue::Date(day) => Cell::Date(day),
+        ColumnValue::LegalEntity(id) => Cell::opt_text(entities.get(&id).map(String::as_str)),
     }
 }
 
@@ -242,13 +184,6 @@ fn custom_cell(field: &CustomField, person: &EmployeeSummary) -> Cell {
         .find(|value| value.field_id == field.id)
         .and_then(|value| value.value.as_ref());
     Cell::opt_text(custom_fields::display_ar(field, value).as_deref())
-}
-
-fn status_word(status: EmployeeStatus) -> &'static str {
-    match status {
-        EmployeeStatus::Active => "على رأس العمل",
-        EmployeeStatus::Inactive => "انتهت خدمته",
-    }
 }
 
 /// The information sheet: how many people, on which day, and which filters were set. A filter that
@@ -295,7 +230,7 @@ fn about(
     }
     if filter.work_location_id.is_some() {
         let name = first.and_then(|person| person.work_location_name_ar.as_deref());
-        row("موقع العمل", Cell::opt_text(name));
+        row("مكان العمل", Cell::opt_text(name));
     }
     if let Some(nationality) = &filter.nationality {
         row("الجنسية", Cell::text(nationality));
@@ -305,6 +240,22 @@ fn about(
     }
     if let Some(to) = filter.contract_end_to {
         row("نهاية العقد إلى", Cell::Date(to.as_naive()));
+    }
+    // T-0239.
+    if let Some(state) = filter.employment_state {
+        row("الوضع الوظيفي", Cell::text(state_word(state)));
+    }
+    if filter.document_expiry.is_some() {
+        row("وثائق منتهية أو قريبة الانتهاء", Cell::text("نعم"));
+    }
+    if let Some(from) = filter.hire_date_from {
+        row("المباشرة من", Cell::Date(from.as_naive()));
+    }
+    if let Some(to) = filter.hire_date_to {
+        row("المباشرة إلى", Cell::Date(to.as_naive()));
+    }
+    if filter.group_id.is_some() {
+        row("مجموعة موظفين", Cell::text("نعم"));
     }
     rows
 }
@@ -325,6 +276,38 @@ fn audited(filter: &EmployeeFilter) -> Value {
         ("nationality", filter.nationality.as_ref().map(|n| json!(n))),
         ("contract_end_from", day(filter.contract_end_from)),
         ("contract_end_to", day(filter.contract_end_to)),
+        // T-0239: codes, ids and dates only.
+        (
+            "employment_state",
+            filter.employment_state.map(|state| json!(state)),
+        ),
+        (
+            "document_expiry",
+            filter.document_expiry.map(|expiry| json!(expiry)),
+        ),
+        (
+            "expiry_document",
+            filter.expiry_document.map(|document| json!(document)),
+        ),
+        (
+            "expiry_within_days",
+            filter.expiry_within_days.map(|days| json!(days)),
+        ),
+        (
+            "payment_details",
+            filter.payment_details.map(|details| json!(details)),
+        ),
+        (
+            "contract_type",
+            filter.contract_type.map(|kind| json!(kind)),
+        ),
+        ("hire_date_from", day(filter.hire_date_from)),
+        ("hire_date_to", day(filter.hire_date_to)),
+        ("group_id", id(filter.group_id)),
+        (
+            "user_account",
+            filter.user_account.map(|account| json!(account)),
+        ),
         // Which fields were filtered by and shown, never the values asked for (T-0238).
         (
             "custom_filter_field_ids",

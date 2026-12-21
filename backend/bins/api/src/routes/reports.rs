@@ -11,6 +11,11 @@ use axum::extract::State;
 use axum::http::{HeaderValue, header};
 use axum::response::{IntoResponse, Response};
 use kernel::{CivilDate, SystemClock};
+use people::contracts::ContractType;
+use people::employee_list::{
+    DocumentExpiry, EmployeeListParams, EmployeeSort, EmploymentState, ExpiryDocument,
+    PaymentDetails, UserAccount,
+};
 use people::employees::{EmployeeFilter, EmployeeStatus};
 use reports::attendance::AttendanceReport;
 use reports::discipline::DisciplineReport;
@@ -117,7 +122,10 @@ pub struct EmployeeExportQuery {
     pub contract_end_from: Option<CivilDate>,
     #[param(value_type = Option<String>, format = Date)]
     pub contract_end_to: Option<CivilDate>,
-    /// Column codes separated by commas, in the order of the file.
+    /// Column codes separated by commas, in the order of the file (all 28 codes of the list's
+    /// registry, `people::employee_list::EmployeeColumn`). MOBILE, PERSONAL_EMAIL, BIRTH_DATE need
+    /// `people.personal.read`; ID_NUMBER, PASSPORT_NUMBER, LEAVING_REASON need `people.employee.read`
+    /// for the whole company (403, `columns.<CODE>` NOT_ALLOWED per refused column).
     pub columns: Option<String>,
     /// Conditions on the company's own fields (T-0238): a JSON array of `FieldCondition`, at most 10,
     /// all must hold. A PERSONAL field needs `people.personal.read` (403 otherwise).
@@ -125,6 +133,30 @@ pub struct EmployeeExportQuery {
     /// Ids of the company's own fields to send as `custom_values` / columns, comma-separated, at most
     /// 20, in this order (T-0238). A PERSONAL field needs `people.personal.read` (403 otherwise).
     pub custom_columns: Option<String>,
+    // T-0239: the list's filters (see `listEmployees`).
+    #[param(inline)]
+    pub employment_state: Option<EmploymentState>,
+    #[param(inline)]
+    pub document_expiry: Option<DocumentExpiry>,
+    #[param(inline)]
+    pub expiry_document: Option<ExpiryDocument>,
+    #[param(minimum = 1, maximum = 365)]
+    pub expiry_within_days: Option<u32>,
+    #[param(inline)]
+    pub payment_details: Option<PaymentDetails>,
+    #[param(inline)]
+    pub contract_type: Option<ContractType>,
+    #[param(value_type = Option<String>, format = Date)]
+    pub hire_date_from: Option<CivilDate>,
+    #[param(value_type = Option<String>, format = Date)]
+    pub hire_date_to: Option<CivilDate>,
+    pub group_id: Option<Uuid>,
+    #[param(inline)]
+    pub user_account: Option<UserAccount>,
+    /// The order of the rows, as `sort` of `listEmployees` (default: by employee code).
+    pub sort: Option<String>,
+    /// With `sort`: largest first.
+    pub descending: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -385,7 +417,7 @@ pub async fn export_employees(
     ApiQuery(query): ApiQuery<EmployeeExportQuery>,
 ) -> Result<Response, ApiError> {
     let columns = reports::employee_list::parse_columns(query.columns.as_deref())?;
-    let filter = EmployeeFilter {
+    let filter: EmployeeFilter = EmployeeListParams {
         q: query.q,
         legal_entity_id: query.legal_entity_id,
         org_unit_id: query.org_unit_id,
@@ -396,10 +428,27 @@ pub async fn export_employees(
         nationality: query.nationality,
         contract_end_from: query.contract_end_from,
         contract_end_to: query.contract_end_to,
-        custom: people::custom_fields::ListQuery::parse(
-            query.custom_filters.as_deref(),
-            query.custom_columns.as_deref(),
+        employment_state: query.employment_state,
+        document_expiry: query.document_expiry,
+        expiry_document: query.expiry_document,
+        expiry_within_days: query.expiry_within_days,
+        payment_details: query.payment_details,
+        contract_type: query.contract_type,
+        hire_date_from: query.hire_date_from,
+        hire_date_to: query.hire_date_to,
+        group_id: query.group_id,
+        user_account: query.user_account,
+        custom_filters: query.custom_filters,
+        custom_columns: query.custom_columns,
+    }
+    .into_filter(None)?;
+    let filter = EmployeeFilter {
+        sort: EmployeeSort::parse(
+            "sort",
+            query.sort.as_deref(),
+            query.descending.unwrap_or(false),
         )?,
+        ..filter
     };
     let caller = caller(&state, principal);
     let ctx = crate::routes::people::ctx(&state, &caller);

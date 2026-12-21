@@ -283,6 +283,9 @@ events); email attachments (payslip PDF by mail: never, E1); open / click tracki
       module README is updated (`alerts` README: "Delivery is in-app only" is replaced).
 
 ## Evidence (filled by owner before moving to review/)
+- S0 (claude-ux, 2026-12-21): templates rendered with the minijinja 3.1.0 Python binding (same engine), 894 renders
+  (every kind × ar/en × one / several / several kinds / daily / weekly / test × INSTANT / OFF × counts 1–102), 0 errors;
+  Arabic plural categories checked 1–111. Output: `specs/ux/17-email-notifications.md`, `specs/ux/email-templates/`.
 - Test command + result:
 - Screenshots / logs:
 
@@ -292,3 +295,6 @@ events); email attachments (payslip PDF by mail: never, E1); open / click tracki
   tenancy settings, migrations 0002 / 0012 / 0028, demo compose). Library versions and licenses read at crates.io and
   docs.rs on 2026-12-21. T-0151 dependency removed (login e-mail is enough). D1 conflict with ADR-0010 raised; Owner
   questions Q1, Q2. Nothing built or run.
+- 2026-12-21 claude-ux: S0 done — mail texts ar/en as minijinja templates (`specs/ux/email-templates/`, copied unchanged
+  by claude-backend into `alerts`), screen copy for S4/S5, `EMAIL_DELIVERY_FAILING`, every refusal incl. E9 (`specs/ux/17-email-notifications.md`).
+  Proposed `last_result` codes (A1) and an `_AUTH` variant param (A2) for S2 to confirm. No Rust touched.
