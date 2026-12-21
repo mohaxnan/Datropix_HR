@@ -1495,3 +1495,7 @@
   RecordedDate `birth_date` (mock :76, listCells :117); re-check item 1 only, then merge. Lessons: a branch checked out in
   another worktree → merge on a new local branch and `git push origin HEAD:refs/heads/<branch>`; Bash calls >180 s are
   moved to the background — poll in short sleeps; `gh` may fail on DNS right after a merge succeeded, so check state first.
+- 2026-12-21: review PR #593 (T-0240 groups slice 2) → CHANGES REQUESTED: personal-field group reachable through
+  the employee-list `group_id` filter and the approvals audience preview (no `people.personal.read` check). Lesson:
+  when a slice adds a permission-gated criterion, grep EVERY caller of the shared resolver, not only the new endpoints.
+- 2026-12-21 (resume): #595 re-check closed (RecordedDate + q595-1) → APPROVE, merged `86da94f0`.

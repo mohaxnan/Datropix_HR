@@ -1,174 +1,264 @@
-import { Columns3Icon, DownloadIcon, FileUpIcon, ListFilterIcon, PlusIcon, SearchIcon, UsersIcon } from 'lucide-react';
-import { type FormEvent, type ReactNode, useState } from 'react';
+import { Columns3Icon, FileUpIcon, ListFilterIcon, PlusIcon, SearchIcon, UsersIcon } from 'lucide-react';
+import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { usePeopleTranslation } from './usePeopleTranslation';
 import { Link, navigate } from '@/app/router';
 import { ColumnPanel } from '@/components/common/ColumnPanel';
 import { PageHeader } from '@/components/common/PageHeader';
-import { ApiFailureState, EmptyState, LoadingState, SaveFailureMessage } from '@/components/states';
+import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input, Select, focusRingClasses } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
-import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
-import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
+import { useApiLoad } from '@/lib/apiResult';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { useOptionalSession } from '@/modules/auth/session';
-import { saveBlob } from '@/modules/letters/lettersModel';
 import { DraftsLine } from './drafts/DraftsLine';
 import { MoreEmployeeFilters } from './EmployeeFilterFields';
 import { FieldConditions } from './fields/FieldConditions';
 import { useFieldDefinitions } from './fields/fieldDefinitions';
-import {
-  type CustomField,
-  conditionsFromText,
-  COLUMNS_MAX,
-  capFieldColumns,
-  customColumnsParam,
-  fieldColumn,
-  fieldIdOf,
-  isFieldColumn,
-  listedFields,
-  refusedListFields,
-  valueText,
-} from './fields/fieldsModel';
-import { useValueWords } from './fields/EmployeeFieldsTab';
+import { COLUMNS_MAX, capFieldColumns, conditionsFromText, customColumnsParam, fieldColumn, fieldIdOf, isFieldColumn, listedFields, refusedListFields } from './fields/fieldsModel';
+import { groupsApi } from './groups/groupsApi';
+import { CountCards, LimitedNote, useListCounts } from './list/CountCards';
+import { FilterChips } from './list/FilterChips';
+import { useCell } from './list/listCells';
+import { ListDownload } from './list/ListDownload';
+import { SortHeader } from './list/SortHeader';
+import { type EmployeeView, type ListScreen, loadViewId, saveViewId, screenOfView } from './list/viewModel';
+import { ViewsMenu } from './list/ViewsMenu';
 import {
   DEFAULT_COLUMNS,
+  DEFAULT_ORDER,
+  EMPLOYMENT_STATES,
   type EmployeeFilters,
-  LIST_COLUMNS,
+  type ListLayout,
+  type ListOrder,
   MORE_FILTERS,
   NO_FILTERS,
+  PAGE_SIZES,
+  type PageSize,
   type ShownColumn,
+  type SortCode,
+  activeCard,
   activeFilters,
-  fileColumns,
+  chipsOf,
   filtersFromUrl,
-  loadColumns,
-  saveColumns,
+  isDefaultOrder,
+  isIdentityColumn,
+  isListColumn,
+  isOnRequest,
+  isPersonalColumn,
+  listSearch,
+  listTotal,
+  loadLayout,
+  nameSortCode,
+  nextOrder,
+  offeredListColumns,
+  orderFromUrl,
+  orderQuery,
+  pressCard,
+  requestColumns,
+  saveLayout,
+  sortCodeOf,
+  withoutChip,
 } from './listModel';
-import { nationalityName } from './nationalities';
-import { PEOPLE_PAGE_SIZE, peopleApi } from './peopleApi';
 import { PEOPLE_PATHS } from './paths';
-import { EMPLOYEE_STATUSES, type EmployeeSummary } from './peopleTypes';
-import { EmployeeStatusBadge, Ltr, NotSet, tdClasses, thClasses, useBilingual } from './peopleUi';
+import { peopleApi } from './peopleApi';
+import { NotSet, thClasses, tdClasses, useBilingual } from './peopleUi';
 import { usePeopleLookups } from './usePeopleLookups';
 
-/** The columns of the signed-in person in this company; every change is remembered at once. */
-function useListColumns() {
-  const session = useOptionalSession()?.state;
-  const who = session?.status === 'signed-in' ? session.session.membership_id : undefined;
-  const [columns, setColumns] = useState(() => loadColumns(who));
+/** The columns and page size of the signed-in person in this company; every change is remembered at once. */
+function useListLayout(who: string | undefined) {
+  const [layout, setLayout] = useState(() => loadLayout(who));
+  const change = (part: Partial<ListLayout>) =>
+    setLayout((now) => {
+      const next = { ...now, ...part };
+      saveLayout(who, next);
+      return next;
+    });
   return {
-    columns,
-    change(next: readonly ShownColumn[]) {
-      setColumns(next);
-      saveColumns(who, next);
-    },
+    ...layout,
+    setColumns: (columns: readonly ShownColumn[]) => change({ columns }),
+    setPageSize: (pageSize: PageSize) => change({ pageSize }),
   };
 }
 
-/** One cell of a row as text or badge; null = not recorded. */
-function useCell(lookups: ReturnType<typeof usePeopleLookups>, fields: readonly CustomField[]) {
-  const { t } = usePeopleTranslation();
-  const dates = useDateFormatters();
-  const words = useValueWords();
-  const { pick, locale } = useBilingual();
-  const name = (ar: string | null | undefined, en: string | null | undefined) => (ar || en ? pick(ar || en!, en || ar!) : null);
-  return (employee: EmployeeSummary, column: ShownColumn): ReactNode => {
-    if (isFieldColumn(column)) {
-      const id = fieldIdOf(column);
-      const field = fields.find((one) => one.id === id);
-      const value = employee.custom_values?.find((one) => one.field_id === id)?.value;
-      const text = field ? valueText(field, value, words) : null;
-      return text === null ? null : field?.field_type === 'NUMBER' ? <Ltr>{text}</Ltr> : <bdi>{text}</bdi>;
-    }
-    switch (column) {
-      case 'EMPLOYEE_CODE':
-        return (
-          <span className="whitespace-nowrap">
-            <Ltr>{employee.employee_code}</Ltr>
-          </span>
-        );
-      case 'POSITION':
-        return name(employee.position_title_ar, employee.position_title_en);
-      case 'ORG_UNIT':
-        return name(employee.org_unit_name_ar, employee.org_unit_name_en);
-      case 'LEGAL_ENTITY': {
-        const entity = lookups.entity(employee.legal_entity_id);
-        return entity ? pick(entity.name_ar, entity.name_en) : null;
-      }
-      case 'MANAGER':
-        return name(employee.manager_name_ar, employee.manager_name_en);
-      case 'WORK_LOCATION':
-        return name(employee.work_location_name_ar, employee.work_location_name_en);
-      case 'NATIONALITY':
-        return nationalityName(employee.nationality, locale);
-      case 'GENDER':
-        return t(`gender.${employee.gender}`);
-      case 'HIRE_DATE':
-        return <span className="whitespace-nowrap">{dates.civil(employee.hire_date)}</span>;
-      case 'END_DATE':
-        return employee.end_date ? <span className="whitespace-nowrap">{dates.civil(employee.end_date)}</span> : null;
-      case 'CONTRACT_TYPE':
-        return employee.contract_type ? t(`contractType.${employee.contract_type}`) : null;
-      case 'CONTRACT_END':
-        return employee.contract_end_date ? <span className="whitespace-nowrap">{dates.civil(employee.contract_end_date)}</span> : null;
-      case 'WORK_EMAIL':
-        return employee.work_email ? <bdi dir="ltr">{employee.work_email}</bdi> : null;
-      case 'STATUS':
-        return <EmployeeStatusBadge status={employee.status} />;
-    }
+const UUID = /^[0-9a-f-]{36}$/i;
+
+/** What the address asks for when the page opens; a remembered view (D7) only when the address is bare. */
+function readAddress(who: string | undefined) {
+  const params = new URLSearchParams(window.location.search);
+  const view = params.get('view');
+  return {
+    filters: filtersFromUrl(window.location.search),
+    order: orderFromUrl(window.location.search),
+    viewId: view && UUID.test(view) ? view : null,
+    remembered: [...params.keys()].length === 0 ? loadViewId(who) : null,
   };
 }
 
-/** `/people/employees` — the employee list: whom to show, which columns, and the same as an Excel file (pages of 25). */
+/** `/people/employees` — the employee list: counts, whom to show, in which order, which columns, saved views, and the same as an Excel file. */
 export function EmployeesPage() {
   const { t } = usePeopleTranslation();
   const client = useApiClient();
   const { can } = usePermissions();
-  const { pick, other, otherLang } = useBilingual();
+  const { pick, other, otherLang, locale } = useBilingual();
+  const session = useOptionalSession()?.state;
+  const who = session?.status === 'signed-in' ? session.session.membership_id : undefined;
 
-  const [filters, setFilters] = useState<EmployeeFilters>(() => filtersFromUrl(window.location.search));
+  const [address] = useState(() => readAddress(who));
+  const [filters, setFilters] = useState<EmployeeFilters>(address.filters);
+  const [order, setOrder] = useState<ListOrder>(address.order);
+  const [viewId, setViewId] = useState<string | null>(address.viewId ?? address.remembered);
+  /** A remembered view is applied once the views are known. */
+  const [pendingView, setPendingView] = useState<string | null>(address.remembered);
+  const [viewGone, setViewGone] = useState(false);
   const [searchText, setSearchText] = useState(filters.q);
   const conditionCount = conditionsFromText(filters.custom_filters).length;
-  const moreCount = MORE_FILTERS.filter((key) => filters[key] !== '').length + conditionCount;
+  const moreCount = MORE_FILTERS.filter((key) => filters[key] !== '' && key !== 'contract_end_to' && key !== 'hire_date_to').length + conditionCount;
   const [moreOpen, setMoreOpen] = useState(moreCount > 0);
-  /** Clearing empties the fields of the panel too. */
+  /** Clearing (or a view) empties the typed fields of the panel too. */
   const [cleared, setCleared] = useState(0);
-  const { columns, change: setColumns } = useListColumns();
+  const { columns, pageSize, setColumns, setPageSize } = useListLayout(who);
   const [choosing, setChoosing] = useState(false);
+  /** How many remembered or saved columns were taken away for want of a right (D9). */
+  const [dropped, setDropped] = useState(0);
+  /** What the last action changed, for screen readers (sort, view applied / saved / deleted). */
+  const [said, setSaid] = useState('');
   // Cursor paging: the cursors of the pages already visited, so "Previous" goes back without offsets.
   const [cursors, setCursors] = useState<Array<string | undefined>>([undefined]);
   const pageIndex = cursors.length - 1;
   const cursor = cursors[pageIndex];
+  /** The last list or counts answer: does the reader see only part of the company? null = not known yet. */
+  const [limited, setLimited] = useState<boolean | null>(null);
+  const searchBox = useRef<HTMLInputElement>(null);
+  const clearButton = useRef<HTMLButtonElement>(null);
 
   // The company's own fields (T-0238) this reader may see: offered as columns and conditions.
   // Read once per session with the other lookups (q577-3), not on every visit of the list.
   const { state: fieldsState } = useFieldDefinitions();
   const fields = fieldsState.status === 'ready' ? listedFields(fieldsState.data.items, can) : [];
-  const offered: readonly ShownColumn[] = [...LIST_COLUMNS, ...fields.map((field) => fieldColumn(field.id))];
+  const personal = can(PERMISSION.personalRead);
+  const standard = offeredListColumns({ personal, companyWide: limited === false });
+  const offered: readonly ShownColumn[] = [...standard, ...fields.map((field) => fieldColumn(field.id))];
   // At most COLUMNS_MAX field columns travel to the server: the picker stops there and an older choice is cut (q577-1).
   const usable = capFieldColumns(columns, offered);
   const shown = usable.filter((column) => offered.includes(column));
   const customColumns = customColumnsParam(columns, offered);
-
-  const { state, reload } = useApiLoad(
-    () =>
-      peopleApi.listEmployees(client, {
-        ...activeFilters(filters),
-        custom_columns: customColumns || undefined,
-        limit: PEOPLE_PAGE_SIZE,
-        cursor,
-      }),
-    [client, filters, customColumns, cursor],
+  const askColumns = requestColumns(shown);
+  /** Remembered columns this reader may no longer see: dropped once, with a notice (D9, W2). */
+  const mayNotSee = useCallback(
+    (column: ShownColumn) => (isPersonalColumn(column) && !personal) || (isIdentityColumn(column) && limited === true),
+    [personal, limited],
   );
+  const refusedColumns = columns.filter(mayNotSee);
+  useEffect(() => {
+    if (refusedColumns.length === 0) return;
+    setDropped(refusedColumns.length);
+    setColumns(columns.filter((column) => !mayNotSee(column)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when the refused set changes
+  }, [refusedColumns.join(',')]);
+
+  const query = {
+    ...activeFilters(filters),
+    ...orderQuery(order),
+    columns: askColumns || undefined,
+    custom_columns: customColumns || undefined,
+    limit: pageSize,
+    cursor,
+  };
+  const { state, reload } = useApiLoad(() => peopleApi.listEmployees(client, query), [client, JSON.stringify(query)]);
+  const counts = useListCounts(filters);
   const lookups = usePeopleLookups();
   const cell = useCell(lookups, fields);
-  const labelOf = (column: ShownColumn) => {
+  const { state: groupsState } = useApiLoad(() => groupsApi.list(client), [client]);
+  // A reader who may not list the groups (not company-wide) gets no group filter.
+  const groups = groupsState.status === 'ready' ? groupsState.data.items : groupsState.status === 'failed' && groupsState.failure.kind === 'denied' ? null : [];
+  const { state: viewsState, reload: reloadViews } = useApiLoad(() => peopleApi.listEmployeeViews(client), [client]);
+
+  const answerLimited = state.status === 'ready' ? state.data.limited : counts.last?.limited;
+  useEffect(() => {
+    if (answerLimited !== undefined) setLimited(answerLimited);
+  }, [answerLimited]);
+
+  function go(next: { filters?: EmployeeFilters; order?: ListOrder; viewId?: string | null }) {
+    const nextFilters = next.filters ?? filters;
+    const nextOrder = next.order ?? order;
+    const nextView = next.viewId === undefined ? viewId : next.viewId;
+    setFilters(nextFilters);
+    setOrder(nextOrder);
+    setViewId(nextView);
+    setCursors([undefined]);
+    navigate(`${PEOPLE_PATHS.employees}${listSearch(nextFilters, nextOrder, nextView)}`, { replace: true });
+  }
+  const applyFilters = (next: EmployeeFilters) => go({ filters: next });
+  const change = (part: Partial<EmployeeFilters>) => applyFilters({ ...filters, ...part });
+
+  function labelOf(column: ShownColumn) {
     if (!isFieldColumn(column)) return t(`list.col.${column}`);
     const field = fields.find((one) => one.id === fieldIdOf(column));
     return field ? pick(field.label_ar, field.label_en) : '';
+  }
+  const sortLabel = (code: SortCode) => (code === 'NAME_AR' || code === 'NAME_EN' ? t('list.col.NAME') : t(`list.col.${code}`));
+  function sortBy(code: SortCode) {
+    const next = nextOrder(order, code);
+    go({ order: next });
+    setSaid(t(next.descending ? 'list.sort.status_desc' : 'list.sort.status_asc', { column: sortLabel(next.sort) }));
+  }
+
+  /** D6: a view brings its columns, filters and order; the search is cleared and paging starts again. */
+  function applyScreen(screen: ListScreen, id: string | null) {
+    const allowed = screen.columns.filter((column) => !mayNotSee(column));
+    if (allowed.length < screen.columns.length) setDropped(screen.columns.length - allowed.length);
+    setColumns(allowed);
+    setSearchText('');
+    setCleared((n) => n + 1);
+    setViewGone(false);
+    saveViewId(who, id);
+    go({ filters: { ...screen.filters, q: '' }, order: screen.order, viewId: id });
+  }
+  const applyView = (view: EmployeeView) => {
+    applyScreen(screenOfView(view), view.id);
+    setSaid(t('list.views.current', { name: view.name }));
   };
-  const refused = state.status === 'failed' ? refusedListFields(state.failure, Boolean(filters.custom_filters || customColumns)) : null;
+  const applyDefault = () => {
+    applyScreen({ columns: DEFAULT_COLUMNS, filters: NO_FILTERS, order: DEFAULT_ORDER }, null);
+    setSaid(t('list.views.default'));
+  };
+
+  // The view named by the address or remembered: applied (remembered) or checked (address) each time the views
+  // arrive; a view applied from the menu is in the list already.
+  useEffect(() => {
+    if (viewsState.status !== 'ready' || !viewId) return;
+    const view = viewsState.data.items.find((one) => one.id === viewId);
+    if (pendingView) setPendingView(null);
+    if (view && pendingView === view.id) applyView(view);
+    if (!view) {
+      setViewGone(true);
+      saveViewId(who, null);
+      go({ viewId: null });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when the views arrive
+  }, [viewsState]);
+
+  // Failures the list recovers from without a word (W1 §5), and columns refused meanwhile (W2).
+  const failure = state.status === 'failed' ? state.failure : null;
+  const failedOn = (field: string, code: string) => !!failure?.details.some((detail) => detail.field === field && detail.code === code);
+  const staleCursor = failedOn('cursor', 'INVALID_VALUE') && cursor !== undefined;
+  const oldSort = failedOn('sort', 'INVALID_VALUE') && !isDefaultOrder(order);
+  const columnsRefused = failure?.kind === 'denied' && askColumns !== '';
+  useEffect(() => {
+    if (staleCursor) setCursors([undefined]);
+    else if (oldSort) go({ order: DEFAULT_ORDER });
+    else if (columnsRefused) {
+      const kept = columns.filter((column) => !isOnRequest(column));
+      setDropped(columns.length - kept.length);
+      setColumns(kept);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reacts to the failure only
+  }, [failure]);
+  const recovering = staleCursor || oldSort || columnsRefused;
+  const groupGone = failedOn('group_id', 'NOT_FOUND');
+  const refused = failure && !recovering ? refusedListFields(failure, Boolean(filters.custom_filters || customColumns)) : null;
   /** Takes away what the list was refused for: the conditions and the columns of the company's fields. */
   function dropFields() {
     setColumns(columns.filter((column) => !isFieldColumn(column)));
@@ -176,20 +266,20 @@ export function EmployeesPage() {
     applyFilters({ ...filters, custom_filters: '' });
   }
 
-  function applyFilters(next: EmployeeFilters) {
-    setFilters(next);
-    setCursors([undefined]);
-    const params = new URLSearchParams(activeFilters(next)).toString();
-    navigate(`${PEOPLE_PATHS.employees}${params ? `?${params}` : ''}`, { replace: true });
-  }
-  const change = (part: Partial<EmployeeFilters>) => applyFilters({ ...filters, ...part });
-
   function onSearch(event: FormEvent) {
     event.preventDefault();
     change({ q: searchText.trim() });
   }
+  function clearAll() {
+    setSearchText('');
+    setCleared((n) => n + 1);
+    applyFilters(NO_FILTERS);
+  }
+  const afterLastChip = useCallback(() => (clearButton.current ?? searchBox.current)?.focus(), []);
 
   const filtered = Object.values(filters).some((value) => value !== '');
+  const card = activeCard(filters);
+  const pressed = card && card !== 'ALL' ? card : null;
   const addButton = can(PERMISSION.employeeWrite) ? (
     <>
       <Button asChild variant="outline">
@@ -206,11 +296,50 @@ export function EmployeesPage() {
       </Button>
     </>
   ) : null;
+  const screen: ListScreen = { columns: shown, filters, order };
+  const countsReady = counts.state.status === 'ready' ? counts.state.data : null;
 
   return (
     <>
       <PageHeader title={t('list.title')} subtitle={t('list.subtitle')} actions={addButton} />
       {can(PERMISSION.employeeWrite) ? <DraftsLine /> : null}
+
+      <div className="mb-4 flex flex-col gap-2">
+        <ViewsMenu
+          views={viewsState}
+          appliedId={viewId}
+          screen={screen}
+          onApply={applyView}
+          onDefault={applyDefault}
+          onChanged={(saved, message) => {
+            reloadViews();
+            setViewGone(false);
+            if (saved) {
+              saveViewId(who, saved.id);
+              go({ viewId: saved.id });
+            } else {
+              saveViewId(who, null);
+              go({ viewId: null });
+            }
+            setSaid(t(`list.views.${message}`));
+          }}
+          onReload={reloadViews}
+          companyWide={limited === false}
+        />
+        {viewGone ? (
+          <InlineMessage tone="warning" role="alert">
+            {t('list.views.gone')}
+          </InlineMessage>
+        ) : null}
+        <p role="status" className="sr-only">
+          {said}
+        </p>
+      </div>
+
+      <section aria-label={t('list.cards.label')} className="mb-4">
+        <CountCards filters={filters} counts={counts} onPress={(next) => applyFilters(pressCard(filters, next))} />
+        {counts.state.status === 'failed' && state.status === 'ready' && state.data.limited ? <LimitedNote /> : null}
+      </section>
 
       <section aria-label={t('list.filters')} className="mb-6 flex flex-col gap-4">
         <form role="search" onSubmit={onSearch} className="flex flex-wrap items-end gap-3">
@@ -218,6 +347,7 @@ export function EmployeesPage() {
             {(control) => (
               <Input
                 {...control}
+                ref={searchBox}
                 type="search"
                 value={searchText}
                 placeholder={t('list.searchPlaceholder')}
@@ -255,13 +385,17 @@ export function EmployeesPage() {
               </Select>
             )}
           </Field>
-          <Field label={t('list.status')}>
+          <Field label={t('list.state.label')}>
             {(control) => (
-              <Select {...control} value={filters.status} onChange={(event) => change({ status: event.target.value as EmployeeFilters['status'] })}>
+              <Select
+                {...control}
+                value={filters.employment_state}
+                onChange={(event) => change({ employment_state: event.target.value as EmployeeFilters['employment_state'] })}
+              >
                 <option value="">{t('list.all')}</option>
-                {EMPLOYEE_STATUSES.map((status) => (
-                  <option key={status} value={status}>
-                    {t(`status.${status}`)}
+                {EMPLOYMENT_STATES.map((value) => (
+                  <option key={value} value={value}>
+                    {t(`list.state.${value}`)}
                   </option>
                 ))}
               </Select>
@@ -274,31 +408,36 @@ export function EmployeesPage() {
             {moreCount > 0 ? t('list.moreActive', { n: moreCount }) : t('list.more')}
           </Button>
           {filtered ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="max-sm:h-11"
-              onClick={() => {
-                setSearchText('');
-                setCleared((n) => n + 1);
-                applyFilters(NO_FILTERS);
-              }}
-            >
+            <Button ref={clearButton} variant="ghost" size="sm" className="max-sm:h-11" onClick={clearAll}>
               {t('list.clear')}
             </Button>
           ) : null}
         </div>
         {moreOpen ? (
-          <MoreEmployeeFilters key={cleared} filters={filters} lookups={lookups} onChange={change}>
+          <MoreEmployeeFilters key={cleared} filters={filters} lookups={lookups} groups={groups} onChange={change}>
             {fields.length > 0 || filters.custom_filters ? (
               <FieldConditions fields={fields} applied={filters.custom_filters} onApply={(custom_filters) => change({ custom_filters })} />
             ) : null}
           </MoreEmployeeFilters>
         ) : null}
+        <FilterChips filters={filters} lookups={lookups} groups={groups ?? []} onRemove={(chip) => applyFilters(withoutChip(filters, chip))} afterLast={afterLastChip} />
       </section>
 
-      {state.status === 'loading' ? (
+      {dropped > 0 ? (
+        <InlineMessage tone="info" role="status" className="mb-3">
+          {t('list.colsDropped', { count: dropped })}
+        </InlineMessage>
+      ) : null}
+
+      {state.status === 'loading' || recovering ? (
         <LoadingState lines={6} />
+      ) : groupGone ? (
+        <InlineMessage tone="warning" role="alert" className="flex flex-col items-start gap-3">
+          <p>{t('list.groupGone')}</p>
+          <Button type="button" variant="outline" size="sm" onClick={() => change({ group_id: '' })}>
+            {t('list.groupGoneAction')}
+          </Button>
+        </InlineMessage>
       ) : refused ? (
         <InlineMessage tone="warning" role="alert" className="flex flex-col items-start gap-3">
           <p>{t(refused === 'personal' ? 'fields.list.personalRefused' : 'fields.list.fieldRefused')}</p>
@@ -308,9 +447,13 @@ export function EmployeesPage() {
         </InlineMessage>
       ) : state.status === 'failed' ? (
         <ApiFailureState failure={state.failure} onRetry={reload} />
-      ) : state.data.items.length === 0 ? (
+      ) : state.data.items.length === 0 && pageIndex === 0 ? (
         filtered ? (
-          <EmptyState icon={SearchIcon} title={t('list.noResultsTitle')} description={t('list.noResults')} />
+          <EmptyState
+            icon={SearchIcon}
+            title={t('list.noResultsTitle')}
+            description={pressed && chipsOf(filters).length === 1 && !filters.q ? t(`list.cards.none.${pressed}`) : t('list.noResults')}
+          />
         ) : (
           <EmptyState icon={UsersIcon} title={t('list.emptyTitle')} description={t('list.empty')} action={addButton} />
         )
@@ -321,11 +464,20 @@ export function EmployeesPage() {
               <Columns3Icon aria-hidden="true" />
               {t('list.columns')}
             </Button>
-            <Download filters={filters} columns={shown} customColumns={customColumns} />
+            <ListDownload filters={filters} order={order} columns={shown} customColumns={customColumns} />
             <p role="status" className="self-center text-sm text-muted-foreground">
-              {state.data.page.has_more
-                ? t('list.range', { from: pageIndex * PEOPLE_PAGE_SIZE + 1, to: pageIndex * PEOPLE_PAGE_SIZE + state.data.items.length })
-                : t('list.total', { count: pageIndex * PEOPLE_PAGE_SIZE + state.data.items.length })}
+              {(() => {
+                const from = pageIndex * pageSize + 1;
+                const to = pageIndex * pageSize + state.data.items.length;
+                const range = countsReady
+                  ? t('list.rangeOf', { from, to, total: listTotal(filters, countsReady) })
+                  : state.data.page.has_more
+                    ? t('list.range', { from, to })
+                    : t('list.total', { count: to });
+                return isDefaultOrder(order)
+                  ? range
+                  : `${range} · ${t(order.descending ? 'list.sort.status_desc' : 'list.sort.status_asc', { column: sortLabel(order.sort) })}`;
+              })()}
             </p>
             {choosing ? (
               <ColumnPanel
@@ -333,8 +485,11 @@ export function EmployeesPage() {
                 offered={offered}
                 labelOf={labelOf}
                 hiddenGroups={[
+                  { key: 'personal', label: t('list.colGroup.personal'), has: isPersonalColumn, locked: true },
+                  { key: 'identity', label: t('list.colGroup.identity'), has: isIdentityColumn, locked: true },
                   { key: 'fields', label: t('fields.list.group'), has: isFieldColumn, max: COLUMNS_MAX, note: t('fields.list.columnsMax', { n: COLUMNS_MAX }) },
                 ]}
+                footnote={standard.some(isOnRequest) ? t('list.colAudited') : undefined}
                 onChange={(next) => setColumns(next)}
                 onReset={() => setColumns(DEFAULT_COLUMNS)}
               />
@@ -351,13 +506,16 @@ export function EmployeesPage() {
               <thead className="bg-muted text-muted-foreground">
                 <tr>
                   {/* With many columns the table scrolls sideways: the name stays in view where there is room. */}
-                  <th scope="col" className={cn(thClasses, 'min-w-40 bg-muted md:sticky md:start-0')}>
-                    {t('list.col.NAME')}
-                  </th>
+                  <SortHeader label={t('list.col.NAME')} code={nameSortCode(locale)} order={order} onSort={sortBy} className="min-w-40 bg-muted md:sticky md:start-0" />
                   {shown.map((column) => (
-                    <th key={column} scope="col" className={thClasses}>
-                      {labelOf(column)}
-                    </th>
+                    <SortHeader
+                      key={column}
+                      label={labelOf(column)}
+                      code={isListColumn(column) ? sortCodeOf(column) : null}
+                      locked={isOnRequest(column)}
+                      order={order}
+                      onSort={sortBy}
+                    />
                   ))}
                 </tr>
               </thead>
@@ -385,79 +543,49 @@ export function EmployeesPage() {
               </tbody>
             </table>
           </div>
-          {pageIndex > 0 || state.data.page.has_more ? (
-            <nav aria-label={t('list.pagination')} className="mt-4 flex items-center gap-3">
-              <Button variant="outline" disabled={pageIndex === 0} onClick={() => setCursors((c) => c.slice(0, -1))}>
-                {t('common.previous')}
-              </Button>
-              <span className="text-sm text-muted-foreground" aria-live="polite">
-                {t('common.pageN', { page: pageIndex + 1 })}
-              </span>
-              <Button
-                variant="outline"
-                disabled={!state.data.page.has_more}
-                onClick={() => {
-                  const next = state.data.page.next_cursor;
-                  if (next) setCursors((c) => [...c, next]);
-                }}
-              >
-                {t('common.next')}
-              </Button>
-            </nav>
-          ) : null}
+          <nav aria-label={t('list.pagination')} className="mt-4 flex flex-wrap items-center gap-3">
+            {pageIndex > 0 || state.data.page.has_more ? (
+              <>
+                <Button variant="outline" disabled={pageIndex === 0} onClick={() => setCursors((c) => c.slice(0, -1))}>
+                  {t('common.previous')}
+                </Button>
+                <span className="text-sm text-muted-foreground" aria-live="polite">
+                  {t('common.pageN', { page: pageIndex + 1 })}
+                </span>
+                <Button
+                  variant="outline"
+                  disabled={!state.data.page.has_more}
+                  onClick={() => {
+                    const next = state.data.page.next_cursor;
+                    if (next) setCursors((c) => [...c, next]);
+                  }}
+                >
+                  {t('common.next')}
+                </Button>
+              </>
+            ) : null}
+            <Field label={t('list.pageSize')} className="ms-auto flex-row items-center gap-2">
+              {(control) => (
+                <Select
+                  {...control}
+                  className="w-24"
+                  value={String(pageSize)}
+                  onChange={({ target }) => {
+                    setPageSize(Number(target.value) as PageSize);
+                    setCursors([undefined]);
+                  }}
+                >
+                  {PAGE_SIZES.map((size) => (
+                    <option key={size} value={size}>
+                      {size}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+          </nav>
         </>
       )}
-    </>
-  );
-}
-
-/** Everybody the filters find, not only this page, with the columns shown and in their order. */
-function Download({ filters, columns, customColumns }: { filters: EmployeeFilters; columns: readonly ShownColumn[]; customColumns: string }) {
-  const { t } = usePeopleTranslation();
-  const client = useApiClient();
-  const today = useTodayCivilDate();
-  const [busy, setBusy] = useState(false);
-  const asked = `${fileColumns(columns)}|${customColumns}`;
-  const [result, setResult] = useState<{ of: EmployeeFilters; by: string; failure: ApiFailure | null } | null>(null);
-  // A message about another list would be wrong now.
-  const shown = result?.of === filters && result.by === asked ? result : null;
-  const tooMany = shown?.failure?.details.some((detail) => detail.code === 'TOO_MANY_ROWS');
-
-  async function download() {
-    if (busy) return;
-    setBusy(true);
-    setResult(null);
-    const outcome = await callApi<unknown>(() =>
-      peopleApi.downloadEmployees(client, { ...activeFilters(filters), custom_columns: customColumns || undefined }, fileColumns(columns)),
-    );
-    setBusy(false);
-    if (outcome.ok) saveBlob(`employees-${today}.xlsx`, outcome.data as Blob);
-    setResult({ of: filters, by: asked, failure: outcome.ok ? null : outcome.failure });
-  }
-  return (
-    <>
-      <Button type="button" variant="outline" size="sm" className="max-sm:h-11" aria-disabled={busy} aria-describedby="list-download-hint" onClick={() => void download()}>
-        <DownloadIcon aria-hidden="true" />
-        {t('list.download')}
-      </Button>
-      <p id="list-download-hint" className="min-w-0 flex-1 basis-60 self-center text-xs text-muted-foreground">
-        {t('list.downloadHint')}
-        {customColumns ? ` ${t('fields.list.fileAtEnd')}` : null}
-      </p>
-      <div role="status" className="basis-full text-sm empty:hidden">
-        {busy ? t('list.downloading') : shown && !shown.failure ? t('list.downloaded') : null}
-      </div>
-      {shown?.failure ? (
-        <div className="basis-full">
-          {tooMany ? (
-            <InlineMessage tone="warning" role="alert">
-              {t('list.tooMany')}
-            </InlineMessage>
-          ) : (
-            <SaveFailureMessage failure={shown.failure} />
-          )}
-        </div>
-      ) : null}
     </>
   );
 }

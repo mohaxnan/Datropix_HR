@@ -75,10 +75,10 @@ describe('Employees list', () => {
     expect(window.location.search).toBe('?q=E1002');
 
     await user.click(screen.getByRole('button', { name: 'Clear filters' }));
-    await user.selectOptions(screen.getByLabelText('Status'), 'INACTIVE');
+    await user.selectOptions(screen.getByLabelText('Situation'), 'TERMINATED');
     await waitFor(() => {
       expect(rows().length).toBe(5);
-      for (const row of rows()) expect(within(row).getByText('Left')).toBeInTheDocument();
+      for (const row of rows()) expect(within(row).getByText('Service ended')).toBeInTheDocument();
     });
   });
 
