@@ -605,6 +605,18 @@ impl OrgDirectory for PeopleDirectory {
         })
     }
 
+    fn require_group_reader<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        caller: &'a access::Caller<'a>,
+        groups: &'a [Uuid],
+    ) -> OrgFuture<'a, ()> {
+        Box::pin(async move {
+            let rights = crate::custom_fields::Rights::of(caller, tx).await?;
+            crate::groups::require_personal_right(tx, rights, groups).await
+        })
+    }
+
     fn lock_groups<'a>(
         &'a self,
         tx: &'a mut TenantTx,

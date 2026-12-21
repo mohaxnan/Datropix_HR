@@ -40,6 +40,7 @@ describe('group form ↔ contract (T-0172)', () => {
         { employee: ref(B), mode: 'EXCLUDE' },
       ],
       manager: ref(C),
+      extra_managers: [],
       member_count: 3,
       version: 4,
     };

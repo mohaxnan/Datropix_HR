@@ -3691,7 +3691,7 @@ paths:
       operationId: listEmployeeGroups
       responses:
         "200":
-          description: Every employee group of the company, by Arabic name, with its member count today. Needs people.employee.read for the whole company.
+          description: Every employee group of the company, by Arabic name, with its managers and member count today (null when the group reads a PERSONAL company field and the caller lacks people.personal.read). Needs people.employee.read for the whole company.
           content:
             application/json:
               schema:
@@ -3714,7 +3714,7 @@ paths:
         required: true
       responses:
         "201":
-          description: The created group (version 1). Needs people.employee.write for the whole company. 400 on the shape (field paths such as `rules.include[0].conditions[1].ids`) and NOT_FOUND for an id that is not of this company; `manager_employee_id` INACTIVE; `rules` / `people[i].mode` NOT_ALLOWED in a STATIC group; 409 DUPLICATE `name_ar` / `name_en`. Audited.
+          description: The created group (version 1). Needs people.employee.write for the whole company. 400 on the shape (field paths such as `rules.include[0].conditions[1].ids`) and NOT_FOUND for an id that is not of this company; `manager_employee_id` / `extra_manager_ids[i]` INACTIVE; `manager_employee_id` REQUIRED with extra managers; `extra_manager_ids[i]` DUPLICATE, `extra_manager_ids` TOO_MANY; `rules` / `people[i].mode` NOT_ALLOWED in a STATIC group; 403 for a condition on a PERSONAL company field without people.personal.read; 409 DUPLICATE `name_ar` / `name_en`. Audited.
           content:
             application/json:
               schema:
@@ -3738,7 +3738,7 @@ paths:
         required: true
       responses:
         "200":
-          description: Live preview of an unsaved definition, who would be a member today and why (at most 1000 listed, `total` exact). Needs people.employee.read at any scope; only the people the caller may read are listed (`limited`). 400 as for create.
+          description: Live preview of an unsaved definition, who would be a member today and why (at most 1000 listed, `total` exact). Needs people.employee.read at any scope; only the people the caller may read are listed (`limited`). 400 as for create; 403 for a condition on a PERSONAL company field without people.personal.read.
           content:
             application/json:
               schema:
@@ -3763,7 +3763,7 @@ paths:
             format: uuid
       responses:
         "200":
-          description: The group with its rules, named people, manager and member count today. Needs people.employee.read for the whole company. 404 unknown group (also another company's).
+          description: The group with its rules, named people, managers and member count today (null as in the list). Needs people.employee.read for the whole company. 404 unknown group (also another company's).
           content:
             application/json:
               schema:
@@ -3852,7 +3852,7 @@ paths:
             format: uuid
       responses:
         "200":
-          description: The members today, oldest hire first, and why each one is in (at most 1000 listed, `total` exact). Needs people.employee.read at any scope; only the people the caller may read are listed (`limited`). 404 unknown group.
+          description: The members today, oldest hire first, and why each one is in (at most 1000 listed, `total` exact). Needs people.employee.read at any scope; only the people the caller may read are listed (`limited`). 404 unknown group; 403 when the group reads a PERSONAL company field and the caller lacks people.personal.read.
           content:
             application/json:
               schema:
@@ -3956,7 +3956,7 @@ paths:
         required: true
       responses:
         "200":
-          description: "The field; version + 1 when something changed. Needs people.employee.write. 404 unknown field; 409 `expected_version` STALE_VERSION; 400 `field_type` TYPE_LOCKED / `category` CATEGORY_LOCKED (type and category never change); a PERSONAL field needs people.personal.write (403); 409 `options` OPTION_IN_USE (a left-out choice is held by an employee). Audited."
+          description: "The field; version + 1 when something changed. Needs people.employee.write. 404 unknown field; 409 `expected_version` STALE_VERSION; 400 `field_type` TYPE_LOCKED / `category` CATEGORY_LOCKED (type and category never change); a PERSONAL field needs people.personal.write (403); 409 `options` OPTION_IN_USE (a left-out choice is held by an employee); 409 `options` FIELD_USED_BY_GROUP (an employee group reads a left-out choice; the message names the groups). Audited."
           content:
             application/json:
               schema:
@@ -3987,7 +3987,7 @@ paths:
             format: int32
       responses:
         "200":
-          description: "DELETED when nobody held a value, ARCHIVED otherwise (hidden, values kept, can be restored): a value is never lost. Needs people.employee.write. 404 unknown field; 409 `expected_version` STALE_VERSION. Audited."
+          description: "DELETED when nobody held a value, ARCHIVED otherwise (hidden, values kept, can be restored): a value is never lost. Needs people.employee.write. 404 unknown field; 409 `expected_version` STALE_VERSION; 409 `id` FIELD_USED_BY_GROUP while an employee group reads the field (the message names the groups). Audited."
           content:
             application/json:
               schema:
@@ -19484,6 +19484,8 @@ components:
         - WORK_LOCATION
         - POSITION
         - MANAGER
+        - UNDER_EMPLOYEE
+        - CUSTOM_FIELD
         - CONTRACT_TYPE
         - SERVICE_MONTHS
         - PROBATION
@@ -19500,12 +19502,18 @@ components:
           items:
             type: string
             format: uuid
-          description: "LEGAL_ENTITY, ORG_UNIT (with its sub-units), WORK_LOCATION, POSITION, MANAGER (the direct manager, employee ids): 1–50 ids of this company."
+          description: "LEGAL_ENTITY, ORG_UNIT (with its sub-units), WORK_LOCATION, POSITION, MANAGER (the direct manager, employee ids), UNDER_EMPLOYEE (employee ids; the person is a member when one of them is above him in the reporting line, at any depth; nobody is under himself): 1–50 ids of this company."
         values:
           type: array
           items:
             type: string
-          description: "CONTRACT_TYPE: FIXED and/or INDEFINITE (of the latest contract)."
+          description: "CONTRACT_TYPE: FIXED and/or INDEFINITE (of the latest contract). CUSTOM_FIELD: 1–100 choice ids of the field; holds when the employee's value holds any of them."
+        field_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "CUSTOM_FIELD: an active SINGLE_CHOICE or MULTI_CHOICE company field (NOT_FOUND unknown or archived, NOT_ALLOWED another type). A PERSONAL field needs people.personal.read (403)."
         min:
           type:
             - integer
@@ -19627,7 +19635,13 @@ components:
             - string
             - "null"
           format: uuid
-          description: The manager of the group, an ACTIVE employee of this company; null = none. He answers a future approval step «group manager».
+          description: The main manager of the group, an ACTIVE employee of this company; null = none. Managers are stored only; they matter where a workflow step or a role scope names them.
+        extra_manager_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: Extra managers beside the main one (≤ 10 ACTIVE employees of this company, each once, never the main manager; only with a main manager).
       additionalProperties: false
     NamedPerson:
       type: object
@@ -19652,6 +19666,7 @@ components:
         - rules
         - people
         - manager
+        - extra_managers
         - member_count
         - version
       properties:
@@ -19678,10 +19693,18 @@ components:
           oneOf:
             - type: "null"
             - $ref: "#/components/schemas/EmployeeRef"
+          description: The main manager.
+        extra_managers:
+          type: array
+          items:
+            $ref: "#/components/schemas/EmployeeRef"
+          description: Extra managers beside the main one, by employee code.
         member_count:
-          type: integer
+          type:
+            - integer
+            - "null"
           format: int64
-          description: Members today. 0 = the group applies to nobody (the screen warns).
+          description: Members today. 0 = the group applies to nobody (the screen warns). Null = a condition reads a PERSONAL company field and the caller lacks people.personal.read.
         version:
           type: integer
           format: int32
@@ -19696,6 +19719,7 @@ components:
         - description
         - kind
         - manager
+        - extra_managers
         - member_count
         - version
       properties:
@@ -19716,10 +19740,18 @@ components:
           oneOf:
             - type: "null"
             - $ref: "#/components/schemas/EmployeeRef"
+          description: The main manager.
+        extra_managers:
+          type: array
+          items:
+            $ref: "#/components/schemas/EmployeeRef"
+          description: Extra managers beside the main one, by employee code.
         member_count:
-          type: integer
+          type:
+            - integer
+            - "null"
           format: int64
-          description: Members today.
+          description: Members today; null as in Group.member_count.
         version:
           type: integer
           format: int32

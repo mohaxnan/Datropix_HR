@@ -782,6 +782,16 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .execute(&mut *tx)
     .await
     .expect("employee group person");
+    // T-0240: the same employee is also an extra manager of the group.
+    sqlx::query(
+        "INSERT INTO employee_group_managers (tenant_id, group_id, employee_id) VALUES ($1, $2, $3)",
+    )
+    .bind(id)
+    .bind(tenant.employee_group)
+    .bind(employee)
+    .execute(&mut *tx)
+    .await
+    .expect("employee group manager");
     // T-0238: a company field of this tenant.
     tenant.custom_field = sqlx::query_scalar(
         "INSERT INTO employee_field_definitions (tenant_id, field_type, category, label_ar, label_en, position) \
