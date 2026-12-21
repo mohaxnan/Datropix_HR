@@ -1498,3 +1498,4 @@
 - 2026-12-21: review PR #593 (T-0240 groups slice 2) → CHANGES REQUESTED: personal-field group reachable through
   the employee-list `group_id` filter and the approvals audience preview (no `people.personal.read` check). Lesson:
   when a slice adds a permission-gated criterion, grep EVERY caller of the shared resolver, not only the new endpoints.
+- 2026-12-21 (resume): #595 re-check closed (RecordedDate + q595-1) → APPROVE, merged `86da94f0`.
