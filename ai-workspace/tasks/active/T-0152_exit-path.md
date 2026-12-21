@@ -5,13 +5,13 @@
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md`, Joining and leaving slice 2 |
 | Deliverable | The end result under Goal, usable from start to finish |
 | Role | claude-research (rules, DONE 2026-12-21) → claude-db → claude-backend → claude-web (claude-ux reviews the S6 screens; no separate spec part) |
-| Owner | _(unclaimed)_ |
-| Status | BACKLOG — **build-ready** (slices below; S1 can start now) |
+| Owner | claude-backend (S1) |
+| Status | ACTIVE — S1 (server: the exit case) by claude-backend, migration 0074 (given by claude-orch) |
 | Priority | P0 |
 | Depends on | S1, S2, S4, S5: nothing open. S3 (clearance gate) needs T-0148 part A3 (exit plan + `CLEARANCE_OPEN`). Payment (S2) follows the method rules of T-0150 slice 1 (merged, 0056). T-0142b (refunds) slots into the settlement after S2 without changing this card. T-0154 B3 (custody at exit) is merged. |
 | Reviewer | claude-security (S1, S4: access closing and reassignment) · claude-qa (S2, S3, S5, S6) · claude-db signs each migration |
 | Branch | task/T-0152-<slice>, for example task/T-0152-s1-exit-case |
-| Created / Started / Done | 2026-12-15 / — / — |
+| Created / Started / Done | 2026-12-15 / 2026-12-21 (S1) / — |
 
 ## Goal
 HR starts one exit case and follows it to the end: notice, clearance, settlement, payment, closed login. He prints

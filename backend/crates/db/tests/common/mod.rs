@@ -49,7 +49,7 @@ macro_rules! sheet_version_cte {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 109] = [
+pub const TENANT_TABLES: [TenantTable; 111] = [
     // T-0113 approvals: parents (type, request) are created in the same statement; codes derive
     // from the user id so the fixture can run once per runtime role in the same tenant.
     TenantTable {
@@ -496,6 +496,30 @@ pub const TENANT_TABLES: [TenantTable; 109] = [
                  INSERT INTO eos_settlements (tenant_id, employee_id, termination_type, last_working_day, service_days, \
                  wage_base, award_amount, leave_encashment, loan_deduction, net_amount, calculation) \
                  SELECT tenant_id, id, 'RESIGNATION', DATE '2026-12-31', 2557, 100, 0, 0, 0, 0, '{}' FROM e",
+    },
+    // T-0152 (0074): an exit case of its own employee (one open case per employee), and a history row of one.
+    TenantTable {
+        name: "exit_cases",
+        insert: "WITH e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+                 family_name_en, nationality, gender, hire_date, legal_entity_id) \
+                 SELECT $1, 'fe_' || left(md5($2::text), 10), 'أ', 'ب', 'Fixture', 'Employee', 'SAU', 'MALE', \
+                 DATE '2020-01-01', id FROM legal_entities LIMIT 1 RETURNING tenant_id, id) \
+                 INSERT INTO exit_cases (tenant_id, employee_id, initiated_by, legal_reason, notice_date, last_working_day, \
+                 notice_required_days, notice_given_days, created_by_membership_id) \
+                 SELECT tenant_id, id, 'EMPLOYER', 'CLOSURE', DATE '2026-12-01', DATE '2026-12-31', 0, 31, $3 FROM e",
+    },
+    TenantTable {
+        name: "exit_case_events",
+        insert: "WITH e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+                 family_name_en, nationality, gender, hire_date, legal_entity_id) \
+                 SELECT $1, 'fy_' || left(md5($2::text), 10), 'أ', 'ب', 'Fixture', 'Employee', 'SAU', 'MALE', \
+                 DATE '2020-01-01', id FROM legal_entities LIMIT 1 RETURNING tenant_id, id), \
+                 c AS (INSERT INTO exit_cases (tenant_id, employee_id, initiated_by, legal_reason, notice_date, \
+                 last_working_day, notice_required_days, notice_given_days) \
+                 SELECT tenant_id, id, 'NONE', 'RETIREMENT', DATE '2026-12-01', DATE '2026-12-31', 0, 31 FROM e \
+                 RETURNING tenant_id, id) \
+                 INSERT INTO exit_case_events (tenant_id, case_id, kind, actor_membership_id) \
+                 SELECT tenant_id, id, 'CREATED', $3 FROM c",
     },
     TenantTable {
         name: "loan_installments",
@@ -1142,6 +1166,13 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          award_amount, leave_encashment, loan_deduction, net_amount, calculation, created_by_membership_id) \
          SELECT $1, id, 'CONTRACT_END', DATE '2026-12-31', 365, 100000, 50000, 0, 0, 50000, '{}', $3 \
          FROM employees WHERE tenant_id = $1",
+        // T-0152: an exit case of each employee, with its history row.
+        "INSERT INTO exit_cases (tenant_id, employee_id, initiated_by, legal_reason, notice_date, last_working_day, \
+         notice_required_days, notice_given_days, created_by_membership_id) \
+         SELECT $1, id, 'NONE', 'FIXED_TERM_END', DATE '2026-12-01', DATE '2026-12-31', 0, 31, $3 \
+         FROM employees WHERE tenant_id = $1",
+        "INSERT INTO exit_case_events (tenant_id, case_id, kind, actor_membership_id) \
+         SELECT $1, id, 'CREATED', $3 FROM exit_cases WHERE tenant_id = $1",
         // T-0111 files: one file waiting for its bytes and one link to it.
         "INSERT INTO files (tenant_id, owner_type, owner_id, file_name, content_type, size_bytes, sha256, \
          uploaded_by_membership_id) VALUES ($1, 'fixture', gen_random_uuid(), 'fixture.pdf', 'application/pdf', 10, \

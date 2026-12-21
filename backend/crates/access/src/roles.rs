@@ -605,6 +605,28 @@ async fn active_owners_except(tx: &mut TenantTx, except: Uuid) -> Result<i64, Ap
     .map_err(query_failed("count owners"))
 }
 
+/// True when `membership_id` is the company's ONLY active membership holding the owner role over
+/// the whole company (T-0152 R11: such a person cannot be let go before another holds it). Call
+/// [`lock_owner_set`] first when the answer guards a change.
+pub async fn is_only_active_owner(
+    tx: &mut TenantTx,
+    membership_id: Uuid,
+) -> Result<bool, AppError> {
+    let (his, others): (bool, bool) = sqlx::query_as(
+        "SELECT coalesce(bool_or(mr.membership_id = $3), false), coalesce(bool_or(mr.membership_id <> $3), false) \
+         FROM membership_roles mr \
+         JOIN user_memberships m ON m.tenant_id = mr.tenant_id AND m.id = mr.membership_id \
+         WHERE mr.tenant_id = $1 AND mr.role_code = $2 AND mr.scope = 'ALL' AND m.status = 'active'",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(DefaultRole::Owner.code())
+    .bind(membership_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("count owners"))?;
+    Ok(his && !others)
+}
+
 /// A role row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RoleRef {

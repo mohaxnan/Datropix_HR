@@ -86,6 +86,8 @@ pub struct Tenant {
     pub employee_group: Uuid,
     /// T-0238: a company-defined employee field of this tenant (field value FK probes).
     pub custom_field: Uuid,
+    /// T-0152: a DRAFT exit case of this tenant's employee (exit case FK probes).
+    pub exit_case: Uuid,
     /// A user who is a member of this tenant only.
     pub only_user: Uuid,
 }
@@ -541,6 +543,7 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
         time_policy: Uuid::nil(),
         employee_group: Uuid::nil(),
         custom_field: Uuid::nil(),
+        exit_case: Uuid::nil(),
         only_user: Uuid::nil(),
     };
     for code in DEFAULT_ROLES {
@@ -792,6 +795,17 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .fetch_one(&mut *tx)
     .await
     .expect("custom field");
+    // T-0152: a DRAFT exit case of the tenant's employee.
+    tenant.exit_case = sqlx::query_scalar(
+        "INSERT INTO exit_cases (tenant_id, employee_id, initiated_by, legal_reason, notice_date, last_working_day, \
+         notice_required_days, notice_given_days) \
+         VALUES ($1, $2, 'NONE', 'RETIREMENT', DATE '2026-12-01', DATE '2026-12-31', 0, 31) RETURNING id",
+    )
+    .bind(id)
+    .bind(tenant.employee)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("exit case");
     // T-0200: one row per table of the employee file.
     tenant.work_location = sqlx::query_scalar(
         "INSERT INTO work_locations (tenant_id, name_ar, name_en) VALUES ($1, 'موقع', $2) RETURNING id",

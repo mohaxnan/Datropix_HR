@@ -823,6 +823,29 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT e.tenant_id, e.id, 'RESIGNATION', DATE '2026-12-31', 365, 100, 0, 0, 0, 0, '{}', p.marker FROM e, p"
         ),
     },
+    // T-0152 (0074): an exit case of its own employee, and a history row of one.
+    TenantTable {
+        name: "public.exit_cases",
+        insert: with_params!(
+            employee_cte!(),
+            " INSERT INTO exit_cases (tenant_id, employee_id, initiated_by, legal_reason, notice_date, last_working_day, \
+             notice_required_days, notice_given_days, internal_reason) \
+             SELECT e.tenant_id, e.id, 'EMPLOYER', 'CLOSURE', DATE '2026-12-01', DATE '2026-12-31', 0, 31, \
+             left(p.marker, 200) FROM e, p"
+        ),
+    },
+    TenantTable {
+        name: "public.exit_case_events",
+        insert: with_params!(
+            employee_cte!(),
+            ", c AS (INSERT INTO exit_cases (tenant_id, employee_id, initiated_by, legal_reason, notice_date, \
+                 last_working_day, notice_required_days, notice_given_days) \
+                 SELECT tenant_id, id, 'NONE', 'RETIREMENT', DATE '2026-12-01', DATE '2026-12-31', 0, 31 FROM e \
+                 RETURNING tenant_id, id) \
+             INSERT INTO exit_case_events (tenant_id, case_id, kind, changes) \
+             SELECT c.tenant_id, c.id, 'CREATED', jsonb_build_object('note', p.marker) FROM c, p"
+        ),
+    },
     TenantTable {
         name: "public.loan_installments",
         insert: with_params!(
@@ -1319,6 +1342,8 @@ pub enum FkTarget {
     EmployeeGroup,
     /// T-0238: a company-defined employee field of B.
     CustomField,
+    /// T-0152: an exit case of B.
+    ExitCase,
 }
 
 /// I-SQL-7: one probe per foreign key between two tenant tables. Run as a runtime role inside tenant
@@ -2437,6 +2462,49 @@ pub const FK_PROBES: &[FkProbe] = &[
         constraint: "public.eos_settlements.eos_settlements_approval_fk",
         target: FkTarget::ApprovalRequest,
         statement: "UPDATE eos_settlements SET approval_request_id = $1::uuid WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM eos_settlements WHERE tenant_id = $2 AND status = 'DRAFT' ORDER BY id LIMIT 1)",
+    },
+    // T-0152 (0074): an exit case belongs to an employee, a takeover person, a creator and a settlement of the same
+    // company; its history to a case and an actor of the same company. A's seeded case is changed with its version.
+    FkProbe {
+        constraint: "public.exit_cases.exit_cases_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO exit_cases (tenant_id, employee_id, initiated_by, legal_reason, notice_date, \
+                    last_working_day, notice_required_days, notice_given_days) \
+                    VALUES ($2, $1::uuid, 'NONE', 'RETIREMENT', DATE '2026-12-01', DATE '2026-12-31', 0, 31)",
+    },
+    FkProbe {
+        constraint: "public.exit_cases.exit_cases_takeover_fk",
+        target: FkTarget::Employee,
+        statement: "UPDATE exit_cases SET takeover_employee_id = $1::uuid, version = version + 1 WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM exit_cases WHERE tenant_id = $2 AND status = 'DRAFT' ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.exit_cases.exit_cases_created_by_fk",
+        target: FkTarget::Membership,
+        statement: "WITH l AS (SELECT id FROM legal_entities WHERE tenant_id = $2 LIMIT 1), \
+                    e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+                    family_name_en, nationality, gender, hire_date, legal_entity_id) \
+                    SELECT $2, 'probe_' || left(md5(random()::text), 10), 'أ', 'ب', 'P', 'B', 'SAU', 'MALE', DATE '2026-01-01', l.id FROM l RETURNING id) \
+                    INSERT INTO exit_cases (tenant_id, employee_id, initiated_by, legal_reason, notice_date, last_working_day, \
+                    notice_required_days, notice_given_days, created_by_membership_id) \
+                    SELECT $2, e.id, 'NONE', 'RETIREMENT', DATE '2026-12-01', DATE '2026-12-31', 0, 31, $1::uuid FROM e",
+    },
+    FkProbe {
+        constraint: "public.exit_case_events.exit_case_events_case_fk",
+        target: FkTarget::ExitCase,
+        statement: "INSERT INTO exit_case_events (tenant_id, case_id, kind) VALUES ($2, $1::uuid, 'CREATED')",
+    },
+    FkProbe {
+        constraint: "public.exit_case_events.exit_case_events_actor_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO exit_case_events (tenant_id, case_id, kind, actor_membership_id) \
+                    SELECT $2, id, 'CHANGED', $1::uuid FROM exit_cases WHERE tenant_id = $2 ORDER BY id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.eos_settlements.eos_settlements_exit_case_fk",
+        target: FkTarget::ExitCase,
+        statement: "UPDATE eos_settlements SET exit_case_id = $1::uuid WHERE tenant_id = $2 \
                     AND id = (SELECT id FROM eos_settlements WHERE tenant_id = $2 AND status = 'DRAFT' ORDER BY id LIMIT 1)",
     },
     // T-0123 letters (A's own employee / PENDING letter next to the attacked FK; the columns that

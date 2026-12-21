@@ -1,4 +1,5 @@
-//! `/v1/eos/*`: end-of-service settlements and rules (T-0122). Thin HTTP layer: every rule
+//! `/v1/eos/*`: end-of-service settlements and rules (T-0122), exit cases (T-0152, with the
+//! profile's `/v1/people/employees/{employee_id}/exit-case`). Thin HTTP layer: every rule
 //! (permission first, calculation, the approvals request in the same transaction, audit) lives in
 //! the `eos` crate. End of service stays manual: the confirmation is the approval decision at
 //! `/v1/approvals/requests/{approval_request_id}`. Every endpoint needs an authenticated caller.
@@ -9,6 +10,10 @@ use access::Caller;
 use axum::extract::State;
 use axum::http::StatusCode;
 use eos::Eos;
+use eos::exit_cases::{
+    ExitCancelInput, ExitCase, ExitCaseFilter, ExitCaseInput, ExitCasePage, ExitCasePatch,
+    ExitCaseStatus, ExitConfirmInput,
+};
 use eos::settlements::{
     EosRulesInput, EosRulesList, EosRulesVersion, RecalculateInput, Settlement,
     SettlementCustodyInput, SettlementDocument, SettlementFilter, SettlementInput, SettlementPage,
@@ -292,5 +297,201 @@ pub async fn get_eos_settlement_document(
     let caller = caller(&state, principal);
     Ok(ApiJson(
         eos::settlements::document(&module(&state), &caller, path.settlement_id).await?,
+    ))
+}
+
+// --- T-0152 exit cases ---------------------------------------------------------------------------
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct ExitCasePath {
+    pub case_id: Uuid,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct ExitEmployeePath {
+    pub employee_id: Uuid,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct ExitCaseQuery {
+    #[param(inline)]
+    pub status: Option<ExitCaseStatus>,
+    pub employee_id: Option<Uuid>,
+    /// Page size, 1–200 (default 50).
+    #[param(minimum = 1, maximum = 200)]
+    pub limit: Option<u32>,
+    /// `page.next_cursor` of the previous page; omit for the first page.
+    pub cursor: Option<String>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/eos/exit-cases",
+    tag = "eos",
+    operation_id = "listExitCases",
+    params(ExitCaseQuery),
+    responses(
+        (status = 200, description = "Exit cases, newest first (no internal reason, no history).", body = ExitCasePage),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_exit_cases(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiQuery(query): ApiQuery<ExitCaseQuery>,
+) -> Result<ApiJson<ExitCasePage>, ApiError> {
+    let page = PageRequest::new(query.limit, query.cursor)?;
+    let filter = ExitCaseFilter {
+        status: query.status,
+        employee_id: query.employee_id,
+    };
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        eos::exit_cases::list(&module(&state), &caller, filter, &page).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/eos/exit-cases",
+    tag = "eos",
+    operation_id = "createExitCase",
+    request_body = ExitCaseInput,
+    responses(
+        (status = 201, description = "The new DRAFT case with its notice, payment deadline and warnings (409 OPEN_CASE when the employee has an open case).", body = ExitCase),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn create_exit_case(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiJson(input): ApiJson<ExitCaseInput>,
+) -> Result<(StatusCode, ApiJson<ExitCase>), ApiError> {
+    let caller = caller(&state, principal);
+    let created = eos::exit_cases::create(&module(&state), &caller, &meta, &input).await?;
+    Ok((StatusCode::CREATED, ApiJson(created)))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/eos/exit-cases/{case_id}",
+    tag = "eos",
+    operation_id = "getExitCase",
+    params(ExitCasePath),
+    responses(
+        (status = 200, description = "The case with its history.", body = ExitCase),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_exit_case(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<ExitCasePath>,
+) -> Result<ApiJson<ExitCase>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        eos::exit_cases::get(&module(&state), &caller, path.case_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    patch,
+    path = "/v1/eos/exit-cases/{case_id}",
+    tag = "eos",
+    operation_id = "updateExitCase",
+    params(ExitCasePath),
+    request_body = ExitCasePatch,
+    responses(
+        (status = 200, description = "The changed case; a new reason or last day of a confirmed case recalculates its settlement draft (409 STALE_VERSION, NOT_OPEN, SETTLEMENT_PENDING).", body = ExitCase),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn update_exit_case(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<ExitCasePath>,
+    ApiJson(input): ApiJson<ExitCasePatch>,
+) -> Result<ApiJson<ExitCase>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        eos::exit_cases::update(&module(&state), &caller, &meta, path.case_id, &input).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/eos/exit-cases/{case_id}/confirm",
+    tag = "eos",
+    operation_id = "confirmExitCase",
+    params(ExitCasePath),
+    request_body = ExitConfirmInput,
+    responses(
+        (status = 200, description = "The case IN_PROGRESS with its settlement draft (400 a date the reason needs; 409 LAST_ADMIN, OPEN_SETTLEMENT, STALE_VERSION, NOT_DRAFT).", body = ExitCase),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn confirm_exit_case(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<ExitCasePath>,
+    ApiJson(input): ApiJson<ExitConfirmInput>,
+) -> Result<ApiJson<ExitCase>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        eos::exit_cases::confirm(&module(&state), &caller, &meta, path.case_id, &input).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/eos/exit-cases/{case_id}/cancel",
+    tag = "eos",
+    operation_id = "cancelExitCase",
+    params(ExitCasePath),
+    request_body = ExitCancelInput,
+    responses(
+        (status = 200, description = "The case CANCELLED, its settlement draft too (409 AFTER_LAST_DAY, ALREADY_ACCEPTED, WITHDRAWAL_CLOSED, SETTLEMENT_PENDING, SETTLEMENT_CONFIRMED).", body = ExitCase),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn cancel_exit_case(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<ExitCasePath>,
+    ApiJson(input): ApiJson<ExitCancelInput>,
+) -> Result<ApiJson<ExitCase>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        eos::exit_cases::cancel(&module(&state), &caller, &meta, path.case_id, &input).await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/people/employees/{employee_id}/exit-case",
+    tag = "eos",
+    operation_id = "getEmployeeExitCase",
+    params(ExitEmployeePath),
+    responses(
+        (status = 200, description = "The employee's open exit case with its history (404 when there is none).", body = ExitCase),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_employee_exit_case(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<ExitEmployeePath>,
+) -> Result<ApiJson<ExitCase>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        eos::exit_cases::open_of_employee(&module(&state), &caller, path.employee_id).await?,
     ))
 }

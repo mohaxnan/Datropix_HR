@@ -357,6 +357,14 @@ INSERT INTO eos_settlements (tenant_id, employee_id, termination_type, last_work
                              award_amount, leave_encashment, loan_deduction, net_amount, calculation)
 SELECT tenant_id, id, 'CONTRACT_END', DATE '2026-12-31', 365, 1250000, 625000, 0, 300000, 325000, '{"lines": []}'
 FROM employees WHERE tenant_id = :'tenant'::uuid;
+-- T-0152 (migration 0074): an exit case of each employee and its history row.
+INSERT INTO exit_cases (tenant_id, employee_id, initiated_by, legal_reason, notice_date, last_working_day,
+                        notice_required_days, notice_given_days, internal_reason)
+SELECT tenant_id, id, 'NONE', 'FIXED_TERM_END', DATE '2026-12-01', DATE '2026-12-31', 0, 31, 'Synthetic reason'
+FROM employees WHERE tenant_id = :'tenant'::uuid;
+INSERT INTO exit_case_events (tenant_id, case_id, kind, changes)
+SELECT tenant_id, id, 'CREATED', '{"status": {"from": null, "to": "DRAFT"}}'
+FROM exit_cases WHERE tenant_id = :'tenant'::uuid;
 -- T-0123 letters (migration 0023): one template, one ISSUED salary certificate per employee (status, PDF and hashes
 -- are not INSERT columns: issued the way the decision job does; the hash derives from the letter id, globally unique).
 INSERT INTO letter_templates (tenant_id, letter_type, language, title, body)

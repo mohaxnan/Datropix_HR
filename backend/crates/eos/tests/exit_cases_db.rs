@@ -1,0 +1,967 @@
+//! T-0152 slice 1, the exit case against a real PostgreSQL (TestDb): notice and shortfall stored and
+//! shown, one open case per employee, confirmation makes (or takes over) the settlement DRAFT with
+//! the settlement type of the reason, a moved last day recalculates it, the Art. 80 objection date,
+//! the company's only owner, withdrawal within 7 days, cancel after the last day, stale versions,
+//! the database's own guards (state machine, version, insert-only history) and tenant isolation.
+//! Synthetic data only. Today is 2026-12-11 (FakeClock).
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::sync::Arc;
+
+use access::testing::{member_with_role, tenant_with_roles};
+use access::{Caller, DefaultRole, Principal, Registry, RoleAccess};
+use audit::RequestMeta;
+use chrono::{NaiveDate, TimeZone, Utc};
+use db::testing::TestDb;
+use eos::Eos;
+use eos::exit_cases::{
+    ExitCancelInput, ExitCancelReason, ExitCaseEventKind, ExitCaseFilter, ExitCaseInput,
+    ExitCasePatch, ExitCaseStatus, ExitConfirmInput,
+};
+use eos::exit_rules::{ExitInitiatedBy, ExitLegalReason, ExitNoticeSide};
+use eos::rules::TerminationType;
+use eos::settlements::{SettlementInput, SettlementStatus};
+use kernel::{AppError, CivilDate, ErrorCode, FakeClock, PageRequest, TenantContext};
+use uuid::Uuid;
+
+static ACCESS: RoleAccess = RoleAccess;
+const REGISTRY: Registry = Registry::new(&[
+    access::PERMISSIONS,
+    tenancy::PERMISSIONS,
+    approvals::PERMISSIONS,
+    people::PERMISSIONS,
+    leave::PERMISSIONS,
+    loans::PERMISSIONS,
+    custody::PERMISSIONS,
+    eos::PERMISSIONS,
+]);
+
+struct World {
+    db: TestDb,
+    tenant: TenantContext,
+    eos: Eos,
+    owner: Principal,
+    hr: Principal,
+    officer: Principal,
+    /// HR admin of another company.
+    stranger: Principal,
+    entity: Uuid,
+}
+
+fn caller(principal: &Principal) -> Caller<'_> {
+    Caller {
+        principal: *principal,
+        access: &ACCESS,
+    }
+}
+
+fn meta() -> RequestMeta {
+    RequestMeta::default()
+}
+
+fn day(y: i32, m: u32, d: u32) -> CivilDate {
+    CivilDate::from_naive(NaiveDate::from_ymd_opt(y, m, d).unwrap())
+}
+
+async fn world() -> World {
+    let db = TestDb::create().await;
+    let tenant = tenant_with_roles(db.migrator(), db.app_user(), &REGISTRY).await;
+    let other = tenant_with_roles(db.migrator(), db.app_user(), &REGISTRY).await;
+    let owner = member_with_role(db.migrator(), db.app_user(), tenant, DefaultRole::Owner).await;
+    let hr = member_with_role(db.migrator(), db.app_user(), tenant, DefaultRole::HrAdmin).await;
+    let officer =
+        member_with_role(db.migrator(), db.app_user(), tenant, DefaultRole::HrOfficer).await;
+    let stranger =
+        member_with_role(db.migrator(), db.app_user(), other, DefaultRole::HrAdmin).await;
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    let entity: Uuid = sqlx::query_scalar(
+        "INSERT INTO legal_entities (tenant_id, name_ar, name_en) VALUES ($1, 'منشأة تجريبية', 'Synthetic Co') \
+         RETURNING id",
+    )
+    .bind(tenant.tenant_id.as_uuid())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    // 2026-12-11 12:00 Riyadh.
+    let clock = Arc::new(FakeClock::new(
+        Utc.with_ymd_and_hms(2026, 12, 11, 9, 0, 0).unwrap(),
+    ));
+    World {
+        eos: Eos::new(db.app_user().clone(), clock),
+        db,
+        tenant,
+        owner,
+        hr,
+        officer,
+        stranger,
+        entity,
+    }
+}
+
+/// An employee hired 2020-01-01 with a contract (`INDEFINITE` / `FIXED`), or none.
+async fn employee(w: &World, code: &str, gender: &str, contract: Option<&str>) -> Uuid {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let t = *w.tenant.tenant_id.as_uuid();
+    let id: Uuid = sqlx::query_scalar(
+        "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+         family_name_en, nationality, gender, hire_date, legal_entity_id) \
+         VALUES ($1, $2, 'موظف', 'تجريبي', 'Synthetic', 'Employee', 'SAU', $3, DATE '2020-01-01', $4) RETURNING id",
+    )
+    .bind(t)
+    .bind(code)
+    .bind(gender)
+    .bind(w.entity)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    if let Some(kind) = contract {
+        sqlx::query(
+            "INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, end_date, weekly_hours, \
+             basic_salary) VALUES ($1, $2, $3, DATE '2020-01-01', \
+             CASE WHEN $3 = 'FIXED' THEN DATE '2027-12-31' END, 40, 1000000)",
+        )
+        .bind(t)
+        .bind(id)
+        .bind(kind)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    tx.commit().await.unwrap();
+    id
+}
+
+fn input(
+    employee_id: Uuid,
+    legal_reason: ExitLegalReason,
+    initiated_by: ExitInitiatedBy,
+    notice_date: CivilDate,
+    last_working_day: CivilDate,
+) -> ExitCaseInput {
+    ExitCaseInput {
+        employee_id,
+        initiated_by,
+        legal_reason,
+        notice_date,
+        last_working_day,
+        internal_reason: None,
+        rehire_eligible: None,
+        resignation_submitted_on: None,
+        deferred_until: None,
+        deferral_reason: None,
+        objection_heard_on: None,
+        consent_on: None,
+        art87_case: None,
+        art87_date: None,
+        notice_days: None,
+        takeover_employee_id: None,
+        access_ends: None,
+    }
+}
+
+fn codes(error: &AppError) -> Vec<(String, String)> {
+    error
+        .details
+        .iter()
+        .map(|d| (d.field.clone(), d.code.clone()))
+        .collect()
+}
+
+fn one(field: &str, code: &str) -> Vec<(String, String)> {
+    vec![(field.to_owned(), code.to_owned())]
+}
+
+async fn settlement_row(w: &World, id: Uuid) -> (String, String, NaiveDate, Option<Uuid>) {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query_as(
+        "SELECT status, termination_type, last_working_day, exit_case_id FROM eos_settlements WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap()
+}
+
+async fn sqlstate_of(w: &World, sql: &'static str, id: Uuid) -> Option<String> {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    match sqlx::query(sql).bind(id).execute(&mut *tx).await {
+        Ok(_) => None,
+        Err(sqlx::Error::Database(error)) => error.code().map(|c| c.into_owned()),
+        Err(other) => panic!("unexpected error {other}"),
+    }
+}
+
+/// A resignation from start to confirmation: the notice figures, the resignation dates, one open
+/// case, confirmation makes the settlement DRAFT (RESIGNATION, tied to the case), a moved last day
+/// recalculates it, a stale version is refused; the history keeps every step without free texts.
+#[tokio::test]
+async fn a_resignation_runs_from_notice_to_its_settlement_draft() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let senior = employee(&w, "EX01", "MALE", Some("INDEFINITE")).await;
+    let mut resign = input(
+        senior,
+        ExitLegalReason::Resignation,
+        ExitInitiatedBy::Employee,
+        day(2026, 12, 1),
+        day(2026, 12, 20),
+    );
+    resign.resignation_submitted_on = Some(day(2026, 12, 1));
+    resign.internal_reason = Some("Synthetic internal reason".into());
+    let case = eos::exit_cases::create(&w.eos, &hr, &meta(), &resign)
+        .await
+        .unwrap();
+    assert_eq!(case.status, ExitCaseStatus::Draft);
+    assert_eq!(case.version, 1);
+    assert_eq!(case.settlement_type, TerminationType::Resignation);
+    // R1 + R2: 30 days owed by the employee, 20 given, 10 short.
+    assert_eq!(
+        (
+            case.notice_required_days,
+            case.notice_given_days,
+            case.notice_shortfall_days
+        ),
+        (30, 20, 10)
+    );
+    assert_eq!(case.notice_owed_by, Some(ExitNoticeSide::Employee));
+    assert!(
+        case.warnings
+            .contains(&"NOTICE_OWED_BY_EMPLOYEE".to_owned())
+    );
+    // R6: the worker ended it: two weeks after the last day. R7: accepted on day 30.
+    assert_eq!(case.due_by, day(2027, 1, 3));
+    assert_eq!(case.deemed_accepted_on, Some(day(2026, 12, 31)));
+    assert_eq!(case.withdrawal_open_until, Some(day(2026, 12, 8)));
+    assert_eq!(
+        case.internal_reason.as_deref(),
+        Some("Synthetic internal reason")
+    );
+    assert_eq!(case.events.len(), 1);
+    assert_eq!(case.events[0].kind, ExitCaseEventKind::Created);
+    assert!(
+        !case.events[0]
+            .changes
+            .to_string()
+            .contains("Synthetic internal reason")
+    );
+
+    // One open case per employee.
+    let error = eos::exit_cases::create(&w.eos, &hr, &meta(), &resign)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Conflict);
+    assert_eq!(codes(&error), one("employee_id", "OPEN_CASE"));
+
+    // The list hides the internal reason; the profile finds the open case.
+    let page = eos::exit_cases::list(
+        &w.eos,
+        &hr,
+        ExitCaseFilter {
+            status: Some(ExitCaseStatus::Draft),
+            employee_id: None,
+        },
+        &PageRequest::new(None, None).unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(page.items.len(), 1);
+    assert_eq!(page.items[0].internal_reason, None);
+    assert!(page.items[0].events.is_empty());
+    let profile = eos::exit_cases::open_of_employee(&w.eos, &hr, senior)
+        .await
+        .unwrap();
+    assert_eq!(profile.id, case.id);
+
+    // Confirm: IN_PROGRESS, the settlement DRAFT made with the mapped type and the case's id.
+    let stale = eos::exit_cases::confirm(
+        &w.eos,
+        &hr,
+        &meta(),
+        case.id,
+        &ExitConfirmInput { version: 7 },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(codes(&stale), one("version", "STALE_VERSION"));
+    let confirmed = eos::exit_cases::confirm(
+        &w.eos,
+        &hr,
+        &meta(),
+        case.id,
+        &ExitConfirmInput { version: 1 },
+    )
+    .await
+    .unwrap();
+    assert_eq!(confirmed.status, ExitCaseStatus::InProgress);
+    assert_eq!(confirmed.version, 2);
+    let settlement = confirmed.settlement_id.unwrap();
+    assert_eq!(confirmed.settlement_status, Some(SettlementStatus::Draft));
+    assert_eq!(
+        settlement_row(&w, settlement).await,
+        (
+            "DRAFT".to_owned(),
+            "RESIGNATION".to_owned(),
+            NaiveDate::from_ymd_opt(2026, 12, 20).unwrap(),
+            Some(case.id)
+        )
+    );
+    // Confirmed once only.
+    let again = eos::exit_cases::confirm(
+        &w.eos,
+        &hr,
+        &meta(),
+        case.id,
+        &ExitConfirmInput { version: 2 },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(codes(&again), one("status", "NOT_DRAFT"));
+
+    // R13: the last day moves: notice and settlement DRAFT follow; the history shows both dates.
+    let moved = eos::exit_cases::update(
+        &w.eos,
+        &hr,
+        &meta(),
+        case.id,
+        &ExitCasePatch {
+            version: 2,
+            last_working_day: Some(day(2026, 12, 30)),
+            ..ExitCasePatch::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(moved.version, 3);
+    assert_eq!(
+        (moved.notice_given_days, moved.notice_shortfall_days),
+        (30, 0)
+    );
+    assert!(
+        !moved
+            .warnings
+            .contains(&"NOTICE_OWED_BY_EMPLOYEE".to_owned())
+    );
+    assert_eq!(
+        settlement_row(&w, settlement).await.2,
+        NaiveDate::from_ymd_opt(2026, 12, 30).unwrap()
+    );
+    let change = moved.events.last().unwrap();
+    assert_eq!(change.kind, ExitCaseEventKind::Changed);
+    assert_eq!(change.changes["last_working_day"]["from"], "2026-12-20");
+    assert_eq!(change.changes["last_working_day"]["to"], "2026-12-30");
+    assert_eq!(
+        moved.events.iter().map(|e| e.kind).collect::<Vec<_>>(),
+        vec![
+            ExitCaseEventKind::Created,
+            ExitCaseEventKind::Confirmed,
+            ExitCaseEventKind::Changed
+        ]
+    );
+    // A stale change is refused.
+    let stale = eos::exit_cases::update(
+        &w.eos,
+        &hr,
+        &meta(),
+        case.id,
+        &ExitCasePatch {
+            version: 2,
+            rehire_eligible: Some(Some(false)),
+            ..ExitCasePatch::default()
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(codes(&stale), one("version", "STALE_VERSION"));
+}
+
+/// R8: an Art. 80 dismissal is confirmed only with the objection date, in the api and in the
+/// database.
+#[tokio::test]
+async fn an_article_80_dismissal_needs_the_objection_date() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let worker = employee(&w, "EX02", "MALE", Some("INDEFINITE")).await;
+    let case = eos::exit_cases::create(
+        &w.eos,
+        &hr,
+        &meta(),
+        &input(
+            worker,
+            ExitLegalReason::DismissalArt80,
+            ExitInitiatedBy::Employer,
+            day(2026, 12, 10),
+            day(2026, 12, 10),
+        ),
+    )
+    .await
+    .unwrap();
+    assert!(case.warnings.contains(&"OBJECTION_DATE_MISSING".to_owned()));
+    assert_eq!(case.notice_required_days, 0);
+    // Employer ended it: one week.
+    assert_eq!(case.due_by, day(2026, 12, 17));
+    let refused = eos::exit_cases::confirm(
+        &w.eos,
+        &hr,
+        &meta(),
+        case.id,
+        &ExitConfirmInput { version: 1 },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Validation);
+    assert_eq!(codes(&refused), one("objection_heard_on", "REQUIRED"));
+    // The database refuses the same move on its own (CHECK exit_cases_art80_objection).
+    assert_eq!(
+        sqlstate_of(
+            &w,
+            "UPDATE exit_cases SET status = 'IN_PROGRESS', confirmed_at = now(), version = version + 1 WHERE id = $1",
+            case.id
+        )
+        .await
+        .as_deref(),
+        Some("23514")
+    );
+    let heard = eos::exit_cases::update(
+        &w.eos,
+        &hr,
+        &meta(),
+        case.id,
+        &ExitCasePatch {
+            version: 1,
+            objection_heard_on: Some(Some(day(2026, 12, 9))),
+            ..ExitCasePatch::default()
+        },
+    )
+    .await
+    .unwrap();
+    let confirmed = eos::exit_cases::confirm(
+        &w.eos,
+        &hr,
+        &meta(),
+        case.id,
+        &ExitConfirmInput {
+            version: heard.version,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        settlement_row(&w, confirmed.settlement_id.unwrap()).await.1,
+        "ART_80_DISMISSAL"
+    );
+    // A confirmed dismissal cannot lose its objection date.
+    let cleared = eos::exit_cases::update(
+        &w.eos,
+        &hr,
+        &meta(),
+        case.id,
+        &ExitCasePatch {
+            version: confirmed.version,
+            objection_heard_on: Some(None),
+            ..ExitCasePatch::default()
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(codes(&cleared), one("objection_heard_on", "REQUIRED"));
+}
+
+/// R11: the company's only owner cannot be let go until another member holds the role.
+#[tokio::test]
+async fn the_only_owner_cannot_be_let_go() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let boss = employee(&w, "EX03", "MALE", Some("INDEFINITE")).await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("UPDATE employees SET membership_id = $2 WHERE id = $1")
+        .bind(boss)
+        .bind(w.owner.membership_id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let case = eos::exit_cases::create(
+        &w.eos,
+        &hr,
+        &meta(),
+        &input(
+            boss,
+            ExitLegalReason::Retirement,
+            ExitInitiatedBy::None,
+            day(2026, 12, 1),
+            day(2026, 12, 31),
+        ),
+    )
+    .await
+    .unwrap();
+    assert!(case.warnings.contains(&"ONLY_ADMIN".to_owned()));
+    let refused = eos::exit_cases::confirm(
+        &w.eos,
+        &hr,
+        &meta(),
+        case.id,
+        &ExitConfirmInput { version: 1 },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Conflict);
+    assert_eq!(codes(&refused), one("employee_id", "LAST_ADMIN"));
+    // Nothing was made.
+    let still = eos::exit_cases::get(&w.eos, &hr, case.id).await.unwrap();
+    assert_eq!(
+        (still.status, still.settlement_id),
+        (ExitCaseStatus::Draft, None)
+    );
+    // Another owner: now he may go.
+    member_with_role(
+        w.db.migrator(),
+        w.db.app_user(),
+        w.tenant,
+        DefaultRole::Owner,
+    )
+    .await;
+    let confirmed = eos::exit_cases::confirm(
+        &w.eos,
+        &hr,
+        &meta(),
+        case.id,
+        &ExitConfirmInput { version: 1 },
+    )
+    .await
+    .unwrap();
+    assert_eq!(confirmed.status, ExitCaseStatus::InProgress);
+    assert!(!confirmed.warnings.contains(&"ONLY_ADMIN".to_owned()));
+}
+
+/// R7 + R12: a resignation is withdrawn within 7 days only; cancelling also cancels the settlement
+/// DRAFT; a confirmed case cannot be cancelled after its last day.
+#[tokio::test]
+async fn withdrawal_and_cancel_follow_the_dates() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let fresh = employee(&w, "EX04", "MALE", Some("INDEFINITE")).await;
+    let late = employee(&w, "EX05", "MALE", Some("INDEFINITE")).await;
+    let gone = employee(&w, "EX06", "MALE", Some("INDEFINITE")).await;
+    let resignation = |who, submitted| {
+        let mut i = input(
+            who,
+            ExitLegalReason::Resignation,
+            ExitInitiatedBy::Employee,
+            submitted,
+            day(2027, 1, 4),
+        );
+        i.resignation_submitted_on = Some(submitted);
+        i
+    };
+    let withdraw = |version| ExitCancelInput {
+        version,
+        reason: ExitCancelReason::Withdrawn,
+        note: None,
+    };
+    // Submitted 2026-12-05: open until 2026-12-12 (today 2026-12-11).
+    let fresh_case =
+        eos::exit_cases::create(&w.eos, &hr, &meta(), &resignation(fresh, day(2026, 12, 5)))
+            .await
+            .unwrap();
+    let withdrawn = eos::exit_cases::cancel(&w.eos, &hr, &meta(), fresh_case.id, &withdraw(1))
+        .await
+        .unwrap();
+    assert_eq!(withdrawn.status, ExitCaseStatus::Cancelled);
+    assert_eq!(withdrawn.cancel_reason, Some(ExitCancelReason::Withdrawn));
+    // A new case for him is possible again.
+    eos::exit_cases::create(&w.eos, &hr, &meta(), &resignation(fresh, day(2026, 12, 5)))
+        .await
+        .unwrap();
+    // Submitted 2026-12-01: closed on 2026-12-08.
+    let late_case =
+        eos::exit_cases::create(&w.eos, &hr, &meta(), &resignation(late, day(2026, 12, 1)))
+            .await
+            .unwrap();
+    let closed = eos::exit_cases::cancel(&w.eos, &hr, &meta(), late_case.id, &withdraw(1))
+        .await
+        .unwrap_err();
+    assert_eq!(codes(&closed), one("reason", "WITHDRAWAL_CLOSED"));
+    // Another reason cancels it, with its settlement draft.
+    let confirmed = eos::exit_cases::confirm(
+        &w.eos,
+        &hr,
+        &meta(),
+        late_case.id,
+        &ExitConfirmInput { version: 1 },
+    )
+    .await
+    .unwrap();
+    let accepted = eos::exit_cases::cancel(&w.eos, &hr, &meta(), late_case.id, &withdraw(2))
+        .await
+        .unwrap_err();
+    assert_eq!(codes(&accepted), one("status", "ALREADY_ACCEPTED"));
+    let cancelled = eos::exit_cases::cancel(
+        &w.eos,
+        &hr,
+        &meta(),
+        late_case.id,
+        &ExitCancelInput {
+            version: 2,
+            reason: ExitCancelReason::DecidedOtherwise,
+            note: Some("Synthetic note".into()),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        cancelled.settlement_status,
+        Some(SettlementStatus::Cancelled)
+    );
+    assert_eq!(
+        settlement_row(&w, confirmed.settlement_id.unwrap()).await.0,
+        "CANCELLED"
+    );
+    // A closed case never changes again.
+    let reopened = eos::exit_cases::update(
+        &w.eos,
+        &hr,
+        &meta(),
+        late_case.id,
+        &ExitCasePatch {
+            version: 3,
+            ..ExitCasePatch::default()
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(codes(&reopened), one("status", "NOT_OPEN"));
+    // Confirmed with a last day already passed (2026-12-10): no cancel.
+    let past = eos::exit_cases::create(
+        &w.eos,
+        &hr,
+        &meta(),
+        &input(
+            gone,
+            ExitLegalReason::Retirement,
+            ExitInitiatedBy::None,
+            day(2026, 11, 1),
+            day(2026, 12, 10),
+        ),
+    )
+    .await
+    .unwrap();
+    // Due 2026-12-17: not overdue yet.
+    assert!(!past.warnings.contains(&"PAYMENT_OVERDUE".to_owned()));
+    eos::exit_cases::confirm(
+        &w.eos,
+        &hr,
+        &meta(),
+        past.id,
+        &ExitConfirmInput { version: 1 },
+    )
+    .await
+    .unwrap();
+    let after = eos::exit_cases::cancel(
+        &w.eos,
+        &hr,
+        &meta(),
+        past.id,
+        &ExitCancelInput {
+            version: 2,
+            reason: ExitCancelReason::EnteredInError,
+            note: None,
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(codes(&after), one("status", "AFTER_LAST_DAY"));
+}
+
+/// R1 per contract and reason: a fixed term owes no notice; the employer owes 60 days and a
+/// shortfall is paid to the worker; a female worker's Art. 87 resignation keeps the full award.
+#[tokio::test]
+async fn notice_follows_the_contract_and_the_reason() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let fixed = employee(&w, "EX07", "MALE", Some("FIXED")).await;
+    let indefinite = employee(&w, "EX08", "MALE", Some("INDEFINITE")).await;
+    let none = employee(&w, "EX09", "FEMALE", None).await;
+    let mut resign = input(
+        fixed,
+        ExitLegalReason::Resignation,
+        ExitInitiatedBy::Employee,
+        day(2026, 12, 10),
+        day(2026, 12, 10),
+    );
+    resign.resignation_submitted_on = Some(day(2026, 12, 10));
+    let on_fixed = eos::exit_cases::create(&w.eos, &hr, &meta(), &resign)
+        .await
+        .unwrap();
+    assert_eq!(
+        (on_fixed.notice_required_days, on_fixed.notice_owed_by),
+        (0, None)
+    );
+    let employer = eos::exit_cases::create(
+        &w.eos,
+        &hr,
+        &meta(),
+        &input(
+            indefinite,
+            ExitLegalReason::EmployerWithNotice,
+            ExitInitiatedBy::Employer,
+            day(2026, 12, 1),
+            day(2026, 12, 10),
+        ),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        (
+            employer.notice_required_days,
+            employer.notice_shortfall_days
+        ),
+        (60, 50)
+    );
+    assert!(employer.warnings.contains(&"NOTICE_PAY_OWED".to_owned()));
+    assert!(employer.warnings.contains(&"JOB_SEARCH_DAY".to_owned()));
+    let mut art87 = input(
+        none,
+        ExitLegalReason::ResignationFullAward,
+        ExitInitiatedBy::Employee,
+        day(2026, 12, 1),
+        day(2026, 12, 31),
+    );
+    art87.resignation_submitted_on = Some(day(2026, 12, 1));
+    art87.art87_case = Some(eos::exit_rules::ExitArt87Case::Birth);
+    art87.art87_date = Some(day(2026, 10, 15));
+    let birth = eos::exit_cases::create(&w.eos, &hr, &meta(), &art87)
+        .await
+        .unwrap();
+    assert!(birth.warnings.contains(&"NO_CONTRACT".to_owned()));
+    let confirmed = eos::exit_cases::confirm(
+        &w.eos,
+        &hr,
+        &meta(),
+        birth.id,
+        &ExitConfirmInput { version: 1 },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        settlement_row(&w, confirmed.settlement_id.unwrap()).await.1,
+        "RESIGNATION_ART_87"
+    );
+    // Bad input: every problem at once.
+    let mut bad = input(
+        indefinite,
+        ExitLegalReason::Probation,
+        ExitInitiatedBy::Both,
+        day(2026, 12, 10),
+        day(2026, 12, 1),
+    );
+    bad.takeover_employee_id = Some(indefinite);
+    let error = eos::exit_cases::create(&w.eos, &hr, &meta(), &bad)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        codes(&error),
+        vec![
+            ("initiated_by".to_owned(), "NOT_FOR_REASON".to_owned()),
+            (
+                "last_working_day".to_owned(),
+                "BEFORE_NOTICE_DATE".to_owned()
+            ),
+            (
+                "takeover_employee_id".to_owned(),
+                "SAME_EMPLOYEE".to_owned()
+            ),
+        ]
+    );
+}
+
+/// A settlement started before exit cases existed reads as before and is taken over by the case
+/// of its employee on confirmation (recalculated with the reason's type).
+#[tokio::test]
+async fn an_older_settlement_draft_is_taken_over() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let worker = employee(&w, "EX10", "MALE", Some("INDEFINITE")).await;
+    let draft = eos::settlements::create(
+        &w.eos,
+        &hr,
+        &meta(),
+        &SettlementInput {
+            employee_id: worker,
+            termination_type: TerminationType::ContractEnd,
+            last_working_day: day(2026, 12, 31),
+            note: None,
+        },
+    )
+    .await
+    .unwrap();
+    let read = eos::settlements::get(&w.eos, &hr, draft.id).await.unwrap();
+    assert_eq!(read.termination_type, TerminationType::ContractEnd);
+    let case = eos::exit_cases::create(
+        &w.eos,
+        &hr,
+        &meta(),
+        &input(
+            worker,
+            ExitLegalReason::Closure,
+            ExitInitiatedBy::Employer,
+            day(2026, 12, 1),
+            day(2026, 12, 15),
+        ),
+    )
+    .await
+    .unwrap();
+    let confirmed = eos::exit_cases::confirm(
+        &w.eos,
+        &hr,
+        &meta(),
+        case.id,
+        &ExitConfirmInput { version: 1 },
+    )
+    .await
+    .unwrap();
+    assert_eq!(confirmed.settlement_id, Some(draft.id));
+    assert_eq!(
+        settlement_row(&w, draft.id).await,
+        (
+            "DRAFT".to_owned(),
+            "CLOSURE".to_owned(),
+            NaiveDate::from_ymd_opt(2026, 12, 15).unwrap(),
+            Some(case.id)
+        )
+    );
+}
+
+/// Rights and isolation: reading needs `eos.exit.read`, writing `eos.exit.manage` (hr_admin and the
+/// owner); another company's case and employee are not found; the database keeps the state machine,
+/// the version step and the history insert-only.
+#[tokio::test]
+async fn rights_isolation_and_the_database_guards() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let worker = employee(&w, "EX11", "MALE", Some("INDEFINITE")).await;
+    let case = eos::exit_cases::create(
+        &w.eos,
+        &hr,
+        &meta(),
+        &input(
+            worker,
+            ExitLegalReason::Retirement,
+            ExitInitiatedBy::None,
+            day(2026, 12, 1),
+            day(2026, 12, 31),
+        ),
+    )
+    .await
+    .unwrap();
+    // The owner reads; an HR officer does not.
+    eos::exit_cases::get(&w.eos, &caller(&w.owner), case.id)
+        .await
+        .unwrap();
+    let forbidden = eos::exit_cases::get(&w.eos, &caller(&w.officer), case.id)
+        .await
+        .unwrap_err();
+    assert_eq!(forbidden.code, ErrorCode::Forbidden);
+    let forbidden = eos::exit_cases::confirm(
+        &w.eos,
+        &caller(&w.officer),
+        &meta(),
+        case.id,
+        &ExitConfirmInput { version: 1 },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(forbidden.code, ErrorCode::Forbidden);
+    // Another company: not found, nothing changed.
+    let stranger = caller(&w.stranger);
+    assert_eq!(
+        eos::exit_cases::get(&w.eos, &stranger, case.id)
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::NotFound
+    );
+    assert_eq!(
+        eos::exit_cases::open_of_employee(&w.eos, &stranger, worker)
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::NotFound
+    );
+    assert_eq!(
+        eos::exit_cases::confirm(
+            &w.eos,
+            &stranger,
+            &meta(),
+            case.id,
+            &ExitConfirmInput { version: 1 }
+        )
+        .await
+        .unwrap_err()
+        .code,
+        ErrorCode::NotFound
+    );
+    let foreign = eos::exit_cases::create(
+        &w.eos,
+        &stranger,
+        &meta(),
+        &input(
+            worker,
+            ExitLegalReason::Retirement,
+            ExitInitiatedBy::None,
+            day(2026, 12, 1),
+            day(2026, 12, 31),
+        ),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(codes(&foreign), one("employee_id", "NOT_FOUND"));
+    let page = eos::exit_cases::list(
+        &w.eos,
+        &stranger,
+        ExitCaseFilter::default(),
+        &PageRequest::new(None, None).unwrap(),
+    )
+    .await
+    .unwrap();
+    assert!(page.items.is_empty());
+    let still = eos::exit_cases::get(&w.eos, &hr, case.id).await.unwrap();
+    assert_eq!((still.status, still.version), (ExitCaseStatus::Draft, 1));
+    // The database: the version moves by one, the status only forward, the history is insert-only.
+    assert_eq!(
+        sqlstate_of(
+            &w,
+            "UPDATE exit_cases SET rehire_eligible = true WHERE id = $1",
+            case.id
+        )
+        .await
+        .as_deref(),
+        Some("23514")
+    );
+    assert_eq!(
+        sqlstate_of(
+            &w,
+            "UPDATE exit_cases SET status = 'COMPLETED', confirmed_at = now(), version = version + 1 WHERE id = $1",
+            case.id
+        )
+        .await
+        .as_deref(),
+        Some("23514")
+    );
+    assert_eq!(
+        sqlstate_of(
+            &w,
+            "UPDATE exit_case_events SET kind = 'CHANGED' WHERE case_id = $1",
+            case.id
+        )
+        .await
+        .as_deref(),
+        Some("42501")
+    );
+    assert_eq!(
+        sqlstate_of(&w, "DELETE FROM exit_cases WHERE id = $1", case.id)
+            .await
+            .as_deref(),
+        Some("42501")
+    );
+}
