@@ -1441,3 +1441,11 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q577-1 claude-web list: more than 20 field columns shown → only the first 20 are sent as `custom_columns`; the rest render «غير مسجّل». Cap the picker at 20 or say so.
   - q577-2 claude-web: D3 not done — the add-employee form does not ask custom fields, so a required field can stay empty from creation (slice 2).
   - q577-3 claude-web list: the fields definition list is fetched on every employee-list mount; cache it with the lookups.
+  - s597-1 claude-backend: letter classes follow the CURRENT template; a template that drops `salary.*` after issue reopens already-rendered salary PDFs to team managers (fails open). Until T-0176 S2 stores classes at issue, treat a letter as PAY when its template `updated_at` > letter `issued_at`.
+  - s597-2 claude-backend: `letters::list` reads on until a page of visible rows fills — unbounded when most rows are hidden; cap rows scanned per request (return a cursor) or filter classes in SQL.
+  - s597-3 claude-backend: `revoke` answers 200 on a letter the revoker may not read (pay class); return 404 like get/pdf if HR revokers without pay should not learn of it.
+  - s597-4 claude-backend: `FieldClass::of_placeholder` maps only `salary.*`; when ID / birth-date placeholders are added, map them in the same PR — add a test that every PLACEHOLDERS key has a decided class.
+  - q584-1 claude-web: definitions cache is per tab for 5 min; another admin's change (e.g. a new required field) is seen late; T-0241 closes the server side.
+  - q584-2 claude-web: `?values=unsaved` warning comes from the URL; a reload shows it again after the values were saved. Drop the param after saving.
+  - q584-3 claude-web: `ValueInput` exported from `EmployeeFieldsTab.tsx` for `NewEmployeeFields.tsx`; move to its own file.
+  - q584-4 claude-web: approvals/designer/peopleEdit/decisionPapers tests near the 5 s default timeout; flaky on a loaded machine.

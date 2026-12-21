@@ -310,6 +310,44 @@ export function valueRefusals(
   return { errors, stale };
 }
 
+// --- values of a person being added (D3, q577-2) -------------------------------------------------------
+
+/** A defined field as the empty value of a person not saved yet (version 0 = never set). */
+export function blankValueOf(field: CustomField): EmployeeCustomField {
+  const { id, field_type, category, label_ar, label_en, required, position, options } = field;
+  return { field_id: id, field_type, category, label_ar, label_en, required, position, options, value: null, version: 0 };
+}
+
+export interface NewEmployeeFields {
+  /** The fields the add-employee form asks, in their order. */
+  asked: EmployeeCustomField[];
+  /** Required fields this person may not fill (PERSONAL without the right): someone else fills them in the file. */
+  leftToOthers: CustomField[];
+}
+
+/** Which of the company's fields the add-employee form asks this person. */
+export function newEmployeeFields(fields: readonly CustomField[], can: Can): NewEmployeeFields {
+  const live = fields.filter((field) => !field.archived).sort((a, b) => a.position - b.position);
+  return {
+    asked: live.filter((field) => mayWriteValues(field.category, can)).map(blankValueOf),
+    leftToOthers: live.filter((field) => field.required && !mayWriteValues(field.category, can)),
+  };
+}
+
+/**
+ * The values to save right after the employee is created: like `valuesPlan`, and a required field must be
+ * filled now (the server does not ask it at creation yet: T-0241).
+ */
+export function creationPlan(items: readonly EmployeeCustomField[], drafts: Readonly<Record<string, ValueDraft>>): ValuesPlan {
+  const plan = valuesPlan(items, drafts);
+  for (const field of items) {
+    if (!field.required || plan.errors[field.field_id]) continue;
+    const read = readDraft(field, drafts[field.field_id] ?? draftOf(field));
+    if (read.ok && read.value === null) plan.errors[field.field_id] = 'fields.error.required';
+  }
+  return plan;
+}
+
 // --- showing a value ----------------------------------------------------------------------------------
 
 export interface ValueWords {
@@ -357,6 +395,15 @@ export const fieldIdOf = (column: FieldColumn) => column.slice('field:'.length);
 
 /** The fields a reader can choose as columns and conditions: not archived, and readable by him. */
 export const listedFields = (fields: readonly CustomField[], can: Can) => fields.filter((field) => !field.archived && mayRead(field.category, can));
+
+/**
+ * The columns as the list can show them: field columns past the first `COLUMNS_MAX` are left out (the server
+ * is asked for 20 at most, q577-1), so a column is never shown empty for that reason.
+ */
+export function capFieldColumns<C extends string>(columns: readonly C[], offered: readonly string[]): C[] {
+  let fieldsSeen = 0;
+  return columns.filter((column) => !isFieldColumn(column) || !offered.includes(column) || ++fieldsSeen <= COLUMNS_MAX);
+}
 
 /** `custom_columns` of the list and the file: the shown field columns in their order, at most `COLUMNS_MAX`. */
 export function customColumnsParam(columns: readonly string[], offered: readonly string[]): string {

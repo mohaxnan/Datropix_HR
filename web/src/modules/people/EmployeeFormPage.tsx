@@ -1,6 +1,6 @@
 import type { Schemas } from '@datropix/api-client';
 import { ArrowRightIcon } from 'lucide-react';
-import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, navigate, useLocationSearch } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, LoadingState, SaveFailureMessage } from '@/components/states';
@@ -9,6 +9,7 @@ import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, type ClientResult, callApi, useApiLoad } from '@/lib/apiResult';
 import { useTodayCivilDate } from '@/lib/date';
+import { usePermissions } from '@/lib/permissions';
 import {
   FORM_FIELDS,
   type FormErrors,
@@ -22,6 +23,10 @@ import {
 } from './employeeForm';
 import { FormSection, IdentityFields, JobFields, NameFields, type PersonForm, PersonalFields } from './EmployeeSections';
 import { draftsApi, isFull } from './drafts/draftsApi';
+import { useFieldDefinitions } from './fields/fieldDefinitions';
+import { fieldsApi } from './fields/fieldsApi';
+import { type ValueDraft, creationPlan, newEmployeeFields } from './fields/fieldsModel';
+import { NewEmployeeFieldsSection } from './fields/NewEmployeeFields';
 import { fromForm, isDirty, emptyDraft, problemsOf, toDraftData, unsavable } from './drafts/draftModel';
 import { peopleApi } from './peopleApi';
 import { PEOPLE_PATHS } from './paths';
@@ -50,6 +55,15 @@ function EmployeeForm({ employee }: { employee: Employee | null }) {
   const today = useTodayCivilDate();
   const { pick } = useBilingual();
   const lookups = usePeopleLookups();
+  const { can } = usePermissions();
+  // The company's own fields (T-0238 D3): asked only when a person is added; the file edits them afterwards.
+  const definitions = useFieldDefinitions();
+  const extra = useMemo(
+    () => newEmployeeFields(!employee && definitions.state.status === 'ready' ? definitions.state.data.items : [], can),
+    [employee, definitions.state, can],
+  );
+  const [fieldDrafts, setFieldDrafts] = useState<Record<string, ValueDraft>>({});
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   const [values, setValues] = useState<FormValues>(() => (employee ? valuesFromEmployee(employee) : emptyValues()));
   const [errors, setErrors] = useState<FormErrors>({});
@@ -95,19 +109,31 @@ function EmployeeForm({ employee }: { employee: Employee | null }) {
     event.preventDefault();
     setFailure(null);
     const found = validate(values, { today });
+    // Required company fields are checked here: the server does not ask them at creation yet (T-0241).
+    const plan = creationPlan(extra.asked, fieldDrafts);
     setErrors(found);
-    if (Object.keys(found).length > 0) {
+    setFieldErrors(plan.errors);
+    if (Object.keys(found).length > 0 || Object.keys(plan.errors).length > 0) {
       focusFirstError();
       return;
     }
     setSaving(true);
     const body = toInput(values, employee);
     const outcome = employee ? await update(employee.id, body) : await callApi(() => peopleApi.createEmployee(client, body));
-    setSaving(false);
     if (outcome.ok) {
-      navigate(PEOPLE_PATHS.employee(outcome.data.id));
+      const id = outcome.data.id;
+      if (!employee && plan.values.length > 0) {
+        // The person exists now: if his values are refused, his file opens on them and says they were not saved.
+        const saved = await callApi(() => fieldsApi.saveValues(client, id, { values: plan.values }));
+        setSaving(false);
+        navigate(saved.ok ? PEOPLE_PATHS.employee(id) : PEOPLE_PATHS.employeeFields(id, { unsaved: true }));
+        return;
+      }
+      setSaving(false);
+      navigate(PEOPLE_PATHS.employee(id));
       return;
     }
+    setSaving(false);
     const fieldErrors = serverFieldErrors(outcome.failure.details);
     setErrors(fieldErrors);
     setFailure(outcome.failure);
@@ -130,7 +156,7 @@ function EmployeeForm({ employee }: { employee: Employee | null }) {
   }
 
   const backHref = employee ? PEOPLE_PATHS.employee(employee.id) : PEOPLE_PATHS.employees;
-  const hasErrors = Object.values(errors).some(Boolean);
+  const hasErrors = Object.values(errors).some(Boolean) || Object.values(fieldErrors).some(Boolean);
 
   const title = employee ? t('form.titleEdit', { name: pick(employee.full_name_ar, employee.full_name_en) }) : t('form.titleNew');
 
@@ -191,6 +217,20 @@ function EmployeeForm({ employee }: { employee: Employee | null }) {
             </p>
           ) : null}
         </FormSection>
+
+        {employee ? null : (
+          <NewEmployeeFieldsSection
+            state={definitions.state}
+            reload={definitions.reload}
+            fields={extra}
+            drafts={fieldDrafts}
+            errors={fieldErrors}
+            onChange={(fieldId, draft) => {
+              setFieldDrafts((previous) => ({ ...previous, [fieldId]: draft }));
+              setFieldErrors((previous) => ({ ...previous, [fieldId]: '' }));
+            }}
+          />
+        )}
 
         <div className="flex flex-wrap gap-3">
           <Button type="submit" disabled={saving}>

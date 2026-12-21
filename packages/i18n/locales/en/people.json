@@ -1245,7 +1245,17 @@
       "personalRefused": "The list was not shown: it has a condition or a column on a personal-data field, and you do not hold the personal-data right.",
       "fieldRefused": "The list was not shown: a condition or a column is on a field that was archived or deleted, or no longer accepts this condition.",
       "dropFields": "Remove the conditions and columns of extra fields",
-      "fileAtEnd": "The columns of extra fields come at the end of the file."
+      "fileAtEnd": "The columns of extra fields come at the end of the file.",
+      "columnsMax": "At most {{n}} extra-field columns are shown; hide one to choose another."
+    },
+    "create": {
+      "about": "Fields the company defined for its employees. Required ones (*) must be filled in before saving.",
+      "loading": "Loading extra fields…",
+      "loadFailed": "The extra fields could not be loaded. You can save the employee now and fill them in from the file later.",
+      "retry": "Try again",
+      "leftToOthers": "Required personal fields you may not fill in; a holder of the personal-data right fills them in the employee file: {{list}}",
+      "join": ", ",
+      "unsaved": "The employee was saved, but the extra data was not. Enter it here with “Edit more data”."
     }
   },
   "groups": {
