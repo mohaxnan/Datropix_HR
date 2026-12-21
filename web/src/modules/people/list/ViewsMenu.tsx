@@ -1,5 +1,5 @@
 import { BookmarkIcon, ChevronDownIcon, LoaderCircleIcon } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import {
@@ -55,6 +55,15 @@ export function ViewsMenu({
   const [dialog, setDialog] = useState<Dialog>(null);
   const [problem, setProblem] = useState<MenuProblem | null>(null);
   const [busy, setBusy] = useState(false);
+  // A closed dialog gives the focus back to the menu button (the dialog is gone before Radix could).
+  const opened = useRef(false);
+  useEffect(() => {
+    if (dialog) opened.current = true;
+    else if (opened.current) {
+      opened.current = false;
+      trigger.current?.focus();
+    }
+  }, [dialog]);
 
   const items = views.status === 'ready' ? views.data.items : [];
   const applied = items.find((view) => view.id === appliedId) ?? null;
@@ -71,7 +80,7 @@ export function ViewsMenu({
     const outcome = await callApi(() => peopleApi.updateEmployeeView(client, view.id, body, view.version));
     setBusy(false);
     if (outcome.ok) onChanged(outcome.data, 'saved');
-    else setProblem({ problem: viewProblem(outcome.failure, next.shared && !view.shared, view.mine), failure: outcome.failure });
+    else setProblem({ problem: viewProblem(outcome.failure, next.shared && !view.shared, true), failure: outcome.failure });
   }
 
   const label = applied ? `${t('list.views.current', { name: applied.name })}${modified ? ` ${t('list.views.modified')}` : ''}` : t('list.views.button');

@@ -58,7 +58,7 @@ export function ViewNameDialog({
       onDone(outcome.data);
       return;
     }
-    const problem = viewProblem(outcome.failure, sharing, true);
+    const problem = viewProblem(outcome.failure, mode === 'new' && sharing, mode === 'rename');
     if (problem === 'shareRefused') setShare(false);
     setRefused({ problem, failure: outcome.failure });
   }
@@ -68,7 +68,7 @@ export function ViewNameDialog({
   return (
     <Dialog open onOpenChange={(open) => (open ? null : onDone(null))}>
       <DialogContent
-        closeLabel={t('common.cancel')}
+        closeLabel={t('nav.close', { ns: 'common' })}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           returnFocus.current?.focus();
@@ -137,7 +137,7 @@ export function DeleteViewDialog({
   return (
     <Dialog open onOpenChange={(open) => (open ? null : onDone(false))}>
       <DialogContent
-        closeLabel={t('common.cancel')}
+        closeLabel={t('nav.close', { ns: 'common' })}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           returnFocus.current?.focus();

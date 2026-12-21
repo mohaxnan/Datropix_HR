@@ -101,13 +101,17 @@ export function saveViewId(who: string | undefined, id: string | null): void {
 /** The error a view dialog shows for a refused save; null = the generic save failure. */
 export type ViewProblem = 'name' | 'nameTaken' | 'tooMany' | 'shareRefused' | 'notYours' | 'gone' | 'stale';
 
-export function viewProblem(failure: { kind: string; code: string; details: ReadonlyArray<{ field: string; code: string }> }, sharing: boolean, mine: boolean): ViewProblem | null {
+/**
+ * `sharing` = the request asks to share; `existing` = it changes or deletes a stored view. A 403 is then
+ * either the share right (not company-wide) or a view that is another person's (shared) by now.
+ */
+export function viewProblem(failure: { kind: string; code: string; details: ReadonlyArray<{ field: string; code: string }> }, sharing: boolean, existing: boolean): ViewProblem | null {
   const on = (field: string, ...codes: string[]) => failure.details.some((detail) => detail.field === field && codes.includes(detail.code));
   if (failure.code === 'NOT_FOUND') return 'gone';
   if (on('expected_version', 'STALE_VERSION')) return 'stale';
   if (on('name', 'DUPLICATE')) return 'nameTaken';
   if (on('name', 'TOO_MANY')) return 'tooMany';
   if (on('name', 'REQUIRED', 'TOO_LONG', 'INVALID_VALUE')) return 'name';
-  if (failure.kind === 'denied') return mine ? (sharing ? 'shareRefused' : null) : 'notYours';
+  if (failure.kind === 'denied') return sharing ? 'shareRefused' : existing ? 'notYours' : null;
   return null;
 }

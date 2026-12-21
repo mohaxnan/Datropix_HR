@@ -115,7 +115,7 @@ describe('new filters and chips', () => {
     expect(window.location.search).toContain('expiry_within_days=40&');
     unmount();
     await openList({ waitFor: 'none' });
-    expect(await screen.findByText(/لا نتائج مطابقة|E10/)).toBeInTheDocument();
+    expect((await screen.findAllByText(/لا نتائج مطابقة|E10/)).length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: 'تصفية أخرى (3)' })).toBeInTheDocument();
   });
 

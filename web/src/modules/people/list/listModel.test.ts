@@ -219,7 +219,8 @@ describe('saved views (D6)', () => {
     expect(viewProblem(failure('error', 'VALIDATION_FAILED', 'name', 'TOO_MANY'), false, true)).toBe('tooMany');
     expect(viewProblem(failure('error', 'VALIDATION_FAILED', 'name', 'INVALID_VALUE'), false, true)).toBe('name');
     expect(viewProblem(failure('denied', 'FORBIDDEN'), true, true)).toBe('shareRefused');
-    expect(viewProblem(failure('denied', 'FORBIDDEN'), false, false)).toBe('notYours');
+    expect(viewProblem(failure('denied', 'FORBIDDEN'), false, true)).toBe('notYours');
+    expect(viewProblem(failure('denied', 'FORBIDDEN'), false, false)).toBeNull();
     expect(viewProblem(failure('error', 'NOT_FOUND'), false, true)).toBe('gone');
     expect(viewProblem(failure('error', 'CONFLICT', 'expected_version', 'STALE_VERSION'), false, true)).toBe('stale');
     expect(viewProblem(failure('error', 'VALIDATION_FAILED', 'columns', 'INVALID_VALUE'), false, true)).toBeNull();
