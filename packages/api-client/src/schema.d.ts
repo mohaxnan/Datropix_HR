@@ -9242,7 +9242,7 @@ export interface components {
          *     placed and the dates of his latest contract. The last fields are always sent (T-0210).
          */
         EmployeeSummary: {
-            birth_date?: components["schemas"]["CivilDate"] | null;
+            birth_date?: components["schemas"]["RecordedDate"] | null;
             contract_end_date?: components["schemas"]["CivilDate"] | null;
             contract_type?: components["schemas"]["ContractType"] | null;
             /**
@@ -28579,11 +28579,11 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description Column codes separated by commas, in the order of the file. Codes: `EMPLOYEE_CODE`, `NAME_AR`, `NAME_EN`,
-                 *     `STATUS`, `LEGAL_ENTITY`, `ORG_UNIT`, `POSITION`, `MANAGER`, `WORK_LOCATION`, `NATIONALITY`, `GENDER`,
-                 *     `HIRE_DATE`, `END_DATE`, `CONTRACT_TYPE`, `CONTRACT_END`, `WORK_EMAIL`. Omitted = `EMPLOYEE_CODE`, `NAME_AR`,
-                 *     `LEGAL_ENTITY`, `ORG_UNIT`, `POSITION`, `HIRE_DATE`, `STATUS`. An unknown code is 400 `INVALID_VALUE`, a
-                 *     repeated one 400 `DUPLICATE`.
+                 * @description Column codes separated by commas, in the order of the file. Codes: `EMPLOYEE_CODE`, `NAME_AR`, `NAME_EN`, `STATUS`, `EMPLOYMENT_STATES`, `LEGAL_ENTITY`, `ORG_UNIT`, `POSITION`, `MANAGER`, `WORK_LOCATION`, `NATIONALITY`, `GENDER`, `HIRE_DATE`, `END_DATE`, `CONTRACT_TYPE`, `CONTRACT_END`, `PROBATION_END`, `WORK_EMAIL`, `ID_EXPIRY`, `PASSPORT_EXPIRY`, `PAYMENT_DETAILS`, `USER_ACCOUNT`, `ID_NUMBER`, `PASSPORT_NUMBER`, `LEAVING_REASON`, `MOBILE`, `PERSONAL_EMAIL`, `BIRTH_DATE`.
+                 *     MOBILE, PERSONAL_EMAIL and BIRTH_DATE need `people.personal.read`; ID_NUMBER, PASSPORT_NUMBER and
+                 *     LEAVING_REASON need `people.employee.read` for the whole company (403 with `columns.<CODE>` NOT_ALLOWED
+                 *     per refused column). Omitted = `EMPLOYEE_CODE`, `NAME_AR`, `LEGAL_ENTITY`, `ORG_UNIT`, `POSITION`,
+                 *     `HIRE_DATE`, `STATUS`. An unknown code is 400 `INVALID_VALUE`, a repeated one 400 `DUPLICATE`.
                  */
                 columns?: string;
                 /** @description Only employees whose latest contract ends on or after this day (`YYYY-MM-DD`). */

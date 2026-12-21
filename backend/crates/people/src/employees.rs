@@ -302,7 +302,8 @@ pub struct EmployeeSummary {
     pub personal_email: Option<String>,
     /// On request (`BIRTH_DATE`, `people.personal.read`).
     #[cfg_attr(feature = "openapi", schema(required = false))]
-    pub birth_date: Option<CivilDate>,
+    /// The same shape as the employee file's `birth_date` (civil date + Hijri as written).
+    pub birth_date: Option<RecordedDate>,
 }
 
 /// A page of employees, by employee code.
@@ -435,16 +436,22 @@ impl ListReader {
 
     /// 403 when one of `columns` needs a right he does not hold.
     pub fn check_columns(&self, columns: &[EmployeeColumn]) -> Result<(), AppError> {
-        let refused = columns.iter().any(|column| match column.need() {
-            ColumnNeed::List => false,
-            ColumnNeed::Personal => !self.rights.may_read(CustomFieldCategory::Personal),
-            ColumnNeed::CompanyFile => self.limited(),
-        });
-        if refused {
-            return Err(AppError::new(
-                kernel::ErrorCode::Forbidden,
-                "You do not have permission to do this.",
-            ));
+        // Each refused column is named (`columns.<CODE>` NOT_ALLOWED), so the screen can drop just those.
+        let refused: Vec<_> = columns
+            .iter()
+            .filter(|column| match column.need() {
+                ColumnNeed::List => false,
+                ColumnNeed::Personal => !self.rights.may_read(CustomFieldCategory::Personal),
+                ColumnNeed::CompanyFile => self.limited(),
+            })
+            .map(|column| field_error(format!("columns.{}", column.code()), "NOT_ALLOWED"))
+            .collect();
+        if !refused.is_empty() {
+            return Err(AppError {
+                code: kernel::ErrorCode::Forbidden,
+                message: "You do not have permission to see some of these columns.".to_owned(),
+                details: refused,
+            });
         }
         Ok(())
     }
@@ -863,7 +870,7 @@ pub async fn matching(
                e.work_location_id, w.name_ar AS work_location_name_ar, w.name_en AS work_location_name_en, \
                e.work_email, m.contract_type, m.contract_end_date, m.probation_end_date, m.id_expiry_date, \
                m.passport_expiry_date, m.has_iban, (m.membership_id IS NOT NULL) AS has_user_account, m.states, \
-               e.mobile, e.birth_date, e.national_id_enc, e.iqama_number_enc, e.passport_number_enc, \
+               e.mobile, e.birth_date, e.birth_date_hijri, e.national_id_enc, e.iqama_number_enc, e.passport_number_enc, \
                pd.id AS private_id, pd.personal_email_enc, t.reason AS leaving_reason \
              FROM m \
              JOIN employees e ON e.tenant_id = $1 AND e.id = m.id \
@@ -955,10 +962,13 @@ pub async fn matching(
             item.mobile = text("mobile")?;
         }
         if asked(EmployeeColumn::BirthDate) {
-            let born: Option<NaiveDate> = row
-                .try_get("birth_date")
-                .map_err(query_failed("read employee"))?;
-            item.birth_date = born.map(CivilDate::from_naive);
+            item.birth_date = recorded(
+                row.try_get("birth_date")
+                    .map_err(query_failed("read employee"))?,
+                row.try_get("birth_date_hijri")
+                    .map_err(query_failed("read employee"))?,
+            )
+            .map_err(query_failed("read employee"))?;
         }
         items.push(item);
     }

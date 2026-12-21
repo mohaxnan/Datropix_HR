@@ -127,6 +127,7 @@ impl World {
                 "FRESH",
                 entity,
                 warehouse,
+                // Audited: the date expressions are constants of this file, never input.
                 &format!("{TODAY} - 5"),
                 "ACTIVE",
                 "NULL",
@@ -139,6 +140,7 @@ impl World {
                 office,
                 "DATE '2021-01-01'",
                 "INACTIVE",
+                // Audited: the date expressions are constants of this file, never input.
                 &format!("{TODAY} + 10"),
             )
             .await;
@@ -175,6 +177,7 @@ impl World {
         )
         .await;
         w.sql(
+            // Audited: the date expressions are constants of this file, never input.
             &format!(
                 "INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, probation_end_date, \
                    weekly_hours, basic_salary) VALUES ($1, $2, 'INDEFINITE', {TODAY} - 5, {TODAY} + 80, 48, 500000)"
@@ -183,6 +186,7 @@ impl World {
         )
         .await;
         w.sql(
+            // Audited: the date expressions are constants of this file, never input.
             &format!(
                 "INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, end_date, \
                    weekly_hours, basic_salary) VALUES ($1, $2, 'FIXED', DATE '2022-01-01', {TODAY} + 200, 48, 500000)"
@@ -191,6 +195,7 @@ impl World {
         )
         .await;
         w.sql(
+            // Audited: the date expressions are constants of this file, never input.
             &format!(
                 "INSERT INTO identity_documents (tenant_id, employee_id, document_type, expiry_date) \
                  VALUES ($1, $2, 'IQAMA', {TODAY} + 10), ($1, $2, 'PASSPORT', {TODAY} - 3)"
@@ -242,6 +247,7 @@ impl World {
              VALUES ($1, $2, 'موظف', 'تجريبي', 'Synthetic', $2, 'SAU', 'MALE', {hired}, $3, $4, $5, {end}) RETURNING id"
         );
         let mut tx = self.db.app_user().begin_tenant(&self.tenant).await.unwrap();
+        // Audited: `statement` above is built from this file's constant date expressions only.
         let id = sqlx::query_scalar(sqlx::AssertSqlSafe(statement))
             .bind(self.tenant.tenant_id.as_uuid())
             .bind(code)
@@ -638,6 +644,11 @@ async fn counts_and_rows_stay_within_the_readers_reach() {
             .await
             .unwrap_err();
         assert_eq!(error.code, ErrorCode::Forbidden, "{column:?}");
+        assert_eq!(
+            error.details[0].field,
+            format!("columns.{}", column.code()),
+            "the refusal names the column"
+        );
     }
 
     // Without the read right: refused, nothing counted.
@@ -859,13 +870,14 @@ async fn saved_views_stay_with_their_owner_and_company() {
     employee_views::delete(&ctx(&w.db, &hr), &meta, mine.id, 2)
         .await
         .unwrap();
-    assert!(
-        employee_views::list(&ctx(&w.db, &other))
-            .await
-            .unwrap()
-            .items
-            .is_empty()
-    );
+    // The colleague keeps only his own private view; the deleted shared one is gone.
+    let left = employee_views::list(&ctx(&w.db, &other))
+        .await
+        .unwrap()
+        .items;
+    assert!(left.iter().all(|seen| seen.id != mine.id));
+    assert_eq!(left.len(), 1);
+    assert!(left[0].mine && left[0].name == "Private");
 }
 
 #[tokio::test]
@@ -887,6 +899,7 @@ async fn states_hold_on_their_edge_days() {
             "D29",
             entity,
             unit,
+            // Audited: the date expressions are constants of this file, never input.
             &format!("{TODAY} - 29"),
             "ACTIVE",
             "NULL",
@@ -897,6 +910,7 @@ async fn states_hold_on_their_edge_days() {
             "D30",
             entity,
             unit,
+            // Audited: the date expressions are constants of this file, never input.
             &format!("{TODAY} - 30"),
             "ACTIVE",
             "NULL",
@@ -907,6 +921,7 @@ async fn states_hold_on_their_edge_days() {
             "LATER",
             entity,
             unit,
+            // Audited: the date expressions are constants of this file, never input.
             &format!("{TODAY} + 10"),
             "ACTIVE",
             "NULL",
@@ -916,6 +931,7 @@ async fn states_hold_on_their_edge_days() {
         .person("PEND", entity, unit, "DATE '2023-01-01'", "ACTIVE", "NULL")
         .await;
     w.sql(
+        // Audited: the date expressions are constants of this file, never input.
         &format!(
             "INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, probation_end_date, \
                weekly_hours, basic_salary) VALUES ($1, $2, 'INDEFINITE', DATE '2023-01-01', {TODAY}, 48, 500000)"
@@ -927,6 +943,7 @@ async fn states_hold_on_their_edge_days() {
         .person("PDONE", entity, unit, "DATE '2023-01-01'", "ACTIVE", "NULL")
         .await;
     w.sql(
+        // Audited: the date expressions are constants of this file, never input.
         &format!(
             "INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, probation_end_date, \
                weekly_hours, basic_salary) VALUES ($1, $2, 'INDEFINITE', DATE '2023-01-01', {TODAY} - 1, 48, 500000)"
@@ -951,6 +968,7 @@ async fn states_hold_on_their_edge_days() {
             unit,
             "DATE '2023-01-01'",
             "INACTIVE",
+            // Audited: the date expressions are constants of this file, never input.
             &format!("{TODAY} - 1"),
         )
         .await;

@@ -181,14 +181,14 @@ columns! {
     NameEn = "NAME_EN", "الاسم بالإنجليزية", 32.0, List;
     Status = "STATUS", "الحالة", 14.0, List;
     EmploymentStates = "EMPLOYMENT_STATES", "الوضع الوظيفي", 22.0, List;
-    LegalEntity = "LEGAL_ENTITY", "الكيان النظامي", 28.0, List;
+    LegalEntity = "LEGAL_ENTITY", "الكيان", 28.0, List;
     OrgUnit = "ORG_UNIT", "الإدارة", 26.0, List;
     Position = "POSITION", "المسمى الوظيفي", 26.0, List;
     Manager = "MANAGER", "المدير المباشر", 32.0, List;
-    WorkLocation = "WORK_LOCATION", "موقع العمل", 24.0, List;
+    WorkLocation = "WORK_LOCATION", "مكان العمل", 24.0, List;
     Nationality = "NATIONALITY", "الجنسية", 10.0, List;
     Gender = "GENDER", "الجنس", 10.0, List;
-    HireDate = "HIRE_DATE", "تاريخ التعيين", 14.0, List;
+    HireDate = "HIRE_DATE", "تاريخ المباشرة", 14.0, List;
     EndDate = "END_DATE", "آخر يوم عمل", 14.0, List;
     ContractType = "CONTRACT_TYPE", "نوع العقد", 14.0, List;
     ContractEnd = "CONTRACT_END", "نهاية العقد", 14.0, List;
@@ -288,7 +288,7 @@ impl EmployeeColumn {
             EmployeeColumn::LeavingReason => text(&person.leaving_reason),
             EmployeeColumn::Mobile => text(&person.mobile),
             EmployeeColumn::PersonalEmail => text(&person.personal_email),
-            EmployeeColumn::BirthDate => date(person.birth_date),
+            EmployeeColumn::BirthDate => date(person.birth_date.map(|born| born.civil_date())),
         }
     }
 }
