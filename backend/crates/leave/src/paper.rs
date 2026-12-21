@@ -9,11 +9,11 @@
 
 use std::collections::HashMap;
 
-use access::{AccessDenied, Caller, Permission};
+use access::{AccessDenied, Caller};
 use audit::RequestMeta;
 use db::TenantTx;
 use files::{FileAction, FileOwner, OwnerFuture};
-use kernel::{AppError, ErrorCode};
+use kernel::AppError;
 use serde::Serialize;
 use uuid::Uuid;
 

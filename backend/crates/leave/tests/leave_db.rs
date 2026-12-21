@@ -1666,7 +1666,11 @@ async fn maternity_follows_the_law_and_its_extension_adds_the_days_a_late_birth_
         .unwrap();
     // The page shows the law's line.
     assert_eq!(
-        (maternity.max_days, maternity.pay_bp, maternity.gender.as_deref()),
+        (
+            maternity.max_days,
+            maternity.pay_bp,
+            maternity.gender.as_deref()
+        ),
         (Some(84), 10_000, Some("FEMALE"))
     );
     assert_eq!(maternity.law_ref.as_deref(), Some("Art. 151(1)"));
@@ -1685,10 +1689,16 @@ async fn maternity_follows_the_law_and_its_extension_adds_the_days_a_late_birth_
     };
     let without = input(her, "maternity", plus(expected, -28), plus(expected, 55));
     let error = submit(without.clone()).await.unwrap_err();
-    assert_eq!(field_codes(&error), [("event_date".to_owned(), "REQUIRED".to_owned())]);
+    assert_eq!(
+        field_codes(&error),
+        [("event_date".to_owned(), "REQUIRED".to_owned())]
+    );
     let early = input(her, "maternity", plus(expected, -29), plus(expected, 54));
     let error = submit(with_event(early, expected)).await.unwrap_err();
-    assert_eq!(field_codes(&error), [("start_date".to_owned(), "TOO_EARLY".to_owned())]);
+    assert_eq!(
+        field_codes(&error),
+        [("start_date".to_owned(), "TOO_EARLY".to_owned())]
+    );
     let short = input(her, "maternity", plus(expected, -28), plus(expected, 40));
     let error = submit(with_event(short, expected)).await.unwrap_err();
     assert_eq!(
@@ -1706,11 +1716,17 @@ async fn maternity_follows_the_law_and_its_extension_adds_the_days_a_late_birth_
     )
     .await
     .unwrap_err();
-    assert_eq!(field_codes(&error), [("start_date".to_owned(), "TOO_EARLY".to_owned())]);
+    assert_eq!(
+        field_codes(&error),
+        [("start_date".to_owned(), "TOO_EARLY".to_owned())]
+    );
     // A medical certificate goes with every maternity leave (R-ML-01).
     let mut granted = with_event(without, expected);
     let error = submit(granted.clone()).await.unwrap_err();
-    assert_eq!(field_codes(&error), [("paper_file_ids".to_owned(), "REQUIRED".to_owned())]);
+    assert_eq!(
+        field_codes(&error),
+        [("paper_file_ids".to_owned(), "REQUIRED".to_owned())]
+    );
     granted.paper_file_ids = vec![unsent_paper(&w, &w.hr, true).await];
     let granted = submit(granted).await.unwrap();
     assert_eq!(granted.days, 84);
@@ -1729,11 +1745,20 @@ async fn maternity_follows_the_law_and_its_extension_adds_the_days_a_late_birth_
     let after = plus(expected, 56);
     let too_long = input(her, "maternity_unpaid", after, plus(after, 37));
     let error = submit(with_event(too_long, birth)).await.unwrap_err();
-    assert_eq!(field_codes(&error), [("end_date".to_owned(), "ABOVE_MAX_DAYS".to_owned())]);
+    assert_eq!(
+        field_codes(&error),
+        [("end_date".to_owned(), "ABOVE_MAX_DAYS".to_owned())]
+    );
     let extension = input(her, "maternity_unpaid", after, plus(after, 36));
     let extension = submit(with_event(extension, birth)).await.unwrap();
     assert_eq!(extension.days, 37);
-    assert_eq!(extension.pay_breakdown, [PayTier { days: 37, pay_bp: 0 }]);
+    assert_eq!(
+        extension.pay_breakdown,
+        [PayTier {
+            days: 37,
+            pay_bp: 0
+        }]
+    );
     // Newborn care starts the day after the extension, never in a gap.
     let gap = input(her, "newborn_care", plus(after, 38), plus(after, 67));
     let error = submit(with_event(gap, birth)).await.unwrap_err();
@@ -1757,22 +1782,16 @@ async fn paternity_keeps_its_window_and_a_statutory_type_is_not_lowered() {
     let meta = RequestMeta::default();
     let staff = caller(&w.staff);
     let birth = date(2026, 12, 20);
-    let late = with_event(input(None, "paternity", plus(birth, 5), plus(birth, 7)), birth);
+    let late = with_event(
+        input(None, "paternity", plus(birth, 5), plus(birth, 7)),
+        birth,
+    );
     let error = leave::requests::submit(&w.leave, &staff, &meta, &late)
         .await
         .unwrap_err();
     assert_eq!(
         field_codes(&error),
         [("end_date".to_owned(), "OUTSIDE_EVENT_WINDOW".to_owned())]
-    );
-    // An event date where the type has none is refused, not dropped.
-    let annual = with_event(input(None, "annual", date(2026, 12, 27), date(2026, 12, 27)), birth);
-    let error = leave::requests::submit(&w.leave, &staff, &meta, &annual)
-        .await
-        .unwrap_err();
-    assert_eq!(
-        field_codes(&error),
-        [("event_date".to_owned(), "NOT_EXPECTED".to_owned())]
     );
     let in_time = with_event(input(None, "paternity", birth, plus(birth, 2)), birth);
     let request = leave::requests::submit(&w.leave, &staff, &meta, &in_time)
@@ -1815,9 +1834,10 @@ async fn paternity_keeps_its_window_and_a_statutory_type_is_not_lowered() {
         min_notice_days: None,
         law_ref: None,
     };
-    let error = leave::types::create_version(&w.leave, &hr, &meta, "bereavement_sibling", &version(2))
-        .await
-        .unwrap_err();
+    let error =
+        leave::types::create_version(&w.leave, &hr, &meta, "bereavement_sibling", &version(2))
+            .await
+            .unwrap_err();
     assert_eq!(
         field_codes(&error),
         [("max_days".to_owned(), "BELOW_STATUTORY_MINIMUM".to_owned())]
@@ -1825,9 +1845,10 @@ async fn paternity_keeps_its_window_and_a_statutory_type_is_not_lowered() {
     let mut paid_less = version(3);
     paid_less.pay_bp = 5_000;
     paid_less.enabled = false;
-    let error = leave::types::create_version(&w.leave, &hr, &meta, "bereavement_sibling", &paid_less)
-        .await
-        .unwrap_err();
+    let error =
+        leave::types::create_version(&w.leave, &hr, &meta, "bereavement_sibling", &paid_less)
+            .await
+            .unwrap_err();
     assert_eq!(
         field_codes(&error),
         [
@@ -1836,9 +1857,10 @@ async fn paternity_keeps_its_window_and_a_statutory_type_is_not_lowered() {
         ]
     );
     // More is allowed, and the fields not sent are kept from the version before.
-    let more = leave::types::create_version(&w.leave, &hr, &meta, "bereavement_sibling", &version(4))
-        .await
-        .unwrap();
+    let more =
+        leave::types::create_version(&w.leave, &hr, &meta, "bereavement_sibling", &version(4))
+            .await
+            .unwrap();
     assert_eq!(more.max_days, Some(4));
     assert_eq!(more.event_rule, leave::law::EventRule::Required);
     assert_eq!(more.law_ref.as_deref(), Some("Art. 113"));
@@ -1853,24 +1875,49 @@ async fn iddah_is_recorded_by_hr_and_its_manager_sees_only_leave() {
     let her = newbie_user(&w).await;
     // She is offered maternity, not Iddah; the staff member neither.
     let mine = leave::requests::me(&w.leave, &caller(&her)).await.unwrap();
-    let offered: Vec<&str> = mine.requestable_types.iter().map(|t| t.code.as_str()).collect();
+    let offered: Vec<&str> = mine
+        .requestable_types
+        .iter()
+        .map(|t| t.code.as_str())
+        .collect();
     assert!(offered.contains(&"maternity") && offered.contains(&"annual"));
     assert!(!offered.iter().any(|code| code.starts_with("iddah")));
-    let his = leave::requests::me(&w.leave, &caller(&w.staff)).await.unwrap();
-    let offered: Vec<&str> = his.requestable_types.iter().map(|t| t.code.as_str()).collect();
+    let his = leave::requests::me(&w.leave, &caller(&w.staff))
+        .await
+        .unwrap();
+    let offered: Vec<&str> = his
+        .requestable_types
+        .iter()
+        .map(|t| t.code.as_str())
+        .collect();
     assert!(offered.contains(&"paternity") && !offered.contains(&"maternity"));
-    assert!(offered.contains(&"hajj"), "two years of service: the staff member has them");
-    let offered_to_her: Vec<&str> = mine.requestable_types.iter().map(|t| t.code.as_str()).collect();
+    assert!(
+        offered.contains(&"hajj"),
+        "two years of service: the staff member has them"
+    );
+    let offered_to_her: Vec<&str> = mine
+        .requestable_types
+        .iter()
+        .map(|t| t.code.as_str())
+        .collect();
     assert!(!offered_to_her.contains(&"hajj"), "she started last month");
-    let hr_me = leave::requests::me(&w.leave, &caller(&w.owner)).await.unwrap();
-    assert!(hr_me.requestable_types.is_empty(), "no employee: nothing to ask for");
+    let hr_me = leave::requests::me(&w.leave, &caller(&w.owner))
+        .await
+        .unwrap();
+    assert!(
+        hr_me.requestable_types.is_empty(),
+        "no employee: nothing to ask for"
+    );
 
     let death = date(2026, 12, 1);
     let iddah = with_event(input(None, "iddah", death, plus(death, 129)), death);
     let error = leave::requests::submit(&w.leave, &caller(&her), &meta, &iddah)
         .await
         .unwrap_err();
-    assert_eq!(field_codes(&error), [("leave_type_code".to_owned(), "HR_ONLY".to_owned())]);
+    assert_eq!(
+        field_codes(&error),
+        [("leave_type_code".to_owned(), "HR_ONLY".to_owned())]
+    );
     let mut for_her = iddah.clone();
     for_her.employee_id = Some(w.newbie_employee);
     for_her.start_date = plus(death, 1);
@@ -1885,7 +1932,10 @@ async fn iddah_is_recorded_by_hr_and_its_manager_sees_only_leave() {
     let request = leave::requests::submit(&w.leave, &caller(&w.hr), &meta, &for_her)
         .await
         .unwrap();
-    assert_eq!((request.leave_type_code.as_str(), request.days), ("iddah", 130));
+    assert_eq!(
+        (request.leave_type_code.as_str(), request.days),
+        ("iddah", 130)
+    );
 
     // The manager: in the list, in the request and in the approval request, "Leave" only.
     let manager = caller(&w.manager);
@@ -1900,11 +1950,21 @@ async fn iddah_is_recorded_by_hr_and_its_manager_sees_only_leave() {
     )
     .await
     .unwrap();
-    let seen = listed.items.iter().find(|one| one.id == request.id).unwrap();
+    let seen = listed
+        .items
+        .iter()
+        .find(|one| one.id == request.id)
+        .unwrap();
     assert_eq!(seen.leave_type_code, "private");
     assert_eq!((seen.leave_type_id, seen.event_date), (Uuid::nil(), None));
-    assert_eq!((seen.start_date, seen.days), (death, 130), "the approver sees dates and days");
-    let got = leave::requests::get(&w.leave, &manager, request.id).await.unwrap();
+    assert_eq!(
+        (seen.start_date, seen.days),
+        (death, 130),
+        "the approver sees dates and days"
+    );
+    let got = leave::requests::get(&w.leave, &manager, request.id)
+        .await
+        .unwrap();
     assert_eq!(got.leave_type_code, "private");
     let approval = approvals::requests::get(
         &w.leave.approvals,
@@ -1916,8 +1976,13 @@ async fn iddah_is_recorded_by_hr_and_its_manager_sees_only_leave() {
     assert_eq!(approval.request.facts["leave_type_code"], json!("private"));
     // She and HR see the type.
     for who in [&her, &w.hr] {
-        let got = leave::requests::get(&w.leave, &caller(who), request.id).await.unwrap();
-        assert_eq!((got.leave_type_code.as_str(), got.event_date), ("iddah", Some(death)));
+        let got = leave::requests::get(&w.leave, &caller(who), request.id)
+            .await
+            .unwrap();
+        assert_eq!(
+            (got.leave_type_code.as_str(), got.event_date),
+            ("iddah", Some(death))
+        );
     }
     // Approved, the Today board of everyone says "Leave" too.
     decide(&w, &w.manager, &request, Decision::Approve).await;
@@ -1930,7 +1995,9 @@ async fn iddah_is_recorded_by_hr_and_its_manager_sees_only_leave() {
         .unwrap();
     tx.commit().await.unwrap();
     assert_eq!(
-        away.iter().map(|one| one.leave_type_code.as_str()).collect::<Vec<_>>(),
+        away.iter()
+            .map(|one| one.leave_type_code.as_str())
+            .collect::<Vec<_>>(),
         ["private"]
     );
     // The unpaid extension follows the Iddah of the same death.
@@ -1990,7 +2057,8 @@ async fn a_company_that_used_leave_before_gets_the_new_types_once() {
         let (annual, after, threshold) = one
             .accrual
             .map_or((None, None, None), |(a, b, c)| (Some(a), Some(b), Some(c)));
-        let tiers = (!one.pay_tiers.is_empty()).then(|| serde_json::to_value(one.pay_tiers).unwrap());
+        let tiers =
+            (!one.pay_tiers.is_empty()).then(|| serde_json::to_value(one.pay_tiers).unwrap());
         sqlx::query(
             "INSERT INTO leave_types (tenant_id, code, effective_from, name_ar, name_en, balance_rule, day_count, \
              annual_days, annual_days_after, threshold_years, pay_tiers, pay_bp, min_days, max_days, \
@@ -2043,11 +2111,12 @@ async fn a_company_that_used_leave_before_gets_the_new_types_once() {
     .fetch_all(&mut *tx)
     .await
     .unwrap();
-    let holidays: i64 = sqlx::query_scalar("SELECT count(*) FROM leave_holidays WHERE tenant_id = $1")
-        .bind(t)
-        .fetch_one(&mut *tx)
-        .await
-        .unwrap();
+    let holidays: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM leave_holidays WHERE tenant_id = $1")
+            .bind(t)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
     tx.commit().await.unwrap();
     for (code, count, with_law_ref) in &versions {
         let upgraded = ["marriage", "bereavement", "paternity", "exam"].contains(&code.as_str());
@@ -2062,7 +2131,10 @@ async fn a_company_that_used_leave_before_gets_the_new_types_once() {
         assert_eq!((*count, *with_law_ref), expected, "{code}");
     }
     assert_eq!(versions.len(), 18);
-    assert_eq!(holidays, 0, "a company that has leave types got its holidays before: none come back");
+    assert_eq!(
+        holidays, 0,
+        "a company that has leave types got its holidays before: none come back"
+    );
     // The request made before is read as it was.
     assert_eq!(reload_id(&w, old_request).await, before);
     assert_eq!(before.event_date, None);

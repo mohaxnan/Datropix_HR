@@ -184,7 +184,10 @@ pub async fn ensure_setup(tx: &mut TenantTx) -> Result<(), AppError> {
     .await
     .map_err(query_failed("check leave setup"))?;
     let defaults = law::default_types();
-    for default in defaults.iter().filter(|one| !codes.iter().any(|code| code == one.code)) {
+    for default in defaults
+        .iter()
+        .filter(|one| !codes.iter().any(|code| code == one.code))
+    {
         seed_type(tx, default).await?;
     }
     if any {
@@ -335,7 +338,12 @@ pub(crate) async fn holds_on(
 ) -> Result<bool, AppError> {
     match require_on_employee(tx, caller, permission, employee_id).await {
         Ok(_) => Ok(true),
-        Err(error) if matches!(error.code, kernel::ErrorCode::Forbidden | kernel::ErrorCode::NotFound) => {
+        Err(error)
+            if matches!(
+                error.code,
+                kernel::ErrorCode::Forbidden | kernel::ErrorCode::NotFound
+            ) =>
+        {
             Ok(false)
         }
         Err(error) => Err(error),

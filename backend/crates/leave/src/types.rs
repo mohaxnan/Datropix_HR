@@ -285,7 +285,7 @@ async fn ask_for_the_paper_rule(
 }
 
 /// Needs `leave.manage` (company-wide). 404 for an unknown code; 409 when a version with the same
-/// `effective_from` exists; 422 `BELOW_STATUTORY_MINIMUM` on every field of a statutory type that gives less than the
+/// `effective_from` exists; 400 `BELOW_STATUTORY_MINIMUM` on every field of a statutory type that gives less than the
 /// law (T-0178 R9, [`law::below_floor`]). Audited.
 pub async fn create_version(
     leave: &Leave,
@@ -399,7 +399,11 @@ pub async fn create_version(
 
 /// R9: every field of the version below the law, refused at once.
 fn check_floor(code: &str, input: &LeaveTypeVersionInput, kept: &Kept) -> Result<(), AppError> {
-    let accrual = match (input.annual_days, input.annual_days_after, input.threshold_years) {
+    let accrual = match (
+        input.annual_days,
+        input.annual_days_after,
+        input.threshold_years,
+    ) {
         (Some(a), Some(b), Some(c)) => Some((a, b, c)),
         _ => None,
     };

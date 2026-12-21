@@ -112,8 +112,7 @@ pub struct LeaveRequestInput {
     #[serde(default)]
     pub paper_file_ids: Vec<Uuid>,
     /// The date of the event the leave belongs to (death, birth or expected birth, marriage, exam; T-0178). 400
-    /// `event_date` REQUIRED for a type with `event_rule` REQUIRED, NOT_EXPECTED for a type with NONE, OUT_OF_RANGE
-    /// more than a year after the start. With it: `start_date` BEFORE_EVENT, TOO_EARLY (maternity: 4 weeks before),
+    /// `event_date` REQUIRED for a type with `event_rule` REQUIRED, OUT_OF_RANGE more than a year after the start. With it: `start_date` BEFORE_EVENT, TOO_EARLY (maternity: 4 weeks before),
     /// NOT_EVENT_DATE (Iddah), NOT_AFTER_PREVIOUS (an extension or newborn care starts the day after the leave it
     /// follows); `end_date` OUTSIDE_EVENT_WINDOW (paternity: 7 days from the birth), MANDATORY_AFTER_BIRTH (maternity
     /// covers 42 days from the birth), ABOVE_MAX_DAYS (84 maternity days, or the unpaid extension, per birth);
@@ -309,8 +308,16 @@ pub async fn submit(
         return Err(invalid("end_date", "ABOVE_MAX_DAYS"));
     }
     if let Some(event) = event_date {
-        events::check_related(&mut tx, employee.id, &leave_type.code, event, start, end, days)
-            .await?;
+        events::check_related(
+            &mut tx,
+            employee.id,
+            &leave_type.code,
+            event,
+            start,
+            end,
+            days,
+        )
+        .await?;
     }
     if leave_type.once_per_employment
         && taken_before(&mut tx, employee.id, &leave_type.code).await?
@@ -421,7 +428,8 @@ async fn resolve_employee(
 
 /// R7: a request the employee sends herself starts at least `min_notice_days` after today.
 fn starts_too_soon(leave_type: &LeaveType, today: NaiveDate, start: NaiveDate) -> bool {
-    leave_type.min_notice_days > 0 && (start - today).num_days() < i64::from(leave_type.min_notice_days)
+    leave_type.min_notice_days > 0
+        && (start - today).num_days() < i64::from(leave_type.min_notice_days)
 }
 
 /// The code the approvers and the other readers outside the circle of the paper see.
@@ -617,7 +625,8 @@ async fn hide_private(
         let sees = match may_see.get(&employee) {
             Some(sees) => *sees,
             None => {
-                let sees = own == Some(employee) || holds_on(tx, caller, PAPER_OPEN, employee).await?;
+                let sees =
+                    own == Some(employee) || holds_on(tx, caller, PAPER_OPEN, employee).await?;
                 may_see.insert(employee, sees);
                 sees
             }

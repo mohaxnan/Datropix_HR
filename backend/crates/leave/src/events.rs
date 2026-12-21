@@ -11,8 +11,8 @@ use kernel::AppError;
 use uuid::Uuid;
 
 use crate::law::{
-    self, EventRule, MATERNITY_DAYS, MATERNITY_EARLIEST_BEFORE_DAYS, MATERNITY_MANDATORY_AFTER_DAYS,
-    SAME_BIRTH_DAYS, codes,
+    self, EventRule, MATERNITY_DAYS, MATERNITY_EARLIEST_BEFORE_DAYS,
+    MATERNITY_MANDATORY_AFTER_DAYS, SAME_BIRTH_DAYS, codes,
 };
 use crate::{invalid, query_failed};
 
@@ -23,8 +23,9 @@ const LATEST_EVENT_AFTER_START: u64 = 366;
 pub type Refusal = (&'static str, &'static str);
 
 /// The rules of one request alone (R1, R2, the earliest start of R3):
-/// - an event date for a type without one: `event_date` NOT_EXPECTED; missing where the type needs it: REQUIRED;
-///   more than a year after the start: OUT_OF_RANGE;
+/// - an event date missing where the type needs it: `event_date` REQUIRED; more than a year after the start:
+///   OUT_OF_RANGE. A type without an event rule keeps a date sent with it and checks nothing else: the version in
+///   force on an earlier start date may be one from before the type had a rule (`ensure_setup`);
 /// - a type that needs the date starts on or after it (`start_date` BEFORE_EVENT); maternity at the earliest 4 weeks
 ///   before the expected birth (`start_date` TOO_EARLY); an Iddah leave on the day of the death
 ///   (`start_date` NOT_EVENT_DATE, Art. 160 counts from the death);
@@ -43,9 +44,6 @@ pub fn check_dates(
             EventRule::Optional | EventRule::None => Ok(()),
         };
     };
-    if rule == EventRule::None {
-        return Err(("event_date", "NOT_EXPECTED"));
-    }
     if start
         .checked_add_days(Days::new(LATEST_EVENT_AFTER_START))
         .is_some_and(|latest| event > latest)
@@ -119,7 +117,9 @@ pub fn related_refusal(
     };
     match code {
         codes::MATERNITY => {
-            let same: Vec<&Related> = of(codes::MATERNITY).filter(|one| one.event == event).collect();
+            let same: Vec<&Related> = of(codes::MATERNITY)
+                .filter(|one| one.event == event)
+                .collect();
             if same.iter().map(|one| one.days).sum::<i64>() + days > i64::from(MATERNITY_DAYS) {
                 return Some(("end_date", "ABOVE_MAX_DAYS"));
             }
@@ -140,7 +140,8 @@ pub fn related_refusal(
                 .filter(same_birth)
                 .map(|one| one.days)
                 .sum();
-            (held + days > law::maternity_extension_cap(paid)).then_some(("end_date", "ABOVE_MAX_DAYS"))
+            (held + days > law::maternity_extension_cap(paid))
+                .then_some(("end_date", "ABOVE_MAX_DAYS"))
         }
         codes::NEWBORN_CARE => {
             let maternity: Vec<&Related> = of(codes::MATERNITY).filter(same_birth).collect();
@@ -151,9 +152,10 @@ pub fn related_refusal(
             previous.extend(of(codes::MATERNITY_UNPAID).filter(same_birth));
             follows(previous, "NO_MATERNITY")
         }
-        codes::NEWBORN_CARE_UNPAID => {
-            follows(of(codes::NEWBORN_CARE).filter(same_birth).collect(), "NO_PREVIOUS_LEAVE")
-        }
+        codes::NEWBORN_CARE_UNPAID => follows(
+            of(codes::NEWBORN_CARE).filter(same_birth).collect(),
+            "NO_PREVIOUS_LEAVE",
+        ),
         codes::IDDAH_UNPAID => follows(
             of(codes::IDDAH).filter(|one| one.event == event).collect(),
             "NO_PREVIOUS_LEAVE",
@@ -240,28 +242,42 @@ mod tests {
             Err(("event_date", "REQUIRED"))
         );
         assert_eq!(check("marriage", EventRule::Optional, None), Ok(()));
-        assert_eq!(
-            check("annual", EventRule::None, Some(day)),
-            Err(("event_date", "NOT_EXPECTED"))
-        );
+        assert_eq!(check("annual", EventRule::None, Some(plus(day, 3))), Ok(()));
         assert_eq!(
             check("exam", EventRule::Optional, Some(plus(day, 367))),
             Err(("event_date", "OUT_OF_RANGE"))
         );
         // An optional date only describes the leave: the start may lie before it (a wedding after the first day off).
-        assert_eq!(check("marriage", EventRule::Optional, Some(plus(day, 3))), Ok(()));
+        assert_eq!(
+            check("marriage", EventRule::Optional, Some(plus(day, 3))),
+            Ok(())
+        );
     }
 
     #[test]
     fn a_leave_of_a_death_starts_on_or_after_it() {
         let death = date(2026, 9, 1);
         assert_eq!(
-            check_dates("bereavement", EventRule::Required, None, Some(death), plus(death, -1), death),
+            check_dates(
+                "bereavement",
+                EventRule::Required,
+                None,
+                Some(death),
+                plus(death, -1),
+                death
+            ),
             Err(("start_date", "BEFORE_EVENT"))
         );
         // Q-L2: a late start is not lost (no window).
         assert_eq!(
-            check_dates("bereavement", EventRule::Required, None, Some(death), plus(death, 20), plus(death, 24)),
+            check_dates(
+                "bereavement",
+                EventRule::Required,
+                None,
+                Some(death),
+                plus(death, 20),
+                plus(death, 24)
+            ),
             Ok(())
         );
     }
@@ -272,20 +288,37 @@ mod tests {
         let death = date(2026, 9, 1);
         let end = date(2026, 9, 3);
         assert_eq!(
-            check_dates("bereavement_sibling", EventRule::Required, None, Some(death), death, end),
+            check_dates(
+                "bereavement_sibling",
+                EventRule::Required,
+                None,
+                Some(death),
+                death,
+                end
+            ),
             Ok(())
         );
         let days = law::working_days(death, end, &[5, 6], &std::collections::BTreeSet::new());
         assert_eq!(days, 3);
         let sibling = law::statutory("bereavement_sibling").unwrap();
-        assert_eq!((sibling.max_days, sibling.pay_bp), (Some(3), law::FULL_PAY_BP));
+        assert_eq!(
+            (sibling.max_days, sibling.pay_bp),
+            (Some(3), law::FULL_PAY_BP)
+        );
     }
 
     #[test]
     fn paternity_lies_within_the_seven_days_from_the_birth() {
         let birth = date(2026, 3, 10);
         let check = |start, end| {
-            check_dates("paternity", EventRule::Required, Some(7), Some(birth), start, end)
+            check_dates(
+                "paternity",
+                EventRule::Required,
+                Some(7),
+                Some(birth),
+                start,
+                end,
+            )
         };
         assert_eq!(check(birth, plus(birth, 6)), Ok(()));
         assert_eq!(check(plus(birth, 4), plus(birth, 6)), Ok(()));
@@ -303,7 +336,14 @@ mod tests {
     fn maternity_starts_at_the_earliest_four_weeks_before_the_expected_birth() {
         let expected = date(2026, 6, 1);
         let check = |start| {
-            check_dates("maternity", EventRule::Required, None, Some(expected), start, plus(start, 83))
+            check_dates(
+                "maternity",
+                EventRule::Required,
+                None,
+                Some(expected),
+                start,
+                plus(start, 83),
+            )
         };
         assert_eq!(check(plus(expected, -28)), Ok(()));
         assert_eq!(check(plus(expected, -29)), Err(("start_date", "TOO_EARLY")));
@@ -329,7 +369,14 @@ mod tests {
         let second_start = plus(expected, 42);
         let days = law::calendar_days(second_start, plus(expected, 56));
         assert_eq!(
-            related_refusal("maternity", expected, second_start, plus(expected, 56), days, &[first]),
+            related_refusal(
+                "maternity",
+                expected,
+                second_start,
+                plus(expected, 56),
+                days,
+                &[first]
+            ),
             Some(("end_date", "ABOVE_MAX_DAYS"))
         );
     }
@@ -338,14 +385,33 @@ mod tests {
     fn tc_ml_01_birth_ten_days_late_gives_no_top_up() {
         // Expected E, leave from E-28 for 84 days (to E+55), birth at E+10: 46 paid days from the birth >= 42.
         let expected = date(2026, 6, 1);
-        let maternity = leave("maternity", expected, plus(expected, -28), plus(expected, 55));
+        let maternity = leave(
+            "maternity",
+            expected,
+            plus(expected, -28),
+            plus(expected, 55),
+        );
         let birth = plus(expected, 10);
         assert_eq!(law::days_from(birth, maternity.start, maternity.end), 46);
         assert_eq!(law::maternity_extension_cap(46), 30);
         let start = plus(expected, 56);
-        let ok = related_refusal("maternity_unpaid", birth, start, plus(start, 29), 30, &[maternity.clone()]);
+        let ok = related_refusal(
+            "maternity_unpaid",
+            birth,
+            start,
+            plus(start, 29),
+            30,
+            &[maternity.clone()],
+        );
         assert_eq!(ok, None);
-        let over = related_refusal("maternity_unpaid", birth, start, plus(start, 30), 31, &[maternity]);
+        let over = related_refusal(
+            "maternity_unpaid",
+            birth,
+            start,
+            plus(start, 30),
+            31,
+            &[maternity],
+        );
         assert_eq!(over, Some(("end_date", "ABOVE_MAX_DAYS")));
     }
 
@@ -353,21 +419,47 @@ mod tests {
     fn tc_ml_02_birth_three_weeks_late_adds_seven_unpaid_days() {
         // Birth at E+21: 35 paid days left < 42 -> 7 unpaid days, on top of the month of extension.
         let expected = date(2026, 6, 1);
-        let maternity = leave("maternity", expected, plus(expected, -28), plus(expected, 55));
+        let maternity = leave(
+            "maternity",
+            expected,
+            plus(expected, -28),
+            plus(expected, 55),
+        );
         let birth = plus(expected, 21);
         assert_eq!(law::days_from(birth, maternity.start, maternity.end), 35);
         assert_eq!(law::maternity_extension_cap(35), 37);
         let start = plus(expected, 56);
-        let top_up_only = related_refusal("maternity_unpaid", birth, start, plus(start, 6), 7, &[maternity.clone()]);
+        let top_up_only = related_refusal(
+            "maternity_unpaid",
+            birth,
+            start,
+            plus(start, 6),
+            7,
+            &[maternity.clone()],
+        );
         assert_eq!(top_up_only, None);
         let held = leave("maternity_unpaid", birth, start, plus(start, 6));
         let next = plus(start, 7);
         assert_eq!(
-            related_refusal("maternity_unpaid", birth, next, plus(next, 29), 30, &[maternity.clone(), held.clone()]),
+            related_refusal(
+                "maternity_unpaid",
+                birth,
+                next,
+                plus(next, 29),
+                30,
+                &[maternity.clone(), held.clone()]
+            ),
             None
         );
         assert_eq!(
-            related_refusal("maternity_unpaid", birth, next, plus(next, 30), 31, &[maternity, held]),
+            related_refusal(
+                "maternity_unpaid",
+                birth,
+                next,
+                plus(next, 30),
+                31,
+                &[maternity, held]
+            ),
             Some(("end_date", "ABOVE_MAX_DAYS"))
         );
     }
@@ -383,7 +475,12 @@ mod tests {
             );
         }
         // Another birth, far away, does not count.
-        let old = leave("maternity", plus(birth, -400), plus(birth, -428), plus(birth, -345));
+        let old = leave(
+            "maternity",
+            plus(birth, -400),
+            plus(birth, -428),
+            plus(birth, -345),
+        );
         assert_eq!(
             related_refusal("newborn_care", birth, birth, birth, 1, &[old]),
             Some(("event_date", "NO_MATERNITY"))
@@ -408,12 +505,22 @@ mod tests {
             care(day_after, &[maternity.clone(), extension.clone()]),
             Some(("start_date", "NOT_AFTER_PREVIOUS"))
         );
-        assert_eq!(care(plus(day_after, 30), &[maternity.clone(), extension]), None);
+        assert_eq!(
+            care(plus(day_after, 30), &[maternity.clone(), extension]),
+            None
+        );
         // The unpaid care month follows the paid one.
         let paid_care = leave("newborn_care", birth, day_after, plus(day_after, 29));
         let next = plus(day_after, 30);
         assert_eq!(
-            related_refusal("newborn_care_unpaid", birth, next, plus(next, 29), 30, &[maternity, paid_care]),
+            related_refusal(
+                "newborn_care_unpaid",
+                birth,
+                next,
+                plus(next, 29),
+                30,
+                &[maternity, paid_care]
+            ),
             None
         );
         assert_eq!(
@@ -427,12 +534,26 @@ mod tests {
         let death = date(2026, 2, 1);
         for code in ["iddah", "iddah_short"] {
             assert_eq!(
-                check_dates(code, EventRule::Required, None, Some(death), plus(death, 1), plus(death, 10)),
+                check_dates(
+                    code,
+                    EventRule::Required,
+                    None,
+                    Some(death),
+                    plus(death, 1),
+                    plus(death, 10)
+                ),
                 Err(("start_date", "NOT_EVENT_DATE")),
                 "{code}"
             );
             assert_eq!(
-                check_dates(code, EventRule::Required, None, Some(death), death, plus(death, 14)),
+                check_dates(
+                    code,
+                    EventRule::Required,
+                    None,
+                    Some(death),
+                    death,
+                    plus(death, 14)
+                ),
                 Ok(()),
                 "{code}"
             );
@@ -440,7 +561,14 @@ mod tests {
         let iddah = leave("iddah", death, death, plus(death, 129));
         let next = plus(death, 130);
         assert_eq!(
-            related_refusal("iddah_unpaid", death, next, plus(next, 20), 21, &[iddah.clone()]),
+            related_refusal(
+                "iddah_unpaid",
+                death,
+                next,
+                plus(next, 20),
+                21,
+                &[iddah.clone()]
+            ),
             None
         );
         assert_eq!(

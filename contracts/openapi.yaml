@@ -15802,8 +15802,7 @@ components:
             - $ref: "#/components/schemas/CivilDate"
           description: |-
             The date of the event the leave belongs to (death, birth or expected birth, marriage, exam; T-0178). 400
-            `event_date` REQUIRED for a type with `event_rule` REQUIRED, NOT_EXPECTED for a type with NONE, OUT_OF_RANGE
-            more than a year after the start. With it: `start_date` BEFORE_EVENT, TOO_EARLY (maternity: 4 weeks before),
+            `event_date` REQUIRED for a type with `event_rule` REQUIRED, OUT_OF_RANGE more than a year after the start. With it: `start_date` BEFORE_EVENT, TOO_EARLY (maternity: 4 weeks before),
             NOT_EVENT_DATE (Iddah), NOT_AFTER_PREVIOUS (an extension or newborn care starts the day after the leave it
             follows); `end_date` OUTSIDE_EVENT_WINDOW (paternity: 7 days from the birth), MANDATORY_AFTER_BIRTH (maternity
             covers 42 days from the birth), ABOVE_MAX_DAYS (84 maternity days, or the unpaid extension, per birth);
@@ -15843,7 +15842,7 @@ components:
       enum: [ PENDING, APPROVED, REJECTED, CANCELLED ]
     EventRule:
       type: string
-      description: "Whether a request of a type carries the date of its event (T-0178). NONE: no event date (one sent is refused). OPTIONAL: may be given (marriage, exam). REQUIRED: no request without it (death, birth)."
+      description: "Whether a request of a type carries the date of its event (T-0178). NONE: no event date (one sent along is kept, nothing is checked). OPTIONAL: may be given (marriage, exam). REQUIRED: no request without it (death, birth)."
       enum: [ NONE, OPTIONAL, REQUIRED ]
     LeaveOrigin:
       type: string
@@ -16069,7 +16068,7 @@ components:
             - $ref: "#/components/schemas/EventRule"
           description: |-
             Omit (or null) = as the version in force on `effective_from` (T-0178; the same for the fields below). A
-            statutory type: 422 `BELOW_STATUTORY_MINIMUM` on every field that gives less than its `floor`.
+            statutory type: 400 `BELOW_STATUTORY_MINIMUM` on every field that gives less than its `floor`.
         event_window_days:
           type: [ integer, "null" ]
           format: int32
