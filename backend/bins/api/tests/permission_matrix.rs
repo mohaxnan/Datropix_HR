@@ -4833,14 +4833,19 @@ async fn time_ids(
     .items[0]
         .id;
     // T-0242: a fenced location, two groups naming it, and the default location policy (written on first list).
+    // FORCE RLS: the row is written inside the tenant, as the owner.
+    let mut site_tx = db::testing::owner_tenant_tx(db.migrator(), &tenant)
+        .await
+        .unwrap();
     let punch_site: Uuid = sqlx::query_scalar(
         "INSERT INTO work_locations (tenant_id, name_ar, name_en, latitude, longitude, fence_radius_m) \
          VALUES ($1, 'موقع البصمة', 'Punch site', 24.7136, 46.6753, 150) RETURNING id",
     )
     .bind(tenant.tenant_id.as_uuid())
-    .fetch_one(db.migrator())
+    .fetch_one(&mut *site_tx)
     .await
     .unwrap();
+    site_tx.commit().await.unwrap();
     let group_input = |name: &str| attendance::punch_location::groups::PunchLocationGroupInput {
         name_ar: format!("مجموعة {name}"),
         name_en: name.into(),
