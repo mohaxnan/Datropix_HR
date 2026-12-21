@@ -22,6 +22,13 @@ export type EmployeeListParams = Schemas['EmployeeListParams'];
 export const VIEW_NAME_MAX = 100;
 export const VIEWS_MAX = 50;
 
+/** The filters that are set, never the search. */
+function withoutSearch(filters: EmployeeFilters) {
+  const set = setFilters(filters);
+  delete set.q;
+  return set;
+}
+
 /** What the screen shows that a view keeps: the shown columns, the filters and the order (never the search). */
 export interface ListScreen {
   columns: readonly ShownColumn[];
@@ -35,7 +42,7 @@ export interface ListScreen {
  * The search is never sent: it may be a name or an ID number.
  */
 export function viewInput(name: string, shared: boolean, screen: ListScreen): EmployeeViewInput {
-  const { q: _search, expiry_within_days, ...rest } = setFilters(screen.filters);
+  const { expiry_within_days, ...rest } = withoutSearch(screen.filters);
   const fields = screen.columns.filter(isFieldColumn).map(fieldIdOf).join(',');
   const filters: EmployeeListParams = {
     ...rest,
@@ -71,7 +78,7 @@ export function screenOfView(view: Pick<EmployeeView, 'columns' | 'filters' | 's
 }
 
 const keyOf = (screen: ListScreen) => {
-  const { q: _search, ...filters } = setFilters(screen.filters);
+  const filters = withoutSearch(screen.filters);
   return JSON.stringify([screen.columns, Object.entries(filters).sort(), screen.order.sort, screen.order.descending]);
 };
 
