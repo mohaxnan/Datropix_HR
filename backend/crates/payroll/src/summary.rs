@@ -7,8 +7,9 @@
 //!
 //! Who reads it: a holder of `payroll.run.read` (company-wide, as every run endpoint), and, as on the approval
 //! request of the run (T-0206), a party to that request without the payroll right: its requester, whoever
-//! decided or acted on it, and whoever it waits for now. They see run-level sums only, never one person's
-//! payslip. Anyone else: 403, also for an unknown run.
+//! decided or acted on it, and whoever it waits for now. They see the run's totals and counts only
+//! (`breakdown_withheld`): no item, payment method or previous run, which a few people could make one person's
+//! pay. Anyone else: 403, also for an unknown run.
 
 use access::{Caller, Target};
 use db::TenantTx;
@@ -101,6 +102,10 @@ pub struct RunSummary {
     /// This run minus `previous`; null when `previous` is.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub change: Option<RunSummaryChange>,
+    /// True when the caller reads the run only as a party to its approval request (no `payroll.run.read`): then
+    /// `by_item` and `by_payment_method` are empty and `previous` and `change` null, as an item or a method held by
+    /// few people would show what one person is paid. `totals` and `counts` are always sent.
+    pub breakdown_withheld: bool,
 }
 
 /// Needs `payroll.run.read`, or to be a party to the run's approval request (see the module). 403 otherwise, also
@@ -137,8 +142,19 @@ pub async fn summary(
     }
     let payslips = payslips_of(&mut tx, run_id, None).await?;
     let columns = columns_in(&mut tx, run_id, &payslips).await?;
-    let by_payment_method = by_payment_method(&mut tx, &payslips).await?;
-    let previous = match previous_locked(&mut tx, &run).await? {
+    // A party without the payroll right reads the run's totals and counts only (security review of #594).
+    let breakdown_withheld = !payroll_reader;
+    let by_payment_method = if breakdown_withheld {
+        Vec::new()
+    } else {
+        by_payment_method(&mut tx, &payslips).await?
+    };
+    let previous_run = if breakdown_withheld {
+        None
+    } else {
+        previous_locked(&mut tx, &run).await?
+    };
+    let previous = match previous_run {
         Some(previous) => {
             let slips = payslips_of(&mut tx, previous.id, None).await?;
             let totals = totals_in(&mut tx, &slips).await?;
@@ -205,7 +221,11 @@ pub async fn summary(
         month: run.month,
         status: run.status,
         totals: columns.totals,
-        by_item: columns.columns,
+        by_item: if breakdown_withheld {
+            Vec::new()
+        } else {
+            columns.columns
+        },
         by_payment_method,
         counts: RunSummaryCounts {
             included,
@@ -213,6 +233,7 @@ pub async fn summary(
         },
         previous,
         change,
+        breakdown_withheld,
     })
 }
 

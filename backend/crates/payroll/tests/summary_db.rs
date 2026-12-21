@@ -297,6 +297,7 @@ async fn the_summary_is_the_sum_of_the_payslips_and_compares_with_the_last_locke
     assert_adds_up(&w, december, &first).await;
     assert_eq!(first.previous, None);
     assert_eq!(first.change, None);
+    assert!(!first.breakdown_withheld);
     assert_eq!(first.month, "2026-12");
     let methods: Vec<_> = first
         .by_payment_method
@@ -392,7 +393,19 @@ async fn another_company_never_reads_the_summary() {
 #[tokio::test]
 async fn without_the_payroll_right_only_a_party_to_the_approval_reads_it() {
     let w = world().await;
-    let run = calculated(&w, "2027-01", &[]).await;
+    use EntryKind::{Addition, Deduction};
+    // A locked month first, so HR's summary has a previous run and a change.
+    let december = calculated(&w, "2026-12", &[]).await;
+    lock(&w, december).await;
+    let run = calculated(
+        &w,
+        "2027-01",
+        &[
+            (0, Addition, "BONUS", 100_003),
+            (1, Deduction, "ADVANCE", 7_001),
+        ],
+    )
+    .await;
     // Not sent: nobody without the right.
     for who in [&w.manager, &w.employee] {
         let error = summary(&w, who, run).await.unwrap_err();
@@ -415,8 +428,29 @@ async fn without_the_payroll_right_only_a_party_to_the_approval_reads_it() {
     .await
     .unwrap();
     tx.commit().await.unwrap();
-    let read = summary(&w, &w.manager, run).await.unwrap();
-    assert_eq!(read, summary(&w, &w.hr, run).await.unwrap());
+
+    // HR: the whole summary.
+    let full = summary(&w, &w.hr, run).await.unwrap();
+    assert!(!full.breakdown_withheld);
+    assert!(!full.by_item.is_empty());
+    assert_eq!(full.by_payment_method.len(), 2);
+    assert_eq!(full.previous.as_ref().unwrap().run_id, december);
+    assert!(full.change.is_some());
+
+    // The party: the totals and counts only, the same as HR's.
+    let party = summary(&w, &w.manager, run).await.unwrap();
+    assert!(party.breakdown_withheld);
+    assert_eq!(
+        (party.run_id, party.month.as_str(), party.status),
+        (full.run_id, full.month.as_str(), full.status)
+    );
+    assert_eq!(party.totals, full.totals);
+    assert_eq!(party.counts, full.counts);
+    assert!(party.by_item.is_empty());
+    assert!(party.by_payment_method.is_empty());
+    assert_eq!(party.previous, None);
+    assert_eq!(party.change, None);
+
     // Anyone else still not.
     let error = summary(&w, &w.employee, run).await.unwrap_err();
     assert_eq!(error.code, ErrorCode::Forbidden);

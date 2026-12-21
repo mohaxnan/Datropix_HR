@@ -131,7 +131,9 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   people_removed, people_changed} | null}`. `employer` (not `employer_contribution`) because the totals ARE the
   existing `RunGroupTotals` (no second type, no second sum).
 - Reading rule (the approval request's rule, T-0206): `payroll.run.read` company-wide, or a party to the run's
-  approval request (requester, whoever acted, whoever it waits for now) — run-level sums only, never a payslip;
+  approval request (requester, whoever acted, whoever it waits for now) — then `breakdown_withheld: true` and only
+  `run_id, month, status, totals, counts` (by_item / by_payment_method empty, previous / change null; claude-security
+  on #594: an item or method held by few people shows one person's pay);
   anyone else 403, also for an unknown run (no probing); 404 unknown run for a payroll reader; tenant B → 404.
 - Tests: `crates/payroll/tests/summary_db.rs` (3 DB tests: sums = payslips and stored run totals, by group / item /
   method; first run → previous null; DRAFT → 409 NOT_CALCULATED; previous = latest LOCKED, an unlocked later month

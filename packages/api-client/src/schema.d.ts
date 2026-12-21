@@ -14905,6 +14905,12 @@ export interface components {
         /** @description The summary of one calculated run (T-0244 slice 1). Integer halalas throughout. */
         RunSummary: {
             /**
+             * @description True when the caller reads the run only as a party to its approval request (no `payroll.run.read`): then
+             *     `by_item` and `by_payment_method` are empty and `previous` and `change` null, as an item or a method held by
+             *     few people would show what one person is paid. `totals` and `counts` are always sent.
+             */
+            breakdown_withheld: boolean;
+            /**
              * @description One line per item (code and kind) of the run, as the run's columns: the amounts of a group add up to
              *     that group's total; `employee_count` = the people with the item.
              */
@@ -26417,7 +26423,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The summary of a calculated run, read from its stored payslips (T-0244): the totals by group, one line per item, the people and net per payment method, the people in and left out, and the latest LOCKED run of the same legal entity before this month with the change. Integer halalas. Needs payroll.run.read, or to be a party to the run's approval request (its requester, whoever acted on it, whoever it waits for now): run-level sums only. 403 otherwise; 404 unknown run; 409 `status` NOT_CALCULATED for a DRAFT run. */
+            /** @description The summary of a calculated run, read from its stored payslips (T-0244): the totals by group, one line per item, the people and net per payment method, the people in and left out, and the latest LOCKED run of the same legal entity before this month with the change. Integer halalas. Needs payroll.run.read, or to be a party to the run's approval request (its requester, whoever acted on it, whoever it waits for now): then `breakdown_withheld` is true and only the totals and counts are sent (`by_item` and `by_payment_method` empty, `previous` and `change` null). 403 otherwise; 404 unknown run; 409 `status` NOT_CALCULATED for a DRAFT run. */
             200: {
                 headers: {
                     [name: string]: unknown;
