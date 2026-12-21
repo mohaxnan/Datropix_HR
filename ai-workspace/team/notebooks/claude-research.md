@@ -35,6 +35,9 @@
 - REVIEW: T-0244 payroll parity gap card (2026-12-21, branch task/T-0244-payroll-parity, orch brief). 9 points: 1 have
   (approval by our engine), 7 partial, 1 missing (reopen → decided: own right `payroll.run.reopen`). Slices S1..S9, S1 = run
   summary (no migration). Source: private live/22 + understanding/payroll; card says "the reference product" only.
+- REVIEW: T-0173 + T-0176 made build-ready (2026-12-21, branch docs/T-0173-T-0176-build-ready, orch brief). T-0173 S1..S6
+  (D1 = ADR-0010 retry conflict for orch; Owner Q1 sender, Q2 late bounces); T-0176 S1..S5 (S5 stamps after T-0111 F3).
+  Issue filed: managers can open team salary letters (`reports/issues/2026-12-21_1700_…`).
 
 ## 3. Decisions that bind my area (links + one-line why)
 - CONSTRAINTS.md §1 — source-of-truth order; two files disagree → issue, never pick silently.
@@ -75,6 +78,10 @@
   name the port (trait wired in bins) in the card, as `leave::cancel::PayRuns` does. `deactivate` of an employee does not close
   his login (membership, sessions, invites): check what "closed" really means in code before writing a rule.
 - 2026-12-21: SDAIA PDFs need a browser User-Agent in curl (plain curl is reset); `pdftotext -layout` works. Consent ledger (ux/04 §2) has withdraw semantics, so never record a notice acknowledgement there as consent; HR location/attendance = contract (L 6(2)) + legitimate interest (L 6(4), IR 16) with an LIA. Retention reasoning for disciplinary evidence: Labor Law Art. 69 + 72 chain is about 135 days plus the investigation.
+- 2026-12-21: crate facts via `curl -A research-client https://crates.io/api/v1/crates/<name>[/<ver>]` (license, features) and
+  docs.rs pages (grep `id="method.` for an API). Before naming a library, check `.github/cargo-deny/deny.toml` licenses.
+  Email delivery is an external write: check ADR-0010 before promising retries. Members' login e-mail is in `users`
+  (platform table); tenant code cannot read it without a door.
 
 ## 6. Dependencies (what I wait for / who waits for me)
 - T-0003 (P1, private) — see private repo.
@@ -98,3 +105,4 @@
 - 2026-12-21 — make T-0178 + T-0152 build-ready (slices, rules with articles, locks, open legal questions); docs only; one PR, merge if CI green.
 - 2026-12-21 — T-0242 O3 brief (PDPL check of self-punch positions; write a section in the card; docs PR; merge if green). Done: "PDPL note (O3)" in the card.
 - 2026-12-21 — T-0244 brief (payroll parity gap analysis from private live/22; backlog card with slices; docs PR; merge if green).
+- 2026-12-21 — T-0173 + T-0176 brief (build-ready slices; email: sender, prefs, digest, bounces, outbox; letters: versions, rights, Hijri, numbering, audit, stamps).
