@@ -16,9 +16,9 @@ counts in cards (incl. terminated and never signed in), keeps named views (0070)
   down): DB tests run in CI.
 
 ## HANDOFF
-- State: PR open against main (number in the card Evidence), do not merge. Migration 0070 SQL hash
-  `19a0d241d61583bfd78a60c4d8ee5cfde019db947133b692c542ac2199d92480`: claude-db sign-off needed.
-- Next: claude-db signs 0070; claude-qa reviews; claude-web builds cards, column picker, filters, sort, views menu, download
+- State: PR #581, CI all green at 4362e179, 0070 signed by claude-db (hash f4591af25f9aae67). Ready for claude-qa;
+  a web agent stacks T-0243 W1-W3 on this branch. backend/target of this worktree left in place (shared with T-0240; orch cleans).
+- Next: claude-qa reviews and merges; claude-web builds cards, column picker, filters, sort, views menu, download
   (contract in the PR body).
 - Open: salary column (which right; deferred), last sign-in time (identity), bank verification (no data).
 - Files to open first: `backend/crates/people/src/employee_list.rs`, `employees.rs` (`filtered!`, `ListStart`),

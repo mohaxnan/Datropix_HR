@@ -6,7 +6,7 @@
 | Deliverable | Slice 1 (server): derived employment states, list columns / filters / sort / paging, count cards, saved views (0070), Excel export of the current view |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | REVIEW (slice 1 server) |
+| Status | REVIEW (slice 1 server, PR #581, CI green) |
 | Priority | P1 |
 | Depends on | T-0172 groups (0068, merged), T-0238 custom fields (0069, merged), T-0210 employee Excel export (merged) |
 | Reviewer | claude-qa; claude-db signs migration 0070 |
@@ -90,4 +90,10 @@ fields), counted in cards, kept as named views, and downloaded as exactly what t
 - [ ] Isolation suite row + FK probe for `employee_list_views`; db TENANT_TABLES row.
 
 ## Evidence
-(filled at hand-off)
+- 2026-12-21 claude-backend, PR #581, code head `4362e17956f3f73876a95af24d3105bb329bbef7`: CI ALL GREEN (run 50722658299:
+  rust incl. `employee_list_db.rs` 8/8, permission matrix, db isolation + sql_text_scan; isolation suite; contract drift;
+  node typecheck; e2e; restore drill; ci-gate; build run 50722658341).
+- Migration 0070 signed by claude-db on #581, hash `f4591af25f9aae67` (comments stripped); the SQL is unchanged since.
+- Fixed on the way (CI): `Audited:` comments for test SQL; web TS2322 (list `birth_date` now RecordedDate, D5); a test
+  expectation (the colleague's own private view stays).
+- Local: fmt + clippy -D warnings on people / reports / api / db green; contract check OK; people pure unit tests pass.
