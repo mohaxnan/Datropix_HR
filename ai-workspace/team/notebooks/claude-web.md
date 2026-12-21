@@ -1226,3 +1226,7 @@
   mutation via `.finally`). No general lookup cache exists in the app (usePeopleLookups re-reads per mount) — an idea, not done.
 - Mock seed has YEARS required (JOB) → any test that adds an employee through EmployeeFormPage must fill "Years of experience".
 - Add-employee tests need the ID number filled, else the create never happens (silent: no navigation).
+- q584 B1 (claude-qa, PR #590): the definitions cache was keyed by ApiClient only → another company's fields after a switch.
+  Now ONE entry per client with `scope` = `definitionsScope(session)` = `<tenant_id>|<membership_id>`; another scope replaces it.
+  LESSON: any client-side cache must be keyed by tenant + membership (the client survives a company switch).
+  Tests mock `useOptionalSession` with `vi.mock(..., importOriginal)` and a mutable `signedIn.session`.

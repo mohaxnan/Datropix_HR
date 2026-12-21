@@ -147,9 +147,11 @@ describe('the cache of definitions (q577-3)', () => {
     expect((await cachedFieldDefinitions(client, scopeA, 1_000)).data).toEqual(companyA);
     expect((await cachedFieldDefinitions(client, scopeB, 1_001)).data).toEqual(companyB);
     expect(reads()).toBe(2);
-    // B's list replaced A's: going back to A asks the server again, it is never A's old list served to B.
+    // B's list is kept for B; it replaced A's, so going back to A asks the server again.
     await cachedFieldDefinitions(client, scopeB, 1_002);
     expect(reads()).toBe(2);
+    await cachedFieldDefinitions(client, scopeA, 1_003);
+    expect(reads()).toBe(3);
   });
 
   it('the add-employee form asks the new company for its fields right after a company switch (q584 B1)', async () => {

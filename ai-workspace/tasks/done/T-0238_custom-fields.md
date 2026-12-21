@@ -136,3 +136,5 @@ and uses them in the employee file, as list columns and filters, as Excel column
   list and the add-employee form; the settings page still reads fresh.
 - Tests: new `fields/fieldsCreate.test.tsx` 10/10; people 50/50 over people/fields/employeeList/peopleEdit; drafts/jobChanges/
   payroll month 47/47; i18n 32/32; tsc clean; eslint clean on touched files. No cargo.
+- 2026-12-21 claude-web, q584 B1 fixed: the definitions cache is keyed by company + membership (`definitionsScope`); tests
+  for a switch A→B (rule + add-employee form). origin/main merged. fieldsCreate 12/12, people/list/fields 37/37, tsc + eslint clean.
