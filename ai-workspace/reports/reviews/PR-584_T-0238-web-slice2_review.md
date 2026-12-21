@@ -49,3 +49,10 @@ the people lock, so keying by tenant inside `fieldDefinitions.ts` is simpler). A
   its own file when next touched.
 - q584-4 claude-web: several older web tests sit near the 5 s default timeout on a loaded machine (approvals, designer,
   peopleEdit, decisionPapers); CI is green, but they flake locally.
+
+## Delta re-check (same round, B1 only) — 2026-12-21
+- Head `36b9137e`: `fieldDefinitions.ts` keeps each cached list with a scope `<tenant_id>|<membership_id>` taken from the
+  signed-in session (`useOptionalSession`); a different scope never reads the entry, it replaces it; `useApiLoad` depends on the
+  scope, so a switch re-reads. Two tests: scope A → B → A reads 3 times; add-employee form after a switch shows B's field, not A's.
+  CI run 50724475894 on that head: typecheck green, `fieldsCreate.test.tsx` 12/12, node 143 files green. **B1 closed.**
+- Verdict: **APPROVE**. Branch updated with main (#591, docs only) → CI green on the new head, then merged (merge commit).
