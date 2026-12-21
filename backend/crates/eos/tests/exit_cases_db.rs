@@ -534,6 +534,187 @@ async fn the_only_owner_cannot_be_let_go() {
     assert!(!confirmed.warnings.contains(&"ONLY_ADMIN".to_owned()));
 }
 
+/// Security review s596-1: an owner who is himself leaving (open exit case) does not keep the
+/// company owned, so two owners cannot confirm each other out.
+#[tokio::test]
+async fn two_leaving_owners_cannot_confirm_each_other_out() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let second =
+        member_with_role(w.db.migrator(), w.db.app_user(), w.tenant, DefaultRole::Owner).await;
+    let first_boss = employee(&w, "EX31", "MALE", Some("INDEFINITE")).await;
+    let second_boss = employee(&w, "EX32", "MALE", Some("INDEFINITE")).await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    for (employee_id, membership) in [
+        (first_boss, w.owner.membership_id),
+        (second_boss, second.membership_id),
+    ] {
+        sqlx::query("UPDATE employees SET membership_id = $2 WHERE id = $1")
+            .bind(employee_id)
+            .bind(membership)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let open = |employee_id| {
+        input(
+            employee_id,
+            ExitLegalReason::Retirement,
+            ExitInitiatedBy::None,
+            day(2026, 12, 1),
+            day(2026, 12, 31),
+        )
+    };
+    let first = eos::exit_cases::create(&w.eos, &hr, &meta(), &open(first_boss))
+        .await
+        .unwrap();
+    assert!(!first.warnings.contains(&"ONLY_ADMIN".to_owned()));
+    let second_case = eos::exit_cases::create(&w.eos, &hr, &meta(), &open(second_boss))
+        .await
+        .unwrap();
+    // Each is the only owner who is not leaving.
+    for case in [first.id, second_case.id] {
+        let refused = eos::exit_cases::confirm(
+            &w.eos,
+            &hr,
+            &meta(),
+            case,
+            &ExitConfirmInput { version: 1 },
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(codes(&refused), one("employee_id", "LAST_ADMIN"));
+    }
+    // The second stays: the first may go, and then the second may not.
+    eos::exit_cases::cancel(
+        &w.eos,
+        &hr,
+        &meta(),
+        second_case.id,
+        &ExitCancelInput {
+            version: 1,
+            reason: ExitCancelReason::DecidedOtherwise,
+            note: None,
+        },
+    )
+    .await
+    .unwrap();
+    eos::exit_cases::confirm(
+        &w.eos,
+        &hr,
+        &meta(),
+        first.id,
+        &ExitConfirmInput { version: 1 },
+    )
+    .await
+    .unwrap();
+    let again = eos::exit_cases::create(&w.eos, &hr, &meta(), &open(second_boss))
+        .await
+        .unwrap();
+    assert!(again.warnings.contains(&"ONLY_ADMIN".to_owned()));
+    let refused = eos::exit_cases::confirm(
+        &w.eos,
+        &hr,
+        &meta(),
+        again.id,
+        &ExitConfirmInput { version: 1 },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(codes(&refused), one("employee_id", "LAST_ADMIN"));
+}
+
+/// Security review s596-4: nobody opens, changes, confirms or cancels his own exit case, and his
+/// case's internal reason is hidden from him.
+#[tokio::test]
+async fn nobody_handles_his_own_exit_case() {
+    let w = world().await;
+    let (hr, owner) = (caller(&w.hr), caller(&w.owner));
+    let himself = employee(&w, "EX33", "MALE", Some("INDEFINITE")).await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("UPDATE employees SET membership_id = $2 WHERE id = $1")
+        .bind(himself)
+        .bind(w.hr.membership_id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let mut his = input(
+        himself,
+        ExitLegalReason::EmployerWithNotice,
+        ExitInitiatedBy::Employer,
+        day(2026, 12, 1),
+        day(2027, 1, 31),
+    );
+    his.internal_reason = Some("synthetic internal note".to_owned());
+    let self_refused = |error: AppError| {
+        assert_eq!(error.code, ErrorCode::Forbidden);
+        assert_eq!(codes(&error), one("employee_id", "SELF_EXIT_CASE"));
+    };
+    self_refused(
+        eos::exit_cases::create(&w.eos, &hr, &meta(), &his)
+            .await
+            .unwrap_err(),
+    );
+    let case = eos::exit_cases::create(&w.eos, &owner, &meta(), &his)
+        .await
+        .unwrap();
+    assert!(case.internal_reason.is_some());
+    // He reads it without the internal reason; another HR reader sees it.
+    let seen = eos::exit_cases::get(&w.eos, &hr, case.id).await.unwrap();
+    assert_eq!(seen.internal_reason, None);
+    let seen = eos::exit_cases::open_of_employee(&w.eos, &hr, himself)
+        .await
+        .unwrap();
+    assert_eq!(seen.internal_reason, None);
+    let seen = eos::exit_cases::get(&w.eos, &owner, case.id).await.unwrap();
+    assert!(seen.internal_reason.is_some());
+    self_refused(
+        eos::exit_cases::update(
+            &w.eos,
+            &hr,
+            &meta(),
+            case.id,
+            &ExitCasePatch {
+                version: 1,
+                rehire_eligible: Some(Some(true)),
+                ..ExitCasePatch::default()
+            },
+        )
+        .await
+        .unwrap_err(),
+    );
+    self_refused(
+        eos::exit_cases::confirm(
+            &w.eos,
+            &hr,
+            &meta(),
+            case.id,
+            &ExitConfirmInput { version: 1 },
+        )
+        .await
+        .unwrap_err(),
+    );
+    self_refused(
+        eos::exit_cases::cancel(
+            &w.eos,
+            &hr,
+            &meta(),
+            case.id,
+            &ExitCancelInput {
+                version: 1,
+                reason: ExitCancelReason::DecidedOtherwise,
+                note: None,
+            },
+        )
+        .await
+        .unwrap_err(),
+    );
+    let still = eos::exit_cases::get(&w.eos, &owner, case.id).await.unwrap();
+    assert_eq!((still.status, still.version), (ExitCaseStatus::Draft, 1));
+}
+
 /// R7 + R12: a resignation is withdrawn within 7 days only; cancelling also cancels the settlement
 /// DRAFT; a confirmed case cannot be cancelled after its last day.
 #[tokio::test]

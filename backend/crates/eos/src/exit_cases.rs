@@ -544,6 +544,26 @@ async fn add_event(
     Ok(())
 }
 
+/// 403 SELF_EXIT_CASE when the employee is the caller himself: nobody opens, changes, confirms or
+/// cancels his own exit case (security review s596-4).
+async fn refuse_self(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    employee_id: Uuid,
+) -> Result<(), AppError> {
+    let membership = people::directory::employee_facts(tx, employee_id)
+        .await?
+        .and_then(|facts| facts.membership_id);
+    if membership == Some(caller.principal.membership_id) {
+        return Err(AppError {
+            code: kernel::ErrorCode::Forbidden,
+            message: "Nobody may handle his own exit case.".to_owned(),
+            details: vec![crate::field_error("employee_id", "SELF_EXIT_CASE")],
+        });
+    }
+    Ok(())
+}
+
 // --- the person ----------------------------------------------------------------------------------
 
 /// What the rules read of the employee, and his membership. `None` = not in this company.
@@ -568,18 +588,20 @@ async fn person_of(
     )))
 }
 
-/// The case as the API shows it. `with_private` = the internal reason is shown (one case read by
-/// HR); `events` = its history (empty in lists).
+/// The case as the API shows it. `private_for` = the reader's membership when the internal reason
+/// may be shown (one case read by HR; `None` in lists): never to the leaver himself (security
+/// review s596-4); `events` = its history (empty in lists).
 async fn view(
     tx: &mut TenantTx,
     stored: Stored,
     today: NaiveDate,
-    with_private: bool,
+    private_for: Option<Uuid>,
     events: Vec<ExitCaseEvent>,
 ) -> Result<ExitCase, AppError> {
     let (person, membership) = person_of(tx, stored.employee_id)
         .await?
         .ok_or_else(AppError::internal)?;
+    let with_private = private_for.is_some_and(|reader| membership != Some(reader));
     let fixed = person.fixed_term.unwrap_or(false);
     let figures = exit_rules::notice(&stored.terms, fixed);
     let mut warnings: Vec<String> = exit_rules::warnings(
@@ -901,6 +923,7 @@ pub async fn create(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.require(&mut tx, EXIT_MANAGE).await?;
+    refuse_self(&mut tx, caller, input.employee_id).await?;
     let (person, _) = check(
         &mut tx,
         input.employee_id,
@@ -977,7 +1000,7 @@ pub async fn create(
     )
     .await?;
     let events = events_of(&mut tx, id).await?;
-    let created = view(&mut tx, stored, today, true, events).await?;
+    let created = view(&mut tx, stored, today, Some(caller.principal.membership_id), events).await?;
     tx.commit().await?;
     Ok(created)
 }
@@ -1032,7 +1055,7 @@ pub async fn list(
     };
     let mut items = Vec::with_capacity(stored.len());
     for case in stored {
-        items.push(view(&mut tx, case, today, false, Vec::new()).await?);
+        items.push(view(&mut tx, case, today, None, Vec::new()).await?);
     }
     tx.commit().await?;
     let page = match next {
@@ -1061,7 +1084,7 @@ pub async fn get(module: &Eos, caller: &Caller<'_>, id: Uuid) -> Result<ExitCase
         .await?
         .ok_or_else(AppError::not_found)?;
     let events = events_of(&mut tx, id).await?;
-    let found = view(&mut tx, stored, today, true, events).await?;
+    let found = view(&mut tx, stored, today, Some(caller.principal.membership_id), events).await?;
     tx.commit().await?;
     Ok(found)
 }
@@ -1092,7 +1115,7 @@ pub async fn open_of_employee(
         .await?
         .ok_or_else(AppError::internal)?;
     let events = events_of(&mut tx, id).await?;
-    let found = view(&mut tx, stored, today, true, events).await?;
+    let found = view(&mut tx, stored, today, Some(caller.principal.membership_id), events).await?;
     tx.commit().await?;
     Ok(found)
 }
@@ -1175,6 +1198,7 @@ pub async fn update(
         .await?;
     caller.require(&mut tx, EXIT_MANAGE).await?;
     let before = lock_open(&mut tx, id, patch.version).await?;
+    refuse_self(&mut tx, caller, before.employee_id).await?;
     let mut after = patched(&before, patch)?;
     let confirmed = before.status == ExitCaseStatus::InProgress;
     let (person, _) = check(
@@ -1254,7 +1278,7 @@ pub async fn update(
         .await?
         .ok_or_else(AppError::internal)?;
     let events = events_of(&mut tx, id).await?;
-    let updated = view(&mut tx, stored, today, true, events).await?;
+    let updated = view(&mut tx, stored, today, Some(caller.principal.membership_id), events).await?;
     tx.commit().await?;
     Ok(updated)
 }
@@ -1278,6 +1302,7 @@ pub async fn confirm(
         .await?;
     caller.require(&mut tx, EXIT_MANAGE).await?;
     let stored = lock_open(&mut tx, id, input.version).await?;
+    refuse_self(&mut tx, caller, stored.employee_id).await?;
     if stored.status != ExitCaseStatus::Draft {
         return Err(conflict(
             "Only a draft exit case can be confirmed.",
@@ -1344,7 +1369,7 @@ pub async fn confirm(
         .await?
         .ok_or_else(AppError::internal)?;
     let events = events_of(&mut tx, id).await?;
-    let confirmed = view(&mut tx, stored, today, true, events).await?;
+    let confirmed = view(&mut tx, stored, today, Some(caller.principal.membership_id), events).await?;
     tx.commit().await?;
     Ok(confirmed)
 }
@@ -1369,6 +1394,7 @@ pub async fn cancel(
         .await?;
     caller.require(&mut tx, EXIT_MANAGE).await?;
     let stored = lock_open(&mut tx, id, input.version).await?;
+    refuse_self(&mut tx, caller, stored.employee_id).await?;
     let terms = &stored.terms;
     if stored.status == ExitCaseStatus::InProgress && today > terms.last_working_day {
         return Err(conflict(
@@ -1479,7 +1505,7 @@ pub async fn cancel(
         .await?
         .ok_or_else(AppError::internal)?;
     let events = events_of(&mut tx, id).await?;
-    let cancelled = view(&mut tx, stored, today, true, events).await?;
+    let cancelled = view(&mut tx, stored, today, Some(caller.principal.membership_id), events).await?;
     tx.commit().await?;
     Ok(cancelled)
 }
