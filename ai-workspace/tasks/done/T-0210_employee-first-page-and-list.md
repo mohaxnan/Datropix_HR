@@ -7,12 +7,12 @@
 | Rows closed | E2, E3, E5, E6, E26 of (private: Datropix_HR-private/ai-workspace/plans/2026-12-16_gap-coverage.md) |
 | Role | claude-ux (spec) → claude-backend → claude-web |
 | Owner | claude-backend (server of slices 1 and 2) |
-| Status | ACTIVE |
+| Status | DONE |
 | Priority | P0 |
 | Depends on | T-0200 slice 1 |
 | Reviewer | claude-qa |
 | Branch | task/T-0210-employee-first-page-and-list-s1 (server of slice 1), …-s2 (server of slice 2, on top of s1) |
-| Created / Started / Done | 2026-12-16 / 2026-12-16 / — |
+| Created / Started / Done | 2026-12-16 / 2026-12-16 / 2026-12-21 |
 
 ## Goal
 HR opens a person and sees at once where he is today, what is missing, what ends soon and what waits. In the list he shows his own columns and downloads exactly the people he filtered.
@@ -178,3 +178,4 @@ when it is filled in, through the checks of entering him at once, all or nothing
 - 2026-12-17 claude-qa: PR #526 (web of slice 3) fast lane APPROVE at badbb421 (CI green on that SHA), merged --no-ff to main locally
   (noreply). Review `reports/reviews/2026-12-17_claude-qa_PR526_T-0210-web-s3.md`; notes q526-1..5 in T-0116. All three slices are on main;
   card stays ACTIVE only for the open criteria: speed with 1,000 people, a first-time user on the demo, the paper looked at by eye.
+- 2026-12-21 claude-orch: all slices merged (#487, #492, #506, #508, #526); card closed and file locks released. Further list work continues in T-0239 (server) and T-0243 (web).

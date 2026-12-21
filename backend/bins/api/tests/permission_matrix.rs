@@ -203,6 +203,15 @@ const DRAFT_OWNED: [(&str, &str); 4] = [
     ("POST", "/v1/people/employee-drafts/{draft_id}/finish"),
 ];
 
+/// T-0239: a saved view of the employee list is changed and deleted only by its owner (another
+/// person's private view = 404, a shared one = 403), so no second role could get a 2xx on one view.
+/// The owner, a colleague, a reader without the company-wide write right and another company are in
+/// crates/people tests/employee_list_db.rs.
+const VIEW_OWNED: [(&str, &str); 2] = [
+    ("PUT", "/v1/people/employee-views/{view_id}"),
+    ("DELETE", "/v1/people/employee-views/{view_id}"),
+];
+
 /// T-0148: the task lists, counts and report, the bulk bar (a task of nobody answers 200 with a
 /// per-id NOT_FOUND), templates and rules. Every tasks endpoint first needs `tasks.task.create`
 /// (every default role), so a member without a role is refused everywhere.
@@ -3347,6 +3356,28 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
             "/v1/people/employees?q=synth&status=ACTIVE".into(),
             None,
         ),
+        // T-0239: the count cards and the saved views of the list (each role saves its own view).
+        case(
+            "GET",
+            "/v1/people/employees/counts",
+            "/v1/people/employees/counts?employment_state=ACTIVE".into(),
+            None,
+        ),
+        case(
+            "GET",
+            "/v1/people/employee-views",
+            "/v1/people/employee-views".into(),
+            None,
+        ),
+        case(
+            "POST",
+            "/v1/people/employee-views",
+            "/v1/people/employee-views".into(),
+            Some(
+                json!({"name": "Probation", "columns": ["NAME_AR", "PROBATION_END"],
+                "filters": {"employment_state": "PROBATION"}, "sort": {"column": "PROBATION_END"}}),
+            ),
+        ),
         // T-0210: half-entered people, and the printed summary with a private part.
         case(
             "GET",
@@ -5006,6 +5037,7 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(FILE_OWNED.iter())
         .chain(ENTRY_FILE_OWNED.iter())
         .chain(DRAFT_OWNED.iter())
+        .chain(VIEW_OWNED.iter())
         .copied()
         .collect();
     assert_covers_every_operation(&cases(&fixture), &elsewhere);

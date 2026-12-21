@@ -869,3 +869,18 @@
   all decide guards asked with real entity_ref + last_step. Manager chain CTE tenant-filtered each hop, `map_while` = no shift.
 - Lesson: when the system takes a decision a person used to take, check it calls the same guard list the person's
   decide path calls, and that errors fail closed (here: any Err → held; logged s567-1 to make errors visible).
+
+## 7z27. 2026-12-21 — T-0242 self-punch design threat review (docs only)
+- Added "Security review (design)" to the T-0242 card (only that section); controls S1-*, S2-*, S3-*, S4-*, W2-*, M1-* marked B/H.
+- Findings: F1 channel taken from the body (sessions 0004 have no client kind) → web can pose as MOBILE and get bound;
+  F2 BLOCK_APP keyed on header presence → drop the header; F3 idempotency key must be per employee (0041 is per tenant);
+  F4 position/accuracy/mocked are claims; F5 no per-employee legal hold / notice table / data map in code for S4.
+- Lesson: for any "the app vs the web" rule, ask where the server learns which client it is; a header or body field the
+  client chooses is not a channel. For binding, check the "absent header" path, not only the "wrong key" path.
+
+## 2026-12-21 — PR #594 T-0244 S1 run summary @ c53fde8f
+- CHANGES REQUIRED (comment 7901740566): a party without `payroll.run.read` got by_item / by_payment_method /
+  previous / change — more than the T-0206 approval request facts (run totals only). Fix: party view withholds
+  those four + `breakdown_withheld: true`. 403/404 ordering, tenant isolation, waiting_for (IN_APPROVAL/RETURNED only), logs: pass.
+- Lesson: "merge buckets below N into other" never holds when a total is also shown — total minus the listed
+  buckets gives the hidden one back. Withhold the breakdown or do complementary suppression, nothing in between.

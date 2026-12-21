@@ -2,44 +2,257 @@
 
 | Field | Value |
 |-------|-------|
-| Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md`, Requests slice 3 |
+| Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md`, Requests slice 3 (row 9) |
 | Deliverable | The end result under Goal, usable from start to finish |
-| Role | claude-ux (texts) → claude-db → claude-backend → claude-web |
+| Role | claude-ux (texts, S0) → claude-db → claude-backend → claude-web |
 | Owner | _(unclaimed)_ |
-| Status | BACKLOG |
+| Status | BACKLOG — **build-ready** (slices below; S0 and S1 can start now; S2 waits for the orch decision D1 below) |
 | Priority | P1 |
-| Depends on | T-0151 (email field) · Owner answer 5 (which mail server) |
-| Reviewer | claude-security |
-| Branch | task/T-0173-email-notifications |
+| Depends on | S1–S5: nothing open. T-0151 is **no longer needed**: a notice goes to a member (a login), and every member has a verified login e-mail (`users.email`, migration 0002 + Keycloak invite accept, 0012). Owner answer Q1 (below) only decides which server sends in production; the build uses plain SMTP and the local catcher. S6 waits for Owner Q2. |
+| Reviewer | claude-qa (each slice) · claude-db signs each migration · **claude-security on S1 and S2** (secret, outbound connection to a company-given host, PII in mail) |
+| Branch | task/T-0173-<slice>, for example task/T-0173-s1-mail-settings |
 | Created / Started / Done | 2026-12-15 / — / — |
 
 ## Goal
-A manager learns by email that something waits for him, opens the link, signs in and decides. The email itself gives nothing private away.
+A manager learns by email that something waits for him, opens the link, signs in and decides. The email itself gives
+nothing private away.
 
-## Scope
-In:
-- Email for a chosen set: approval waiting, request decided, task due, document about to expire, payslip ready.
-- Text holds the kind of notice, a count and a link. No names, amounts, reasons or identity numbers.
-- Arabic and English by the person's own language; plain text beside the designed version.
-- Company chooses the kinds; the person can mute the optional ones.
-- Sending log for HR: sent, failed, why; retry without sending twice.
-- Connection settings stored through the secrets crate; a "send a test" button.
+## What exists today (read at origin/main 2bc6a78e, migrations up to 0069)
+- `alerts` crate (T-0130): `notify(tx, Notice, recipients)` writes one `notifications` row per recipient
+  **membership** in the producer's own transaction (migration 0028). Rows hold a kind code, an entity reference, closed
+  params (codes, dates, small integers) and a `dedupe_key` UNIQUE per recipient. No text is stored; the web writes the
+  sentence. 57 kinds (`alerts::kinds::NotificationKind`). The crate doc says "Delivery is in-app only".
+- Company settings live in `tenancy::settings` (keys such as `alerts.disabled_kinds`, `general.default_language`,
+  `display.calendar`); the settings hub (`settingshub`) lists sections.
+- `secrets` crate (T-0109): `put_secret / get_secret / revoke_secret(tenant, name)` sealed with the tenant key, audited
+  without the value. This is where a company SMTP password goes.
+- `jobs` crate (ADR-0010): job queue, per-tenant cron schedules (`upsert_schedule`, used by tasks, today, attendance),
+  outbox events. External writes run **at most once automatically** (ADR-0010 "External writes are never
+  auto-retried"; see D1).
+- The login e-mail is in the platform table `users` (not tenant-owned, no RLS). The app roles cannot read it today; no
+  tenant-side function returns a member's e-mail.
+- No server-side language per person: the web keeps the UI language in the browser. `general.default_language`
+  exists per company.
+- Local demo already runs **Mailpit** (`infra/docker/demo/compose.yml`, service `mail`, SMTP 1025, web UI on
+  `DEMO_MAIL_PORT`) for Keycloak's verify / reset mails. No Rust mail library is in the graph.
+- Web: `web/src/modules/notifications/**` (bell, page, `AlertSettingsPage.tsx`), `web/src/modules/settings/**`.
 
-Out (do NOT do here):
-- SMS and messaging apps; approving from the email; marketing messages; a paid mail service.
+## Rules (all slices)
+- **E1 No private data in any email.** Subject and body hold only: the company display name, the kind of notice as a
+  fixed label, a count, the link, and fixed help text. Never a person's name, an amount, a reason, a date of a person,
+  an identity number, a document name, or anything from `params` except the count. Test: every kind × language ×
+  (single, grouped, digest) rendered with marker strings in names, params and entity data; none appears (acceptance).
+- **E2 Who receives.** Only a member who is ACTIVE in that company at send time (the door in S1 returns nothing
+  otherwise → `SKIPPED`, reason `NOT_ACTIVE`). One email per notification at most (`UNIQUE (tenant_id,
+  notification_id)` on the outbox items), also after a worker restart.
+- **E3 Company chooses kinds, the person mutes optional ones.** Kinds that can go by email (S1 list):
+  `APPROVAL_WAITING`, `APPROVAL_REMINDER` (both **mandatory** for the person when the company has them on: an approver
+  cannot silence his own queue), `REQUEST_APPROVED`, `REQUEST_REJECTED`, `LETTER_READY`, `PAYSLIP_AVAILABLE`,
+  `TASK_DUE_TODAY`, `TASK_OVERDUE`, `DOCUMENT_EXPIRING` (optional). Any other kind stays in-app only until a card adds
+  it to the list. The in-app notice is never affected by email choices.
+- **E4 Language.** The person's own choice (`email_preferences.language`), else the company's
+  `general.default_language`. Every mail is `multipart/alternative`: plain text + HTML (`dir="rtl"` for Arabic).
+- **E5 Grouping.** INSTANT mode: the collector runs every minute and puts every new notice of one person into ONE
+  email with counts per kind ("3 approvals wait for you"). DAILY / WEEKLY digest (S3): one email at the company's
+  digest hour (Asia/Riyadh) with the counts since the last digest. OFF: no email (mandatory kinds still go, E3).
+- **E6 Link.** `<WEB_ORIGIN>/open/notifications/<notification_id>?company=<tenant_id>` (one notice) or
+  `<WEB_ORIGIN>/notifications?company=<tenant_id>` (grouped). No token in the link: signed out → sign-in → the page.
+  A member of several companies lands in the right one. Ids are not personal data.
+- **E7 Sending never blocks the in-app notice or the producer.** The producer's transaction is unchanged; email is
+  read from `notifications` afterwards (S2 collector).
+- **E8 Secrets.** The company SMTP password is written only through `secrets::put_secret` (name
+  `alerts.smtp.password`), never returned by any endpoint (`password_set: true|false` only), never logged, never in an
+  audit `before/after`, never in a job payload. Test greps API bodies, audit rows and captured logs for a marker
+  password.
+- **E9 Outbound connection safety (company SMTP).** The worker connects only to the host the company saved, on ports
+  25 / 465 / 587 / 2525, and refuses (`smtp.host` FORBIDDEN_ADDRESS) when the name resolves to a loopback, private,
+  link-local, CGNAT or metadata address (checked again at every connect, not only on save). TLS is required
+  (STARTTLS or implicit TLS) with certificate checks; plain SMTP only when the environment says
+  `MAIL_ALLOW_PLAINTEXT=true` (local demo with Mailpit). claude-security signs this rule.
+- **E10 Delivery results** (S2, within ADR-0010 per D1):
+  - Accepted (`250` after the message body) → `SENT`, `sent_at`, Message-ID kept.
+  - Refused **before** the message body was sent (connect, TLS, a `4xx` reply to MAIL / RCPT / DATA) → the message
+    was not accepted, so it is tried again: 1 min, 5 min, 30 min, 2 h, 6 h, then `FAILED` (`last_result` code).
+  - A `5xx` reply to RCPT → `FAILED` + the address is suppressed (`email_suppressions`, reason `PERMANENT_REFUSAL`);
+    later mails to that member are `SUPPRESSED` until HR clears it or the login e-mail changes.
+  - A `5xx` reply to AUTH (wrong password) → `FAILED`, company sending paused (`transport_state = AUTH_FAILED`),
+    no more connects until HR saves the settings again.
+  - Connection lost **after** the message body was sent and before the reply → `OUTCOME_UNKNOWN`: never retried
+    automatically; the log says "may have been sent"; HR may press "send again" (a new row with `resent_from`).
+  - After the last failure of a run of failures: ONE in-app notice to holders of `alerts.email.manage`
+    (new kind `EMAIL_DELIVERY_FAILING`, `once_per` = the Saudi date, so at most one a day).
+- **E11 Headers.** `Auto-Submitted: auto-generated` (RFC 3834), `Message-ID: <outbox id>@<sender domain>` (a resend
+  gets a new id), `Content-Language`. No tracking pixel, no external images, no open tracking.
 
-## Build steps (each part is one agent session, in this order)
-| Part | Role | Steps |
-|------|------|-------|
-| 0 | claude-ux | Words of each email in both languages. |
-| 1 | claude-db | Delivery log and choices. |
-| 2 | claude-backend | SMTP through a maintained library · outbox job · templates · settings. claude-devops supplies the mail catcher for the demo. |
-| 3 | claude-web | Settings page with test button and log · the person's choices. |
+## Decisions needed before building (not the Owner's unless marked)
+- **D1 (orch) — retries vs ADR-0010.** WARNING: CONFLICT DETECTED. This card (and the brief) asks for automatic
+  retries; ADR-0010 says an external write runs at most once automatically. Recommended reading, to be written into
+  ADR-0010 by orch: "a write the external system **refused before receiving the content** did not happen and may be
+  retried automatically; a write whose outcome is unknown is never retried automatically". E10 follows that reading.
+  Until orch decides, S2 ships with retries OFF (first failure = `FAILED`, HR "send again"), and turning them on is
+  one constant.
+- **Q1 (Owner, external account) — who sends in production.** Recommended: **the company's own mail server**
+  (Microsoft 365 / Google Workspace / its host's SMTP submission on 587, a mailbox such as
+  `hr-notices@<company domain>`), entered in the S4 settings page. Costs us nothing, mail comes from the company's own
+  domain (trusted by its staff, its own SPF / DKIM), and no new paid service (CONSTRAINTS §4). A shared platform
+  sender (a product domain on a paid sending service) only when we sell to companies without their own server: later,
+  with the cloud account (STATUS #17), as a new card. Whether that service exists in the Saudi region is
+  **UNVERIFIED**.
+- **Q2 (Owner, external account) — late bounces.** A mail accepted by the company's server can still bounce later
+  (the mailbox is full or gone). Reading those needs a mailbox the system logs into (IMAP) or a provider webhook.
+  Recommended: **not now**. S2 handles refusals during sending (E10) and HR can mark an address bad by hand; S6 is
+  written only if the Owner wants late bounces read.
+- **Q3 (counsel, existing)** — personal data by email or outside the Kingdom: E1 keeps the text free of personal
+  data, which is the safe default; counsel confirms.
 
-## Files / areas locked
-- Hot spots, one card at a time: backend/migrations/<next, reserved by orch>, contracts/openapi.yaml, packages/api-client/src/**
-- backend/crates/alerts/**, backend/bins/worker/**, backend/crates/settingshub/**
-- web/src/modules/settings/**, web/src/modules/notifications/**, their mocks and i18n files
+## Slices (each slice = one PR, one agent session; server first, then web)
+
+### S0 — texts (claude-ux), can run beside S1
+- Arabic and English of: the subject and one line per kind in E3, singular / plural / count forms; the grouped mail;
+  the daily and weekly digest; the test mail; the footer ("You receive this because …; change it at <link>"); the
+  in-app notice `EMAIL_DELIVERY_FAILING`; the settings page, the log page and the person's choices page.
+  Output: `ai-workspace/specs/ux/` page + the i18n keys list. No names, amounts or reasons in any line (E1).
+
+### S1 — server: mail settings, the person's choices, a test mail (claude-db → claude-backend)
+- **Migration** (next number, reserved by orch):
+  - `email_preferences (tenant_id, membership_id, language text NULL CHECK (language IN ('AR','EN')),
+    mode text NOT NULL DEFAULT 'INSTANT' CHECK (mode IN ('INSTANT','DAILY','WEEKLY','OFF')),
+    muted_kinds text[] NOT NULL DEFAULT '{}' CHECK (cardinality(muted_kinds) <= 20), updated_at timestamptz,
+    PRIMARY KEY (tenant_id, membership_id))`. No row = defaults.
+  - `email_transports (tenant_id PRIMARY KEY, host text CHECK (char_length(host) BETWEEN 1 AND 253),
+    port integer CHECK (port IN (25,465,587,2525)), security text CHECK (security IN ('STARTTLS','TLS')),
+    username text CHECK (char_length(username) <= 254), from_address text CHECK (char_length(from_address) <= 254),
+    from_name_ar text CHECK (char_length(from_name_ar) <= 100), from_name_en text CHECK (… <= 100),
+    reply_to text NULL, transport_state text NOT NULL DEFAULT 'UNTESTED'
+    CHECK (transport_state IN ('UNTESTED','OK','AUTH_FAILED','UNREACHABLE')), verified_at timestamptz,
+    updated_at timestamptz)`. The password is NOT here (E8).
+  - Both tables: RLS by `tenant_id`, isolation rows in `backend/crates/db/tests/isolation.rs`. Grants: app_user
+    SELECT / INSERT / UPDATE on the columns above; app_worker SELECT + UPDATE (`transport_state`, `verified_at`).
+  - Door `alerts_member_email(p_membership_id uuid) RETURNS text`, SECURITY DEFINER, owner `app_definer`, EXECUTE to
+    **app_worker only**: the lower-cased `users.email` of an ACTIVE membership of the CURRENT tenant
+    (`app.tenant_id` setting) whose user is active; NULL otherwise. Same pattern and tests as the 0012 doors.
+  - Permission catalog rows: `alerts.email.manage` ("Set the company's email sending and read its log",
+    HR_ADMIN). The person's own choices use the existing `alerts.notification.read_own`.
+- **Company settings** (`tenancy::settings`, audited by tenancy like the other keys): `alerts.email.enabled` (bool,
+  default false), `alerts.email.kinds` (list from E3, default all of them), `alerts.email.transport` (`COMPANY` |
+  `PLATFORM`; `PLATFORM` is refused with `NOT_AVAILABLE` unless the environment has a platform sender, see env below),
+  `alerts.email.digest_hour` (0–23, default 7), `alerts.email.weekly_day` (0–6, default 0 = Sunday).
+- **Environment** (`.env.example` the same day): `MAIL_PLATFORM_SMTP_HOST`, `MAIL_PLATFORM_SMTP_PORT`,
+  `MAIL_PLATFORM_SMTP_SECURITY`, `MAIL_PLATFORM_SMTP_USERNAME`, `MAIL_PLATFORM_FROM` (all optional; empty = no platform
+  sender), the password from the secret store of the environment (never a plain env value in staging / production),
+  `MAIL_ALLOW_PLAINTEXT` (default false; true only in the demo compose, pointing at Mailpit).
+- **Endpoints** (contract first in `contracts/openapi.yaml`, client regenerated):
+  - `GET /v1/alerts/email/settings` (`alerts.email.manage`) → `{enabled, transport, smtp: {host, port, security,
+    username, from_address, from_name_ar, from_name_en, reply_to, password_set, transport_state, verified_at} | null,
+    kinds: [{kind, enabled, mandatory}], digest_hour, weekly_day, platform_sender_available}`.
+  - `PUT /v1/alerts/email/settings` — same shape; `smtp.password` write-only (absent = keep; a new value replaces the
+    secret). Errors: `smtp.host` FORBIDDEN_ADDRESS (E9), `smtp.port` NOT_ALLOWED, `smtp.from_address` INVALID,
+    `kinds` UNKNOWN_KIND. Saving the server resets `transport_state` to `UNTESTED`. Audited (`alerts.email.settings`,
+    password never in before/after).
+  - `POST /v1/alerts/email/test` (`alerts.email.manage`) → `202 {outbox_id}`: a test mail to the CALLER's own login
+    address, through the worker (so only the worker reads addresses and connects out). At most 5 an hour per company
+    (429). Its result appears in the log (S2) and sets `transport_state`.
+  - `GET /v1/me/email-preferences` → `{language, mode, muted_kinds, kinds: [{kind, mandatory, company_enabled}]}`;
+    `PUT /v1/me/email-preferences` — muting a mandatory kind → 422 `muted_kinds` MANDATORY_KIND.
+- **Mail building** (`alerts::email` module): the closed catalog of S0 texts in Rust (ar / en), rendered with
+  **minijinja** (auto-escape on for HTML: the company display name is tenant text) into plain text + HTML; the
+  message built and sent with **lettre** (`AsyncSmtpTransport<Tokio1Executor>`, rustls with the ring provider, the same
+  TLS stack as sqlx). A port `MailTransport` (trait) so tests use a recording fake; the lettre impl lives in
+  `alerts::email::smtp`. The test mail job is the first user.
+- **Ready libraries** (list in the PR, CONSTRAINTS §4 "small utility crates"): `lettre` 0.11.26, MIT, default features
+  off + `builder`, `smtp-transport`, `tokio1-rustls`, `ring`, `webpki-roots` (feature names checked at build);
+  `minijinja` 3.1.0, Apache-2.0. Both licenses are on the `.github/cargo-deny/deny.toml` allow-list. No own SMTP,
+  MIME, header-encoding or HTML-escaping code. Versions read at crates.io 2026-12-21.
+- **Tests**: E1 marker test (all kinds × ar/en × single/grouped/test); E8 marker password; E9 address refusal
+  (127.0.0.1, 10.x, 169.254.169.254, a name resolving to them, IPv6 `::1`); `PUT` validation; mandatory kind refusal;
+  the door returns NULL for a suspended member, another company's member, an inactive user (DB test); isolation rows;
+  permission matrix rows (`backend/bins/api/tests/permission_matrix.rs`).
+- **Acceptance**: on the demo, HR saves the Mailpit server and presses test: the mail appears in Mailpit, in the
+  caller's language, plain text + HTML, with no personal data; `GET` never shows the password.
+- **File locks**: `backend/migrations/<S1 number>`, `backend/crates/alerts/**`, `backend/crates/tenancy/src/settings.rs`
+  (new keys only), `backend/bins/api/src/routes/alerts.rs`, `backend/bins/api/src/main.rs` (wiring only),
+  `backend/bins/worker/src/**` (test-mail job wiring, config), `backend/Cargo.toml` + `backend/crates/alerts/Cargo.toml`
+  (two dependencies), `backend/bins/api/tests/permission_matrix.rs`, `backend/crates/db/tests/isolation.rs`,
+  `contracts/openapi.yaml`, `packages/api-client/src/**`, `.env.example`, `infra/docker/demo/compose.yml` (env for
+  the worker → Mailpit only).
+
+### S2 — server: the outbox, sending, the log (claude-db → claude-backend)
+- **Migration** (next number):
+  - `email_outbox (tenant_id, id uuid, membership_id uuid NOT NULL, purpose text CHECK (purpose IN
+    ('NOTICE','DIGEST','TEST')), kind_counts jsonb NOT NULL CHECK (jsonb_typeof(kind_counts) = 'object' AND
+    octet_length(kind_counts::text) <= 1024), language text CHECK (language IN ('AR','EN')),
+    status text NOT NULL DEFAULT 'QUEUED' CHECK (status IN ('QUEUED','SENDING','SENT','FAILED','OUTCOME_UNKNOWN',
+    'SKIPPED','SUPPRESSED')), attempts smallint NOT NULL DEFAULT 0, next_attempt_at timestamptz,
+    last_result text CHECK (last_result ~ '^[A-Z0-9_]{1,40}$'), smtp_code smallint, resent_from uuid NULL,
+    created_at, sent_at)`. No address, no subject, no body is stored (they are rebuilt from codes; E1).
+  - `email_outbox_items (tenant_id, outbox_id, notification_id, PRIMARY KEY (tenant_id, notification_id))` — the
+    once-per-notice guarantee (E2).
+  - `email_suppressions (tenant_id, membership_id, address_sha256 bytea CHECK (octet_length(address_sha256) = 32),
+    reason text CHECK (reason IN ('PERMANENT_REFUSAL','HR_MARKED')), created_at, cleared_at, cleared_by_membership_id)`;
+    a suppression applies while the member's current address hashes the same (a new login e-mail lifts it).
+  - RLS + isolation rows for all three. Worker grants for status changes; app_user SELECT (log) and INSERT (resend).
+- **Jobs** (registered in `bins/worker`, handlers in `alerts`):
+  - `alerts.email.collect` — per-company cron every minute, created by `alerts::email::ensure_setup` when
+    `alerts.email.enabled` turns true and disabled when false (`jobs::upsert_schedule` / `disable_schedule`, as
+    `tasks::daily` does). Reads notifications newer than its cursor whose kind is on (company list, E3) and not yet in
+    `email_outbox_items`, groups them per member (E5, INSTANT members only; DAILY / WEEKLY members wait for S3; OFF
+    members get only mandatory kinds), writes the outbox row + items in one transaction, enqueues
+    `alerts.email.deliver` per row. Idempotent by the items key.
+  - `alerts.email.deliver` — reads the address through the door (E2), checks suppression, builds the mail, sends with
+    the lettre connection in steps (`AsyncSmtpConnection`: MAIL, RCPT, DATA through `command`, then `message`), so the
+    state of E10 is known exactly; writes the result. Internal retries per E10/D1 are new jobs with `run_at`.
+- **Endpoints**:
+  - `GET /v1/alerts/email/log?status=&purpose=&from=&to=&cursor=` (`alerts.email.manage`) → `{items: [{id, recipient:
+    {membership_id, name (read live, like the bell)}, purpose, kind_counts, status, attempts, last_result, smtp_code,
+    created_at, sent_at, resent_from}], next_cursor}`.
+  - `POST /v1/alerts/email/log/{id}/resend` — only `FAILED` / `OUTCOME_UNKNOWN`; new row, `resent_from`; audited;
+    409 `status` NOT_RESENDABLE otherwise.
+  - `GET /v1/alerts/email/summary` → `{members, members_off, suppressed, last_24h: {sent, failed, unknown}}`.
+  - `GET /v1/alerts/email/suppressions`, `POST /v1/alerts/email/suppressions` (`{membership_id}`, HR_MARKED),
+    `DELETE /v1/alerts/email/suppressions/{membership_id}` (clears; audited). Another company's ids → 404.
+- **Tests**: once per notice after a simulated worker crash between collect and deliver; E10 table-driven with the
+  fake transport (each SMTP phase × reply class → status, retry or not, suppression, pause); a member who left →
+  `SKIPPED`; ten approvals in one minute → one mail with count 10; the in-app notice exists when the server is down;
+  isolation rows; another company's outbox id → 404.
+- **Acceptance**: card steps 2–4 through the API on the demo with Mailpit (stop Mailpit for step 4).
+- **File locks**: `backend/migrations/<S2 number>`, `backend/crates/alerts/**`, `backend/bins/worker/src/**`,
+  `backend/bins/api/src/routes/alerts.rs`, `backend/crates/db/tests/isolation.rs`, `contracts/openapi.yaml`,
+  `packages/api-client/src/**`.
+
+### S3 — server: daily and weekly digest (claude-backend)
+- `alerts.email.digest` per-company cron at `digest_hour` (and `weekly_day` for WEEKLY members), +03:00. One mail
+  per DAILY / WEEKLY member with the counts of every email-enabled kind since his last digest (outbox `purpose =
+  DIGEST`, items link every notification, so none is mailed twice and none is lost when the mode changes).
+- Changing the mode from DAILY to INSTANT: the waiting notices go in the next collect run (test).
+- No migration expected (purpose `DIGEST` exists from S2). Tests: digest window, mode change, a member who left.
+- **File locks**: `backend/crates/alerts/**`, `backend/bins/worker/src/**` (wiring).
+
+### S4 — web: company email settings and the log (claude-web)
+- Settings hub section "البريد الإلكتروني / Email" (`settingsSections.ts`): on / off; server fields (host, port,
+  security, user, password field that never shows a value, from address, display names ar / en, reply-to); "Send me
+  a test" with the result; kinds list with mandatory marks; digest hour and day; state badge (`transport_state`).
+- Log page: filters, status chips, "may have been sent" wording for `OUTCOME_UNKNOWN`, "send again", suppressed
+  members list with "clear" and "mark as bad". Summary line: how many people get no mail and why.
+- **File locks**: `web/src/modules/notifications/**`, `web/src/modules/settings/**` (one section entry),
+  `web/src/mocks/` handlers for alerts, the notifications and settings i18n files.
+- **Acceptance**: card steps 1 and 4 on the demo; ar / en; phone width; loading / empty / error / permission states;
+  mocks answer like the server (same codes).
+
+### S5 — web: my email choices (claude-web)
+- Under the person's own menu: language of mails, INSTANT / DAILY / WEEKLY / OFF, mute per optional kind (mandatory
+  ones shown locked with the reason), a line that the in-app bell is unchanged.
+- The `/open/notifications/:id` route: signed out → sign-in → the notice's target in the right company (E6).
+- **File locks**: `web/src/modules/notifications/**`, `web/src/modules/me/**` (one link), the router file that
+  registers routes (one route), mocks, i18n files.
+- **Acceptance**: card step 3 (link signed out) and the mute part of step 4.
+
+### S6 — later, only if the Owner answers Q2 "yes": late bounces
+- A bounce mailbox or provider webhook marks addresses `PERMANENT_REFUSAL` after the fact. Not carded further now.
+
+## Out (do NOT do here)
+SMS and messaging apps; approving from the email; marketing messages; a paid mail service; birthday / anniversary /
+new-joiner mails and punch reminders (they need new notification kinds first: a line for after T-0242 and the people
+events); email attachments (payslip PDF by mail: never, E1); open / click tracking.
 
 ## How an HR person tries it (invented data only)
 1. Enter the mail server and send yourself a test.
@@ -48,25 +261,40 @@ Out (do NOT do here):
 4. Mute one kind: it stops. Turn the mail server off: the log shows the failure, and the in-app notice still arrives.
 
 ## States and error cases
-- No email address: in-app only; HR sees how many people this affects.
-- Wrong password or server down: retries with growing gaps, then one notice to HR.
-- Person has left: nothing is sent.
+- Member without a usable address (suppressed): in-app only; HR sees how many people this affects (summary).
+- Wrong password or server down: retries per E10 (after D1), then one notice to HR a day.
+- Person has left: nothing is sent (`SKIPPED`).
 - Many approvals at once: one email with the count.
+- Connection lost during sending: "may have been sent", never sent twice by the system.
 
 ## To check at the official source
-- Sending personal data by email or outside the Kingdom: privacy law, counsel confirms. The minimal text is the safe default.
+- Sending personal data by email or outside the Kingdom: privacy law, counsel confirms (Q3). The minimal text is
+  the safe default.
 
 ## Acceptance criteria
 - [ ] The steps under "How an HR person tries it" pass on the demo, and the Owner says the slice is done.
-- [ ] A test renders every email with marked private values and proves none of them appears.
-- [ ] The mail password is never returned by the API, logged or audited.
-- [ ] One event is queued once per person, also after a worker restart; a possible repeat after a lost connection is shown in the log (test).
+- [ ] A test renders every email with marked private values and proves none of them appears (S1, S2, S3).
+- [ ] The mail password is never returned by the API, logged or audited (S1).
+- [ ] One event is queued once per person, also after a worker restart; a possible repeat after a lost connection is
+      shown in the log (S2).
+- [ ] The worker never connects to an internal address given as the company's mail server (S1, claude-security).
 - [ ] Every new company-owned table has RLS and a row in the isolation suite; another company's ids give 404.
-- [ ] Contract first, client regenerated, ar / en text in step, mocks answer like the server, phone width works; the module README is updated.
+- [ ] Contract first, client regenerated, ar / en text in step, mocks answer like the server, phone width works; the
+      module README is updated (`alerts` README: "Delivery is in-app only" is replaced).
 
 ## Evidence (filled by owner before moving to review/)
+- S0 (claude-ux, 2026-12-21): templates rendered with the minijinja 3.1.0 Python binding (same engine), 894 renders
+  (every kind × ar/en × one / several / several kinds / daily / weekly / test × INSTANT / OFF × counts 1–102), 0 errors;
+  Arabic plural categories checked 1–111. Output: `specs/ux/17-email-notifications.md`, `specs/ux/email-templates/`.
 - Test command + result:
 - Screenshots / logs:
 
 ## Log
 - 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.
+- 2026-12-21 claude-research: made build-ready (orch brief). Code read at origin/main 2bc6a78e (alerts, jobs, secrets,
+  tenancy settings, migrations 0002 / 0012 / 0028, demo compose). Library versions and licenses read at crates.io and
+  docs.rs on 2026-12-21. T-0151 dependency removed (login e-mail is enough). D1 conflict with ADR-0010 raised; Owner
+  questions Q1, Q2. Nothing built or run.
+- 2026-12-21 claude-ux: S0 done — mail texts ar/en as minijinja templates (`specs/ux/email-templates/`, copied unchanged
+  by claude-backend into `alerts`), screen copy for S4/S5, `EMAIL_DELIVERY_FAILING`, every refusal incl. E9 (`specs/ux/17-email-notifications.md`).
+  Proposed `last_result` codes (A1) and an `_AUTH` variant param (A2) for S2 to confirm. No Rust touched.
