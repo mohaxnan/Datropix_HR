@@ -9741,6 +9741,31 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/summary:
+    get:
+      tags:
+        - payroll
+      operationId: getPayrollRunSummary
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "The summary of a calculated run, read from its stored payslips (T-0244): the totals by group, one line per item, the people and net per payment method, the people in and left out, and the latest LOCKED run of the same legal entity before this month with the change. Integer halalas. Needs payroll.run.read, or to be a party to the run's approval request (its requester, whoever acted on it, whoever it waits for now): run-level sums only. 403 otherwise; 404 unknown run; 409 `status` NOT_CALCULATED for a DRAFT run."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunSummary"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/runs/{run_id}/table/xlsx:
     post:
       tags:
@@ -28714,6 +28739,150 @@ components:
           format: uuid
         totals:
           $ref: "#/components/schemas/RunGroupTotals"
+    RunSummary:
+      type: object
+      description: The summary of one calculated run (T-0244 slice 1). Integer halalas throughout.
+      required:
+        - run_id
+        - month
+        - status
+        - totals
+        - by_item
+        - by_payment_method
+        - counts
+        - previous
+        - change
+      properties:
+        by_item:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunColumn"
+          description: |-
+            One line per item (code and kind) of the run, as the run's columns: the amounts of a group add up to
+            that group's total; `employee_count` = the people with the item.
+        by_payment_method:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunSummaryPaymentMethod"
+          description: |-
+            Every payment method, in a fixed order, also with 0 people: the people add up to `counts.included`, the
+            net to `totals.net`.
+        change:
+          oneOf:
+            - $ref: "#/components/schemas/RunSummaryChange"
+              description: This run minus `previous`; null when `previous` is.
+            - type: "null"
+        counts:
+          $ref: "#/components/schemas/RunSummaryCounts"
+        month:
+          type: string
+          description: "`YYYY-MM`."
+        previous:
+          oneOf:
+            - $ref: "#/components/schemas/RunSummaryPrevious"
+              description: The latest LOCKED run of the same legal entity before this month; null for the first one.
+            - type: "null"
+        run_id:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/RunStatus"
+        totals:
+          $ref: "#/components/schemas/RunGroupTotals"
+          description: |-
+            The totals by group: `fixed_pay` + `additions` = `gross`; `gross` − `deductions` = `net`; `employer` =
+            the employer's share. Equal to the run's stored totals.
+    RunSummaryChange:
+      type: object
+      description: This run minus the previous one.
+      required:
+        - gross
+        - deductions
+        - net
+        - included
+        - people_new
+        - people_removed
+        - people_changed
+      properties:
+        deductions:
+          $ref: "#/components/schemas/Money"
+        gross:
+          $ref: "#/components/schemas/Money"
+        included:
+          type: integer
+          format: int64
+          description: People with a payslip now minus then.
+        net:
+          $ref: "#/components/schemas/Money"
+        people_changed:
+          type: integer
+          format: int64
+          description: People in both runs whose net or any item differs (a name joined into another one is no difference).
+        people_new:
+          type: integer
+          format: int64
+          description: People paid now and not in the previous run.
+        people_removed:
+          type: integer
+          format: int64
+          description: People in the previous run and not paid now.
+    RunSummaryCounts:
+      type: object
+      description: How many people the run pays and leaves out.
+      required:
+        - included
+        - left_out
+      properties:
+        included:
+          type: integer
+          format: int64
+          description: People with a payslip in the run (= the run's `employee_count`).
+        left_out:
+          type: integer
+          format: int64
+          description: |-
+            People of the legal entity the run does not pay, with a reason. Always 0 until the reasons are stored
+            on the run (T-0244 slice 7); the field is there already.
+    RunSummaryPaymentMethod:
+      type: object
+      description: The people of a run and the net paid to them by one payment method.
+      required:
+        - method
+        - people
+        - net
+      properties:
+        method:
+          $ref: "#/components/schemas/PaymentMethod"
+          description: "As on the payroll table: whether a bank account is on file today."
+        net:
+          $ref: "#/components/schemas/Money"
+          description: The sum of their net pay.
+        people:
+          type: integer
+          format: int64
+          description: Payslips of people paid so.
+    RunSummaryPrevious:
+      type: object
+      description: The previous locked run of the same legal entity.
+      required:
+        - run_id
+        - month
+        - included
+        - totals
+      properties:
+        included:
+          type: integer
+          format: int64
+          description: Its people with a payslip.
+        month:
+          type: string
+          description: "`YYYY-MM`."
+        run_id:
+          type: string
+          format: uuid
+        totals:
+          $ref: "#/components/schemas/RunGroupTotals"
+          description: Its totals by group, read as this run's.
     RunComparison:
       type: object
       description: This run against the same legal entity's run of the previous month.
