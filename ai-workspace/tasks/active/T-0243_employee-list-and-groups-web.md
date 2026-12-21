@@ -654,3 +654,4 @@ NOT_FOUND → `choiceGone`; `…conditions[j].ids` for UNDER_EMPLOYEE → `pickS
 - 2026-12-21 claude-ux: card created (W1–W5, server asks S1–S6).
 - 2026-12-21 claude-web: claimed W1–W3 (one branch for the three list slices, stacked on #581; T-0210 lock released by #587).
 - 2026-12-21 claude-web: W1–W3 built and tested; PR opened (merges after #581); W4, W5 stay open on this card.
+- 2026-12-21 resume: merged main (column cap kept); RecordedDate birth_date fixed; q595-1 share only for company-wide writers (test added); tsc clean, list tests 39/39.

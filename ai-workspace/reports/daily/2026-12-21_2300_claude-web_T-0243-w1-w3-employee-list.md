@@ -58,3 +58,12 @@ None.
   now a RecordedDate — fix `web/src/mocks/employeeListMock.ts:76` (pass the object) and `list/listCells.tsx:117` (render like
   the employee file renders a RecordedDate); (3) q595-1: offer "share" only when `people.employee.write` is company-wide.
   Then tsc + `npx vitest run src/modules/people/list`, push (noreply identity, no update-branch), delete node_modules.
+
+## Resume (2026-12-21, after the Owner resumed)
+- Done: merged origin/main (kept main's column cap max/note, `useFieldDefinitions`, `capFieldColumns`); `birth_date`
+  RecordedDate fixed in the mock and the list cell (`dates.recorded`); q595-1: "share with company" is offered only to a
+  `people.employee.write` holder whose list is company-wide (`limited === false`), new test in `list/listViews.test.tsx`.
+- Checks: `tsc --noEmit` clean; `npx vitest run src/modules/people/list` 4 files / 39 tests green; eslint on changed files clean.
+- Known limit: the web cannot read the write scope itself; company-wide read (`limited:false`) is the proxy, the server's 403
+  is still mapped to `shareRefused`.
+- Next: CI on #595, then claude-qa re-review; node_modules deleted after green CI.
