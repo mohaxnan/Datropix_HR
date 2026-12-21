@@ -15240,6 +15240,223 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  # --- T-0152 S1: exit cases (own section, additive) ------------------------------------------
+  /v1/eos/exit-cases:
+    get:
+      tags:
+        - eos
+      operationId: listExitCases
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - DRAFT
+              - IN_PROGRESS
+              - COMPLETED
+              - CANCELLED
+        - name: employee_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          description: Page size, 1–200 (default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Exit cases, newest first (no internal reason, no history).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExitCasePage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - eos
+      operationId: createExitCase
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExitCaseInput"
+        required: true
+      responses:
+        "201":
+          description: The new DRAFT case with its notice, payment deadline and warnings (409 OPEN_CASE when the employee has an open case).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExitCase"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/eos/exit-cases/{case_id}:
+    get:
+      tags:
+        - eos
+      operationId: getExitCase
+      parameters:
+        - name: case_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The case with its history.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExitCase"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    patch:
+      tags:
+        - eos
+      operationId: updateExitCase
+      parameters:
+        - name: case_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExitCasePatch"
+        required: true
+      responses:
+        "200":
+          description: The changed case; a new reason or last day of a confirmed case recalculates its settlement draft (409 STALE_VERSION, NOT_OPEN, SETTLEMENT_PENDING).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExitCase"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/eos/exit-cases/{case_id}/confirm:
+    post:
+      tags:
+        - eos
+      operationId: confirmExitCase
+      parameters:
+        - name: case_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExitConfirmInput"
+        required: true
+      responses:
+        "200":
+          description: The case IN_PROGRESS with its settlement draft (400 a date the reason needs; 409 LAST_ADMIN, OPEN_SETTLEMENT, STALE_VERSION, NOT_DRAFT).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExitCase"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/eos/exit-cases/{case_id}/cancel:
+    post:
+      tags:
+        - eos
+      operationId: cancelExitCase
+      parameters:
+        - name: case_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExitCancelInput"
+        required: true
+      responses:
+        "200":
+          description: The case CANCELLED, its settlement draft too (409 AFTER_LAST_DAY, ALREADY_ACCEPTED, WITHDRAWAL_CLOSED, SETTLEMENT_PENDING, SETTLEMENT_CONFIRMED).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExitCase"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/{employee_id}/exit-case:
+    get:
+      tags:
+        - eos
+      operationId: getEmployeeExitCase
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The employee's open exit case with its history (404 when there is none).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExitCase"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  # --- end T-0152 S1 ---------------------------------------------------------------------------
 components:
   securitySchemes:
     session:
@@ -31898,6 +32115,12 @@ components:
         - RETIREMENT
         - DEATH
         - FORCE_MAJEURE
+        # T-0152: the settlement types of the exit case.
+        - RESIGNATION_ART_87
+        - ART_77_UNLAWFUL
+        - PROBATION
+        - MUTUAL_AGREEMENT
+        - CLOSURE
     WageComponent:
       type: string
       description: A contract wage component.
@@ -36867,3 +37090,406 @@ components:
       type: string
       format: binary
       description: The bytes of a file.
+    # --- T-0152 S1: exit cases (own section, additive) ----------------------------------------
+    ExitInitiatedBy:
+      type: string
+      description: Who ended the employment.
+      enum: [EMPLOYEE, EMPLOYER, BOTH, NONE]
+    ExitNoticeSide:
+      type: string
+      description: "Who owes notice: EMPLOYEE (a shortfall is his debt, Art. 76), EMPLOYER (a shortfall is paid to the worker), AGREED (mutual agreement)."
+      enum: [EMPLOYEE, EMPLOYER, AGREED]
+    ExitLegalReason:
+      type: string
+      description: The legal reason of an exit (Labour Law Arts. 53–54, 74–81, 87).
+      enum:
+        - RESIGNATION
+        - RESIGNATION_FULL_AWARD
+        - EMPLOYEE_LEAVES_ART_81
+        - EMPLOYER_WITH_NOTICE
+        - EMPLOYER_NO_VALID_REASON
+        - DISMISSAL_ART_80
+        - PROBATION
+        - MUTUAL_AGREEMENT
+        - FIXED_TERM_END
+        - RETIREMENT
+        - FORCE_MAJEURE
+        - CLOSURE
+        - DEATH_OR_INCAPACITY
+    ExitArt87Case:
+      type: string
+      description: "The Art. 87 case of a full-award resignation: MARRIAGE (6 months), BIRTH (3 months), FORCE_MAJEURE."
+      enum: [MARRIAGE, BIRTH, FORCE_MAJEURE]
+    ExitAccessEnds:
+      type: string
+      description: When the leaver's access to this company ends (slice 4 acts on it).
+      enum: [END_OF_LAST_DAY, ON_CONFIRM]
+    ExitCaseStatus:
+      type: string
+      enum: [DRAFT, IN_PROGRESS, COMPLETED, CANCELLED]
+    ExitCancelReason:
+      type: string
+      description: Why a case was cancelled; WITHDRAWN = the worker withdrew his resignation within 7 days (Art. 79 bis).
+      enum: [WITHDRAWN, DECIDED_OTHERWISE, ENTERED_IN_ERROR]
+    ExitCaseEventKind:
+      type: string
+      enum: [CREATED, CHANGED, CONFIRMED, CANCELLED]
+    ExitCaseEvent:
+      type: object
+      description: One row of a case's history.
+      required: [id, kind, changes, actor_membership_id, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          $ref: "#/components/schemas/ExitCaseEventKind"
+        changes:
+          type: object
+          description: '`{field: {"from": …, "to": …}}` for dates, reason, codes and status; a changed free text shows as `{"changed": true}` only.'
+        actor_membership_id:
+          type: [string, "null"]
+          format: uuid
+          description: Who did it; null = the system.
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+    ExitCase:
+      type: object
+      description: An exit case with what the rules compute from it.
+      required:
+        - id
+        - employee_id
+        - initiated_by
+        - legal_reason
+        - articles
+        - settlement_type
+        - internal_reason
+        - rehire_eligible
+        - notice_date
+        - last_working_day
+        - notice_days
+        - notice_required_days
+        - notice_given_days
+        - notice_shortfall_days
+        - notice_owed_by
+        - due_by
+        - resignation_submitted_on
+        - deemed_accepted_on
+        - withdrawal_open_until
+        - deferred_until
+        - deferral_reason
+        - objection_heard_on
+        - consent_on
+        - art87_case
+        - art87_date
+        - takeover_employee_id
+        - access_ends
+        - status
+        - version
+        - settlement_id
+        - settlement_status
+        - cancel_reason
+        - cancel_note
+        - warnings
+        - confirmed_at
+        - cancelled_at
+        - created_at
+        - events
+      properties:
+        id:
+          type: string
+          format: uuid
+        employee_id:
+          type: string
+          format: uuid
+        initiated_by:
+          $ref: "#/components/schemas/ExitInitiatedBy"
+        legal_reason:
+          $ref: "#/components/schemas/ExitLegalReason"
+        articles:
+          type: string
+          description: The Labour Law articles of the reason, e.g. "74(3 bis), 79 bis, 85".
+        settlement_type:
+          $ref: "#/components/schemas/TerminationType"
+        internal_reason:
+          type: [string, "null"]
+          description: HR only (≤ 200); null in lists and for anyone else.
+        rehire_eligible:
+          type: [boolean, "null"]
+          description: null = not said.
+        notice_date:
+          $ref: "#/components/schemas/CivilDate"
+        last_working_day:
+          $ref: "#/components/schemas/CivilDate"
+        notice_days:
+          type: [integer, "null"]
+          format: int32
+          description: A longer notice agreed in the contract; null = the law's notice.
+        notice_required_days:
+          type: integer
+          format: int32
+          description: "Art. 75: 30 days from the employee, 60 from the employer (indefinite contract, read as monthly pay), none on a fixed term or without notice; or the longer `notice_days`."
+        notice_given_days:
+          type: integer
+          format: int32
+          description: "`last_working_day − notice_date + 1`."
+        notice_shortfall_days:
+          type: integer
+          format: int32
+          description: "`notice_required_days − notice_given_days`, at least 0 (Art. 76: paid by whoever owed it)."
+        notice_owed_by:
+          oneOf:
+            - $ref: "#/components/schemas/ExitNoticeSide"
+            - type: "null"
+          description: Who owed the notice; null = no notice under this reason or contract.
+        due_by:
+          $ref: "#/components/schemas/CivilDate"
+        resignation_submitted_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+        deemed_accepted_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+          description: "Art. 79 bis: a resignation without a reply counts as accepted on this day (day 30, or the deferral date). Null unless a resignation."
+        withdrawal_open_until:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+          description: "Art. 79 bis: the last day the worker may withdraw (unless accepted before). Null unless a resignation."
+        deferred_until:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+        deferral_reason:
+          type: [string, "null"]
+        objection_heard_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+          description: "Art. 80: the day the worker was told and could answer (required to confirm a dismissal)."
+        consent_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+          description: The worker's written consent (mutual agreement; an early release from his notice).
+        art87_case:
+          oneOf:
+            - $ref: "#/components/schemas/ExitArt87Case"
+            - type: "null"
+        art87_date:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+        takeover_employee_id:
+          type: [string, "null"]
+          format: uuid
+          description: Who takes over his team and roles on the last day (slice 4); null = his own manager.
+        access_ends:
+          $ref: "#/components/schemas/ExitAccessEnds"
+        status:
+          $ref: "#/components/schemas/ExitCaseStatus"
+        version:
+          type: integer
+          format: int32
+          description: Send it back with every change (409 STALE_VERSION when another change came first).
+        settlement_id:
+          type: [string, "null"]
+          format: uuid
+          description: The settlement the case made (open first, else the latest); null before confirmation.
+        settlement_status:
+          oneOf:
+            - $ref: "#/components/schemas/SettlementStatus"
+            - type: "null"
+        cancel_reason:
+          oneOf:
+            - $ref: "#/components/schemas/ExitCancelReason"
+            - type: "null"
+        cancel_note:
+          type: [string, "null"]
+        warnings:
+          type: array
+          description: "NO_CONTRACT, MONTHLY_PAY_ASSUMED, JOB_SEARCH_DAY, NOTICE_PAY_OWED, NOTICE_OWED_BY_EMPLOYEE, RELEASED_BY_CONSENT, NOTICE_AND_COMPENSATION_BOTH, OBJECTION_DATE_MISSING, CONSENT_DATE_MISSING, ART87_CASE_MISSING, PAYMENT_OVERDUE, ONLY_ADMIN (more may come: show an unknown code as it is)."
+          items:
+            type: string
+        confirmed_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        cancelled_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        events:
+          type: array
+          description: The history, oldest first; empty in lists.
+          items:
+            $ref: "#/components/schemas/ExitCaseEvent"
+    ExitCasePage:
+      type: object
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExitCase"
+        page:
+          $ref: "#/components/schemas/PageInfo"
+    ExitCaseInput:
+      type: object
+      description: A new exit case.
+      required: [employee_id, initiated_by, legal_reason, notice_date, last_working_day]
+      properties:
+        employee_id:
+          type: string
+          format: uuid
+        initiated_by:
+          $ref: "#/components/schemas/ExitInitiatedBy"
+        legal_reason:
+          $ref: "#/components/schemas/ExitLegalReason"
+        notice_date:
+          $ref: "#/components/schemas/CivilDate"
+        last_working_day:
+          $ref: "#/components/schemas/CivilDate"
+        internal_reason:
+          type: [string, "null"]
+          description: Up to 200 characters, HR only.
+        rehire_eligible:
+          type: [boolean, "null"]
+        resignation_submitted_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+          description: Required for a resignation; never in the future.
+        deferred_until:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+          description: "Resignation only: acceptance deferred to this day (at most 60 days after submission), with `deferral_reason` (10–500 characters)."
+        deferral_reason:
+          type: [string, "null"]
+        objection_heard_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+          description: DISMISSAL_ART_80 only.
+        consent_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+          description: MUTUAL_AGREEMENT or a resignation only.
+        art87_case:
+          oneOf:
+            - $ref: "#/components/schemas/ExitArt87Case"
+            - type: "null"
+          description: RESIGNATION_FULL_AWARD only, with `art87_date`.
+        art87_date:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+        notice_days:
+          type: [integer, "null"]
+          format: int32
+          description: A longer notice agreed in the contract (never shorter than the law's).
+        takeover_employee_id:
+          type: [string, "null"]
+          format: uuid
+        access_ends:
+          oneOf:
+            - $ref: "#/components/schemas/ExitAccessEnds"
+            - type: "null"
+          description: Default END_OF_LAST_DAY.
+      additionalProperties: false
+    ExitCasePatch:
+      type: object
+      description: "A change of an open case: only the fields sent change; a nullable field sent as null is cleared."
+      required: [version]
+      properties:
+        version:
+          type: integer
+          format: int32
+          description: The version read.
+        initiated_by:
+          oneOf:
+            - $ref: "#/components/schemas/ExitInitiatedBy"
+            - type: "null"
+        legal_reason:
+          oneOf:
+            - $ref: "#/components/schemas/ExitLegalReason"
+            - type: "null"
+        notice_date:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+        last_working_day:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+        access_ends:
+          oneOf:
+            - $ref: "#/components/schemas/ExitAccessEnds"
+            - type: "null"
+        internal_reason:
+          type: [string, "null"]
+        rehire_eligible:
+          type: [boolean, "null"]
+        resignation_submitted_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+        deferred_until:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+        deferral_reason:
+          type: [string, "null"]
+        objection_heard_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+        consent_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+        art87_case:
+          oneOf:
+            - $ref: "#/components/schemas/ExitArt87Case"
+            - type: "null"
+        art87_date:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+        notice_days:
+          type: [integer, "null"]
+          format: int32
+        takeover_employee_id:
+          type: [string, "null"]
+          format: uuid
+      additionalProperties: false
+    ExitConfirmInput:
+      type: object
+      description: Confirm a DRAFT case.
+      required: [version]
+      properties:
+        version:
+          type: integer
+          format: int32
+      additionalProperties: false
+    ExitCancelInput:
+      type: object
+      description: Cancel an open case.
+      required: [version, reason]
+      properties:
+        version:
+          type: integer
+          format: int32
+        reason:
+          $ref: "#/components/schemas/ExitCancelReason"
+        note:
+          type: [string, "null"]
+          description: Up to 500 characters.
+      additionalProperties: false
+    # --- end T-0152 S1 -------------------------------------------------------------------------

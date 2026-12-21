@@ -283,3 +283,20 @@ effect on service (Q9).
   §6–§7 (official texts read 2026-12-07 / 2026-12-17); code read at 9a99a689 (migrations ≤ 0069). Slices S1–S6, rules
   R1–R13, 13 exit reasons from the law, open questions Q8 Q16–Q19 Q21 Q22 + Q-E1..Q-E5. The claude-ux spec part is
   folded into S6 review. Docs only; nothing built or run.
+- 2026-12-21 claude-backend: S1 built on branch task/T-0152-s1-exit-case (worktree `.claude/worktrees/t0152-s1`), migration
+  0074 (number given by claude-orch; merges after 0070–0073; claude-db sign-off needed). Choices inside the slice (review them):
+  (a) the case → settlement link lives ONCE, in `eos_settlements.exit_case_id` (no `exit_cases.settlement_id`: no circular FK;
+  a case may have a cancelled and a new settlement); (b) "a new rules version for existing companies" is done on READ:
+  `EosRules::complete_awards` gives a version stored with 8 types the law's policy for the 5 new ones and flags it
+  `needs_verification` (eos_rules is append-only; a POST of a version with fewer types is completed the same way);
+  (c) "admin" in R11 = the company-wide OWNER role (the role that manages roles), 409 `employee_id` LAST_ADMIN, advisory
+  owner-set lock shared with role removal; (d) a sent settlement (PENDING_APPROVAL) blocks a moved last day / reason and a
+  cancel with 409 SETTLEMENT_PENDING (take the approval request back first) — the automatic PENDING → DRAFT of R13 needs an
+  engine call and is left to a later slice; (e) a DRAFT case may be cancelled after its last day (nothing was planned), an
+  IN_PROGRESS one not (AFTER_LAST_DAY); (f) cancel takes a code `reason` (WITHDRAWN / DECIDED_OTHERWISE / ENTERED_IN_ERROR)
+  + optional `note`; (g) open questions Q-E1..Q-E5 are named constants in `crates/eos/src/exit_rules.rs`; (h) contract type
+  is read from `people::overview::facts` (current contract), no people change. Outside the lock list, additive: `access::roles::
+  is_only_active_owner`, two `access/catalog.rs` rows, `reports/src/request_words.rs` words of the 5 new types, db
+  `TENANT_TABLES`, `tests/isolation` registry/fixture/probe value, restore-drill seed, `bins/api/src/routes.rs`. For claude-web
+  (S6): names of `eos.exit.*` in `packages/i18n/locales/*/roles.json` and labels of the 5 new `TerminationType` values.
+

@@ -409,7 +409,7 @@ async fn an_article_80_dismissal_needs_the_objection_date() {
     )
     .await
     .unwrap_err();
-    assert_eq!(refused.code, ErrorCode::Validation);
+    assert_eq!(refused.code, ErrorCode::ValidationFailed);
     assert_eq!(codes(&refused), one("objection_heard_on", "REQUIRED"));
     // The database refuses the same move on its own (CHECK exit_cases_art80_objection).
     assert_eq!(

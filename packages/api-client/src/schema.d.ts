@@ -1634,6 +1634,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/eos/exit-cases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listExitCases"];
+        put?: never;
+        post: operations["createExitCase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/eos/exit-cases/{case_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getExitCase"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["updateExitCase"];
+        trace?: never;
+    };
+    "/v1/eos/exit-cases/{case_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["cancelExitCase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/eos/exit-cases/{case_id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["confirmExitCase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/eos/rules": {
         parameters: {
             query?: never;
@@ -4052,6 +4116,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["listEmploymentEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/employees/{employee_id}/exit-case": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getEmployeeExitCase"];
         put?: never;
         post?: never;
         delete?: never;
@@ -9654,6 +9734,211 @@ export interface components {
             /** @description Limits of work reasons; only when work reasons are allowed. */
             work: components["schemas"]["ExcuseReasonLimits"] | null;
         };
+        /**
+         * @description When the leaver's access to this company ends (slice 4 acts on it).
+         * @enum {string}
+         */
+        ExitAccessEnds: "END_OF_LAST_DAY" | "ON_CONFIRM";
+        /**
+         * @description The Art. 87 case of a full-award resignation: MARRIAGE (6 months), BIRTH (3 months), FORCE_MAJEURE.
+         * @enum {string}
+         */
+        ExitArt87Case: "MARRIAGE" | "BIRTH" | "FORCE_MAJEURE";
+        /** @description Cancel an open case. */
+        ExitCancelInput: {
+            /** @description Up to 500 characters. */
+            note?: string | null;
+            reason: components["schemas"]["ExitCancelReason"];
+            /** Format: int32 */
+            version: number;
+        };
+        /**
+         * @description Why a case was cancelled; WITHDRAWN = the worker withdrew his resignation within 7 days (Art. 79 bis).
+         * @enum {string}
+         */
+        ExitCancelReason: "WITHDRAWN" | "DECIDED_OTHERWISE" | "ENTERED_IN_ERROR";
+        /** @description An exit case with what the rules compute from it. */
+        ExitCase: {
+            access_ends: components["schemas"]["ExitAccessEnds"];
+            art87_case: components["schemas"]["ExitArt87Case"] | null;
+            art87_date: components["schemas"]["CivilDate"] | null;
+            /** @description The Labour Law articles of the reason, e.g. "74(3 bis), 79 bis, 85". */
+            articles: string;
+            cancel_note: string | null;
+            cancel_reason: components["schemas"]["ExitCancelReason"] | null;
+            cancelled_at: components["schemas"]["Timestamp"] | null;
+            confirmed_at: components["schemas"]["Timestamp"] | null;
+            /** @description The worker's written consent (mutual agreement; an early release from his notice). */
+            consent_on: components["schemas"]["CivilDate"] | null;
+            created_at: components["schemas"]["Timestamp"];
+            /** @description Art. 79 bis: a resignation without a reply counts as accepted on this day (day 30, or the deferral date). Null unless a resignation. */
+            deemed_accepted_on: components["schemas"]["CivilDate"] | null;
+            deferral_reason: string | null;
+            deferred_until: components["schemas"]["CivilDate"] | null;
+            due_by: components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            employee_id: string;
+            /** @description The history, oldest first; empty in lists. */
+            events: components["schemas"]["ExitCaseEvent"][];
+            /** Format: uuid */
+            id: string;
+            initiated_by: components["schemas"]["ExitInitiatedBy"];
+            /** @description HR only (≤ 200); null in lists and for anyone else. */
+            internal_reason: string | null;
+            last_working_day: components["schemas"]["CivilDate"];
+            legal_reason: components["schemas"]["ExitLegalReason"];
+            notice_date: components["schemas"]["CivilDate"];
+            /**
+             * Format: int32
+             * @description A longer notice agreed in the contract; null = the law's notice.
+             */
+            notice_days: number | null;
+            /**
+             * Format: int32
+             * @description `last_working_day − notice_date + 1`.
+             */
+            notice_given_days: number;
+            /** @description Who owed the notice; null = no notice under this reason or contract. */
+            notice_owed_by: components["schemas"]["ExitNoticeSide"] | null;
+            /**
+             * Format: int32
+             * @description Art. 75: 30 days from the employee, 60 from the employer (indefinite contract, read as monthly pay), none on a fixed term or without notice; or the longer `notice_days`.
+             */
+            notice_required_days: number;
+            /**
+             * Format: int32
+             * @description `notice_required_days − notice_given_days`, at least 0 (Art. 76: paid by whoever owed it).
+             */
+            notice_shortfall_days: number;
+            /** @description Art. 80: the day the worker was told and could answer (required to confirm a dismissal). */
+            objection_heard_on: components["schemas"]["CivilDate"] | null;
+            /** @description null = not said. */
+            rehire_eligible: boolean | null;
+            resignation_submitted_on: components["schemas"]["CivilDate"] | null;
+            /**
+             * Format: uuid
+             * @description The settlement the case made (open first, else the latest); null before confirmation.
+             */
+            settlement_id: string | null;
+            settlement_status: components["schemas"]["SettlementStatus"] | null;
+            settlement_type: components["schemas"]["TerminationType"];
+            status: components["schemas"]["ExitCaseStatus"];
+            /**
+             * Format: uuid
+             * @description Who takes over his team and roles on the last day (slice 4); null = his own manager.
+             */
+            takeover_employee_id: string | null;
+            /**
+             * Format: int32
+             * @description Send it back with every change (409 STALE_VERSION when another change came first).
+             */
+            version: number;
+            /** @description NO_CONTRACT, MONTHLY_PAY_ASSUMED, JOB_SEARCH_DAY, NOTICE_PAY_OWED, NOTICE_OWED_BY_EMPLOYEE, RELEASED_BY_CONSENT, NOTICE_AND_COMPENSATION_BOTH, OBJECTION_DATE_MISSING, CONSENT_DATE_MISSING, ART87_CASE_MISSING, PAYMENT_OVERDUE, ONLY_ADMIN (more may come: show an unknown code as it is). */
+            warnings: string[];
+            /** @description Art. 79 bis: the last day the worker may withdraw (unless accepted before). Null unless a resignation. */
+            withdrawal_open_until: components["schemas"]["CivilDate"] | null;
+        };
+        /** @description One row of a case's history. */
+        ExitCaseEvent: {
+            /**
+             * Format: uuid
+             * @description Who did it; null = the system.
+             */
+            actor_membership_id: string | null;
+            /** @description `{field: {"from": …, "to": …}}` for dates, reason, codes and status; a changed free text shows as `{"changed": true}` only. */
+            changes: Record<string, never>;
+            created_at: components["schemas"]["Timestamp"];
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["ExitCaseEventKind"];
+        };
+        /** @enum {string} */
+        ExitCaseEventKind: "CREATED" | "CHANGED" | "CONFIRMED" | "CANCELLED";
+        /** @description A new exit case. */
+        ExitCaseInput: {
+            /** @description Default END_OF_LAST_DAY. */
+            access_ends?: components["schemas"]["ExitAccessEnds"] | null;
+            /** @description RESIGNATION_FULL_AWARD only, with `art87_date`. */
+            art87_case?: components["schemas"]["ExitArt87Case"] | null;
+            art87_date?: components["schemas"]["CivilDate"] | null;
+            /** @description MUTUAL_AGREEMENT or a resignation only. */
+            consent_on?: components["schemas"]["CivilDate"] | null;
+            deferral_reason?: string | null;
+            /** @description Resignation only: acceptance deferred to this day (at most 60 days after submission), with `deferral_reason` (10–500 characters). */
+            deferred_until?: components["schemas"]["CivilDate"] | null;
+            /** Format: uuid */
+            employee_id: string;
+            initiated_by: components["schemas"]["ExitInitiatedBy"];
+            /** @description Up to 200 characters, HR only. */
+            internal_reason?: string | null;
+            last_working_day: components["schemas"]["CivilDate"];
+            legal_reason: components["schemas"]["ExitLegalReason"];
+            notice_date: components["schemas"]["CivilDate"];
+            /**
+             * Format: int32
+             * @description A longer notice agreed in the contract (never shorter than the law's).
+             */
+            notice_days?: number | null;
+            /** @description DISMISSAL_ART_80 only. */
+            objection_heard_on?: components["schemas"]["CivilDate"] | null;
+            rehire_eligible?: boolean | null;
+            /** @description Required for a resignation; never in the future. */
+            resignation_submitted_on?: components["schemas"]["CivilDate"] | null;
+            /** Format: uuid */
+            takeover_employee_id?: string | null;
+        };
+        ExitCasePage: {
+            items: components["schemas"]["ExitCase"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @description A change of an open case: only the fields sent change; a nullable field sent as null is cleared. */
+        ExitCasePatch: {
+            access_ends?: components["schemas"]["ExitAccessEnds"] | null;
+            art87_case?: components["schemas"]["ExitArt87Case"] | null;
+            art87_date?: components["schemas"]["CivilDate"] | null;
+            consent_on?: components["schemas"]["CivilDate"] | null;
+            deferral_reason?: string | null;
+            deferred_until?: components["schemas"]["CivilDate"] | null;
+            initiated_by?: components["schemas"]["ExitInitiatedBy"] | null;
+            internal_reason?: string | null;
+            last_working_day?: components["schemas"]["CivilDate"] | null;
+            legal_reason?: components["schemas"]["ExitLegalReason"] | null;
+            notice_date?: components["schemas"]["CivilDate"] | null;
+            /** Format: int32 */
+            notice_days?: number | null;
+            objection_heard_on?: components["schemas"]["CivilDate"] | null;
+            rehire_eligible?: boolean | null;
+            resignation_submitted_on?: components["schemas"]["CivilDate"] | null;
+            /** Format: uuid */
+            takeover_employee_id?: string | null;
+            /**
+             * Format: int32
+             * @description The version read.
+             */
+            version: number;
+        };
+        /** @enum {string} */
+        ExitCaseStatus: "DRAFT" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
+        /** @description Confirm a DRAFT case. */
+        ExitConfirmInput: {
+            /** Format: int32 */
+            version: number;
+        };
+        /**
+         * @description Who ended the employment.
+         * @enum {string}
+         */
+        ExitInitiatedBy: "EMPLOYEE" | "EMPLOYER" | "BOTH" | "NONE";
+        /**
+         * @description The legal reason of an exit (Labour Law Arts. 53–54, 74–81, 87).
+         * @enum {string}
+         */
+        ExitLegalReason: "RESIGNATION" | "RESIGNATION_FULL_AWARD" | "EMPLOYEE_LEAVES_ART_81" | "EMPLOYER_WITH_NOTICE" | "EMPLOYER_NO_VALID_REASON" | "DISMISSAL_ART_80" | "PROBATION" | "MUTUAL_AGREEMENT" | "FIXED_TERM_END" | "RETIREMENT" | "FORCE_MAJEURE" | "CLOSURE" | "DEATH_OR_INCAPACITY";
+        /**
+         * @description Who owes notice: EMPLOYEE (a shortfall is his debt, Art. 76), EMPLOYER (a shortfall is paid to the worker), AGREED (mutual agreement).
+         * @enum {string}
+         */
+        ExitNoticeSide: "EMPLOYEE" | "EMPLOYER" | "AGREED";
         /** @description A document in the expiry list (no number). */
         ExpiringDocument: {
             /**
@@ -17067,7 +17352,7 @@ export interface components {
          * @description Why the employment ends.
          * @enum {string}
          */
-        TerminationType: "CONTRACT_END" | "EMPLOYER_TERMINATION" | "ART_80_DISMISSAL" | "ART_81_EMPLOYEE_EXIT" | "RESIGNATION" | "RETIREMENT" | "DEATH" | "FORCE_MAJEURE";
+        TerminationType: "CONTRACT_END" | "EMPLOYER_TERMINATION" | "ART_80_DISMISSAL" | "ART_81_EMPLOYEE_EXIT" | "RESIGNATION" | "RETIREMENT" | "DEATH" | "FORCE_MAJEURE" | "RESIGNATION_ART_87" | "ART_77_UNLAWFUL" | "PROBATION" | "MUTUAL_AGREEMENT" | "CLOSURE";
         /** @description A named attendance policy (T-0237). Exactly the rules of its kind are set. */
         TimePolicy: {
             /** @description Covers every employee; then `org_unit_ids` and `employee_ids` are empty. */
@@ -21671,6 +21956,211 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PenaltyProposal"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listExitCases: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                employee_id?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                status?: "DRAFT" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Exit cases, newest first (no internal reason, no history). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExitCasePage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createExitCase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExitCaseInput"];
+            };
+        };
+        responses: {
+            /** @description The new DRAFT case with its notice, payment deadline and warnings (409 OPEN_CASE when the employee has an open case). */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExitCase"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getExitCase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The case with its history. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExitCase"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateExitCase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExitCasePatch"];
+            };
+        };
+        responses: {
+            /** @description The changed case; a new reason or last day of a confirmed case recalculates its settlement draft (409 STALE_VERSION, NOT_OPEN, SETTLEMENT_PENDING). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExitCase"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    cancelExitCase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExitCancelInput"];
+            };
+        };
+        responses: {
+            /** @description The case CANCELLED, its settlement draft too (409 AFTER_LAST_DAY, ALREADY_ACCEPTED, WITHDRAWAL_CLOSED, SETTLEMENT_PENDING, SETTLEMENT_CONFIRMED). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExitCase"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    confirmExitCase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExitConfirmInput"];
+            };
+        };
+        responses: {
+            /** @description The case IN_PROGRESS with its settlement draft (400 a date the reason needs; 409 LAST_ADMIN, OPEN_SETTLEMENT, STALE_VERSION, NOT_DRAFT). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExitCase"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -27745,6 +28235,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EmploymentEventList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getEmployeeExitCase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The employee's open exit case with its history (404 when there is none). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExitCase"];
                 };
             };
             /** @description Any error, in the standard error format. */
