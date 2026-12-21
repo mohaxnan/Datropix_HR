@@ -55,4 +55,7 @@ the people lock, so keying by tenant inside `fieldDefinitions.ts` is simpler). A
   signed-in session (`useOptionalSession`); a different scope never reads the entry, it replaces it; `useApiLoad` depends on the
   scope, so a switch re-reads. Two tests: scope A → B → A reads 3 times; add-employee form after a switch shows B's field, not A's.
   CI run 50724475894 on that head: typecheck green, `fieldsCreate.test.tsx` 12/12, node 143 files green. **B1 closed.**
-- Verdict: **APPROVE**. Branch updated with main (#591, docs only) → CI green on the new head, then merged (merge commit).
+- Verdict: **APPROVE** of `36b9137e` (CI fully green on it).
+- NOT merged yet: main then gained #591 (docs only). `gh pr update-branch` made merge commit `3161ad5b` with the account's
+  personal e-mail → `commit-identity` red. Replacing it needs a force-push (blocked in my session). Needs: reset the branch to
+  `36b9137e`, merge origin/main with the noreply identity, push; then merge #584 once CI is green.
