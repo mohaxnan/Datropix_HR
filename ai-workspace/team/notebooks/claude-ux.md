@@ -154,7 +154,39 @@
   the word «مُرحَّل» belongs to deductions moved by a legal limit, never to a salary. The bank file must leave out who was paid.
   Waits for the Owner: O1 (hold: approval or notice), O2 (anybody paid in cash?). Neither stops slice 1.
 
+- 2026-12-21 T-0242: build-ready card `tasks/active/T-0242_self-punch-parity.md` (self check-in/out). Slices S1 fences +
+  location policies (5 modes as a new `time_policies` kind PUNCH_LOCATION) + groups + overrides, S2 the punch + place of a
+  shift, S3 device binding (hash of an app key, company chain for `time.device_binding`), S4 retention; W1 HR settings, W2
+  employee punch (browser geolocation), W3 HR views; M1 phone (Phase 5). Owner O1 map tiles, O2 web punch, O3 180 days.
+  Core idea: a punch inside a fence keeps no coordinates; the location id is the proof.
+  Tip: today `work_locations` has no coordinates and `time_shift_assignments` no place; `time_punches.source` is MANUAL/IMPORT.
+
+- 2026-12-21 T-0243: web card `tasks/active/T-0243_employee-list-and-groups-web.md` for T-0239 (list) + T-0240 (groups 2).
+  W1 cards/states/filters/sort/paging, W2 protected columns + download, W3 saved views, W4 managers + UNDER_EMPLOYEE +
+  CUSTOM_FIELD + summary, W5 salary (waits S1 pay column). Server asks S1–S6. T-0210 still locks web/src/modules/people/**.
+  Tip: counts DOCUMENTS / never-signed-in count only people at work → the card filter must add employment_state=ACTIVE.
+  Tip: list 403 on `columns` names no column → offer protected columns from can() + the page's `limited`.
+
+- 2026-12-21 T-0242 fold: PDPL note + security design review folded into the slices (branch `docs/T-0242-fold-reviews`).
+  Build order now S1 → S4 → S2 → S3; S4 = privacy parts (notice acks, legal holds from discipline records, data-map seed,
+  retention setting 30–180). New card T-0245 (session client kind WEB / MOBILE_APP from the OIDC client). Owner O4 = app
+  attestation. Core ideas: notice acknowledgement is NOT consent (no withdraw, button «اطلعت»); channel and device gate come
+  from the session, never the client; idempotency key unique per employee.
+  Tip: no privacy crate, consent table or data-map code exists yet — only `files.legal_hold` (0040); discipline objections
+  (`discipline_objections`, 0030) are the closest thing to a grievance record.
+
+- 2026-12-21 T-0173 S0: notification e-mail texts as minijinja templates `specs/ux/email-templates/` (subject / body.txt /
+  body.html shared, text catalog per language in `ar|en/_strings.j2`, dynamic `{% import lang ~ "/_strings.j2" %}`) + screen
+  copy spec `specs/ux/17-email-notifications.md` (settings, log, my choices, refusals incl. E9). Decisions D1–D6 in the spec.
+  Tip: the minijinja Python wheel (pip download minijinja==3.1.0 into a scratch venv) renders with the same engine as the
+  Rust crate: auto-escape follows the `.html.j2` name, `/` is escaped as `&#x2f;`. Scratchpad is wiped on restart.
+  Tip: Arabic CLDR plural in a template = `n % 100` ranges (3–10 few, 11–99 many); 101/102 are `other`.
+
 ## 8. Messages from orch
+- 2026-12-21 T-0173 S0 email texts (Arabic first, templates, settings copy, E9 refusal); docs PR, merge if CI green.
+- 2026-12-21 fold the PDPL + security reviews into T-0242 slices, new card T-0245, O4; docs PR, merge if CI green.
+- 2026-12-21 T-0243 card (list + groups web) on main 130619ce: docs only, own worktree, PR, merge if CI green.
+- 2026-12-21 T-0242 card (self-punch parity) on main 9a99a689: docs only, own worktree, PR, merge myself if CI green.
 - 2026-12-12 wave-1 parity specs (Owner: "demo of a demo" → depth first): one spec per card in specs/ux, cards
   T-0143…T-0147 in backlog, commit per spec, push once, one PR, don't merge, decide defaults and record them.
 - 2026-12-07 named session created; assigned UX review of T-0011 (PR #4).

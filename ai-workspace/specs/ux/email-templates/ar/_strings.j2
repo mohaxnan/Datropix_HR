@@ -1,0 +1,116 @@
+{#- Arabic text catalog for notification e-mails (T-0173 S0). Copy source: specs/ux/17-email-notifications.md.
+    Closed catalog: every line is fixed text plus, at most, a count, the company display name, the product name
+    and links (rule E1). Never add a parameter here that comes from a notification's params or entity.
+    Arabic plural categories (CLDR): 0 zero · 1 one · 2 two · n%100 in 3..10 few · n%100 in 11..99 many · rest other.
+    "#" in a form is replaced by the count (Western digits). -#}
+
+{%- macro pl(n, one, two, few, many, other, zero="") -%}
+{%- set m = n % 100 -%}
+{%- if n == 0 and zero -%}{{ zero }}
+{%- elif n == 1 -%}{{ one|replace("#", n|string) }}
+{%- elif n == 2 -%}{{ two|replace("#", n|string) }}
+{%- elif m >= 3 and m <= 10 -%}{{ few|replace("#", n|string) }}
+{%- elif m >= 11 and m <= 99 -%}{{ many|replace("#", n|string) }}
+{%- else -%}{{ other|replace("#", n|string) }}
+{%- endif -%}
+{%- endmacro -%}
+
+{#- One notice of one kind: used as the subject and heading of a single-notice e-mail. -#}
+{%- macro kind_one(code) -%}
+{%- if code == "APPROVAL_WAITING" -%}طلب موافقة جديد بانتظار قرارك
+{%- elif code == "APPROVAL_REMINDER" -%}تذكير: طلب موافقة ما زال بانتظار قرارك
+{%- elif code == "REQUEST_APPROVED" -%}تمت الموافقة على طلب
+{%- elif code == "REQUEST_REJECTED" -%}لم تتم الموافقة على طلب
+{%- elif code == "LETTER_READY" -%}خطاب جاهز للتنزيل
+{%- elif code == "PAYSLIP_AVAILABLE" -%}قسيمة راتب جديدة متاحة
+{%- elif code == "TASK_DUE_TODAY" -%}مهمة مستحقة اليوم
+{%- elif code == "TASK_OVERDUE" -%}مهمة متأخرة
+{%- elif code == "DOCUMENT_EXPIRING" -%}قرب انتهاء صلاحية مستند
+{%- else -%}إشعار جديد
+{%- endif -%}
+{%- endmacro -%}
+
+{#- A count of one kind: one line of a grouped e-mail or digest. -#}
+{%- macro kind_line(code, n) -%}
+{%- if code == "APPROVAL_WAITING" -%}{{ pl(n, "طلب موافقة واحد بانتظار قرارك", "طلبا موافقة بانتظار قرارك", "# طلبات موافقة بانتظار قرارك", "# طلب موافقة بانتظار قرارك", "# طلب موافقة بانتظار قرارك") }}
+{%- elif code == "APPROVAL_REMINDER" -%}{{ pl(n, "تذكير: طلب موافقة واحد ما زال بانتظار قرارك", "تذكير: طلبا موافقة ما زالا بانتظار قرارك", "تذكير: # طلبات موافقة ما زالت بانتظار قرارك", "تذكير: # طلب موافقة ما زالت بانتظار قرارك", "تذكير: # طلب موافقة ما زالت بانتظار قرارك") }}
+{%- elif code == "REQUEST_APPROVED" -%}{{ pl(n, "تمت الموافقة على طلب واحد", "تمت الموافقة على طلبين", "تمت الموافقة على # طلبات", "تمت الموافقة على # طلباً", "تمت الموافقة على # طلب") }}
+{%- elif code == "REQUEST_REJECTED" -%}{{ pl(n, "لم تتم الموافقة على طلب واحد", "لم تتم الموافقة على طلبين", "لم تتم الموافقة على # طلبات", "لم تتم الموافقة على # طلباً", "لم تتم الموافقة على # طلب") }}
+{%- elif code == "LETTER_READY" -%}{{ pl(n, "خطاب واحد جاهز للتنزيل", "خطابان جاهزان للتنزيل", "# خطابات جاهزة للتنزيل", "# خطاباً جاهزاً للتنزيل", "# خطاب جاهز للتنزيل") }}
+{%- elif code == "PAYSLIP_AVAILABLE" -%}{{ pl(n, "قسيمة راتب واحدة جديدة متاحة", "قسيمتا راتب جديدتان متاحتان", "# قسائم رواتب جديدة متاحة", "# قسيمة راتب جديدة متاحة", "# قسيمة راتب جديدة متاحة") }}
+{%- elif code == "TASK_DUE_TODAY" -%}{{ pl(n, "مهمة واحدة مستحقة اليوم", "مهمتان مستحقتان اليوم", "# مهام مستحقة اليوم", "# مهمة مستحقة اليوم", "# مهمة مستحقة اليوم") }}
+{%- elif code == "TASK_OVERDUE" -%}{{ pl(n, "مهمة واحدة متأخرة", "مهمتان متأخرتان", "# مهام متأخرة", "# مهمة متأخرة", "# مهمة متأخرة") }}
+{%- elif code == "DOCUMENT_EXPIRING" -%}{{ pl(n, "قرب انتهاء صلاحية مستند واحد", "قرب انتهاء صلاحية مستندين", "قرب انتهاء صلاحية # مستندات", "قرب انتهاء صلاحية # مستنداً", "قرب انتهاء صلاحية # مستند") }}
+{%- else -%}{{ pl(n, "إشعار جديد واحد", "إشعاران جديدان", "# إشعارات جديدة", "# إشعاراً جديداً", "# إشعار جديد") }}
+{%- endif -%}
+{%- endmacro -%}
+
+{%- macro total_line(n) -%}{{ pl(n, "إشعار جديد واحد", "إشعاران جديدان", "# إشعارات جديدة", "# إشعاراً جديداً", "# إشعار جديد") }}{%- endmacro -%}
+
+{%- macro needs_action(kinds) -%}
+{%- for k in kinds if k.code in ["APPROVAL_WAITING", "APPROVAL_REMINDER"] -%}{%- if loop.first -%}yes{%- endif -%}{%- endfor -%}
+{%- endmacro -%}
+
+{#- Subject. The company name always comes last, after " · ", so a Latin company name cannot reorder the Arabic. -#}
+{%- macro subject(purpose, period, kinds, total, company) -%}
+{%- if purpose == "TEST" -%}رسالة تجربة لإعدادات البريد
+{%- elif purpose == "DIGEST" -%}{%- if period == "WEEKLY" -%}ملخصك الأسبوعي{%- else -%}ملخصك اليومي{%- endif -%}: {{ total_line(total) }}
+{%- elif kinds|length == 1 and total == 1 -%}{{ kind_one(kinds[0].code) }}
+{%- elif kinds|length == 1 -%}{{ kind_line(kinds[0].code, kinds[0].n) }}
+{%- elif needs_action(kinds) -%}إجراء مطلوب: {{ total_line(total) }}
+{%- else -%}{{ total_line(total) }}
+{%- endif %} · {{ company }}
+{%- endmacro -%}
+
+{%- macro heading(purpose, period, kinds, total) -%}
+{%- if purpose == "TEST" -%}رسالة تجربة
+{%- elif purpose == "DIGEST" -%}{%- if period == "WEEKLY" -%}ملخص إشعاراتك الأسبوعي{%- else -%}ملخص إشعاراتك اليومي{%- endif -%}
+{%- elif kinds|length == 1 and total == 1 -%}{{ kind_one(kinds[0].code) }}
+{%- elif kinds|length == 1 -%}{{ kind_line(kinds[0].code, kinds[0].n) }}
+{%- else -%}{{ total_line(total) }}
+{%- endif -%}
+{%- endmacro -%}
+
+{%- macro intro(purpose, kinds, total, company) -%}
+{%- if purpose == "TEST" -%}إذا وصلتك هذه الرسالة فإعدادات خادم البريد في {{ company }} تعمل كما يجب. لا يلزم أي إجراء آخر.
+{%- elif purpose == "DIGEST" -%}منذ الملخص السابق وصلتك هذه الإشعارات في {{ company }}:
+{%- elif kinds|length == 1 and total == 1 -%}لديك إشعار جديد في {{ company }}.
+{%- elif kinds|length == 1 -%}لديك إشعارات جديدة في {{ company }}.
+{%- else -%}وصلتك هذه الإشعارات الجديدة في {{ company }}:
+{%- endif -%}
+{%- endmacro -%}
+
+{%- macro privacy() -%}لا يحتوي هذا البريد على أي تفاصيل شخصية؛ تظهر التفاصيل بعد تسجيل الدخول فقط.{%- endmacro -%}
+
+{%- macro action(purpose, kinds, total) -%}
+{%- if purpose == "TEST" -%}فتح إعدادات البريد
+{%- elif purpose == "NOTICE" and kinds|length == 1 and total == 1 -%}فتح الإشعار
+{%- else -%}فتح الإشعارات
+{%- endif -%}
+{%- endmacro -%}
+
+{%- macro link_fallback() -%}إذا لم يعمل الزر، انسخ هذا العنوان والصقه في المتصفح:{%- endmacro -%}
+
+{#- Footer: why you got this, how to change it, safety, sender. -#}
+{%- macro reason(purpose, mode, company) -%}
+{%- if purpose == "TEST" -%}طُلبت هذه الرسالة من صفحة إعدادات البريد في {{ company }} باستخدام حسابك. إذا لم تطلبها فأبلغ مدير الموارد البشرية في شركتك.
+{%- elif mode == "OFF" -%}رسائل البريد متوقفة في تفضيلاتك، لكن {{ company }} تجعل طلبات الموافقة إلزامية بالبريد حتى لا يتأخر أي قرار؛ لذلك تصلك هذه الرسائل وحدها.
+{%- elif purpose == "DIGEST" and mode == "WEEKLY" -%}وصلك هذا البريد لأن الإشعارات بالبريد مفعّلة في {{ company }} واخترت استلامها في ملخص أسبوعي.
+{%- elif purpose == "DIGEST" -%}وصلك هذا البريد لأن الإشعارات بالبريد مفعّلة في {{ company }} واخترت استلامها في ملخص يومي.
+{%- else -%}وصلك هذا البريد لأن الإشعارات بالبريد مفعّلة في {{ company }}.
+{%- endif -%}
+{%- endmacro -%}
+
+{%- macro change() -%}لتغيير طريقة استلام البريد أو لغته أو لإيقافه:{%- endmacro -%}
+
+{%- macro change_link_text() -%}تفضيلات البريد{%- endmacro -%}
+
+{%- macro safety() -%}لا يطلب منك هذا البريد أي كلمة مرور أو رمز تحقق.{%- endmacro -%}
+
+{%- macro replies(has_reply_to, company) -%}
+{%- if has_reply_to -%}يمكنك الرد على هذا البريد للتواصل مع {{ company }}.
+{%- else -%}هذه رسالة آلية؛ لا تُقرأ الردود عليها.
+{%- endif -%}
+{%- endmacro -%}
+
+{%- macro sender(product, company) -%}أُرسلت عبر {{ product }} نيابةً عن {{ company }}.{%- endmacro -%}
