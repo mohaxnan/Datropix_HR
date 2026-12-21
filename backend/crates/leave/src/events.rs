@@ -401,7 +401,7 @@ mod tests {
             start,
             plus(start, 29),
             30,
-            &[maternity.clone()],
+            std::slice::from_ref(&maternity),
         );
         assert_eq!(ok, None);
         let over = related_refusal(
@@ -435,7 +435,7 @@ mod tests {
             start,
             plus(start, 6),
             7,
-            &[maternity.clone()],
+            std::slice::from_ref(&maternity),
         );
         assert_eq!(top_up_only, None);
         let held = leave("maternity_unpaid", birth, start, plus(start, 6));
@@ -495,9 +495,9 @@ mod tests {
         let care = |start, others: &[Related]| {
             related_refusal("newborn_care", birth, start, plus(start, 29), 30, others)
         };
-        assert_eq!(care(day_after, &[maternity.clone()]), None);
+        assert_eq!(care(day_after, std::slice::from_ref(&maternity)), None);
         assert_eq!(
-            care(plus(day_after, 1), &[maternity.clone()]),
+            care(plus(day_after, 1), std::slice::from_ref(&maternity)),
             Some(("start_date", "NOT_AFTER_PREVIOUS"))
         );
         let extension = leave("maternity_unpaid", birth, day_after, plus(day_after, 29));
@@ -567,7 +567,7 @@ mod tests {
                 next,
                 plus(next, 20),
                 21,
-                &[iddah.clone()]
+                std::slice::from_ref(&iddah)
             ),
             None
         );
