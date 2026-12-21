@@ -1491,3 +1491,7 @@
 - 2026-12-21 PR #577 (T-0238 web: custom fields) @ 2f40333b: APPROVE + merged (1ad56ce6); card → done; q577-1..3.
   Lesson: for a list that sends a capped parameter (here 20 custom columns), check what the screen shows for the part
   past the cap — a silent «not recorded» column looks like missing data.
+- 2026-12-21: #581 (T-0239) APPROVE + merged `6aa56478`; #595 (T-0243 W1–W3) CHANGES REQUESTED — web typecheck vs
+  RecordedDate `birth_date` (mock :76, listCells :117); re-check item 1 only, then merge. Lessons: a branch checked out in
+  another worktree → merge on a new local branch and `git push origin HEAD:refs/heads/<branch>`; Bash calls >180 s are
+  moved to the background — poll in short sleeps; `gh` may fail on DNS right after a merge succeeded, so check state first.
