@@ -24,6 +24,7 @@ import { createGroupsHandlers } from './groupsHandlers';
 import { type FileDecision, type FilesDb, fileCounts } from './filesHandlers';
 import { overviewHandlers } from './employeeOverviewMock';
 import { createJobHandlers } from './jobChangeHandlers';
+import { countsFor, employeeViewsHandlers, listCells, listProblem, meetsListFilters, sorted } from './employeeListMock';
 import { MOCK_LEGAL_ENTITIES, type PeopleDb, createPeopleDb, employeeId } from './peopleData';
 
 /**
@@ -91,7 +92,8 @@ function matching(db: PeopleDb, params: URLSearchParams): Employee[] {
         is('work_location_id', db.job.places.get(e.id)) &&
         is('nationality', e.nationality) &&
         (!from || (end !== null && end >= from)) &&
-        (!to || (end !== null && end <= to))
+        (!to || (end !== null && end <= to)) &&
+        meetsListFilters(db, e, params)
       );
     })
     .sort((a, b) => a.employee_code.localeCompare(b.employee_code));
@@ -304,21 +306,37 @@ export function createPeopleHandlers(db: PeopleDb = createPeopleDb()): RequestHa
     ...createCustomFieldsHandlers(db.customFields, (id) => Boolean(find(id))),
     http.get('*/v1/people/employees', ({ request }) => {
       const url = new URL(request.url);
+      const refused = listProblem(db, url.searchParams);
+      if (refused) return refused;
       const asked = readListFields(db.customFields, url.searchParams);
       if (asked instanceof Response) return asked;
+      const columns = (url.searchParams.get('columns') ?? '').split(',');
       const found = matching(db, url.searchParams).filter((e) => meetsConditions(db.customFields, e.id, asked.conditions));
-      return HttpResponse.json(page(found.map((e) => ({ ...summary(db, e), custom_values: customValues(db.customFields, e.id, asked.columns) })), url));
+      const rows = found.map((e) => ({ ...summary(db, e), ...listCells(db, e, columns), custom_values: customValues(db.customFields, e.id, asked.columns) }));
+      return HttpResponse.json({ ...page(sorted(rows, url.searchParams), url), limited: !!db.list.limited });
     }),
-    // Plain text instead of a workbook: the codes of the people and the columns.
-    http.get('*/v1/people/employees/xlsx', ({ request }) => {
+    http.get('*/v1/people/employees/counts', ({ request }) => {
       const query = new URL(request.url).searchParams;
+      const refused = listProblem(db, query, { counts: true });
+      if (refused) return refused;
       const asked = readListFields(db.customFields, query);
       if (asked instanceof Response) return asked;
-      const codes = matching(db, query)
+      return HttpResponse.json(countsFor(db, matching(db, query).filter((e) => meetsConditions(db.customFields, e.id, asked.conditions)), query));
+    }),
+    // Plain text instead of a workbook: the columns, then the codes of the people in the list's order.
+    http.get('*/v1/people/employees/xlsx', ({ request }) => {
+      const query = new URL(request.url).searchParams;
+      const refused = listProblem(db, query);
+      if (refused) return refused;
+      const asked = readListFields(db.customFields, query);
+      if (asked instanceof Response) return asked;
+      const rows = matching(db, query)
         .filter((e) => meetsConditions(db.customFields, e.id, asked.conditions))
-        .map((e) => e.employee_code);
+        .map((e) => ({ ...summary(db, e), ...listCells(db, e, []) }));
+      const codes = sorted(rows, query).map((row) => row.employee_code);
       return new HttpResponse(new Blob([[query.get('columns'), ...codes].join('\n')], { type: 'text/plain' }));
     }),
+    ...employeeViewsHandlers(db),
     ...overviewHandlers(db),
     http.post('*/v1/people/employees', async ({ request }) => {
       const created = applyInput(db, (await request.json()) as EmployeeInput, null, employeeId(db.employees.length + 1000));

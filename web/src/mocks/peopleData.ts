@@ -7,6 +7,7 @@ import { type EmployeeFileDb, createEmployeeFileDb } from './employeeFileHandler
 import type { FilesDb } from './filesHandlers';
 import { type GroupsDb, createGroupsDb } from './groupsHandlers';
 import { type JobDb, createJobDb } from './jobChangeHandlers';
+import { type ListMockDb, createListMockDb } from './employeeListMock';
 import { syntheticIban } from './synthetic';
 
 /**
@@ -90,6 +91,8 @@ export interface PeopleDb {
   customFields: CustomFieldsDb;
   /** Employee groups (T-0172). */
   groups: GroupsDb;
+  /** The employee list's reader and saved views (T-0239). */
+  list: ListMockDb;
   today: string;
 }
 
@@ -260,6 +263,7 @@ export function createPeopleDb({ count = 32, today = todayCivilDate() }: { count
     drafts: { drafts: [], prints: [] },
     customFields: createCustomFieldsDb(employees.map((employee) => employee.id)),
     groups: createGroupsDb({ employees, orgUnits }),
+    list: createListMockDb(),
     today,
   };
 }

@@ -322,9 +322,9 @@ describe('the employee list', () => {
     expect(new URLSearchParams(window.location.search).get('custom_filters')).toBe(filter);
     expect(screen.getByRole('button', { name: 'تصفية أخرى (1)' })).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'نزّل القائمة Excel' }));
+    await user.click(screen.getByRole('button', { name: 'نزّل العرض الحالي (Excel)' }));
     expect(await screen.findByText('نُزّل الملف.')).toBeInTheDocument();
-    expect(files).toEqual([`?custom_filters=${filter}&custom_columns=${SIZE}&columns=NAME_AR,NAME_EN,EMPLOYEE_CODE,POSITION,ORG_UNIT,LEGAL_ENTITY,HIRE_DATE,STATUS`]);
+    expect(files).toEqual([`?custom_filters=${filter}&custom_columns=${SIZE}&columns=NAME_AR,NAME_EN,EMPLOYEE_CODE,POSITION,ORG_UNIT,LEGAL_ENTITY,HIRE_DATE,EMPLOYMENT_STATES`]);
     expect(save).toHaveBeenCalled();
   });
 

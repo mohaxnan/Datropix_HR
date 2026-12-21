@@ -6,7 +6,7 @@
 | Deliverable | Build-ready web slices W1–W5 for the servers of T-0239 (employee list) and T-0240 (groups slice 2) |
 | Role | card by claude-ux; builder claude-web |
 | Owner | claude-ux (card); each slice is claimed by claude-web |
-| Status | ACTIVE (card written; slices not started) |
+| Status | ACTIVE — W1–W3 claimed by claude-web 2026-12-21 (branch `task/T-0243-w1-w3-employee-list`, stacked on T-0239 #581); W4, W5 not started |
 | Priority | P1 (parity gap map 2026-12-20, items 1 and 3) |
 | Depends on | W1–W3: T-0239 merged (branch `task/T-0239-employee-list`, read at 7f7a7203). W4: T-0240 merged (branch `task/T-0240-groups-slice2`, WIP read at c79651dc). W5: a server addition that does not exist yet (see "What the servers must still add", S1). **Lock:** T-0210 (active) still holds `web/src/modules/people/**`; claude-orch narrows or closes it before W1 starts |
 | Reviewer | claude-qa (each slice); claude-ux signs the area (copy, RTL, accessibility) |
@@ -580,6 +580,7 @@ NOT_FOUND → `choiceGone`; `…conditions[j].ids` for UNDER_EMPLOYEE → `pickS
 | S3 | T-0239 before merge | Align the file's Arabic headers with the screen's terms (screen = the people.json words): HIRE_DATE «تاريخ المباشرة» (file says «تاريخ التعيين»), WORK_LOCATION «مكان العمل» (file «موقع العمل»), LEGAL_ENTITY: one word on both sides. "The file is what the screen shows" also for words. | nothing; quality |
 | S4 | T-0239 (nice to have) | A 403 on `columns` with `details: [{ field: "columns", code: "FORBIDDEN" }]` naming the codes refused, or a small `GET /v1/people/employees/columns` answering which columns this reader may ask for. Today D9 works around it from `can()` + `limited`. | nothing |
 | S5 | T-0239 (nice to have) | Let a view's `columns` hold company-field columns in place (e.g. `FIELD:<uuid>`), so a view keeps fields between standard columns as the screen shows them. Today D6 puts them after. | nothing |
+| S7 | T-0239 (nice to have) | `EmployeeView.owner` (name of who shared it) so the menu can say «من: {{name}}». | nothing (line left out) |
 | S6 | T-0240 before merge | Nothing missing for W4. Check: the WIP has an uncommitted change in `groups_db.rs`; the contract shown here is the WIP's. | — |
 
 ## Not in this card (stated, not forgotten)
@@ -597,6 +598,9 @@ NOT_FOUND → `choiceGone`; `…conditions[j].ids` for UNDER_EMPLOYEE → `pickS
 - W4: `web/src/modules/people/groups/**`
 - W5: the W2 files again (after S1)
 - All slices: `packages/i18n/locales/{ar,en}/people.json` (one slice at a time), `web/src/mocks/**` people handlers if used
+- Added by claude-web for W1–W3 (2026-12-21, no other card holds them): `web/src/modules/people/{people.test.tsx,
+  fields/fields.test.tsx}` (labels / default columns changed), `web/src/modules/people/ForChosenEmployee.tsx` (the T-0239
+  contract changed `EmployeeSummary.birth_date` to a plain date; the page no longer compiled against it)
 - Before W1: T-0210 releases `web/src/modules/people/**` (claude-orch).
 
 ## Tests required (QUALITY C, UI)
@@ -617,5 +621,37 @@ NOT_FOUND → `choiceGone`; `…conditions[j].ids` for UNDER_EMPLOYEE → `pickS
 - 2026-12-21 claude-ux: card written from the branch contracts (T-0239 7f7a7203, T-0240 WIP c79651dc), the web code on main
   130619ce and the private reference notes; docs only, nothing built or run.
 
+- 2026-12-21 claude-web, W1–W3 on `task/T-0243-w1-w3-employee-list` (stacked on #581; main merged in; client regenerated from
+  the branch contract = no diff):
+  - `npx vitest run src/modules/people/list` → 4 files, 38 tests passed (`listModel.test.ts` 16 unit: activeCard / pressCard /
+    countsQuery D2+D3 / listTotal / chips / URL round trip / invalid values / order cycle / D9 offer / page size / viewInput,
+    screenOfView, differsFromView / viewProblem per code; `listCards.test.tsx` 13: each card number = rows for the 8 cards with
+    and without an entity filter, counts request never carries the pressed card, D3 exact query strings, empty-card sentence,
+    counts failure keeps the list, limited note, English LTR, every new filter in the URL + reload, chip removal focus,
+    old `?status=` link, group filter hidden on 403 + deleted group action, sort cycle + aria-sort + page 1 + URL, stale cursor
+    and old sort recover silently, "من 1 إلى 25 من أصل 30" + page size remembered; `listColumns.test.tsx` 4: personal /
+    identity offer by right, new cells + LTR numbers + lock text, remembered protected column dropped once (no 403), file
+    query string = screen; `listViews.test.tsx` 5: save without `q` → change (expected_version 1..5) → rename → share →
+    unshare → delete, apply restores columns/filters/order + clears search, another person's shared view offers only "save as
+    new", DUPLICATE / TOO_MANY / 403 share + "save for me only" / 409 stale + reload / 403 not yours + save as new / 404 gone
+    from `?view=`, D7 remembered view).
+  - Existing people tests updated for the new defaults (STATUS → EMPLOYMENT_STATES, state select in the main row, download
+    button text): `employeeList`, `people`, `fields` tests pass.
+  - Deviations, decided here (claude-ux may overrule): (1) the documents card is pressed only with no single document kind
+    chosen — the server refuses `expiry_document` without `document_expiry` (400 REQUIRED), so the counts could not drop the
+    card otherwise; (2) the "of N" total is the pressed card's number, not `counts.all` — under D2 `counts.all` excludes the
+    card's filters; (3) copy keys that are both a word and a parent are nested as `.label` (`list.filter.documents.label`,
+    `list.filter.whichDocument.label`, `list.filter.payment.label`, `list.filter.account.label`); added keys `list.chips.value /
+    range / fromOnly / toOnly / fieldConditions / documentsDetail`, `list.cards.none.ACTIVE`, `list.views.sharedTag /
+    renameTitle / renameAction`, all six Arabic forms of `list.colsDropped`; (4) a 403 on changing a stored view = "not yours"
+    (the menu cannot know someone else took it over); (5) the window field sends each valid value typed on the way (40 before
+    400), like the date ranges.
+  - Not done (deferred): «من: {{name}}» under a shared view — `EmployeeView` carries no owner name (server ask S7); axe —
+    no axe package in the repo (adding one touches the root lockfile, a serialized hot spot); a Playwright e2e — `tests/e2e/**`
+    belongs to claude-qa (OWNERSHIP), not in this card's locks.
+
 ## Log
 - 2026-12-21 claude-ux: card created (W1–W5, server asks S1–S6).
+- 2026-12-21 claude-web: claimed W1–W3 (one branch for the three list slices, stacked on #581; T-0210 lock released by #587).
+- 2026-12-21 claude-web: W1–W3 built and tested; PR opened (merges after #581); W4, W5 stay open on this card.
+- 2026-12-21 resume: merged main (column cap kept); RecordedDate birth_date fixed; q595-1 share only for company-wide writers (test added); tsc clean, list tests 39/39.

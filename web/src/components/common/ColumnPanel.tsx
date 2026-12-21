@@ -1,4 +1,4 @@
-import { ChevronLeftIcon, ChevronRightIcon } from 'lucide-react';
+import { ChevronLeftIcon, ChevronRightIcon, LockIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
@@ -14,6 +14,7 @@ export function ColumnPanel<Id extends string>({
   offered,
   labelOf,
   hiddenGroups,
+  footnote,
   onChange,
   onReset,
 }: {
@@ -23,9 +24,11 @@ export function ColumnPanel<Id extends string>({
   labelOf: (id: Id) => string;
   /**
    * Parts of the hidden columns under a title of their own; the rest stands under "Hidden columns".
+   * `locked` = protected columns (a lock beside the title); `footnote` then says what showing them means.
    * `max` = at most this many of the group may be shown: `note` says so, and once full its boxes are closed.
    */
-  hiddenGroups?: ReadonlyArray<{ key: string; label: string; has: (id: Id) => boolean; max?: number; note?: string }>;
+  hiddenGroups?: ReadonlyArray<{ key: string; label: string; has: (id: Id) => boolean; locked?: boolean; max?: number; note?: string }>;
+  footnote?: string;
   /** `hidden` = the column that has just been taken away. */
   onChange: (next: Id[], hidden: Id | null) => void;
   onReset: () => void;
@@ -46,10 +49,11 @@ export function ColumnPanel<Id extends string>({
   const hidden = offered.filter((id) => !shown.includes(id));
   const own = hiddenGroups ?? [];
   const groups = [
-    { key: 'columns', label: t('columns.hidden'), ids: hidden.filter((id) => !own.some(({ has }) => has(id))), note: undefined, full: false },
-    ...own.map(({ key, label, has, max, note }) => ({
+    { key: 'columns', label: t('columns.hidden'), locked: false, ids: hidden.filter((id) => !own.some(({ has }) => has(id))), note: undefined, full: false },
+    ...own.map(({ key, label, has, locked = false, max, note }) => ({
       key,
       label,
+      locked,
       ids: hidden.filter(has),
       note,
       full: max !== undefined && shown.filter(has).length >= max,
@@ -101,9 +105,12 @@ export function ColumnPanel<Id extends string>({
           </li>
         ))}
       </ol>
-      {groups.map(({ key, label, ids, note, full }) => (
-        <div key={key} role="group" aria-label={label} aria-describedby={note ? `columns-note-${key}` : undefined} className="mt-3">
-          <p className="font-medium text-muted-foreground" aria-hidden="true">{label}</p>
+      {groups.map(({ key, label, locked, ids, note, full }) => (
+        <fieldset key={key} aria-describedby={note ? `columns-note-${key}` : undefined} className="mt-3">
+          <legend className="flex items-center gap-1 font-medium text-muted-foreground">
+            {label}
+            {locked ? <LockIcon className="size-3.5" aria-hidden="true" /> : null}
+          </legend>
           {note ? (
             <p id={`columns-note-${key}`} className={full ? 'text-warning-fg' : 'text-muted-foreground'}>
               {note}
@@ -112,8 +119,14 @@ export function ColumnPanel<Id extends string>({
           <div className="flex flex-wrap gap-x-6">
             {ids.map((id) => <div key={id} data-column={id}>{box(id, false, full)}</div>)}
           </div>
-        </div>
+        </fieldset>
       ))}
+      {footnote ? (
+        <p className="mt-3 flex items-center gap-1 text-xs text-muted-foreground">
+          <LockIcon className="size-3.5 shrink-0" aria-hidden="true" />
+          {footnote}
+        </p>
+      ) : null}
       <p role="status" className="sr-only">{said}</p>
     </fieldset>
   );
