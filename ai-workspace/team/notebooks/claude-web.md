@@ -1230,3 +1230,10 @@
   Now ONE entry per client with `scope` = `definitionsScope(session)` = `<tenant_id>|<membership_id>`; another scope replaces it.
   LESSON: any client-side cache must be keyed by tenant + membership (the client survives a company switch).
   Tests mock `useOptionalSession` with `vi.mock(..., importOriginal)` and a mutable `signedIn.session`.
+
+## 77. 2026-12-21 — T-0244 S1 web: run summary panel (PAUSED WIP, branch `task/T-0244-s1-web`, no PR yet)
+- `RunSummary.tsx` on the run page; `breakdown_withheld` = totals + counts only; 403 hides it. Details and next steps in
+  `reports/daily/2026-12-21_2300_claude-web_T-0244-s1-web.md`.
+- Lesson: other worktrees' node_modules may be links to a deleted worktree (T-0243-w1-w3). Check `node_modules/vite/package.json`
+  exists before reusing one. Moving one in = re-point the `@datropix/*` junctions.
+- Open: 5 failures in other payroll tests seen in one run under load. Check them before the PR.
