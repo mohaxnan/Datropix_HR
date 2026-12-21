@@ -12,6 +12,11 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-21 IN REVIEW issue 2026-12-21_1700 fix (branch fix/letters-pay-read-guard, worktree `.claude/worktrees/letters-pay`):
+  `letters::classes` — a letter printing PAY (salary types or `salary.*` in the current template) opens only for the employee
+  or `payroll.run.read` holders covering him (ID/PERSONAL → `people.personal.read`); else 404 on get/pdf, hidden in list.
+  Download audit carries field_classes. CONFLICT with T-0176 L4 wording (people.employee.read / 403) flagged. DB tests not run
+  locally (Docker down, disk ~12 GB) — CI. LESSON: clippy alone took 40 min with CARGO_INCREMENTAL=0 on the shared target.
 - 2026-12-20 IN REVIEW T-0172 parts 1 + 2 = PR #574 (branch task/T-0172-employee-groups, worktree `.claude/worktrees/t0172`, migration 0068,
   SQL hash `89ad8abb9fe4dcf6`, claude-db sign-off needed). `people::groups`: `rules` (pure: GroupCondition / GroupRuleSet / GroupRules,
   `evaluate` → `Why`), `resolve` (THE resolver: `resolve(tx, groups, only, today)`, membership never stored), `uses` (THE registry:
