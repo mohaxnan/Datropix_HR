@@ -120,7 +120,10 @@ fn degrees_e6(text: &str, limit: i64) -> Option<i32> {
         let place = 10_i64.pow(5 - u32::try_from(index).ok()?);
         micro += i64::from(digit - b'0') * place;
     }
-    let round_up = fraction.as_bytes().get(6).is_some_and(|digit| *digit >= b'5');
+    let round_up = fraction
+        .as_bytes()
+        .get(6)
+        .is_some_and(|digit| *digit >= b'5');
     let value = whole * E6 + micro + i64::from(round_up);
     if value > limit * E6 {
         return None;
@@ -175,18 +178,19 @@ pub struct FencedLocation {
 }
 
 /// The fence of a read row (`latitude_e6`, `longitude_e6`, `fence_radius_m`).
-pub(crate) fn fence_of(row: &sqlx::postgres::PgRow) -> Result<Option<WorkLocationFence>, sqlx::Error> {
+pub(crate) fn fence_of(
+    row: &sqlx::postgres::PgRow,
+) -> Result<Option<WorkLocationFence>, sqlx::Error> {
     let latitude: Option<i32> = row.try_get("latitude_e6")?;
     let longitude: Option<i32> = row.try_get("longitude_e6")?;
     let radius: Option<i32> = row.try_get("fence_radius_m")?;
     Ok(match (latitude, longitude, radius) {
-        (Some(latitude), Some(longitude), Some(radius_m)) => {
-            GeoPoint::from_e6(latitude, longitude).map(|point| WorkLocationFence {
+        (Some(latitude), Some(longitude), Some(radius_m)) => GeoPoint::from_e6(latitude, longitude)
+            .map(|point| WorkLocationFence {
                 latitude: point.latitude_text(),
                 longitude: point.longitude_text(),
                 radius_m,
-            })
-        }
+            }),
         _ => None,
     })
 }
@@ -254,7 +258,10 @@ fn checked(input: &WorkLocationFenceInput) -> Result<GeoPoint, AppError> {
     let radius_ok = (MIN_RADIUS_M..=MAX_RADIUS_M).contains(&input.radius_m);
     match point {
         Ok(point) if radius_ok => Ok(point),
-        Ok(_) => Err(AppError::validation(vec![field_error("radius_m", "OUT_OF_RANGE")])),
+        Ok(_) => Err(AppError::validation(vec![field_error(
+            "radius_m",
+            "OUT_OF_RANGE",
+        )])),
         Err(mut error) => {
             if !radius_ok {
                 error.details.push(field_error("radius_m", "OUT_OF_RANGE"));
@@ -340,12 +347,14 @@ fn fenced(row: &sqlx::postgres::PgRow) -> Result<Option<FencedLocation>, sqlx::E
 
 /// Those of `ids` that are work locations of this company (any status).
 pub async fn known_locations(tx: &mut TenantTx, ids: &[Uuid]) -> Result<Vec<Uuid>, AppError> {
-    sqlx::query_scalar("SELECT id FROM work_locations WHERE tenant_id = $1 AND id = ANY($2) ORDER BY id")
-        .bind(tx.tenant().tenant_id.as_uuid())
-        .bind(ids)
-        .fetch_all(&mut **tx)
-        .await
-        .map_err(query_failed("check work locations"))
+    sqlx::query_scalar(
+        "SELECT id FROM work_locations WHERE tenant_id = $1 AND id = ANY($2) ORDER BY id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(ids)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("check work locations"))
 }
 
 /// The work location on the employee's record, if any.
@@ -353,13 +362,14 @@ pub async fn employee_work_location(
     tx: &mut TenantTx,
     employee_id: Uuid,
 ) -> Result<Option<Uuid>, AppError> {
-    let found: Option<Option<Uuid>> =
-        sqlx::query_scalar("SELECT work_location_id FROM employees WHERE tenant_id = $1 AND id = $2")
-            .bind(tx.tenant().tenant_id.as_uuid())
-            .bind(employee_id)
-            .fetch_optional(&mut **tx)
-            .await
-            .map_err(query_failed("read employee work location"))?;
+    let found: Option<Option<Uuid>> = sqlx::query_scalar(
+        "SELECT work_location_id FROM employees WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("read employee work location"))?;
     Ok(found.flatten())
 }
 
@@ -401,7 +411,10 @@ mod tests {
         let point = GeoPoint::from_e6(24_713_600, -46_000_005).unwrap();
         assert_eq!(point.latitude_text(), "24.713600");
         assert_eq!(point.longitude_text(), "-46.000005");
-        assert_eq!(GeoPoint::from_e6(-500, 0).unwrap().latitude_text(), "-0.000500");
+        assert_eq!(
+            GeoPoint::from_e6(-500, 0).unwrap().latitude_text(),
+            "-0.000500"
+        );
         assert!(GeoPoint::from_e6(90_000_001, 0).is_none());
         assert!(GeoPoint::from_e6(0, -180_000_001).is_none());
     }

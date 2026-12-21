@@ -57,7 +57,11 @@ fn every(sides: &[(u128, PunchSide)]) -> Places {
         allowed: sides
             .iter()
             .map(|(id, side)| {
-                let fence = all.iter().find(|f| f.id == Uuid::from_u128(*id)).unwrap().clone();
+                let fence = all
+                    .iter()
+                    .find(|f| f.id == Uuid::from_u128(*id))
+                    .unwrap()
+                    .clone();
                 (fence, *side)
             })
             .collect(),
@@ -106,13 +110,23 @@ fn distance_is_the_great_circle_of_the_geo_crate_in_whole_metres() {
 fn a_punch_exactly_on_the_radius_is_inside() {
     let place = |radius_m| Places {
         no_place_today: false,
-        allowed: vec![(fence(A, point(24_701_000, 46_700_000), radius_m), PunchSide::Both)],
+        allowed: vec![(
+            fence(A, point(24_701_000, 46_700_000), radius_m),
+            PunchSide::Both,
+        )],
         all: Vec::new(),
     };
     let here = at((24_700_000, 46_700_000));
     let rules = rules(PunchLocationMode::AnyCompanyLocation);
     let decide_with = |radius_m| {
-        decide(&rules, PunchChannel::Web, PunchDirection::In, Some(&here), &place(radius_m), 100)
+        decide(
+            &rules,
+            PunchChannel::Web,
+            PunchDirection::In,
+            Some(&here),
+            &place(radius_m),
+            100,
+        )
     };
     assert_eq!(decide_with(111), inside(A, 111, Vec::new()));
     assert_eq!(decide_with(110), outside(Some((A, 111))));
@@ -135,25 +149,79 @@ fn each_mode_decides_as_the_card_says() {
         all: company(),
         ..Places::default()
     };
-    let cases: [(PunchLocationMode, PunchDirection, (i32, i32), &Places, Decision); 17] = [
-        (Blocked, In, AT_A, &any, refused(PunchRefusal::SelfPunchBlocked)),
-        (AnyCompanyLocation, In, AT_A, &any, inside(A, 56, Vec::new())),
-        (AnyCompanyLocation, Out, AT_B, &any, inside(B, 0, Vec::new())),
+    let cases: [(
+        PunchLocationMode,
+        PunchDirection,
+        (i32, i32),
+        &Places,
+        Decision,
+    ); 17] = [
+        (
+            Blocked,
+            In,
+            AT_A,
+            &any,
+            refused(PunchRefusal::SelfPunchBlocked),
+        ),
+        (
+            AnyCompanyLocation,
+            In,
+            AT_A,
+            &any,
+            inside(A, 56, Vec::new()),
+        ),
+        (
+            AnyCompanyLocation,
+            Out,
+            AT_B,
+            &any,
+            inside(B, 0, Vec::new()),
+        ),
         (AnyCompanyLocation, In, FAR, &any, outside(Some((B, 2_224)))),
-        (AnyCompanyLocation, In, AT_A, &no_fence, refused(PunchRefusal::NoFencedLocation)),
+        (
+            AnyCompanyLocation,
+            In,
+            AT_A,
+            &no_fence,
+            refused(PunchRefusal::NoFencedLocation),
+        ),
         // SCHEDULE: today's place is B.
         (Schedule, In, AT_B, &only_b, inside(B, 0, Vec::new())),
         (Schedule, In, AT_A, &only_b, outside(Some((B, 1_056)))),
-        (Schedule, Out, AT_A, &no_place, refused(PunchRefusal::NoPlaceToday)),
-        (Schedule, In, AT_A, &unfenced_place, refused(PunchRefusal::NoFencedLocation)),
+        (
+            Schedule,
+            Out,
+            AT_A,
+            &no_place,
+            refused(PunchRefusal::NoPlaceToday),
+        ),
+        (
+            Schedule,
+            In,
+            AT_A,
+            &unfenced_place,
+            refused(PunchRefusal::NoFencedLocation),
+        ),
         // LOCATION_GROUP with separate lists: in at A, out at B.
         (LocationGroup, In, AT_A, &split, inside(A, 56, Vec::new())),
         (LocationGroup, Out, AT_A, &split, outside(Some((B, 1_056)))),
         (LocationGroup, Out, AT_B, &split, inside(B, 0, Vec::new())),
         (LocationGroup, In, AT_B, &split, outside(Some((A, 1_112)))),
         // LOCATION_GROUP with one list: both directions at A.
-        (LocationGroup, Out, AT_A, &one_list, inside(A, 56, Vec::new())),
-        (LocationGroup, In, AT_A, &no_fence, refused(PunchRefusal::NoFencedLocation)),
+        (
+            LocationGroup,
+            Out,
+            AT_A,
+            &one_list,
+            inside(A, 56, Vec::new()),
+        ),
+        (
+            LocationGroup,
+            In,
+            AT_A,
+            &no_fence,
+            refused(PunchRefusal::NoFencedLocation),
+        ),
         // ANYWHERE: always accepted; outside every fence flagged, with the nearest distance.
         (
             Anywhere,
@@ -172,8 +240,18 @@ fn each_mode_decides_as_the_card_says() {
     ];
     for (mode, direction, position, places, expected) in cases {
         for channel in [PunchChannel::Mobile, PunchChannel::Web] {
-            let decided = decide(&rules(mode), channel, direction, Some(&at(position)), places, 100);
-            assert_eq!(decided, expected, "{mode:?} {direction:?} {channel:?} {position:?}");
+            let decided = decide(
+                &rules(mode),
+                channel,
+                direction,
+                Some(&at(position)),
+                places,
+                100,
+            );
+            assert_eq!(
+                decided, expected,
+                "{mode:?} {direction:?} {channel:?} {position:?}"
+            );
         }
     }
 }
@@ -207,7 +285,14 @@ fn the_channel_and_the_position_are_checked_before_the_place() {
     let any = every(&[(A, PunchSide::Both)]);
     let here = at(AT_A);
     assert_eq!(
-        decide(&phone_only, PunchChannel::Web, PunchDirection::In, Some(&here), &any, 100),
+        decide(
+            &phone_only,
+            PunchChannel::Web,
+            PunchDirection::In,
+            Some(&here),
+            &any,
+            100
+        ),
         refused(PunchRefusal::ChannelNotAllowed)
     );
     for mode in [
@@ -217,14 +302,28 @@ fn the_channel_and_the_position_are_checked_before_the_place() {
         PunchLocationMode::LocationGroup,
     ] {
         assert_eq!(
-            decide(&rules(mode), PunchChannel::Mobile, PunchDirection::In, None, &any, 100),
+            decide(
+                &rules(mode),
+                PunchChannel::Mobile,
+                PunchDirection::In,
+                None,
+                &any,
+                100
+            ),
             refused(PunchRefusal::PositionRequired),
             "{mode:?}"
         );
     }
     // BLOCKED wins over every other check, also without a position.
     assert_eq!(
-        decide(&rules(PunchLocationMode::Blocked), PunchChannel::Web, PunchDirection::In, None, &any, 100),
+        decide(
+            &rules(PunchLocationMode::Blocked),
+            PunchChannel::Web,
+            PunchDirection::In,
+            None,
+            &any,
+            100
+        ),
         refused(PunchRefusal::SelfPunchBlocked)
     );
 }
@@ -242,10 +341,23 @@ fn a_poor_or_mocked_position_is_refused_where_the_place_matters_and_flagged_anyw
     };
     let restricted = rules(PunchLocationMode::AnyCompanyLocation);
     let decide_at = |rules: &PunchLocationRules, position: &ReportedPosition| {
-        decide(rules, PunchChannel::Mobile, PunchDirection::In, Some(position), &any, 100)
+        decide(
+            rules,
+            PunchChannel::Mobile,
+            PunchDirection::In,
+            Some(position),
+            &any,
+            100,
+        )
     };
-    assert_eq!(decide_at(&restricted, &blurred), refused(PunchRefusal::LowAccuracy));
-    assert_eq!(decide_at(&restricted, &mocked), refused(PunchRefusal::MockedPosition));
+    assert_eq!(
+        decide_at(&restricted, &blurred),
+        refused(PunchRefusal::LowAccuracy)
+    );
+    assert_eq!(
+        decide_at(&restricted, &mocked),
+        refused(PunchRefusal::MockedPosition)
+    );
     // Accuracy equal to the gate passes.
     let edge = ReportedPosition {
         accuracy_m: 100,
@@ -253,8 +365,14 @@ fn a_poor_or_mocked_position_is_refused_where_the_place_matters_and_flagged_anyw
     };
     assert_eq!(decide_at(&restricted, &edge), inside(A, 56, Vec::new()));
     let anywhere = rules(PunchLocationMode::Anywhere);
-    assert_eq!(decide_at(&anywhere, &blurred), inside(A, 56, vec![PunchFlag::LowAccuracy]));
-    assert_eq!(decide_at(&anywhere, &mocked), inside(A, 56, vec![PunchFlag::MockedPosition]));
+    assert_eq!(
+        decide_at(&anywhere, &blurred),
+        inside(A, 56, vec![PunchFlag::LowAccuracy])
+    );
+    assert_eq!(
+        decide_at(&anywhere, &mocked),
+        inside(A, 56, vec![PunchFlag::MockedPosition])
+    );
 }
 
 fn problems(rules: &PunchLocationRules) -> Vec<(String, String)> {
@@ -271,7 +389,10 @@ fn the_rules_name_a_group_only_with_location_group_and_at_least_one_channel() {
     no_group.location_group_id = None;
     assert_eq!(
         problems(&no_group),
-        [("punch_location.location_group_id".to_owned(), "REQUIRED".to_owned())]
+        [(
+            "punch_location.location_group_id".to_owned(),
+            "REQUIRED".to_owned()
+        )]
     );
     let mut stray_group = rules(PunchLocationMode::Anywhere);
     stray_group.location_group_id = Some(Uuid::from_u128(1));
@@ -279,15 +400,24 @@ fn the_rules_name_a_group_only_with_location_group_and_at_least_one_channel() {
     assert_eq!(
         problems(&stray_group),
         [
-            ("punch_location.channels".to_owned(), "INVALID_VALUE".to_owned()),
-            ("punch_location.location_group_id".to_owned(), "NOT_FOR_MODE".to_owned()),
+            (
+                "punch_location.channels".to_owned(),
+                "INVALID_VALUE".to_owned()
+            ),
+            (
+                "punch_location.location_group_id".to_owned(),
+                "NOT_FOR_MODE".to_owned()
+            ),
         ]
     );
     let mut twice = rules(PunchLocationMode::Schedule);
     twice.channels = vec![PunchChannel::Web, PunchChannel::Web];
     assert_eq!(
         problems(&twice),
-        [("punch_location.channels".to_owned(), "INVALID_VALUE".to_owned())]
+        [(
+            "punch_location.channels".to_owned(),
+            "INVALID_VALUE".to_owned()
+        )]
     );
     // BLOCKED may keep no channel.
     let mut blocked = PunchLocationRules::builtin();

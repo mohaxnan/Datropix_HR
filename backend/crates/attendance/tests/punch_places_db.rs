@@ -126,7 +126,14 @@ async fn set_own(
         policy_id,
         expected_version,
     };
-    overrides::set(&w.module, &caller(&w.owner), &RequestMeta::default(), employee, &input).await
+    overrides::set(
+        &w.module,
+        &caller(&w.owner),
+        &RequestMeta::default(),
+        employee,
+        &input,
+    )
+    .await
 }
 
 #[tokio::test]
@@ -138,20 +145,47 @@ async fn a_fence_is_checked_versioned_and_audited_without_coordinates() {
         let refused = fence(&w, site.id, ("24.7136", "46.6753", radius), site.version)
             .await
             .unwrap_err();
-        assert_eq!(codes(&refused), (ErrorCode::Validation, vec![(field, "OUT_OF_RANGE")]));
+        assert_eq!(
+            codes(&refused),
+            (ErrorCode::Validation, vec![(field, "OUT_OF_RANGE")])
+        );
     }
-    let half = fence(&w, site.id, ("24.7136", "", 150), site.version).await.unwrap_err();
-    assert_eq!(codes(&half), (ErrorCode::Validation, vec![("longitude", "INVALID_VALUE")]));
+    let half = fence(&w, site.id, ("24.7136", "", 150), site.version)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        codes(&half),
+        (ErrorCode::Validation, vec![("longitude", "INVALID_VALUE")])
+    );
 
-    let fenced = fence(&w, site.id, ("24.7136", "46.6753", 150), site.version).await.unwrap();
+    let fenced = fence(&w, site.id, ("24.7136", "46.6753", 150), site.version)
+        .await
+        .unwrap();
     let shown = fenced.fence.clone().unwrap();
-    assert_eq!((shown.latitude.as_str(), shown.longitude.as_str(), shown.radius_m), ("24.713600", "46.675300", 150));
+    assert_eq!(
+        (
+            shown.latitude.as_str(),
+            shown.longitude.as_str(),
+            shown.radius_m
+        ),
+        ("24.713600", "46.675300", 150)
+    );
     assert_eq!(fenced.version, site.version + 1);
     // The same fence again changes nothing; an old version is refused.
-    let again = fence(&w, site.id, ("24.713600", "46.675300", 150), fenced.version).await.unwrap();
+    let again = fence(&w, site.id, ("24.713600", "46.675300", 150), fenced.version)
+        .await
+        .unwrap();
     assert_eq!(again.version, fenced.version);
-    let stale = fence(&w, site.id, ("24.7", "46.7", 200), site.version).await.unwrap_err();
-    assert_eq!(codes(&stale), (ErrorCode::Conflict, vec![("expected_version", "STALE_VERSION")]));
+    let stale = fence(&w, site.id, ("24.7", "46.7", 200), site.version)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        codes(&stale),
+        (
+            ErrorCode::Conflict,
+            vec![("expected_version", "STALE_VERSION")]
+        )
+    );
     // The database refuses a fence with a missing part whatever the application sends.
     let half_row = count(
         &w,
@@ -162,9 +196,14 @@ async fn a_fence_is_checked_versioned_and_audited_without_coordinates() {
     assert_eq!(half_row, 0);
 
     let caller = caller(&w.hr);
-    let cleared = fences::clear_fence(&people_ctx(&w, &caller), &RequestMeta::default(), site.id, again.version)
-        .await
-        .unwrap();
+    let cleared = fences::clear_fence(
+        &people_ctx(&w, &caller),
+        &RequestMeta::default(),
+        site.id,
+        again.version,
+    )
+    .await
+    .unwrap();
     assert_eq!(cleared.fence, None);
     assert_eq!(cleared.version, again.version + 1);
 
@@ -190,9 +229,14 @@ async fn a_fence_is_checked_versioned_and_audited_without_coordinates() {
 async fn an_archived_location_never_matches() {
     let w = world().await;
     let site = location(&w, "Archived").await;
-    let fenced = fence(&w, site.id, ("24.7", "46.7", 150), site.version).await.unwrap();
+    let fenced = fence(&w, site.id, ("24.7", "46.7", 150), site.version)
+        .await
+        .unwrap();
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
-    assert_eq!(fences::fenced_locations(&mut tx, None).await.unwrap().len(), 1);
+    assert_eq!(
+        fences::fenced_locations(&mut tx, None).await.unwrap().len(),
+        1
+    );
     tx.commit().await.unwrap();
     let caller = caller(&w.hr);
     work_locations::update(
@@ -210,7 +254,12 @@ async fn an_archived_location_never_matches() {
     .await
     .unwrap();
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
-    assert!(fences::fenced_locations(&mut tx, None).await.unwrap().is_empty());
+    assert!(
+        fences::fenced_locations(&mut tx, None)
+            .await
+            .unwrap()
+            .is_empty()
+    );
     tx.commit().await.unwrap();
 }
 
@@ -225,55 +274,132 @@ async fn the_default_is_blocked_and_an_override_beats_the_order() {
 
     let default = list(&w).await;
     assert_eq!(default.len(), 1);
-    assert_eq!(default[0].punch_location.as_ref().unwrap().mode, PunchLocationMode::Blocked);
+    assert_eq!(
+        default[0].punch_location.as_ref().unwrap().mode,
+        PunchLocationMode::Blocked
+    );
     assert!(default[0].is_default);
 
     // A new location policy goes above the catch-all default, which stays last.
-    let anywhere = create(&w, &policy_input("Anywhere", &[w.staff_employee], rules(PunchLocationMode::Anywhere, None)))
-        .await
-        .unwrap();
+    let anywhere = create(
+        &w,
+        &policy_input(
+            "Anywhere",
+            &[w.staff_employee],
+            rules(PunchLocationMode::Anywhere, None),
+        ),
+    )
+    .await
+    .unwrap();
     let ordered: Vec<Uuid> = list(&w).await.iter().map(|policy| policy.id).collect();
     assert_eq!(ordered, [anywhere.id, default[0].id]);
     let by_order = effective(&w, &w.hr, w.staff_employee).await.unwrap();
-    assert_eq!((by_order.source, by_order.mode), (PunchPolicySource::Order, PunchLocationMode::Anywhere));
+    assert_eq!(
+        (by_order.source, by_order.mode),
+        (PunchPolicySource::Order, PunchLocationMode::Anywhere)
+    );
     let other = effective(&w, &w.hr, w.unit_employee).await.unwrap();
     assert_eq!(other.mode, PunchLocationMode::Blocked);
 
     // His own policy wins over the order.
-    let own = set_own(&w, w.staff_employee, default[0].id, None).await.unwrap();
-    assert_eq!((own.source, own.mode), (PunchPolicySource::Override, PunchLocationMode::Blocked));
-    assert_eq!(own.override_version, Some(1));
-    let stale = set_own(&w, w.staff_employee, anywhere.id, None).await.unwrap_err();
-    assert_eq!(codes(&stale), (ErrorCode::Conflict, vec![("expected_version", "STALE_VERSION")]));
-    let not_location = manage::list(&w.module, &caller(&w.hr), TimePolicyKind::Excuse).await.unwrap().items[0].id;
-    let wrong = set_own(&w, w.staff_employee, not_location, Some(1)).await.unwrap_err();
-    assert_eq!(codes(&wrong), (ErrorCode::Validation, vec![("policy_id", "UNKNOWN_ID")]));
-    // The list counts him under his own policy.
-    let counts: Vec<(Uuid, i64)> = list(&w).await.iter().map(|p| (p.id, p.employee_count)).collect();
-    assert_eq!(counts.iter().find(|(id, _)| *id == anywhere.id).unwrap().1, 0);
-
-    // A policy somebody has as his own is not deleted; nor is the default one.
-    set_own(&w, w.unit_employee, anywhere.id, None).await.unwrap();
-    let policies = list(&w).await;
-    let held = policies.iter().find(|p| p.id == anywhere.id).unwrap();
-    let in_use = manage::delete(&w.module, &caller(&w.owner), &RequestMeta::default(), held.id, held.version)
-        .await
-        .unwrap_err();
-    assert_eq!(codes(&in_use), (ErrorCode::Conflict, vec![("id", "IN_USE")]));
-    let fallback = policies.iter().find(|p| p.id == default[0].id).unwrap();
-    let is_default = manage::delete(&w.module, &caller(&w.owner), &RequestMeta::default(), fallback.id, fallback.version)
-        .await
-        .unwrap_err();
-    assert_eq!(codes(&is_default), (ErrorCode::Conflict, vec![("id", "IS_DEFAULT")]));
-
-    // Removing it returns him to the order.
-    let back = overrides::clear(&w.module, &caller(&w.owner), &RequestMeta::default(), w.staff_employee, 1)
+    let own = set_own(&w, w.staff_employee, default[0].id, None)
         .await
         .unwrap();
-    assert_eq!((back.source, back.mode, back.override_version), (PunchPolicySource::Order, PunchLocationMode::Anywhere, None));
-    let gone = overrides::clear(&w.module, &caller(&w.owner), &RequestMeta::default(), w.staff_employee, 1)
+    assert_eq!(
+        (own.source, own.mode),
+        (PunchPolicySource::Override, PunchLocationMode::Blocked)
+    );
+    assert_eq!(own.override_version, Some(1));
+    let stale = set_own(&w, w.staff_employee, anywhere.id, None)
         .await
         .unwrap_err();
+    assert_eq!(
+        codes(&stale),
+        (
+            ErrorCode::Conflict,
+            vec![("expected_version", "STALE_VERSION")]
+        )
+    );
+    let not_location = manage::list(&w.module, &caller(&w.hr), TimePolicyKind::Excuse)
+        .await
+        .unwrap()
+        .items[0]
+        .id;
+    let wrong = set_own(&w, w.staff_employee, not_location, Some(1))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        codes(&wrong),
+        (ErrorCode::Validation, vec![("policy_id", "UNKNOWN_ID")])
+    );
+    // The list counts him under his own policy.
+    let counts: Vec<(Uuid, i64)> = list(&w)
+        .await
+        .iter()
+        .map(|p| (p.id, p.employee_count))
+        .collect();
+    assert_eq!(
+        counts.iter().find(|(id, _)| *id == anywhere.id).unwrap().1,
+        0
+    );
+
+    // A policy somebody has as his own is not deleted; nor is the default one.
+    set_own(&w, w.unit_employee, anywhere.id, None)
+        .await
+        .unwrap();
+    let policies = list(&w).await;
+    let held = policies.iter().find(|p| p.id == anywhere.id).unwrap();
+    let in_use = manage::delete(
+        &w.module,
+        &caller(&w.owner),
+        &RequestMeta::default(),
+        held.id,
+        held.version,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        codes(&in_use),
+        (ErrorCode::Conflict, vec![("id", "IN_USE")])
+    );
+    let fallback = policies.iter().find(|p| p.id == default[0].id).unwrap();
+    let is_default = manage::delete(
+        &w.module,
+        &caller(&w.owner),
+        &RequestMeta::default(),
+        fallback.id,
+        fallback.version,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        codes(&is_default),
+        (ErrorCode::Conflict, vec![("id", "IS_DEFAULT")])
+    );
+
+    // Removing it returns him to the order.
+    let back = overrides::clear(
+        &w.module,
+        &caller(&w.owner),
+        &RequestMeta::default(),
+        w.staff_employee,
+        1,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        (back.source, back.mode, back.override_version),
+        (PunchPolicySource::Order, PunchLocationMode::Anywhere, None)
+    );
+    let gone = overrides::clear(
+        &w.module,
+        &caller(&w.owner),
+        &RequestMeta::default(),
+        w.staff_employee,
+        1,
+    )
+    .await
+    .unwrap_err();
     assert_eq!(gone.code, ErrorCode::NotFound);
     // Ids only in the audit of an override.
     let events = count(
@@ -288,8 +414,12 @@ async fn the_default_is_blocked_and_an_override_beats_the_order() {
 async fn a_location_group_feeds_its_policy_and_stays_while_named() {
     let w = world().await;
     let (gate, yard) = (location(&w, "Gate").await, location(&w, "Yard").await);
-    fence(&w, gate.id, ("24.7", "46.7", 150), gate.version).await.unwrap();
-    fence(&w, yard.id, ("24.71", "46.7", 300), yard.version).await.unwrap();
+    fence(&w, gate.id, ("24.7", "46.7", 150), gate.version)
+        .await
+        .unwrap();
+    fence(&w, yard.id, ("24.71", "46.7", 300), yard.version)
+        .await
+        .unwrap();
     let input = PunchLocationGroupInput {
         name_ar: "البوابة والساحة".into(),
         name_en: "Gate and yard".into(),
@@ -299,51 +429,120 @@ async fn a_location_group_feeds_its_policy_and_stays_while_named() {
         check_out_location_ids: vec![gate.id, yard.id],
         expected_version: None,
     };
-    let group = groups::create(&w.module, &caller(&w.owner), &RequestMeta::default(), &input).await.unwrap();
+    let group = groups::create(
+        &w.module,
+        &caller(&w.owner),
+        &RequestMeta::default(),
+        &input,
+    )
+    .await
+    .unwrap();
     assert_eq!(group.check_out_location_ids.len(), 2);
-    let twice = groups::create(&w.module, &caller(&w.owner), &RequestMeta::default(), &input).await.unwrap_err();
-    assert_eq!(codes(&twice), (ErrorCode::Conflict, vec![("name_ar", "NAME_TAKEN")]));
+    let twice = groups::create(
+        &w.module,
+        &caller(&w.owner),
+        &RequestMeta::default(),
+        &input,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        codes(&twice),
+        (ErrorCode::Conflict, vec![("name_ar", "NAME_TAKEN")])
+    );
     let mut stranger = input.clone();
     stranger.name_ar = "غريب".into();
     stranger.name_en = "Stranger".into();
     stranger.check_in_location_ids = vec![Uuid::now_v7()];
-    let unknown = groups::create(&w.module, &caller(&w.owner), &RequestMeta::default(), &stranger)
-        .await
-        .unwrap_err();
-    assert_eq!(codes(&unknown), (ErrorCode::Validation, vec![("check_in_location_ids", "UNKNOWN_ID")]));
+    let unknown = groups::create(
+        &w.module,
+        &caller(&w.owner),
+        &RequestMeta::default(),
+        &stranger,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        codes(&unknown),
+        (
+            ErrorCode::Validation,
+            vec![("check_in_location_ids", "UNKNOWN_ID")]
+        )
+    );
 
     let missing = create(
         &w,
-        &policy_input("Nowhere", &[w.staff_employee], rules(PunchLocationMode::LocationGroup, Some(Uuid::now_v7()))),
+        &policy_input(
+            "Nowhere",
+            &[w.staff_employee],
+            rules(PunchLocationMode::LocationGroup, Some(Uuid::now_v7())),
+        ),
     )
     .await
     .unwrap_err();
     assert_eq!(
         codes(&missing),
-        (ErrorCode::Validation, vec![("punch_location.location_group_id", "UNKNOWN_ID")])
+        (
+            ErrorCode::Validation,
+            vec![("punch_location.location_group_id", "UNKNOWN_ID")]
+        )
     );
-    create(&w, &policy_input("Gate", &[w.staff_employee], rules(PunchLocationMode::LocationGroup, Some(group.id))))
-        .await
-        .unwrap();
+    create(
+        &w,
+        &policy_input(
+            "Gate",
+            &[w.staff_employee],
+            rules(PunchLocationMode::LocationGroup, Some(group.id)),
+        ),
+    )
+    .await
+    .unwrap();
     let mine = effective(&w, &w.hr, w.staff_employee).await.unwrap();
     assert_eq!(mine.location_group_id, Some(group.id));
-    let mut places: Vec<(Uuid, PunchSide)> = mine.locations.iter().map(|l| (l.id, l.side)).collect();
+    let mut places: Vec<(Uuid, PunchSide)> =
+        mine.locations.iter().map(|l| (l.id, l.side)).collect();
     places.sort();
-    let mut expected = vec![(gate.id, PunchSide::In), (gate.id, PunchSide::Out), (yard.id, PunchSide::Out)];
+    let mut expected = vec![
+        (gate.id, PunchSide::In),
+        (gate.id, PunchSide::Out),
+        (yard.id, PunchSide::Out),
+    ];
     expected.sort();
     assert_eq!(places, expected);
 
-    let named = groups::get(&w.module, &caller(&w.hr), group.id).await.unwrap();
+    let named = groups::get(&w.module, &caller(&w.hr), group.id)
+        .await
+        .unwrap();
     assert_eq!(named.policy_count, 1);
-    let in_use = groups::delete(&w.module, &caller(&w.owner), &RequestMeta::default(), group.id, named.version)
-        .await
-        .unwrap_err();
-    assert_eq!(codes(&in_use), (ErrorCode::Conflict, vec![("id", "IN_USE")]));
+    let in_use = groups::delete(
+        &w.module,
+        &caller(&w.owner),
+        &RequestMeta::default(),
+        group.id,
+        named.version,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        codes(&in_use),
+        (ErrorCode::Conflict, vec![("id", "IN_USE")])
+    );
     // Reading groups needs a company-wide attendance read; changing them `time.shift.manage`.
-    assert_eq!(groups::list(&w.module, &caller(&w.staff)).await.unwrap_err().code, ErrorCode::Forbidden);
-    let denied = groups::create(&w.module, &caller(&w.manager), &RequestMeta::default(), &stranger)
-        .await
-        .unwrap_err();
+    assert_eq!(
+        groups::list(&w.module, &caller(&w.staff))
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::Forbidden
+    );
+    let denied = groups::create(
+        &w.module,
+        &caller(&w.manager),
+        &RequestMeta::default(),
+        &stranger,
+    )
+    .await
+    .unwrap_err();
     assert_eq!(denied.code, ErrorCode::Forbidden);
 }
 
@@ -355,7 +554,10 @@ async fn the_effective_policy_of_someone_out_of_reach_does_not_exist() {
     for who in [&w.staff, &w.manager] {
         let hidden = effective(&w, who, w.unit_employee).await.unwrap_err();
         assert_eq!(hidden.code, ErrorCode::NotFound);
-        assert_eq!(effective(&w, who, Uuid::now_v7()).await.unwrap_err().code, ErrorCode::NotFound);
+        assert_eq!(
+            effective(&w, who, Uuid::now_v7()).await.unwrap_err().code,
+            ErrorCode::NotFound
+        );
     }
     // Setting somebody's own policy is HR's (company-wide `time.shift.manage`).
     let default = list(&w).await[0].id;
@@ -363,9 +565,15 @@ async fn the_effective_policy_of_someone_out_of_reach_does_not_exist() {
         policy_id: default,
         expected_version: None,
     };
-    let refused = overrides::set(&w.module, &caller(&w.manager), &RequestMeta::default(), w.staff_employee, &input)
-        .await
-        .unwrap_err();
+    let refused = overrides::set(
+        &w.module,
+        &caller(&w.manager),
+        &RequestMeta::default(),
+        w.staff_employee,
+        &input,
+    )
+    .await
+    .unwrap_err();
     assert_eq!(refused.code, ErrorCode::Forbidden);
 }
 
@@ -373,11 +581,22 @@ async fn the_effective_policy_of_someone_out_of_reach_does_not_exist() {
 async fn exactly_one_location_policy_is_the_default_and_takes_whoever_no_policy_covers() {
     let w = world().await;
     let seeded = list(&w).await.remove(0);
-    assert!(seeded.is_default, "the seeded BLOCKED policy is the default");
-    let mut field = policy_input("Field", &[w.staff_employee], rules(PunchLocationMode::Anywhere, None));
+    assert!(
+        seeded.is_default,
+        "the seeded BLOCKED policy is the default"
+    );
+    let mut field = policy_input(
+        "Field",
+        &[w.staff_employee],
+        rules(PunchLocationMode::Anywhere, None),
+    );
     field.is_default = Some(true);
     let field = create(&w, &field).await.unwrap();
-    let marked: Vec<(Uuid, bool)> = list(&w).await.iter().map(|p| (p.id, p.is_default)).collect();
+    let marked: Vec<(Uuid, bool)> = list(&w)
+        .await
+        .iter()
+        .map(|p| (p.id, p.is_default))
+        .collect();
     assert!(marked.contains(&(field.id, true)));
     assert!(marked.contains(&(seeded.id, false)));
     let defaults = count(
@@ -388,34 +607,88 @@ async fn exactly_one_location_policy_is_the_default_and_takes_whoever_no_policy_
     assert_eq!(defaults, 1);
 
     // The seeded policy no longer covers everybody: whoever no policy covers gets the default.
-    let seeded = list(&w).await.into_iter().find(|p| p.id == seeded.id).unwrap();
-    let mut narrowed = policy_input("Default", &[w.staff_employee], rules(PunchLocationMode::Blocked, None));
-    narrowed.expected_version = Some(seeded.version);
-    manage::update(&w.module, &caller(&w.owner), &RequestMeta::default(), seeded.id, &narrowed)
+    let seeded = list(&w)
         .await
+        .into_iter()
+        .find(|p| p.id == seeded.id)
         .unwrap();
+    let mut narrowed = policy_input(
+        "Default",
+        &[w.staff_employee],
+        rules(PunchLocationMode::Blocked, None),
+    );
+    narrowed.expected_version = Some(seeded.version);
+    manage::update(
+        &w.module,
+        &caller(&w.owner),
+        &RequestMeta::default(),
+        seeded.id,
+        &narrowed,
+    )
+    .await
+    .unwrap();
     let nobody_covers = effective(&w, &w.hr, w.unit_employee).await.unwrap();
     assert_eq!(
-        (nobody_covers.source, nobody_covers.mode, nobody_covers.policy.map(|p| p.id)),
-        (PunchPolicySource::Default, PunchLocationMode::Anywhere, Some(field.id))
+        (
+            nobody_covers.source,
+            nobody_covers.mode,
+            nobody_covers.policy.map(|p| p.id)
+        ),
+        (
+            PunchPolicySource::Default,
+            PunchLocationMode::Anywhere,
+            Some(field.id)
+        )
     );
     // His own policy beats the default.
     let own = set_own(&w, w.unit_employee, seeded.id, None).await.unwrap();
-    assert_eq!((own.source, own.mode), (PunchPolicySource::Override, PunchLocationMode::Blocked));
+    assert_eq!(
+        (own.source, own.mode),
+        (PunchPolicySource::Override, PunchLocationMode::Blocked)
+    );
 
     // The default is not unmarked nor deleted; another one is marked instead.
-    let field = list(&w).await.into_iter().find(|p| p.id == field.id).unwrap();
-    let mut unmark = policy_input("Field", &[w.staff_employee], rules(PunchLocationMode::Anywhere, None));
+    let field = list(&w)
+        .await
+        .into_iter()
+        .find(|p| p.id == field.id)
+        .unwrap();
+    let mut unmark = policy_input(
+        "Field",
+        &[w.staff_employee],
+        rules(PunchLocationMode::Anywhere, None),
+    );
     unmark.is_default = Some(false);
     unmark.expected_version = Some(field.version);
-    let refused = manage::update(&w.module, &caller(&w.owner), &RequestMeta::default(), field.id, &unmark)
-        .await
-        .unwrap_err();
-    assert_eq!(codes(&refused), (ErrorCode::Conflict, vec![("is_default", "DEFAULT_REQUIRED")]));
-    let deleted = manage::delete(&w.module, &caller(&w.owner), &RequestMeta::default(), field.id, field.version)
-        .await
-        .unwrap_err();
-    assert_eq!(codes(&deleted), (ErrorCode::Conflict, vec![("id", "IS_DEFAULT")]));
+    let refused = manage::update(
+        &w.module,
+        &caller(&w.owner),
+        &RequestMeta::default(),
+        field.id,
+        &unmark,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        codes(&refused),
+        (
+            ErrorCode::Conflict,
+            vec![("is_default", "DEFAULT_REQUIRED")]
+        )
+    );
+    let deleted = manage::delete(
+        &w.module,
+        &caller(&w.owner),
+        &RequestMeta::default(),
+        field.id,
+        field.version,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        codes(&deleted),
+        (ErrorCode::Conflict, vec![("id", "IS_DEFAULT")])
+    );
     // Only a location policy can be the default.
     let mut excuse = policy_input("Excuse", &[], rules(PunchLocationMode::Blocked, None));
     excuse.kind = TimePolicyKind::Excuse;
@@ -423,5 +696,8 @@ async fn exactly_one_location_policy_is_the_default_and_takes_whoever_no_policy_
     excuse.excuse = Some(attendance::policies::ExcuseRules::builtin());
     excuse.is_default = Some(true);
     let wrong = create(&w, &excuse).await.unwrap_err();
-    assert_eq!(codes(&wrong), (ErrorCode::Validation, vec![("is_default", "NOT_FOR_KIND")]));
+    assert_eq!(
+        codes(&wrong),
+        (ErrorCode::Validation, vec![("is_default", "NOT_FOR_KIND")])
+    );
 }

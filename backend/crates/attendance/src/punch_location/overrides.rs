@@ -118,7 +118,10 @@ struct OverrideRow {
     version: i32,
 }
 
-async fn overrides(tx: &mut TenantTx, employee: Option<Uuid>) -> Result<Vec<OverrideRow>, AppError> {
+async fn overrides(
+    tx: &mut TenantTx,
+    employee: Option<Uuid>,
+) -> Result<Vec<OverrideRow>, AppError> {
     sqlx::query_as(
         "SELECT employee_id, policy_id, version FROM time_punch_policy_overrides \
          WHERE tenant_id = $1 AND ($2::uuid IS NULL OR employee_id = $2)",
@@ -290,7 +293,10 @@ async fn begin_change(
         .await?
         .ok_or_else(AppError::not_found)?;
     lock_kind(&mut tx, TimePolicyKind::PunchLocation).await?;
-    let current = overrides(&mut tx, Some(employee_id)).await?.first().copied();
+    let current = overrides(&mut tx, Some(employee_id))
+        .await?
+        .first()
+        .copied();
     Ok((tx, employee, current))
 }
 
@@ -347,7 +353,10 @@ pub async fn set(
         .execute(&mut *tx)
         .await
         .map_err(query_failed("store punch policy override"))?;
-        let after = overrides(&mut tx, Some(employee_id)).await?.first().copied();
+        let after = overrides(&mut tx, Some(employee_id))
+            .await?
+            .first()
+            .copied();
         let change = (current.as_ref(), after.as_ref());
         record(&mut tx, caller, meta, (OVERRIDE_SET, employee_id), change).await?;
     }
@@ -372,12 +381,14 @@ pub async fn clear(
     if current.version != expected_version {
         return Err(stale());
     }
-    sqlx::query("DELETE FROM time_punch_policy_overrides WHERE tenant_id = $1 AND employee_id = $2")
-        .bind(tx.tenant().tenant_id.as_uuid())
-        .bind(employee_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(query_failed("delete punch policy override"))?;
+    sqlx::query(
+        "DELETE FROM time_punch_policy_overrides WHERE tenant_id = $1 AND employee_id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(query_failed("delete punch policy override"))?;
     let change = (Some(&current), None);
     record(&mut tx, caller, meta, (OVERRIDE_CLEAR, employee_id), change).await?;
     let effective = effective_in(&mut tx, &employee).await?;
@@ -460,8 +471,14 @@ mod tests {
         fallback.is_default = true;
         let policies = [other.clone(), fallback.clone()];
         let by_default = pick(&policies, None, me, &[]).unwrap();
-        assert_eq!((by_default.source, by_default.rules.mode), (PunchPolicySource::Default, PunchLocationMode::Schedule));
+        assert_eq!(
+            (by_default.source, by_default.rules.mode),
+            (PunchPolicySource::Default, PunchLocationMode::Schedule)
+        );
         let own = pick(&policies, Some((other.id, 1)), me, &[]).unwrap();
-        assert_eq!((own.source, own.rules.mode), (PunchPolicySource::Override, PunchLocationMode::Anywhere));
+        assert_eq!(
+            (own.source, own.rules.mode),
+            (PunchPolicySource::Override, PunchLocationMode::Anywhere)
+        );
     }
 }

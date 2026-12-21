@@ -13,11 +13,11 @@ use people::drafts::{
 };
 use people::emergency::{EmergencyContact, EmergencyContactInput, EmergencyContactList};
 use people::employees::Employee;
-use people::fences::WorkLocationFenceInput;
 use people::employment_changes::{
     EmploymentChange, EmploymentChangeInput, EmploymentChangeList, EmploymentChangePage,
     EmploymentChangeStatus,
 };
+use people::fences::WorkLocationFenceInput;
 use people::home::{EmployeeHome, EmployeeHomeInput};
 use people::qualifications::{Qualification, QualificationInput, QualificationList};
 use people::work_locations::{

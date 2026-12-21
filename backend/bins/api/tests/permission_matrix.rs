@@ -4811,14 +4811,22 @@ async fn time_ids(
         check_out_location_ids: Vec::new(),
         expected_version: None,
     };
-    let punch_group =
-        attendance::punch_location::groups::create(&module, &as_owner, &meta, &group_input("Fixture group"))
-            .await
-            .unwrap();
-    let spare_punch_group =
-        attendance::punch_location::groups::create(&module, &as_owner, &meta, &group_input("Spare group"))
-            .await
-            .unwrap();
+    let punch_group = attendance::punch_location::groups::create(
+        &module,
+        &as_owner,
+        &meta,
+        &group_input("Fixture group"),
+    )
+    .await
+    .unwrap();
+    let spare_punch_group = attendance::punch_location::groups::create(
+        &module,
+        &as_owner,
+        &meta,
+        &group_input("Spare group"),
+    )
+    .await
+    .unwrap();
     let location_policy = attendance::policies::manage::list(
         &module,
         &as_owner,

@@ -656,14 +656,13 @@ pub async fn create(
         ));
     }
     check_group(&mut tx, input).await?;
-    let count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM time_policies WHERE tenant_id = $1 AND kind = $2",
-    )
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(input.kind.db_value())
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(query_failed("count time policies"))?;
+    let count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM time_policies WHERE tenant_id = $1 AND kind = $2")
+            .bind(tx.tenant().tenant_id.as_uuid())
+            .bind(input.kind.db_value())
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(query_failed("count time policies"))?;
     if count >= MAX_POLICIES {
         return Err(conflict(
             "kind",

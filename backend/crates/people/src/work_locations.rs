@@ -231,7 +231,11 @@ pub async fn set_head(
 
 /// Locks the location for a change: 404 unknown; 409 `expected_version` STALE_VERSION when `expected` is not
 /// its version. Two edits at once: the second waits and then sees the first one's version.
-pub(crate) async fn lock_version(tx: &mut TenantTx, id: Uuid, expected: i32) -> Result<(), AppError> {
+pub(crate) async fn lock_version(
+    tx: &mut TenantTx,
+    id: Uuid,
+    expected: i32,
+) -> Result<(), AppError> {
     let locked: Option<i32> = sqlx::query_scalar(
         "SELECT version FROM work_locations WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
     )

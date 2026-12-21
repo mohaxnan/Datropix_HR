@@ -104,7 +104,10 @@ pub(crate) fn check_punch_location(rules: &PunchLocationRules, problems: &mut Ve
             problems.push(field_error("punch_location.location_group_id", "REQUIRED"));
         }
         (mode, Some(_)) if mode != PunchLocationMode::LocationGroup => {
-            problems.push(field_error("punch_location.location_group_id", "NOT_FOR_MODE"));
+            problems.push(field_error(
+                "punch_location.location_group_id",
+                "NOT_FOR_MODE",
+            ));
         }
         _ => {}
     }
@@ -143,7 +146,9 @@ impl PunchSide {
     const fn serves(self, direction: PunchDirection) -> bool {
         matches!(
             (self, direction),
-            (PunchSide::Both, _) | (PunchSide::In, PunchDirection::In) | (PunchSide::Out, PunchDirection::Out)
+            (PunchSide::Both, _)
+                | (PunchSide::In, PunchDirection::In)
+                | (PunchSide::Out, PunchDirection::Out)
         )
     }
 }
@@ -167,7 +172,10 @@ pub(crate) async fn places_for(
     employee_id: Uuid,
 ) -> Result<Places, AppError> {
     let both = |fences: Vec<FencedLocation>| -> Vec<(FencedLocation, PunchSide)> {
-        fences.into_iter().map(|fence| (fence, PunchSide::Both)).collect()
+        fences
+            .into_iter()
+            .map(|fence| (fence, PunchSide::Both))
+            .collect()
     };
     let all = people::fences::fenced_locations(tx, None).await?;
     let places = match rules.mode {
@@ -185,7 +193,12 @@ pub(crate) async fn places_for(
                     all,
                 },
                 Some(place) => Places {
-                    allowed: both(all.iter().filter(|fence| fence.id == place).cloned().collect()),
+                    allowed: both(
+                        all.iter()
+                            .filter(|fence| fence.id == place)
+                            .cloned()
+                            .collect(),
+                    ),
                     all,
                     no_place_today: false,
                 },
@@ -300,9 +313,13 @@ pub fn distance_m(from: GeoPoint, to: GeoPoint) -> i32 {
 }
 
 /// The fences by distance from `point`, nearest first (ties by id).
-fn measured<'a>(point: GeoPoint, fences: impl Iterator<Item = &'a FencedLocation>) -> Vec<(&'a FencedLocation, i32)> {
-    let mut measured: Vec<(&FencedLocation, i32)> =
-        fences.map(|fence| (fence, distance_m(point, fence.centre))).collect();
+fn measured<'a>(
+    point: GeoPoint,
+    fences: impl Iterator<Item = &'a FencedLocation>,
+) -> Vec<(&'a FencedLocation, i32)> {
+    let mut measured: Vec<(&FencedLocation, i32)> = fences
+        .map(|fence| (fence, distance_m(point, fence.centre)))
+        .collect();
     measured.sort_by_key(|(fence, distance)| (*distance, fence.id));
     measured
 }

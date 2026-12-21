@@ -6,9 +6,7 @@
 use attendance::punch_location::groups::{
     self, PunchLocationGroup, PunchLocationGroupInput, PunchLocationGroupList,
 };
-use attendance::punch_location::overrides::{
-    self, EffectivePunchPolicy, PunchPolicyOverrideInput,
-};
+use attendance::punch_location::overrides::{self, EffectivePunchPolicy, PunchPolicyOverrideInput};
 use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
@@ -211,7 +209,7 @@ pub async fn clear_employee_punch_policy(
     operation_id = "getEffectivePunchPolicy",
     params(PunchPolicyEmployeePath),
     responses(
-        (status = 200, description = "The location policy that applies to him now (OVERRIDE, ORDER or BUILT_IN = blocked), its mode, channels and the fenced places he may punch at. Needs `time.attendance.read` covering him (his own included); 404 unknown or out of reach.", body = EffectivePunchPolicy),
+        (status = 200, description = "The location policy that applies to him now (OVERRIDE, ORDER, DEFAULT or BUILT_IN = blocked), its mode, channels and the fenced places he may punch at. Needs `time.attendance.read` covering him (his own included); 404 unknown or out of reach.", body = EffectivePunchPolicy),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

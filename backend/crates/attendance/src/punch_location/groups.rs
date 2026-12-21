@@ -113,9 +113,24 @@ fn normalize(input: &PunchLocationGroupInput) -> Result<Normalized, AppError> {
     let name_ar = checked_name("name_ar", &input.name_ar, &mut problems);
     let name_en = checked_name("name_en", &input.name_en, &mut problems);
     let lists = [
-        ("location_ids", &input.location_ids, !input.separate_in_out, PunchSide::Both),
-        ("check_in_location_ids", &input.check_in_location_ids, input.separate_in_out, PunchSide::In),
-        ("check_out_location_ids", &input.check_out_location_ids, input.separate_in_out, PunchSide::Out),
+        (
+            "location_ids",
+            &input.location_ids,
+            !input.separate_in_out,
+            PunchSide::Both,
+        ),
+        (
+            "check_in_location_ids",
+            &input.check_in_location_ids,
+            input.separate_in_out,
+            PunchSide::In,
+        ),
+        (
+            "check_out_location_ids",
+            &input.check_out_location_ids,
+            input.separate_in_out,
+            PunchSide::Out,
+        ),
     ];
     let mut items = Vec::new();
     for (field, ids, used, side) in lists {
