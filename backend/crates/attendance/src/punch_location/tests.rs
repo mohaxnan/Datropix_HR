@@ -149,13 +149,15 @@ fn each_mode_decides_as_the_card_says() {
         all: company(),
         ..Places::default()
     };
-    let cases: [(
+    /// Mode, direction, reported point (millionths), the places, the expected decision.
+    type Case<'a> = (
         PunchLocationMode,
         PunchDirection,
         (i32, i32),
-        &Places,
+        &'a Places,
         Decision,
-    ); 17] = [
+    );
+    let cases: [Case; 17] = [
         (
             Blocked,
             In,

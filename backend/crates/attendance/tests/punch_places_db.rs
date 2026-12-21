@@ -147,7 +147,7 @@ async fn a_fence_is_checked_versioned_and_audited_without_coordinates() {
             .unwrap_err();
         assert_eq!(
             codes(&refused),
-            (ErrorCode::Validation, vec![(field, "OUT_OF_RANGE")])
+            (ErrorCode::ValidationFailed, vec![(field, "OUT_OF_RANGE")])
         );
     }
     let half = fence(&w, site.id, ("24.7136", "", 150), site.version)
@@ -155,7 +155,10 @@ async fn a_fence_is_checked_versioned_and_audited_without_coordinates() {
         .unwrap_err();
     assert_eq!(
         codes(&half),
-        (ErrorCode::Validation, vec![("longitude", "INVALID_VALUE")])
+        (
+            ErrorCode::ValidationFailed,
+            vec![("longitude", "INVALID_VALUE")]
+        )
     );
 
     let fenced = fence(&w, site.id, ("24.7136", "46.6753", 150), site.version)
@@ -330,7 +333,10 @@ async fn the_default_is_blocked_and_an_override_beats_the_order() {
         .unwrap_err();
     assert_eq!(
         codes(&wrong),
-        (ErrorCode::Validation, vec![("policy_id", "UNKNOWN_ID")])
+        (
+            ErrorCode::ValidationFailed,
+            vec![("policy_id", "UNKNOWN_ID")]
+        )
     );
     // The list counts him under his own policy.
     let counts: Vec<(Uuid, i64)> = list(&w)
@@ -465,7 +471,7 @@ async fn a_location_group_feeds_its_policy_and_stays_while_named() {
     assert_eq!(
         codes(&unknown),
         (
-            ErrorCode::Validation,
+            ErrorCode::ValidationFailed,
             vec![("check_in_location_ids", "UNKNOWN_ID")]
         )
     );
@@ -483,7 +489,7 @@ async fn a_location_group_feeds_its_policy_and_stays_while_named() {
     assert_eq!(
         codes(&missing),
         (
-            ErrorCode::Validation,
+            ErrorCode::ValidationFailed,
             vec![("punch_location.location_group_id", "UNKNOWN_ID")]
         )
     );
@@ -501,13 +507,13 @@ async fn a_location_group_feeds_its_policy_and_stays_while_named() {
     assert_eq!(mine.location_group_id, Some(group.id));
     let mut places: Vec<(Uuid, PunchSide)> =
         mine.locations.iter().map(|l| (l.id, l.side)).collect();
-    places.sort();
+    places.sort_by_key(|(id, side)| (*id, side.db_value()));
     let mut expected = vec![
         (gate.id, PunchSide::In),
         (gate.id, PunchSide::Out),
         (yard.id, PunchSide::Out),
     ];
-    expected.sort();
+    expected.sort_by_key(|(id, side)| (*id, side.db_value()));
     assert_eq!(places, expected);
 
     let named = groups::get(&w.module, &caller(&w.hr), group.id)
@@ -698,6 +704,9 @@ async fn exactly_one_location_policy_is_the_default_and_takes_whoever_no_policy_
     let wrong = create(&w, &excuse).await.unwrap_err();
     assert_eq!(
         codes(&wrong),
-        (ErrorCode::Validation, vec![("is_default", "NOT_FOR_KIND")])
+        (
+            ErrorCode::ValidationFailed,
+            vec![("is_default", "NOT_FOR_KIND")]
+        )
     );
 }

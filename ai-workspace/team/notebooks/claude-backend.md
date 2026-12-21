@@ -12,6 +12,13 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-21 IN REVIEW T-0242 S1 (self-punch places, server): branch `task/T-0242-s1-self-punch`, worktree `.claude/worktrees/be-t0242`,
+  migration 0072 (after 0070 T-0239 + 0071 T-0240; claude-db sign-off). `people::fences` (GeoPoint text <-> millionths, fence set/clear,
+  audit without coordinates), `attendance::punch_location` (`decide` with `geo` Haversine, groups, overrides, effective policy:
+  OVERRIDE -> ORDER -> DEFAULT (`is_default`) -> BUILT_IN BLOCKED). Out-of-scope effective read = 404. Positions stored at 4 decimals;
+  coordinates never in logs/audit. S2 (the punch itself, positions, notice, retention, devices) not started. LESSONS: shared cargo
+  target across agents = long lock queues (30+ min) and disk-full crashes; Docker hung after the disk-full, so DB tests ran only in CI;
+  when the server cannot be dumped, splice the contract with a small node script and let CI's drift check confirm it.
 - 2026-12-20 IN REVIEW T-0172 parts 1 + 2 = PR #574 (branch task/T-0172-employee-groups, worktree `.claude/worktrees/t0172`, migration 0068,
   SQL hash `89ad8abb9fe4dcf6`, claude-db sign-off needed). `people::groups`: `rules` (pure: GroupCondition / GroupRuleSet / GroupRules,
   `evaluate` → `Why`), `resolve` (THE resolver: `resolve(tx, groups, only, today)`, membership never stored), `uses` (THE registry:
