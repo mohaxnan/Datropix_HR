@@ -1810,6 +1810,137 @@ paths:
           required: false
           schema:
             type: string
+        - name: employment_state
+          in: query
+          description: |-
+            Only employees in this state today (T-0239): ACTIVE (at work), NEW (at work, hired in the
+            last 30 days), PROBATION, NOTICE (last working day set, not yet passed), TERMINATED.
+          required: false
+          schema:
+            type: string
+            description: |-
+              What an employee's dates say about him today (Saudi time). Derived on every read from the
+              status, the hire date, the last working day and the latest contract; never stored. Every
+              employee is either ACTIVE or TERMINATED; NEW, PROBATION and NOTICE come on top of ACTIVE
+              (a NEW employee is usually also on PROBATION).
+            enum:
+              - ACTIVE
+              - NEW
+              - PROBATION
+              - NOTICE
+              - TERMINATED
+        - name: document_expiry
+          in: query
+          description: Only employees with a document expired / expiring within `expiry_within_days`.
+          required: false
+          schema:
+            type: string
+            description: How a document-expiry filter compares the expiry with today.
+            enum:
+              - EXPIRED
+              - EXPIRING
+              - EXPIRED_OR_EXPIRING
+        - name: expiry_document
+          in: query
+          description: "With `document_expiry`: only this document (contract end, national ID / iqama, passport)."
+          required: false
+          schema:
+            type: string
+            description: Which documents a document-expiry filter looks at; none = any of them.
+            enum:
+              - CONTRACT
+              - ID
+              - PASSPORT
+        - name: expiry_within_days
+          in: query
+          description: The window of `document_expiry` EXPIRING and of the documents count, 1–365 (default 30).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 365
+            minimum: 1
+        - name: payment_details
+          in: query
+          description: Only employees with (PRESENT) / without (MISSING) an IBAN on file.
+          required: false
+          schema:
+            type: string
+            description: |-
+              Whether the payment details (IBAN) are on file. A stored IBAN was checked for its form when it
+              was entered; there is no bank verification to filter by (yet).
+            enum:
+              - PRESENT
+              - MISSING
+        - name: contract_type
+          in: query
+          description: Only employees whose latest contract is of this type.
+          required: false
+          schema:
+            type: string
+            enum:
+              - FIXED
+              - INDEFINITE
+        - name: hire_date_from
+          in: query
+          description: Only employees hired on or after this day (`YYYY-MM-DD`).
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: hire_date_to
+          in: query
+          description: Only employees hired on or before this day (`YYYY-MM-DD`).
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: group_id
+          in: query
+          description: Only today's members of this employee group (400 `group_id` NOT_FOUND for an unknown one).
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: user_account
+          in: query
+          description: Only employees linked (LINKED) / not linked (NONE, never signed in) to a user.
+          required: false
+          schema:
+            type: string
+            description: |-
+              Whether the employee is linked to a user of the system. A user exists only after the person
+              signed in once (an invite is accepted after a sign-in), so NONE = never signed in.
+            enum:
+              - LINKED
+              - NONE
+        - name: columns
+          in: query
+          description: |-
+            Column codes to fill beyond the list (comma-separated): MOBILE, PERSONAL_EMAIL, BIRTH_DATE need
+            `people.personal.read`; ID_NUMBER, PASSPORT_NUMBER, LEAVING_REASON need `people.employee.read`
+            for the whole company (403 otherwise). A page that shows them is audited. Other codes are
+            accepted and always filled.
+          required: false
+          schema:
+            type: string
+        - name: sort
+          in: query
+          description: |-
+            Order by this column code (T-0239): EMPLOYEE_CODE (default), NAME_AR, NAME_EN, STATUS,
+            ORG_UNIT, POSITION, MANAGER, WORK_LOCATION, NATIONALITY, GENDER, CONTRACT_TYPE, WORK_EMAIL,
+            HIRE_DATE, END_DATE, CONTRACT_END, PROBATION_END, ID_EXPIRY, PASSPORT_EXPIRY (400 `sort`
+            INVALID_VALUE otherwise). Empty values last; ties by employee code. A cursor belongs to its
+            order (400 `cursor` INVALID_VALUE after a change of order).
+          required: false
+          schema:
+            type: string
+        - name: descending
+          in: query
+          description: "With `sort`: largest first."
+          required: false
+          schema:
+            type: boolean
         - name: limit
           in: query
           description: Page size, 1–200 (default 50).
@@ -1855,6 +1986,259 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Employee"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/counts:
+    get:
+      tags:
+        - people
+      operationId: countEmployees
+      parameters:
+        - name: q
+          in: query
+          description: |-
+            Part of a name (Arabic or English) or of the employee code, 1–100 characters. A 10-digit
+            national ID or iqama number matches that employee exactly.
+          required: false
+          schema:
+            type: string
+        - name: legal_entity_id
+          in: query
+          description: Only employees of this legal entity.
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: org_unit_id
+          in: query
+          description: Only employees of this org unit or any unit below it.
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          description: Only employees with this status.
+          required: false
+          schema:
+            type: string
+            enum:
+              - ACTIVE
+              - INACTIVE
+        - name: position_id
+          in: query
+          description: Only employees with this position.
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: manager_id
+          in: query
+          description: Only employees who report directly to this employee.
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: work_location_id
+          in: query
+          description: Only employees of this work location.
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: nationality
+          in: query
+          description: Only employees of this nationality (ISO 3166-1 alpha-3, e.g. `SAU`).
+          required: false
+          schema:
+            type: string
+        - name: contract_end_from
+          in: query
+          description: Only employees whose latest contract ends on or after this day (`YYYY-MM-DD`).
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: contract_end_to
+          in: query
+          description: Only employees whose latest contract ends on or before this day (`YYYY-MM-DD`).
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: custom_filters
+          in: query
+          description: |-
+            Conditions on the company's own fields (T-0238): a JSON array of `FieldCondition`, at most 10,
+            all must hold. A PERSONAL field needs `people.personal.read` (403 otherwise).
+          required: false
+          schema:
+            type: string
+        - name: custom_columns
+          in: query
+          description: |-
+            Ids of the company's own fields to send as `custom_values` / columns, comma-separated, at most
+            20, in this order (T-0238). A PERSONAL field needs `people.personal.read` (403 otherwise).
+          required: false
+          schema:
+            type: string
+        - name: employment_state
+          in: query
+          description: |-
+            Only employees in this state today (T-0239): ACTIVE (at work), NEW (at work, hired in the
+            last 30 days), PROBATION, NOTICE (last working day set, not yet passed), TERMINATED.
+          required: false
+          schema:
+            type: string
+            description: |-
+              What an employee's dates say about him today (Saudi time). Derived on every read from the
+              status, the hire date, the last working day and the latest contract; never stored. Every
+              employee is either ACTIVE or TERMINATED; NEW, PROBATION and NOTICE come on top of ACTIVE
+              (a NEW employee is usually also on PROBATION).
+            enum:
+              - ACTIVE
+              - NEW
+              - PROBATION
+              - NOTICE
+              - TERMINATED
+        - name: document_expiry
+          in: query
+          description: Only employees with a document expired / expiring within `expiry_within_days`.
+          required: false
+          schema:
+            type: string
+            description: How a document-expiry filter compares the expiry with today.
+            enum:
+              - EXPIRED
+              - EXPIRING
+              - EXPIRED_OR_EXPIRING
+        - name: expiry_document
+          in: query
+          description: "With `document_expiry`: only this document (contract end, national ID / iqama, passport)."
+          required: false
+          schema:
+            type: string
+            description: Which documents a document-expiry filter looks at; none = any of them.
+            enum:
+              - CONTRACT
+              - ID
+              - PASSPORT
+        - name: expiry_within_days
+          in: query
+          description: The window of `document_expiry` EXPIRING and of the documents count, 1–365 (default 30).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 365
+            minimum: 1
+        - name: payment_details
+          in: query
+          description: Only employees with (PRESENT) / without (MISSING) an IBAN on file.
+          required: false
+          schema:
+            type: string
+            description: |-
+              Whether the payment details (IBAN) are on file. A stored IBAN was checked for its form when it
+              was entered; there is no bank verification to filter by (yet).
+            enum:
+              - PRESENT
+              - MISSING
+        - name: contract_type
+          in: query
+          description: Only employees whose latest contract is of this type.
+          required: false
+          schema:
+            type: string
+            enum:
+              - FIXED
+              - INDEFINITE
+        - name: hire_date_from
+          in: query
+          description: Only employees hired on or after this day (`YYYY-MM-DD`).
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: hire_date_to
+          in: query
+          description: Only employees hired on or before this day (`YYYY-MM-DD`).
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: group_id
+          in: query
+          description: Only today's members of this employee group (400 `group_id` NOT_FOUND for an unknown one).
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: user_account
+          in: query
+          description: Only employees linked (LINKED) / not linked (NONE, never signed in) to a user.
+          required: false
+          schema:
+            type: string
+            description: |-
+              Whether the employee is linked to a user of the system. A user exists only after the person
+              signed in once (an invite is accepted after a sign-in), so NONE = never signed in.
+            enum:
+              - LINKED
+              - NONE
+        - name: columns
+          in: query
+          description: |-
+            Column codes to fill beyond the list (comma-separated): MOBILE, PERSONAL_EMAIL, BIRTH_DATE need
+            `people.personal.read`; ID_NUMBER, PASSPORT_NUMBER, LEAVING_REASON need `people.employee.read`
+            for the whole company (403 otherwise). A page that shows them is audited. Other codes are
+            accepted and always filled.
+          required: false
+          schema:
+            type: string
+        - name: sort
+          in: query
+          description: |-
+            Order by this column code (T-0239): EMPLOYEE_CODE (default), NAME_AR, NAME_EN, STATUS,
+            ORG_UNIT, POSITION, MANAGER, WORK_LOCATION, NATIONALITY, GENDER, CONTRACT_TYPE, WORK_EMAIL,
+            HIRE_DATE, END_DATE, CONTRACT_END, PROBATION_END, ID_EXPIRY, PASSPORT_EXPIRY (400 `sort`
+            INVALID_VALUE otherwise). Empty values last; ties by employee code. A cursor belongs to its
+            order (400 `cursor` INVALID_VALUE after a change of order).
+          required: false
+          schema:
+            type: string
+        - name: descending
+          in: query
+          description: "With `sort`: largest first."
+          required: false
+          schema:
+            type: boolean
+        - name: limit
+          in: query
+          description: Page size, 1–200 (default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: How many employees each quick filter finds today (all, active, new, probation, notice, terminated, documents due, active without a user = never signed in) among those the other filters find. `limit`, `cursor`, `columns`, `sort` and `descending` are ignored. Needs people.employee.read at any scope; counts only the employees the reader may read (`limited`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmployeeCounts"
         default:
           description: Any error, in the standard error format.
           content:
@@ -1941,11 +2325,11 @@ paths:
         - name: columns
           in: query
           description: |-
-            Column codes separated by commas, in the order of the file. Codes: `EMPLOYEE_CODE`, `NAME_AR`, `NAME_EN`,
-            `STATUS`, `LEGAL_ENTITY`, `ORG_UNIT`, `POSITION`, `MANAGER`, `WORK_LOCATION`, `NATIONALITY`, `GENDER`,
-            `HIRE_DATE`, `END_DATE`, `CONTRACT_TYPE`, `CONTRACT_END`, `WORK_EMAIL`. Omitted = `EMPLOYEE_CODE`, `NAME_AR`,
-            `LEGAL_ENTITY`, `ORG_UNIT`, `POSITION`, `HIRE_DATE`, `STATUS`. An unknown code is 400 `INVALID_VALUE`, a
-            repeated one 400 `DUPLICATE`.
+            Column codes separated by commas, in the order of the file. Codes: `EMPLOYEE_CODE`, `NAME_AR`, `NAME_EN`, `STATUS`, `EMPLOYMENT_STATES`, `LEGAL_ENTITY`, `ORG_UNIT`, `POSITION`, `MANAGER`, `WORK_LOCATION`, `NATIONALITY`, `GENDER`, `HIRE_DATE`, `END_DATE`, `CONTRACT_TYPE`, `CONTRACT_END`, `PROBATION_END`, `WORK_EMAIL`, `ID_EXPIRY`, `PASSPORT_EXPIRY`, `PAYMENT_DETAILS`, `USER_ACCOUNT`, `ID_NUMBER`, `PASSPORT_NUMBER`, `LEAVING_REASON`, `MOBILE`, `PERSONAL_EMAIL`, `BIRTH_DATE`.
+            MOBILE, PERSONAL_EMAIL and BIRTH_DATE need `people.personal.read`; ID_NUMBER, PASSPORT_NUMBER and
+            LEAVING_REASON need `people.employee.read` for the whole company (403 with `columns.<CODE>` NOT_ALLOWED
+            per refused column). Omitted = `EMPLOYEE_CODE`, `NAME_AR`, `LEGAL_ENTITY`, `ORG_UNIT`, `POSITION`,
+            `HIRE_DATE`, `STATUS`. An unknown code is 400 `INVALID_VALUE`, a repeated one 400 `DUPLICATE`.
           required: false
           schema:
             type: string
@@ -1967,6 +2351,110 @@ paths:
           required: false
           schema:
             type: string
+        - name: employment_state
+          in: query
+          required: false
+          schema:
+            type: string
+            description: |-
+              What an employee's dates say about him today (Saudi time). Derived on every read from the
+              status, the hire date, the last working day and the latest contract; never stored. Every
+              employee is either ACTIVE or TERMINATED; NEW, PROBATION and NOTICE come on top of ACTIVE
+              (a NEW employee is usually also on PROBATION).
+            enum:
+              - ACTIVE
+              - NEW
+              - PROBATION
+              - NOTICE
+              - TERMINATED
+        - name: document_expiry
+          in: query
+          required: false
+          schema:
+            type: string
+            description: How a document-expiry filter compares the expiry with today.
+            enum:
+              - EXPIRED
+              - EXPIRING
+              - EXPIRED_OR_EXPIRING
+        - name: expiry_document
+          in: query
+          required: false
+          schema:
+            type: string
+            description: Which documents a document-expiry filter looks at; none = any of them.
+            enum:
+              - CONTRACT
+              - ID
+              - PASSPORT
+        - name: expiry_within_days
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 365
+            minimum: 1
+        - name: payment_details
+          in: query
+          required: false
+          schema:
+            type: string
+            description: |-
+              Whether the payment details (IBAN) are on file. A stored IBAN was checked for its form when it
+              was entered; there is no bank verification to filter by (yet).
+            enum:
+              - PRESENT
+              - MISSING
+        - name: contract_type
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - FIXED
+              - INDEFINITE
+        - name: hire_date_from
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: hire_date_to
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: group_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: user_account
+          in: query
+          required: false
+          schema:
+            type: string
+            description: |-
+              Whether the employee is linked to a user of the system. A user exists only after the person
+              signed in once (an invite is accepted after a sign-in), so NONE = never signed in.
+            enum:
+              - LINKED
+              - NONE
+        - name: sort
+          in: query
+          description: "The order of the rows, as `sort` of `listEmployees` (default: by employee code)."
+          required: false
+          schema:
+            type: string
+        - name: descending
+          in: query
+          description: "With `sort`: largest first."
+          required: false
+          schema:
+            type: boolean
       responses:
         "200":
           description: The filtered employee list as an Excel workbook (attachment, not cached). Audited.
@@ -1974,6 +2462,116 @@ paths:
             application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
               schema:
                 $ref: "#/components/schemas/XlsxWorkbook"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employee-views:
+    get:
+      tags:
+        - people
+      operationId: listEmployeeViews
+      responses:
+        "200":
+          description: The caller's own saved views of the employee list, then those shared with the company, each by name. Needs people.employee.read at any scope. A view is applied through the list with the reader's own reach and rights.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmployeeViewList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - people
+      operationId: createEmployeeView
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmployeeViewInput"
+        required: true
+      responses:
+        "201":
+          description: The saved view (version 1), the caller's own. Needs people.employee.read at any scope; `shared` needs people.employee.write for the whole company (403). 400 `filters.<name>` as the list answers it, `filters.q` NOT_ALLOWED (a search is never stored), `columns` / `sort.column` INVALID_VALUE or DUPLICATE, `name` TOO_MANY (50 views a person); 409 `name` DUPLICATE. Audited.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmployeeView"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employee-views/{view_id}:
+    put:
+      tags:
+        - people
+      operationId: updateEmployeeView
+      parameters:
+        - name: view_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: expected_version
+          in: query
+          description: |-
+            The `version` of the view the person saw. Another one now: 409 `expected_version`
+            STALE_VERSION and nothing changes.
+          required: true
+          schema:
+            type: integer
+            format: int32
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmployeeViewInput"
+        required: true
+      responses:
+        "200":
+          description: "The view after the change (version + 1 when something changed). Only the caller's own view: 404 unknown (also another person's private view), 403 another person's shared view; 409 `expected_version` STALE_VERSION; otherwise as create. Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmployeeView"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags:
+        - people
+      operationId: deleteEmployeeView
+      parameters:
+        - name: view_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: expected_version
+          in: query
+          description: |-
+            The `version` of the view the person saw. Another one now: 409 `expected_version`
+            STALE_VERSION and nothing changes.
+          required: true
+          schema:
+            type: integer
+            format: int32
+      responses:
+        "204":
+          description: "Deleted. Only the caller's own view: 404 / 403 / 409 as for update. Audited."
         default:
           description: Any error, in the standard error format.
           content:
@@ -15434,6 +16032,281 @@ components:
         working_days:
           type: integer
           format: int64
+    DocumentExpiry:
+      type: string
+      description: How a document-expiry filter compares the expiry with today.
+      enum:
+        - EXPIRED
+        - EXPIRING
+        - EXPIRED_OR_EXPIRING
+    EmployeeCounts:
+      type: object
+      description: |-
+        How many employees each quick filter finds today among those the other filters find, counted
+        within the reader's reach only.
+      required:
+        - all
+        - active
+        - new
+        - probation
+        - notice
+        - terminated
+        - documents
+        - without_user_account
+        - limited
+      properties:
+        active:
+          type: integer
+          format: int64
+          description: At work (ACTIVE).
+        all:
+          type: integer
+          format: int64
+          description: Everybody the filters find.
+        documents:
+          type: integer
+          format: int64
+          description: |-
+            At work, with a contract, ID / iqama or passport expired or expiring within
+            `expiry_within_days` (default 30).
+        limited:
+          type: boolean
+          description: "True when the reader may read only some employees: the others are not counted."
+        new:
+          type: integer
+          format: int64
+        notice:
+          type: integer
+          format: int64
+        probation:
+          type: integer
+          format: int64
+        terminated:
+          type: integer
+          format: int64
+          description: Not at work any more (TERMINATED).
+        without_user_account:
+          type: integer
+          format: int64
+          description: At work and never signed in (no user linked).
+    EmployeeListParams:
+      type: object
+      description: |-
+        The filters of the employee list as one request names them (also what a saved view stores):
+        every one optional, all combined with AND. The same names as the list's query parameters.
+      properties:
+        contract_end_from:
+          type:
+            - string
+            - "null"
+          format: date
+        contract_end_to:
+          type:
+            - string
+            - "null"
+          format: date
+        contract_type:
+          oneOf:
+            - $ref: "#/components/schemas/ContractType"
+            - type: "null"
+        custom_columns:
+          type:
+            - string
+            - "null"
+          description: Comma-separated ids of the company's own fields (T-0238).
+        custom_filters:
+          type:
+            - string
+            - "null"
+          description: A JSON array of `FieldCondition` (T-0238).
+        document_expiry:
+          oneOf:
+            - $ref: "#/components/schemas/DocumentExpiry"
+            - type: "null"
+        employment_state:
+          oneOf:
+            - $ref: "#/components/schemas/EmploymentState"
+            - type: "null"
+        expiry_document:
+          oneOf:
+            - $ref: "#/components/schemas/ExpiryDocument"
+            - type: "null"
+        expiry_within_days:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: 1–365, default 30.
+          minimum: 0
+        group_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+        hire_date_from:
+          type:
+            - string
+            - "null"
+          format: date
+        hire_date_to:
+          type:
+            - string
+            - "null"
+          format: date
+        legal_entity_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+        manager_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+        nationality:
+          type:
+            - string
+            - "null"
+        org_unit_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+        payment_details:
+          oneOf:
+            - $ref: "#/components/schemas/PaymentDetails"
+            - type: "null"
+        position_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+        q:
+          type:
+            - string
+            - "null"
+          description: Part of a name or of the employee code. Never stored in a saved view.
+        status:
+          oneOf:
+            - $ref: "#/components/schemas/EmployeeStatus"
+            - type: "null"
+        user_account:
+          oneOf:
+            - $ref: "#/components/schemas/UserAccount"
+            - type: "null"
+        work_location_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+      additionalProperties: false
+    EmployeeView:
+      type: object
+      description: A saved view.
+      required:
+        - id
+        - name
+        - shared
+        - columns
+        - filters
+        - sort
+        - mine
+        - version
+        - updated_at
+      properties:
+        columns:
+          type: array
+          items:
+            type: string
+        filters:
+          $ref: "#/components/schemas/EmployeeListParams"
+        id:
+          type: string
+          format: uuid
+        mine:
+          type: boolean
+          description: "The caller's own view: he may change and delete it."
+        name:
+          type: string
+        shared:
+          type: boolean
+        sort:
+          oneOf:
+            - $ref: "#/components/schemas/EmployeeViewSort"
+            - type: "null"
+        updated_at:
+          $ref: "#/components/schemas/Timestamp"
+        version:
+          type: integer
+          format: int32
+          description: +1 on every change; a change or a delete names the version the person saw.
+    EmployeeViewInput:
+      type: object
+      description: The writable fields of a view (create and full replace).
+      required:
+        - name
+      properties:
+        columns:
+          type: array
+          items:
+            type: string
+          description: Column codes of the list, in order (≤ 60, each once).
+        filters:
+          $ref: "#/components/schemas/EmployeeListParams"
+          description: The list's filters, with the names of its query parameters; never `q`.
+        name:
+          type: string
+          description: 1–100 characters; unique among the person's own views.
+        shared:
+          type: boolean
+          description: "Shown to the whole company: needs `people.employee.write` for the whole company."
+        sort:
+          oneOf:
+            - $ref: "#/components/schemas/EmployeeViewSort"
+            - type: "null"
+      additionalProperties: false
+    EmployeeViewList:
+      type: object
+      description: The caller's own views, then those shared with the company, each by name.
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/EmployeeView"
+    EmployeeViewSort:
+      type: object
+      description: "The order a view asks for: a column code of the list."
+      required:
+        - column
+      properties:
+        column:
+          type: string
+          description: A column code of the list that can sort (as `sort` of `listEmployees`).
+        descending:
+          type: boolean
+      additionalProperties: false
+    EmploymentState:
+      type: string
+      description: |-
+        What an employee's dates say about him today (Saudi time). Derived on every read from the
+        status, the hire date, the last working day and the latest contract; never stored. Every
+        employee is either ACTIVE or TERMINATED; NEW, PROBATION and NOTICE come on top of ACTIVE
+        (a NEW employee is usually also on PROBATION).
+      enum:
+        - ACTIVE
+        - NEW
+        - PROBATION
+        - NOTICE
+        - TERMINATED
+    ExpiryDocument:
+      type: string
+      description: Which documents a document-expiry filter looks at; none = any of them.
+      enum:
+        - CONTRACT
+        - ID
+        - PASSPORT
     HealthResponse:
       type: object
       required: [status, version, database]
@@ -15983,6 +16856,14 @@ components:
           type: integer
           format: int32
       additionalProperties: false
+    PaymentDetails:
+      type: string
+      description: |-
+        Whether the payment details (IBAN) are on file. A stored IBAN was checked for its form when it
+        was entered; there is no bank verification to filter by (yet).
+      enum:
+        - PRESENT
+        - MISSING
     SettlementCustodyInput:
       type: object
       description: How HR resolves the un-returned custody of a draft settlement. Replaces the previous resolution.
@@ -16229,6 +17110,14 @@ components:
       type: string
       description: Screen group of a setting.
       enum: [GENERAL, DATES, WORK_DAYS, SECURITY, LEAVE, TODAY, PAYROLL, ALERTS, DISCIPLINE, ATTENDANCE, SETUP, LOANS]
+    UserAccount:
+      type: string
+      description: |-
+        Whether the employee is linked to a user of the system. A user exists only after the person
+        signed in once (an invite is accepted after a sign-in), so NONE = never signed in.
+      enum:
+        - LINKED
+        - NONE
     UserLink:
       type: object
       required: [ employee_id, membership_id ]
@@ -17514,6 +18403,9 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/EmployeeSummary"
+        limited:
+          type: boolean
+          description: "True when the reader may read only some employees: the others are left out (T-0239)."
         page:
           $ref: "#/components/schemas/PageInfo"
     EmployeeStatus:
@@ -17908,7 +18800,9 @@ components:
             - $ref: "#/components/schemas/CustomFieldValue"
     EmployeeSummary:
       type: object
-      description: An employee as listed (no identity numbers, no IBAN), with display names of unit and position.
+      description: |-
+        An employee as listed (no identity numbers, no IBAN, no pay), with the display names of where he is
+        placed and the dates of his latest contract. The last fields are always sent (T-0210).
       required:
         - id
         - employee_code
@@ -17928,39 +18822,37 @@ components:
         - position_title_en
         - manager_id
       properties:
-        manager_name_ar:
-          type: [string, "null"]
-          description: Always sent.
-        manager_name_en:
-          type: [string, "null"]
-        work_location_id:
-          type: [string, "null"]
-          format: uuid
-        work_location_name_ar:
-          type: [string, "null"]
-        work_location_name_en:
-          type: [string, "null"]
-        work_email:
-          type: [string, "null"]
-        contract_type:
+        birth_date:
           oneOf:
+            - $ref: "#/components/schemas/RecordedDate"
+              description: The same shape as the employee file's `birth_date` (civil date + Hijri as written).
             - type: "null"
-            - $ref: "#/components/schemas/ContractType"
-              description: Of the latest contract; null without one.
         contract_end_date:
           oneOf:
-            - type: "null"
             - $ref: "#/components/schemas/CivilDate"
               description: The end of the latest contract; null for an open-ended one or without a contract.
+            - type: "null"
+        contract_type:
+          oneOf:
+            - $ref: "#/components/schemas/ContractType"
+              description: Of the latest contract; null without one.
+            - type: "null"
         custom_values:
           type: array
-          description: |-
-            The values of the company's own fields asked for with `custom_columns`, in that order; empty otherwise.
-            Always sent (T-0238).
           items:
             $ref: "#/components/schemas/EmployeeCustomValue"
+          description: |-
+            The values of the company's own fields asked for with `custom_columns`, in that order; empty
+            otherwise. Always sent (not required in the contract so that older clients stay valid, T-0238).
         employee_code:
           type: string
+        employment_states:
+          type: array
+          items:
+            $ref: "#/components/schemas/EmploymentState"
+          description: |-
+            What the dates say today (Saudi time): ACTIVE or TERMINATED, and on top of ACTIVE any of NEW,
+            PROBATION, NOTICE.
         end_date:
           oneOf:
             - $ref: "#/components/schemas/CivilDate"
@@ -17971,11 +18863,34 @@ components:
           type: string
         gender:
           $ref: "#/components/schemas/Gender"
+        has_iban:
+          type: boolean
+          description: An IBAN is on file.
+        has_user_account:
+          type: boolean
+          description: Linked to a user of the system (has signed in at least once).
         hire_date:
           $ref: "#/components/schemas/CivilDate"
         id:
           type: string
           format: uuid
+        id_expiry_date:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+              description: The latest expiry of a national ID / iqama on file.
+            - type: "null"
+        id_number:
+          type:
+            - string
+            - "null"
+          description: "On request (`ID_NUMBER`, company-wide `people.employee.read`): national ID, else iqama."
+        leaving_reason:
+          type:
+            - string
+            - "null"
+          description: |-
+            On request (`LEAVING_REASON`, company-wide `people.employee.read`): of the latest end of
+            service recorded.
         legal_entity_id:
           type: string
           format: uuid
@@ -17984,6 +18899,19 @@ components:
             - string
             - "null"
           format: uuid
+        manager_name_ar:
+          type:
+            - string
+            - "null"
+        manager_name_en:
+          type:
+            - string
+            - "null"
+        mobile:
+          type:
+            - string
+            - "null"
+          description: On request (`MOBILE`, `people.personal.read`).
         nationality:
           type: string
         org_unit_id:
@@ -17999,6 +18927,21 @@ components:
           type:
             - string
             - "null"
+        passport_expiry_date:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+              description: The latest expiry of a passport on file.
+            - type: "null"
+        passport_number:
+          type:
+            - string
+            - "null"
+          description: On request (`PASSPORT_NUMBER`, company-wide `people.employee.read`).
+        personal_email:
+          type:
+            - string
+            - "null"
+          description: On request (`PERSONAL_EMAIL`, `people.personal.read`).
         position_id:
           type:
             - string
@@ -18012,8 +18955,30 @@ components:
           type:
             - string
             - "null"
+        probation_end_date:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+              description: Of the latest contract.
+            - type: "null"
         status:
           $ref: "#/components/schemas/EmployeeStatus"
+        work_email:
+          type:
+            - string
+            - "null"
+        work_location_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+        work_location_name_ar:
+          type:
+            - string
+            - "null"
+        work_location_name_en:
+          type:
+            - string
+            - "null"
     EmployeeContact:
       type: object
       description: Business contact data of an employee; every field may be unknown (null).
