@@ -3638,6 +3638,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/runs/{run_id}/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getPayrollRunSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/runs/{run_id}/table/xlsx": {
         parameters: {
             query?: never;
@@ -15254,6 +15270,104 @@ export interface components {
         };
         /** @enum {string} */
         RunStatus: "DRAFT" | "CALCULATED" | "REVIEWED" | "APPROVED" | "LOCKED";
+        /** @description The summary of one calculated run (T-0244 slice 1). Integer halalas throughout. */
+        RunSummary: {
+            /**
+             * @description True when the caller reads the run only as a party to its approval request (no `payroll.run.read`): then
+             *     `by_item` and `by_payment_method` are empty and `previous` and `change` null, as an item or a method held by
+             *     few people would show what one person is paid. `totals` and `counts` are always sent.
+             */
+            breakdown_withheld: boolean;
+            /**
+             * @description One line per item (code and kind) of the run, as the run's columns: the amounts of a group add up to
+             *     that group's total; `employee_count` = the people with the item.
+             */
+            by_item: components["schemas"]["RunColumn"][];
+            /**
+             * @description Every payment method, in a fixed order, also with 0 people: the people add up to `counts.included`, the
+             *     net to `totals.net`.
+             */
+            by_payment_method: components["schemas"]["RunSummaryPaymentMethod"][];
+            change: components["schemas"]["RunSummaryChange"] | null;
+            counts: components["schemas"]["RunSummaryCounts"];
+            /** @description `YYYY-MM`. */
+            month: string;
+            previous: components["schemas"]["RunSummaryPrevious"] | null;
+            /** Format: uuid */
+            run_id: string;
+            status: components["schemas"]["RunStatus"];
+            /**
+             * @description The totals by group: `fixed_pay` + `additions` = `gross`; `gross` − `deductions` = `net`; `employer` =
+             *     the employer's share. Equal to the run's stored totals.
+             */
+            totals: components["schemas"]["RunGroupTotals"];
+        };
+        /** @description This run minus the previous one. */
+        RunSummaryChange: {
+            deductions: components["schemas"]["Money"];
+            gross: components["schemas"]["Money"];
+            /**
+             * Format: int64
+             * @description People with a payslip now minus then.
+             */
+            included: number;
+            net: components["schemas"]["Money"];
+            /**
+             * Format: int64
+             * @description People in both runs whose net or any item differs (a name joined into another one is no difference).
+             */
+            people_changed: number;
+            /**
+             * Format: int64
+             * @description People paid now and not in the previous run.
+             */
+            people_new: number;
+            /**
+             * Format: int64
+             * @description People in the previous run and not paid now.
+             */
+            people_removed: number;
+        };
+        /** @description How many people the run pays and leaves out. */
+        RunSummaryCounts: {
+            /**
+             * Format: int64
+             * @description People with a payslip in the run (= the run's `employee_count`).
+             */
+            included: number;
+            /**
+             * Format: int64
+             * @description People of the legal entity the run does not pay, with a reason. Always 0 until the reasons are stored
+             *     on the run (T-0244 slice 7); the field is there already.
+             */
+            left_out: number;
+        };
+        /** @description The people of a run and the net paid to them by one payment method. */
+        RunSummaryPaymentMethod: {
+            /** @description As on the payroll table: whether a bank account is on file today. */
+            method: components["schemas"]["PaymentMethod"];
+            /** @description The sum of their net pay. */
+            net: components["schemas"]["Money"];
+            /**
+             * Format: int64
+             * @description Payslips of people paid so.
+             */
+            people: number;
+        };
+        /** @description The previous locked run of the same legal entity. */
+        RunSummaryPrevious: {
+            /**
+             * Format: int64
+             * @description Its people with a payslip.
+             */
+            included: number;
+            /** @description `YYYY-MM`. */
+            month: string;
+            /** Format: uuid */
+            run_id: string;
+            /** @description Its totals by group, read as this run's. */
+            totals: components["schemas"]["RunGroupTotals"];
+        };
         RunTableColumn: {
             /** @description Only with ITEM: the line code. */
             code?: string | null;
@@ -26661,6 +26775,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PayrollSendingStops"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getPayrollRunSummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The summary of a calculated run, read from its stored payslips (T-0244): the totals by group, one line per item, the people and net per payment method, the people in and left out, and the latest LOCKED run of the same legal entity before this month with the change. Integer halalas. Needs payroll.run.read, or to be a party to the run's approval request (its requester, whoever acted on it, whoever it waits for now): then `breakdown_withheld` is true and only the totals and counts are sent (`by_item` and `by_payment_method` empty, `previous` and `change` null). 403 otherwise; 404 unknown run; 409 `status` NOT_CALCULATED for a DRAFT run. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunSummary"];
                 };
             };
             /** @description Any error, in the standard error format. */

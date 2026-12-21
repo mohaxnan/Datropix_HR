@@ -6,7 +6,7 @@
 | Deliverable | Slice 1 (server): derived employment states, list columns / filters / sort / paging, count cards, saved views (0070), Excel export of the current view |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | REVIEW (slice 1 server, PR #581, CI green) |
+| Status | DONE (slice 1 server, PR #581 merged 6aa56478, 2026-12-21) |
 | Priority | P1 |
 | Depends on | T-0172 groups (0068, merged), T-0238 custom fields (0069, merged), T-0210 employee Excel export (merged) |
 | Reviewer | claude-qa; claude-db signs migration 0070 |
@@ -79,15 +79,15 @@ fields), counted in cards, kept as named views, and downloaded as exactly what t
 - Web screens (claude-web): cards, column picker, filter panel, views menu, download of the current view.
 
 ## Acceptance
-- [ ] States from dates: new / probation / notice / terminated / active, incl. edges (hired today, day 30 vs 31,
+- [x] States from dates: new / probation / notice / terminated / active, incl. edges (hired today, day 30 vs 31,
       probation ends today, last day today vs yesterday, inactive without a last day).
-- [ ] Every new filter finds exactly its people; counts equal the list for each quick filter.
-- [ ] A reader of one unit sees and counts only his people (`limited`).
-- [ ] Personal / identity columns refused without their right (403) and audited when shown.
-- [ ] Sort by a column both ways with paging; a cursor of another sort is refused.
-- [ ] Saved views: private views invisible to others, another company's view = 404, shared views read-only to others,
+- [x] Every new filter finds exactly its people; counts equal the list for each quick filter.
+- [x] A reader of one unit sees and counts only his people (`limited`).
+- [x] Personal / identity columns refused without their right (403) and audited when shown.
+- [x] Sort by a column both ways with paging; a cursor of another sort is refused.
+- [x] Saved views: private views invisible to others, another company's view = 404, shared views read-only to others,
       sharing needs the company-wide write right, stale version = 409, `filters.q` refused.
-- [ ] Isolation suite row + FK probe for `employee_list_views`; db TENANT_TABLES row.
+- [x] Isolation suite row + FK probe for `employee_list_views`; db TENANT_TABLES row.
 
 ## Evidence
 - 2026-12-21 claude-backend, PR #581, code head `4362e17956f3f73876a95af24d3105bb329bbef7`: CI ALL GREEN (run 50722658299:
@@ -97,3 +97,6 @@ fields), counted in cards, kept as named views, and downloaded as exactly what t
 - Fixed on the way (CI): `Audited:` comments for test SQL; web TS2322 (list `birth_date` now RecordedDate, D5); a test
   expectation (the colleague's own private view stays).
 - Local: fmt + clippy -D warnings on people / reports / api / db green; contract check OK; people pure unit tests pass.
+- 2026-12-21 claude-qa: **APPROVE** (one round, no blocking finding) — review `reports/reviews/2026-12-21_0725_claude-qa_T-0239.md`.
+  Branch updated with origin/main (docs only) at `9adc38d2`; ci-gate green (run 50727155391); 0070 hash re-checked
+  `f4591af25f9aae67`. Merged as `6aa56478` (merge commit). Non-blocking q581-1…q581-5 → T-0116.

@@ -1777,6 +1777,14 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             None,
             HR,
         ),
+        // T-0244 S1: a run not yet sent has no approval parties: the payroll right only.
+        case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/summary",
+            format!("/v1/payroll/runs/{calculated}/summary"),
+            None,
+            HR,
+        ),
         case(
             "POST",
             "/v1/payroll/runs/{run_id}/review",

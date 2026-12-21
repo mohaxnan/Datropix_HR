@@ -1,6 +1,6 @@
 import { CircleAlertIcon, LockIcon, PencilIcon } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
-import { Link } from '@/app/router';
+import { Link, useLocationSearch } from '@/app/router';
 import { Button } from '@/components/ui/button';
 import { Field, type FieldControlProps, InlineMessage, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
@@ -54,7 +54,9 @@ export function EmployeeFieldsTab({ employeeId }: { employeeId: string }) {
   const { state, reload, setData } = useApiLoad(() => fieldsApi.ofEmployee(client, employeeId), [client, employeeId]);
   const [editing, setEditing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  const [warning, setWarning] = useState<string | null>(null);
+  // Sent here by the add-employee form when his values were not saved (T-0238 D3).
+  const unsavedOnAdd = new URLSearchParams(useLocationSearch()).get('values') === 'unsaved';
+  const [warning, setWarning] = useState<string | null>(() => (unsavedOnAdd ? t('fields.create.unsaved') : null));
   const readsPersonal = mayRead('PERSONAL', can);
   const items = state.status === 'ready' ? state.data.items : [];
   const writable = items.filter((field) => mayWriteValues(field.category, can));
@@ -261,7 +263,7 @@ function ValuesDialog({
 }
 
 /** The input that fits the field's type. */
-function ValueInput({
+export function ValueInput({
   field,
   draft,
   error,
