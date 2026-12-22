@@ -133,6 +133,6 @@ describe('employee file — punch place (T-0242 W1)', () => {
   it('Arabic first', async () => {
     open(setup(), READ, 'ar');
     expect(await screen.findByRole('heading', { name: 'مكان تسجيل الحضور' })).toBeInTheDocument();
-    expect(fact('من أين')).toBe('غير مسموح');
+    expect(fact('من أين')).toBe('ممنوع التسجيل الذاتي');
   });
 });

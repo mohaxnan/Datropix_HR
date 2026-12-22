@@ -813,23 +813,23 @@
       "modes": {
         "SCHEDULE": {
           "title": "By the work schedule",
-          "effect": "Accepted inside the fence of today's shift place, or of his work location when the shift has none. Without a place for the day it is refused."
+          "effect": "He punches inside the fence of today's shift place, or of his work location when the shift has none. Outside the fence, or with no place for the day, the punch is refused."
         },
         "ANY_COMPANY_LOCATION": {
           "title": "Any company location",
-          "effect": "Accepted inside the fence of any active work location that has one. If no location has a fence it is refused."
+          "effect": "He punches inside the fence of any active work location that has one. Outside every fence the punch is refused; if no location has a fence, every punch is refused."
         },
         "LOCATION_GROUP": {
           "title": "A location group",
-          "effect": "Accepted inside a fence of the chosen group; check-in and check-out places may differ."
+          "effect": "He punches only inside a fence of the chosen group; check-in and check-out places may differ. Outside them the punch is refused."
         },
         "ANYWHERE": {
           "title": "Anywhere",
-          "effect": "Accepted everywhere; a punch outside every fence is marked “outside the fence” with the distance to the nearest location."
+          "effect": "Accepted from any place as long as he allows his position to be read; a punch outside every fence is marked “outside the fence” with the distance to the nearest location."
         },
         "BLOCKED": {
           "title": "Not allowed",
-          "effect": "The employee cannot punch himself; HR records his attendance in the other ways."
+          "effect": "He cannot punch himself, from the phone or the browser; HR records his attendance in the other ways (manual entry or the punch-device file)."
         }
       },
       "group": "Location group",
