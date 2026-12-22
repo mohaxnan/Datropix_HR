@@ -22,6 +22,7 @@ use kernel::{CivilDate, ErrorCode, FakeClock, PageRequest, TenantContext};
 use leave::Leave;
 use leave::balances::BalanceAdjustmentInput;
 use leave::calendar::LeaveCalendar;
+use leave::cancel::{LeaveDays, PayRuns, PayRunsFuture};
 use leave::privacy::PrivateLeave;
 use leave::requests::{LeaveRequestInput, RequestFilter};
 use leave::types::LeaveTypeVersionInput;
@@ -93,6 +94,20 @@ struct World {
     her_employee: Uuid,
     /// Her colleague (same manager), on annual leave.
     colleague: Uuid,
+}
+
+/// Payroll with no run yet over the leave's days (the real one is tested in payroll).
+struct NoRuns;
+
+impl PayRuns for NoRuns {
+    fn with_days_of<'a>(
+        &'a self,
+        _: &'a mut TenantTx,
+        _: LeaveDays<'a>,
+        _: bool,
+    ) -> PayRunsFuture<'a> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
 }
 
 fn caller(principal: &Principal) -> Caller<'_> {
@@ -180,7 +195,7 @@ async fn world() -> World {
     let clock = Arc::new(FakeClock::new(
         Utc.with_ymd_and_hms(2026, 12, 11, 9, 0, 0).unwrap(),
     ));
-    let leave = Leave::new(db.app_user().clone(), clock.clone());
+    let leave = Leave::new(db.app_user().clone(), clock.clone()).with_pay_runs(Arc::new(NoRuns));
     let attendance = Attendance::new(db.app_user().clone(), clock, Arc::new(LeaveCalendar));
     World {
         db,
