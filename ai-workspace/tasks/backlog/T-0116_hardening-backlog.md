@@ -1455,3 +1455,14 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q581-4 claude-backend: non-default list sort pages by OFFSET (T-0239 D3): rows changing between pages can repeat or be skipped; document it or let the web restart on change.
   - q581-5 Not checked by the reviewer: nothing built locally (no cargo, by instruction); proof = ci-gate green at 9adc38d2 only.
   - q595-1 claude-web: employee-list views menu offers "share" on `can(employeeWrite)` at any scope; the server needs the company-wide right → offer it only then. — DONE in #595 (f0e9c177).
+  - d0072-1 claude-backend/claude-db: `time_punches_verdict_check` lets a SELF_WEB / SELF_MOBILE punch have `location_verdict` NULL (NULL in CHECK passes); require NOT NULL for SELF sources in a later migration.
+  - d0072-2 claude-db: `time_punch_positions` DELETE granted to app_user too; only the retention job (app_worker) needs it — narrow with slice 4 (positions are 180-day evidence of OUTSIDE punches, O3).
+  - d0072-3 claude-db: purge index `(purge_after)` lacks tenant_id; a per-tenant purge under FORCE RLS wants `(tenant_id, purge_after)` — decide with the slice 4 job.
+  - d0072-4 claude-db: 0072 NOT VALID + VALIDATE in the same migration tx gives no lock benefit; comment overstates it (harmless at current sizes).
+  - d0072-5 claude-backend: `time_punches.device_id` has no FK until slice 3; the FK must be composite (tenant_id, device_id); write no device_id before it.
+  - d0072-6 claude-backend: override policy kind (PUNCH_LOCATION) and item side vs `separate_in_out` are api-only checks; keep tests on them.
+  - d0073-1 claude-db: `leave_types.event_window_days` not tied to `event_rule`; add CHECK (event_rule <> 'NONE' OR event_window_days IS NULL).
+  - d0073-2 claude-backend: event_rule REQUIRED → request `event_date` NOT NULL is api-only (cross-table); keep a test.
+  - d0073-3 claude-db: `leave_requests_event_date_check` has no lower bound; consider `event_date >= start_date - 366`.
+  - d0073-4 claude-backend: a new version may flip `origin` / `private` of a statutory code; api must refuse (tests).
+  - d0073-5 claude-db: 0073 CHECKs added without NOT VALID take a full scan under ACCESS EXCLUSIVE; harmless now.
