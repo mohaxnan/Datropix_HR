@@ -388,3 +388,6 @@
   Lesson: "refused under a lock a running payroll lock cannot pass" holds only because every run transition takes the run
   `FOR UPDATE` before reading inputs, against `FOR SHARE NOWAIT` on the other side — check that order, not just the NOWAIT.
   Lesson: the merge worktree must sit inside the session's allowed folder; reuse the own clean worktree (`checkout --detach origin/main`).
+- 2026-12-22: 0072 punch places (T-0242 S1, PR #607) SIGNED OFF by reading at 5a46dd18; stripped hash 395d98703b323c02
+  (file f757f729dab63967 = builder). Backlog d0072-1..6. Lesson: a CHECK like `CASE … THEN col IN (…)` passes on NULL —
+  check every "must be set" rule has an explicit IS NOT NULL.
