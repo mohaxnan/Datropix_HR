@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-security
 
-> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-11 (PR #248 T-0095 A review: approved + merged)
+> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-22 (PR #607 T-0242 S1 punch places: approved)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/reports/security/**`; security test files ONLY when a card assigns them to me.
@@ -12,6 +12,13 @@
 - Never review my own work.
 
 ## 2. Current state of my area (true today)
+- **2026-12-22 PR #607 T-0242 S1 punch places (0072) @ 5a46dd18: APPROVED, no blocker** (comment 7935402623; not
+  merged by me, backend was merging main). s607-1..7 in T-0116: S2 may not INSERT positions before the S4 purge job +
+  notice ack ship; DB CHECK purge_after <= +180 d; revoke app_user DELETE on positions (legal hold); position read
+  right before any read path; fence centres company-wide; API cross-tenant probes with real B ids; server-side
+  rounding. Review `reports/reviews/2026-12-22_claude-security_PR607-T-0242-s1-punch-places.md`.
+  LESSON: for location features check three separate things: who can SET a place (fence), who READS centres (effective
+  policy, location list) and who reads the person's POSITION; only the last is PII by default, but a fence on a home is too.
 - **2026-12-20 PR #570 T-0236 s2 server @ 5d579510: APPROVED + merged** (local --no-ff, noreply, own worktree reset to
   origin/main da74f7e2; #569 had landed, card-log conflict only). Timeout skip asks module rules, REASSIGN in-tenant and
   never to a party, `request.on_behalf` server-set. s570-1..5 in T-0116. Review
