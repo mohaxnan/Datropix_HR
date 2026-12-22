@@ -12,6 +12,9 @@ Goal in one line: close PR #592 review conditions (main merge, AREA row, s592-1,
   she and HR see it. Contract `LeaveRequest.note` description; client regenerated (1 line).
 - T-0178 card R8: circle = the employee or `leave.paper.open` holders whose scope covers her.
 - T-0116: s592-2..6 added.
+- CI at 6b2c8712: rust red on `iddah_is_recorded_by_hr_and_its_manager_sees_only_leave` (first time these tests ran):
+  HR, as requester, tried to decide the HR step; the approvals engine excludes the requester (spec §6). Test fixed: a
+  second HR admin decides. Product code unchanged by this fix.
 
 ## Checks
 - Local: `cargo fmt --all -- --check` clean; `cargo clippy -p leave --tests -- -D warnings` clean (shared target).

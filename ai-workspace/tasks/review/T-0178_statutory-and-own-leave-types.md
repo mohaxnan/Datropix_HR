@@ -294,3 +294,5 @@ EOS and accrual (Q9); the change of an approved leave (T-0153); partial-pay comp
   now sends a note and asserts it is null for the manager (list + get) and present for her and HR; contract `note`
   description + client regenerated. R8 wording = employee or `leave.paper.open` holders whose scope covers her.
   s592-2..6 added to T-0116. Local: cargo fmt --check clean, clippy -p leave --tests -D warnings clean; tests in CI.
+  First CI run of the leave DB tests (6b2c8712): the Iddah test failed at its own HR decision (Forbidden): HR sent the
+  request and a requester never decides it (approvals spec §6); test fixed, a second HR admin takes the HR step.

@@ -1991,9 +1991,17 @@ async fn iddah_is_recorded_by_hr_and_its_manager_sees_only_leave() {
             ("iddah", Some(death), Some("synthetic private reason"))
         );
     }
-    // Approved, the Today board of everyone says "Leave" too.
+    // Approved, the Today board of everyone says "Leave" too. HR sent it, and the requester never decides it
+    // (approvals spec §6): another HR admin takes the HR step.
     decide(&w, &w.manager, &request, Decision::Approve).await;
-    decide(&w, &w.hr, &request, Decision::Approve).await;
+    let other_hr = member_with_role(
+        w.db.migrator(),
+        w.db.app_user(),
+        w.tenant,
+        DefaultRole::HrAdmin,
+    )
+    .await;
+    decide(&w, &other_hr, &request, Decision::Approve).await;
     drain(&w).await;
     assert_eq!(reload(&w, &request).await.status, LeaveStatus::Approved);
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
