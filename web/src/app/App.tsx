@@ -109,6 +109,7 @@ const SpecialCasesPage = lazy(() =>
   import('@/modules/time/SpecialCasesPage').then((module) => ({ default: module.SpecialCasesPage })),
 );
 const PoliciesPage = lazy(() => import('@/modules/time/policies/PoliciesPage').then((module) => ({ default: module.PoliciesPage })));
+const PunchPlacesPage = lazy(() => import('@/modules/time/punchPlaces/PunchPlacesPage').then((module) => ({ default: module.PunchPlacesPage })));
 const MySchedulePage = lazy(() => import('@/modules/me/MySchedulePage').then((module) => ({ default: module.MySchedulePage })));
 const PayrollRunsPage = lazy(() =>
   import('@/modules/payroll/PayrollRunsPage').then((module) => ({ default: module.PayrollRunsPage })),
@@ -287,6 +288,7 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/admin/time/patterns': PatternsPage,
   '/admin/time/special-cases': SpecialCasesPage,
   '/admin/time/policies': PoliciesPage,
+  '/admin/time/punch-places': PunchPlacesPage,
   '/payroll': PayrollRunsPage,
   '/payroll/runs': PayrollRunsPage,
   '/payroll/month': PayrollMonthPage,

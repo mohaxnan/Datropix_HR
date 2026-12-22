@@ -19,8 +19,16 @@ export type PunchCorrectionRules = Schemas['PunchCorrectionRules'];
 export type EffectiveTimePolicies = Schemas['EffectiveTimePolicies'];
 export type OvertimePolicyProblem = Schemas['OvertimePolicyProblem'];
 export type OvertimeRequestPolicy = Schemas['OvertimeRequestPolicy'];
+export type PunchLocationRules = Schemas['PunchLocationRules'];
+export type PunchLocationMode = Schemas['PunchLocationMode'];
+export type PunchChannel = Schemas['PunchChannel'];
 
+/** The tabs of the policies page. PUNCH_LOCATION (T-0242) is listed on the punch places page instead. */
 export const POLICY_KINDS: readonly TimePolicyKind[] = ['OVERTIME', 'EXCUSE', 'PUNCH_CORRECTION'];
+/** The five location policies (T-0242 §2), in the order the form offers them. */
+export const PUNCH_LOCATION_MODES: readonly PunchLocationMode[] = ['SCHEDULE', 'ANY_COMPANY_LOCATION', 'LOCATION_GROUP', 'ANYWHERE', 'BLOCKED'];
+/** Channel order of the contract; a new policy starts with the phone only (web off, Owner O2). */
+export const PUNCH_CHANNELS: readonly PunchChannel[] = ['MOBILE', 'WEB'];
 export const OVERTIME_RATES: readonly OvertimeRate[] = ['NORMAL', 'DOUBLE', 'CUSTOM'];
 export const EXCUSE_KINDS: readonly ExcuseKind[] = ['FULL_DAY', 'LATE_ARRIVAL', 'EARLY_LEAVE', 'MID_DAY'];
 export const EXCUSE_REASONS: readonly ExcuseReasons[] = ['PERSONAL_AND_WORK', 'PERSONAL_ONLY', 'WORK_ONLY'];
@@ -69,6 +77,13 @@ export interface PolicyForm {
   whole_lateness: boolean;
   monthly_requests: string;
   submit_within_days: string;
+  /** PUNCH_LOCATION (T-0242). */
+  mode: PunchLocationMode;
+  channels: PunchChannel[];
+  /** '' = none chosen. */
+  location_group_id: string;
+  /** The company's default location policy (new hires and everybody no policy covers). */
+  is_default: boolean;
 }
 
 /** Errors by the contract's field path (`overtime.limits.daily_minutes`), so the server's answer lands on the same field. */
@@ -123,6 +138,7 @@ export function formOf(policy: TimePolicy | null): PolicyForm {
   const overtime = policy?.overtime;
   const excuse = policy?.excuse;
   const correction = policy?.punch_correction;
+  const location = policy?.punch_location;
   return {
     name: policy?.name ?? '',
     applies_to_all: policy?.applies_to_all ?? false,
@@ -147,6 +163,11 @@ export function formOf(policy: TimePolicy | null): PolicyForm {
     whole_lateness: excuse?.whole_lateness_over_grace ?? false,
     monthly_requests: correction?.monthly_requests == null ? '' : String(correction.monthly_requests),
     submit_within_days: correction?.submit_within_days == null ? '' : String(correction.submit_within_days),
+    // A new location policy is closed until HR opens it (fail closed, like the default); the phone only (O2).
+    mode: location?.mode ?? 'BLOCKED',
+    channels: [...(location?.channels ?? ['MOBILE'])],
+    location_group_id: location?.location_group_id ?? '',
+    is_default: policy?.is_default ?? false,
   };
 }
 
@@ -206,6 +227,10 @@ export function validatePolicy(kind: TimePolicyKind, form: PolicyForm): PolicyEr
       }
     }
   }
+  if (kind === 'PUNCH_LOCATION') {
+    if (form.mode !== 'BLOCKED' && form.channels.length === 0) errors['punch_location.channels'] = `${ERR}.channels`;
+    if (form.mode === 'LOCATION_GROUP' && !form.location_group_id) errors['punch_location.location_group_id'] = `${ERR}.group`;
+  }
   if (kind === 'PUNCH_CORRECTION') {
     checkRange(errors, 'punch_correction.monthly_requests', wholeOfText(form.monthly_requests), RANGES.correction.monthly_requests);
     checkRange(errors, 'punch_correction.submit_within_days', wholeOfText(form.submit_within_days), RANGES.correction.submit_within_days);
@@ -259,6 +284,15 @@ export function toPolicyInput(kind: TimePolicyKind, form: PolicyForm, expectedVe
       submit_within_days: wholeOfText(form.submit_within_days),
     };
   }
+  if (kind === 'PUNCH_LOCATION') {
+    input.punch_location = {
+      mode: form.mode,
+      channels: PUNCH_CHANNELS.filter((channel) => form.channels.includes(channel)),
+      location_group_id: form.mode === 'LOCATION_GROUP' ? form.location_group_id : null,
+    };
+    // Absent = unchanged; false is never sent (the default is moved by marking another one).
+    if (form.is_default) input.is_default = true;
+  }
   return input;
 }
 
@@ -279,7 +313,20 @@ export const POLICY_REFUSALS: ReadonlySet<string> = new Set([
   'LAST_POLICY',
   'NOT_THE_SAME_SET',
   'KIND_FIXED',
+  'NOT_FOR_KIND',
+  'NOT_FOR_MODE',
+  'DEFAULT_REQUIRED',
+  'IS_DEFAULT',
+  'IN_USE',
 ]);
+
+/** A code whose sentence depends on the field (`<field>:<code>` → i18n key of the `schedule` namespace). */
+const FIELD_REFUSALS: Readonly<Record<string, string>> = {
+  'punch_location.location_group_id:UNKNOWN_ID': 'policies.refused.GROUP_UNKNOWN',
+  'punch_location.location_group_id:REQUIRED': `${ERR}.group`,
+  'punch_location.channels:INVALID_VALUE': `${ERR}.channels`,
+  'punch_location:REQUIRED': 'policies.refused.RULES_REQUIRED',
+};
 
 /**
  * A refusal → errors on the fields the form has (same paths), and sentences that belong to no field
@@ -292,9 +339,11 @@ export function readPolicyRefusal(
   const errors: PolicyErrors = {};
   const general: string[] = [];
   for (const { field, code } of details) {
-    const key = POLICY_REFUSALS.has(code) ? `policies.refused.${code}` : code === 'INVALID_LENGTH' ? `${ERR}.nameLong` : `${ERR}.range`;
+    const special = FIELD_REFUSALS[`${field}:${code}`];
+    const key =
+      special ?? (POLICY_REFUSALS.has(code) ? `policies.refused.${code}` : code === 'INVALID_LENGTH' ? `${ERR}.nameLong` : `${ERR}.range`);
     if (shown.has(field)) errors[field] = key;
-    else if (POLICY_REFUSALS.has(code)) general.push(key);
+    else if (special || POLICY_REFUSALS.has(code)) general.push(key);
   }
   return { errors, general };
 }
@@ -312,6 +361,7 @@ export function shownPaths(kind: TimePolicyKind, form: PolicyForm): ReadonlySet<
     }
   }
   if (kind === 'PUNCH_CORRECTION') paths.push('punch_correction.monthly_requests', 'punch_correction.submit_within_days');
+  if (kind === 'PUNCH_LOCATION') paths.push('punch_location.channels', 'punch_location.location_group_id', 'is_default');
   return new Set(paths);
 }
 
