@@ -1502,3 +1502,7 @@
 - 2026-12-21/22: PR #593 re-check → APPROVE, merged `eb916654` (main merged locally first; one flaky node test
   `custodySteps.test.tsx` re-run with `gh run rerun --failed` only after the whole run completed). GitHub refuses
   `gh pr review --approve` on our own-account PRs: record the verdict as a PR comment instead.
+- 2026-12-22 PR #605 (T-0244 S1 web: run summary panel) one round **APPROVE** on `2f186f92`; main merged locally → `091bdebe`
+  (noreply), CI re-run. vitest runSummary + payRunTable 40/40, tsc clean. Withheld breakdown: server empties it AND the web
+  never renders items/methods/comparison when `breakdown_withheld`; 403 → panel absent. Backlog q605-1..5. Review:
+  `reports/reviews/PR-605_T-0244-S1-web_review.md`.
