@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-ux
 
-> Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-12 12:00 (#303 sign-off + merge)
+> Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-22 07:10 (PR #617 T-0242 W1 review)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/specs/ux/**`, `docs/user-guide/**`.
@@ -205,3 +205,11 @@
 - 2026-12-12 area sign-off of #341 (T-0129w reports screens, web commits only) @ 5c92165c → SIGNED OFF, QA merges.
   8 non-blocking → T-0116 ux129-1..8 (plurals in EOS service again, raw payroll month, truncated bar labels, live
   region on static meta, term drift). Review file reports/reviews/2026-12-12_2130_claude-ux_T-0129w.md.
+- 2026-12-22 one-round review of PR #617 (T-0242 W1 punch places web, claude-web) @ ae6fd4e4 → **APPROVE (UX)**, not merged
+  (orch merges; CI isolation seed issue unrelated). Builder wrote the five-mode Arabic without my brief: I fixed it in place,
+  commit ca60b582 on `task/T-0242-w1-web` (effects name "outside = refused", ANYWHERE needs position, BLOCKED title
+  «ممنوع التسجيل الذاتي», home-fence warning + "use my position" at the workplace, no-fence/remove sentences true for ANYWHERE,
+  plural-free group count). Vitest 51/51 before and after, i18n 32/32. 6 → T-0116 u617-1..6.
+  Lesson: when a card says "copy in the slice brief from claude-ux", write that brief before the builder starts, or the copy
+  is written without it. Restricted-mode effect sentences must say what happens OUTSIDE, not only what is accepted.
+  Pending UX for later W slices: `keep_outside_position` checkbox + hint (S2), device-binding tab (S3), retention hint (S4), W2 notice §4a.

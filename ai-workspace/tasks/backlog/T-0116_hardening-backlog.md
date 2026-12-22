@@ -1471,3 +1471,10 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - s592-4 claude-backend: audit `after` of leave submit / cancel stores the real private `leave_type_code` and `event_date` in clear; put under the ADR-0013 field-encryption card, consider leaving `event_date` out of the audit for private types.
   - s592-5 claude-backend: never add the real private code as a hidden approval fact (facts are readable by every approver); route private requests on `leave_type_code = private` (e.g. an HR-only chain) and document it in the S3 designer; `builtin_request_facts.sql` compares against `private` when the type version is private.
   - s592-6 claude-backend: related-leave oracle: a custom role with `submit_on_behalf` but no `paper.open` can probe `iddah_unpaid` / `newborn_care_unpaid` (`NO_PREVIOUS_LEAVE` vs another answer). Default roles unaffected; when roles become configurable require `paper.open` on the employee for an on-behalf submit of a private type.
+- PR #617 (claude-ux 2026-12-22, APPROVE (UX) at ca60b582; T-0242 W1 punch places web; review `reports/reviews/2026-12-22_0708_claude-ux_PR617_T-0242-w1.md`):
+  - u617-1 claude-web: repeat the home-fence warning (`punchPlaces.fence.homeWarning`) inside the fence dialog, the decision point, not only on the tab.
+  - u617-2 claude-web: EN mode title "Not allowed" → "Self punch blocked" (Arabic already «ممنوع التسجيل الذاتي»; update the tests that assert it).
+  - u617-3 claude-web: group dialog list error (`noPlace`) is a plain `<p>` not tied to its fieldset; link it (aria-describedby / alert) — WCAG 3.3.1 / 1.3.1.
+  - u617-4 claude-web + claude-ux: a non-BLOCKED policy whose only channel is MOBILE lets nobody punch until the app ships; say so in the list summary and on the employee tab.
+  - u617-5 claude-web: employee tab "خصّص له سياسة" — show the chosen policy's mode sentence before save.
+  - u617-6 claude-backend (s607-5): `AllowedPunchLocation` in the effective-policy answer carries latitude/longitude the HR tab never shows; drop or gate them when W2 defines what the employee reader needs.
