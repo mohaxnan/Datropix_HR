@@ -901,3 +901,13 @@
   those four + `breakdown_withheld: true`. 403/404 ordering, tenant isolation, waiting_for (IN_APPROVAL/RETURNED only), logs: pass.
 - Lesson: "merge buckets below N into other" never holds when a total is also shown — total minus the listed
   buckets gives the hidden one back. Withhold the breakdown or do complementary suppression, nothing in between.
+
+## 7g. 2026-12-22 — PR #592 T-0178 S1 private leave types (R8)
+- APPROVE with one required fix @ c28707b2 (comment 7935683511, review reports/reviews/2026-12-22_1630_claude-security_PR592_T-0178-s1.md).
+- Required s592-1: `hide_private` must also blank `note` (HR writes the Iddah note; the manager reads it).
+- Backlog s592-2..6: pay_breakdown paid/unpaid hint; cancel preview unmasked (q592-8); audit `after` keeps code +
+  event_date in clear (ADR-0013); never put the real code in approval facts (route on `private`); NO_PREVIOUS_LEAVE oracle
+  for on-behalf holders without paper.open.
+- Attendance views are a separate card (another claude-security instance); they must merge before S4 or pilot data.
+- Lesson: when masking a record, list EVERY field a writer other than the data subject can fill (free text, audit,
+  facts, error codes), not only the coded fields: a free-text note written by HR is a channel the subject never chose.
