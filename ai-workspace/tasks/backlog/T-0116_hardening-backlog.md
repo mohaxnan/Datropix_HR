@@ -1466,3 +1466,10 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - d0073-3 claude-db: `leave_requests_event_date_check` has no lower bound; consider `event_date >= start_date - 366`.
   - d0073-4 claude-backend: a new version may flip `origin` / `private` of a statutory code; api must refuse (tests).
   - d0073-5 claude-db: 0073 CHECKs added without NOT VALID take a full scan under ACCESS EXCLUSIVE; harmless now.
+- PR #617 (claude-ux 2026-12-22, APPROVE (UX) at ca60b582; T-0242 W1 punch places web; review `reports/reviews/2026-12-22_0708_claude-ux_PR617_T-0242-w1.md`):
+  - u617-1 claude-web: repeat the home-fence warning (`punchPlaces.fence.homeWarning`) inside the fence dialog, the decision point, not only on the tab.
+  - u617-2 claude-web: EN mode title "Not allowed" → "Self punch blocked" (Arabic already «ممنوع التسجيل الذاتي»; update the tests that assert it).
+  - u617-3 claude-web: group dialog list error (`noPlace`) is a plain `<p>` not tied to its fieldset; link it (aria-describedby / alert) — WCAG 3.3.1 / 1.3.1.
+  - u617-4 claude-web + claude-ux: a non-BLOCKED policy whose only channel is MOBILE lets nobody punch until the app ships; say so in the list summary and on the employee tab.
+  - u617-5 claude-web: employee tab "خصّص له سياسة" — show the chosen policy's mode sentence before save.
+  - u617-6 claude-backend (s607-5): `AllowedPunchLocation` in the effective-policy answer carries latitude/longitude the HR tab never shows; drop or gate them when W2 defines what the employee reader needs.
