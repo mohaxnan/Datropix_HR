@@ -198,6 +198,7 @@ admins get no reset-MFA/password/email action (02 §2); sessions list + "sign ou
 (03 §4, AC-S7); no geo-IP city in sessions (03 §4, TM-24); Arabic month names in the Arabic UI (§4 rule 7).
 
 ## 8. Changelog
+- 2026-12-22 — spec 18 (card T-0242 W2 + W1/W3 follow-ups), self check-in/out: punch card, refusals, privacy notice, punch-place settings, phone binding.
 - 2026-12-17 — spec 16 (card T-0150, part 0), paying the month; build-ready in six slices.
 - 2026-12-15 — spec 14 (card T-0168), payroll slice 1; spec only, the build waits for the Owner's yes.
 - 2026-12-15 — spec 15, monthly attendance sheet (T-0149). Number 14 (T-0168) is on its own branch.

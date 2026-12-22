@@ -461,6 +461,9 @@ Acceptance: every option of §2–§5 reachable on screen; RTL; keyboard and scr
 codes turned into sentences; MSW mocks + component tests per tab; retention 29 / 181 shown as a field error.
 
 ### W2 — web: the employee's punch (claude-web; claude-ux reviews)
+- **Copy and flows: [spec ux/18](../../specs/ux/18-self-punch.md)** (claude-ux, 2026-12-22) — W2 punch card, every refusal and
+  browser-permission sentence, the notice dialog (§4a refined), and the W1 parts waiting for S2 / S3 / S4
+  (`keep_outside_position`, settings, device-binding tab, employee devices) plus backlog u617-1..5. Arabic first.
 - Home / "my day": one large button naming the direction ("check in" / "check out"), today's punches with verdict chips,
   the policy name in one line. Hidden when `enabled = false` or `session_channel` is not in the policy's channels (then one
   sentence why). The web sends `channel: "WEB"`; it never offers or sends `MOBILE` (the server decides the channel, F1).
@@ -829,6 +832,8 @@ F2); S2 Idempotency-Key sentence (F3); S4 dependency (F5).
   privacy contacts (S4). PR: see Log.
 
 ## Log
+- 2026-12-22 claude-ux: copy brief for W2 + the S2/S3/S4 parts of W1/W3 + u617-1..5 → `specs/ux/18-self-punch.md`; linked
+  from W2. Uses the recommended answers of O1 (no map), O2 (web per policy, off by default), O3 (180 days default and max).
 - 2026-12-22 claude-web: W1 built on the S1 contract (Evidence above). Confirmed claude-backend's three one-line web fixes
   in #607 (they stay; the `location` keys they added now have strings and are used by the punch places page).
 - 2026-12-21 claude-ux: folded the PDPL note (C-1, C-2, items 3–7) and the security design review (F1–F5, all B controls of
