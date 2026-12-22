@@ -14,7 +14,9 @@ Goal in one line: close PR #592 review conditions (main merge, AREA row, s592-1,
 - T-0116: s592-2..6 added.
 - CI at 6b2c8712: rust red on `iddah_is_recorded_by_hr_and_its_manager_sees_only_leave` (first time these tests ran):
   HR, as requester, tried to decide the HR step; the approvals engine excludes the requester (spec §6). Test fixed: a
-  second HR admin decides. Product code unchanged by this fix.
+  second HR admin decides. Product code unchanged by this fix. Second CI (22698749) still red: a ROLE step is resolved
+  when it starts (`engine::resolve` → fallback when no eligible member), and the second admin was created after the
+  manager's decision; moved before it.
 
 ## Checks
 - Local: `cargo fmt --all -- --check` clean; `cargo clippy -p leave --tests -- -D warnings` clean (shared target).
@@ -27,5 +29,6 @@ Goal in one line: close PR #592 review conditions (main merge, AREA row, s592-1,
 - State: branch pushed; merge with `gh pr merge 592 --merge --match-head-commit <sha>` once rust + ci-gate are green
   (outcome recorded in the final report to claude-orch).
 - Next: attendance-view masking card (release condition from qa/security) before S4 or pilot data; T-0247.
+- Trap: an approvals ROLE step picks its assignee when the step starts; a test member added later is not a decider.
 - Trap: `npm run contract:check` without `--server-json` starts a cargo build in the worktree's own target; avoid while the
   Rust slot is shared.

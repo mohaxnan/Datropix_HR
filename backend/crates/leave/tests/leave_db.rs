@@ -1992,8 +1992,7 @@ async fn iddah_is_recorded_by_hr_and_its_manager_sees_only_leave() {
         );
     }
     // Approved, the Today board of everyone says "Leave" too. HR sent it, and the requester never decides it
-    // (approvals spec §6): another HR admin takes the HR step.
-    decide(&w, &w.manager, &request, Decision::Approve).await;
+    // (approvals spec §6): another HR admin, there before the HR step starts, takes it.
     let other_hr = member_with_role(
         w.db.migrator(),
         w.db.app_user(),
@@ -2001,6 +2000,7 @@ async fn iddah_is_recorded_by_hr_and_its_manager_sees_only_leave() {
         DefaultRole::HrAdmin,
     )
     .await;
+    decide(&w, &w.manager, &request, Decision::Approve).await;
     decide(&w, &other_hr, &request, Decision::Approve).await;
     drain(&w).await;
     assert_eq!(reload(&w, &request).await.status, LeaveStatus::Approved);
