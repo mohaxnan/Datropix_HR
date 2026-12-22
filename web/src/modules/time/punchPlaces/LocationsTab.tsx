@@ -109,7 +109,7 @@ export function LocationsTab() {
           action={t('punchPlaces.fence.removeDo')}
           onClose={() => setRemoving(null)}
           onConfirm={async () => {
-            const failure = await callNoContent(() => punchPlacesApi.clearFence(client, removing.id, removing.version));
+            const failure = await callNoContent(() => punchPlacesApi.clearFence(client, removing.id, removing.version ?? 1));
             if (failure) return failure;
             setRemoving(null);
             setNotice(t('punchPlaces.fence.removed', { name: pick(removing.name_ar, removing.name_en) }));
@@ -171,7 +171,7 @@ function FenceDialog({ location, onClose, onSaved }: { location: WorkLocation; o
     setErrors(found);
     if (Object.keys(found).length > 0) return true;
     setSaving(true);
-    const outcome = await callApi(() => punchPlacesApi.setFence(client, location.id, toFenceInput(form, location.version)));
+    const outcome = await callApi(() => punchPlacesApi.setFence(client, location.id, toFenceInput(form, location.version ?? 1)));
     setSaving(false);
     if (outcome.ok) {
       onSaved(outcome.data);

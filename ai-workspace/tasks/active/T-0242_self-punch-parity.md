@@ -823,7 +823,7 @@ F2); S2 Idempotency-Key sentence (F3); S4 dependency (F5).
   `punchPlaces/punchPlaces.test.tsx` 16/16, `punchPlaces/punchPlacesModel.test.ts` 9/9,
   `people/file/attendancePunchPolicy.test.tsx` 6/6, existing `policies.test.tsx` 12/12, `policyModel.test.ts` 8/8,
   `settings.test.tsx` 51/51, `people.test.tsx` 15/15, `employeeFile.test.tsx` 9/9, `routing.test.tsx` 6/6,
-  `lazyNamespace.test.tsx` 3/3, i18n package 32/32; `tsc -p web` clean; eslint in CI (the local eslint run printed nothing — not trusted; CI caught one arbitrary grid value, fixed). Build and
+  `lazyNamespace.test.tsx` 3/3, i18n package 32/32; tsc and eslint in CI (local tsc / eslint printed nothing on this machine — not trusted; CI caught one arbitrary grid value and an optional `version`, both fixed). Build and
   full suite in CI. Not in W1 (server not there yet): `keep_outside_position` (S2 adds it to the rules shape; the contract
   refuses unknown fields), company settings `time.self_punch.*` (S2) and `retention_days` (S4), device-binding tab (S3),
   privacy contacts (S4). PR: see Log.
