@@ -812,8 +812,25 @@ F2); S2 Idempotency-Key sentence (F3); S4 dependency (F5).
 - S1 PR #607 (branch `task/T-0242-s1-self-punch`). Local: fmt clean; clippy -D warnings clean (attendance, people, api, db,
   isolation suite, with tests); unit tests attendance 106/106, people fences 3/3; contract check against the dumped server OK.
   DB/API tests in CI. Migration 0072 SQL sha256 `f757f729dab63967`.
+- W1 (claude-web, branch `task/T-0242-w1-web`, from S1 head e4559f69, then main after #607 merged as a2697bb8): page
+  `/admin/time/punch-places` (`web/src/modules/time/punchPlaces/**`: locations + fences, place policies, location groups),
+  Settings > Attendance link `punch_places`, employee file tab "Attendance" (`people/file/attendancePunchPolicy.tsx`),
+  PUNCH_LOCATION in the shared policy list / dialog (`time/policies/{PoliciesPage,PolicyDialog,policyModel}`), mocks
+  `web/src/mocks/punchPlacesHandlers.ts` + PUNCH_LOCATION rules in `timePoliciesHandlers.ts`, ar + en strings
+  (`time.json`, `schedule.json` policies.*, `admin.json` hub link, `people.json` tab name). Outside the W1 lock list, all
+  in web/**: `app/App.tsx` (one route), `time/paths.ts`, `time/policies/**`, `people/EmployeeProfilePage.tsx` (tab),
+  `mocks/mockApiClient.ts`. Local, one file at a time:
+  `punchPlaces/punchPlaces.test.tsx` 16/16, `punchPlaces/punchPlacesModel.test.ts` 9/9,
+  `people/file/attendancePunchPolicy.test.tsx` 6/6, existing `policies.test.tsx` 12/12, `policyModel.test.ts` 8/8,
+  `settings.test.tsx` 51/51, `people.test.tsx` 15/15, `employeeFile.test.tsx` 9/9, `routing.test.tsx` 6/6,
+  `lazyNamespace.test.tsx` 3/3, i18n package 32/32; `tsc -p web` clean; eslint on every changed file clean. Build and
+  full suite in CI. Not in W1 (server not there yet): `keep_outside_position` (S2 adds it to the rules shape; the contract
+  refuses unknown fields), company settings `time.self_punch.*` (S2) and `retention_days` (S4), device-binding tab (S3),
+  privacy contacts (S4). PR: see Log.
 
 ## Log
+- 2026-12-22 claude-web: W1 built on the S1 contract (Evidence above). Confirmed claude-backend's three one-line web fixes
+  in #607 (they stay; the `location` keys they added now have strings and are used by the punch places page).
 - 2026-12-21 claude-ux: folded the PDPL note (C-1, C-2, items 3–7) and the security design review (F1–F5, all B controls of
   S2/S3/S4/W2/M1) into §1–§6, S2–S4, W1–W3, M1; new §4a notice copy; build order S1 → S4 → S2 → S3; S1 text untouched
   except a one-line pointer to 4-decimal rounding; O4 (app attestation) added; new card T-0245 (session client kind).
