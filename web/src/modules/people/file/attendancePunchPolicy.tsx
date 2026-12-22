@@ -62,17 +62,17 @@ export function EmployeePunchPolicy({ employeeId }: { employeeId: string }) {
       </h3>
       <Notice text={notice} />
       {failure ? <PunchPlacesRefusal failure={failure} /> : null}
-      <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-[max-content_1fr]">
+      <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-3">
         <dt className="text-muted-foreground">{t('punchPlaces.employee.policy')}</dt>
-        <dd className="font-medium">{policy.policy ? policy.policy.name : t('punchPlaces.employee.builtIn')}</dd>
+        <dd className="font-medium sm:col-span-2">{policy.policy ? policy.policy.name : t('punchPlaces.employee.builtIn')}</dd>
         <dt className="text-muted-foreground">{t('punchPlaces.employee.source')}</dt>
-        <dd>{t(`punchPlaces.employee.sources.${policy.source}`)}</dd>
+        <dd className="sm:col-span-2">{t(`punchPlaces.employee.sources.${policy.source}`)}</dd>
         <dt className="text-muted-foreground">{t('punchPlaces.employee.mode')}</dt>
-        <dd>{t(`punchPlaces.modes.${policy.mode}`)}</dd>
+        <dd className="sm:col-span-2">{t(`punchPlaces.modes.${policy.mode}`)}</dd>
         {policy.mode === 'BLOCKED' ? null : (
           <>
             <dt className="text-muted-foreground">{t('punchPlaces.employee.channels')}</dt>
-            <dd>{policy.channels.map((channel) => t(`punchPlaces.channels.${channel}`)).join(t('punchPlaces.listSeparator'))}</dd>
+            <dd className="sm:col-span-2">{policy.channels.map((channel) => t(`punchPlaces.channels.${channel}`)).join(t('punchPlaces.listSeparator'))}</dd>
           </>
         )}
       </dl>
