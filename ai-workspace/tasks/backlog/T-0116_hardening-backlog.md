@@ -1461,3 +1461,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - d0072-4 claude-db: 0072 NOT VALID + VALIDATE in the same migration tx gives no lock benefit; comment overstates it (harmless at current sizes).
   - d0072-5 claude-backend: `time_punches.device_id` has no FK until slice 3; the FK must be composite (tenant_id, device_id); write no device_id before it.
   - d0072-6 claude-backend: override policy kind (PUNCH_LOCATION) and item side vs `separate_in_out` are api-only checks; keep tests on them.
+  - d0073-1 claude-db: `leave_types.event_window_days` not tied to `event_rule`; add CHECK (event_rule <> 'NONE' OR event_window_days IS NULL).
+  - d0073-2 claude-backend: event_rule REQUIRED → request `event_date` NOT NULL is api-only (cross-table); keep a test.
+  - d0073-3 claude-db: `leave_requests_event_date_check` has no lower bound; consider `event_date >= start_date - 366`.
+  - d0073-4 claude-backend: a new version may flip `origin` / `private` of a statutory code; api must refuse (tests).
+  - d0073-5 claude-db: 0073 CHECKs added without NOT VALID take a full scan under ACCESS EXCLUSIVE; harmless now.

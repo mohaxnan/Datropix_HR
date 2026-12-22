@@ -391,3 +391,6 @@
 - 2026-12-22: 0072 punch places (T-0242 S1, PR #607) SIGNED OFF by reading at 5a46dd18; stripped hash 395d98703b323c02
   (file f757f729dab63967 = builder). Backlog d0072-1..6. Lesson: a CHECK like `CASE … THEN col IN (…)` passes on NULL —
   check every "must be set" rule has an explicit IS NOT NULL.
+- 2026-12-22: 0073 statutory leave types (T-0178 S1, PR #592) SIGNED OFF by reading at c28707b2; stripped hash
+  6e62fa44d771b539. No collision with 0071/0072. Backlog d0073-1..5. Private-code issue: DB-neutral, but new private
+  types reach attendance unmasked until the attendance card lands. Builder must add the AREA.md row on rebase.
