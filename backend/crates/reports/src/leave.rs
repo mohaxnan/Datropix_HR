@@ -8,7 +8,8 @@ use access::Caller;
 use audit::RequestMeta;
 use chrono::{Datelike, NaiveDate};
 use kernel::{AppError, CivilDate};
-use leave::law::BalanceRule;
+use leave::law::{BalanceRule, codes};
+use leave::privacy::{NAME_AR, NAME_EN, PrivateLeave};
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -43,6 +44,8 @@ pub struct LeaveRow {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct LeaveTypeTotal {
+    /// `private`: one total of every private type, unless the reader holds `leave.paper.open` for the whole company
+    /// (T-0178 R8, T-0247).
     pub leave_type_code: String,
     pub name_ar: String,
     pub name_en: String,
@@ -59,7 +62,8 @@ pub struct LeaveReport {
     /// The usage period.
     pub from: CivilDate,
     pub to: CivilDate,
-    /// By employee code, then leave type code.
+    /// By employee code, then leave type code. No row of a private type for a reader outside the employee herself
+    /// and the holders of `leave.paper.open` with her in scope (T-0178 R8, T-0247).
     pub items: Vec<LeaveRow>,
     pub by_type: Vec<LeaveTypeTotal>,
 }
@@ -72,7 +76,7 @@ pub async fn get(
     filter: &ReportFilter,
 ) -> Result<LeaveReport, AppError> {
     let mut opened = reports.open(caller, ReportCode::Leave).await?;
-    let report = build(&mut opened, filter).await?;
+    let report = build(&mut opened, caller, filter).await?;
     opened.tx.commit().await?;
     Ok(report)
 }
@@ -85,7 +89,7 @@ pub async fn export(
     filter: &ReportFilter,
 ) -> Result<ReportFile, AppError> {
     let mut opened = reports.open(caller, ReportCode::Leave).await?;
-    let report = build(&mut opened, filter).await?;
+    let report = build(&mut opened, caller, filter).await?;
     let figures = Figures {
         used: filter.used(Some((report.from, report.to)), Some(report.as_of)),
         notes: vec![],
@@ -96,7 +100,11 @@ pub async fn export(
         .await
 }
 
-async fn build(opened: &mut Opened, filter: &ReportFilter) -> Result<LeaveReport, AppError> {
+async fn build(
+    opened: &mut Opened,
+    caller: &Caller<'_>,
+    filter: &ReportFilter,
+) -> Result<LeaveReport, AppError> {
     let as_of = filter.as_of.map_or(opened.today, |d| d.as_naive());
     let year_start = NaiveDate::from_ymd_opt(as_of.year(), 1, 1).unwrap_or(as_of);
     let (from, to) = range(filter, (year_start, as_of), MAX_DAYS)?;
@@ -142,23 +150,53 @@ async fn build(opened: &mut Opened, filter: &ReportFilter) -> Result<LeaveReport
             });
         }
     }
-    let by_type = types
-        .iter()
-        .map(|t| {
-            let rows: Vec<&LeaveRow> = items
-                .iter()
-                .filter(|row| row.leave_type_code == t.code)
-                .collect();
-            LeaveTypeTotal {
-                leave_type_code: t.code.clone(),
-                name_ar: t.name_ar.clone(),
-                name_en: t.name_en.clone(),
-                employee_count: count(rows.len()),
-                available_x100: rows.iter().map(|r| r.available_x100).sum(),
-                taken_in_period_days: rows.iter().map(|r| r.taken_in_period_days).sum(),
-            }
-        })
-        .collect();
+    // T-0247: a reader outside the circle of a private type gets one folded total of every private type (a total of
+    // one type with one person names her) and no row of a person whose circle he is outside.
+    let mut view = PrivateLeave::load(&mut opened.tx).await?;
+    let fold = !view.sees_everyone(&mut opened.tx, caller).await?;
+    let shown = |code: &str| {
+        if fold && view.is_private(code) {
+            (codes::PRIVATE.to_owned(), NAME_AR, NAME_EN)
+        } else {
+            let (name_ar, name_en) = names.get(code).copied().unwrap_or_default();
+            (code.to_owned(), name_ar, name_en)
+        }
+    };
+    let mut by_type: Vec<LeaveTypeTotal> = Vec::new();
+    for t in &types {
+        let (code, name_ar, name_en) = shown(t.code.as_str());
+        if by_type.iter().any(|total| total.leave_type_code == code) {
+            continue;
+        }
+        let rows: Vec<&LeaveRow> = items
+            .iter()
+            .filter(|row| shown(&row.leave_type_code).0 == code)
+            .collect();
+        let people: BTreeSet<Uuid> = rows.iter().map(|row| row.employee.id).collect();
+        by_type.push(LeaveTypeTotal {
+            leave_type_code: code,
+            name_ar: name_ar.to_owned(),
+            name_en: name_en.to_owned(),
+            employee_count: count(people.len()),
+            available_x100: rows.iter().map(|r| r.available_x100).sum(),
+            taken_in_period_days: rows.iter().map(|r| r.taken_in_period_days).sum(),
+        });
+    }
+    let mut visible = Vec::with_capacity(items.len());
+    for row in items {
+        if view
+            .shows(
+                &mut opened.tx,
+                caller,
+                row.employee.id,
+                &row.leave_type_code,
+            )
+            .await?
+        {
+            visible.push(row);
+        }
+    }
+    let items = visible;
     Ok(LeaveReport {
         as_of: CivilDate::from_naive(as_of),
         from: CivilDate::from_naive(from),

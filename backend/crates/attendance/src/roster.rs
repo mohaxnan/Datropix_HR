@@ -94,6 +94,7 @@ pub struct ScheduleDay {
     pub holiday: bool,
     /// Approved leave.
     pub leave: bool,
+    /// The approved leave's type; `private` when the reader may not see the type (T-0178 R8, T-0247).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub leave_type_code: Option<String>,
     /// Exempt from punching (not judged).
@@ -642,10 +643,11 @@ pub async fn get(
     let chosen: Vec<&Selected> = remaining.into_iter().take(limit).collect();
     let ids: Vec<Uuid> = chosen.iter().map(|s| s.facts.id).collect();
     let holidays = module.calendar.holidays(&mut tx, from, to).await?;
-    let leaves = module
+    let mut leaves = module
         .calendar
         .approved_leave(&mut tx, &ids, from, to)
         .await?;
+    crate::mask_spans(module.calendar.as_ref(), &mut tx, caller, &mut leaves).await?;
     tx.commit().await?;
     let items: Vec<RosterRow> = chosen
         .iter()
@@ -719,10 +721,11 @@ pub async fn export(
     let selected = select_employees(&mut tx, caller, &grants, &book, from, to, filter).await?;
     let ids: Vec<Uuid> = selected.iter().map(|s| s.facts.id).collect();
     let holidays = module.calendar.holidays(&mut tx, from, to).await?;
-    let leaves = module
+    let mut leaves = module
         .calendar
         .approved_leave(&mut tx, &ids, from, to)
         .await?;
+    crate::mask_spans(module.calendar.as_ref(), &mut tx, caller, &mut leaves).await?;
     let mut content = String::from(
         "\u{feff}employee_code,name_ar,name_en,date,source,pattern_ar,pattern_en,periods,rest_day,holiday,leave,exempt\r\n",
     );

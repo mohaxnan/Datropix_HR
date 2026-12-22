@@ -85,6 +85,7 @@ pub struct OverviewAttendance {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct OverviewLeaveItem {
     pub leave_request_id: Uuid,
+    /// `private` when the reader may not see the type (T-0178 R8, T-0247).
     pub leave_type_code: String,
     pub start_date: CivilDate,
     pub end_date: CivilDate,
@@ -380,7 +381,10 @@ async fn absences(
     let until = day
         .checked_add_days(Days::new(NEXT_LEAVE_DAYS))
         .unwrap_or(day);
-    let rows = leave::absences::overlapping(&mut tx, Some(vec![employee_id]), day, until).await?;
+    // B12 (T-0247): she and her circle see the type; everyone else sees `private` ("Leave").
+    let rows =
+        leave::absences::overlapping_for(&mut tx, caller, Some(vec![employee_id]), day, until)
+            .await?;
     tx.commit().await?;
     Ok(rows)
 }

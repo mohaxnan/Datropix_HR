@@ -18,7 +18,7 @@ use attendance::sheet::{
 };
 use attendance::shifts::ShiftInput;
 use attendance::{
-    AbsenceCalendar, Attendance, CalendarFuture, LeaveSpan, PayrollLocks, PendingLeave,
+    AbsenceCalendar, Attendance, CalendarFuture, LeaveMask, LeaveSpan, PayrollLocks, PendingLeave,
 };
 use audit::RequestMeta;
 use chrono::{DateTime, Datelike, NaiveDate, NaiveTime, TimeZone, Utc, Weekday};
@@ -40,12 +40,16 @@ pub const MONTH: &str = "2026-11";
 pub const REASON: &str = "Synthetic reason text";
 
 /// No holiday and no approved leave until a test adds some; `employee` asked for annual leave on Thu 5
-/// November.
+/// November (`pending_code`). T-0247: the codes in `private` show as `private` to every caller whose membership is
+/// not in `circle`.
 pub struct TestCalendar {
     employee: Uuid,
     request: Uuid,
     pub holidays: Mutex<BTreeSet<NaiveDate>>,
     pub approved: Mutex<Vec<LeaveSpan>>,
+    pub pending_code: Mutex<String>,
+    pub private: Mutex<Vec<String>>,
+    pub circle: Mutex<Vec<Uuid>>,
 }
 
 impl AbsenceCalendar for TestCalendar {
@@ -84,10 +88,32 @@ impl AbsenceCalendar for TestCalendar {
                     employee_id: self.employee,
                     start: nov(5),
                     end: nov(5),
-                    leave_type_code: "annual".into(),
+                    leave_type_code: self.pending_code.lock().unwrap().clone(),
                 })
                 .into_iter()
                 .collect())
+        })
+    }
+
+    fn leave_mask<'a, 'c: 'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        caller: &'a Caller<'c>,
+        leaves: &'a [(Uuid, String)],
+    ) -> CalendarFuture<'a, LeaveMask> {
+        Box::pin(async move {
+            let private = self.private.lock().unwrap().clone();
+            let inside = self
+                .circle
+                .lock()
+                .unwrap()
+                .contains(&caller.principal.membership_id);
+            Ok(LeaveMask::hiding(
+                leaves
+                    .iter()
+                    .filter(|(_, code)| !inside && private.contains(code))
+                    .cloned(),
+            ))
         })
     }
 }
@@ -318,6 +344,9 @@ pub async fn world() -> World {
         request,
         holidays: Mutex::default(),
         approved: Mutex::default(),
+        pending_code: Mutex::new("annual".into()),
+        private: Mutex::default(),
+        circle: Mutex::default(),
     });
     let runs = Arc::new(TestRuns {
         state: Mutex::default(),

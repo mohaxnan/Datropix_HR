@@ -415,3 +415,57 @@ async fn the_page_opens_only_with_the_right_to_the_file_of_this_company() {
         .unwrap_err();
     assert_eq!(unknown.code, ErrorCode::NotFound);
 }
+
+/// The roles of HR without `leave.paper.open`: a reader of the file outside the circle of a private leave (T-0247).
+struct WithoutPaper;
+
+impl AccessControl for WithoutPaper {
+    fn grants<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        principal: &'a Principal,
+        permission: Permission,
+    ) -> GrantsFuture<'a> {
+        if permission == leave::PAPER_OPEN {
+            return Box::pin(async { Ok(Grants::none()) });
+        }
+        ACCESS.grants(tx, principal, permission)
+    }
+}
+
+/// B12 (T-0247): HR sees the type of a private leave on the first page; a reader of the file outside its circle sees
+/// `private` with the dates.
+#[tokio::test]
+async fn a_private_leave_shows_as_leave_outside_its_circle() {
+    let w = world().await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    leave::ensure_setup(&mut tx).await.unwrap();
+    sqlx::query(
+        "INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_code, start_date, end_date, \
+           days, pay_breakdown, status, decided_at) \
+         SELECT $1, $2, id, code, DATE '2026-12-13', DATE '2026-12-13', 1, '[]', 'APPROVED', now() \
+         FROM leave_types WHERE tenant_id = $1 AND code = 'dialysis' ORDER BY effective_from DESC LIMIT 1",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(w.staff)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    let page = w.page(w.staff).await;
+    let current = page.today.leave.current.unwrap();
+    assert_eq!(current.leave_type_code, "dialysis");
+    let outside = Caller {
+        principal: w.hr,
+        access: &WithoutPaper,
+    };
+    let page = overview(&w.today, &outside, w.staff, &OneTask)
+        .await
+        .unwrap();
+    let current = page.today.leave.current.unwrap();
+    assert_eq!(
+        (current.leave_type_code.as_str(), current.start_date),
+        ("private", date(2026, 12, 13))
+    );
+}
