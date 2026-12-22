@@ -38,7 +38,7 @@ import { usePeopleTranslation } from './usePeopleTranslation';
 const tabTriggerClasses =
   'inline-flex h-(--control-height) shrink-0 items-center border-b-2 border-transparent px-4 text-sm font-medium text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background data-[state=active]:border-primary data-[state=active]:text-foreground';
 
-const TABS = ['overview', 'personal', 'job', 'fields', 'qualifications', 'documents', 'contract', 'pay', 'custody', 'discipline', 'history'] as const;
+const TABS = ['overview', 'personal', 'job', 'attendance', 'fields', 'qualifications', 'documents', 'contract', 'pay', 'custody', 'discipline', 'history'] as const;
 
 // The pay / custody / discipline tabs are other modules' screens: their own chunks, loaded when the tab opens.
 const PayTab = lazy(() => import('@/modules/payroll/PayTab').then((module) => ({ default: module.PayTab })));
@@ -47,6 +47,10 @@ const CustodyTab = lazy(() =>
 );
 const DisciplineTab = lazy(() =>
   import('@/modules/discipline/ViolationsPages').then((module) => ({ default: module.EmployeeDisciplineTab })),
+);
+// Where he may check in himself (T-0242 W1): the attendance module's panel, its own chunk.
+const AttendanceTab = lazy(() =>
+  import('./file/attendancePunchPolicy').then((module) => ({ default: module.EmployeePunchPolicy })),
 );
 type Tab = (typeof TABS)[number];
 
@@ -176,9 +180,9 @@ export function EmployeeProfilePage({ id }: { id: string }) {
         reload={contact.reload}
         onEdit={mayWrite ? () => setEditingContact(true) : undefined}
       />
-      <Tabs.Root ref={tabsRef} value={tab} onValueChange={(value) => setTab(value as Tab)}>
+      <Tabs.Root ref={tabsRef} value={tab === 'attendance' && !can(PERMISSION.timeAttendanceRead) ? 'overview' : tab} onValueChange={(value) => setTab(value as Tab)}>
         <Tabs.List aria-label={t('profile.tabs')} className="mb-6 flex gap-1 overflow-x-auto border-b border-border">
-          {TABS.map((key) => (
+          {TABS.filter((key) => key !== 'attendance' || can(PERMISSION.timeAttendanceRead)).map((key) => (
             <Tabs.Trigger key={key} value={key} className={tabTriggerClasses}>
               {t(`profile.tab.${key}`)}
             </Tabs.Trigger>
@@ -198,6 +202,13 @@ export function EmployeeProfilePage({ id }: { id: string }) {
         <Tabs.Content value="job" className={cn('rounded-card', focusRingClasses)}>
           <LoadedJobTab employee={employee} mayWrite={mayWrite} mayChangePapers={mayChangePapers} />
         </Tabs.Content>
+        {can(PERMISSION.timeAttendanceRead) ? (
+          <Tabs.Content value="attendance" className={cn('rounded-card', focusRingClasses)}>
+            <Suspense fallback={<LoadingState lines={4} />}>
+              <AttendanceTab employeeId={employee.id} />
+            </Suspense>
+          </Tabs.Content>
+        ) : null}
         {/* The company's own fields (T-0238): loaded when the tab opens, as reading personal ones is audited. */}
         <Tabs.Content value="fields" className={cn('rounded-card', focusRingClasses)}>
           <EmployeeFieldsTab employeeId={employee.id} />

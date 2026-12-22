@@ -27,6 +27,7 @@ import { createPeopleDb } from './peopleData';
 import { createPayrollDb, createPayrollHandlers, linkPayrollApprovals } from './payrollHandlers';
 import { employeeAnswers, paidByColleague, trackRun } from './paymentsMock';
 import { createPeopleHandlers, linkDecisionPapers } from './peopleHandlers';
+import { createPunchPlacesDb, createPunchPlacesHandlers } from './punchPlacesHandlers';
 import { createReportsDb, createReportsHandlers } from './reportsHandlers';
 import { createScheduleDb, createScheduleHandlers } from './scheduleHandlers';
 import { createAttendanceMock } from './runAttendanceMock';
@@ -146,6 +147,8 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     ...createApprovalsHandlers(approvals),
     ...createLeaveHandlers(leave),
     ...createScheduleHandlers(createScheduleDb({ people })),
+    // Fences, location groups and own location policies (T-0242 S1).
+    ...createPunchPlacesHandlers({ db: createPunchPlacesDb(), job: people.job, policies: time.policies, employees: () => people.employees }),
     ...createTimeHandlers(time),
     ...createSheetHandlers(sheet),
     ...createTodayHandlers(),

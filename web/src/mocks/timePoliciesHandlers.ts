@@ -23,6 +23,8 @@ import type { AttendanceDay } from '@/modules/time/timeTypes';
 export interface PoliciesDb {
   items: TimePolicy[];
   seq: number;
+  /** PUNCH_LOCATION (T-0242): set by the punch places mock — own-policy holders and known location groups. */
+  punchLocation?: { holders: (policyId: string) => number; groupExists: (groupId: string) => boolean };
 }
 
 export const createPoliciesDb = (): PoliciesDb => ({ items: [], seq: 0 });
@@ -62,8 +64,10 @@ async function guard(run: () => Response | Promise<Response>): Promise<Response>
 const uuid = (n: number) => `8c000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`;
 const AT = '2026-12-01T07:00:00Z';
 
-function rulesOf(kind: TimePolicyKind): Pick<TimePolicy, 'overtime' | 'excuse' | 'punch_correction'> {
+function rulesOf(kind: TimePolicyKind): Pick<TimePolicy, 'overtime' | 'excuse' | 'punch_correction' | 'punch_location'> {
   return {
+    // T-0242: the seeded location policy is closed (nobody punches himself), phone channel only.
+    punch_location: kind === 'PUNCH_LOCATION' ? { mode: 'BLOCKED', channels: ['MOBILE'], location_group_id: null } : null,
     overtime: kind === 'OVERTIME' ? structuredClone(DEFAULT_OVERTIME) : null,
     excuse:
       kind === 'EXCUSE'
@@ -85,6 +89,8 @@ export function addPolicy(db: PoliciesDb, kind: TimePolicyKind, patch: Partial<T
     org_unit_ids: [],
     employee_ids: [],
     ...rulesOf(kind),
+    // The first location policy is the company default (exactly one per company).
+    is_default: kind === 'PUNCH_LOCATION' && !db.items.some((item) => item.kind === kind),
     employee_count: 0,
     version: 1,
     created_at: AT,
@@ -132,6 +138,20 @@ function check(db: PoliciesDb, body: TimePolicyInput, employees: readonly Employ
   if (people.some((id) => !employees.some((employee) => employee.id === id))) throw invalid('employee_ids', 'UNKNOWN_ID');
   const own = { OVERTIME: 'overtime', EXCUSE: 'excuse', PUNCH_CORRECTION: 'punch_correction', PUNCH_LOCATION: 'punch_location' } as const;
   if (!body[own[body.kind]]) throw invalid(own[body.kind], 'REQUIRED');
+  for (const field of Object.values(own)) if (field !== own[body.kind] && body[field]) throw invalid(field, 'NOT_FOR_KIND');
+  if (body.kind !== 'PUNCH_LOCATION' && body.is_default != null) throw invalid('is_default', 'NOT_FOR_KIND');
+  const location = body.punch_location;
+  if (location) {
+    const blocked = location.mode === 'BLOCKED';
+    if (new Set(location.channels).size !== location.channels.length || (!blocked && location.channels.length === 0)) {
+      throw invalid('punch_location.channels', 'INVALID_VALUE');
+    }
+    if (location.mode === 'LOCATION_GROUP' && !location.location_group_id) throw invalid('punch_location.location_group_id', 'REQUIRED');
+    if (location.mode !== 'LOCATION_GROUP' && location.location_group_id) throw invalid('punch_location.location_group_id', 'NOT_FOR_MODE');
+    if (location.location_group_id && !(db.punchLocation?.groupExists(location.location_group_id) ?? false)) {
+      throw invalid('punch_location.location_group_id', 'UNKNOWN_ID');
+    }
+  }
   const overtime = body.overtime;
   if (overtime) {
     if (!overtime.money.enabled && !overtime.time_off_enabled) throw invalid('overtime', 'NO_COMPENSATION');
@@ -165,8 +185,20 @@ function store(target: TimePolicy, body: TimePolicyInput) {
     overtime: body.overtime && money ? { ...body.overtime, money: { ...money, multiplier_bp: money.rate === 'CUSTOM' ? money.multiplier_bp : RATE_BP[money.rate] } } : null,
     excuse: body.excuse ?? null,
     punch_correction: body.punch_correction ?? null,
+    punch_location: body.punch_location ?? null,
     updated_at: new Date().toISOString(),
   });
+}
+
+/** Marking one location policy as the default clears the mark on the one before. */
+function markDefault(db: PoliciesDb, policy: TimePolicy) {
+  for (const other of ofKind(db, policy.kind)) {
+    if (other.is_default && other.id !== policy.id) {
+      other.is_default = false;
+      other.version += 1;
+    }
+  }
+  policy.is_default = true;
 }
 
 export function createTimePoliciesHandlers(db: PoliciesDb, employees: () => readonly Employee[]): RequestHandler[] {
@@ -225,6 +257,7 @@ export function createTimePoliciesHandlers(db: PoliciesDb, employees: () => read
         check(db, body, employees());
         const created = addPolicy(db, body.kind);
         store(created, body);
+        if (body.is_default === true) markDefault(db, created);
         counted(db, employees(), body.kind);
         return HttpResponse.json(created, { status: 201 });
       }),
@@ -238,7 +271,9 @@ export function createTimePoliciesHandlers(db: PoliciesDb, employees: () => read
         if (body.kind !== target.kind) throw invalid('kind', 'KIND_FIXED');
         check(db, body, employees(), target);
         if (body.expected_version !== target.version) throw conflict('expected_version', 'STALE_VERSION');
+        if (target.is_default && body.is_default === false) throw conflict('is_default', 'DEFAULT_REQUIRED');
         store(target, body);
+        if (body.is_default === true && !target.is_default) markDefault(db, target);
         target.version += 1;
         counted(db, employees(), target.kind);
         return HttpResponse.json(target);
@@ -249,6 +284,8 @@ export function createTimePoliciesHandlers(db: PoliciesDb, employees: () => read
         const target = find(params.id);
         if (Number(new URL(request.url).searchParams.get('expected_version')) !== target.version) throw conflict('expected_version', 'STALE_VERSION');
         if (ofKind(db, target.kind).length === 1) throw conflict('id', 'LAST_POLICY');
+        if (target.is_default) throw conflict('id', 'IS_DEFAULT');
+        if (target.kind === 'PUNCH_LOCATION' && (db.punchLocation?.holders(target.id) ?? 0) > 0) throw conflict('id', 'IN_USE');
         db.items = db.items.filter((item) => item.id !== target.id);
         ofKind(db, target.kind).forEach((item, index) => (item.position = index + 1));
         return new HttpResponse(null, { status: 204 });
