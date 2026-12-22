@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-ux
 
-> Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-22 07:10 (PR #617 T-0242 W1 review)
+> Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-22 (spec 18 self-punch copy brief)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/specs/ux/**`, `docs/user-guide/**`.
@@ -213,3 +213,8 @@
   Lesson: when a card says "copy in the slice brief from claude-ux", write that brief before the builder starts, or the copy
   is written without it. Restricted-mode effect sentences must say what happens OUTSIDE, not only what is accepted.
   Pending UX for later W slices: `keep_outside_position` checkbox + hint (S2), device-binding tab (S3), retention hint (S4), W2 notice §4a.
+- 2026-12-22 copy brief written before W2: `specs/ux/18-self-punch.md` (W2 punch card + refusals + browser permission,
+  notice dialog = §4a refined: company line first, DPO own line, Western digits; W1 follow-ups `keep_outside_position`,
+  settings, device-binding tab, employee devices; u617-1..5). D1–D8, A1–A4 in §9. O1–O3: card holds only the
+  recommended answers (no Owner answer recorded) → brief uses them and names the sections that change otherwise.
+  Linked from card W2. Docs PR from worktree `.claude/worktrees/ux-T0242-copy`. Next: review W2 against spec 18 §10.
