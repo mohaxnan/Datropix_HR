@@ -5,7 +5,7 @@
 - Merged origin/main (`b567f027`) locally into the PR branch (noreply identity) → `091bdebe`, pushed, CI re-run.
 - Ran: `vitest run runSummary.test.tsx payRunTable.test.tsx` 40/40 passed; `tsc --noEmit` (web) clean.
 - Verdict **APPROVE**, posted as a PR comment (self-approval is blocked); PR merged with `--match-head-commit` once
-  ci-gate was green (merge sha in the PR / notebook).
+  ci-gate was green → merge `7e484d69`.
 - Review file: `ai-workspace/reports/reviews/PR-605_T-0244-S1-web_review.md`.
 
 ## Backlog (T-0116)
