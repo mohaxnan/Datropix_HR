@@ -31,6 +31,9 @@
 //! Card T-0207: [`short_absence`], hours away inside a work day through the approvals engine (request
 //! type `short_absence`); approved, the sheet does not count them. [`overtime_request`], overtime asked
 //! for before or after the work (`overtime_request`); approved, the sheet offers HR its minutes.
+//!
+//! Card T-0242: [`punch_location`], location policies of the employee's own check-in / check-out (the PUNCH_LOCATION
+//! kind of [`policies`]), location groups, per-employee overrides and the place decision.
 
 pub mod book;
 pub mod compute;
@@ -42,6 +45,7 @@ pub mod now;
 pub mod overtime_request;
 pub mod patterns;
 pub mod policies;
+pub mod punch_location;
 pub mod punches;
 pub mod report;
 pub mod roster;

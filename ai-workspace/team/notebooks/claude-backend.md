@@ -12,6 +12,16 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-22 T-0242 S1 PR #607: merged main (0071 T-0240 in, b567f027) into the branch. db TENANT_TABLES = 115
+  (110 base + 1 from 0071 + 4 from 0072 — recount the entries, never add the two diffs' numbers); AREA.md 0072 row moved
+  after 0071. Contract check clean after merge, no 0072 SQL change.
+- 2026-12-21 IN REVIEW T-0242 S1 (self-punch places, server): branch `task/T-0242-s1-self-punch`, worktree `.claude/worktrees/be-t0242`,
+  migration 0072 (after 0070 T-0239 + 0071 T-0240; claude-db sign-off). `people::fences` (GeoPoint text <-> millionths, fence set/clear,
+  audit without coordinates), `attendance::punch_location` (`decide` with `geo` Haversine, groups, overrides, effective policy:
+  OVERRIDE -> ORDER -> DEFAULT (`is_default`) -> BUILT_IN BLOCKED). Out-of-scope effective read = 404. Positions stored at 4 decimals;
+  coordinates never in logs/audit. S2 (the punch itself, positions, notice, retention, devices) not started. LESSONS: shared cargo
+  target across agents = long lock queues (30+ min) and disk-full crashes; Docker hung after the disk-full, so DB tests ran only in CI;
+  when the server cannot be dumped, splice the contract with a small node script and let CI's drift check confirm it.
 - 2026-12-21 IN REVIEW T-0244 S1 server (branch task/T-0244-s1-run-summary, worktree `.claude/worktrees/t0244-s1`, no
   migration): `payroll::summary` (GET …/runs/{id}/summary). Reads via `columns::columns_in` / `totals_in` (new, tx-level),
   `payslips::compare`, `PaymentMethod`; previous = latest LOCKED run before the month. Access: payroll.run.read OR party

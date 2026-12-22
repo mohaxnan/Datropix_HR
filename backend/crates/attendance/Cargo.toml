@@ -21,6 +21,8 @@ chrono = { workspace = true }
 # The biometric export file (T-0120): a maintained CSV reader instead of hand-split lines.
 csv = { workspace = true }
 db = { workspace = true }
+# Distance of a punch to a geofence (T-0242): `geo::{Distance, Haversine}`, no hand-written trigonometry.
+geo = { workspace = true }
 jobs = { workspace = true }
 kernel = { workspace = true }
 people = { workspace = true }

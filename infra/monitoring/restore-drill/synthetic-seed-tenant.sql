@@ -288,6 +288,30 @@ VALUES (:'tenant'::uuid, 'OVERTIME', 'Synthetic policy', 1, false,
 INSERT INTO time_policy_targets (tenant_id, policy_id, employee_id)
 SELECT e.tenant_id, p.id, e.id FROM employees e JOIN time_policies p ON p.tenant_id = e.tenant_id
 WHERE e.tenant_id = :'tenant'::uuid;
+-- T-0242 (migration 0072): a fence on every synthetic location, a location group with them, a location policy
+-- (anywhere, browser allowed), one employee's own location policy, and a flagged self-punch with its kept position.
+UPDATE work_locations SET latitude = 24.713600, longitude = 46.675300, fence_radius_m = 150, version = version + 1
+WHERE tenant_id = :'tenant'::uuid;
+INSERT INTO time_punch_location_groups (tenant_id, name_ar, name_en)
+VALUES (:'tenant'::uuid, 'مواقع اصطناعية', 'Synthetic sites');
+INSERT INTO time_punch_location_group_items (tenant_id, group_id, work_location_id, side)
+SELECT g.tenant_id, g.id, l.id, 'BOTH' FROM time_punch_location_groups g JOIN work_locations l ON l.tenant_id = g.tenant_id
+WHERE g.tenant_id = :'tenant'::uuid;
+INSERT INTO time_policies (tenant_id, kind, name, position, applies_to_all, rules, is_default)
+VALUES (:'tenant'::uuid, 'PUNCH_LOCATION', 'Synthetic places', 1, true,
+        '{"mode": "ANYWHERE", "channels": ["WEB"], "location_group_id": null}'::jsonb, true);
+INSERT INTO time_punch_policy_overrides (tenant_id, employee_id, policy_id, set_by_membership_id)
+SELECT e.tenant_id, e.id, p.id, m.id FROM employees e
+JOIN time_policies p ON p.tenant_id = e.tenant_id AND p.kind = 'PUNCH_LOCATION'
+JOIN LATERAL (SELECT id FROM user_memberships WHERE tenant_id = e.tenant_id ORDER BY id LIMIT 1) m ON true
+WHERE e.tenant_id = :'tenant'::uuid ORDER BY e.id LIMIT 1;
+INSERT INTO time_punches (tenant_id, employee_id, punched_at, direction, source, location_verdict, distance_m,
+                          accuracy_m, flags)
+SELECT tenant_id, id, TIMESTAMPTZ '2026-03-06 05:00Z', 'IN', 'SELF_WEB', 'OUTSIDE', 3200, 20, '{OUTSIDE_FENCE}'
+FROM employees WHERE tenant_id = :'tenant'::uuid;
+INSERT INTO time_punch_positions (tenant_id, punch_id, latitude, longitude, purge_after)
+SELECT tenant_id, id, 24.7424, 46.6753, DATE '2026-09-02' FROM time_punches
+WHERE tenant_id = :'tenant'::uuid AND source = 'SELF_WEB';
 -- T-0172: a dynamic group (rule sets) and a static one naming every synthetic employee.
 INSERT INTO employee_groups (tenant_id, name_ar, name_en, kind, rules)
 VALUES (:'tenant'::uuid, 'مجموعة اصطناعية', 'Synthetic group', 'DYNAMIC',
