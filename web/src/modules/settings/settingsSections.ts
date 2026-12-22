@@ -125,6 +125,8 @@ export const SECTIONS: readonly SectionDef[] = [
     links: [
       // Overtime, excuse and punch-correction policies (T-0237): read with a company-wide attendance read.
       { id: 'time_policies', href: TIME_PATHS.policies, needs: 'time.attendance.read' },
+      // Punch places (T-0242 W1): fences, location policies and groups for self check-in / check-out.
+      { id: 'punch_places', href: TIME_PATHS.punchPlaces(), needs: 'time.attendance.read' },
       { id: 'special_cases', href: TIME_PATHS.specialCases },
       { id: 'shifts', href: '/admin/time' },
     ],

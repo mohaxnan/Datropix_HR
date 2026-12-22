@@ -287,7 +287,8 @@
       "discipline": "Violations",
       "history": "History",
       "job": "Job and work location",
-      "fields": "More data"
+      "fields": "More data",
+      "attendance": "Attendance"
     },
     "backToList": "Back to employees",
     "notFoundTitle": "Employee not found",

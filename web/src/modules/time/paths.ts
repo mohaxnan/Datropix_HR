@@ -40,6 +40,8 @@ export const TIME_PATHS = {
   specialCases: '/admin/time/special-cases',
   /** Overtime, excuse and punch-correction policies (T-0237); `?kind=EXCUSE|PUNCH_CORRECTION` opens that tab. */
   policies: '/admin/time/policies',
+  /** Punch places (T-0242 W1): fences, location policies, location groups; `tab` opens one. */
+  punchPlaces: (tab?: 'locations' | 'policies' | 'groups') => (tab && tab !== 'locations' ? `/admin/time/punch-places?tab=${tab}` : '/admin/time/punch-places'),
   roster: '/time/roster',
   /** One person's line of the roster on a day (the attendance sheet: a day without a work pattern). */
   rosterForPerson: (date: string, employeeCode: string) => `/time/roster?${new URLSearchParams({ date, q: employeeCode }).toString()}`,

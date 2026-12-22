@@ -7,6 +7,7 @@ import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { CheckboxField, FormDialog, usePersonLabel, usePick } from '@/modules/approvals/approvalsUi';
 import { useVisibleEmployees } from '@/modules/people/employeeDirectory';
 import { peopleApi } from '@/modules/people/peopleApi';
+import { punchPlacesApi } from '../punchPlaces/punchPlacesApi';
 import { useScheduleTranslation } from '../useScheduleTranslation';
 import { policiesApi } from './policiesApi';
 import {
@@ -16,6 +17,8 @@ import {
   NAME_MAX,
   OVERTIME_LIMITS,
   OVERTIME_RATES,
+  PUNCH_CHANNELS,
+  PUNCH_LOCATION_MODES,
   type PolicyErrors,
   type PolicyForm,
   REASON_LIMITS,
@@ -134,6 +137,7 @@ export function PolicyDialog({
       {kind === 'OVERTIME' ? <OvertimeFields form={form} update={update} error={error} /> : null}
       {kind === 'EXCUSE' ? <ExcuseFields form={form} update={update} error={error} /> : null}
       {kind === 'PUNCH_CORRECTION' ? <CorrectionFields form={form} update={update} error={error} /> : null}
+      {kind === 'PUNCH_LOCATION' ? <LocationFields form={form} update={update} error={error} wasDefault={policy?.is_default ?? false} /> : null}
     </FormDialog>
   );
 }
@@ -409,5 +413,110 @@ function CorrectionFields({ form, update, error }: PartProps) {
         </Field>
       </div>
     </Group>
+  );
+}
+
+/**
+ * A location policy (T-0242 §2): the mode as five radio cards with their effect, the channels with what each one
+ * means today, the location group for LOCATION_GROUP, and the company default. Nothing here calls a place "verified".
+ */
+function LocationFields({ form, update, error, wasDefault }: PartProps & { wasDefault: boolean }) {
+  const { t } = useScheduleTranslation();
+  const client = useApiClient();
+  const pick = usePick();
+  const groups = useApiLoad(() => punchPlacesApi.listGroups(client), [client]);
+  const blocked = form.mode === 'BLOCKED';
+  return (
+    <>
+      <fieldset className="flex flex-col gap-2 rounded-card border border-border p-4">
+        <legend className="px-1 text-sm font-semibold">{t('policies.location.mode')}</legend>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          {PUNCH_LOCATION_MODES.map((mode) => (
+            <label
+              key={mode}
+              className="flex cursor-pointer items-start gap-3 rounded-card border border-border p-3 text-sm has-checked:border-primary has-checked:bg-accent has-focus-visible:ring-2 has-focus-visible:ring-ring"
+            >
+              <input
+                type="radio"
+                name="mode"
+                className="mt-0.5 size-4 accent-primary"
+                checked={form.mode === mode}
+                aria-labelledby={`mode-${mode}-title`}
+                aria-describedby={`mode-${mode}-effect`}
+                onChange={() => update({ mode }, 'punch_location')}
+              />
+              <span className="flex flex-col gap-1">
+                <span id={`mode-${mode}-title`} className="font-medium">
+                  {t(`policies.location.modes.${mode}.title`)}
+                </span>
+                <span id={`mode-${mode}-effect`} className="text-xs text-muted-foreground">
+                  {t(`policies.location.modes.${mode}.effect`)}
+                </span>
+              </span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      {form.mode === 'LOCATION_GROUP' ? (
+        <Field
+          label={t('policies.location.group')}
+          required
+          hint={t('policies.location.groupHint')}
+          error={error('punch_location.location_group_id')}
+        >
+          {(control) => (
+            <Select
+              {...control}
+              name="location_group_id"
+              value={form.location_group_id}
+              onChange={(event) => update({ location_group_id: event.target.value }, 'punch_location.location_group_id')}
+            >
+              <option value="">
+                {groups.state.status === 'loading'
+                  ? t('policies.form.reading')
+                  : groups.state.status === 'failed'
+                    ? t('policies.location.groupsFailed')
+                    : t('policies.location.chooseGroup')}
+              </option>
+              {groups.state.status === 'ready'
+                ? groups.state.data.items.map((group) => (
+                    <option key={group.id} value={group.id}>
+                      {pick(group.name_ar, group.name_en)}
+                    </option>
+                  ))
+                : null}
+            </Select>
+          )}
+        </Field>
+      ) : null}
+      <Group legend={t('policies.location.channels')} hint={blocked ? t('policies.location.channelsBlocked') : t('policies.location.channelsHint')}>
+        {PUNCH_CHANNELS.map((channel) => (
+          <div key={channel} className="flex flex-col">
+            <CheckboxField
+              name="channels"
+              label={t(`policies.location.channel.${channel}`)}
+              disabled={blocked}
+              checked={form.channels.includes(channel)}
+              onChange={(on) =>
+                update({ channels: on ? [...form.channels, channel] : form.channels.filter((other) => other !== channel) }, 'punch_location.channels')
+              }
+            />
+            <p className="ps-6 text-xs text-muted-foreground">{t(`policies.location.channelNote.${channel}`)}</p>
+          </div>
+        ))}
+        <GroupError text={error('punch_location.channels')} />
+      </Group>
+      <Group legend={t('policies.location.default')}>
+        <CheckboxField
+          name="is_default"
+          label={t('policies.location.makeDefault')}
+          disabled={wasDefault}
+          checked={form.is_default}
+          onChange={(is_default) => update({ is_default }, 'is_default')}
+        />
+        <p className="text-xs text-muted-foreground">{wasDefault ? t('policies.location.isDefaultHint') : t('policies.location.makeDefaultHint')}</p>
+        <GroupError text={error('is_default')} />
+      </Group>
+    </>
   );
 }

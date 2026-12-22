@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-web
 
-> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-20 (T-0237 web, attendance policies)
+> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-22 (T-0242 W1 punch places web)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `web/**`, `packages/i18n/**`, `packages/design-tokens/**`, `packages/date-utils/**` (`packages/ui/**` if created).
@@ -105,6 +105,11 @@
 - Commits start with the task ID; end with the Co-Authored-By line.
 
 ## 5. Lessons learned (mistakes not to repeat, traps found)
+- 2026-12-22 (T-0242 W1): on this machine `vitest run <file> --maxWorkers=1` printed NOTHING and exited 0 (false green);
+  run `node ../node_modules/vitest/vitest.mjs run <file>` from `web/` and check the "Tests N passed" line.
+- A radio card whose label holds title + effect gets the whole text as its name: use aria-labelledby (title) +
+  aria-describedby (effect). A hint must not repeat the error text (getByText finds two).
+- i18n JSON round-trips exactly with `json.dumps(..., ensure_ascii=False, indent=2) + '\n'`: merge strings by script.
 - `sr-only` (position:absolute) inside an overflow-x-auto box escapes the clip unless the box is `relative` → page
   overflows at 375 px. Always `relative overflow-x-auto` for table scroll boxes. Only a real browser showed it.
 - i18next keys must not contain dots (API codes like `general.timezone`): store as `general_timezone`; test guards it.
@@ -243,6 +248,7 @@
   Lesson: when the backend stacks on another branch, merging it brings that branch's contract changes too → typecheck all mocks.
 
 ## 8. Messages from orch
+- 2026-12-22 T-0242 W1 (punch places web) on the S1 contract; #607 merged as a2697bb8, main merged in; PR opened.
 - 2026-12-21 T-0243 W1–W3 assigned: stacked on #581, generated client from its contract, W4/W5 out of scope, Rust not built
   (disk tight), delete node_modules once CI is green.
 - 2026-12-12 T-0133 (EOS custody UI, payroll carried amounts, discipline Art. 69 check): done, PR in review.
