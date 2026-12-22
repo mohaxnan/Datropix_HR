@@ -143,6 +143,7 @@ pub struct LeaveRequest {
     pub approval_request_id: Option<Uuid>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub requested_by_membership_id: Option<Uuid>,
+    /// The note sent with the request; null for a private type the reader may not see (T-0178).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub note: Option<String>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
@@ -635,6 +636,7 @@ async fn hide_private(
             request.leave_type_code = codes::PRIVATE.to_owned();
             request.leave_type_id = Uuid::nil();
             request.event_date = None;
+            request.note = None;
         }
     }
     Ok(())

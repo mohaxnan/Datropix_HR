@@ -12,6 +12,10 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-22 T-0178 S1 PR #592 final round: main (0071+0072) merged in, AREA 0073 row, s592-1 (note hidden outside the
+  private circle), R8 wording fixed, s592-2..6 on T-0116. LESSON: `npm run contract:check` without --server-json runs
+  `cargo run -p api --bin dump-openapi` in the worktree's OWN target (second Rust build): when the Rust slot is limited,
+  do not run it; description-only contract edits are ignored by the drift check (normalize.mjs strips descriptions).
 - 2026-12-21 IN REVIEW T-0178 slice 1 (branch task/T-0178-s1, worktree `.claude/worktrees/be-t0178`, migration 0073, claude-db sign-off
   needed; merges after 0070-0072): 18 statutory leave types (`law::default_types`, per-type `effective_from`, M/44 = 2025-02-19),
   `law::below_floor` (R9, 400 `BELOW_STATUTORY_MINIMUM` per field), `events.rs` (`check_dates` R1-R3 + `related_refusal` R3-R5 /

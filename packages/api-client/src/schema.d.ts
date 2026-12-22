@@ -10906,6 +10906,7 @@ export interface components {
              * @description The type version the request was counted with.
              */
             leave_type_id: string;
+            /** @description The note sent with the request; null for a private type the reader may not see (T-0178). */
             note: string | null;
             /**
              * @description Is there a paper, and can it be opened by those who may? Left out when there is none. Its name and content:

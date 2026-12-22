@@ -81,9 +81,10 @@ Rules the server enforces (S1 unless said):
   warning `LATE_EXAM_REQUEST`. Which exam type applies (paid or unpaid) is HR's choice in the approval; without
   company approval of the study the employee should use annual leave first (R-OL-06), shown as help text only.
 - **R8 Private types.** `newborn_care`, `newborn_care_unpaid`, the Iddah types and `dialysis` are `private`: every
-  reader except the employee herself and holders of `leave.request.read` with HR scope sees the type as
-  "إجازة / Leave" (code `private`) in lists, team calendar, reports and approvals given to a manager. The approver
-  still sees dates and days. Health and family reasons are PDPL sensitive data (`pdpl-checklist.md`).
+  reader outside the circle sees the type as "إجازة / Leave" (code `private`, nil type id, no event date, no note) in
+  lists, team calendar, reports and approvals given to a manager. The circle is the employee herself or holders of
+  `leave.paper.open` whose scope covers her (`holds_on(tx, caller, PAPER_OPEN, employee)`, as in T-0247); a manager
+  holds `leave.request.read` but not `leave.paper.open`, so he is outside. The approver still sees dates and days. Health and family reasons are PDPL sensitive data (`pdpl-checklist.md`).
 - **R9 Statutory floor (S1).** A new version of a statutory code is refused when it is less generous than the law
   version seeded by `law::default_types()`: fewer days (`max_days`, accrual days, tier days), lower pay (`pay_bp`,
   tier pay), a higher `min_service_days`, a narrower `gender`, a stricter paper rule than the law asks, a shorter
@@ -287,3 +288,9 @@ EOS and accrual (Q9); the change of an approved leave (T-0153); partial-pay comp
   employee or `leave.paper.open`; no refusal of an event date on a type without a rule; "same birth" = 84 days (constant);
   private statutory type cannot be made public. Reference parity facts from claude-jisr → S6. Attendance views masking → issue
   2026-12-21_1800. Card moved to review/.
+- 2026-12-22 claude-backend: review round closed in one push. Merged origin/main (a2697bb8: 0071 + 0072) into the branch
+  (897f0231, notebook conflict only; 0073 unchanged, stripped hash 6e62fa44d771b539 re-checked; TENANT_TABLES untouched, 0073
+  adds no table). AREA.md 0073 row after 0072. s592-1: `hide_private` also clears `note` outside the circle; the Iddah test
+  now sends a note and asserts it is null for the manager (list + get) and present for her and HR; contract `note`
+  description + client regenerated. R8 wording = employee or `leave.paper.open` holders whose scope covers her.
+  s592-2..6 added to T-0116. Local: cargo fmt --check clean, clippy -p leave --tests -D warnings clean; tests in CI.

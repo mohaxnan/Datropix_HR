@@ -1866,7 +1866,8 @@ async fn paternity_keeps_its_window_and_a_statutory_type_is_not_lowered() {
     assert_eq!(more.floor.unwrap().max_days, Some(3));
 }
 
-/// R6 + R8: only HR records an Iddah leave; outside her and HR it is "Leave", also for the manager who approves it.
+/// R6 + R8: only HR records an Iddah leave; outside her and HR it is "Leave" without its note, also for the manager
+/// who approves it (s592-1).
 #[tokio::test]
 async fn iddah_is_recorded_by_hr_and_its_manager_sees_only_leave() {
     let w = world().await;
@@ -1928,6 +1929,7 @@ async fn iddah_is_recorded_by_hr_and_its_manager_sees_only_leave() {
         [("start_date".to_owned(), "NOT_EVENT_DATE".to_owned())]
     );
     for_her.start_date = death;
+    for_her.note = Some("synthetic private reason".into());
     let request = leave::requests::submit(&w.leave, &caller(&w.hr), &meta, &for_her)
         .await
         .unwrap();
@@ -1956,6 +1958,7 @@ async fn iddah_is_recorded_by_hr_and_its_manager_sees_only_leave() {
         .unwrap();
     assert_eq!(seen.leave_type_code, "private");
     assert_eq!((seen.leave_type_id, seen.event_date), (Uuid::nil(), None));
+    assert_eq!(seen.note, None, "the note may tell the private reason");
     assert_eq!(
         (seen.start_date, seen.days),
         (death, 130),
@@ -1965,6 +1968,7 @@ async fn iddah_is_recorded_by_hr_and_its_manager_sees_only_leave() {
         .await
         .unwrap();
     assert_eq!(got.leave_type_code, "private");
+    assert_eq!(got.note, None);
     let approval = approvals::requests::get(
         &w.leave.approvals,
         &manager,
@@ -1979,8 +1983,12 @@ async fn iddah_is_recorded_by_hr_and_its_manager_sees_only_leave() {
             .await
             .unwrap();
         assert_eq!(
-            (got.leave_type_code.as_str(), got.event_date),
-            ("iddah", Some(death))
+            (
+                got.leave_type_code.as_str(),
+                got.event_date,
+                got.note.as_deref()
+            ),
+            ("iddah", Some(death), Some("synthetic private reason"))
         );
     }
     // Approved, the Today board of everyone says "Leave" too.

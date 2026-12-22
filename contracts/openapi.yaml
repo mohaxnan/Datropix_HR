@@ -16921,6 +16921,7 @@ components:
           description: The type version the request was counted with.
         note:
           type: [ string, "null" ]
+          description: The note sent with the request; null for a private type the reader may not see (T-0178).
         paper:
           oneOf:
             - type: "null"
