@@ -11,6 +11,9 @@ use kernel::AppError;
 use serde::Serialize;
 use uuid::Uuid;
 
+use super::rules::{GroupConditionField, GroupRules};
+use crate::common::{conflict, query_failed};
+
 /// What kind of setting names the group.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -47,4 +50,51 @@ pub async fn uses_of(tx: &mut TenantTx, group_id: Uuid) -> Result<Vec<GroupUse>,
         });
     }
     Ok(uses)
+}
+
+/// 409 FIELD_USED_BY_GROUP on `field` when a group's rule sets read company field `field_id`: any
+/// of `choices`, or the field at all when `choices` is None (T-0240). A field or choice a group
+/// reads is not archived or removed; the message names the groups (company configuration, readable
+/// by whoever may change fields).
+pub(crate) async fn refuse_if_groups_read(
+    tx: &mut TenantTx,
+    field: &str,
+    field_id: Uuid,
+    choices: Option<&[String]>,
+) -> Result<(), AppError> {
+    let rows: Vec<(String, serde_json::Value)> = sqlx::query_as(
+        "SELECT name_en, rules FROM employee_groups \
+         WHERE tenant_id = $1 AND strpos(rules::text, $2) > 0 ORDER BY name_en",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(field_id.to_string())
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("find groups reading a field"))?;
+    let names: Vec<String> = rows
+        .into_iter()
+        .filter(|(_, rules)| {
+            serde_json::from_value::<GroupRules>(rules.clone()).is_ok_and(|rules| {
+                rules.conditions().any(|(_, condition)| {
+                    condition.field == GroupConditionField::CustomField
+                        && condition.field_id == Some(field_id)
+                        && choices.is_none_or(|wanted| {
+                            condition.values.iter().any(|value| wanted.contains(value))
+                        })
+                })
+            })
+        })
+        .map(|(name, _)| name)
+        .collect();
+    if names.is_empty() {
+        return Ok(());
+    }
+    Err(conflict(
+        field,
+        "FIELD_USED_BY_GROUP",
+        &format!(
+            "Employee groups read this: {}. Remove it from those groups first.",
+            names.join(", ")
+        ),
+    ))
 }

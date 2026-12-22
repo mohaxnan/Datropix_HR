@@ -49,7 +49,7 @@ macro_rules! sheet_version_cte {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 110] = [
+pub const TENANT_TABLES: [TenantTable; 115] = [
     // T-0113 approvals: parents (type, request) are created in the same statement; codes derive
     // from the user id so the fixture can run once per runtime role in the same tenant.
     TenantTable {
@@ -351,6 +351,43 @@ pub const TENANT_TABLES: [TenantTable; 110] = [
                  INSERT INTO time_policy_targets (tenant_id, policy_id, employee_id) \
                  SELECT pol.tenant_id, pol.id, e.id FROM pol, employees e LIMIT 1",
     },
+    // T-0242: the kept position of a self-punch (the punch in the same statement, its instant from the user id), a
+    // location group and one of its places, and an employee's own location policy (a new employee and policy with it).
+    TenantTable {
+        name: "time_punch_positions",
+        insert: "WITH pu AS (INSERT INTO time_punches (tenant_id, employee_id, punched_at, direction, source, \
+                 location_verdict, flags) \
+                 SELECT $1, id, TIMESTAMPTZ '2030-01-01 05:00Z' + (('x' || left(md5($2::text), 6))::bit(24)::int \
+                 * interval '1 minute'), 'IN', 'SELF_WEB', 'OUTSIDE', '{OUTSIDE_FENCE}' FROM employees LIMIT 1 \
+                 RETURNING tenant_id, id) \
+                 INSERT INTO time_punch_positions (tenant_id, punch_id, latitude, longitude, purge_after) \
+                 SELECT tenant_id, id, 24.7136, 46.6753, DATE '2030-07-01' FROM pu",
+    },
+    TenantTable {
+        name: "time_punch_location_groups",
+        insert: "INSERT INTO time_punch_location_groups (tenant_id, name_ar, name_en) \
+                 VALUES ($1, 'مواقع ' || left(md5($2::text), 12), 'Sites ' || left(md5($2::text), 12))",
+    },
+    TenantTable {
+        name: "time_punch_location_group_items",
+        insert: "WITH g AS (INSERT INTO time_punch_location_groups (tenant_id, name_ar, name_en) \
+                 VALUES ($1, 'قائمة ' || left(md5($2::text), 12), 'Places ' || left(md5($2::text), 12)) \
+                 RETURNING tenant_id, id) \
+                 INSERT INTO time_punch_location_group_items (tenant_id, group_id, work_location_id, side) \
+                 SELECT g.tenant_id, g.id, l.id, 'BOTH' FROM g, work_locations l LIMIT 1",
+    },
+    TenantTable {
+        name: "time_punch_policy_overrides",
+        insert: "WITH e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+                 family_name_en, nationality, gender, hire_date, legal_entity_id) \
+                 SELECT $1, 'FO' || left(md5(random()::text), 20), 'أ', 'ب', 'A', 'B', 'SAU', 'MALE', DATE '2026-01-01', id \
+                 FROM legal_entities LIMIT 1 RETURNING tenant_id, id), \
+                 pol AS (INSERT INTO time_policies (tenant_id, kind, name, position, applies_to_all, rules) \
+                 VALUES ($1, 'PUNCH_LOCATION', 'Fixture ' || left(md5($2::text), 12), \
+                 1 + (('x' || left(md5($2::text), 6))::bit(24)::int % 999), true, '{}'::jsonb) RETURNING id) \
+                 INSERT INTO time_punch_policy_overrides (tenant_id, employee_id, policy_id, set_by_membership_id) \
+                 SELECT e.tenant_id, e.id, pol.id, m.id FROM e, pol, user_memberships m WHERE m.tenant_id = $1 LIMIT 1",
+    },
     // T-0172: an employee group, and a person named in one (the group in the same statement). The names
     // derive from the user id, so the fixture can run once per runtime role.
     TenantTable {
@@ -365,6 +402,15 @@ pub const TENANT_TABLES: [TenantTable; 110] = [
                  RETURNING tenant_id, id) \
                  INSERT INTO employee_group_people (tenant_id, group_id, employee_id, mode) \
                  SELECT g.tenant_id, g.id, e.id, 'INCLUDE' FROM g, employees e LIMIT 1",
+    },
+    // T-0240: an extra manager of a group (the group in the same statement).
+    TenantTable {
+        name: "employee_group_managers",
+        insert: "WITH g AS (INSERT INTO employee_groups (tenant_id, name_ar, name_en, kind) \
+                 VALUES ($1, 'مدراء ' || left(md5($2::text), 12), 'Managed ' || left(md5($2::text), 12), 'STATIC') \
+                 RETURNING tenant_id, id) \
+                 INSERT INTO employee_group_managers (tenant_id, group_id, employee_id) \
+                 SELECT g.tenant_id, g.id, e.id FROM g, employees e LIMIT 1",
     },
     TenantTable {
         name: "time_punches",
@@ -1083,12 +1129,26 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
         "INSERT INTO time_policy_targets (tenant_id, policy_id, employee_id) \
          SELECT $1, p.id, e.id FROM time_policies p JOIN employees e ON e.tenant_id = p.tenant_id \
          WHERE p.tenant_id = $1",
+        // T-0242: the seed punch kept a position, a location group with the seed location, and the seed employee's own
+        // location policy (the seed policy: the database does not check its kind).
+        "INSERT INTO time_punch_positions (tenant_id, punch_id, latitude, longitude, purge_after) \
+         SELECT $1, id, 24.7136, 46.6753, DATE '2026-09-01' FROM time_punches WHERE tenant_id = $1",
+        "INSERT INTO time_punch_location_groups (tenant_id, name_ar, name_en) VALUES ($1, 'مواقع تجريبية', 'Seed sites')",
+        "INSERT INTO time_punch_location_group_items (tenant_id, group_id, work_location_id, side) \
+         SELECT $1, g.id, l.id, 'BOTH' FROM time_punch_location_groups g JOIN work_locations l ON l.tenant_id = g.tenant_id \
+         WHERE g.tenant_id = $1",
+        "INSERT INTO time_punch_policy_overrides (tenant_id, employee_id, policy_id, set_by_membership_id) \
+         SELECT $1, e.id, p.id, $3 FROM employees e JOIN time_policies p ON p.tenant_id = e.tenant_id WHERE e.tenant_id = $1",
         // T-0172: a group managed by the seed employee, who is also named in it.
         "INSERT INTO employee_groups (tenant_id, name_ar, name_en, kind, manager_employee_id) \
          SELECT $1, 'مجموعة', 'Seed group', 'STATIC', id FROM employees WHERE tenant_id = $1 LIMIT 1",
         "INSERT INTO employee_group_people (tenant_id, group_id, employee_id, mode) \
          SELECT $1, g.id, e.id, 'INCLUDE' FROM employee_groups g JOIN employees e ON e.tenant_id = g.tenant_id \
          WHERE g.tenant_id = $1",
+        // T-0240: the seed employee is also an extra manager of that group.
+        "INSERT INTO employee_group_managers (tenant_id, group_id, employee_id) \
+         SELECT $1, g.id, e.id FROM employee_groups g JOIN employees e ON e.tenant_id = g.tenant_id \
+         WHERE g.tenant_id = $1 LIMIT 1",
         // T-0144: one period of the seed shift and one special case.
         "INSERT INTO time_shift_periods (tenant_id, shift_id, weekday, seq, start_time, end_time, ends_next_day) \
          SELECT $1, id, 7, 1, TIME '08:00', TIME '17:00', false FROM time_shifts WHERE tenant_id = $1",

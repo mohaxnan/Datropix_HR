@@ -75,7 +75,7 @@ pub async fn list_time_policies(
     operation_id = "createTimePolicy",
     request_body = TimePolicyInput,
     responses(
-        (status = 201, description = "The policy, at the bottom of its list. Needs `time.shift.manage`. 400 `name` INVALID_LENGTH; `applies_to_all` NO_TARGETS / TARGETS_WITH_ALL; `org_unit_ids` / `employee_ids` UNKNOWN_ID / TOO_MANY; `overtime` / `excuse` / `punch_correction` REQUIRED / NOT_FOR_KIND; `overtime` NO_COMPENSATION; `overtime.money.multiplier_bp` REQUIRED / BELOW_LEGAL_MINIMUM / TOO_HIGH / NOT_THE_RATE; `overtime.limits` AT_LEAST_ONE; a limit INVALID_VALUE; `excuse.kinds` INVALID_VALUE; `excuse.personal` / `excuse.work` REASON_NOT_ALLOWED. 409 `name` NAME_TAKEN; `kind` TOO_MANY.", body = TimePolicy),
+        (status = 201, description = "The policy, at the bottom of its list. Needs `time.shift.manage`. 400 `name` INVALID_LENGTH; `applies_to_all` NO_TARGETS / TARGETS_WITH_ALL; `org_unit_ids` / `employee_ids` UNKNOWN_ID / TOO_MANY; `overtime` / `excuse` / `punch_correction` REQUIRED / NOT_FOR_KIND; `overtime` NO_COMPENSATION; `overtime.money.multiplier_bp` REQUIRED / BELOW_LEGAL_MINIMUM / TOO_HIGH / NOT_THE_RATE; `overtime.limits` AT_LEAST_ONE; a limit INVALID_VALUE; `excuse.kinds` INVALID_VALUE; `excuse.personal` / `excuse.work` REASON_NOT_ALLOWED; `punch_location.channels` INVALID_VALUE; `punch_location.location_group_id` REQUIRED / NOT_FOR_MODE / UNKNOWN_ID; `is_default` NOT_FOR_KIND. 409 `name` NAME_TAKEN; `kind` TOO_MANY. A PUNCH_LOCATION policy goes above a last policy that covers everybody; `is_default` true takes the mark from the previous default.", body = TimePolicy),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -120,7 +120,7 @@ pub async fn get_time_policy(
     params(TimePolicyPath),
     request_body = TimePolicyInput,
     responses(
-        (status = 200, description = "The changed policy; its position stays. Needs `time.shift.manage`. The refusals of create, and 400 `expected_version` REQUIRED; `kind` KIND_FIXED; 409 `expected_version` STALE_VERSION.", body = TimePolicy),
+        (status = 200, description = "The changed policy; its position stays. Needs `time.shift.manage`. The refusals of create, and 400 `expected_version` REQUIRED; `kind` KIND_FIXED; 409 `expected_version` STALE_VERSION; 409 `is_default` DEFAULT_REQUIRED (unmarking the default location policy).", body = TimePolicy),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -145,7 +145,7 @@ pub async fn update_time_policy(
     operation_id = "deleteTimePolicy",
     params(TimePolicyPath, TimePolicyVersionQuery),
     responses(
-        (status = 204, description = "Deleted. Needs `time.shift.manage`. 409 `id` LAST_POLICY (the last one of a kind stays); 409 `expected_version` STALE_VERSION."),
+        (status = 204, description = "Deleted. Needs `time.shift.manage`. 409 `id` LAST_POLICY (the last one of a kind stays); 409 `id` IS_DEFAULT (the default location policy) / IN_USE (a location policy some employee has as his own); 409 `expected_version` STALE_VERSION."),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

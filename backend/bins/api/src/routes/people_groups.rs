@@ -35,7 +35,7 @@ pub struct GroupVersionQuery {
     tag = "people",
     operation_id = "listEmployeeGroups",
     responses(
-        (status = 200, description = "Every employee group of the company, by Arabic name, with its member count today. Needs people.employee.read for the whole company.", body = GroupList),
+        (status = 200, description = "Every employee group of the company, by Arabic name, with its managers and member count today (null when the group reads a PERSONAL company field and the caller lacks people.personal.read). Needs people.employee.read for the whole company.", body = GroupList),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -54,7 +54,7 @@ pub async fn list_employee_groups(
     operation_id = "createEmployeeGroup",
     request_body = GroupInput,
     responses(
-        (status = 201, description = "The created group (version 1). Needs people.employee.write for the whole company. 400 on the shape (field paths such as `rules.include[0].conditions[1].ids`) and NOT_FOUND for an id that is not of this company; `manager_employee_id` INACTIVE; `rules` / `people[i].mode` NOT_ALLOWED in a STATIC group; 409 DUPLICATE `name_ar` / `name_en`. Audited.", body = Group),
+        (status = 201, description = "The created group (version 1). Needs people.employee.write for the whole company. 400 on the shape (field paths such as `rules.include[0].conditions[1].ids`) and NOT_FOUND for an id that is not of this company; `manager_employee_id` / `extra_manager_ids[i]` INACTIVE; `manager_employee_id` REQUIRED with extra managers; `extra_manager_ids[i]` DUPLICATE, `extra_manager_ids` TOO_MANY; `rules` / `people[i].mode` NOT_ALLOWED in a STATIC group; 403 for a condition on a PERSONAL company field without people.personal.read; 409 DUPLICATE `name_ar` / `name_en`. Audited.", body = Group),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -76,7 +76,7 @@ pub async fn create_employee_group(
     operation_id = "previewEmployeeGroup",
     request_body = GroupMembershipInput,
     responses(
-        (status = 200, description = "Live preview of an unsaved definition: who would be a member today and why (at most 1000 listed, `total` exact). Needs people.employee.read at any scope; only the people the caller may read are listed (`limited`). 400 as for create.", body = GroupMembers),
+        (status = 200, description = "Live preview of an unsaved definition: who would be a member today and why (at most 1000 listed, `total` exact). Needs people.employee.read at any scope; only the people the caller may read are listed (`limited`). 400 as for create; 403 for a condition on a PERSONAL company field without people.personal.read.", body = GroupMembers),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -98,7 +98,7 @@ pub async fn preview_employee_group(
     operation_id = "getEmployeeGroup",
     params(GroupPath),
     responses(
-        (status = 200, description = "The group with its rules, named people, manager and member count today. Needs people.employee.read for the whole company. 404 unknown group (also another company's).", body = Group),
+        (status = 200, description = "The group with its rules, named people, managers and member count today (null as in the list). Needs people.employee.read for the whole company. 404 unknown group (also another company's).", body = Group),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -182,7 +182,7 @@ pub async fn delete_employee_group(
     operation_id = "listEmployeeGroupMembers",
     params(GroupPath),
     responses(
-        (status = 200, description = "The members today, oldest hire first, and why each one is in (at most 1000 listed, `total` exact). Needs people.employee.read at any scope; only the people the caller may read are listed (`limited`). 404 unknown group.", body = GroupMembers),
+        (status = 200, description = "The members today, oldest hire first, and why each one is in (at most 1000 listed, `total` exact). Needs people.employee.read at any scope; only the people the caller may read are listed (`limited`). 404 unknown group; 403 when the group reads a PERSONAL company field and the caller lacks people.personal.read.", body = GroupMembers),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

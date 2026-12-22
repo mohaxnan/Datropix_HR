@@ -697,6 +697,10 @@ pub async fn set_audience(
     if !problems.is_empty() {
         return Err(AppError::validation(problems));
     }
+    engine
+        .org
+        .require_group_reader(&mut tx, caller, &audience.group_ids)
+        .await?;
     let value = audience_json(audience);
     let mut after = update_settings(&mut tx, caller, meta, id, "audience", value).await?;
     crate::designer::fill_publishable(engine, &mut tx, std::slice::from_mut(&mut after)).await?;

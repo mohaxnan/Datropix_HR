@@ -5,6 +5,8 @@
 //! A location may have a manager (T-0236): the head who answers an approval step «branch
 //! manager» for the people who work there ([`crate::heads`]). Set and cleared by [`set_head`],
 //! with the version the person saw.
+//!
+//! A location may have a geofence for self check-in / check-out (T-0242, [`crate::fences`]).
 
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use db::TenantTx;
@@ -14,6 +16,7 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::common::{Check, db_text, field_error, is_code, query_failed, trimmed, write_failed};
+use crate::fences::{self, WorkLocationFence};
 use crate::heads::{self, Headed, OrgUnitHead};
 use crate::{Ctx, EMPLOYEE_READ, EMPLOYEE_WRITE};
 
@@ -71,9 +74,13 @@ pub struct WorkLocation {
     /// required in the contract so that older clients and mocks stay valid, T-0236).
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub head: Option<OrgUnitHead>,
-    /// +1 on every change (fields or manager). Always sent (see `head`).
+    /// +1 on every change (fields, manager or fence). Always sent (see `head`).
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub version: i32,
+    /// The geofence of self check-in / check-out (T-0242); null = none, the location never matches a punch.
+    /// Always sent (not required in the contract, see `head`).
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub fence: Option<WorkLocationFence>,
 }
 
 /// Set (or with a null `employee_id`, clear) the manager of a work location.
@@ -188,25 +195,7 @@ pub async fn set_head(
     input: &WorkLocationHeadInput,
 ) -> Result<WorkLocation, AppError> {
     let mut tx = ctx.begin(EMPLOYEE_WRITE).await?;
-    // Two edits at once: the second waits and then sees the first one's version.
-    let locked: Option<i32> = sqlx::query_scalar(
-        "SELECT version FROM work_locations WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
-    )
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(id)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(query_failed("lock work location"))?;
-    let Some(version) = locked else {
-        return Err(AppError::not_found());
-    };
-    if version != input.expected_version {
-        return Err(AppError {
-            code: ErrorCode::Conflict,
-            message: "This work location was changed since you read it. Read it again.".to_owned(),
-            details: vec![field_error("expected_version", "STALE_VERSION")],
-        });
-    }
+    lock_version(&mut tx, id, input.expected_version).await?;
     let before = find(&mut tx, id).await?;
     let since = heads::checked_since(
         &mut tx,
@@ -240,6 +229,34 @@ pub async fn set_head(
     Ok(after)
 }
 
+/// Locks the location for a change: 404 unknown; 409 `expected_version` STALE_VERSION when `expected` is not
+/// its version. Two edits at once: the second waits and then sees the first one's version.
+pub(crate) async fn lock_version(
+    tx: &mut TenantTx,
+    id: Uuid,
+    expected: i32,
+) -> Result<(), AppError> {
+    let locked: Option<i32> = sqlx::query_scalar(
+        "SELECT version FROM work_locations WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("lock work location"))?;
+    let Some(version) = locked else {
+        return Err(AppError::not_found());
+    };
+    if version != expected {
+        return Err(AppError {
+            code: ErrorCode::Conflict,
+            message: "This work location was changed since you read it. Read it again.".to_owned(),
+            details: vec![field_error("expected_version", "STALE_VERSION")],
+        });
+    }
+    Ok(())
+}
+
 /// Ids only: the audit row names no person.
 fn head_snapshot(location: &WorkLocation) -> serde_json::Value {
     serde_json::json!({
@@ -262,7 +279,7 @@ fn validate(input: &WorkLocationInput) -> Result<WorkLocationInput, AppError> {
     Ok(validated)
 }
 
-async fn find(tx: &mut TenantTx, id: Uuid) -> Result<WorkLocation, AppError> {
+pub(crate) async fn find(tx: &mut TenantTx, id: Uuid) -> Result<WorkLocation, AppError> {
     read(tx, Some(id))
         .await?
         .pop()
@@ -271,7 +288,8 @@ async fn find(tx: &mut TenantTx, id: Uuid) -> Result<WorkLocation, AppError> {
 
 async fn read(tx: &mut TenantTx, id: Option<Uuid>) -> Result<Vec<WorkLocation>, AppError> {
     let rows = sqlx::query(
-        "SELECT l.id, l.code, l.name_ar, l.name_en, l.city, l.status, l.version, \
+        "SELECT l.id, l.code, l.name_ar, l.name_en, l.city, l.status, l.version, l.fence_radius_m, \
+           (l.latitude * 1000000)::int AS latitude_e6, (l.longitude * 1000000)::int AS longitude_e6, \
            (SELECT count(*) FROM employees e WHERE e.tenant_id = l.tenant_id \
               AND e.work_location_id = l.id AND e.status = 'ACTIVE') AS active_employee_count \
          FROM work_locations l WHERE l.tenant_id = $1 AND ($2::uuid IS NULL OR l.id = $2) \
@@ -307,6 +325,7 @@ fn to_location(row: &sqlx::postgres::PgRow) -> Result<WorkLocation, sqlx::Error>
         active_employee_count: row.try_get("active_employee_count")?,
         head: None,
         version: row.try_get("version")?,
+        fence: fences::fence_of(row)?,
     })
 }
 
@@ -320,7 +339,7 @@ fn snapshot(location: &WorkLocation) -> serde_json::Value {
     })
 }
 
-async fn record(
+pub(crate) async fn record(
     tx: &mut TenantTx,
     ctx: &Ctx<'_>,
     meta: &RequestMeta,

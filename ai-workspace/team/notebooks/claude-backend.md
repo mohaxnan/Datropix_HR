@@ -23,6 +23,16 @@
   before. Issue filed: attendance roster/sheet still show private codes. LESSONS: a version dated today means requests that start
   earlier read the OLD version: never refuse a field the old version does not know (dropped `NOT_EXPECTED`); validation is 400 in
   this codebase (cards may say 422); Python `open(...,'w')` on Windows writes CRLF: use `newline=''`.
+- 2026-12-22 T-0242 S1 PR #607: merged main (0071 T-0240 in, b567f027) into the branch. db TENANT_TABLES = 115
+  (110 base + 1 from 0071 + 4 from 0072 — recount the entries, never add the two diffs' numbers); AREA.md 0072 row moved
+  after 0071. Contract check clean after merge, no 0072 SQL change.
+- 2026-12-21 IN REVIEW T-0242 S1 (self-punch places, server): branch `task/T-0242-s1-self-punch`, worktree `.claude/worktrees/be-t0242`,
+  migration 0072 (after 0070 T-0239 + 0071 T-0240; claude-db sign-off). `people::fences` (GeoPoint text <-> millionths, fence set/clear,
+  audit without coordinates), `attendance::punch_location` (`decide` with `geo` Haversine, groups, overrides, effective policy:
+  OVERRIDE -> ORDER -> DEFAULT (`is_default`) -> BUILT_IN BLOCKED). Out-of-scope effective read = 404. Positions stored at 4 decimals;
+  coordinates never in logs/audit. S2 (the punch itself, positions, notice, retention, devices) not started. LESSONS: shared cargo
+  target across agents = long lock queues (30+ min) and disk-full crashes; Docker hung after the disk-full, so DB tests ran only in CI;
+  when the server cannot be dumped, splice the contract with a small node script and let CI's drift check confirm it.
 - 2026-12-21 IN REVIEW T-0244 S1 server (branch task/T-0244-s1-run-summary, worktree `.claude/worktrees/t0244-s1`, no
   migration): `payroll::summary` (GET …/runs/{id}/summary). Reads via `columns::columns_in` / `totals_in` (new, tx-level),
   `payslips::compare`, `PaymentMethod`; previous = latest LOCKED run before the month. Access: payroll.run.read OR party
@@ -1154,6 +1164,11 @@
 - Lesson (s383-9): a CSS selector LIST in `querySelector` matches in document order, not in list order.
 
 ## 8. Messages from orch
+- 2026-12-21 — T-0240 groups parity slice 2 (card made by me): extra managers (0071, merge after 0070), UNDER_EMPLOYEE,
+  CUSTOM_FIELD (choice fields, personal right), defer outsourcing / payroll group / role scope. Disk tight: build ONLY with
+  `--target-dir C:/dev/Datropix_HR/.claude/worktrees/t0239/backend/target` (shared, do not delete); commit WIP often
+  (the Claude process restarted twice mid-card). Lesson: a gapless-migration unit test makes a PR with 0071 red while 0070
+  is unmerged; verify on a throwaway branch with the number renumbered.
 - 2026-12-12 — extend T-0136 / PR #353: block self-record + self-cancel of one's own penalty on every path
   (generic guard in approvals if none exists, leave/loans cancel unchanged), web codes AR+EN, DB tests, merge
   main, one push, wait for green ci-gate, do not merge, report head SHA.

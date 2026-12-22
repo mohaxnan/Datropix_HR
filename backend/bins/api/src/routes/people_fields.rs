@@ -93,7 +93,7 @@ pub async fn create_custom_field(
     params(CustomFieldPath),
     request_body = CustomFieldUpdate,
     responses(
-        (status = 200, description = "The field; version + 1 when something changed. Needs people.employee.write. 404 unknown field; 409 `expected_version` STALE_VERSION; 400 `field_type` TYPE_LOCKED; 409 `options` OPTION_IN_USE (a left-out choice is held by an employee). Audited.", body = CustomField),
+        (status = 200, description = "The field; version + 1 when something changed. Needs people.employee.write. 404 unknown field; 409 `expected_version` STALE_VERSION; 400 `field_type` TYPE_LOCKED; 409 `options` OPTION_IN_USE (a left-out choice is held by an employee); 409 `options` FIELD_USED_BY_GROUP (an employee group reads a left-out choice; the message names the groups). Audited.", body = CustomField),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

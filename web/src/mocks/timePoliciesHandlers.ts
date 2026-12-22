@@ -130,7 +130,7 @@ function check(db: PoliciesDb, body: TimePolicyInput, employees: readonly Employ
   if (body.applies_to_all && (units.length > 0 || people.length > 0)) throw invalid('applies_to_all', 'TARGETS_WITH_ALL');
   if (!body.applies_to_all && units.length === 0 && people.length === 0) throw invalid('applies_to_all', 'NO_TARGETS');
   if (people.some((id) => !employees.some((employee) => employee.id === id))) throw invalid('employee_ids', 'UNKNOWN_ID');
-  const own = { OVERTIME: 'overtime', EXCUSE: 'excuse', PUNCH_CORRECTION: 'punch_correction' } as const;
+  const own = { OVERTIME: 'overtime', EXCUSE: 'excuse', PUNCH_CORRECTION: 'punch_correction', PUNCH_LOCATION: 'punch_location' } as const;
   if (!body[own[body.kind]]) throw invalid(own[body.kind], 'REQUIRED');
   const overtime = body.overtime;
   if (overtime) {
