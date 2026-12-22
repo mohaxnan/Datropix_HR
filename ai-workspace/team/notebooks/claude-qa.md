@@ -9,6 +9,13 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-22 (newest): worktree qa-q592. #592 T-0178 S1 server (statutory leave types, event date, floor, private types,
+  0073) @ c28707b2: APPROVE (conditional merge gate), NOT merged (orch merges). Gate: #607 (0072) merges -> builder merges main
+  -> rust + ci-gate green with the 5 new leave_db tests + law/events unit tests visibly run; claude-db 0073 + claude-security
+  (private types) sign-offs. Release condition: attendance roster/sheet/report still show private codes (issue 2026-12-21_1800)
+  -> card P1 before S4 web. q592-1..8 -> T-0116. Review reports/reviews/2026-12-22_claude-qa_PR592_T-0178-s1.md.
+  LESSON: a "per event" cap must use the same event-matching rule as the rules that follow it (exact date vs window);
+  a floor on numbers is not enough when a rule switch (event_rule NONE) turns the protective checks off.
 - 2026-12-21 (newest): worktree qa-pr584. #584 T-0238 web slice 2 @ 6262745b: CHANGES REQUESTED, not merged. B1 isolation:
   `fieldDefinitions.ts` caches per ApiClient only; one client per app + in-place `switchCompany` → company A's field
   definitions used in company B ≤5 min (probe reproduced). Rest OK (required on add, T-0241 card, personal rights, 20 cap,
