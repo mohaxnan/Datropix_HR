@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::pin::Pin;
 
-use access::Subject;
+use access::{Caller, Subject};
 use chrono::NaiveDate;
 use db::TenantTx;
 use kernel::{AppError, EmployeeRef};
@@ -145,6 +145,19 @@ pub trait OrgDirectory: Send + Sync {
         _today: NaiveDate,
     ) -> OrgFuture<'a, GroupMembers> {
         Box::pin(async { Ok(GroupMembers::new()) })
+    }
+
+    /// 403 when one of `groups` reads data `caller` may not see (T-0240: a group on a PERSONAL
+    /// company field needs the personal-data right). Asked before a person sees or sets who a
+    /// group admits; a request's own subject and approver routing do not ask it. Default: nothing
+    /// to refuse.
+    fn require_group_reader<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _caller: &'a Caller<'a>,
+        _groups: &'a [Uuid],
+    ) -> OrgFuture<'a, ()> {
+        Box::pin(async { Ok(()) })
     }
 
     /// Those of `groups` that exist in this tenant, locked against a delete until the caller's

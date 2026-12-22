@@ -668,7 +668,8 @@ pub async fn create(
 
 /// Replaces every writable part. Needs `people.employee.write`. 404 unknown field; 409
 /// `expected_version` STALE_VERSION; 400 `field_type` TYPE_LOCKED / `category` CATEGORY_LOCKED; 409 `options` OPTION_IN_USE when a
-/// left-out choice is held by an employee. Audited when something changes.
+/// left-out choice is held by an employee; 409 `options` FIELD_USED_BY_GROUP when an employee group reads it (T-0240).
+/// Audited when something changes.
 pub async fn update(
     ctx: &Ctx<'_>,
     meta: &RequestMeta,
@@ -705,6 +706,7 @@ pub async fn update(
         .map(|old| old.id.clone())
         .collect();
     if !removed.is_empty() {
+        crate::groups::uses::refuse_if_groups_read(&mut tx, "options", id, Some(&removed)).await?;
         let in_use: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM employee_field_values \
                WHERE tenant_id = $1 AND field_id = $2 AND value ?| $3)",
@@ -750,7 +752,8 @@ pub async fn update(
 }
 
 /// Deletes a field nobody holds a value of; archives one with values (never loses a value). Needs
-/// `people.employee.write`. 404 unknown field; 409 `expected_version` STALE_VERSION. Audited.
+/// `people.employee.write`. 404 unknown field; 409 `expected_version` STALE_VERSION; 409 `id` FIELD_USED_BY_GROUP
+/// while an employee group reads the field (T-0240). Audited.
 pub async fn delete(
     ctx: &Ctx<'_>,
     meta: &RequestMeta,
@@ -760,6 +763,7 @@ pub async fn delete(
     let mut tx = ctx.begin(EMPLOYEE_WRITE).await?;
     let before = lock(&mut tx, id, expected_version).await?;
     may_define(ctx, &mut tx, before.category).await?;
+    crate::groups::uses::refuse_if_groups_read(&mut tx, "id", id, None).await?;
     let result = if before.value_count == Some(0) {
         // The foreign key of the values refuses this when a value came in meanwhile.
         sqlx::query("DELETE FROM employee_field_definitions WHERE tenant_id = $1 AND id = $2")

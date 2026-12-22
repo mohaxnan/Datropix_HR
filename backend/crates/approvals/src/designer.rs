@@ -513,7 +513,8 @@ pub async fn discard_draft(
 
 // --- audience preview --------------------------------------------------------------------------
 
-/// How many employees `audience` matches now (and up to 20 ids). Needs `approvals.type.manage`.
+/// How many employees `audience` matches now (and up to 20 ids). Needs `approvals.type.manage`; 403
+/// for a group the caller may not read (T-0240: a group on a PERSONAL company field).
 pub async fn preview_audience(
     engine: &Approvals,
     caller: &Caller<'_>,
@@ -529,6 +530,10 @@ pub async fn preview_audience(
     find_type(&mut tx, request_type_id)
         .await?
         .ok_or_else(AppError::not_found)?;
+    engine
+        .org
+        .require_group_reader(&mut tx, caller, &audience.group_ids)
+        .await?;
     let members = audience::members(engine, &mut tx, audience, saudi_date(engine.now())).await?;
     tx.commit().await?;
     Ok(AudiencePreview {

@@ -2,8 +2,11 @@
 //! list, the counts, the approvals port) goes through [`resolve`] or [`members_of`]. Membership is
 //! never stored: it is computed from today's employee data, so a new joiner or a move enters or
 //! leaves a group without any other step. ACTIVE employees only.
+//!
+//! The reporting line and the values of company choice fields are read only when a condition of
+//! the groups being resolved needs them ([`Needs`]).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use chrono::NaiveDate;
 use db::TenantTx;
@@ -19,6 +22,49 @@ use crate::common::query_failed;
 pub(crate) struct Definition {
     pub rules: GroupRules,
     pub named: HashMap<Uuid, NamedMode>,
+}
+
+/// The facts beyond the employee row that some definitions read.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Needs {
+    /// Everybody above each person (UNDER_EMPLOYEE).
+    pub reporting_line: bool,
+    /// The company fields whose choices are read (CUSTOM_FIELD).
+    pub custom_fields: Vec<Uuid>,
+}
+
+impl Needs {
+    pub(crate) fn of<'a>(definitions: impl IntoIterator<Item = &'a Definition>) -> Needs {
+        let mut needs = Needs::default();
+        let mut fields = HashSet::new();
+        for definition in definitions {
+            needs.reporting_line |= definition.rules.reads_reporting_line();
+            fields.extend(definition.rules.custom_fields());
+        }
+        needs.custom_fields = fields.into_iter().collect();
+        needs.custom_fields.sort_unstable();
+        needs
+    }
+}
+
+/// The longest reporting line walked; a longer one (or a circle in old data) ends there.
+const MAX_LINE: usize = 200;
+
+/// Everybody above `employee` in the reporting line, nearest first. The walk ends at the top, at
+/// the first person met twice (a circle in old data) or after [`MAX_LINE`] people; the person is
+/// never above himself.
+pub(crate) fn managers_above(managers: &HashMap<Uuid, Option<Uuid>>, employee: Uuid) -> Vec<Uuid> {
+    let mut line = Vec::new();
+    let mut seen = HashSet::from([employee]);
+    let mut at = managers.get(&employee).copied().flatten();
+    while let Some(current) = at {
+        if line.len() >= MAX_LINE || !seen.insert(current) {
+            break;
+        }
+        line.push(current);
+        at = managers.get(&current).copied().flatten();
+    }
+    line
 }
 
 /// The stored definitions of `groups` that exist in this tenant (others are left out).
@@ -82,8 +128,13 @@ type PersonRow = (
     Option<NaiveDate>,
 );
 
-/// Today's facts of every ACTIVE employee (or just `only`), oldest hire first.
-pub(crate) async fn people(tx: &mut TenantTx, only: Option<Uuid>) -> Result<Vec<Person>, AppError> {
+/// Today's facts of every ACTIVE employee (or just `only`), oldest hire first, with what `needs`
+/// asks for.
+pub(crate) async fn people(
+    tx: &mut TenantTx,
+    only: Option<Uuid>,
+    needs: &Needs,
+) -> Result<Vec<Person>, AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
     let rows: Vec<PersonRow> = sqlx::query_as(
         "SELECT e.id, e.legal_entity_id, e.org_unit_id, e.work_location_id, e.position_id, e.manager_id, \
@@ -105,7 +156,21 @@ pub(crate) async fn people(tx: &mut TenantTx, only: Option<Uuid>) -> Result<Vec<
         return Ok(Vec::new());
     }
     let parents = crate::directory::unit_parents(tx).await?;
-    Ok(rows
+    let managers = if needs.reporting_line {
+        reporting_lines(tx).await?
+    } else {
+        HashMap::new()
+    };
+    let ids: Vec<Uuid> = rows.iter().map(|row| row.0).collect();
+    let mut choices: HashMap<Uuid, HashMap<Uuid, Vec<String>>> = HashMap::new();
+    for field in &needs.custom_fields {
+        for (employee, value) in crate::custom_fields::values_of(tx, *field, &ids).await? {
+            if let Some(held) = value.option_ids {
+                choices.entry(employee).or_default().insert(*field, held);
+            }
+        }
+    }
+    let mut people: Vec<Person> = rows
         .into_iter()
         .map(
             |(
@@ -129,10 +194,35 @@ pub(crate) async fn people(tx: &mut TenantTx, only: Option<Uuid>) -> Result<Vec<
                     hire_date,
                     contract_type,
                     probation_end,
+                    managers_above: Vec::new(),
+                    choices: HashMap::new(),
                 }
             },
         )
-        .collect())
+        .collect();
+    for person in &mut people {
+        if needs.reporting_line {
+            person.managers_above = managers_above(&managers, person.id);
+        }
+        if let Some(held) = choices.remove(&person.id) {
+            person.choices = held;
+        }
+    }
+    Ok(people)
+}
+
+/// The direct manager of every employee of the company, former ones too (a line may pass through
+/// somebody who has left).
+async fn reporting_lines(tx: &mut TenantTx) -> Result<HashMap<Uuid, Option<Uuid>>, AppError> {
+    Ok(sqlx::query_as::<_, (Uuid, Option<Uuid>)>(
+        "SELECT id, manager_id FROM employees WHERE tenant_id = $1",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read reporting lines"))?
+    .into_iter()
+    .collect())
 }
 
 /// The members of one definition among `people`, with why, in the order of `people`.
@@ -162,9 +252,42 @@ pub async fn resolve(
     if definitions.is_empty() {
         return Ok(HashMap::new());
     }
-    let people = people(tx, only).await?;
+    let people = people(tx, only, &Needs::of(definitions.values())).await?;
     Ok(definitions
         .iter()
         .map(|(group, definition)| (*group, members_of(definition, &people, today)))
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_reporting_line_is_walked_to_the_top_and_a_circle_ends_it() {
+        let (top, middle, low, alone) = (
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+        );
+        let mut managers = HashMap::from([
+            (top, None),
+            (middle, Some(top)),
+            (low, Some(middle)),
+            (alone, None),
+        ]);
+        assert_eq!(managers_above(&managers, low), vec![middle, top]);
+        assert_eq!(managers_above(&managers, top), Vec::<Uuid>::new());
+        assert_eq!(managers_above(&managers, alone), Vec::<Uuid>::new());
+        // Unknown person: nobody above.
+        assert!(managers_above(&managers, Uuid::now_v7()).is_empty());
+        // Old data with a circle top -> low -> middle -> top: each walk ends, nobody is above himself.
+        managers.insert(top, Some(low));
+        assert_eq!(managers_above(&managers, low), vec![middle, top]);
+        assert_eq!(managers_above(&managers, top), vec![low, middle]);
+        // A circle that does not pass through the person.
+        managers.insert(alone, Some(low));
+        assert_eq!(managers_above(&managers, alone), vec![low, middle, top]);
+    }
 }

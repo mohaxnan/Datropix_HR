@@ -12,6 +12,9 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-22 T-0242 S1 PR #607: merged main (0071 T-0240 in, b567f027) into the branch. db TENANT_TABLES = 115
+  (110 base + 1 from 0071 + 4 from 0072 — recount the entries, never add the two diffs' numbers); AREA.md 0072 row moved
+  after 0071. Contract check clean after merge, no 0072 SQL change.
 - 2026-12-21 IN REVIEW T-0242 S1 (self-punch places, server): branch `task/T-0242-s1-self-punch`, worktree `.claude/worktrees/be-t0242`,
   migration 0072 (after 0070 T-0239 + 0071 T-0240; claude-db sign-off). `people::fences` (GeoPoint text <-> millionths, fence set/clear,
   audit without coordinates), `attendance::punch_location` (`decide` with `geo` Haversine, groups, overrides, effective policy:
@@ -1150,6 +1153,11 @@
 - Lesson (s383-9): a CSS selector LIST in `querySelector` matches in document order, not in list order.
 
 ## 8. Messages from orch
+- 2026-12-21 — T-0240 groups parity slice 2 (card made by me): extra managers (0071, merge after 0070), UNDER_EMPLOYEE,
+  CUSTOM_FIELD (choice fields, personal right), defer outsourcing / payroll group / role scope. Disk tight: build ONLY with
+  `--target-dir C:/dev/Datropix_HR/.claude/worktrees/t0239/backend/target` (shared, do not delete); commit WIP often
+  (the Claude process restarted twice mid-card). Lesson: a gapless-migration unit test makes a PR with 0071 red while 0070
+  is unmerged; verify on a throwaway branch with the number renumbered.
 - 2026-12-12 — extend T-0136 / PR #353: block self-record + self-cancel of one's own penalty on every path
   (generic guard in approvals if none exists, leave/loans cancel unchanged), web codes AR+EN, DB tests, merge
   main, one push, wait for green ci-gate, do not merge, report head SHA.
