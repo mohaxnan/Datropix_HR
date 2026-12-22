@@ -87,7 +87,19 @@
       "CONTRACT_TYPE": "Contract type",
       "CONTRACT_END": "Contract end",
       "WORK_EMAIL": "Work e-mail",
-      "STATUS": "Status"
+      "STATUS": "Status",
+      "EMPLOYMENT_STATES": "Situation",
+      "PROBATION_END": "Probation end",
+      "ID_EXPIRY": "ID / iqama expiry",
+      "PASSPORT_EXPIRY": "Passport expiry",
+      "PAYMENT_DETAILS": "Payment details",
+      "USER_ACCOUNT": "User account",
+      "MOBILE": "Mobile",
+      "PERSONAL_EMAIL": "Personal email",
+      "BIRTH_DATE": "Birth date",
+      "ID_NUMBER": "ID / iqama number",
+      "PASSPORT_NUMBER": "Passport number",
+      "LEAVING_REASON": "Reason for leaving"
     },
     "emptyTitle": "No employees yet",
     "empty": "Add the first employee to start your employee records.",
@@ -104,14 +116,163 @@
     "contractEndHint": "People whose contract has no end aren't shown.",
     "columns": "Columns",
     "download": "Download list (Excel)",
-    "downloadHint": "Everyone the filters find, not only this page, with the columns shown and in their order.",
+    "downloadHint": "Everyone the filter finds, in the order shown, not only this page, with the shown columns in their order.",
     "downloading": "Preparing the file…",
     "downloaded": "File downloaded.",
     "tooMany": "The list has more than 10,000 employees, so nothing was downloaded. Choose a department or a legal entity and download each part by itself.",
     "total_one": "{{count}} employee",
     "total_other": "{{count}} employees",
     "range": "Employees {{from}} to {{to}}, and more after them",
-    "orgUnitHint": "Includes the departments below it."
+    "orgUnitHint": "Includes the departments below it.",
+    "cards": {
+      "label": "Employees by situation",
+      "ALL": "All",
+      "ACTIVE": "At work",
+      "NEW": "Joined recently",
+      "NEW_hint": "In the last 30 days",
+      "PROBATION": "On probation",
+      "NOTICE": "Under notice",
+      "NOTICE_hint": "Last working day set, not reached",
+      "TERMINATED": "Service ended",
+      "DOCUMENTS": "Documents due",
+      "DOCUMENTS_hint": "Expired or ending within {{days}} days",
+      "NEVER_SIGNED_IN": "Never signed in",
+      "NEVER_SIGNED_IN_hint": "At work, never signed in",
+      "failed": "The numbers could not be counted.",
+      "none": {
+        "NEW": "Nobody joined in the last 30 days within this filter.",
+        "PROBATION": "Nobody is on probation within this filter.",
+        "NOTICE": "Nobody is under notice within this filter.",
+        "TERMINATED": "Nobody whose service ended within this filter.",
+        "DOCUMENTS": "No documents due within this filter.",
+        "NEVER_SIGNED_IN": "Everyone at work has signed in at least once.",
+        "ACTIVE": "Nobody is at work within this filter."
+      }
+    },
+    "limited": "Numbers and names cover only the people you may see.",
+    "state": {
+      "label": "Situation",
+      "ACTIVE": "At work",
+      "NEW": "Joined recently",
+      "PROBATION": "On probation",
+      "NOTICE": "Under notice",
+      "TERMINATED": "Service ended"
+    },
+    "fileStatus": "File status",
+    "fileStatusHint": "Active or inactive in the file, regardless of dates. For today's situation use \"Situation\".",
+    "filter": {
+      "documents": {
+        "label": "Documents",
+        "EXPIRED": "Expired",
+        "EXPIRING": "Ending soon",
+        "EXPIRED_OR_EXPIRING": "Expired or ending soon"
+      },
+      "whichDocument": {
+        "label": "Which document",
+        "ANY": "Any of them",
+        "CONTRACT": "Contract",
+        "ID": "National ID / iqama",
+        "PASSPORT": "Passport"
+      },
+      "withinDays": "Within (days)",
+      "withinDaysRange": "Enter a number from 1 to 365.",
+      "payment": {
+        "label": "Payment details",
+        "PRESENT": "IBAN on file",
+        "MISSING": "No IBAN"
+      },
+      "contractType": "Contract type",
+      "hireDate": "Start date",
+      "group": "Group",
+      "groupOption": "{{name}} ({{count}})",
+      "groupHint": "Its members today.",
+      "account": {
+        "label": "User account",
+        "LINKED": "Has signed in",
+        "NONE": "Never signed in"
+      }
+    },
+    "chips": {
+      "label": "Current filter",
+      "remove": "Remove filter \"{{name}}\"",
+      "value": "{{name}}: {{value}}",
+      "range": "{{from}} – {{to}}",
+      "fromOnly": "from {{from}}",
+      "toOnly": "until {{to}}",
+      "fieldConditions": "Conditions on company fields",
+      "documentsDetail": "{{how}}, {{which}}, within {{days}} days"
+    },
+    "groupGone": "The group in this filter no longer exists.",
+    "groupGoneAction": "Remove the group filter",
+    "sort": {
+      "by": "Sort by {{column}}",
+      "status_asc": "Sorted by {{column}}, ascending",
+      "status_desc": "Sorted by {{column}}, descending",
+      "emptyLast": "Empty cells always come last."
+    },
+    "rangeOf": "{{from}}–{{to}} of {{total}}",
+    "pageSize": "Rows per page",
+    "cell": {
+      "iban": {
+        "PRESENT": "On file",
+        "MISSING": "Missing"
+      },
+      "account": {
+        "LINKED": "Signed in",
+        "NONE": "Never"
+      }
+    },
+    "colGroup": {
+      "general": "General",
+      "personal": "Personal data",
+      "identity": "Identity data"
+    },
+    "colAudited": "Showing these columns is recorded in the audit log.",
+    "colLocked": "Protected column",
+    "colsDropped_one": "One column was hidden: it needs a right you do not hold.",
+    "colsDropped_other": "{{count}} columns were hidden: they need a right you do not hold.",
+    "downloadView": "Download this view (Excel)",
+    "views": {
+      "button": "Saved views",
+      "current": "View: \"{{name}}\"",
+      "modified": "(changed)",
+      "default": "Default view",
+      "mine": "My views",
+      "shared": "Shared with the company",
+      "sharedTag": "Shared",
+      "none": "No saved views yet. Arrange the list, then save it under a name.",
+      "saveChanges": "Save changes to \"{{name}}\"",
+      "saveNew": "Save as a new view…",
+      "rename": "Rename \"{{name}}\"…",
+      "share": "Share with the company",
+      "unshare": "Stop sharing",
+      "delete": "Delete \"{{name}}\"…",
+      "dialogTitle": "Save as a new view",
+      "renameTitle": "Rename \"{{name}}\"",
+      "name": "View name",
+      "whatIsSaved": "Saves the columns and their order, the filter and the sort. The search text is not saved.",
+      "shareBox": "Share with everyone who sees the employee list",
+      "shareHint": "Others can apply it but not change it. Each person sees only the people he may see.",
+      "saveAction": "Save view",
+      "renameAction": "Save name",
+      "saveMineOnly": "Save for me only",
+      "deleteTitle": "Delete \"{{name}}\"",
+      "deleteBody": "The view is deleted for good. No employee data changes.",
+      "deleteConfirm": "Delete view",
+      "saved": "View saved.",
+      "deleted": "View deleted.",
+      "failed": "Views could not be loaded.",
+      "gone": "This view no longer exists. The list shows the current filter.",
+      "reload": "Reload views",
+      "error": {
+        "name": "Enter a name of 1 to 100 characters.",
+        "nameTaken": "You already have a view with this name. Choose another.",
+        "tooMany": "You have reached 50 views, the most allowed. Delete one you do not need, then save.",
+        "shareRefused": "Sharing needs the right to edit employee data for the whole company. You can save it for yourself.",
+        "notYours": "Someone else shared this view, so you cannot change it. Save a copy under a new name.",
+        "stale": "This view changed after you opened it (maybe in another window), so nothing was saved. Reload the views and try again."
+      }
+    }
   },
   "profile": {
     "tabs": "Employee record sections",

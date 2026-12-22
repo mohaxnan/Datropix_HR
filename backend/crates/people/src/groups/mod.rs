@@ -11,6 +11,13 @@
 //! show only the people the caller may read (`limited` says so): a group never widens what a
 //! person may read. Every change names the version the person saw (409 STALE_VERSION) and is
 //! audited with ids and codes only.
+//!
+//! A condition on a PERSONAL company field (T-0240) follows the personal-data right: without
+//! `people.personal.read` the caller cannot save or preview a group on it, nor list its members
+//! (403), and its member count reads null.
+//!
+//! Managers (T-0240): one main manager plus up to ten extra ones. They are stored only: no
+//! approver is assumed; they matter where a workflow step or a role scope names them.
 
 pub mod resolve;
 pub mod rules;
@@ -26,10 +33,11 @@ use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
-use self::resolve::Definition;
+use self::resolve::{Definition, Needs};
 use self::rules::{GroupConditionField, GroupRules, NamedMode, Why};
 use self::uses::GroupUse;
 use crate::common::{Check, db_text, field_error, query_failed, today, write_failed};
+use crate::custom_fields::{self, CustomFieldCategory, Rights};
 use crate::insights::{EmployeeScope, employee_refs, scope_of};
 use crate::{Ctx, EMPLOYEE_READ, EMPLOYEE_WRITE};
 
@@ -39,6 +47,8 @@ pub const GROUP_DELETE: Action = Action::new("people.group.delete");
 
 /// People named in one group.
 const MAX_PEOPLE: usize = 500;
+/// Extra managers of one group (beside the main one).
+const MAX_EXTRA_MANAGERS: usize = 10;
 /// Members listed in one answer (the total is exact).
 const MAX_MEMBERS_SHOWN: usize = 1000;
 /// Constraint-name fragment → API field.
@@ -107,10 +117,13 @@ pub struct GroupInput {
     /// People added or left out by name (≤ 500, each once).
     #[serde(default)]
     pub people: Vec<NamedPersonInput>,
-    /// The manager of the group: an ACTIVE employee of this company; null = none. He answers a
-    /// future approval step «group manager».
+    /// The main manager of the group: an ACTIVE employee of this company; null = none.
     #[serde(default)]
     pub manager_employee_id: Option<Uuid>,
+    /// Extra managers beside the main one (≤ 10 ACTIVE employees of this company, each once, never
+    /// the main manager; only with a main manager).
+    #[serde(default)]
+    pub extra_manager_ids: Vec<Uuid>,
 }
 
 /// A person named in a group.
@@ -133,10 +146,15 @@ pub struct Group {
     pub kind: GroupKind,
     pub rules: GroupRules,
     pub people: Vec<NamedPerson>,
+    /// The main manager.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub manager: Option<EmployeeRef>,
-    /// Members today. 0 = the group applies to nobody (the screen warns).
-    pub member_count: i64,
+    /// Extra managers beside the main one, by employee code.
+    pub extra_managers: Vec<EmployeeRef>,
+    /// Members today. 0 = the group applies to nobody (the screen warns). Null = a condition reads
+    /// a PERSONAL company field and the caller lacks `people.personal.read`.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub member_count: Option<i64>,
     /// +1 on every change; a change or a delete names the version the person saw.
     pub version: i32,
 }
@@ -151,10 +169,14 @@ pub struct GroupSummary {
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub description: Option<String>,
     pub kind: GroupKind,
+    /// The main manager.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub manager: Option<EmployeeRef>,
-    /// Members today.
-    pub member_count: i64,
+    /// Extra managers beside the main one, by employee code.
+    pub extra_managers: Vec<EmployeeRef>,
+    /// Members today; null as in [`Group::member_count`].
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub member_count: Option<i64>,
     pub version: i32,
 }
 
@@ -212,15 +234,16 @@ pub async fn list(ctx: &Ctx<'_>) -> Result<GroupList, AppError> {
     let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
     let today = today(&mut tx).await?;
     let members = resolve::resolve(&mut tx, &ids, None, today).await?;
-    let managers = manager_refs(&mut tx, &rows).await?;
+    let managers = Managers::of(&mut tx, &rows).await?;
+    let hidden = hidden_counts(&mut tx, ctx, &rows).await?;
     tx.commit().await?;
     let items = rows
         .into_iter()
         .map(|row| GroupSummary {
-            member_count: count(members.get(&row.id).map(Vec::len)),
-            manager: row
-                .manager_employee_id
-                .and_then(|id| managers.get(&id).cloned()),
+            member_count: (!hidden.contains(&row.id))
+                .then(|| count(members.get(&row.id).map(Vec::len))),
+            manager: managers.main(&row),
+            extra_managers: managers.extra(row.id),
             id: row.id,
             name_ar: row.name_ar,
             name_en: row.name_en,
@@ -235,21 +258,22 @@ pub async fn list(ctx: &Ctx<'_>) -> Result<GroupList, AppError> {
 /// Needs `people.employee.read` for the whole company. 404 unknown (also another company's) group.
 pub async fn get(ctx: &Ctx<'_>, id: Uuid) -> Result<Group, AppError> {
     let mut tx = ctx.begin(EMPLOYEE_READ).await?;
-    let group = find(&mut tx, id).await?;
+    let group = find(&mut tx, ctx, id).await?;
     tx.commit().await?;
     Ok(group)
 }
 
 /// Needs `people.employee.write` for the whole company. 400 on the shape (field paths such as
 /// `rules.include[0].conditions[1].ids`), NOT_FOUND for an id that is not of this company, INACTIVE
-/// manager, NOT_ALLOWED rules or EXCLUDE in a STATIC group; 409 DUPLICATE `name_ar` / `name_en`.
-/// Audited.
+/// manager, NOT_ALLOWED rules or EXCLUDE in a STATIC group; 403 for a condition on a PERSONAL
+/// field without `people.personal.read`; 409 DUPLICATE `name_ar` / `name_en`. Audited.
 pub async fn create(
     ctx: &Ctx<'_>,
     meta: &RequestMeta,
     input: &GroupInput,
 ) -> Result<Group, AppError> {
     let mut tx = ctx.begin(EMPLOYEE_WRITE).await?;
+    may_use_fields(&mut tx, ctx, &input.rules).await?;
     let input = checked(&mut tx, input).await?;
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO employee_groups (tenant_id, name_ar, name_en, description, kind, rules, manager_employee_id) \
@@ -266,6 +290,7 @@ pub async fn create(
     .await
     .map_err(write_failed("create employee group", FIELDS))?;
     store_people(&mut tx, id, &input.people).await?;
+    store_extra_managers(&mut tx, id, &input.extra_manager_ids).await?;
     record(
         &mut tx,
         ctx,
@@ -275,7 +300,7 @@ pub async fn create(
         (None, Some(snapshot(&input))),
     )
     .await?;
-    let after = find(&mut tx, id).await?;
+    let after = find(&mut tx, ctx, id).await?;
     tx.commit().await?;
     Ok(after)
 }
@@ -292,6 +317,7 @@ pub async fn update(
 ) -> Result<Group, AppError> {
     let mut tx = ctx.begin(EMPLOYEE_WRITE).await?;
     lock_version(&mut tx, id, expected_version).await?;
+    may_use_fields(&mut tx, ctx, &input.rules).await?;
     let input = checked(&mut tx, input).await?;
     let before = stored_input(&mut tx, id).await?;
     if snapshot(&before) != snapshot(&input) {
@@ -318,10 +344,17 @@ pub async fn update(
             .await
             .map_err(query_failed("clear group people"))?;
         store_people(&mut tx, id, &input.people).await?;
+        sqlx::query("DELETE FROM employee_group_managers WHERE tenant_id = $1 AND group_id = $2")
+            .bind(tx.tenant().tenant_id.as_uuid())
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .map_err(query_failed("clear group managers"))?;
+        store_extra_managers(&mut tx, id, &input.extra_manager_ids).await?;
         let values = (Some(snapshot(&before)), Some(snapshot(&input)));
         record(&mut tx, ctx, meta, GROUP_UPDATE, id, values).await?;
     }
-    let after = find(&mut tx, id).await?;
+    let after = find(&mut tx, ctx, id).await?;
     tx.commit().await?;
     Ok(after)
 }
@@ -377,7 +410,8 @@ pub async fn list_uses(ctx: &Ctx<'_>, id: Uuid) -> Result<GroupUses, AppError> {
 }
 
 /// The members of a saved group today, with why. Needs `people.employee.read` at any scope; only
-/// the people the caller may read are listed (`limited`). 404 unknown group.
+/// the people the caller may read are listed (`limited`). 404 unknown group; 403 for a group on a
+/// PERSONAL field without `people.personal.read`.
 pub async fn members(ctx: &Ctx<'_>, id: Uuid) -> Result<GroupMembers, AppError> {
     let mut tx = ctx
         .database
@@ -388,6 +422,7 @@ pub async fn members(ctx: &Ctx<'_>, id: Uuid) -> Result<GroupMembers, AppError> 
         .await?
         .remove(&id)
         .ok_or_else(AppError::not_found)?;
+    may_use_fields(&mut tx, ctx, &definition.rules).await?;
     let members = shown_members(&mut tx, &scope, &definition).await?;
     tx.commit().await?;
     Ok(members)
@@ -395,7 +430,8 @@ pub async fn members(ctx: &Ctx<'_>, id: Uuid) -> Result<GroupMembers, AppError> 
 
 /// Live preview of an unsaved definition: who would be a member today, and why. Needs
 /// `people.employee.read` at any scope; only the people the caller may read are listed
-/// (`limited`). 400 as [`create`] for the rules and the named people.
+/// (`limited`). 400 as [`create`] for the rules and the named people; 403 for a condition on a
+/// PERSONAL field without `people.personal.read`.
 pub async fn preview(
     ctx: &Ctx<'_>,
     input: &GroupMembershipInput,
@@ -405,6 +441,7 @@ pub async fn preview(
         .begin_tenant(&ctx.caller.principal.tenant)
         .await?;
     let scope = reader_scope(&mut tx, ctx).await?;
+    may_use_fields(&mut tx, ctx, &input.rules).await?;
     let mut problems = membership_problems(input.kind, &input.rules, &input.people);
     problems.extend(reference_problems(&mut tx, &input.rules, &input.people).await?);
     if !problems.is_empty() {
@@ -506,7 +543,7 @@ async fn named_people(tx: &mut TenantTx, id: Uuid) -> Result<Vec<(Uuid, NamedMod
         .map_err(query_failed("read group person"))
 }
 
-async fn find(tx: &mut TenantTx, id: Uuid) -> Result<Group, AppError> {
+async fn find(tx: &mut TenantTx, ctx: &Ctx<'_>, id: Uuid) -> Result<Group, AppError> {
     let row = read_rows(tx, Some(id))
         .await?
         .pop()
@@ -527,14 +564,15 @@ async fn find(tx: &mut TenantTx, id: Uuid) -> Result<Group, AppError> {
             })
         })
         .collect();
-    let managers = manager_refs(tx, std::slice::from_ref(&row)).await?;
+    let rows = std::slice::from_ref(&row);
+    let managers = Managers::of(tx, rows).await?;
+    let hidden = hidden_counts(tx, ctx, rows).await?;
     let today = today(tx).await?;
     let members = resolve::resolve(tx, &[id], None, today).await?;
     Ok(Group {
-        member_count: count(members.get(&id).map(Vec::len)),
-        manager: row
-            .manager_employee_id
-            .and_then(|m| managers.get(&m).cloned()),
+        member_count: (!hidden.contains(&id)).then(|| count(members.get(&id).map(Vec::len))),
+        manager: managers.main(&row),
+        extra_managers: managers.extra(id),
         people,
         id: row.id,
         name_ar: row.name_ar,
@@ -557,6 +595,11 @@ async fn stored_input(tx: &mut TenantTx, id: Uuid) -> Result<GroupInput, AppErro
         .into_iter()
         .map(|(employee_id, mode)| NamedPersonInput { employee_id, mode })
         .collect();
+    let extra_manager_ids = extra_managers(tx, &[id])
+        .await?
+        .into_iter()
+        .map(|(_, employee)| employee)
+        .collect();
     Ok(GroupInput {
         name_ar: row.name_ar,
         name_en: row.name_en,
@@ -565,21 +608,154 @@ async fn stored_input(tx: &mut TenantTx, id: Uuid) -> Result<GroupInput, AppErro
         rules: row.rules,
         people,
         manager_employee_id: row.manager_employee_id,
+        extra_manager_ids,
     })
 }
 
-async fn manager_refs(
-    tx: &mut TenantTx,
-    rows: &[GroupRow],
-) -> Result<HashMap<Uuid, EmployeeRef>, AppError> {
-    let ids: Vec<Uuid> = rows
-        .iter()
-        .filter_map(|row| row.manager_employee_id)
-        .collect();
-    Ok(employee_refs(tx, &ids)
+/// (group, employee) of the extra managers of `groups`, by employee code.
+async fn extra_managers(tx: &mut TenantTx, groups: &[Uuid]) -> Result<Vec<(Uuid, Uuid)>, AppError> {
+    sqlx::query_as(
+        "SELECT m.group_id, m.employee_id FROM employee_group_managers m \
+         JOIN employees e ON e.tenant_id = m.tenant_id AND e.id = m.employee_id \
+         WHERE m.tenant_id = $1 AND m.group_id = ANY($2) ORDER BY e.employee_code, e.id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(groups)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read group managers"))
+}
+
+/// The main and extra managers of some groups, as references.
+struct Managers {
+    refs: HashMap<Uuid, EmployeeRef>,
+    extra: HashMap<Uuid, Vec<Uuid>>,
+}
+
+impl Managers {
+    async fn of(tx: &mut TenantTx, rows: &[GroupRow]) -> Result<Managers, AppError> {
+        let groups: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
+        let mut extra: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
+        for (group, employee) in extra_managers(tx, &groups).await? {
+            extra.entry(group).or_default().push(employee);
+        }
+        let mut ids: Vec<Uuid> = rows
+            .iter()
+            .filter_map(|row| row.manager_employee_id)
+            .collect();
+        ids.extend(extra.values().flatten());
+        let refs = employee_refs(tx, &ids)
+            .await?
+            .into_iter()
+            .map(|employee| (employee.id, employee))
+            .collect();
+        Ok(Managers { refs, extra })
+    }
+
+    fn main(&self, row: &GroupRow) -> Option<EmployeeRef> {
+        row.manager_employee_id
+            .and_then(|id| self.refs.get(&id).cloned())
+    }
+
+    fn extra(&self, group: Uuid) -> Vec<EmployeeRef> {
+        self.extra
+            .get(&group)
+            .into_iter()
+            .flatten()
+            .filter_map(|id| self.refs.get(id).cloned())
+            .collect()
+    }
+}
+
+/// The PERSONAL company fields among `fields` (archived ones too).
+async fn personal_fields(tx: &mut TenantTx, fields: &[Uuid]) -> Result<HashSet<Uuid>, AppError> {
+    if fields.is_empty() {
+        return Ok(HashSet::new());
+    }
+    Ok(custom_fields::definitions(tx, Some(fields), true)
         .await?
         .into_iter()
-        .map(|employee| (employee.id, employee))
+        .filter(|field| field.category == CustomFieldCategory::Personal)
+        .map(|field| field.id)
+        .collect())
+}
+
+/// 403 when `rules` read a PERSONAL company field and the caller lacks `people.personal.read`: he
+/// can neither build nor evaluate a group on data he may not see.
+async fn may_use_fields(
+    tx: &mut TenantTx,
+    ctx: &Ctx<'_>,
+    rules: &GroupRules,
+) -> Result<(), AppError> {
+    let personal = personal_fields(tx, &rules.custom_fields()).await?;
+    if personal.is_empty()
+        || Rights::of(ctx.caller, tx)
+            .await?
+            .may_read(CustomFieldCategory::Personal)
+    {
+        return Ok(());
+    }
+    Err(personal_forbidden())
+}
+
+fn personal_forbidden() -> AppError {
+    AppError::new(
+        ErrorCode::Forbidden,
+        "This group reads personal data you may not see.",
+    )
+}
+
+/// 403 when one of the stored `groups` reads a PERSONAL company field and `rights` cannot read
+/// personal data (T-0240): every reader of a group's members outside this module (the employee
+/// list filter, the request-type audience) asks this first. Unknown groups are skipped (the caller
+/// answers NOT_FOUND for them).
+pub async fn require_personal_right(
+    tx: &mut TenantTx,
+    rights: Rights,
+    groups: &[Uuid],
+) -> Result<(), AppError> {
+    if groups.is_empty() || rights.may_read(CustomFieldCategory::Personal) {
+        return Ok(());
+    }
+    let fields: Vec<Uuid> = resolve::definitions(tx, groups)
+        .await?
+        .values()
+        .flat_map(|definition| definition.rules.custom_fields())
+        .collect();
+    if personal_fields(tx, &fields).await?.is_empty() {
+        return Ok(());
+    }
+    Err(personal_forbidden())
+}
+
+/// The groups among `rows` whose member count the caller may not see: they read a PERSONAL field
+/// and he lacks `people.personal.read`.
+async fn hidden_counts(
+    tx: &mut TenantTx,
+    ctx: &Ctx<'_>,
+    rows: &[GroupRow],
+) -> Result<HashSet<Uuid>, AppError> {
+    let fields: Vec<Uuid> = rows
+        .iter()
+        .flat_map(|row| row.rules.custom_fields())
+        .collect();
+    let personal = personal_fields(tx, &fields).await?;
+    if personal.is_empty()
+        || Rights::of(ctx.caller, tx)
+            .await?
+            .may_read(CustomFieldCategory::Personal)
+    {
+        return Ok(HashSet::new());
+    }
+    Ok(rows
+        .iter()
+        .filter(|row| {
+            row.rules
+                .custom_fields()
+                .iter()
+                .any(|field| personal.contains(field))
+        })
+        .map(|row| row.id)
         .collect())
 }
 
@@ -600,7 +776,7 @@ async fn shown_members(
     definition: &Definition,
 ) -> Result<GroupMembers, AppError> {
     let today = today(tx).await?;
-    let people = resolve::people(tx, None).await?;
+    let people = resolve::people(tx, None, &Needs::of([definition])).await?;
     let members: Vec<(Uuid, Why)> = resolve::members_of(definition, &people, today)
         .into_iter()
         .filter(|(employee, _)| scope.covers(*employee))
@@ -681,6 +857,27 @@ async fn store_people(
     Ok(())
 }
 
+async fn store_extra_managers(
+    tx: &mut TenantTx,
+    id: Uuid,
+    managers: &[Uuid],
+) -> Result<(), AppError> {
+    if managers.is_empty() {
+        return Ok(());
+    }
+    sqlx::query(
+        "INSERT INTO employee_group_managers (tenant_id, group_id, employee_id) \
+         SELECT $1, $2, manager FROM unnest($3::uuid[]) AS manager",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .bind(managers)
+    .execute(&mut **tx)
+    .await
+    .map_err(write_failed("store group managers", &[]))?;
+    Ok(())
+}
+
 fn rules_json(rules: &GroupRules) -> Result<serde_json::Value, AppError> {
     serde_json::to_value(rules).map_err(|_| AppError::internal())
 }
@@ -697,21 +894,7 @@ async fn checked(tx: &mut TenantTx, input: &GroupInput) -> Result<GroupInput, Ap
     };
     problems.extend(membership_problems(input.kind, &input.rules, &input.people));
     problems.extend(reference_problems(tx, &input.rules, &input.people).await?);
-    if let Some(manager) = input.manager_employee_id {
-        let active: Option<bool> = sqlx::query_scalar(
-            "SELECT status = 'ACTIVE' FROM employees WHERE tenant_id = $1 AND id = $2",
-        )
-        .bind(tx.tenant().tenant_id.as_uuid())
-        .bind(manager)
-        .fetch_optional(&mut **tx)
-        .await
-        .map_err(query_failed("check group manager"))?;
-        match active {
-            None => problems.push(field_error("manager_employee_id", "NOT_FOUND")),
-            Some(false) => problems.push(field_error("manager_employee_id", "INACTIVE")),
-            Some(true) => {}
-        }
-    }
+    problems.extend(manager_problems(tx, input).await?);
     if !problems.is_empty() {
         return Err(AppError::validation(problems));
     }
@@ -723,7 +906,54 @@ async fn checked(tx: &mut TenantTx, input: &GroupInput) -> Result<GroupInput, Ap
         rules: input.rules.clone(),
         people: input.people.clone(),
         manager_employee_id: input.manager_employee_id,
+        extra_manager_ids: input.extra_manager_ids.clone(),
     })
+}
+
+/// The main manager and the extra ones: ACTIVE employees of this company (NOT_FOUND, INACTIVE),
+/// extras only beside a main manager (REQUIRED), each person once (DUPLICATE), at most ten.
+async fn manager_problems(
+    tx: &mut TenantTx,
+    input: &GroupInput,
+) -> Result<Vec<FieldError>, AppError> {
+    let mut problems = Vec::new();
+    let extras = &input.extra_manager_ids;
+    if extras.len() > MAX_EXTRA_MANAGERS {
+        problems.push(field_error("extra_manager_ids", "TOO_MANY"));
+    }
+    if !extras.is_empty() && input.manager_employee_id.is_none() {
+        problems.push(field_error("manager_employee_id", "REQUIRED"));
+    }
+    let mut ids: Vec<Uuid> = input.manager_employee_id.into_iter().collect();
+    ids.extend(extras);
+    let status: HashMap<Uuid, bool> = sqlx::query_as::<_, (Uuid, bool)>(
+        "SELECT id, status = 'ACTIVE' FROM employees WHERE tenant_id = $1 AND id = ANY($2)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(&ids)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("check group managers"))?
+    .into_iter()
+    .collect();
+    let mut check = |field: String, id: Uuid| match status.get(&id) {
+        None => problems.push(field_error(field, "NOT_FOUND")),
+        Some(false) => problems.push(field_error(field, "INACTIVE")),
+        Some(true) => {}
+    };
+    if let Some(main) = input.manager_employee_id {
+        check("manager_employee_id".to_owned(), main);
+    }
+    for (i, id) in extras.iter().enumerate() {
+        check(format!("extra_manager_ids[{i}]"), *id);
+    }
+    let mut seen: HashSet<Uuid> = input.manager_employee_id.into_iter().collect();
+    for (i, id) in extras.iter().enumerate() {
+        if !seen.insert(*id) {
+            problems.push(field_error(format!("extra_manager_ids[{i}]"), "DUPLICATE"));
+        }
+    }
+    Ok(problems)
 }
 
 /// The shape of whom a group holds: the rules, the kind, the named people.
@@ -758,7 +988,7 @@ async fn reference_problems(
     rules: &GroupRules,
     people: &[NamedPersonInput],
 ) -> Result<Vec<FieldError>, AppError> {
-    let mut problems = Vec::new();
+    let mut problems = custom_field_problems(tx, rules).await?;
     for (path, condition) in rules.conditions() {
         let Some(index) = EXISTING_IDS
             .iter()
@@ -800,9 +1030,52 @@ async fn reference_problems(
     Ok(problems)
 }
 
+/// Each CUSTOM_FIELD condition names an active choice field of this company (`field_id` NOT_FOUND,
+/// or NOT_ALLOWED for another type) and choices of that field (`values` NOT_FOUND).
+async fn custom_field_problems(
+    tx: &mut TenantTx,
+    rules: &GroupRules,
+) -> Result<Vec<FieldError>, AppError> {
+    let wanted = rules.custom_fields();
+    if wanted.is_empty() {
+        return Ok(Vec::new());
+    }
+    let fields: HashMap<Uuid, custom_fields::CustomField> =
+        custom_fields::definitions(tx, Some(wanted.as_slice()), false)
+            .await?
+            .into_iter()
+            .map(|field| (field.id, field))
+            .collect();
+    let mut problems = Vec::new();
+    for (path, condition) in rules.conditions() {
+        let Some(id) = condition
+            .field_id
+            .filter(|_| condition.field == GroupConditionField::CustomField)
+        else {
+            continue;
+        };
+        match fields.get(&id) {
+            None => problems.push(field_error(format!("{path}.field_id"), "NOT_FOUND")),
+            Some(field) if !field.field_type.has_options() => {
+                problems.push(field_error(format!("{path}.field_id"), "NOT_ALLOWED"));
+            }
+            Some(field) => {
+                let known = condition
+                    .values
+                    .iter()
+                    .all(|choice| field.options.iter().any(|option| &option.id == choice));
+                if !known {
+                    problems.push(field_error(format!("{path}.values"), "NOT_FOUND"));
+                }
+            }
+        }
+    }
+    Ok(problems)
+}
+
 /// Per id-taking field, the query that returns which of `$2` exist in the company (the other
 /// fields take no ids).
-const EXISTING_IDS: [(GroupConditionField, &str); 5] = [
+const EXISTING_IDS: [(GroupConditionField, &str); 6] = [
     (
         GroupConditionField::LegalEntity,
         "SELECT id FROM legal_entities WHERE tenant_id = $1 AND id = ANY($2)",
@@ -823,6 +1096,10 @@ const EXISTING_IDS: [(GroupConditionField, &str); 5] = [
         GroupConditionField::Manager,
         "SELECT id FROM employees WHERE tenant_id = $1 AND id = ANY($2)",
     ),
+    (
+        GroupConditionField::UnderEmployee,
+        "SELECT id FROM employees WHERE tenant_id = $1 AND id = ANY($2)",
+    ),
 ];
 
 /// Ids and codes only: the audit row names no person.
@@ -833,6 +1110,8 @@ fn snapshot(input: &GroupInput) -> serde_json::Value {
         .map(|p| (p.employee_id, p.mode.db_value()))
         .collect();
     people.sort_unstable();
+    let mut extra_manager_ids = input.extra_manager_ids.clone();
+    extra_manager_ids.sort_unstable();
     json!({
         "name_ar": input.name_ar,
         "name_en": input.name_en,
@@ -841,6 +1120,7 @@ fn snapshot(input: &GroupInput) -> serde_json::Value {
         "rules": input.rules,
         "people": people.iter().map(|(id, mode)| json!({ "employee_id": id, "mode": mode })).collect::<Vec<_>>(),
         "manager_employee_id": input.manager_employee_id,
+        "extra_manager_ids": extra_manager_ids,
     })
 }
 

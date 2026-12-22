@@ -101,6 +101,10 @@ describe('resources', () => {
   // Product/language names, and pure templates whose words come from other (Arabic) strings.
   // `digits.WESTERN` is the digit sample itself ("0123", ux spec), the same in every language.
   const allowedLatin = new Set([
+    // Employee list (T-0243): "name: value", "from – to" and "group (count)" — the words come from other strings.
+    'people:list.chips.value',
+    'people:list.chips.range',
+    'people:list.filter.groupOption',
     'common:app.productName',
     'common:language.en',
     'admin:audit.detail.title',
