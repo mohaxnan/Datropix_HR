@@ -4939,6 +4939,7 @@ async fn leave_ids(db: &TestDb, tenant: TenantContext, employee_id: Uuid) -> Lea
             end_date: kernel::CivilDate::from_ymd(2027, 2, 1).unwrap(),
             note: None,
             paper_file_ids: Vec::new(),
+            event_date: None,
         },
     )
     .await

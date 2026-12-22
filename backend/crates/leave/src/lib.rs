@@ -2,7 +2,8 @@
 //! data), public holidays, balances with accrual from the hire date, and leave requests that run
 //! through the `approvals` engine. Card T-0118, migration 0017.
 //!
-//! - [`law`] — the Saudi defaults and the pure arithmetic (accrual, day count, sick tiers);
+//! - [`law`] — the Saudi defaults, the statutory floor and the pure arithmetic (accrual, day count, sick tiers);
+//! - [`events`] — the event a leave belongs to (death, birth, marriage, exam) and its rules (T-0178);
 //! - [`types`] / [`holidays`] — the company's data (seeded from [`law`] on first use, see
 //!   [`ensure_setup`]);
 //! - [`balances`] — per employee: accrued / adjustments / used / pending / available;
@@ -25,6 +26,7 @@ pub mod calendar;
 pub mod cancel;
 pub mod decision;
 pub mod demo;
+pub mod events;
 pub mod holidays;
 pub mod law;
 pub mod paper;
@@ -167,56 +169,36 @@ impl Leave {
 /// each), the Saudi public holidays and the approvals type `leave` with its default chain. Runs
 /// in the caller's transaction; concurrent first uses are safe (unique keys + ON CONFLICT).
 /// Holidays are only seeded here, so a holiday a company deleted never comes back.
+///
+/// A company that uses leave already gets, once, what a later release added to the defaults (T-0178): every default
+/// code it does not have yet (one version from the law's date), and for the codes of [`law::UPGRADED_CODES`] one new
+/// version from today that adds the event rule, window, notice and law reference to the version in force today.
+/// Nothing that exists is changed: a version is an insert.
 pub async fn ensure_setup(tx: &mut TenantTx) -> Result<(), AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
-    let present: bool =
-        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM leave_types WHERE tenant_id = $1)")
-            .bind(tenant)
-            .fetch_one(&mut **tx)
-            .await
-            .map_err(query_failed("check leave setup"))?;
-    if present {
-        return Ok(());
+    let (any, codes, upgraded): (bool, Vec<String>, Vec<String>) = sqlx::query_as(
+        "SELECT EXISTS (SELECT 1 FROM leave_types WHERE tenant_id = $1),                 ARRAY(SELECT DISTINCT code FROM leave_types WHERE tenant_id = $1),                 ARRAY(SELECT DISTINCT code FROM leave_types WHERE tenant_id = $1 AND law_ref IS NOT NULL)",
+    )
+    .bind(tenant)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("check leave setup"))?;
+    let defaults = law::default_types();
+    for default in defaults
+        .iter()
+        .filter(|one| !codes.iter().any(|code| code == one.code))
+    {
+        seed_type(tx, default).await?;
     }
-    let (y, m, d) = law::DEFAULTS_EFFECTIVE_FROM;
-    let effective_from = NaiveDate::from_ymd_opt(y, m, d).ok_or_else(AppError::internal)?;
-    for default in law::default_types() {
-        let (annual, after, threshold) = default
-            .accrual
-            .map_or((None, None, None), |(a, b, c)| (Some(a), Some(b), Some(c)));
-        let tiers = if default.pay_tiers.is_empty() {
-            None
-        } else {
-            Some(serde_json::to_value(default.pay_tiers).map_err(|_| AppError::internal())?)
-        };
-        sqlx::query(
-            "INSERT INTO leave_types (tenant_id, code, effective_from, name_ar, name_en, balance_rule, day_count, \
-             annual_days, annual_days_after, threshold_years, pay_tiers, pay_bp, min_days, max_days, \
-             once_per_employment, min_service_days, gender, paper_after_days) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) ON CONFLICT DO NOTHING",
-        )
-        .bind(tenant)
-        .bind(default.code)
-        .bind(effective_from)
-        .bind(default.name_ar)
-        .bind(default.name_en)
-        .bind(default.balance_rule.db_value())
-        .bind(default.day_count.db_value())
-        .bind(annual)
-        .bind(after)
-        .bind(threshold)
-        .bind(tiers)
-        .bind(default.pay_bp)
-        .bind(default.min_days)
-        .bind(default.max_days)
-        .bind(default.once_per_employment)
-        .bind(default.min_service_days)
-        .bind(default.gender)
-        // Every sick leave is proved by a paper (Art. 117, T-0229). Only a company that starts now gets it by itself.
-        .bind((default.balance_rule == law::BalanceRule::SickTiers).then_some(0i32))
-        .execute(&mut **tx)
-        .await
-        .map_err(query_failed("seed leave type"))?;
+    if any {
+        for default in defaults.iter().filter(|one| {
+            law::UPGRADED_CODES.contains(&one.code)
+                && codes.iter().any(|code| code == one.code)
+                && !upgraded.iter().any(|code| code == one.code)
+        }) {
+            upgrade_type(tx, default).await?;
+        }
+        return Ok(());
     }
     for holiday in law::default_holidays() {
         let (y, m, d) = holiday.date;
@@ -235,6 +217,86 @@ pub async fn ensure_setup(tx: &mut TenantTx) -> Result<(), AppError> {
         .map_err(query_failed("seed holiday"))?;
     }
     approvals::config::ensure_builtin_type(tx, &approval_type()).await
+}
+
+/// One version of a default type from the law's date.
+async fn seed_type(tx: &mut TenantTx, default: &law::TypeDefault) -> Result<(), AppError> {
+    let (y, m, d) = default.effective_from;
+    let effective_from = NaiveDate::from_ymd_opt(y, m, d).ok_or_else(AppError::internal)?;
+    let (annual, after, threshold) = default
+        .accrual
+        .map_or((None, None, None), |(a, b, c)| (Some(a), Some(b), Some(c)));
+    let tiers = if default.pay_tiers.is_empty() {
+        None
+    } else {
+        Some(serde_json::to_value(default.pay_tiers).map_err(|_| AppError::internal())?)
+    };
+    sqlx::query(
+        "INSERT INTO leave_types (tenant_id, code, effective_from, name_ar, name_en, balance_rule, day_count, \
+         annual_days, annual_days_after, threshold_years, pay_tiers, pay_bp, min_days, max_days, \
+         once_per_employment, min_service_days, gender, paper_after_days, origin, event_rule, event_window_days, \
+         self_service, private, min_notice_days, law_ref) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, 'STATUTORY', $19, \
+         $20, $21, $22, $23, $24) ON CONFLICT DO NOTHING",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(default.code)
+    .bind(effective_from)
+    .bind(default.name_ar)
+    .bind(default.name_en)
+    .bind(default.balance_rule.db_value())
+    .bind(default.day_count.db_value())
+    .bind(annual)
+    .bind(after)
+    .bind(threshold)
+    .bind(tiers)
+    .bind(default.pay_bp)
+    .bind(default.min_days)
+    .bind(default.max_days)
+    .bind(default.once_per_employment)
+    .bind(default.min_service_days)
+    .bind(default.gender)
+    .bind(default.paper_after_days)
+    .bind(default.event_rule.db_value())
+    .bind(default.event_window_days)
+    .bind(default.self_service)
+    .bind(default.private)
+    .bind(default.min_notice_days)
+    .bind(default.law_ref)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("seed leave type"))?;
+    Ok(())
+}
+
+/// A new version from today of a type that existed before T-0178: the version in force today with the event rule,
+/// window, notice and law reference of the default. Everything else (days, pay, names, paper, enabled) stays as the
+/// company has it. A version that starts today already: nothing now, again on a later day. "Today" is the Saudi date
+/// of the database clock: this runs where no clock of the service is at hand (every module calls it).
+async fn upgrade_type(tx: &mut TenantTx, default: &law::TypeDefault) -> Result<(), AppError> {
+    sqlx::query(
+        "INSERT INTO leave_types (tenant_id, code, effective_from, name_ar, name_en, enabled, balance_rule, day_count, \
+         annual_days, annual_days_after, threshold_years, pay_tiers, pay_bp, min_days, max_days, once_per_employment, \
+         min_service_days, gender, paper_after_days, origin, event_rule, event_window_days, self_service, private, \
+         min_notice_days, law_ref) \
+         SELECT tenant_id, code, (now() AT TIME ZONE 'Asia/Riyadh')::date, name_ar, name_en, enabled, balance_rule, day_count, annual_days, annual_days_after, \
+                threshold_years, pay_tiers, pay_bp, min_days, max_days, once_per_employment, min_service_days, gender, \
+                paper_after_days, origin, $3, $4, self_service, private, $5, $6 \
+         FROM leave_types WHERE tenant_id = $1 AND code = $2 \
+           AND effective_from <= (now() AT TIME ZONE 'Asia/Riyadh')::date \
+         ORDER BY effective_from DESC LIMIT 1 \
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(default.code)
+    .bind(default.event_rule.db_value())
+    .bind(default.event_window_days)
+    .bind(default.min_notice_days)
+    .bind(default.law_ref)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("add the event rule to a leave type"))?;
+    Ok(())
 }
 
 /// The employee (404 when unknown) and the access target to scope a check on him.
@@ -265,6 +327,27 @@ pub(crate) async fn require_on_employee(
         .ok_or_else(AppError::not_found)?;
     caller.require_for(tx, permission, &target).await?;
     Ok(facts)
+}
+
+/// Does the caller hold `permission` with this employee in scope?
+pub(crate) async fn holds_on(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    permission: Permission,
+    employee_id: uuid::Uuid,
+) -> Result<bool, AppError> {
+    match require_on_employee(tx, caller, permission, employee_id).await {
+        Ok(_) => Ok(true),
+        Err(error)
+            if matches!(
+                error.code,
+                kernel::ErrorCode::Forbidden | kernel::ErrorCode::NotFound
+            ) =>
+        {
+            Ok(false)
+        }
+        Err(error) => Err(error),
+    }
 }
 
 /// `^[a-z][a-z0-9_]{0,30}$` (leave type codes).

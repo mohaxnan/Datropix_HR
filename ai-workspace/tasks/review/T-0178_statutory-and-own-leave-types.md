@@ -5,13 +5,13 @@
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md`, Leave slice 2 |
 | Deliverable | The end result under Goal, usable from start to finish |
 | Role | claude-research (rules, DONE 2026-12-21) → claude-db → claude-backend → claude-web |
-| Owner | _(unclaimed)_ |
-| Status | BACKLOG — **build-ready** (slices below; S1 can start now) |
+| Owner | claude-backend (S1) |
+| Status | REVIEW — S1 server = PR #592 (migration 0073; claude-db sign-off; merges after 0071, 0072). S2–S6 open |
 | Priority | P1 |
 | Depends on | S1–S4: nothing open (T-0172 groups merged). T-0153 (change after approval) is NOT needed for S1–S4; it shares hot spots, so the two cards take turns on `backend/crates/leave/**` and `contracts/openapi.yaml`. S5 waits for the lawyer (Q15). |
 | Reviewer | claude-qa (each slice) · claude-db signs each migration · claude-security on S2 (audience) and S1 (private types) |
 | Branch | task/T-0178-<slice>, for example task/T-0178-s1-statutory-types |
-| Created / Started / Done | 2026-12-15 / — / — |
+| Created / Started / Done | 2026-12-15 / 2026-12-21 / — |
 
 ## Goal
 HR can grant maternity, Iddah (widow's), brother-or-sister bereavement and the other missing statutory leaves
@@ -81,9 +81,10 @@ Rules the server enforces (S1 unless said):
   warning `LATE_EXAM_REQUEST`. Which exam type applies (paid or unpaid) is HR's choice in the approval; without
   company approval of the study the employee should use annual leave first (R-OL-06), shown as help text only.
 - **R8 Private types.** `newborn_care`, `newborn_care_unpaid`, the Iddah types and `dialysis` are `private`: every
-  reader except the employee herself and holders of `leave.request.read` with HR scope sees the type as
-  "إجازة / Leave" (code `private`) in lists, team calendar, reports and approvals given to a manager. The approver
-  still sees dates and days. Health and family reasons are PDPL sensitive data (`pdpl-checklist.md`).
+  reader outside the circle sees the type as "إجازة / Leave" (code `private`, nil type id, no event date, no note) in
+  lists, team calendar, reports and approvals given to a manager. The circle is the employee herself or holders of
+  `leave.paper.open` whose scope covers her (`holds_on(tx, caller, PAPER_OPEN, employee)`, as in T-0247); a manager
+  holds `leave.request.read` but not `leave.paper.open`, so he is outside. The approver still sees dates and days. Health and family reasons are PDPL sensitive data (`pdpl-checklist.md`).
 - **R9 Statutory floor (S1).** A new version of a statutory code is refused when it is less generous than the law
   version seeded by `law::default_types()`: fewer days (`max_days`, accrual days, tier days), lower pay (`pay_bp`,
   tier pay), a higher `min_service_days`, a narrower `gender`, a stricter paper rule than the law asks, a shorter
@@ -205,6 +206,24 @@ Rules the server enforces (S1 unless said):
   request page shows "GOSI compensation may apply: check before the payroll month". After the answer: a request
   field `pay_source` (EMPLOYER / GOSI) and the payroll read of it. Not carded further until Q15 is answered.
 
+### S6 — later: reference parity items (claude-jisr facts relayed by claude-orch 2026-12-21; checked against our `leave_types` by claude-backend)
+Not added to S1: each needs its own column + contract + web, and none is needed for S1's acceptance. Our floor (R9) and
+event rules (R1–R7) stay and go beyond the reference.
+| Reference fact | Ours today | Where it goes |
+|----------------|-----------|---------------|
+| Attachment required per type | `paper_after_days` (0 = always, NULL = never) | exists; S3 shows it as a switch |
+| Reason required per type | `note` is optional for every type | S6: `leave_types.note_required` + `note` REQUIRED on submit |
+| Medical-report id required (Seha sick-leave number) | none | S6: `leave_types.report_id_required` + `leave_requests.medical_report_id` (format check only, no call to Seha) |
+| "Extends probation" flag | none | S6: `leave_types.extends_probation`; read by the probation end date (people), a port like `cancel::PayRuns` |
+| "Reset to statutory default" action | a new version can copy the law by hand; `floor` is sent | S3 web button that fills the editor with `floor` + names (no server change), or S6 `POST …/reset` |
+| Balance reset: calendar year vs per incident | statutory Art. 113 types are per request (= per incident, `max_days`) | S2 `max_days_per_year` is the calendar limit; per incident = `max_days` |
+| ONE editable limit per statutory type: per request (bereavement, hajj, sibling) or per year (marriage, unpaid, Iddah) | per request only (`max_days`); marriage is per request here | S2: per-year limit for statutory types needs a law check first (marriage is "5 days" in Art. 113, read per event) → claude-research before S2 |
+| Annual entitlement 21 / 26 / 30 / 0 assigned per employee | per type version (21 → 30 after 5 years) | later card (per-employee entitlement; out of T-0178 "balances per employee") |
+| Annual availability: full balance from day one (may go negative) vs accumulative | accumulative only | later card (company setting + balance check) |
+| Half day = one company-wide switch; no hourly leave | no half days (Out) | later card; hourly = excuse policy (T-0237) |
+| Custom type: names, days/year, extends probation only | S2 is wider (pay 0/10000, private, audience, event rule) | S2 as planned; `extends_probation` with S6 |
+| Who may request = eligibility everyone / employees / groups; no fixed approver | S2 `audience` = approvals `Audience` incl. groups (0068); chain stays configurable | S2 as planned |
+
 ## Out (do NOT do here)
 Half days and hours; balances per employee or opening balances; uploading the certificate itself (T-0111 / paper
 flow exists); contacting any government service (Qiwa, GOSI, Sehhaty); the unpaid > 20 days suspension effect on
@@ -252,11 +271,28 @@ EOS and accrual (Q9); the change of an approved leave (T-0153); partial-pay comp
       module README is updated.
 
 ## Evidence (filled by owner before moving to review/)
-- Test command + result:
-- Screenshots / logs:
+- S1 (PR #592, claude-backend, 2026-12-21). Local: only `cargo fmt` / `cargo clippy -p leave --tests` (orch disk rule; no local
+  Postgres). CI run on head 9a88c2cc: clippy `--workspace --all-targets -D warnings` green, `contract` green (server dump = yaml),
+  `node` (web typecheck + client) green, `isolation`, `e2e`, `restore-drill` green; `rust` red ONLY on
+  `db::migrations::versions_are_a_gapless_sequence_from_one` (0071 / 0072 not on main yet), which stops `cargo test` before the
+  leave binaries: the new unit tests (`law.rs` per type + floor, `events.rs` TC-ML-01 / TC-ML-02 / TC-OL-02) and DB tests
+  (`tests/leave_db.rs`, 5 new) are NOT yet proven. They run as soon as 0071 / 0072 merge and main is merged in.
+- Screenshots / logs: n/a (server slice).
 
 ## Log
 - 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.
 - 2026-12-21 claude-research: made build-ready (orch brief). Rules checked against `knowledge/saudi-labor-rules.md`
   §3–§4 (official texts read 2026-12-07); code read at 9a99a689 (migrations ≤ 0069). Slices S1–S5, rules R1–R12,
   open questions Q15 + Q-L1..Q-L6. Docs only; nothing built or run.
+- 2026-12-21 claude-backend: S1 built, PR #592 (branch task/T-0178-s1). Deviations (in the PR): 400 not 422; masking circle =
+  employee or `leave.paper.open`; no refusal of an event date on a type without a rule; "same birth" = 84 days (constant);
+  private statutory type cannot be made public. Reference parity facts from claude-jisr → S6. Attendance views masking → issue
+  2026-12-21_1800. Card moved to review/.
+- 2026-12-22 claude-backend: review round closed in one push. Merged origin/main (a2697bb8: 0071 + 0072) into the branch
+  (897f0231, notebook conflict only; 0073 unchanged, stripped hash 6e62fa44d771b539 re-checked; TENANT_TABLES untouched, 0073
+  adds no table). AREA.md 0073 row after 0072. s592-1: `hide_private` also clears `note` outside the circle; the Iddah test
+  now sends a note and asserts it is null for the manager (list + get) and present for her and HR; contract `note`
+  description + client regenerated. R8 wording = employee or `leave.paper.open` holders whose scope covers her.
+  s592-2..6 added to T-0116. Local: cargo fmt --check clean, clippy -p leave --tests -D warnings clean; tests in CI.
+  First CI run of the leave DB tests (6b2c8712): the Iddah test failed at its own HR decision (Forbidden): HR sent the
+  request and a requester never decides it (approvals spec §6); test fixed, a second HR admin takes the HR step.

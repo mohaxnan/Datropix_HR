@@ -106,6 +106,9 @@ pub struct DayCountQuery {
     pub start_date: CivilDate,
     #[param(value_type = String, format = Date)]
     pub end_date: CivilDate,
+    /// The date of the event the leave belongs to (T-0178): when sent, the event rules of the type are checked too.
+    #[param(value_type = Option<String>, format = Date)]
+    pub event_date: Option<CivilDate>,
 }
 
 // --- types ----------------------------------------------------------------------------------------
@@ -323,6 +326,7 @@ pub async fn count_leave_days(
             &query.leave_type_code,
             query.start_date,
             query.end_date,
+            query.event_date,
         )
         .await?,
     ))

@@ -8,6 +8,12 @@
 //! a PENDING / APPROVED request, the balance (annual) or the sick tiers, then the paper the type asks
 //! for ([`crate::paper`]). A per-employee
 //! advisory lock serializes concurrent submits of one employee.
+//!
+//! T-0178: a type HR records (`self_service` false) is refused to the employee herself; a type with a notice refuses a
+//! self-sent request that starts too soon (HR may send it: the request then carries `LATE_EXAM_REQUEST`); the event
+//! date and the leaves of the same birth or death are checked by [`crate::events`]. A private type shows as code
+//! `private` to every reader outside the employee and the holders of `leave.paper.open` (the circle of the paper),
+//! also in the facts of its approval request.
 
 use access::Caller;
 use approvals::requests::SubmitInput;
@@ -21,15 +27,18 @@ use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
+use std::collections::HashMap;
+
 use crate::balances::balance_of;
 use crate::cancel::LeaveCancellation;
-use crate::law::{self, BalanceRule, DayCount, PayTier, TierDay, TieredLeave};
+use crate::events;
+use crate::law::{self, BalanceRule, DayCount, EventRule, PayTier, TierDay, TieredLeave, codes};
 use crate::paper::{self, LeavePaper};
 use crate::tiers::{self, DaysOff};
-use crate::types::{LeaveType, version_at};
+use crate::types::{LeaveType, current_versions, version_at};
 use crate::{
-    APPROVAL_TYPE_CODE, LEAVE_READ, Leave, REQUEST_SUBMIT, REQUEST_SUBMIT_ON_BEHALF, ensure_setup,
-    field_error, invalid, is_type_code, query_failed, require_on_employee,
+    APPROVAL_TYPE_CODE, LEAVE_READ, Leave, PAPER_OPEN, REQUEST_SUBMIT, REQUEST_SUBMIT_ON_BEHALF,
+    ensure_setup, field_error, holds_on, invalid, is_type_code, query_failed, require_on_employee,
 };
 
 pub const REQUEST_SUBMITTED: Action = Action::new("leave.request.submit");
@@ -38,12 +47,17 @@ pub const MAX_SPAN_DAYS: i64 = 366;
 const MAX_NOTE: usize = 500;
 /// Class key (first half) of the per-employee submit lock; the second half hashes the employee id.
 const SUBMIT_LOCK_CLASS: i32 = 0x1ea7_0001;
+/// The warning of a request HR sent for a type with a notice, later than the notice allows (T-0178 R7).
+pub const LATE_EXAM_REQUEST: &str = "LATE_EXAM_REQUEST";
 
+/// The columns of a request `r`, with the private flag and the notice of its type version `t`.
 macro_rules! request_columns {
     () => {
-        "id, employee_id, leave_type_id, leave_type_code, start_date, end_date, days, pay_breakdown, status, \
-         approval_request_id, requested_by_membership_id, note, decided_at, created_at, \
-         cancelled_at, cancelled_by_membership_id, cancel_reason"
+        "r.id, r.employee_id, r.leave_type_id, r.leave_type_code, r.start_date, r.end_date, r.days, r.pay_breakdown, \
+         r.status, r.approval_request_id, r.requested_by_membership_id, r.note, r.decided_at, r.created_at, \
+         r.cancelled_at, r.cancelled_by_membership_id, r.cancel_reason, r.event_date, \
+         t.private AS type_private, t.min_notice_days AS type_notice_days \
+         FROM leave_requests r JOIN leave_types t ON t.tenant_id = r.tenant_id AND t.id = r.leave_type_id"
     };
 }
 
@@ -97,6 +111,14 @@ pub struct LeaveRequestInput {
     /// type asks for it (`paper_after_days`). Who sees the request sees only that it is there.
     #[serde(default)]
     pub paper_file_ids: Vec<Uuid>,
+    /// The date of the event the leave belongs to (death, birth or expected birth, marriage, exam; T-0178). 400
+    /// `event_date` REQUIRED for a type with `event_rule` REQUIRED, OUT_OF_RANGE more than a year after the start. With it: `start_date` BEFORE_EVENT, TOO_EARLY (maternity: 4 weeks before),
+    /// NOT_EVENT_DATE (Iddah), NOT_AFTER_PREVIOUS (an extension or newborn care starts the day after the leave it
+    /// follows); `end_date` OUTSIDE_EVENT_WINDOW (paternity: 7 days from the birth), MANDATORY_AFTER_BIRTH (maternity
+    /// covers 42 days from the birth), ABOVE_MAX_DAYS (84 maternity days, or the unpaid extension, per birth);
+    /// `event_date` NO_MATERNITY, NO_PREVIOUS_LEAVE.
+    #[serde(default)]
+    pub event_date: Option<CivilDate>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -121,6 +143,7 @@ pub struct LeaveRequest {
     pub approval_request_id: Option<Uuid>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub requested_by_membership_id: Option<Uuid>,
+    /// The note sent with the request; null for a private type the reader may not see (T-0178).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub note: Option<String>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
@@ -133,6 +156,16 @@ pub struct LeaveRequest {
     /// and content: `/v1/files`, owner type `leave_request_paper`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub paper: Option<LeavePaper>,
+    /// The date of the event the leave belongs to; null when none, and for a private type the reader may not see
+    /// (then `leave_type_code` is `private` and `leave_type_id` the nil uuid). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub event_date: Option<CivilDate>,
+    /// `LATE_EXAM_REQUEST`: HR sent it later than the notice of the type (exam: 15 days before). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub warnings: Vec<String>,
+    /// Its type version is private (T-0178 R8): read by the masking, never sent.
+    #[serde(skip)]
+    pub(crate) private_type: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -172,6 +205,23 @@ pub struct DayCountResult {
 pub struct MyLeave {
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub employee_id: Option<Uuid>,
+    /// The types you may ask for yourself today: in force, enabled, not recorded by HR only, and open to you (gender,
+    /// service). Empty when your user is not linked to an employee. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub requestable_types: Vec<RequestableLeaveType>,
+}
+
+/// A leave type the employee may ask for (T-0178).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct RequestableLeaveType {
+    pub code: String,
+    pub name_ar: String,
+    pub name_en: String,
+    pub event_rule: EventRule,
+    pub day_count: DayCount,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub law_ref: Option<String>,
 }
 
 // --- submit ---------------------------------------------------------------------------------------
@@ -213,7 +263,7 @@ pub async fn submit(
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    let employee = resolve_employee(&mut tx, caller, input.employee_id).await?;
+    let (employee, on_behalf) = resolve_employee(&mut tx, caller, input.employee_id).await?;
     ensure_setup(&mut tx).await?;
     sqlx::query("SELECT pg_advisory_xact_lock($1, hashtext($2::text))")
         .bind(SUBMIT_LOCK_CLASS)
@@ -227,6 +277,25 @@ pub async fn submit(
         .filter(|t| t.enabled)
         .ok_or_else(|| invalid("leave_type_code", "NOT_FOUND"))?;
     check_employment(&employee, &leave_type, start, end)?;
+    if !on_behalf
+        && !leave_type.self_service
+        && !holds_on(&mut tx, caller, REQUEST_SUBMIT_ON_BEHALF, employee.id).await?
+    {
+        return Err(invalid("leave_type_code", "HR_ONLY"));
+    }
+    if !on_behalf && starts_too_soon(&leave_type, leave.today(), start) {
+        return Err(invalid("start_date", "NOTICE_TOO_SHORT"));
+    }
+    let event_date = input.event_date.map(|day| day.as_naive());
+    events::check_dates(
+        &leave_type.code,
+        leave_type.event_rule,
+        leave_type.event_window_days,
+        event_date,
+        start,
+        end,
+    )
+    .map_err(|(field, code)| invalid(field, code))?;
     let days = counted_days(&mut tx, leave_type.day_count, start, end)
         .await?
         .days;
@@ -238,6 +307,18 @@ pub async fn submit(
     }
     if leave_type.max_days.is_some_and(|max| days > i64::from(max)) {
         return Err(invalid("end_date", "ABOVE_MAX_DAYS"));
+    }
+    if let Some(event) = event_date {
+        events::check_related(
+            &mut tx,
+            employee.id,
+            &leave_type.code,
+            event,
+            start,
+            end,
+            days,
+        )
+        .await?;
     }
     if leave_type.once_per_employment
         && taken_before(&mut tx, employee.id, &leave_type.code).await?
@@ -260,8 +341,8 @@ pub async fn submit(
 
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_code, start_date, end_date, \
-         days, pay_breakdown, requested_by_membership_id, note) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id",
+         days, pay_breakdown, requested_by_membership_id, note, event_date) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employee.id)
@@ -273,6 +354,7 @@ pub async fn submit(
     .bind(serde_json::to_value(&pay_breakdown).map_err(|_| AppError::internal())?)
     .bind(caller.principal.membership_id)
     .bind(note)
+    .bind(event_date)
     .fetch_one(&mut *tx)
     .await
     .map_err(query_failed("insert leave request"))?;
@@ -286,7 +368,8 @@ pub async fn submit(
             request_type_code: APPROVAL_TYPE_CODE.to_owned(),
             subject_ref: Some(employee.id),
             entity_ref: Some(id),
-            facts: Some(json!({ "leave_type_code": leave_type.code, "days": days })),
+            // The approvers of a private type see "Leave" (R8): the code never enters the request's facts.
+            facts: Some(json!({ "leave_type_code": shown_code(&leave_type), "days": days })),
         },
     )
     .await?;
@@ -311,7 +394,7 @@ pub async fn submit(
             after: Some(json!({
                 "employee_id": employee.id, "leave_type_code": leave_type.code,
                 "start_date": input.start_date, "end_date": input.end_date, "days": days,
-                "approval_request_id": approval.id,
+                "approval_request_id": approval.id, "event_date": input.event_date,
             })),
         },
     )
@@ -321,25 +404,50 @@ pub async fn submit(
     Ok(created)
 }
 
-/// The employee the request is for, with the permission checked.
+/// The employee the request is for, with the permission checked, and whether it is for another employee.
 async fn resolve_employee(
     tx: &mut TenantTx,
     caller: &Caller<'_>,
     employee_id: Option<Uuid>,
-) -> Result<EmployeeFacts, AppError> {
+) -> Result<(EmployeeFacts, bool), AppError> {
     let own = people::directory::employee_of_membership(tx, caller.principal.membership_id).await?;
     match employee_id {
         Some(id) if Some(id) != own => {
-            require_on_employee(tx, caller, REQUEST_SUBMIT_ON_BEHALF, id).await
+            let facts = require_on_employee(tx, caller, REQUEST_SUBMIT_ON_BEHALF, id).await?;
+            Ok((facts, true))
         }
         _ => {
             caller.grants(tx, REQUEST_SUBMIT).await?;
             let own = own.ok_or_else(|| invalid("employee_id", "NOT_LINKED"))?;
-            people::directory::employee_facts(tx, own)
+            let facts = people::directory::employee_facts(tx, own)
                 .await?
-                .ok_or_else(AppError::internal)
+                .ok_or_else(AppError::internal)?;
+            Ok((facts, false))
         }
     }
+}
+
+/// R7: a request the employee sends herself starts at least `min_notice_days` after today.
+fn starts_too_soon(leave_type: &LeaveType, today: NaiveDate, start: NaiveDate) -> bool {
+    leave_type.min_notice_days > 0
+        && (start - today).num_days() < i64::from(leave_type.min_notice_days)
+}
+
+/// The code the approvers and the other readers outside the circle of the paper see.
+fn shown_code(leave_type: &LeaveType) -> &str {
+    if leave_type.private {
+        codes::PRIVATE
+    } else {
+        &leave_type.code
+    }
+}
+
+/// May the employee ask for this type herself on `today` (the list of `GET /v1/leave/me`)?
+fn requestable(employee: &EmployeeFacts, leave_type: &LeaveType, today: NaiveDate) -> bool {
+    leave_type.enabled
+        && leave_type.self_service
+        && leave_type.effective_from.as_naive() <= today
+        && check_employment(employee, leave_type, today, today).is_ok()
 }
 
 fn check_employment(
@@ -493,10 +601,45 @@ pub async fn get(leave: &Leave, caller: &Caller<'_>, id: Uuid) -> Result<LeaveRe
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.grants(&mut tx, LEAVE_READ).await?;
-    let request = load(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
+    let mut request = load(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
     require_on_employee(&mut tx, caller, LEAVE_READ, request.employee_id).await?;
+    hide_private(&mut tx, caller, std::slice::from_mut(&mut request)).await?;
     tx.commit().await?;
     Ok(request)
+}
+
+/// R8: a request of a private type shows as code `private`, without its type version and its event date, to every
+/// reader outside the employee herself and the holders of `leave.paper.open` with her in scope (the circle of the
+/// paper, [`crate::paper`]).
+async fn hide_private(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    requests: &mut [LeaveRequest],
+) -> Result<(), AppError> {
+    if !requests.iter().any(|request| request.private_type) {
+        return Ok(());
+    }
+    let own = people::directory::employee_of_membership(tx, caller.principal.membership_id).await?;
+    let mut may_see: HashMap<Uuid, bool> = HashMap::new();
+    for request in requests.iter_mut().filter(|request| request.private_type) {
+        let employee = request.employee_id;
+        let sees = match may_see.get(&employee) {
+            Some(sees) => *sees,
+            None => {
+                let sees =
+                    own == Some(employee) || holds_on(tx, caller, PAPER_OPEN, employee).await?;
+                may_see.insert(employee, sees);
+                sees
+            }
+        };
+        if !sees {
+            request.leave_type_code = codes::PRIVATE.to_owned();
+            request.leave_type_id = Uuid::nil();
+            request.event_date = None;
+            request.note = None;
+        }
+    }
+    Ok(())
 }
 
 /// Needs `leave.read`: on the employee when filtered; company-wide grant for the whole company;
@@ -539,10 +682,10 @@ pub async fn list(
     let rows = sqlx::query(concat!(
         "SELECT ",
         request_columns!(),
-        " FROM leave_requests WHERE tenant_id = $1 \
-           AND ($2::uuid IS NULL OR employee_id = $2) AND ($3::text IS NULL OR status = $3) \
-           AND ($4::date IS NULL OR (start_date, id) < ($4, $5)) \
-         ORDER BY start_date DESC, id DESC LIMIT $6"
+        " WHERE r.tenant_id = $1 \
+           AND ($2::uuid IS NULL OR r.employee_id = $2) AND ($3::text IS NULL OR r.status = $3) \
+           AND ($4::date IS NULL OR (r.start_date, r.id) < ($4, $5)) \
+         ORDER BY r.start_date DESC, r.id DESC LIMIT $6"
     ))
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employee)
@@ -575,6 +718,7 @@ pub async fn list(
         request.paper = papers.get(&request.id).copied();
     }
     show_tiers(&mut tx, &mut items).await?;
+    hide_private(&mut tx, caller, &mut items).await?;
     tx.commit().await?;
     Ok(LeaveRequestPage { items, page })
 }
@@ -586,13 +730,15 @@ fn decode_cursor(cursor: &str) -> Result<(NaiveDate, Uuid), AppError> {
     Ok((date.as_naive(), Uuid::try_parse(id).map_err(|_| bad())?))
 }
 
-/// Needs `leave.read` (any scope). The days a leave of the type counts between two dates.
+/// Needs `leave.read` (any scope). The days a leave of the type counts between two dates. With `event_date`, the rules
+/// of the event date of a request alone are checked too ([`events::check_dates`]), with the same errors as a submit.
 pub async fn day_count(
     leave: &Leave,
     caller: &Caller<'_>,
     leave_type_code: &str,
     start: CivilDate,
     end: CivilDate,
+    event_date: Option<CivilDate>,
 ) -> Result<DayCountResult, AppError> {
     let (start, end) = (start.as_naive(), end.as_naive());
     if end < start {
@@ -613,6 +759,17 @@ pub async fn day_count(
         None
     }
     .ok_or_else(|| invalid("leave_type_code", "NOT_FOUND"))?;
+    if let Some(event) = event_date {
+        events::check_dates(
+            &leave_type.code,
+            leave_type.event_rule,
+            leave_type.event_window_days,
+            Some(event.as_naive()),
+            start,
+            end,
+        )
+        .map_err(|(field, code)| invalid(field, code))?;
+    }
     let counted = counted_days(&mut tx, leave_type.day_count, start, end).await?;
     tx.commit().await?;
     Ok(DayCountResult {
@@ -634,15 +791,40 @@ pub async fn me(leave: &Leave, caller: &Caller<'_>) -> Result<MyLeave, AppError>
     caller.grants(&mut tx, LEAVE_READ).await?;
     let employee_id =
         people::directory::employee_of_membership(&mut tx, caller.principal.membership_id).await?;
+    let mut requestable_types = Vec::new();
+    let employee = match employee_id {
+        Some(id) => people::directory::employee_facts(&mut tx, id).await?,
+        None => None,
+    };
+    if let Some(employee) = employee {
+        ensure_setup(&mut tx).await?;
+        let today = leave.today();
+        requestable_types = current_versions(&mut tx, today)
+            .await?
+            .into_iter()
+            .filter(|one| requestable(&employee, one, today))
+            .map(|one| RequestableLeaveType {
+                code: one.code,
+                name_ar: one.name_ar,
+                name_en: one.name_en,
+                event_rule: one.event_rule,
+                day_count: one.day_count,
+                law_ref: one.law_ref,
+            })
+            .collect();
+    }
     tx.commit().await?;
-    Ok(MyLeave { employee_id })
+    Ok(MyLeave {
+        employee_id,
+        requestable_types,
+    })
 }
 
 pub(crate) async fn load(tx: &mut TenantTx, id: Uuid) -> Result<Option<LeaveRequest>, AppError> {
     let row = sqlx::query(concat!(
         "SELECT ",
         request_columns!(),
-        " FROM leave_requests WHERE tenant_id = $1 AND id = $2"
+        " WHERE r.tenant_id = $1 AND r.id = $2"
     ))
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(id)
@@ -718,6 +900,10 @@ fn to_request(row: &sqlx::postgres::PgRow) -> Result<LeaveRequest, sqlx::Error> 
     let decided_at: Option<DateTime<Utc>> = row.try_get("decided_at")?;
     let created_at: DateTime<Utc> = row.try_get("created_at")?;
     let cancelled_at: Option<DateTime<Utc>> = row.try_get("cancelled_at")?;
+    let event_date: Option<NaiveDate> = row.try_get("event_date")?;
+    let notice_days: i32 = row.try_get("type_notice_days")?;
+    let sent_on = approvals::saudi_date(created_at);
+    let late = notice_days > 0 && (start - sent_on).num_days() < i64::from(notice_days);
     let cancellation = match cancelled_at {
         Some(at) => Some(LeaveCancellation {
             cancelled_at: Timestamp::from_datetime(at),
@@ -743,5 +929,12 @@ fn to_request(row: &sqlx::postgres::PgRow) -> Result<LeaveRequest, sqlx::Error> 
         created_at: Timestamp::from_datetime(created_at),
         cancellation,
         paper: None,
+        event_date: event_date.map(CivilDate::from_naive),
+        warnings: if late {
+            vec![LATE_EXAM_REQUEST.to_owned()]
+        } else {
+            Vec::new()
+        },
+        private_type: row.try_get("type_private")?,
     })
 }

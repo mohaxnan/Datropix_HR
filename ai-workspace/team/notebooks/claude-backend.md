@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-backend
 
-> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-13 (T-0156 backend speed)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-21 (T-0178 S1 statutory leave types)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0130 notifications + alerts)
 
 ## 1. My area (what I own, what I must not touch)
@@ -12,6 +12,21 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-22 T-0178 S1 PR #592 final round: main (0071+0072) merged in, AREA 0073 row, s592-1 (note hidden outside the
+  private circle), R8 wording fixed, s592-2..6 on T-0116. LESSON: `npm run contract:check` without --server-json runs
+  `cargo run -p api --bin dump-openapi` in the worktree's OWN target (second Rust build): when the Rust slot is limited,
+  do not run it; description-only contract edits are ignored by the drift check (normalize.mjs strips descriptions).
+- 2026-12-21 IN REVIEW T-0178 slice 1 (branch task/T-0178-s1, worktree `.claude/worktrees/be-t0178`, migration 0073, claude-db sign-off
+  needed; merges after 0070-0072): 18 statutory leave types (`law::default_types`, per-type `effective_from`, M/44 = 2025-02-19),
+  `law::below_floor` (R9, 400 `BELOW_STATUTORY_MINIMUM` per field), `events.rs` (`check_dates` R1-R3 + `related_refusal` R3-R5 /
+  iddah_unpaid; a maternity "of the same birth" = event dates within `SAME_BIRTH_DAYS` 84, a product rule), private masking
+  (`requests::hide_private`, circle = own employee or `leave.paper.open`; approval facts get `private` at submit; `absences` masks
+  for everyone), `HR_ONLY` (self_service false), `NOTICE_TOO_SHORT` + warning `LATE_EXAM_REQUEST` (computed from `created_at`),
+  `me.requestable_types`, `ensure_setup` adds missing codes + ONE upgrade version from the DB's Saudi today for
+  marriage/bereavement/paternity/exam (guard: `law_ref` set). New input fields of a type version: omitted = kept from the version
+  before. Issue filed: attendance roster/sheet still show private codes. LESSONS: a version dated today means requests that start
+  earlier read the OLD version: never refuse a field the old version does not know (dropped `NOT_EXPECTED`); validation is 400 in
+  this codebase (cards may say 422); Python `open(...,'w')` on Windows writes CRLF: use `newline=''`.
 - 2026-12-22 T-0242 S1 PR #607: merged main (0071 T-0240 in, b567f027) into the branch. db TENANT_TABLES = 115
   (110 base + 1 from 0071 + 4 from 0072 — recount the entries, never add the two diffs' numbers); AREA.md 0072 row moved
   after 0071. Contract check clean after merge, no 0072 SQL change.

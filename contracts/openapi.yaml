@@ -256,6 +256,13 @@ paths:
           schema:
             type: string
             format: date
+        - name: event_date
+          in: query
+          description: "The date of the event the leave belongs to (T-0178): when sent, the event rules of the type are checked too, with the errors of a submit."
+          required: false
+          schema:
+            type: string
+            format: date
       responses:
         "200":
           description: How many days a leave of the type counts between the dates.
@@ -16894,17 +16901,27 @@ components:
           format: uuid
         end_date:
           $ref: "#/components/schemas/CivilDate"
+        event_date:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+          description: |-
+            The date of the event the leave belongs to (T-0178); null when none, and for a private type the reader may
+            not see (then `leave_type_code` is `private`, shown as "إجازة / Leave", and `leave_type_id` the nil uuid).
+            Always sent.
         id:
           type: string
           format: uuid
         leave_type_code:
           type: string
+          description: The type's code; `private` for a private type outside the employee and the holders of `leave.paper.open` (T-0178).
         leave_type_id:
           type: string
           format: uuid
           description: The type version the request was counted with.
         note:
           type: [ string, "null" ]
+          description: The note sent with the request; null for a private type the reader may not see (T-0178).
         paper:
           oneOf:
             - type: "null"
@@ -16926,6 +16943,11 @@ components:
           $ref: "#/components/schemas/CivilDate"
         status:
           $ref: "#/components/schemas/LeaveStatus"
+        warnings:
+          type: array
+          items:
+            type: string
+          description: "`LATE_EXAM_REQUEST`: HR sent it later than the notice of the type (exam: 15 days before). Always sent."
     LeaveRequestInput:
       type: object
       description: A new leave request.
@@ -16938,6 +16960,19 @@ components:
         end_date:
           $ref: "#/components/schemas/CivilDate"
           description: Inclusive; start to end spans at most 366 days.
+        event_date:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+          description: |-
+            The date of the event the leave belongs to (death, birth or expected birth, marriage, exam; T-0178). 400
+            `event_date` REQUIRED for a type with `event_rule` REQUIRED, OUT_OF_RANGE more than a year after the start. With it: `start_date` BEFORE_EVENT, TOO_EARLY (maternity: 4 weeks before),
+            NOT_EVENT_DATE (Iddah), NOT_AFTER_PREVIOUS (an extension or newborn care starts the day after the leave it
+            follows); `end_date` OUTSIDE_EVENT_WINDOW (paternity: 7 days from the birth), MANDATORY_AFTER_BIRTH (maternity
+            covers 42 days from the birth), ABOVE_MAX_DAYS (84 maternity days, or the unpaid extension, per birth);
+            `event_date` NO_MATERNITY, NO_PREVIOUS_LEAVE. Also (T-0178): `leave_type_code` HR_ONLY for a type HR records
+            (`self_service` false) sent by the employee herself; `start_date` NOTICE_TOO_SHORT for a self-sent request
+            inside the type's notice.
         leave_type_code:
           type: string
         note:
@@ -16969,6 +17004,14 @@ components:
       type: string
       description: CANCELLED = withdrawn before it was approved, or taken back by HR afterwards (then with `cancellation`).
       enum: [ PENDING, APPROVED, REJECTED, CANCELLED ]
+    EventRule:
+      type: string
+      description: "Whether a request of a type carries the date of its event (T-0178). NONE: no event date (one sent along is kept, nothing is checked). OPTIONAL: may be given (marriage, exam). REQUIRED: no request without it (death, birth)."
+      enum: [ NONE, OPTIONAL, REQUIRED ]
+    LeaveOrigin:
+      type: string
+      description: "Where a leave type comes from (T-0178). STATUTORY: the labour law, never below its floor. COMPANY: the company's own type."
+      enum: [ STATUTORY, COMPANY ]
     LeaveType:
       type: object
       description: |-
@@ -17037,6 +17080,94 @@ components:
         threshold_years:
           type: [ integer, "null" ]
           format: int32
+        origin:
+          $ref: "#/components/schemas/LeaveOrigin"
+          description: STATUTORY = a type of the labour law, never below its `floor`; COMPANY = the company's own (T-0178). Always sent.
+        event_rule:
+          $ref: "#/components/schemas/EventRule"
+          description: Does a request carry the date of its event (death, birth, marriage, exam)? Always sent.
+        event_window_days:
+          type: [ integer, "null" ]
+          format: int32
+          description: "Every day of a request lies within this many days from the event date (paternity: 7); null = no window."
+        self_service:
+          type: boolean
+          description: false = only HR records it, on behalf of the employee (Iddah); not offered to the employee. Always sent.
+        private:
+          type: boolean
+          description: The type tells a health or family reason; outside the employee and HR its requests show as code `private` ("Leave"). Always sent.
+        min_notice_days:
+          type: integer
+          format: int32
+          description: "A request the employee sends herself starts at least this many days later (exam: 15). Always sent."
+        law_ref:
+          type: [ string, "null" ]
+          description: The article the type comes from, for example `Art. 151(1)`.
+        floor:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/LeaveTypeFloor"
+          description: The law's minimum of a statutory type; a new version below it is refused with `BELOW_STATUTORY_MINIMUM` on the field. Null for a company type.
+    LeaveTypeFloor:
+      type: object
+      description: |-
+        What the labour law gives for a statutory type (T-0178 R9). A version may give more, never less: more days, more
+        pay, working days where the law counts calendar days, no window, no notice.
+      required: [ balance_rule, day_count, annual_days, annual_days_after, threshold_years, pay_tiers, pay_bp, min_days, max_days, min_service_days, gender, paper_after_days, event_window_days, min_notice_days, private ]
+      properties:
+        annual_days:
+          type: [ integer, "null" ]
+          format: int32
+        annual_days_after:
+          type: [ integer, "null" ]
+          format: int32
+        balance_rule:
+          $ref: "#/components/schemas/BalanceRule"
+        day_count:
+          $ref: "#/components/schemas/DayCount"
+          description: "WORKING: the version may not count calendar days."
+        event_window_days:
+          type: [ integer, "null" ]
+          format: int32
+          description: The version's window is at least this, or none.
+        gender:
+          type: [ string, "null" ]
+          description: null = the version may not limit the type to one gender.
+        max_days:
+          type: [ integer, "null" ]
+          format: int32
+          description: The version's maximum is at least this; null = the version may set none.
+        min_days:
+          type: [ integer, "null" ]
+          format: int32
+          description: The version's minimum is at most this (null = 1 day).
+        min_notice_days:
+          type: integer
+          format: int32
+          description: The version asks for at most this notice.
+        min_service_days:
+          type: integer
+          format: int32
+          description: The version asks for at most this much service.
+        paper_after_days:
+          type: [ integer, "null" ]
+          format: int32
+          description: The version asks for a paper after this many days or later (null = it may ask for none).
+        pay_bp:
+          type: integer
+          format: int32
+        pay_tiers:
+          type: [ array, "null" ]
+          items:
+            $ref: "#/components/schemas/PayTier"
+          description: Every day of these tiers is paid at least as well, and the version's tiers hold at least as many days.
+        private:
+          type: boolean
+          description: true = the version stays private.
+        threshold_years:
+          type: [ integer, "null" ]
+          format: int32
+          description: The version's threshold is at most this.
     LeaveTypeList:
       type: object
       required: [ items ]
@@ -17095,6 +17226,26 @@ components:
         threshold_years:
           type: [ integer, "null" ]
           format: int32
+        event_rule:
+          $ref: "#/components/schemas/EventRule"
+          description: |-
+            Omit = as the version in force on `effective_from` (T-0178; the same for the fields below). A
+            statutory type: 400 `BELOW_STATUTORY_MINIMUM` on every field that gives less than its `floor`.
+        event_window_days:
+          type: [ integer, "null" ]
+          format: int32
+          description: 1–366; null = no window. Omit = as the version before.
+        self_service:
+          type: boolean
+        private:
+          type: boolean
+        min_notice_days:
+          type: integer
+          format: int32
+          description: 0–90.
+        law_ref:
+          type: [ string, "null" ]
+          description: 1–60 characters; null = none. Omit = as the version before.
       additionalProperties: false
     Money:
       type: integer
@@ -17109,6 +17260,30 @@ components:
         employee_id:
           type: [ string, "null" ]
           format: uuid
+        requestable_types:
+          type: array
+          items:
+            $ref: "#/components/schemas/RequestableLeaveType"
+          description: |-
+            The types you may ask for yourself today: in force, enabled, not recorded by HR only, and open to you
+            (gender, service). Empty when your user is not linked to an employee. Always sent.
+    RequestableLeaveType:
+      type: object
+      description: A leave type the employee may ask for (T-0178).
+      required: [ code, name_ar, name_en, event_rule, day_count, law_ref ]
+      properties:
+        code:
+          type: string
+        day_count:
+          $ref: "#/components/schemas/DayCount"
+        event_rule:
+          $ref: "#/components/schemas/EventRule"
+        law_ref:
+          type: [ string, "null" ]
+        name_ar:
+          type: string
+        name_en:
+          type: string
     PayTier:
       type: object
       description: "`days` paid at `pay_bp` (10000 = full pay)."

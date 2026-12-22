@@ -9963,6 +9963,11 @@ export interface components {
             error: components["schemas"]["ErrorBody"];
         };
         /**
+         * @description Whether a request of a type carries the date of its event (T-0178). NONE: no event date (one sent along is kept, nothing is checked). OPTIONAL: may be given (marriage, exam). REQUIRED: no request without it (death, birth).
+         * @enum {string}
+         */
+        EventRule: "NONE" | "OPTIONAL" | "REQUIRED";
+        /**
          * @description MID_DAY = out in the middle of the day and back.
          * @enum {string}
          */
@@ -10834,6 +10839,11 @@ export interface components {
          */
         LeaveNotCountedReason: "CARRY_OVER_CAP";
         /**
+         * @description Where a leave type comes from (T-0178). STATUTORY: the labour law, never below its floor. COMPANY: the company's own type.
+         * @enum {string}
+         */
+        LeaveOrigin: "STATUTORY" | "COMPANY";
+        /**
          * @description ATTACHED: there, checked. BEING_CHECKED: there, nobody can open it yet. UNUSABLE: something was sent, but it is harmful or could not be checked.
          * @enum {string}
          */
@@ -10881,14 +10891,22 @@ export interface components {
             /** Format: uuid */
             employee_id: string;
             end_date: components["schemas"]["CivilDate"];
+            /**
+             * @description The date of the event the leave belongs to (T-0178); null when none, and for a private type the reader may
+             *     not see (then `leave_type_code` is `private`, shown as "إجازة / Leave", and `leave_type_id` the nil uuid).
+             *     Always sent.
+             */
+            event_date?: null | components["schemas"]["CivilDate"];
             /** Format: uuid */
             id: string;
+            /** @description The type's code; `private` for a private type outside the employee and the holders of `leave.paper.open` (T-0178). */
             leave_type_code: string;
             /**
              * Format: uuid
              * @description The type version the request was counted with.
              */
             leave_type_id: string;
+            /** @description The note sent with the request; null for a private type the reader may not see (T-0178). */
             note: string | null;
             /**
              * @description Is there a paper, and can it be opened by those who may? Left out when there is none. Its name and content:
@@ -10903,6 +10921,8 @@ export interface components {
             requested_by_membership_id: string | null;
             start_date: components["schemas"]["CivilDate"];
             status: components["schemas"]["LeaveStatus"];
+            /** @description `LATE_EXAM_REQUEST`: HR sent it later than the notice of the type (exam: 15 days before). Always sent. */
+            warnings?: string[];
         };
         /** @description A new leave request. */
         LeaveRequestInput: {
@@ -10913,6 +10933,17 @@ export interface components {
             employee_id?: string | null;
             /** @description Inclusive; start to end spans at most 366 days. */
             end_date: components["schemas"]["CivilDate"];
+            /**
+             * @description The date of the event the leave belongs to (death, birth or expected birth, marriage, exam; T-0178). 400
+             *     `event_date` REQUIRED for a type with `event_rule` REQUIRED, OUT_OF_RANGE more than a year after the start. With it: `start_date` BEFORE_EVENT, TOO_EARLY (maternity: 4 weeks before),
+             *     NOT_EVENT_DATE (Iddah), NOT_AFTER_PREVIOUS (an extension or newborn care starts the day after the leave it
+             *     follows); `end_date` OUTSIDE_EVENT_WINDOW (paternity: 7 days from the birth), MANDATORY_AFTER_BIRTH (maternity
+             *     covers 42 days from the birth), ABOVE_MAX_DAYS (84 maternity days, or the unpaid extension, per birth);
+             *     `event_date` NO_MATERNITY, NO_PREVIOUS_LEAVE. Also (T-0178): `leave_type_code` HR_ONLY for a type HR records
+             *     (`self_service` false) sent by the employee herself; `start_date` NOTICE_TOO_SHORT for a self-sent request
+             *     inside the type's notice.
+             */
+            event_date?: null | components["schemas"]["CivilDate"];
             leave_type_code: string;
             /** @description Up to 500 characters. */
             note?: string | null;
@@ -10985,19 +11016,37 @@ export interface components {
             day_count: components["schemas"]["DayCount"];
             effective_from: components["schemas"]["CivilDate"];
             enabled: boolean;
+            /** @description Does a request carry the date of its event (death, birth, marriage, exam)? Always sent. */
+            event_rule?: components["schemas"]["EventRule"];
+            /**
+             * Format: int32
+             * @description Every day of a request lies within this many days from the event date (paternity: 7); null = no window.
+             */
+            event_window_days?: number | null;
+            /** @description The law's minimum of a statutory type; a new version below it is refused with `BELOW_STATUTORY_MINIMUM` on the field. Null for a company type. */
+            floor?: null | components["schemas"]["LeaveTypeFloor"];
             /** @description `MALE` / `FEMALE` when only one may take it. */
             gender: string | null;
             /** Format: uuid */
             id: string;
+            /** @description The article the type comes from, for example `Art. 151(1)`. */
+            law_ref?: string | null;
             /** Format: int32 */
             max_days: number | null;
             /** Format: int32 */
             min_days: number | null;
+            /**
+             * Format: int32
+             * @description A request the employee sends herself starts at least this many days later (exam: 15). Always sent.
+             */
+            min_notice_days?: number;
             /** Format: int32 */
             min_service_days: number;
             name_ar: string;
             name_en: string;
             once_per_employment: boolean;
+            /** @description STATUTORY = a type of the labour law, never below its `floor`; COMPANY = the company's own (T-0178). Always sent. */
+            origin?: components["schemas"]["LeaveOrigin"];
             /**
              * Format: int32
              * @description A paper must come with a request of more counted days than this (0 = always). Left out = never.
@@ -11016,7 +11065,67 @@ export interface components {
             pay_bp: number;
             /** @description SICK_TIERS: consecutive pay tiers within a rolling year. */
             pay_tiers: components["schemas"]["PayTier"][] | null;
+            /** @description The type tells a health or family reason; outside the employee and HR its requests show as code `private` ("Leave"). Always sent. */
+            private?: boolean;
+            /** @description false = only HR records it, on behalf of the employee (Iddah); not offered to the employee. Always sent. */
+            self_service?: boolean;
             /** Format: int32 */
+            threshold_years: number | null;
+        };
+        /**
+         * @description What the labour law gives for a statutory type (T-0178 R9). A version may give more, never less: more days, more
+         *     pay, working days where the law counts calendar days, no window, no notice.
+         */
+        LeaveTypeFloor: {
+            /** Format: int32 */
+            annual_days: number | null;
+            /** Format: int32 */
+            annual_days_after: number | null;
+            balance_rule: components["schemas"]["BalanceRule"];
+            /** @description WORKING: the version may not count calendar days. */
+            day_count: components["schemas"]["DayCount"];
+            /**
+             * Format: int32
+             * @description The version's window is at least this, or none.
+             */
+            event_window_days: number | null;
+            /** @description null = the version may not limit the type to one gender. */
+            gender: string | null;
+            /**
+             * Format: int32
+             * @description The version's maximum is at least this; null = the version may set none.
+             */
+            max_days: number | null;
+            /**
+             * Format: int32
+             * @description The version's minimum is at most this (null = 1 day).
+             */
+            min_days: number | null;
+            /**
+             * Format: int32
+             * @description The version asks for at most this notice.
+             */
+            min_notice_days: number;
+            /**
+             * Format: int32
+             * @description The version asks for at most this much service.
+             */
+            min_service_days: number;
+            /**
+             * Format: int32
+             * @description The version asks for a paper after this many days or later (null = it may ask for none).
+             */
+            paper_after_days: number | null;
+            /** Format: int32 */
+            pay_bp: number;
+            /** @description Every day of these tiers is paid at least as well, and the version's tiers hold at least as many days. */
+            pay_tiers: components["schemas"]["PayTier"][] | null;
+            /** @description true = the version stays private. */
+            private: boolean;
+            /**
+             * Format: int32
+             * @description The version's threshold is at most this.
+             */
             threshold_years: number | null;
         };
         LeaveTypeList: {
@@ -11044,11 +11153,28 @@ export interface components {
             day_count: components["schemas"]["DayCount"];
             effective_from: components["schemas"]["CivilDate"];
             enabled: boolean;
+            /**
+             * @description Omit = as the version in force on `effective_from` (T-0178; the same for the fields below). A
+             *     statutory type: 400 `BELOW_STATUTORY_MINIMUM` on every field that gives less than its `floor`.
+             */
+            event_rule?: components["schemas"]["EventRule"];
+            /**
+             * Format: int32
+             * @description 1–366; null = no window. Omit = as the version before.
+             */
+            event_window_days?: number | null;
             gender?: string | null;
+            /** @description 1–60 characters; null = none. Omit = as the version before. */
+            law_ref?: string | null;
             /** Format: int32 */
             max_days?: number | null;
             /** Format: int32 */
             min_days?: number | null;
+            /**
+             * Format: int32
+             * @description 0–90.
+             */
+            min_notice_days?: number;
             /** Format: int32 */
             min_service_days: number;
             name_ar: string;
@@ -11062,6 +11188,8 @@ export interface components {
             /** Format: int32 */
             pay_bp: number;
             pay_tiers?: components["schemas"]["PayTier"][] | null;
+            private?: boolean;
+            self_service?: boolean;
             /** Format: int32 */
             threshold_years?: number | null;
         };
@@ -11822,6 +11950,11 @@ export interface components {
         MyLeave: {
             /** Format: uuid */
             employee_id: string | null;
+            /**
+             * @description The types you may ask for yourself today: in force, enabled, not recorded by HR only, and open to you
+             *     (gender, service). Empty when your user is not linked to an employee. Always sent.
+             */
+            requestable_types?: components["schemas"]["RequestableLeaveType"][];
         };
         /** @description One of the caller's own payslips (a LOCKED run): the list row of the self-service screens. */
         MyPayslipItem: {
@@ -14318,6 +14451,15 @@ export interface components {
             org_unit_id: string | null;
             org_unit_name_ar: string | null;
             org_unit_name_en: string | null;
+        };
+        /** @description A leave type the employee may ask for (T-0178). */
+        RequestableLeaveType: {
+            code: string;
+            day_count: components["schemas"]["DayCount"];
+            event_rule: components["schemas"]["EventRule"];
+            law_ref: string | null;
+            name_ar: string;
+            name_en: string;
         };
         /**
          * @description Groups the employee's picker.
@@ -22884,6 +23026,8 @@ export interface operations {
         parameters: {
             query: {
                 end_date: string;
+                /** @description The date of the event the leave belongs to (T-0178): when sent, the event rules of the type are checked too, with the errors of a submit. */
+                event_date?: string;
                 leave_type_code: string;
                 start_date: string;
             };
