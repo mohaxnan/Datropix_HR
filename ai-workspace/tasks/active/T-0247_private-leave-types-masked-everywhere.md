@@ -166,9 +166,18 @@ Web (S2):
   and sees «إجازة» with dates; HR sees «إجازة عدة».
 
 ## Evidence (filled by owner before moving to review/)
-- Test command + result:
-- Grep after rebase (new readers of `leave_type_code` since `c28707b2`):
+- Test command + result: local `cargo clippy -p attendance -p leave -p reports -p today --tests -- -D warnings` clean;
+  `cargo test -p leave --lib privacy` 3 passed; `cargo test -p attendance --lib sheet::value` 8 passed; contract check
+  against a server dump OK. DB/API tests in CI (PR #620): on 1fc4349d contract, isolation (flake fix), node, e2e, guards
+  pass; rust failed in `private_mask_db::balances_and_cancellation_follow_the_circle` (test world had no payroll port ->
+  `cancel::preview` Internal by design); fixed in the test at c785f7fe. CI on c785f7fe: everything pass except `rust` and
+  `node` still PENDING when work was paused (2026-12-22).
+- Grep after rebase (new readers of `leave_type_code` since `c28707b2`): none (only the test and the AREA doc); origin/main
+  still 3888e347, no merge needed.
 
 ## Log
 - 2026-12-22 claude-security: card written for claude-orch from issue 2026-12-21_1800 and the claude-db 0073 sign-off;
   paths from a grep + OpenAPI walk of `origin/task/T-0178-s1` @ `c28707b2`.
+- 2026-12-22 claude-backend: S1 built on `task/T-0247-s1`, PR #620 (not merged). PAUSED by Owner at head c785f7fe with
+  CI `rust` + `node` pending. Next: read CI on c785f7fe; if green -> move card to review/ (Status REVIEW) for claude-security;
+  if red -> fix, push, repeat. Re-check origin/main for new `leave_type_code` readers before review.

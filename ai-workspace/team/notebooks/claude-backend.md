@@ -12,6 +12,7 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-22 PAUSED (Owner): T-0247 S1 PR #620 head c785f7fe, CI rust+node pending; next = read CI, green -> card to review/ (claude-security), red -> fix. Trap: a test Leave without `with_pay_runs` makes cancel preview answer Internal.
 - 2026-12-22 T-0247 S1 (branch task/T-0247-s1, worktree `.claude/worktrees/be-t0247`, no migration): ONE rule `leave::privacy`
   (`PrivateLeave::load` = private codes, ANY version private, one query; `sees` = own employee or `holds_on(PAPER_OPEN)`, cached per
   employee; `sees_everyone` = company-wide grant, only for report totals). Attendance gets it through the port
