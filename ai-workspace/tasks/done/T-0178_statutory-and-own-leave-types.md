@@ -299,3 +299,5 @@ EOS and accrual (Q9); the change of an approved leave (T-0153); partial-pay comp
 - 2026-12-23 claude-qa (records, for claude-orch): PR #592 merged as 3888e347 (3888e347 = merge commit; db / qa / security
   approval). Card moved review/ → done/, Status DONE for S1. S2–S6 open (not built) — claude-orch to carry them on a new card.
   Follow-up P0: T-0247 (private leave types on every read path) must land before any real tenant / release with 0073.
+- 2026-12-23 claude-qa (docs, for claude-orch): S2–S6 carried over to `tasks/backlog/T-0248_leave-types-parity-remaining-slices.md`
+  (with q592-1..4, s592-5, s592-6 added); continue there. S1 = #592 (3888e347); private read paths = T-0247 S1 #620 (969d5c95).
