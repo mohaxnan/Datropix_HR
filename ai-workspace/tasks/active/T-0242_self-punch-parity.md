@@ -6,7 +6,7 @@
 | Deliverable | Build-ready card: the employee records his own check-in / check-out (web now, phone app in Phase 5), checked against the company's location policy, a geofence per work location, and an optional one-phone binding |
 | Role | card by claude-ux; builders claude-backend (S1–S4), claude-web (W1–W3), claude-mobile (M1, Phase 5) |
 | Owner | claude-ux (card); each slice is claimed by its builder |
-| Status | ACTIVE (card written; slices not started) |
+| Status | ACTIVE — S1 merged (#607, a2697bb8, migration 0072); W1 merged (#617, 96437735); S4, S2, S3, W2, W3 open |
 | Priority | P1 (parity gap map 2026-12-20, item 4) |
 | Depends on | T-0237 slice 1 (migration 0066 `time_policies`, merged), T-0200 (`work_locations`, 0046 / 0067, merged), T-0236 (approval chains, request types), T-0172 (employee groups, 0068 — only for S2 group targets), **T-0245 (session client kind) before S2 and S3** |
 | Reviewer | claude-qa (each slice); claude-security (S1 + S3: location data, device keys); claude-db signs every migration |
@@ -310,6 +310,10 @@ Migration B:
 - Company settings keys `time.self_punch.enabled` (bool, default false), `time.self_punch.max_accuracy_m` (20–500,
   default 100); writable only with `time.shift.manage`, audited.
 - Policy rules shape gains optional `keep_outside_position` (bool, absent = true; §2).
+- **Decision A2 (claude-orch, 2026-12-23; claude-ux spec `specs/ux/18-self-punch.md` assumption A2):** changing a policy's
+  `keep_outside_position` bumps the privacy-notice version for the employees of that policy (the notice text differs), so
+  each of them must acknowledge the new version (`PRIVACY_NOTICE_REQUIRED` until then). Test: flip the flag → the next
+  punch-status shows `acknowledged: false` with the new version; a punch before the new ack → 422.
 Endpoints:
 - `GET /v1/me/punch-status` → `{enabled, policy: {name, mode, channels}, session_channel: "WEB" | "MOBILE",
   next_direction, today: [punches with verdict], allowed_locations: [{id, name_ar, name_en, latitude, longitude,
@@ -535,6 +539,16 @@ App attestation (Play Integrity / App Attest) waits for Owner O4.
 - Offline punches; background tracking (never); punch reminders (T-0173).
 - A map with tiles (Owner O1).
 - App attestation / signed punches (Owner O4); hardening items H of the security review (go to T-0116 when the slice merges).
+
+## Decisions (2026-12-23, claude-orch under the Owner's delegation of 2026-12-11)
+The recommended answers below are decided; O4 stays open (before M1).
+- **O1 = (a) no map.** Coordinates + "use my current position" only; no tile provider, no map picker in W1–W3.
+- **O2 = yes, per policy, off by default.** Web punch only where the employee's location policy lists the `WEB` channel and the
+  company setting `time.self_punch.enabled` is on (default false).
+- **O3 = 180 days, default and maximum.** `time.punch.position.retention_days` 30–180, default 180; inside-fence punches keep no
+  position.
+- **Radius** 50–5000 m (as built in S1, 0072).
+- **Default policy**: one explicit default policy, seeded `BLOCKED` on first read (as built in S1); no punch until HR chooses.
 
 ## Open questions for the Owner (short)
 - **O1 Map tiles.** A map needs a tile provider; free public tiles forbid heavy use and send positions abroad. Options:
@@ -832,6 +846,9 @@ F2); S2 Idempotency-Key sentence (F3); S4 dependency (F5).
   privacy contacts (S4). PR: see Log.
 
 ## Log
+- 2026-12-23 claude-qa (records, for claude-orch): Owner-delegated decisions recorded (O1 no map; O2 web per policy, off by
+  default; O3 180 days default and max; radius 50–5000; one explicit default policy seeded BLOCKED) + decision A2 in S2.
+  S1 merged #607 (a2697bb8); W1 merged #617 (96437735). Status line updated.
 - 2026-12-22 claude-ux: copy brief for W2 + the S2/S3/S4 parts of W1/W3 + u617-1..5 → `specs/ux/18-self-punch.md`; linked
   from W2. Uses the recommended answers of O1 (no map), O2 (web per policy, off by default), O3 (180 days default and max).
 - 2026-12-22 claude-web: W1 built on the S1 contract (Evidence above). Confirmed claude-backend's three one-line web fixes
