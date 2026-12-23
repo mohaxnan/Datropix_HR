@@ -16398,6 +16398,9 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/LeaveBalance"
+          description: |-
+            No row of a private type for a reader outside the employee herself and the holders of `leave.paper.open` with
+            her in scope (T-0178 R8, T-0247).
     BalanceRule:
       type: string
       description: How a type's balance works.
@@ -16953,6 +16956,7 @@ components:
           description: Days lost at past service-year ends above the company's carry-over cap (ACCRUAL only).
         leave_type_code:
           type: string
+          description: "`private` when the reader may not see the type (T-0178 R8, T-0247)."
         pending_x100:
           type: integer
           format: int64
@@ -17061,6 +17065,7 @@ components:
           format: uuid
         leave_type_code:
           type: string
+          description: "`private` when the reader may not see the type (T-0178 R8, T-0247)."
         start_date:
           $ref: "#/components/schemas/CivilDate"
         end_date:
@@ -20782,6 +20787,7 @@ components:
           format: uuid
         leave_type_code:
           type: string
+          description: "`private` when the reader may not see the type (T-0178 R8, T-0247)."
         start_date:
           $ref: "#/components/schemas/CivilDate"
         end_date:
@@ -23629,7 +23635,7 @@ components:
           type:
             - "string"
             - "null"
-          description: "ON_LEAVE: the leave type."
+          description: "ON_LEAVE: the leave type; `private` when the reader may not see the type (T-0178 R8, T-0247)."
         missing_punch:
           type: "boolean"
           description: "PRESENT with only one of check-in / check-out."
@@ -24341,6 +24347,7 @@ components:
           format: uuid
         leave_type_code:
           type: string
+          description: "`private` when the reader may not see the type (T-0178 R8, T-0247)."
     SheetDecision:
       type: object
       description: A decision in force.
@@ -24591,7 +24598,7 @@ components:
           $ref: "#/components/schemas/DayStatus"
         leave_type_code:
           type: [string, "null"]
-          description: ON_LEAVE only.
+          description: ON_LEAVE only; `private` when the reader may not see the type (T-0178 R8, T-0247).
         check_in:
           oneOf:
             - $ref: "#/components/schemas/Timestamp"
@@ -26398,6 +26405,7 @@ components:
           description: Approved leave.
         leave_type_code:
           type: [string, "null"]
+          description: The approved leave's type; `private` when the reader may not see the type (T-0178 R8, T-0247).
         exempt:
           type: boolean
           description: Exempt from punching (not judged).
@@ -37052,7 +37060,9 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/LeaveRow"
-          description: By employee code, then leave type code.
+          description: |-
+            By employee code, then leave type code. No row of a private type for a reader outside the employee herself
+            and the holders of `leave.paper.open` with her in scope (T-0178 R8, T-0247).
         to:
           $ref: "#/components/schemas/CivilDate"
     LeaveRow:
@@ -37123,6 +37133,9 @@ components:
           format: int64
         leave_type_code:
           type: string
+          description: |-
+            `private`: one total of every private type, unless the reader holds `leave.paper.open` for the whole company
+            (T-0178 R8, T-0247).
         name_ar:
           type: string
         name_en:

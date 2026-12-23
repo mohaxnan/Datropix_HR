@@ -14,6 +14,7 @@ requests that run through the `approvals` engine. Migration `0017_leave.sql`.
 | `tiers` | the leaves with pay tiers as stored, and the sick year of a day; the only reader of them (T-0228) |
 | `decision` | worker job `leave.request.decided`, subscribed to `request.approved/rejected/cancelled`: status + `used` (idempotent) |
 | `cancel` | HR takes back an approved leave: preview and cancel, with a reason (T-0221) |
+| `privacy` | who sees the real type of a private leave: the employee herself and the holders of `leave.paper.open` with her in scope; everyone else `private` (T-0247) |
 | `demo` | synthetic demo data (bin `demo-seed-leave`, local only) |
 
 - First use seeds the company's data (`ensure_setup`): 18 statutory types, the holidays, the approvals type `leave` with the
@@ -22,10 +23,15 @@ requests that run through the `approvals` engine. Migration `0017_leave.sql`.
   notice and law reference (guard: a version with `law_ref`). Existing versions are never changed (migration 0073).
 - Statutory floor (T-0178 R9): a new version of a statutory type below the law is refused with `BELOW_STATUTORY_MINIMUM` per field;
   `GET /v1/leave/types` sends the `floor`. T-0178 fields omitted in a new version are kept from the version before.
-- Private types (newborn care, Iddah, dialysis; T-0178 R8): outside the employee and the holders of `leave.paper.open` (the circle of
-  the paper) a request shows as code `private`, nil type id, no event date: in `requests::get` / `list`, in the facts of its approval
-  request (written so at submit), on the Today board (`absences`, for everyone). NOT masked yet: the attendance roster and sheet
-  (they read `calendar`, whose codes payroll needs): issue filed with T-0178.
+- Private types (newborn care, Iddah, dialysis, a type the company made private; T-0178 R8, T-0247): outside the employee and the
+  holders of `leave.paper.open` with her in scope (the circle of the paper) a leave shows as code `private` ("Leave"). One rule in
+  `privacy` (a code is private when ANY version is; the private codes read once per request, the circle once per employee), used on
+  every read path: `requests::get` / `list` / the answer of `submit` (also nil type id, no event date, no note), the facts of its approval
+  request (written so at submit), the cancellation preview and answer, the balances (a reader outside the circle gets no row of a
+  private type), the answer of a balance adjustment, a person's first page (`absences::overlapping_for`), the Today board
+  (`absences::overlapping`, `private` for everyone), the leave report (`reports`: no row, one folded total), and attendance through
+  `AbsenceCalendar::leave_mask` (roster, attendance days, the monthly sheet and its files and differences). The real code stays in what
+  is stored, in the audit log and in what payroll reads (`calendar` spans, `payroll`); the employee herself sees it everywhere.
 - HR-only types (`self_service` false, Iddah) are refused to the employee herself (`HR_ONLY`) and left out of `me.requestable_types`.
 - People data only through `people::directory` (facts, scope subject, user link). The approvals engine gets the
   `PeopleDirectory` (subject = employee; manager chain = managers' users).

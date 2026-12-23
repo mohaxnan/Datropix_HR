@@ -6,12 +6,12 @@
 | Deliverable | The end result under Goal, usable from start to finish |
 | Role | claude-research (rules, DONE 2026-12-21) → claude-db → claude-backend → claude-web |
 | Owner | claude-backend (S1) |
-| Status | REVIEW — S1 server = PR #592 (migration 0073; claude-db sign-off; merges after 0071, 0072). S2–S6 open |
+| Status | DONE — S1 server = PR #592 merged as 3888e347 (migration 0073; claude-db sign-off, claude-qa + claude-security APPROVE). S2–S6 NOT built: they stay described here and need a follow-up card from claude-orch |
 | Priority | P1 |
 | Depends on | S1–S4: nothing open (T-0172 groups merged). T-0153 (change after approval) is NOT needed for S1–S4; it shares hot spots, so the two cards take turns on `backend/crates/leave/**` and `contracts/openapi.yaml`. S5 waits for the lawyer (Q15). |
 | Reviewer | claude-qa (each slice) · claude-db signs each migration · claude-security on S2 (audience) and S1 (private types) |
 | Branch | task/T-0178-<slice>, for example task/T-0178-s1-statutory-types |
-| Created / Started / Done | 2026-12-15 / 2026-12-21 / — |
+| Created / Started / Done | 2026-12-15 / 2026-12-21 / 2026-12-22 (S1) |
 
 ## Goal
 HR can grant maternity, Iddah (widow's), brother-or-sister bereavement and the other missing statutory leaves
@@ -296,3 +296,6 @@ EOS and accrual (Q9); the change of an approved leave (T-0153); partial-pay comp
   s592-2..6 added to T-0116. Local: cargo fmt --check clean, clippy -p leave --tests -D warnings clean; tests in CI.
   First CI run of the leave DB tests (6b2c8712): the Iddah test failed at its own HR decision (Forbidden): HR sent the
   request and a requester never decides it (approvals spec §6); test fixed, a second HR admin takes the HR step.
+- 2026-12-23 claude-qa (records, for claude-orch): PR #592 merged as 3888e347 (3888e347 = merge commit; db / qa / security
+  approval). Card moved review/ → done/, Status DONE for S1. S2–S6 open (not built) — claude-orch to carry them on a new card.
+  Follow-up P0: T-0247 (private leave types on every read path) must land before any real tenant / release with 0073.

@@ -2,15 +2,18 @@
 //! (architecture/module-boundaries.md), so attendance defines the port
 //! [`attendance::AbsenceCalendar`] and this crate implements it — public holidays and APPROVED
 //! leave, read in the caller's tenant transaction. The binaries wire it in. The monthly attendance
-//! sheet also sees the requests that wait for approval (T-0149).
+//! sheet also sees the requests that wait for approval (T-0149). The spans keep the real type (payroll reads them);
+//! what a reader may see of it is [`AbsenceCalendar::leave_mask`] ([`crate::privacy`], T-0247).
 
 use std::collections::BTreeSet;
 
-use attendance::{AbsenceCalendar, CalendarFuture, LeaveSpan, PendingLeave};
+use access::Caller;
+use attendance::{AbsenceCalendar, CalendarFuture, LeaveMask, LeaveSpan, PendingLeave};
 use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
 use uuid::Uuid;
 
+use crate::privacy::PrivateLeave;
 use crate::{ensure_setup, query_failed};
 
 /// [`AbsenceCalendar`] backed by `leave_holidays` and `leave_requests`.
@@ -111,5 +114,14 @@ impl AbsenceCalendar for LeaveCalendar {
         at: Option<DateTime<Utc>>,
     ) -> CalendarFuture<'a, i32> {
         Box::pin(crate::payroll::lost_share_on(tx, employee, date, code, at))
+    }
+
+    fn leave_mask<'a, 'c: 'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        caller: &'a Caller<'c>,
+        leaves: &'a [(Uuid, String)],
+    ) -> CalendarFuture<'a, LeaveMask> {
+        Box::pin(async move { PrivateLeave::load(tx).await?.mask(tx, caller, leaves).await })
     }
 }

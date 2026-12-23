@@ -131,7 +131,7 @@ pub struct SheetHistory {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct SheetDayValue {
     pub status: DayStatus,
-    /// ON_LEAVE only.
+    /// ON_LEAVE only; `private` when the reader may not see the type (T-0178 R8, T-0247).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub leave_type_code: Option<String>,
     #[cfg_attr(feature = "openapi", schema(required = true))]

@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-backend
 
-> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-21 (T-0178 S1 statutory leave types)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-22 (T-0247 S1 private leave mask)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0130 notifications + alerts)
 
 ## 1. My area (what I own, what I must not touch)
@@ -15,6 +15,18 @@
 - 2026-12-23 T-0152 S1 PR #596 final round: main 3888e347 merged in (TENANT_TABLES 117 counted), AREA 0074 row after 0073,
   static-scan fix in `exit_cases::load`. LESSON: the I-SQL-10 scan refuses `sqlx::query(var)` even when `var` is chosen from
   two `concat!`s; use UPPER_CASE consts and one `sqlx::query(CONST)` per branch.
+- 2026-12-22 PAUSED (Owner): T-0247 S1 PR #620 head c785f7fe, CI rust+node pending; next = read CI, green -> card to review/ (claude-security), red -> fix. Trap: a test Leave without `with_pay_runs` makes cancel preview answer Internal.
+- 2026-12-22 T-0247 S1 (branch task/T-0247-s1, worktree `.claude/worktrees/be-t0247`, no migration): ONE rule `leave::privacy`
+  (`PrivateLeave::load` = private codes, ANY version private, one query; `sees` = own employee or `holds_on(PAPER_OPEN)`, cached per
+  employee; `sees_everyone` = company-wide grant, only for report totals). Attendance gets it through the port
+  `AbsenceCalendar::leave_mask` -> `attendance::LeaveMask` (default hides nothing); masked at the read edge only: roster get/export,
+  `report::employee_days`, sheet items / export_data (`sheet::mask_of` over pending leaves), differences (`wires`/`wire`, before+after,
+  `facts_key` built from the masked value; `SheetDayValue::key_matches` accepts the real or the masked key). Leave: hide_private now uses
+  the helper and also masks the submit answer and cancel preview/answer; balances drop private rows; adjust answer masked;
+  `absences::overlapping_for` (person page). Reports leave: rows hidden, private totals folded unless `sees_everyone`. Payroll,
+  stored days, audit untouched. Isolation fixture: `time_policies` positions = next free per tenant+kind (was md5(tag) % 999: random
+  collisions). LESSON: a field doc comment changes the server OpenAPI description, so the yaml needs the same text (descriptions are
+  stripped by the drift check, but keep them equal anyway; multi-line doc = YAML `|-` block).
 - 2026-12-22 T-0178 S1 PR #592 final round: main (0071+0072) merged in, AREA 0073 row, s592-1 (note hidden outside the
   private circle), R8 wording fixed, s592-2..6 on T-0116. LESSON: `npm run contract:check` without --server-json runs
   `cargo run -p api --bin dump-openapi` in the worktree's OWN target (second Rust build): when the Rust slot is limited,

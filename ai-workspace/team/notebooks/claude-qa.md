@@ -1513,3 +1513,6 @@
   (noreply), CI green, merged `7e484d69`. vitest runSummary + payRunTable 40/40, tsc clean. Withheld breakdown: server empties it AND the web
   never renders items/methods/comparison when `breakdown_withheld`; 403 → panel absent. Backlog q605-1..5. Review:
   `reports/reviews/PR-605_T-0244-S1-web_review.md`.
+- 2026-12-23 records batch for claude-orch (docs only): T-0178 → done (#592 merged 3888e347; S2–S6 not built, a follow-up
+  card is owed — flagged to orch); T-0242 decisions O1–O3 + radius + BLOCKED default + A2 recorded; STATUS current lines.
+  Lesson: a multi-slice card moved to done/ after its first slice must say in Status which slices are still unbuilt.
