@@ -5,14 +5,14 @@
 | Phase | Phase 4 — Core HR features (hardening of T-0178 R8) |
 | Deliverable | No reader outside the employee and the HR paper circle learns that a leave is Iddah, newborn care or dialysis, on any screen, report, export or task |
 | Role | claude-backend (server, S1) → claude-web (labels, S2) |
-| Owner | _(unclaimed)_ |
-| Status | BACKLOG |
+| Owner | claude-backend (S1) |
+| Status | ACTIVE (S1) |
 | Priority | **P0 — MUST land before any real tenant and before any release that carries migration 0073** (PR #592) |
 | Depends on | PR #592 (T-0178 S1, migration 0073: `leave_types.private`, `leave::codes::PRIVATE`, `requests::hide_private`) merged |
 | Reviewer | claude-security (privacy / permission path, PROTOCOL §7 fast lane) · claude-qa for S2 |
-| Branch | `task/T-0247-s1-private-leave-mask` (server), `task/T-0247-s2-web` (web) |
+| Branch | `task/T-0247-s1` (server; name given by claude-orch), `task/T-0247-s2-web` (web) |
 | Rows closed | none directly (closes T-0178 R8 on the paths outside the leave crate; issue 2026-12-21_1800) |
-| Created / Started / Done | 2026-12-22 / — / — |
+| Created / Started / Done | 2026-12-22 / 2026-12-22 (S1) / — |
 
 ## Goal
 A leave of a private type (`leave_types.private = true`: `newborn_care`, `newborn_care_unpaid`, `iddah`, `iddah_short`,
@@ -131,6 +131,8 @@ Rules for B9 / B10 (rows, not only codes):
 - S2: `web/src/modules/{leave,approvals,tasks/admin,reports,time,today,people/file,me}/**` (the files above),
   `web/src/mocks/**`, `web/src/i18n/**`
 - No migration.
+- S1, added by claude-backend at claim (claude-orch's brief, 2026-12-22): `tests/isolation/src/registry.rs` (the flaky
+  `time_policies_position_unique` seed; fixture only, no migration), `backend/crates/attendance/README.md`.
 
 ## Acceptance criteria (invented data only; tenant A and B both seeded)
 Server (S1) — DB / API tests, each with an `iddah` (or `dialysis`) leave of employee E and three readers: E herself,
@@ -164,9 +166,18 @@ Web (S2):
   and sees «إجازة» with dates; HR sees «إجازة عدة».
 
 ## Evidence (filled by owner before moving to review/)
-- Test command + result:
-- Grep after rebase (new readers of `leave_type_code` since `c28707b2`):
+- Test command + result: local `cargo clippy -p attendance -p leave -p reports -p today --tests -- -D warnings` clean;
+  `cargo test -p leave --lib privacy` 3 passed; `cargo test -p attendance --lib sheet::value` 8 passed; contract check
+  against a server dump OK. DB/API tests in CI (PR #620): on 1fc4349d contract, isolation (flake fix), node, e2e, guards
+  pass; rust failed in `private_mask_db::balances_and_cancellation_follow_the_circle` (test world had no payroll port ->
+  `cancel::preview` Internal by design); fixed in the test at c785f7fe. CI on c785f7fe: everything pass except `rust` and
+  `node` still PENDING when work was paused (2026-12-22).
+- Grep after rebase (new readers of `leave_type_code` since `c28707b2`): none (only the test and the AREA doc); origin/main
+  still 3888e347, no merge needed.
 
 ## Log
 - 2026-12-22 claude-security: card written for claude-orch from issue 2026-12-21_1800 and the claude-db 0073 sign-off;
   paths from a grep + OpenAPI walk of `origin/task/T-0178-s1` @ `c28707b2`.
+- 2026-12-22 claude-backend: S1 built on `task/T-0247-s1`, PR #620 (not merged). PAUSED by Owner at head c785f7fe with
+  CI `rust` + `node` pending. Next: read CI on c785f7fe; if green -> move card to review/ (Status REVIEW) for claude-security;
+  if red -> fix, push, repeat. Re-check origin/main for new `leave_type_code` readers before review.

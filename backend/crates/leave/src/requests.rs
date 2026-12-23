@@ -27,18 +27,17 @@ use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
-use std::collections::HashMap;
-
 use crate::balances::balance_of;
 use crate::cancel::LeaveCancellation;
 use crate::events;
 use crate::law::{self, BalanceRule, DayCount, EventRule, PayTier, TierDay, TieredLeave, codes};
 use crate::paper::{self, LeavePaper};
+use crate::privacy::PrivateLeave;
 use crate::tiers::{self, DaysOff};
 use crate::types::{LeaveType, current_versions, version_at};
 use crate::{
-    APPROVAL_TYPE_CODE, LEAVE_READ, Leave, PAPER_OPEN, REQUEST_SUBMIT, REQUEST_SUBMIT_ON_BEHALF,
-    ensure_setup, field_error, holds_on, invalid, is_type_code, query_failed, require_on_employee,
+    APPROVAL_TYPE_CODE, LEAVE_READ, Leave, REQUEST_SUBMIT, REQUEST_SUBMIT_ON_BEHALF, ensure_setup,
+    field_error, holds_on, invalid, is_type_code, query_failed, require_on_employee,
 };
 
 pub const REQUEST_SUBMITTED: Action = Action::new("leave.request.submit");
@@ -399,7 +398,9 @@ pub async fn submit(
         },
     )
     .await?;
-    let created = load(&mut tx, id).await?.ok_or_else(AppError::internal)?;
+    let mut created = load(&mut tx, id).await?.ok_or_else(AppError::internal)?;
+    // B13 (T-0247): one who asks on behalf of an employee may be outside her circle.
+    hide_private(&mut tx, caller, std::slice::from_mut(&mut created)).await?;
     tx.commit().await?;
     Ok(created)
 }
@@ -608,31 +609,21 @@ pub async fn get(leave: &Leave, caller: &Caller<'_>, id: Uuid) -> Result<LeaveRe
     Ok(request)
 }
 
-/// R8: a request of a private type shows as code `private`, without its type version and its event date, to every
-/// reader outside the employee herself and the holders of `leave.paper.open` with her in scope (the circle of the
-/// paper, [`crate::paper`]).
-async fn hide_private(
+/// R8: a request of a private type shows as code `private`, without its type version, its event date and its note, to
+/// every reader outside the employee herself and the holders of `leave.paper.open` with her in scope (the circle of the
+/// paper, [`crate::paper`]). A type is private when any version of it is ([`crate::privacy`], T-0247).
+pub(crate) async fn hide_private(
     tx: &mut TenantTx,
     caller: &Caller<'_>,
     requests: &mut [LeaveRequest],
 ) -> Result<(), AppError> {
-    if !requests.iter().any(|request| request.private_type) {
+    if requests.is_empty() {
         return Ok(());
     }
-    let own = people::directory::employee_of_membership(tx, caller.principal.membership_id).await?;
-    let mut may_see: HashMap<Uuid, bool> = HashMap::new();
-    for request in requests.iter_mut().filter(|request| request.private_type) {
-        let employee = request.employee_id;
-        let sees = match may_see.get(&employee) {
-            Some(sees) => *sees,
-            None => {
-                let sees =
-                    own == Some(employee) || holds_on(tx, caller, PAPER_OPEN, employee).await?;
-                may_see.insert(employee, sees);
-                sees
-            }
-        };
-        if !sees {
+    let mut view = PrivateLeave::load(tx).await?;
+    for request in requests.iter_mut() {
+        let private = request.private_type || view.is_private(&request.leave_type_code);
+        if private && !view.sees(tx, caller, request.employee_id).await? {
             request.leave_type_code = codes::PRIVATE.to_owned();
             request.leave_type_id = Uuid::nil();
             request.event_date = None;

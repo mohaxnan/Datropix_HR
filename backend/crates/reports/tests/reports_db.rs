@@ -1570,3 +1570,130 @@ async fn a_printed_summary_needs_the_right_to_every_part_and_is_audited() {
     assert!(prints[0].contains("DEPENDANTS") && prints[0].contains("PAY"));
     assert!(prints[1].contains("JOB") && !prints[1].contains("HOME"));
 }
+
+/// T-0247 B8 + B9: a manager outside the circle of a private leave type gets no row of it in the leave report, one
+/// folded `private` total, and a workbook without its name; the attendance workbook names no leave type. HR, with
+/// `leave.paper.open` company-wide, gets the rows and the totals with the type.
+#[tokio::test]
+async fn private_leave_types_stay_out_of_the_managers_reports() {
+    let db = TestDb::create().await;
+    let c = company(&db).await;
+    let module = reports_module(&db);
+    let leave_module = leave::Leave::new(db.app_user().clone(), Arc::new(SystemClock));
+    let hr = caller(&c.hr);
+    let types = leave::types::list(&leave_module, &hr).await.unwrap().items;
+    let annual = types.iter().find(|t| t.code == "annual").unwrap().clone();
+    let iddah_name = types
+        .iter()
+        .find(|t| t.code == "iddah")
+        .unwrap()
+        .name_ar
+        .clone();
+    // Annual leave made private by the company: a private type with a balance.
+    leave::types::create_version(
+        &leave_module,
+        &hr,
+        &meta(),
+        "annual",
+        &leave::types::LeaveTypeVersionInput {
+            effective_from: CivilDate::from_naive(
+                module.today().checked_add_days(Days::new(1)).unwrap(),
+            ),
+            name_ar: annual.name_ar.clone(),
+            name_en: annual.name_en.clone(),
+            enabled: annual.enabled,
+            balance_rule: annual.balance_rule,
+            day_count: annual.day_count,
+            annual_days: annual.annual_days,
+            annual_days_after: annual.annual_days_after,
+            threshold_years: annual.threshold_years,
+            pay_tiers: annual.pay_tiers.clone(),
+            pay_bp: annual.pay_bp,
+            min_days: annual.min_days,
+            max_days: annual.max_days,
+            once_per_employment: annual.once_per_employment,
+            min_service_days: annual.min_service_days,
+            gender: annual.gender.clone(),
+            paper_after_days: None,
+            event_rule: None,
+            event_window_days: None,
+            self_service: None,
+            private: Some(true),
+            min_notice_days: None,
+            law_ref: None,
+        },
+    )
+    .await
+    .unwrap();
+    // An approved Iddah of STAFF in November (the attendance report's month).
+    let mut tx = db.app_user().begin_tenant(&c.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_code, start_date, end_date, \
+           days, pay_breakdown, status, decided_at) \
+         SELECT $1, $2, id, code, DATE '2026-11-10', DATE '2026-11-12', 3, '[]', 'APPROVED', now() \
+         FROM leave_types WHERE tenant_id = $1 AND code = 'iddah' ORDER BY effective_from DESC LIMIT 1",
+    )
+    .bind(c.tenant.tenant_id.as_uuid())
+    .bind(c.staff)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    let manager = caller(&c.manager);
+    let seen = reports::leave::get(&module, &manager, &ReportFilter::default())
+        .await
+        .unwrap();
+    assert!(!seen.items.is_empty(), "his team's other balances stay");
+    assert!(seen.items.iter().all(|row| row.leave_type_code != "annual"));
+    let totals: Vec<&str> = seen
+        .by_type
+        .iter()
+        .map(|t| t.leave_type_code.as_str())
+        .collect();
+    assert!(
+        totals.contains(&"private") && !totals.contains(&"annual"),
+        "{totals:?}"
+    );
+    let folded = seen
+        .by_type
+        .iter()
+        .find(|t| t.leave_type_code == "private")
+        .unwrap();
+    assert_eq!(
+        (folded.name_ar.as_str(), folded.employee_count),
+        ("إجازة", 1)
+    );
+    let file = export(
+        &module,
+        &manager,
+        ReportCode::Leave,
+        &ReportFilter::default(),
+    )
+    .await
+    .unwrap();
+    assert!(!workbook_text(&file).contains(&annual.name_ar));
+
+    let full = reports::leave::get(&module, &hr, &ReportFilter::default())
+        .await
+        .unwrap();
+    assert!(full.items.iter().any(|row| row.leave_type_code == "annual"));
+    assert!(full.by_type.iter().any(|t| t.leave_type_code == "annual"));
+    assert!(full.by_type.iter().all(|t| t.leave_type_code != "private"));
+
+    // B8: the attendance workbook counts the leave days and names no type.
+    for who in [&manager, &hr] {
+        let file = export(
+            &module,
+            who,
+            ReportCode::Attendance,
+            &filter_for(ReportCode::Attendance, &c),
+        )
+        .await
+        .unwrap();
+        let text = workbook_text(&file);
+        for word in ["iddah", "dialysis", "private", iddah_name.as_str()] {
+            assert!(!text.contains(word), "{word}");
+        }
+    }
+}

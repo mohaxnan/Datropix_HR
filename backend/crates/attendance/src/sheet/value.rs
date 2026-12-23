@@ -4,8 +4,11 @@
 use kernel::Timestamp;
 use tenancy::settings::{SheetDeductionRule, SheetPolicy};
 
+use uuid::Uuid;
+
 use super::SheetDayValue;
 use super::days::SheetDay;
+use crate::LeaveMask;
 use crate::compute::DayStatus;
 use crate::overtime_request::{answer_holds, offered};
 
@@ -95,6 +98,27 @@ impl SheetDayValue {
             key.push_str(&format!(".r{requested}"));
         }
         key
+    }
+
+    /// The value as a reader sees it (T-0247): a leave of a type he may not see shows as `private`.
+    pub fn masked(&self, employee: Uuid, mask: &LeaveMask) -> SheetDayValue {
+        SheetDayValue {
+            leave_type_code: mask.shown_owned(employee, self.leave_type_code.as_deref()),
+            ..self.clone()
+        }
+    }
+
+    /// A key a client sent back is this value's: the real one, or the one a reader outside the circle of a
+    /// private leave type got ([`Self::masked`]).
+    pub fn key_matches(&self, key: &str) -> bool {
+        self.key() == key
+            || (self.leave_type_code.is_some()
+                && SheetDayValue {
+                    leave_type_code: Some(LeaveMask::PRIVATE.to_owned()),
+                    ..self.clone()
+                }
+                .key()
+                    == key)
     }
 
     /// The waiting overtime HR is offered to accept: the smaller of the approved and the worked minutes (T-0207).
@@ -227,6 +251,34 @@ mod tests {
             excused_minutes: 0,
             overtime_requested_minutes: None,
         }
+    }
+
+    /// T-0247: a reader outside the circle gets the day with `private`, and the key he got decides it as the real one.
+    #[test]
+    fn a_masked_day_hides_the_type_and_keeps_its_key_valid() {
+        let employee = Uuid::nil();
+        let mut leave = day(DayStatus::OnLeave);
+        leave.leave_type_code = Some("iddah".into());
+        let real = leave.value();
+        let mask = LeaveMask::hiding([(employee, "iddah".to_owned())]);
+        let shown = real.masked(employee, &mask);
+        assert_eq!(shown.leave_type_code.as_deref(), Some("private"));
+        assert!(!shown.key().contains("iddah"));
+        assert!(real.key_matches(&shown.key()) && real.key_matches(&real.key()));
+        let other = Uuid::from_u128(1);
+        assert_eq!(
+            real.masked(other, &mask),
+            real,
+            "another person's iddah is not hidden by this mask"
+        );
+        let mut annual = real.clone();
+        annual.leave_type_code = Some("annual".into());
+        assert!(
+            !annual.key_matches(&real.key()),
+            "a changed type is a changed day"
+        );
+        let present = day(DayStatus::Present).value();
+        assert!(!present.key_matches(&shown.key()));
     }
 
     #[test]

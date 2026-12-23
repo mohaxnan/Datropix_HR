@@ -80,8 +80,8 @@ pub use write::{decide, exclude, include, opinion, team_review, undo};
 
 use crate::report::parse_month;
 use crate::{
-    ATTENDANCE_READ, AbsenceCalendar, Attendance, PendingLeave, ensure_setup, field_error, invalid,
-    query_failed,
+    ATTENDANCE_READ, AbsenceCalendar, Attendance, LeaveMask, PendingLeave, ensure_setup,
+    field_error, invalid, query_failed,
 };
 use days::{Decidable, Facts, SheetDay};
 
@@ -567,6 +567,26 @@ fn covers_all(grants: &Grants, caller: &Caller<'_>, people: &[Person]) -> bool {
 
 fn covers(grants: &Grants, caller: &Caller<'_>, person: &Person) -> bool {
     grants.has_all() || grants.covers(&caller.principal, &Target::Subject(person.subject.clone()))
+}
+
+/// What `caller` may see of the types of the leaves that wait in `records` (T-0247): read before the transaction
+/// ends, applied when the answer is made.
+async fn mask_of(
+    module: &Attendance,
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    records: &Records,
+) -> Result<LeaveMask, AppError> {
+    let leaves = records
+        .leaves
+        .iter()
+        .flat_map(|(employee, leaves)| {
+            leaves
+                .iter()
+                .map(|leave| (*employee, leave.leave_type_code.clone()))
+        })
+        .collect();
+    crate::leave_mask(module.calendar.as_ref(), tx, caller, leaves).await
 }
 
 /// The days and the stored answers of `people`.

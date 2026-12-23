@@ -36,8 +36,8 @@ pub async fn type_names(tx: &mut TenantTx, on: NaiveDate) -> Result<Vec<BalanceT
         .collect();
     names.push(BalanceType {
         code: codes::PRIVATE.to_owned(),
-        name_ar: "إجازة".to_owned(),
-        name_en: "Leave".to_owned(),
+        name_ar: crate::privacy::NAME_AR.to_owned(),
+        name_en: crate::privacy::NAME_EN.to_owned(),
     });
     Ok(names)
 }

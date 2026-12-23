@@ -14,6 +14,7 @@
 //! - [`decision`] — the worker job that applies an approval decision (status; the balance on
 //!   APPROVED), subscribed to the approvals outbox events;
 //! - [`cancel`] — HR takes back an approved leave (T-0221);
+//! - [`privacy`] — who sees the real type of a private leave; everyone else sees `private` (T-0247);
 //! - [`demo`] — synthetic demo data (local demo only).
 //!
 //! Every API service opens the caller's tenant transaction and checks its permission FIRST
@@ -31,6 +32,7 @@ pub mod holidays;
 pub mod law;
 pub mod paper;
 pub mod payroll;
+pub mod privacy;
 pub mod reporting;
 pub mod requests;
 mod tiers;

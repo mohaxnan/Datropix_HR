@@ -542,13 +542,15 @@ pub const TENANT_TABLES: &[TenantTable] = &[
         ),
     },
     // T-0237 (0066): an attendance policy, and whom one covers (policy and employee in the same statement).
-    // The position comes from the tag, so a second insert of the same tenant takes another one.
+    // The position is the next free one of the tenant and kind, so a second insert of the same tenant never collides
+    // with the first (a position from a hash of the tag collided at random: time_policies_position_unique).
     TenantTable {
         name: "public.time_policies",
         insert: with_params!(
             "INSERT INTO time_policies (tenant_id, kind, name, position, applies_to_all, rules) \
              SELECT tenant_id, 'EXCUSE', left(marker || ' ' || tag, 100), \
-             1 + (('x' || left(md5(tag), 6))::bit(24)::int % 999), true, '{}'::jsonb FROM p"
+             (SELECT coalesce(max(q.position), 0) + 1 FROM time_policies q WHERE q.tenant_id = p.tenant_id AND q.kind = 'EXCUSE'), \
+             true, '{}'::jsonb FROM p"
         ),
     },
     TenantTable {
@@ -557,7 +559,7 @@ pub const TENANT_TABLES: &[TenantTable] = &[
             employee_cte!(),
             ", pol AS (INSERT INTO time_policies (tenant_id, kind, name, position, applies_to_all, rules) \
                  SELECT e.tenant_id, 'PUNCH_CORRECTION', left(p.marker || ' ' || p.tag, 100), \
-                 1 + (('x' || left(md5(p.tag), 6))::bit(24)::int % 999), false, '{}'::jsonb FROM e, p \
+                 (SELECT coalesce(max(q.position), 0) + 1 FROM time_policies q WHERE q.tenant_id = e.tenant_id AND q.kind = 'PUNCH_CORRECTION'), false, '{}'::jsonb FROM e, p \
                  RETURNING tenant_id, id) \
              INSERT INTO time_policy_targets (tenant_id, policy_id, employee_id) \
              SELECT pol.tenant_id, pol.id, e.id FROM pol, e"
@@ -601,7 +603,7 @@ pub const TENANT_TABLES: &[TenantTable] = &[
             employee_cte!(),
             ", pol AS (INSERT INTO time_policies (tenant_id, kind, name, position, applies_to_all, rules) \
                  SELECT e.tenant_id, 'PUNCH_LOCATION', left(p.marker || ' ' || p.tag, 100), \
-                 1 + (('x' || left(md5(p.tag), 6))::bit(24)::int % 999), true, \
+                 (SELECT coalesce(max(q.position), 0) + 1 FROM time_policies q WHERE q.tenant_id = e.tenant_id AND q.kind = 'PUNCH_LOCATION'), true, \
                  '{\"mode\": \"BLOCKED\", \"channels\": []}'::jsonb FROM e, p RETURNING tenant_id, id) \
              INSERT INTO time_punch_policy_overrides (tenant_id, employee_id, policy_id, set_by_membership_id) \
              SELECT pol.tenant_id, e.id, pol.id, p.membership_id FROM pol, e, p"

@@ -38,7 +38,7 @@ use uuid::Uuid;
 use crate::balances::balance_of;
 use crate::calendar::LeaveCalendar;
 use crate::law::BalanceRule;
-use crate::requests::{LeaveRequest, LeaveStatus, load};
+use crate::requests::{LeaveRequest, LeaveStatus, hide_private, load};
 use crate::types::{LeaveType, current_versions};
 use crate::{LEAVE_MANAGE, Leave, conflict, invalid, query_failed, require_on_employee};
 
@@ -183,6 +183,7 @@ pub struct LeaveBalanceChange {
 pub struct LeaveCancellationPreview {
     pub leave_request_id: Uuid,
     pub employee_id: Uuid,
+    /// `private` when the reader may not see the type (T-0178 R8, T-0247).
     pub leave_type_code: String,
     pub start_date: CivilDate,
     pub end_date: CivilDate,
@@ -236,6 +237,9 @@ pub async fn preview(
     let by = caller.principal.membership_id;
     take_back(&mut tx, &request, by, "Preview, rolled back").await?;
     let after = available(&mut tx, &employee, counted.as_ref(), as_of).await?;
+    // B11 (T-0247): the right to take a leave back is not the circle of its type.
+    let mut request = request;
+    hide_private(&mut tx, caller, std::slice::from_mut(&mut request)).await?;
     tx.rollback().await?;
     Ok(LeaveCancellationPreview {
         leave_request_id: request.id,
@@ -272,8 +276,9 @@ pub async fn cancel(
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    let (employee, request) = open(&mut tx, caller, id).await?;
+    let (employee, mut request) = open(&mut tx, caller, id).await?;
     if request.cancellation.is_some() {
+        hide_private(&mut tx, caller, std::slice::from_mut(&mut request)).await?;
         tx.commit().await?;
         return Ok(request);
     }
@@ -324,7 +329,8 @@ pub async fn cancel(
         },
     )
     .await?;
-    let cancelled = load(&mut tx, id).await?.ok_or_else(AppError::internal)?;
+    let mut cancelled = load(&mut tx, id).await?.ok_or_else(AppError::internal)?;
+    hide_private(&mut tx, caller, std::slice::from_mut(&mut cancelled)).await?;
     tx.commit().await?;
     tracing::info!(leave_request_id = %id, "approved leave taken back");
     Ok(cancelled)

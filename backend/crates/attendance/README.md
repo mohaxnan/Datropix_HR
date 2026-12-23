@@ -128,6 +128,10 @@ monthly attendance sheet. Migrations 0019, 0033, 0039 and 0042 (the sheet).
 
 ## Ports
 `AbsenceCalendar` (holidays, approved and waiting leave; implemented by `leave`) and `PayrollLocks` (implemented by `payroll`).
+`AbsenceCalendar::leave_mask` (T-0247) is the reader's view of the leave types: a private type shows as `private` to a reader outside
+the employee and the holders of `leave.paper.open` with her in scope. It is applied at the read edge only (roster and its export,
+`report::employee_days`, the sheet rows, its files and its differences); `LeaveSpan`, `PendingLeave`, `time_sheet_days` and what payroll
+reads keep the real code. A difference's `facts_key` given to a reader outside the circle names `private`; the decision accepts it.
 It implements `people::service_dates::ServiceDates` (`sheet::SheetDates`, wired in the api).
 
 Tests: `cargo test -p attendance` (unit, and `tests/*_db.rs` on a real PostgreSQL).

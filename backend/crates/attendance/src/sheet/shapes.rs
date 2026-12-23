@@ -491,6 +491,7 @@ pub struct SheetPendingLeave {
     pub leave_request_id: Uuid,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub approval_request_id: Option<Uuid>,
+    /// `private` when the reader may not see the type (T-0178 R8, T-0247).
     pub leave_type_code: String,
 }
 

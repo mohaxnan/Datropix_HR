@@ -7233,7 +7233,7 @@ export interface components {
              * @description Minutes after the shift start, counted in full once beyond the grace.
              */
             late_minutes: number;
-            /** @description ON_LEAVE: the leave type. */
+            /** @description ON_LEAVE: the leave type; `private` when the reader may not see the type (T-0178 R8, T-0247). */
             leave_type_code: string | null;
             /** @description PRESENT with only one of check-in / check-out. */
             missing_punch: boolean;
@@ -7501,6 +7501,10 @@ export interface components {
             as_of: components["schemas"]["CivilDate"];
             /** Format: uuid */
             employee_id: string;
+            /**
+             * @description No row of a private type for a reader outside the employee herself and the holders of `leave.paper.open` with
+             *     her in scope (T-0178 R8, T-0247).
+             */
             items: components["schemas"]["LeaveBalance"][];
         };
         /**
@@ -10746,6 +10750,7 @@ export interface components {
              * @description Days lost at past service-year ends above the company's carry-over cap (ACCRUAL only).
              */
             forfeited_x100: number;
+            /** @description `private` when the reader may not see the type (T-0178 R8, T-0247). */
             leave_type_code: string;
             /**
              * @description Why `available` is lower than entitled + adjustment − used − pending: the days not counted and
@@ -10802,6 +10807,7 @@ export interface components {
             end_date: components["schemas"]["CivilDate"];
             /** Format: uuid */
             leave_request_id: string;
+            /** @description `private` when the reader may not see the type (T-0178 R8, T-0247). */
             leave_type_code: string;
             /**
              * @description The pay runs with a day of the leave, oldest first. One that is CALCULATED, REVIEWED or APPROVED
@@ -10869,7 +10875,10 @@ export interface components {
             by_type: components["schemas"]["LeaveTypeTotal"][];
             /** @description The usage period. */
             from: components["schemas"]["CivilDate"];
-            /** @description By employee code, then leave type code. */
+            /**
+             * @description By employee code, then leave type code. No row of a private type for a reader outside the employee herself
+             *     and the holders of `leave.paper.open` with her in scope (T-0178 R8, T-0247).
+             */
             items: components["schemas"]["LeaveRow"][];
             to: components["schemas"]["CivilDate"];
         };
@@ -11137,6 +11146,10 @@ export interface components {
             available_x100: number;
             /** Format: int64 */
             employee_count: number;
+            /**
+             * @description `private`: one total of every private type, unless the reader holds `leave.paper.open` for the whole company
+             *     (T-0178 R8, T-0247).
+             */
             leave_type_code: string;
             name_ar: string;
             name_en: string;
@@ -12863,6 +12876,7 @@ export interface components {
             end_date: components["schemas"]["CivilDate"];
             /** Format: uuid */
             leave_request_id: string;
+            /** @description `private` when the reader may not see the type (T-0178 R8, T-0247). */
             leave_type_code: string;
             start_date: components["schemas"]["CivilDate"];
         };
@@ -15864,6 +15878,7 @@ export interface components {
             late_grace_minutes: number | null;
             /** @description Approved leave. */
             leave: boolean;
+            /** @description The approved leave's type; `private` when the reader may not see the type (T-0178 R8, T-0247). */
             leave_type_code: string | null;
             /** @description The assignment's note for the employee. */
             note: string | null;
@@ -16217,7 +16232,7 @@ export interface components {
             excused_minutes?: number;
             /** Format: int64 */
             late_minutes: number;
-            /** @description ON_LEAVE only. */
+            /** @description ON_LEAVE only; `private` when the reader may not see the type (T-0178 R8, T-0247). */
             leave_type_code: string | null;
             /** @description The late, early-leave and short minutes are not deducted. */
             minutes_waived: boolean;
@@ -16646,6 +16661,7 @@ export interface components {
             approval_request_id: string | null;
             /** Format: uuid */
             leave_request_id: string;
+            /** @description `private` when the reader may not see the type (T-0178 R8, T-0247). */
             leave_type_code: string;
         };
         /** @description The company settings the sheet follows (spec ux/15 §8). Change them with `updateCompanySettings`. */
