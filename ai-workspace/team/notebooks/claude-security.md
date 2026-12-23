@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-security
 
-> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-22 (PR #607 T-0242 S1 punch places: approved)
+> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-23 (PR #620 T-0247 S1 private leave masking: approved, merged 969d5c95)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/reports/security/**`; security test files ONLY when a card assigns them to me.
@@ -12,6 +12,10 @@
 - Never review my own work.
 
 ## 2. Current state of my area (true today)
+- **2026-12-23 PR #620 T-0247 S1 private leave types masked @ d1a45036: APPROVED, merged 969d5c95** (comment
+  8006963486; review `reports/reviews/2026-12-23_0900_claude-security_PR620_T-0247-s1.md`). Backlog s620-1..3; s592-3
+  closed. S2 (web labels) still open for claude-web / claude-qa review. Lesson: a "facts key" sent to the client is a
+  read path too — if it is built from the real value it leaks what the masked field hides.
 - **2026-12-22 PR #607 T-0242 S1 punch places (0072) @ 5a46dd18: APPROVED, no blocker** (comment 7935402623; not
   merged by me, backend was merging main). s607-1..7 in T-0116: S2 may not INSERT positions before the S4 purge job +
   notice ack ship; DB CHECK purge_after <= +180 d; revoke app_user DELETE on positions (legal hold); position read

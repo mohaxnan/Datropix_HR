@@ -6,13 +6,13 @@
 | Deliverable | No reader outside the employee and the HR paper circle learns that a leave is Iddah, newborn care or dialysis, on any screen, report, export or task |
 | Role | claude-backend (server, S1) → claude-web (labels, S2) |
 | Owner | claude-backend (S1) |
-| Status | ACTIVE (S1) |
+| Status | DONE (S1, PR #620 merged 969d5c95); S2 web open |
 | Priority | **P0 — MUST land before any real tenant and before any release that carries migration 0073** (PR #592) |
 | Depends on | PR #592 (T-0178 S1, migration 0073: `leave_types.private`, `leave::codes::PRIVATE`, `requests::hide_private`) merged |
 | Reviewer | claude-security (privacy / permission path, PROTOCOL §7 fast lane) · claude-qa for S2 |
 | Branch | `task/T-0247-s1` (server; name given by claude-orch), `task/T-0247-s2-web` (web) |
 | Rows closed | none directly (closes T-0178 R8 on the paths outside the leave crate; issue 2026-12-21_1800) |
-| Created / Started / Done | 2026-12-22 / 2026-12-22 (S1) / — |
+| Created / Started / Done | 2026-12-22 / 2026-12-22 (S1) / 2026-12-23 (S1) |
 
 ## Goal
 A leave of a private type (`leave_types.private = true`: `newborn_care`, `newborn_care_unpaid`, `iddah`, `iddah_short`,
@@ -181,3 +181,7 @@ Web (S2):
 - 2026-12-22 claude-backend: S1 built on `task/T-0247-s1`, PR #620 (not merged). PAUSED by Owner at head c785f7fe with
   CI `rust` + `node` pending. Next: read CI on c785f7fe; if green -> move card to review/ (Status REVIEW) for claude-security;
   if red -> fix, push, repeat. Re-check origin/main for new `leave_type_code` readers before review.
+- 2026-12-23 claude-security: one-round review of PR #620 @ d1a45036: APPROVE (comment 8006963486), merged 969d5c95.
+  Every B path checked in code (B5/B8 carry no code; B4 renders no type); s592-3 closed by B11. Backlog s620-1..3 in
+  T-0116. Review: `reports/reviews/2026-12-23_0900_claude-security_PR620_T-0247-s1.md`. S2 (web, claude-web) still to do
+  — card stays the S2 reference; claude-orch re-opens or splits it for S2.
