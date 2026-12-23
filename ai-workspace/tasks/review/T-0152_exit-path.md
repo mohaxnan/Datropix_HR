@@ -278,6 +278,8 @@ effect on service (Q9).
   one test fix; contract lint (`lintContract`) clean; `npm run generate` regenerated the client. The DB tests
   (`crates/eos/tests/exit_cases_db.rs`, 7 tests), the unit tests (`exit_rules`, `rules`), the isolation suite, the permission
   matrix and the contract drift check run in CI (not locally: disk and the shared build lock).
+  2026-12-23 final round: `cargo fmt --check` clean, `cargo clippy -p eos --tests -D warnings` clean (shared t0239 target,
+  CARGO_INCREMENTAL=0); full proof = CI at the pushed head (rust, isolation, node, ci-gate). 0074 hash unchanged `9e0c821e013b1e79`.
 - Screenshots / logs: none (server slice).
 
 ## Log
@@ -311,3 +313,10 @@ effect on service (Q9).
   `two_leaving_owners_cannot_confirm_each_other_out`, `nobody_handles_his_own_exit_case`. s596-2/3/5 → T-0116. CI fixes: isolation
   sql3 no-op UPDATE bumps `version` on `public.exit_cases` (VERSION_GUARDED), rustfmt, `EosRules.awards` propertyNames +5, web mock
   `ALL_TERMINATION_TYPES` (calculator list unchanged), `eos.exit.*` labels in `packages/i18n/locales/*/roles.json`.
+- 2026-12-23 claude-backend: final round on PR #596. Merged origin/main 3888e347 (0071-0073 in; gapless red closed). db
+  `TENANT_TABLES` = 117 (counted: 115 on main + exit_cases + exit_case_events); isolation fixture / registry / sql_layer conflicts
+  kept both sides (T-0242 punch probes + ExitCase). AREA.md 0074 row moved after 0073. CI fix: static scan I-SQL-10 —
+  `exit_cases::load` used a run-time-chosen `&str` variable as query text; now two UPPER_CASE constants, one `sqlx::query` per
+  branch. 0074 SQL untouched (hash `9e0c821e013b1e79`). Isolation sql7 failed once at cc30f6a0 on a seed collision
+  (`time_policies_position_unique`: registry positions are `1 + md5(tag) % 999`, can hit the seeded position 1) — a test
+  flake in claude-qa's area, not this PR.

@@ -6,8 +6,8 @@
 //! added by name is a member unless an exclude set or his name leaves him out (exclusion always
 //! wins). A STATIC group has no rule sets: its members are the people added by name.
 //!
-//! Conditions read ids, codes, dates and counts only. Nationality, sex, salary and health are not
-//! conditions (card T-0172: counsel first).
+//! Conditions read ids, codes, dates, counts and choice ids only. Nationality, sex, religion, salary
+//! and health are not conditions (cards T-0172, T-0240: counsel first).
 
 use std::collections::HashMap;
 
@@ -22,6 +22,8 @@ pub(crate) const MAX_SETS: usize = 20;
 pub(crate) const MAX_CONDITIONS: usize = 10;
 pub(crate) const MAX_IDS: usize = 50;
 pub(crate) const MAX_MONTHS: u16 = 600;
+/// Choice ids one CUSTOM_FIELD condition may name.
+pub(crate) const MAX_CHOICES: usize = 100;
 /// The contract types a CONTRACT_TYPE condition may name (the `contracts.contract_type` codes).
 pub(crate) const CONTRACT_TYPES: [&str; 2] = ["FIXED", "INDEFINITE"];
 
@@ -40,6 +42,11 @@ pub enum GroupConditionField {
     Position,
     /// The employee's direct manager is one of `ids` (employee ids).
     Manager,
+    /// One of `ids` (employee ids) is above the employee in his reporting line, at any depth (T-0240).
+    UnderEmployee,
+    /// The employee's value of the company choice field `field_id` holds one of the choice ids in
+    /// `values` (T-0240; SINGLE_CHOICE and MULTI_CHOICE fields only).
+    CustomField,
     /// The type of the employee's latest contract is one of `values` (FIXED, INDEFINITE).
     ContractType,
     /// Full months since the hire date are at least `min` and at most `max`.
@@ -58,6 +65,7 @@ impl GroupConditionField {
                 | GroupConditionField::WorkLocation
                 | GroupConditionField::Position
                 | GroupConditionField::Manager
+                | GroupConditionField::UnderEmployee
         )
     }
 }
@@ -68,14 +76,18 @@ impl GroupConditionField {
 #[serde(deny_unknown_fields)]
 pub struct GroupCondition {
     pub field: GroupConditionField,
-    /// LEGAL_ENTITY, ORG_UNIT, WORK_LOCATION, POSITION, MANAGER: 1–50 ids of this company.
+    /// LEGAL_ENTITY, ORG_UNIT, WORK_LOCATION, POSITION, MANAGER, UNDER_EMPLOYEE: 1–50 ids of this
+    /// company.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub ids: Vec<Uuid>,
-    /// CONTRACT_TYPE: FIXED and/or INDEFINITE.
+    /// CONTRACT_TYPE: FIXED and/or INDEFINITE. CUSTOM_FIELD: 1–100 choice ids of the field.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub values: Vec<String>,
+    /// CUSTOM_FIELD: an active choice field of this company.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field_id: Option<Uuid>,
     /// SERVICE_MONTHS: at least this many full months (0–600).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min: Option<u16>,
@@ -129,6 +141,24 @@ impl GroupRules {
             })
     }
 
+    /// The company fields the CUSTOM_FIELD conditions read, each once.
+    pub(crate) fn custom_fields(&self) -> Vec<Uuid> {
+        let mut fields: Vec<Uuid> = self
+            .conditions()
+            .filter(|(_, condition)| condition.field == GroupConditionField::CustomField)
+            .filter_map(|(_, condition)| condition.field_id)
+            .collect();
+        fields.sort_unstable();
+        fields.dedup();
+        fields
+    }
+
+    /// Whether a condition reads the reporting line (UNDER_EMPLOYEE).
+    pub(crate) fn reads_reporting_line(&self) -> bool {
+        self.conditions()
+            .any(|(_, condition)| condition.field == GroupConditionField::UnderEmployee)
+    }
+
     /// Shape checks (sizes, the members each field takes, ranges). Whether the ids exist in the
     /// company is checked by the caller.
     pub(crate) fn problems(&self) -> Vec<FieldError> {
@@ -167,16 +197,34 @@ fn condition_problems(path: &str, condition: &GroupCondition) -> Vec<FieldError>
     } else if !condition.ids.is_empty() {
         fail("ids", "NOT_ALLOWED");
     }
-    if field == GroupConditionField::ContractType {
-        let known = condition
-            .values
-            .iter()
-            .all(|value| CONTRACT_TYPES.contains(&value.as_str()));
-        if condition.values.is_empty() || condition.values.len() > CONTRACT_TYPES.len() || !known {
-            fail("values", "INVALID_VALUE");
+    match field {
+        GroupConditionField::ContractType => {
+            let known = condition
+                .values
+                .iter()
+                .all(|value| CONTRACT_TYPES.contains(&value.as_str()));
+            if condition.values.is_empty()
+                || condition.values.len() > CONTRACT_TYPES.len()
+                || !known
+            {
+                fail("values", "INVALID_VALUE");
+            }
         }
-    } else if !condition.values.is_empty() {
-        fail("values", "NOT_ALLOWED");
+        GroupConditionField::CustomField => {
+            let blank = condition.values.iter().any(|value| value.trim().is_empty());
+            if condition.values.is_empty() || condition.values.len() > MAX_CHOICES || blank {
+                fail("values", "INVALID_VALUE");
+            }
+        }
+        _ if !condition.values.is_empty() => fail("values", "NOT_ALLOWED"),
+        _ => {}
+    }
+    if field == GroupConditionField::CustomField {
+        if condition.field_id.is_none() {
+            fail("field_id", "REQUIRED");
+        }
+    } else if condition.field_id.is_some() {
+        fail("field_id", "NOT_ALLOWED");
     }
     if field == GroupConditionField::ServiceMonths {
         let in_range = |months: Option<u16>| months.is_none_or(|m| m <= MAX_MONTHS);
@@ -223,7 +271,8 @@ crate::common::db_text!(NamedMode {
     Exclude => "EXCLUDE",
 });
 
-/// Today's facts of one ACTIVE employee, as the conditions read them. Ids, codes and dates only.
+/// Today's facts of one ACTIVE employee, as the conditions read them. Ids, codes, dates and choice
+/// ids only.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Person {
     pub id: Uuid,
@@ -237,6 +286,11 @@ pub(crate) struct Person {
     /// Of the latest contract.
     pub contract_type: Option<String>,
     pub probation_end: Option<NaiveDate>,
+    /// Everybody above him in the reporting line (manager, his manager, …); filled only when a
+    /// condition reads it.
+    pub managers_above: Vec<Uuid>,
+    /// The choice ids he holds, per company field a condition reads (no entry = no value).
+    pub choices: HashMap<Uuid, Vec<String>>,
 }
 
 /// Why a person is a member.
@@ -257,6 +311,13 @@ impl GroupCondition {
             GroupConditionField::WorkLocation => one_of(person.work_location_id),
             GroupConditionField::Position => one_of(person.position_id),
             GroupConditionField::Manager => one_of(person.manager_id),
+            GroupConditionField::UnderEmployee => {
+                person.managers_above.iter().any(|m| self.ids.contains(m))
+            }
+            GroupConditionField::CustomField => self
+                .field_id
+                .and_then(|field| person.choices.get(&field))
+                .is_some_and(|held| held.iter().any(|choice| self.values.contains(choice))),
             GroupConditionField::ContractType => person
                 .contract_type
                 .as_ref()
@@ -320,6 +381,8 @@ mod tests {
             hire_date: hired,
             contract_type: Some("INDEFINITE".into()),
             probation_end: None,
+            managers_above: Vec::new(),
+            choices: HashMap::new(),
         }
     }
 
@@ -331,6 +394,7 @@ mod tests {
             min: None,
             max: None,
             in_probation: None,
+            field_id: None,
         }
     }
 
@@ -492,5 +556,89 @@ mod tests {
             })
         );
         assert_eq!(serde_json::from_value::<GroupRules>(json).unwrap(), rules);
+    }
+    /// T-0240: "under this employee" reads the whole line above the person; a choice field holds
+    /// when the person's value holds any named choice; both combine with the others as before.
+    #[test]
+    fn under_employee_and_choice_field_conditions() {
+        let today = date(2026, 12, 21);
+        let director = Uuid::now_v7();
+        let shift_lead = Uuid::now_v7();
+        let field = Uuid::now_v7();
+        let rules = GroupRules {
+            include: vec![set(vec![
+                ids(GroupConditionField::UnderEmployee, vec![director]),
+                GroupCondition {
+                    field_id: Some(field),
+                    values: vec!["night".into(), "weekend".into()],
+                    ..condition(GroupConditionField::CustomField)
+                },
+            ])],
+            exclude: Vec::new(),
+        };
+        assert!(rules.problems().is_empty());
+        assert_eq!(rules.custom_fields(), vec![field]);
+        assert!(rules.reads_reporting_line());
+        let named = HashMap::new();
+        // Two levels below the director, holding the night choice (among others).
+        let mut picker = person(Vec::new(), date(2020, 1, 1));
+        picker.managers_above = vec![shift_lead, director];
+        picker
+            .choices
+            .insert(field, vec!["day".into(), "night".into()]);
+        assert_eq!(
+            evaluate(&rules, &named, &picker, today),
+            Some(Why::RuleSet(0))
+        );
+        // Another choice only; no value at all; a value of another field.
+        picker.choices.insert(field, vec!["day".into()]);
+        assert_eq!(evaluate(&rules, &named, &picker, today), None);
+        picker.choices.clear();
+        picker.choices.insert(Uuid::now_v7(), vec!["night".into()]);
+        assert_eq!(evaluate(&rules, &named, &picker, today), None);
+        // Outside the director's line.
+        picker.choices.insert(field, vec!["night".into()]);
+        picker.managers_above = vec![shift_lead];
+        assert_eq!(evaluate(&rules, &named, &picker, today), None);
+    }
+
+    #[test]
+    fn new_conditions_take_their_own_members_only() {
+        let rules = GroupRules {
+            include: vec![set(vec![
+                // ids missing
+                condition(GroupConditionField::UnderEmployee),
+                // field missing, no choice
+                condition(GroupConditionField::CustomField),
+                // a field id on another field
+                GroupCondition {
+                    field_id: Some(Uuid::now_v7()),
+                    ..ids(GroupConditionField::Position, vec![Uuid::now_v7()])
+                },
+                // a blank choice
+                GroupCondition {
+                    field_id: Some(Uuid::now_v7()),
+                    values: vec![" ".into()],
+                    ..condition(GroupConditionField::CustomField)
+                },
+            ])],
+            exclude: Vec::new(),
+        };
+        let fields: Vec<(String, String)> = rules
+            .problems()
+            .into_iter()
+            .map(|p| (p.field, p.code))
+            .collect();
+        let expected = [
+            ("rules.include[0].conditions[0].ids", "INVALID_VALUE"),
+            ("rules.include[0].conditions[1].values", "INVALID_VALUE"),
+            ("rules.include[0].conditions[1].field_id", "REQUIRED"),
+            ("rules.include[0].conditions[2].field_id", "NOT_ALLOWED"),
+            ("rules.include[0].conditions[3].values", "INVALID_VALUE"),
+        ];
+        assert_eq!(
+            fields,
+            expected.map(|(field, code)| (field.to_owned(), code.to_owned()))
+        );
     }
 }

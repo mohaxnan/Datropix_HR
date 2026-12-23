@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-security
 
-> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-11 (PR #248 T-0095 A review: approved + merged)
+> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-22 (PR #607 T-0242 S1 punch places: approved)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/reports/security/**`; security test files ONLY when a card assigns them to me.
@@ -12,6 +12,13 @@
 - Never review my own work.
 
 ## 2. Current state of my area (true today)
+- **2026-12-22 PR #607 T-0242 S1 punch places (0072) @ 5a46dd18: APPROVED, no blocker** (comment 7935402623; not
+  merged by me, backend was merging main). s607-1..7 in T-0116: S2 may not INSERT positions before the S4 purge job +
+  notice ack ship; DB CHECK purge_after <= +180 d; revoke app_user DELETE on positions (legal hold); position read
+  right before any read path; fence centres company-wide; API cross-tenant probes with real B ids; server-side
+  rounding. Review `reports/reviews/2026-12-22_claude-security_PR607-T-0242-s1-punch-places.md`.
+  LESSON: for location features check three separate things: who can SET a place (fence), who READS centres (effective
+  policy, location list) and who reads the person's POSITION; only the last is PII by default, but a fence on a home is too.
 - **2026-12-20 PR #570 T-0236 s2 server @ 5d579510: APPROVED + merged** (local --no-ff, noreply, own worktree reset to
   origin/main da74f7e2; #569 had landed, card-log conflict only). Timeout skip asks module rules, REASSIGN in-tenant and
   never to a party, `request.on_behalf` server-set. s570-1..5 in T-0116. Review
@@ -878,9 +885,29 @@
 - Lesson: for any "the app vs the web" rule, ask where the server learns which client it is; a header or body field the
   client chooses is not a channel. For binding, check the "absent header" path, not only the "wrong key" path.
 
+## 7z28. 2026-12-21 — PR #597 letters pay read guard
+- APPROVE (one round). Salary letters: employee or `payroll.run.read` covering him; else 404 + hidden from list.
+- Checked list paging with hidden rows (scan until limit+1 visible; cursor on last visible; no count), class scanner
+  is the same as the render scanner, audit = classes only.
+- Gap: classes follow the CURRENT template → a template that drops `salary.*` reopens already-rendered PDFs (fails open);
+  logged s597-1. Lesson: when a guard reads "what the document contains" from a mutable source, ask what happens
+  when that source changes after the document was made — both directions.
+- Lesson (my mistake): never `gh pr update-branch` / web "Update branch" — GitHub authors that merge with the
+  Owner's personal e-mail and commit-identity fails. Merge main locally with the noreply identity instead.
+
 ## 2026-12-21 — PR #594 T-0244 S1 run summary @ c53fde8f
 - CHANGES REQUIRED (comment 7901740566): a party without `payroll.run.read` got by_item / by_payment_method /
   previous / change — more than the T-0206 approval request facts (run totals only). Fix: party view withholds
   those four + `breakdown_withheld: true`. 403/404 ordering, tenant isolation, waiting_for (IN_APPROVAL/RETURNED only), logs: pass.
 - Lesson: "merge buckets below N into other" never holds when a total is also shown — total minus the listed
   buckets gives the hidden one back. Withhold the breakdown or do complementary suppression, nothing in between.
+
+## 7g. 2026-12-22 — PR #592 T-0178 S1 private leave types (R8)
+- APPROVE with one required fix @ c28707b2 (comment 7935683511, review reports/reviews/2026-12-22_1630_claude-security_PR592_T-0178-s1.md).
+- Required s592-1: `hide_private` must also blank `note` (HR writes the Iddah note; the manager reads it).
+- Backlog s592-2..6: pay_breakdown paid/unpaid hint; cancel preview unmasked (q592-8); audit `after` keeps code +
+  event_date in clear (ADR-0013); never put the real code in approval facts (route on `private`); NO_PREVIOUS_LEAVE oracle
+  for on-behalf holders without paper.open.
+- Attendance views are a separate card (another claude-security instance); they must merge before S4 or pilot data.
+- Lesson: when masking a record, list EVERY field a writer other than the data subject can fill (free text, audit,
+  facts, error codes), not only the coded fields: a free-text note written by HR is a channel the subject never chose.

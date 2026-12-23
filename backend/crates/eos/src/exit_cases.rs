@@ -471,20 +471,22 @@ fn to_stored(row: &PgRow) -> Result<Stored, sqlx::Error> {
 }
 
 async fn load(tx: &mut TenantTx, id: Uuid, lock: bool) -> Result<Option<Stored>, AppError> {
-    let sql = if lock {
-        concat!(
-            "SELECT ",
-            case_columns!(),
-            " FROM exit_cases WHERE tenant_id = $1 AND id = $2 FOR UPDATE"
-        )
+    const LOAD_LOCKED: &str = concat!(
+        "SELECT ",
+        case_columns!(),
+        " FROM exit_cases WHERE tenant_id = $1 AND id = $2 FOR UPDATE"
+    );
+    const LOAD: &str = concat!(
+        "SELECT ",
+        case_columns!(),
+        " FROM exit_cases WHERE tenant_id = $1 AND id = $2"
+    );
+    let query = if lock {
+        sqlx::query(LOAD_LOCKED)
     } else {
-        concat!(
-            "SELECT ",
-            case_columns!(),
-            " FROM exit_cases WHERE tenant_id = $1 AND id = $2"
-        )
+        sqlx::query(LOAD)
     };
-    let row = sqlx::query(sql)
+    let row = query
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(id)
         .fetch_optional(&mut **tx)

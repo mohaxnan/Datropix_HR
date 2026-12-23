@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-backend
 
-> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-13 (T-0156 backend speed)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-21 (T-0178 S1 statutory leave types)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0130 notifications + alerts)
 
 ## 1. My area (what I own, what I must not touch)
@@ -12,6 +12,45 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-23 T-0152 S1 PR #596 final round: main 3888e347 merged in (TENANT_TABLES 117 counted), AREA 0074 row after 0073,
+  static-scan fix in `exit_cases::load`. LESSON: the I-SQL-10 scan refuses `sqlx::query(var)` even when `var` is chosen from
+  two `concat!`s; use UPPER_CASE consts and one `sqlx::query(CONST)` per branch.
+- 2026-12-22 T-0178 S1 PR #592 final round: main (0071+0072) merged in, AREA 0073 row, s592-1 (note hidden outside the
+  private circle), R8 wording fixed, s592-2..6 on T-0116. LESSON: `npm run contract:check` without --server-json runs
+  `cargo run -p api --bin dump-openapi` in the worktree's OWN target (second Rust build): when the Rust slot is limited,
+  do not run it; description-only contract edits are ignored by the drift check (normalize.mjs strips descriptions).
+- 2026-12-21 IN REVIEW T-0178 slice 1 (branch task/T-0178-s1, worktree `.claude/worktrees/be-t0178`, migration 0073, claude-db sign-off
+  needed; merges after 0070-0072): 18 statutory leave types (`law::default_types`, per-type `effective_from`, M/44 = 2025-02-19),
+  `law::below_floor` (R9, 400 `BELOW_STATUTORY_MINIMUM` per field), `events.rs` (`check_dates` R1-R3 + `related_refusal` R3-R5 /
+  iddah_unpaid; a maternity "of the same birth" = event dates within `SAME_BIRTH_DAYS` 84, a product rule), private masking
+  (`requests::hide_private`, circle = own employee or `leave.paper.open`; approval facts get `private` at submit; `absences` masks
+  for everyone), `HR_ONLY` (self_service false), `NOTICE_TOO_SHORT` + warning `LATE_EXAM_REQUEST` (computed from `created_at`),
+  `me.requestable_types`, `ensure_setup` adds missing codes + ONE upgrade version from the DB's Saudi today for
+  marriage/bereavement/paternity/exam (guard: `law_ref` set). New input fields of a type version: omitted = kept from the version
+  before. Issue filed: attendance roster/sheet still show private codes. LESSONS: a version dated today means requests that start
+  earlier read the OLD version: never refuse a field the old version does not know (dropped `NOT_EXPECTED`); validation is 400 in
+  this codebase (cards may say 422); Python `open(...,'w')` on Windows writes CRLF: use `newline=''`.
+- 2026-12-22 T-0242 S1 PR #607: merged main (0071 T-0240 in, b567f027) into the branch. db TENANT_TABLES = 115
+  (110 base + 1 from 0071 + 4 from 0072 — recount the entries, never add the two diffs' numbers); AREA.md 0072 row moved
+  after 0071. Contract check clean after merge, no 0072 SQL change.
+- 2026-12-21 IN REVIEW T-0242 S1 (self-punch places, server): branch `task/T-0242-s1-self-punch`, worktree `.claude/worktrees/be-t0242`,
+  migration 0072 (after 0070 T-0239 + 0071 T-0240; claude-db sign-off). `people::fences` (GeoPoint text <-> millionths, fence set/clear,
+  audit without coordinates), `attendance::punch_location` (`decide` with `geo` Haversine, groups, overrides, effective policy:
+  OVERRIDE -> ORDER -> DEFAULT (`is_default`) -> BUILT_IN BLOCKED). Out-of-scope effective read = 404. Positions stored at 4 decimals;
+  coordinates never in logs/audit. S2 (the punch itself, positions, notice, retention, devices) not started. LESSONS: shared cargo
+  target across agents = long lock queues (30+ min) and disk-full crashes; Docker hung after the disk-full, so DB tests ran only in CI;
+  when the server cannot be dumped, splice the contract with a small node script and let CI's drift check confirm it.
+- 2026-12-21 IN REVIEW T-0244 S1 server (branch task/T-0244-s1-run-summary, worktree `.claude/worktrees/t0244-s1`, no
+  migration): `payroll::summary` (GET …/runs/{id}/summary). Reads via `columns::columns_in` / `totals_in` (new, tx-level),
+  `payslips::compare`, `PaymentMethod`; previous = latest LOCKED run before the month. Access: payroll.run.read OR party
+  to the run's approval request (`approvals::requests::is_party` + `waiting_for`); else 403 even for unknown ids.
+  Contract hand-written (lint clean). LESSON: under the shared-target rule a build can wait 30+ min on the lock —
+  push and let CI compile rather than stall; `CARGO_INCREMENTAL=0` is now required.
+- 2026-12-21 IN REVIEW issue 2026-12-21_1700 fix (branch fix/letters-pay-read-guard, worktree `.claude/worktrees/letters-pay`):
+  `letters::classes` — a letter printing PAY (salary types or `salary.*` in the current template) opens only for the employee
+  or `payroll.run.read` holders covering him (ID/PERSONAL → `people.personal.read`); else 404 on get/pdf, hidden in list.
+  Download audit carries field_classes. CONFLICT with T-0176 L4 wording (people.employee.read / 403) flagged. DB tests not run
+  locally (Docker down, disk ~12 GB) — CI. LESSON: clippy alone took 40 min with CARGO_INCREMENTAL=0 on the shared target.
 - 2026-12-21 IN REVIEW T-0152 S1 exit case (branch task/T-0152-s1-exit-case, worktree `.claude/worktrees/t0152-s1`, migration 0074 after
   0070–0073, claude-db sign-off needed): `eos::exit_rules` (pure; Q-E1..Q-E5 = named constants), `eos::exit_cases` (services),
   5 new TerminationTypes (`default_policy`, `complete_awards` on read), `access::roles::is_only_active_owner`. Link case→settlement
@@ -1138,6 +1177,11 @@
 - Lesson (s383-9): a CSS selector LIST in `querySelector` matches in document order, not in list order.
 
 ## 8. Messages from orch
+- 2026-12-21 — T-0240 groups parity slice 2 (card made by me): extra managers (0071, merge after 0070), UNDER_EMPLOYEE,
+  CUSTOM_FIELD (choice fields, personal right), defer outsourcing / payroll group / role scope. Disk tight: build ONLY with
+  `--target-dir C:/dev/Datropix_HR/.claude/worktrees/t0239/backend/target` (shared, do not delete); commit WIP often
+  (the Claude process restarted twice mid-card). Lesson: a gapless-migration unit test makes a PR with 0071 red while 0070
+  is unmerged; verify on a throwaway branch with the number renumbered.
 - 2026-12-12 — extend T-0136 / PR #353: block self-record + self-cancel of one's own penalty on every path
   (generic guard in approvals if none exists, leave/loans cancel unchanged), web codes AR+EN, DB tests, merge
   main, one push, wait for green ci-gate, do not merge, report head SHA.

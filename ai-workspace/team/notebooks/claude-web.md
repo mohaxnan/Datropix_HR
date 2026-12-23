@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-web
 
-> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-20 (T-0237 web, attendance policies)
+> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-22 (T-0242 W1 punch places web)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `web/**`, `packages/i18n/**`, `packages/design-tokens/**`, `packages/date-utils/**` (`packages/ui/**` if created).
@@ -74,6 +74,12 @@
   mounts it ro; 3 realm files `loginTheme=datropix`. Account console (keycloak.v3) NOT themed (decision in card).
   Branch `task/T-0095-keycloak-theme`, worktree `.claude/worktrees/claude-web-t0095`.
 
+- 2026-12-21 T-0243 W1–W3 (employee list parity) on `task/T-0243-w1-w3-employee-list`, stacked on T-0239 #581:
+  `web/src/modules/people/listModel.ts` (filters incl. T-0239 ones, cards `activeCard`/`pressCard`/`countsQuery` D2,
+  chips, order, columns D9, layout = columns + page size), `people/list/**` (CountCards, FilterChips, SortHeader,
+  listCells, ListDownload, ViewsMenu + ViewDialogs, viewModel, tests + `listTestKit`), mock `web/src/mocks/employeeListMock.ts`
+  (states, counts, sort, views, `db.list.limited/companyWrite`). W4 (groups) and W5 (salary) still open on the card.
+
 ## 3. Decisions that bind my area (links to ADRs/specs + one-line why)
 - CONSTRAINTS §4 locked stack: React + Vite + TS, Tailwind + shadcn/ui + Motion, full Arabic RTL. New framework-level dep = ADR.
 - ADR-0007 quality first; build order per architecture/build-order.md.
@@ -99,6 +105,11 @@
 - Commits start with the task ID; end with the Co-Authored-By line.
 
 ## 5. Lessons learned (mistakes not to repeat, traps found)
+- 2026-12-22 (T-0242 W1): on this machine `vitest run <file> --maxWorkers=1` printed NOTHING and exited 0 (false green);
+  run `node ../node_modules/vitest/vitest.mjs run <file>` from `web/` and check the "Tests N passed" line.
+- A radio card whose label holds title + effect gets the whole text as its name: use aria-labelledby (title) +
+  aria-describedby (effect). A hint must not repeat the error text (getByText finds two).
+- i18n JSON round-trips exactly with `json.dumps(..., ensure_ascii=False, indent=2) + '\n'`: merge strings by script.
 - `sr-only` (position:absolute) inside an overflow-x-auto box escapes the clip unless the box is `relative` → page
   overflows at 375 px. Always `relative overflow-x-auto` for table scroll boxes. Only a real browser showed it.
 - i18next keys must not contain dots (API codes like `general.timezone`): store as `general_timezone`; test guards it.
@@ -152,6 +163,12 @@
 - Once the shell is behind the session guard, every App-level test must stub `GET /v1/auth/session` and await the
   shell (`healthyApiClient()` + `testSession()` do it). The retry button text is "إعادة المحاولة".
 - jsdom cannot navigate: full-page redirects go through `browser.assign` (spy it in tests).
+
+- T-0243: a JSON key cannot be both a word and a parent: nest the word as `.label`. The i18n test wants all six Arabic
+  plural forms of every counted key. `tsc` on the whole web app takes minutes here; run it in the background.
+- A Radix dialog that is unmounted (not closed) does not return focus: return it from the opener (effect on the dialog state).
+- An eslint `no-unused-vars` fires on `const { q: _x, ...rest }`; delete the key from a copy instead.
+- The harness moves any command over ~180 s to the background: do not `sleep` long in the foreground.
 
 ## 6. Dependencies (what I wait for / who waits for me)
 - T-0011 review by claude-qa → merge by orch.
@@ -231,6 +248,9 @@
   Lesson: when the backend stacks on another branch, merging it brings that branch's contract changes too → typecheck all mocks.
 
 ## 8. Messages from orch
+- 2026-12-22 T-0242 W1 (punch places web) on the S1 contract; #607 merged as a2697bb8, main merged in; PR opened.
+- 2026-12-21 T-0243 W1–W3 assigned: stacked on #581, generated client from its contract, W4/W5 out of scope, Rust not built
+  (disk tight), delete node_modules once CI is green.
 - 2026-12-12 T-0133 (EOS custody UI, payroll carried amounts, discipline Art. 69 check): done, PR in review.
 - 2026-12-07 named session created (onboarding only, no card claimed).
 - 2026-12-07 T-0011 assigned: worktree only, placeholder home, no API calls, PR but do NOT merge.
@@ -1213,3 +1233,27 @@
   seeds: SIZE choice held by employees 0 and 1, HOUSING personal yes/no, YEARS required number).
 - Traps: a `required` Field's label text ends with " *" → `getByLabelText(/…/)`; FormDialog has two «إلغاء» buttons
   (Radix X) → Escape; JSON "both added at the end" conflicts = close the HEAD block with `}` + `},` and drop the markers.
+
+## 76. 2026-12-21 — T-0238 web slice 2: q577-1..3 (IN REVIEW, PR #584, branch `task/T-0238-web-slice2`, worktree `.claude/worktrees/web-T0238s2`)
+- Add-employee (D3): `fieldsModel.newEmployeeFields(fields, can)` → `{asked, leftToOthers}`, `blankValueOf`, `creationPlan`
+  (= valuesPlan + required must be filled). `fields/NewEmployeeFields.tsx` section (only on new; denied = hidden; failed = warning
+  + retry, saving still allowed). After create → `fieldsApi.saveValues`; failure → `PEOPLE_PATHS.employeeFields(id, {unsaved})`
+  (`?tab=fields&values=unsaved`, `EmployeeFieldsTab` shows `fields.create.unsaved`). `ValueInput` is exported from EmployeeFieldsTab.
+- Server create takes no values → card `tasks/active/T-0241_custom-fields-on-create.md` (claude-backend). When it merges: send
+  `custom_fields` in the create body, drop the second request.
+- Column cap: `capFieldColumns(columns, offered)`; `ColumnPanel` hiddenGroups take `max` + `note`; `CheckboxField` has `disabled`.
+- Cache: `fields/fieldDefinitions.ts` (WeakMap per client, 5 min, failure dropped; `forgetFieldDefinitions` in every fieldsApi
+  mutation via `.finally`). No general lookup cache exists in the app (usePeopleLookups re-reads per mount) — an idea, not done.
+- Mock seed has YEARS required (JOB) → any test that adds an employee through EmployeeFormPage must fill "Years of experience".
+- Add-employee tests need the ID number filled, else the create never happens (silent: no navigation).
+- q584 B1 (claude-qa, PR #590): the definitions cache was keyed by ApiClient only → another company's fields after a switch.
+  Now ONE entry per client with `scope` = `definitionsScope(session)` = `<tenant_id>|<membership_id>`; another scope replaces it.
+  LESSON: any client-side cache must be keyed by tenant + membership (the client survives a company switch).
+  Tests mock `useOptionalSession` with `vi.mock(..., importOriginal)` and a mutable `signedIn.session`.
+
+## 77. 2026-12-21 — T-0244 S1 web: run summary panel (PAUSED WIP, branch `task/T-0244-s1-web`, no PR yet)
+- `RunSummary.tsx` on the run page; `breakdown_withheld` = totals + counts only; 403 hides it. Details and next steps in
+  `reports/daily/2026-12-21_2300_claude-web_T-0244-s1-web.md`.
+- Lesson: other worktrees' node_modules may be links to a deleted worktree (T-0243-w1-w3). Check `node_modules/vite/package.json`
+  exists before reusing one. Moving one in = re-point the `@datropix/*` junctions.
+- Open: 5 failures in other payroll tests seen in one run under load. Check them before the PR.

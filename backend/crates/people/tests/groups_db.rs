@@ -8,17 +8,27 @@
 use std::sync::Arc;
 
 use access::testing::{member, member_with_role, tenant_with_roles};
-use access::{Caller, DataScope, DefaultRole, Principal, Registry, RoleAccess};
+use access::{
+    AccessControl, Caller, DataScope, DefaultRole, Grants, GrantsFuture, Permission, Principal,
+    Registry, RoleAccess,
+};
 use approvals::Approvals;
 use approvals::audience::Audience;
 use approvals::chain::{OnTimeout, StepActor, StepSpec};
 use approvals::config::{ChainInput, RequestTypeInput, SubmitMode};
 use approvals::requests::{self, SubmitInput};
 use audit::RequestMeta;
+use db::TenantTx;
 use db::testing::TestDb;
-use kernel::{AppError, ErrorCode, SystemClock, TenantContext};
+use kernel::{AppError, ErrorCode, PageRequest, SystemClock, TenantContext};
 use people::Ctx;
+use people::custom_fields::{
+    self, CustomField, CustomFieldCategory, CustomFieldInput, CustomFieldOptionInput,
+    CustomFieldRemoval, CustomFieldType, CustomFieldUpdate, CustomFieldValue,
+    CustomFieldValueInput, CustomFieldValuesInput,
+};
 use people::directory::PeopleDirectory;
+use people::employees::{self, EmployeeFilter};
 use people::groups::rules::{
     GroupCondition, GroupConditionField, GroupRuleSet, GroupRules, NamedMode,
 };
@@ -35,6 +45,51 @@ const REGISTRY: Registry = Registry::new(&[
     people::PERMISSIONS,
 ]);
 static ACCESS: RoleAccess = RoleAccess;
+
+/// T-0240: the rights of the employee file (whole company) without the right on personal data.
+struct FileOnly;
+
+impl AccessControl for FileOnly {
+    fn grants<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _principal: &'a Principal,
+        permission: Permission,
+    ) -> GrantsFuture<'a> {
+        let allowed = permission == people::EMPLOYEE_READ || permission == people::EMPLOYEE_WRITE;
+        Box::pin(async move {
+            Ok(if allowed {
+                Grants::new([DataScope::All])
+            } else {
+                Grants::none()
+            })
+        })
+    }
+}
+static FILE_ONLY: FileOnly = FileOnly;
+
+/// T-0240 q593: every right of the company except the personal-data ones (a request-type manager
+/// who may not read personal data).
+struct NoPersonal;
+
+impl AccessControl for NoPersonal {
+    fn grants<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _principal: &'a Principal,
+        permission: Permission,
+    ) -> GrantsFuture<'a> {
+        let allowed = permission != people::PERSONAL_READ && permission != people::PERSONAL_WRITE;
+        Box::pin(async move {
+            Ok(if allowed {
+                Grants::new([DataScope::All])
+            } else {
+                Grants::none()
+            })
+        })
+    }
+}
+static NO_PERSONAL: NoPersonal = NoPersonal;
 
 #[derive(Clone, Copy)]
 struct Person {
@@ -301,6 +356,7 @@ fn condition(field: GroupConditionField) -> GroupCondition {
         min: None,
         max: None,
         in_probation: None,
+        field_id: None,
     }
 }
 
@@ -332,6 +388,7 @@ fn dynamic(name: &str, rules: GroupRules, people: Vec<NamedPersonInput>) -> Grou
         rules,
         people,
         manager_employee_id: None,
+        extra_manager_ids: Vec::new(),
     }
 }
 
@@ -406,12 +463,12 @@ async fn members_follow_the_rules_with_why_and_names_win() {
         .create(&dynamic("Warehouse", rules, people))
         .await
         .unwrap();
-    assert_eq!((group.member_count, group.version), (2, 1));
+    assert_eq!((group.member_count, group.version), (Some(2), 1));
     assert_eq!(group.people.len(), 2);
     let members = w.members(w.hr, group.id).await.unwrap();
     assert_eq!(why(&members), expected);
     let listed = groups::list(&ctx(&w.db, &hr)).await.unwrap();
-    assert_eq!(listed.items[0].member_count, 2);
+    assert_eq!(listed.items[0].member_count, Some(2));
 
     // A new joiner past probation enters by himself; one moved out leaves by himself.
     let joiner = w.person("JOINER", w.warehouse, -10).await;
@@ -462,7 +519,7 @@ async fn members_follow_the_rules_with_why_and_names_win() {
         .create(&dynamic("Empty", GroupRules::default(), Vec::new()))
         .await
         .unwrap();
-    assert_eq!(empty.member_count, 0);
+    assert_eq!(empty.member_count, Some(0));
     assert!(w.members(w.hr, empty.id).await.unwrap().items.is_empty());
 
     // The changes are audited with ids only.
@@ -491,7 +548,7 @@ async fn a_static_group_is_a_named_list_and_the_shape_is_checked() {
         )
     };
     let group = w.create(&input).await.unwrap();
-    assert_eq!(group.member_count, 1);
+    assert_eq!(group.member_count, Some(1));
 
     // Rules or a left-out person in a static list; a duplicate name; a person twice.
     input.rules = past_probation_in(w.office);
@@ -729,7 +786,7 @@ async fn a_reader_with_limited_reach_sees_only_his_people_and_says_so() {
         ))
         .await
         .unwrap();
-    assert_eq!(group.member_count, 2);
+    assert_eq!(group.member_count, Some(2));
     let warehouse_officer = member(
         w.db.migrator(),
         w.db.app_user(),
@@ -772,4 +829,551 @@ async fn a_reader_with_limited_reach_sees_only_his_people_and_says_so() {
             .code,
         ErrorCode::Forbidden
     );
+}
+
+// --- T-0240: several managers, "under employee", company choice fields ---------------------------
+
+impl World {
+    /// Sets the direct manager as stored data, without the checks of an employment change (old data
+    /// may hold a circle).
+    async fn set_manager(&self, employee: Uuid, manager: Option<Uuid>) {
+        let mut tx = self.db.app_user().begin_tenant(&self.tenant).await.unwrap();
+        sqlx::query("UPDATE employees SET manager_id = $3 WHERE tenant_id = $1 AND id = $2")
+            .bind(self.tenant.tenant_id.as_uuid())
+            .bind(employee)
+            .bind(manager)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    }
+
+    async fn rows(&self, table_sql: &'static str) -> i64 {
+        let mut tx = self.db.app_user().begin_tenant(&self.tenant).await.unwrap();
+        let count = sqlx::query_scalar(table_sql)
+            .bind(self.tenant.tenant_id.as_uuid())
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        count
+    }
+
+    /// A company choice field with the choices `labels`, made by HR.
+    async fn choice_field(
+        &self,
+        label: &str,
+        category: CustomFieldCategory,
+        labels: &[&str],
+    ) -> CustomField {
+        let hr = caller(self.hr);
+        custom_fields::create(
+            &ctx(&self.db, &hr),
+            &RequestMeta::default(),
+            &CustomFieldInput {
+                field_type: CustomFieldType::MultiChoice,
+                category,
+                label_ar: format!("حقل {label}"),
+                label_en: label.to_owned(),
+                required: false,
+                position: None,
+                options: labels
+                    .iter()
+                    .map(|label| CustomFieldOptionInput {
+                        id: None,
+                        label_ar: format!("خيار {label}"),
+                        label_en: (*label).to_owned(),
+                    })
+                    .collect(),
+            },
+        )
+        .await
+        .unwrap()
+    }
+
+    /// HR writes the choices `labels` of `field` for `employee`.
+    async fn hold(&self, employee: Uuid, field: &CustomField, labels: &[&str]) {
+        let hr = caller(self.hr);
+        custom_fields::update_values(
+            &ctx(&self.db, &hr),
+            &RequestMeta::default(),
+            employee,
+            &CustomFieldValuesInput {
+                values: vec![CustomFieldValueInput {
+                    field_id: field.id,
+                    value: Some(CustomFieldValue {
+                        option_ids: Some(labels.iter().map(|l| choice(field, l)).collect()),
+                        ..CustomFieldValue::default()
+                    }),
+                    expected_version: None,
+                }],
+            },
+        )
+        .await
+        .unwrap();
+    }
+}
+
+fn choice(field: &CustomField, label: &str) -> String {
+    field
+        .options
+        .iter()
+        .find(|option| option.label_en == label)
+        .unwrap()
+        .id
+        .clone()
+}
+
+fn one_set(conditions: Vec<GroupCondition>) -> GroupRules {
+    GroupRules {
+        include: vec![GroupRuleSet { conditions }],
+        exclude: Vec::new(),
+    }
+}
+
+fn under(ids: Vec<Uuid>) -> GroupRules {
+    one_set(vec![GroupCondition {
+        ids,
+        ..condition(GroupConditionField::UnderEmployee)
+    }])
+}
+
+fn choice_rules(field: Uuid, values: Vec<String>) -> GroupRules {
+    one_set(vec![GroupCondition {
+        field_id: Some(field),
+        values,
+        ..condition(GroupConditionField::CustomField)
+    }])
+}
+
+/// The ids the live preview of `rules` lists, sorted.
+async fn preview_ids(c: &Ctx<'_>, rules: GroupRules) -> Vec<Uuid> {
+    let members = groups::preview(
+        c,
+        &GroupMembershipInput {
+            kind: GroupKind::Dynamic,
+            rules,
+            people: Vec::new(),
+        },
+    )
+    .await
+    .unwrap();
+    let mut ids: Vec<Uuid> = members.items.iter().map(|m| m.employee.id).collect();
+    ids.sort_unstable();
+    ids
+}
+
+fn details(error: AppError) -> Vec<(String, String)> {
+    let mut fields: Vec<(String, String)> = error
+        .details
+        .into_iter()
+        .map(|d| (d.field, d.code))
+        .collect();
+    fields.sort();
+    fields
+}
+
+fn pairs(expected: &[(&str, &str)]) -> Vec<(String, String)> {
+    expected
+        .iter()
+        .map(|(field, code)| ((*field).to_owned(), (*code).to_owned()))
+        .collect()
+}
+
+#[tokio::test]
+async fn a_group_has_one_main_manager_and_checked_extra_managers() {
+    let w = World::new().await;
+    let other = World::company(Arc::clone(&w.db)).await;
+    let main = w.person("A-MAIN", w.office, -1).await;
+    let second = w.person("C-SECOND", w.office, -1).await;
+    let first = w.person("B-FIRST", w.office, -1).await;
+    let theirs = other.person("THEIRS", other.office, -1).await;
+
+    // Extras without a main manager; the main manager again; a person twice; another company's.
+    let mut input = dynamic("Managed", GroupRules::default(), Vec::new());
+    input.extra_manager_ids = vec![first.employee];
+    let error = w.create(&input).await.unwrap_err();
+    assert_eq!(
+        details(error),
+        pairs(&[("manager_employee_id", "REQUIRED")])
+    );
+    input.manager_employee_id = Some(main.employee);
+    input.extra_manager_ids = vec![
+        main.employee,
+        first.employee,
+        first.employee,
+        theirs.employee,
+    ];
+    let error = w.create(&input).await.unwrap_err();
+    assert_eq!(
+        details(error),
+        pairs(&[
+            ("extra_manager_ids[0]", "DUPLICATE"),
+            ("extra_manager_ids[2]", "DUPLICATE"),
+            ("extra_manager_ids[3]", "NOT_FOUND"),
+        ])
+    );
+    input.extra_manager_ids = vec![first.employee; 11];
+    let error = w.create(&input).await.unwrap_err();
+    assert!(details(error).contains(&("extra_manager_ids".to_owned(), "TOO_MANY".to_owned())));
+
+    // Saved and read back by employee code, in the detail and the list.
+    input.extra_manager_ids = vec![second.employee, first.employee];
+    let group = w.create(&input).await.unwrap();
+    let codes = |refs: &[kernel::EmployeeRef]| -> Vec<String> {
+        refs.iter().map(|r| r.employee_code.clone()).collect()
+    };
+    assert_eq!(group.manager.as_ref().unwrap().id, main.employee);
+    assert_eq!(codes(&group.extra_managers), ["B-FIRST", "C-SECOND"]);
+    let hr = caller(w.hr);
+    let c = ctx(&w.db, &hr);
+    let listed = groups::list(&c).await.unwrap();
+    assert_eq!(
+        codes(&listed.items[0].extra_managers),
+        ["B-FIRST", "C-SECOND"]
+    );
+
+    // The same managers in another order change nothing; one fewer is a new version.
+    let meta = RequestMeta::default();
+    input.extra_manager_ids = vec![first.employee, second.employee];
+    let same = groups::update(&c, &meta, group.id, 1, &input)
+        .await
+        .unwrap();
+    assert_eq!(same.version, 1);
+    input.extra_manager_ids = vec![second.employee];
+    let after = groups::update(&c, &meta, group.id, 1, &input)
+        .await
+        .unwrap();
+    assert_eq!(after.version, 2);
+    assert_eq!(codes(&after.extra_managers), ["C-SECOND"]);
+
+    // Their company never sees our managers; deleting the group deletes its managers.
+    assert_eq!(
+        other
+            .rows("SELECT count(*) FROM employee_group_managers WHERE tenant_id <> $1")
+            .await,
+        0
+    );
+    groups::delete(&c, &meta, group.id, 2).await.unwrap();
+    assert_eq!(
+        w.rows("SELECT count(*) FROM employee_group_managers WHERE tenant_id = $1")
+            .await,
+        0
+    );
+}
+
+#[tokio::test]
+async fn under_employee_reaches_every_level_and_a_circle_in_old_data_ends() {
+    let w = World::new().await;
+    let boss = w.person("BOSS", w.office, -1).await;
+    let middle = w.person("MIDDLE", w.office, -1).await;
+    let low = w.person("LOW", w.warehouse, -1).await;
+    let aside = w.person("ASIDE", w.warehouse, -1).await;
+    w.set_manager(middle.employee, Some(boss.employee)).await;
+    w.set_manager(low.employee, Some(middle.employee)).await;
+
+    let hr = caller(w.hr);
+    let c = ctx(&w.db, &hr);
+    let sorted_ids = |mut ids: Vec<Uuid>| {
+        ids.sort_unstable();
+        ids
+    };
+
+    // Every level below the boss, not the boss himself, not the one aside.
+    let group = w
+        .create(&dynamic(
+            "Below boss",
+            under(vec![boss.employee]),
+            Vec::new(),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(group.member_count, Some(2));
+    assert_eq!(
+        preview_ids(&c, under(vec![boss.employee])).await,
+        sorted_ids(vec![middle.employee, low.employee])
+    );
+    // AND with a unit: only the one in the warehouse.
+    let mut rules = under(vec![boss.employee]);
+    rules.include[0].conditions.push(GroupCondition {
+        ids: vec![w.warehouse],
+        ..condition(GroupConditionField::OrgUnit)
+    });
+    assert_eq!(preview_ids(&c, rules).await, vec![low.employee]);
+
+    // Old data with a circle boss -> low -> middle -> boss: every walk ends, nobody is under himself.
+    w.set_manager(boss.employee, Some(low.employee)).await;
+    assert_eq!(
+        preview_ids(&c, under(vec![boss.employee])).await,
+        sorted_ids(vec![middle.employee, low.employee])
+    );
+    assert_eq!(
+        preview_ids(&c, under(vec![low.employee])).await,
+        sorted_ids(vec![boss.employee, middle.employee])
+    );
+    assert_eq!(
+        w.members(w.hr, group.id).await.unwrap().total,
+        2,
+        "the saved group resolves too"
+    );
+    assert!(
+        preview_ids(&c, under(vec![aside.employee]))
+            .await
+            .is_empty()
+    );
+
+    // Another company's employee is not found.
+    let other = World::company(Arc::clone(&w.db)).await;
+    let theirs = other.person("THEIRS", other.office, -1).await;
+    let error = w
+        .create(&dynamic("Theirs", under(vec![theirs.employee]), Vec::new()))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        details(error),
+        pairs(&[("rules.include[0].conditions[0].ids", "NOT_FOUND")])
+    );
+}
+
+#[tokio::test]
+async fn a_choice_field_groups_by_value_and_a_personal_one_follows_the_personal_right() {
+    let w = World::new().await;
+    let night = w.person("NIGHT", w.office, -1).await;
+    let both = w.person("BOTH", w.office, -1).await;
+    let day = w.person("DAY", w.office, -1).await;
+    let shift = w
+        .choice_field("Shift", CustomFieldCategory::Job, &["Night", "Day"])
+        .await;
+    let region = w
+        .choice_field(
+            "Home region",
+            CustomFieldCategory::Personal,
+            &["North", "South"],
+        )
+        .await;
+    w.hold(night.employee, &shift, &["Night"]).await;
+    w.hold(both.employee, &shift, &["Night", "Day"]).await;
+    w.hold(day.employee, &shift, &["Day"]).await;
+    w.hold(day.employee, &region, &["North"]).await;
+
+    // Members follow the values.
+    let on_night = choice_rules(shift.id, vec![choice(&shift, "Night")]);
+    let group = w
+        .create(&dynamic("Night shift", on_night.clone(), Vec::new()))
+        .await
+        .unwrap();
+    assert_eq!(group.member_count, Some(2));
+    let members = w.members(w.hr, group.id).await.unwrap();
+    let mut ids: Vec<Uuid> = members.items.iter().map(|m| m.employee.id).collect();
+    ids.sort_unstable();
+    let mut expected = vec![night.employee, both.employee];
+    expected.sort_unstable();
+    assert_eq!(ids, expected);
+    // A new value moves people in by itself.
+    w.hold(day.employee, &shift, &["Night"]).await;
+    assert_eq!(w.members(w.hr, group.id).await.unwrap().total, 3);
+
+    // Not a choice field; an unknown choice; another company's field.
+    let hr = caller(w.hr);
+    let badge = custom_fields::create(
+        &ctx(&w.db, &hr),
+        &RequestMeta::default(),
+        &CustomFieldInput {
+            field_type: CustomFieldType::Text,
+            category: CustomFieldCategory::Job,
+            label_ar: "شارة".into(),
+            label_en: "Badge".into(),
+            required: false,
+            position: None,
+            options: Vec::new(),
+        },
+    )
+    .await
+    .unwrap();
+    let other = World::company(Arc::clone(&w.db)).await;
+    let theirs = other
+        .choice_field("Shift", CustomFieldCategory::Job, &["Night"])
+        .await;
+    let mut rules = choice_rules(badge.id, vec!["x".into()]);
+    rules.include[0].conditions.push(GroupCondition {
+        field_id: Some(shift.id),
+        values: vec!["no-such-choice".into()],
+        ..condition(GroupConditionField::CustomField)
+    });
+    rules.include[0].conditions.push(GroupCondition {
+        field_id: Some(theirs.id),
+        values: vec![choice(&theirs, "Night")],
+        ..condition(GroupConditionField::CustomField)
+    });
+    let error = w
+        .create(&dynamic("Wrong", rules, Vec::new()))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        details(error),
+        pairs(&[
+            ("rules.include[0].conditions[0].field_id", "NOT_ALLOWED"),
+            ("rules.include[0].conditions[1].values", "NOT_FOUND"),
+            ("rules.include[0].conditions[2].field_id", "NOT_FOUND"),
+        ])
+    );
+
+    // A PERSONAL field: HR (with the personal right) builds and reads the group ...
+    let in_north = choice_rules(region.id, vec![choice(&region, "North")]);
+    let personal = w
+        .create(&dynamic("North", in_north.clone(), Vec::new()))
+        .await
+        .unwrap();
+    assert_eq!(personal.member_count, Some(1));
+
+    // ... a clerk without it can neither build, preview nor evaluate it, and sees no count.
+    let clerk = Caller {
+        principal: w.hr,
+        access: &FILE_ONLY,
+    };
+    let c = ctx(&w.db, &clerk);
+    let meta = RequestMeta::default();
+    let forbidden = |result: Result<(), AppError>| {
+        assert_eq!(result.unwrap_err().code, ErrorCode::Forbidden);
+    };
+    forbidden(
+        groups::create(&c, &meta, &dynamic("Mine", in_north.clone(), Vec::new()))
+            .await
+            .map(|_| ()),
+    );
+    forbidden(
+        groups::update(
+            &c,
+            &meta,
+            personal.id,
+            1,
+            &dynamic("North", in_north.clone(), Vec::new()),
+        )
+        .await
+        .map(|_| ()),
+    );
+    forbidden(
+        groups::preview(
+            &c,
+            &GroupMembershipInput {
+                kind: GroupKind::Dynamic,
+                rules: in_north,
+                people: Vec::new(),
+            },
+        )
+        .await
+        .map(|_| ()),
+    );
+    forbidden(groups::members(&c, personal.id).await.map(|_| ()));
+    assert_eq!(
+        groups::get(&c, personal.id).await.unwrap().member_count,
+        None
+    );
+    let listed = groups::list(&c).await.unwrap();
+    let count_of = |id: Uuid| {
+        listed
+            .items
+            .iter()
+            .find(|g| g.id == id)
+            .unwrap()
+            .member_count
+    };
+    assert_eq!(count_of(personal.id), None);
+    // A JOB field stays his: count and members.
+    assert_eq!(count_of(group.id), Some(3));
+    assert_eq!(groups::members(&c, group.id).await.unwrap().total, 3);
+    // q593: no way around it. The employee list filtered by that group is refused like a direct
+    // filter on the field; by the JOB group it works.
+    let page = PageRequest::new(Some(200), None).unwrap();
+    let by_group = |group: Uuid| EmployeeFilter {
+        group_id: Some(group),
+        ..EmployeeFilter::default()
+    };
+    forbidden(
+        employees::list(&c, &by_group(personal.id), &page)
+            .await
+            .map(|_| ()),
+    );
+    assert_eq!(
+        employees::list(&c, &by_group(group.id), &page)
+            .await
+            .unwrap()
+            .items
+            .len(),
+        3
+    );
+    // A request-type manager without the personal right neither previews nor sets an audience
+    // with that group; HR (with it) previews it.
+    let type_id = w
+        .request_type("personal_group", &Audience::default())
+        .await
+        .unwrap();
+    let audience = Audience {
+        group_ids: vec![personal.id],
+        ..Audience::default()
+    };
+    let manager = Caller {
+        principal: w.hr,
+        access: &NO_PERSONAL,
+    };
+    let engine = w.engine();
+    forbidden(
+        approvals::designer::preview_audience(&engine, &manager, type_id, &audience)
+            .await
+            .map(|_| ()),
+    );
+    forbidden(
+        approvals::config::set_audience(&engine, &manager, &meta, type_id, &audience)
+            .await
+            .map(|_| ()),
+    );
+    let seen = approvals::designer::preview_audience(&engine, &hr, type_id, &audience)
+        .await
+        .unwrap();
+    assert_eq!(seen.count, 1);
+
+    // Deleting needs no evaluation: allowed with the write right.
+    groups::delete(&c, &meta, personal.id, 1).await.unwrap();
+
+    // A field or a choice a group reads is neither archived nor removed (reference parity).
+    let hr_ctx = ctx(&w.db, &hr);
+    let used = custom_fields::delete(&hr_ctx, &meta, shift.id, shift.version)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        code_of(&used),
+        (ErrorCode::Conflict, "id", "FIELD_USED_BY_GROUP")
+    );
+    assert!(used.message.contains("Night shift"), "{}", used.message);
+    let without_night = CustomFieldUpdate {
+        field_type: shift.field_type,
+        category: shift.category,
+        label_ar: shift.label_ar.clone(),
+        label_en: shift.label_en.clone(),
+        required: shift.required,
+        position: shift.position,
+        options: shift
+            .options
+            .iter()
+            .filter(|option| option.label_en != "Night")
+            .map(|option| CustomFieldOptionInput {
+                id: Some(option.id.clone()),
+                label_ar: option.label_ar.clone(),
+                label_en: option.label_en.clone(),
+            })
+            .collect(),
+        expected_version: shift.version,
+    };
+    let used = custom_fields::update(&hr_ctx, &meta, shift.id, &without_night)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        code_of(&used),
+        (ErrorCode::Conflict, "options", "FIELD_USED_BY_GROUP")
+    );
+    // The region field: its group is gone, so it is archived (it holds a value).
+    let removed = custom_fields::delete(&hr_ctx, &meta, region.id, region.version)
+        .await
+        .unwrap();
+    assert_eq!(removed.result, CustomFieldRemoval::Archived);
 }

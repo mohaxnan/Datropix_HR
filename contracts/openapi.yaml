@@ -256,6 +256,13 @@ paths:
           schema:
             type: string
             format: date
+        - name: event_date
+          in: query
+          description: "The date of the event the leave belongs to (T-0178): when sent, the event rules of the type are checked too, with the errors of a submit."
+          required: false
+          schema:
+            type: string
+            format: date
       responses:
         "200":
           description: How many days a leave of the type counts between the dates.
@@ -3683,6 +3690,68 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/work-locations/{work_location_id}/fence:
+    put:
+      tags:
+        - people
+      operationId: setWorkLocationFence
+      parameters:
+        - name: work_location_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WorkLocationFenceInput"
+        required: true
+      responses:
+        "200":
+          description: The work location with its geofence for self check-in / check-out (T-0242); version + 1 when something changed; new punches only. Needs people.employee.write for the whole company. 404 unknown location; 409 `expected_version` STALE_VERSION; 400 `latitude` / `longitude` INVALID_VALUE, `radius_m` OUT_OF_RANGE (50-5000). Audited without coordinates.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkLocation"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags:
+        - people
+      operationId: clearWorkLocationFence
+      parameters:
+        - name: work_location_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: expected_version
+          in: query
+          description: The `version` of the location you read.
+          required: true
+          schema:
+            type: integer
+            format: int32
+      responses:
+        "200":
+          description: The work location without a geofence; it no longer matches self-punches (T-0242). Needs people.employee.write for the whole company. 404 unknown location; 409 `expected_version` STALE_VERSION. Audited.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkLocation"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   # --- employee groups (T-0172) ---
   /v1/people/groups:
     get:
@@ -3691,7 +3760,7 @@ paths:
       operationId: listEmployeeGroups
       responses:
         "200":
-          description: Every employee group of the company, by Arabic name, with its member count today. Needs people.employee.read for the whole company.
+          description: Every employee group of the company, by Arabic name, with its managers and member count today (null when the group reads a PERSONAL company field and the caller lacks people.personal.read). Needs people.employee.read for the whole company.
           content:
             application/json:
               schema:
@@ -3714,7 +3783,7 @@ paths:
         required: true
       responses:
         "201":
-          description: The created group (version 1). Needs people.employee.write for the whole company. 400 on the shape (field paths such as `rules.include[0].conditions[1].ids`) and NOT_FOUND for an id that is not of this company; `manager_employee_id` INACTIVE; `rules` / `people[i].mode` NOT_ALLOWED in a STATIC group; 409 DUPLICATE `name_ar` / `name_en`. Audited.
+          description: The created group (version 1). Needs people.employee.write for the whole company. 400 on the shape (field paths such as `rules.include[0].conditions[1].ids`) and NOT_FOUND for an id that is not of this company; `manager_employee_id` / `extra_manager_ids[i]` INACTIVE; `manager_employee_id` REQUIRED with extra managers; `extra_manager_ids[i]` DUPLICATE, `extra_manager_ids` TOO_MANY; `rules` / `people[i].mode` NOT_ALLOWED in a STATIC group; 403 for a condition on a PERSONAL company field without people.personal.read; 409 DUPLICATE `name_ar` / `name_en`. Audited.
           content:
             application/json:
               schema:
@@ -3738,7 +3807,7 @@ paths:
         required: true
       responses:
         "200":
-          description: Live preview of an unsaved definition, who would be a member today and why (at most 1000 listed, `total` exact). Needs people.employee.read at any scope; only the people the caller may read are listed (`limited`). 400 as for create.
+          description: Live preview of an unsaved definition, who would be a member today and why (at most 1000 listed, `total` exact). Needs people.employee.read at any scope; only the people the caller may read are listed (`limited`). 400 as for create; 403 for a condition on a PERSONAL company field without people.personal.read.
           content:
             application/json:
               schema:
@@ -3763,7 +3832,7 @@ paths:
             format: uuid
       responses:
         "200":
-          description: The group with its rules, named people, manager and member count today. Needs people.employee.read for the whole company. 404 unknown group (also another company's).
+          description: The group with its rules, named people, managers and member count today (null as in the list). Needs people.employee.read for the whole company. 404 unknown group (also another company's).
           content:
             application/json:
               schema:
@@ -3852,7 +3921,7 @@ paths:
             format: uuid
       responses:
         "200":
-          description: The members today, oldest hire first, and why each one is in (at most 1000 listed, `total` exact). Needs people.employee.read at any scope; only the people the caller may read are listed (`limited`). 404 unknown group.
+          description: The members today, oldest hire first, and why each one is in (at most 1000 listed, `total` exact). Needs people.employee.read at any scope; only the people the caller may read are listed (`limited`). 404 unknown group; 403 when the group reads a PERSONAL company field and the caller lacks people.personal.read.
           content:
             application/json:
               schema:
@@ -3956,7 +4025,7 @@ paths:
         required: true
       responses:
         "200":
-          description: "The field; version + 1 when something changed. Needs people.employee.write. 404 unknown field; 409 `expected_version` STALE_VERSION; 400 `field_type` TYPE_LOCKED / `category` CATEGORY_LOCKED (type and category never change); a PERSONAL field needs people.personal.write (403); 409 `options` OPTION_IN_USE (a left-out choice is held by an employee). Audited."
+          description: "The field; version + 1 when something changed. Needs people.employee.write. 404 unknown field; 409 `expected_version` STALE_VERSION; 400 `field_type` TYPE_LOCKED / `category` CATEGORY_LOCKED (type and category never change); a PERSONAL field needs people.personal.write (403); 409 `options` OPTION_IN_USE (a left-out choice is held by an employee); 409 `options` FIELD_USED_BY_GROUP (an employee group reads a left-out choice; the message names the groups). Audited."
           content:
             application/json:
               schema:
@@ -3987,7 +4056,7 @@ paths:
             format: int32
       responses:
         "200":
-          description: "DELETED when nobody held a value, ARCHIVED otherwise (hidden, values kept, can be restored): a value is never lost. Needs people.employee.write. 404 unknown field; 409 `expected_version` STALE_VERSION. Audited."
+          description: "DELETED when nobody held a value, ARCHIVED otherwise (hidden, values kept, can be restored): a value is never lost. Needs people.employee.write. 404 unknown field; 409 `expected_version` STALE_VERSION; 409 `id` FIELD_USED_BY_GROUP while an employee group reads the field (the message names the groups). Audited."
           content:
             application/json:
               schema:
@@ -7221,7 +7290,7 @@ paths:
           required: true
           schema:
             type: string
-            enum: [OVERTIME, EXCUSE, PUNCH_CORRECTION]
+            enum: [OVERTIME, EXCUSE, PUNCH_CORRECTION, PUNCH_LOCATION]
       responses:
         "200":
           description: The policies of the kind.
@@ -7438,6 +7507,209 @@ paths:
                 $ref: "#/components/schemas/EmployeeAttendance"
         default:
           description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  # --- self-punch places (T-0242 slice 1) ---
+  /v1/time/punch-location-groups:
+    get:
+      tags: [time]
+      operationId: listPunchLocationGroups
+      responses:
+        "200":
+          description: The company's location groups by Arabic name. Needs a company-wide `time.attendance.read`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PunchLocationGroupList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags: [time]
+      operationId: createPunchLocationGroup
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PunchLocationGroupInput"
+      responses:
+        "201":
+          description: The group. Needs `time.shift.manage`. 400 `name_ar` / `name_en` INVALID_LENGTH; `location_ids` / `check_in_location_ids` / `check_out_location_ids` REQUIRED / NOT_ALLOWED / TOO_MANY / UNKNOWN_ID. 409 `name_ar` / `name_en` NAME_TAKEN; `name_ar` TOO_MANY. Audited.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PunchLocationGroup"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/time/punch-location-groups/{group_id}:
+    get:
+      tags: [time]
+      operationId: getPunchLocationGroup
+      parameters:
+        - name: group_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The group. Needs a company-wide `time.attendance.read`. 404 unknown id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PunchLocationGroup"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      tags: [time]
+      operationId: updatePunchLocationGroup
+      parameters:
+        - name: group_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PunchLocationGroupInput"
+      responses:
+        "200":
+          description: The changed group; policies that name it read it from the next punch on. Needs `time.shift.manage`. The refusals of create, and 400 `expected_version` REQUIRED; 409 `expected_version` STALE_VERSION. Audited.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PunchLocationGroup"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags: [time]
+      operationId: deletePunchLocationGroup
+      parameters:
+        - name: group_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: expected_version
+          in: query
+          description: The `version` you read.
+          required: true
+          schema:
+            type: integer
+            format: int32
+      responses:
+        "204":
+          description: Deleted. Needs `time.shift.manage`. 409 `id` IN_USE (a location policy names it); 409 `expected_version` STALE_VERSION. Audited.
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/time/employees/{employee_id}/punch-policy:
+    put:
+      tags: [time]
+      operationId: setEmployeePunchPolicy
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PunchPolicyOverrideInput"
+      responses:
+        "200":
+          description: His effective location policy, the one named here whatever the order. Needs `time.shift.manage`. 404 unknown employee; 400 `policy_id` UNKNOWN_ID (not a PUNCH_LOCATION policy of this company); 409 `expected_version` STALE_VERSION (null while he has one, or a number while he has none). Audited with ids only.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EffectivePunchPolicy"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags: [time]
+      operationId: clearEmployeePunchPolicy
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: expected_version
+          in: query
+          description: The `override_version` you read.
+          required: true
+          schema:
+            type: integer
+            format: int32
+      responses:
+        "200":
+          description: His effective location policy, from the order again. Needs `time.shift.manage`. 404 unknown employee or no own policy; 409 `expected_version` STALE_VERSION. Audited.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EffectivePunchPolicy"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/time/employees/{employee_id}/punch-policy/effective:
+    get:
+      tags: [time]
+      operationId: getEffectivePunchPolicy
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The location policy that applies to him now (OVERRIDE, ORDER, DEFAULT or BUILT_IN = blocked), its mode, channels and the fenced places he may punch at. Needs `time.attendance.read` covering him (his own included); 404 unknown or out of reach.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EffectivePunchPolicy"
+        default:
+          description: Any error, in the standard error format.
           content:
             application/json:
               schema:
@@ -10333,6 +10605,31 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PayrollRun"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/summary:
+    get:
+      tags:
+        - payroll
+      operationId: getPayrollRunSummary
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "The summary of a calculated run, read from its stored payslips (T-0244): the totals by group, one line per item, the people and net per payment method, the people in and left out, and the latest LOCKED run of the same legal entity before this month with the change. Integer halalas. Needs payroll.run.read, or to be a party to the run's approval request (its requester, whoever acted on it, whoever it waits for now): then `breakdown_withheld` is true and only the totals and counts are sent (`by_item` and `by_payment_method` empty, `previous` and `change` null). 403 otherwise; 404 unknown run; 409 `status` NOT_CALCULATED for a DRAFT run."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunSummary"
         default:
           description: Any error, in the standard error format.
           content:
@@ -16821,17 +17118,27 @@ components:
           format: uuid
         end_date:
           $ref: "#/components/schemas/CivilDate"
+        event_date:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+          description: |-
+            The date of the event the leave belongs to (T-0178); null when none, and for a private type the reader may
+            not see (then `leave_type_code` is `private`, shown as "إجازة / Leave", and `leave_type_id` the nil uuid).
+            Always sent.
         id:
           type: string
           format: uuid
         leave_type_code:
           type: string
+          description: The type's code; `private` for a private type outside the employee and the holders of `leave.paper.open` (T-0178).
         leave_type_id:
           type: string
           format: uuid
           description: The type version the request was counted with.
         note:
           type: [ string, "null" ]
+          description: The note sent with the request; null for a private type the reader may not see (T-0178).
         paper:
           oneOf:
             - type: "null"
@@ -16853,6 +17160,11 @@ components:
           $ref: "#/components/schemas/CivilDate"
         status:
           $ref: "#/components/schemas/LeaveStatus"
+        warnings:
+          type: array
+          items:
+            type: string
+          description: "`LATE_EXAM_REQUEST`: HR sent it later than the notice of the type (exam: 15 days before). Always sent."
     LeaveRequestInput:
       type: object
       description: A new leave request.
@@ -16865,6 +17177,19 @@ components:
         end_date:
           $ref: "#/components/schemas/CivilDate"
           description: Inclusive; start to end spans at most 366 days.
+        event_date:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+          description: |-
+            The date of the event the leave belongs to (death, birth or expected birth, marriage, exam; T-0178). 400
+            `event_date` REQUIRED for a type with `event_rule` REQUIRED, OUT_OF_RANGE more than a year after the start. With it: `start_date` BEFORE_EVENT, TOO_EARLY (maternity: 4 weeks before),
+            NOT_EVENT_DATE (Iddah), NOT_AFTER_PREVIOUS (an extension or newborn care starts the day after the leave it
+            follows); `end_date` OUTSIDE_EVENT_WINDOW (paternity: 7 days from the birth), MANDATORY_AFTER_BIRTH (maternity
+            covers 42 days from the birth), ABOVE_MAX_DAYS (84 maternity days, or the unpaid extension, per birth);
+            `event_date` NO_MATERNITY, NO_PREVIOUS_LEAVE. Also (T-0178): `leave_type_code` HR_ONLY for a type HR records
+            (`self_service` false) sent by the employee herself; `start_date` NOTICE_TOO_SHORT for a self-sent request
+            inside the type's notice.
         leave_type_code:
           type: string
         note:
@@ -16896,6 +17221,14 @@ components:
       type: string
       description: CANCELLED = withdrawn before it was approved, or taken back by HR afterwards (then with `cancellation`).
       enum: [ PENDING, APPROVED, REJECTED, CANCELLED ]
+    EventRule:
+      type: string
+      description: "Whether a request of a type carries the date of its event (T-0178). NONE: no event date (one sent along is kept, nothing is checked). OPTIONAL: may be given (marriage, exam). REQUIRED: no request without it (death, birth)."
+      enum: [ NONE, OPTIONAL, REQUIRED ]
+    LeaveOrigin:
+      type: string
+      description: "Where a leave type comes from (T-0178). STATUTORY: the labour law, never below its floor. COMPANY: the company's own type."
+      enum: [ STATUTORY, COMPANY ]
     LeaveType:
       type: object
       description: |-
@@ -16964,6 +17297,94 @@ components:
         threshold_years:
           type: [ integer, "null" ]
           format: int32
+        origin:
+          $ref: "#/components/schemas/LeaveOrigin"
+          description: STATUTORY = a type of the labour law, never below its `floor`; COMPANY = the company's own (T-0178). Always sent.
+        event_rule:
+          $ref: "#/components/schemas/EventRule"
+          description: Does a request carry the date of its event (death, birth, marriage, exam)? Always sent.
+        event_window_days:
+          type: [ integer, "null" ]
+          format: int32
+          description: "Every day of a request lies within this many days from the event date (paternity: 7); null = no window."
+        self_service:
+          type: boolean
+          description: false = only HR records it, on behalf of the employee (Iddah); not offered to the employee. Always sent.
+        private:
+          type: boolean
+          description: The type tells a health or family reason; outside the employee and HR its requests show as code `private` ("Leave"). Always sent.
+        min_notice_days:
+          type: integer
+          format: int32
+          description: "A request the employee sends herself starts at least this many days later (exam: 15). Always sent."
+        law_ref:
+          type: [ string, "null" ]
+          description: The article the type comes from, for example `Art. 151(1)`.
+        floor:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/LeaveTypeFloor"
+          description: The law's minimum of a statutory type; a new version below it is refused with `BELOW_STATUTORY_MINIMUM` on the field. Null for a company type.
+    LeaveTypeFloor:
+      type: object
+      description: |-
+        What the labour law gives for a statutory type (T-0178 R9). A version may give more, never less: more days, more
+        pay, working days where the law counts calendar days, no window, no notice.
+      required: [ balance_rule, day_count, annual_days, annual_days_after, threshold_years, pay_tiers, pay_bp, min_days, max_days, min_service_days, gender, paper_after_days, event_window_days, min_notice_days, private ]
+      properties:
+        annual_days:
+          type: [ integer, "null" ]
+          format: int32
+        annual_days_after:
+          type: [ integer, "null" ]
+          format: int32
+        balance_rule:
+          $ref: "#/components/schemas/BalanceRule"
+        day_count:
+          $ref: "#/components/schemas/DayCount"
+          description: "WORKING: the version may not count calendar days."
+        event_window_days:
+          type: [ integer, "null" ]
+          format: int32
+          description: The version's window is at least this, or none.
+        gender:
+          type: [ string, "null" ]
+          description: null = the version may not limit the type to one gender.
+        max_days:
+          type: [ integer, "null" ]
+          format: int32
+          description: The version's maximum is at least this; null = the version may set none.
+        min_days:
+          type: [ integer, "null" ]
+          format: int32
+          description: The version's minimum is at most this (null = 1 day).
+        min_notice_days:
+          type: integer
+          format: int32
+          description: The version asks for at most this notice.
+        min_service_days:
+          type: integer
+          format: int32
+          description: The version asks for at most this much service.
+        paper_after_days:
+          type: [ integer, "null" ]
+          format: int32
+          description: The version asks for a paper after this many days or later (null = it may ask for none).
+        pay_bp:
+          type: integer
+          format: int32
+        pay_tiers:
+          type: [ array, "null" ]
+          items:
+            $ref: "#/components/schemas/PayTier"
+          description: Every day of these tiers is paid at least as well, and the version's tiers hold at least as many days.
+        private:
+          type: boolean
+          description: true = the version stays private.
+        threshold_years:
+          type: [ integer, "null" ]
+          format: int32
+          description: The version's threshold is at most this.
     LeaveTypeList:
       type: object
       required: [ items ]
@@ -17022,6 +17443,26 @@ components:
         threshold_years:
           type: [ integer, "null" ]
           format: int32
+        event_rule:
+          $ref: "#/components/schemas/EventRule"
+          description: |-
+            Omit = as the version in force on `effective_from` (T-0178; the same for the fields below). A
+            statutory type: 400 `BELOW_STATUTORY_MINIMUM` on every field that gives less than its `floor`.
+        event_window_days:
+          type: [ integer, "null" ]
+          format: int32
+          description: 1–366; null = no window. Omit = as the version before.
+        self_service:
+          type: boolean
+        private:
+          type: boolean
+        min_notice_days:
+          type: integer
+          format: int32
+          description: 0–90.
+        law_ref:
+          type: [ string, "null" ]
+          description: 1–60 characters; null = none. Omit = as the version before.
       additionalProperties: false
     Money:
       type: integer
@@ -17036,6 +17477,30 @@ components:
         employee_id:
           type: [ string, "null" ]
           format: uuid
+        requestable_types:
+          type: array
+          items:
+            $ref: "#/components/schemas/RequestableLeaveType"
+          description: |-
+            The types you may ask for yourself today: in force, enabled, not recorded by HR only, and open to you
+            (gender, service). Empty when your user is not linked to an employee. Always sent.
+    RequestableLeaveType:
+      type: object
+      description: A leave type the employee may ask for (T-0178).
+      required: [ code, name_ar, name_en, event_rule, day_count, law_ref ]
+      properties:
+        code:
+          type: string
+        day_count:
+          $ref: "#/components/schemas/DayCount"
+        event_rule:
+          $ref: "#/components/schemas/EventRule"
+        law_ref:
+          type: [ string, "null" ]
+        name_ar:
+          type: string
+        name_en:
+          type: string
     PayTier:
       type: object
       description: "`days` paid at `pay_bp` (10000 = full pay)."
@@ -19603,6 +20068,46 @@ components:
           type: integer
           format: int32
           description: "+1 on every change (fields or manager). Always sent; a manager change names it."
+        fence:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/WorkLocationFence"
+          description: The geofence for self check-in / check-out (T-0242); null = none, so self-punches never match it. Always sent.
+    WorkLocationFence:
+      type: object
+      description: The geofence of a work location (T-0242).
+      required: [latitude, longitude, radius_m]
+      properties:
+        latitude:
+          type: string
+          description: 'Centre, WGS84 degrees as text with 6 decimals, e.g. "24.713600".'
+        longitude:
+          type: string
+          description: 'Centre, WGS84 degrees as text with 6 decimals, e.g. "46.675300".'
+        radius_m:
+          type: integer
+          format: int32
+          description: "50–5000 metres. A punch at exactly this distance is inside."
+    WorkLocationFenceInput:
+      type: object
+      description: Set or move the geofence of a work location.
+      required: [latitude, longitude, radius_m, expected_version]
+      properties:
+        latitude:
+          type: string
+          description: 'WGS84 degrees as text, −90..90, e.g. "24.7136"; more than 6 decimals are rounded to 6.'
+        longitude:
+          type: string
+          description: 'WGS84 degrees as text, −180..180, e.g. "46.6753"; more than 6 decimals are rounded to 6.'
+        radius_m:
+          type: integer
+          format: int32
+          description: "50–5000 metres (the screen proposes 150)."
+        expected_version:
+          type: integer
+          format: int32
+          description: The `version` of the location the person saw.
+      additionalProperties: false
     WorkLocationHeadInput:
       type: object
       description: Set (or with a null `employee_id`, clear) the manager of a work location (T-0236).
@@ -19676,6 +20181,8 @@ components:
         - WORK_LOCATION
         - POSITION
         - MANAGER
+        - UNDER_EMPLOYEE
+        - CUSTOM_FIELD
         - CONTRACT_TYPE
         - SERVICE_MONTHS
         - PROBATION
@@ -19692,12 +20199,18 @@ components:
           items:
             type: string
             format: uuid
-          description: "LEGAL_ENTITY, ORG_UNIT (with its sub-units), WORK_LOCATION, POSITION, MANAGER (the direct manager, employee ids): 1–50 ids of this company."
+          description: "LEGAL_ENTITY, ORG_UNIT (with its sub-units), WORK_LOCATION, POSITION, MANAGER (the direct manager, employee ids), UNDER_EMPLOYEE (employee ids; the person is a member when one of them is above him in the reporting line, at any depth; nobody is under himself): 1–50 ids of this company."
         values:
           type: array
           items:
             type: string
-          description: "CONTRACT_TYPE: FIXED and/or INDEFINITE (of the latest contract)."
+          description: "CONTRACT_TYPE: FIXED and/or INDEFINITE (of the latest contract). CUSTOM_FIELD: 1–100 choice ids of the field; holds when the employee's value holds any of them."
+        field_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "CUSTOM_FIELD: an active SINGLE_CHOICE or MULTI_CHOICE company field (NOT_FOUND unknown or archived, NOT_ALLOWED another type). A PERSONAL field needs people.personal.read (403)."
         min:
           type:
             - integer
@@ -19819,7 +20332,13 @@ components:
             - string
             - "null"
           format: uuid
-          description: The manager of the group, an ACTIVE employee of this company; null = none. He answers a future approval step «group manager».
+          description: The main manager of the group, an ACTIVE employee of this company; null = none. Managers are stored only; they matter where a workflow step or a role scope names them.
+        extra_manager_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: Extra managers beside the main one (≤ 10 ACTIVE employees of this company, each once, never the main manager; only with a main manager).
       additionalProperties: false
     NamedPerson:
       type: object
@@ -19844,6 +20363,7 @@ components:
         - rules
         - people
         - manager
+        - extra_managers
         - member_count
         - version
       properties:
@@ -19870,10 +20390,18 @@ components:
           oneOf:
             - type: "null"
             - $ref: "#/components/schemas/EmployeeRef"
+          description: The main manager.
+        extra_managers:
+          type: array
+          items:
+            $ref: "#/components/schemas/EmployeeRef"
+          description: Extra managers beside the main one, by employee code.
         member_count:
-          type: integer
+          type:
+            - integer
+            - "null"
           format: int64
-          description: Members today. 0 = the group applies to nobody (the screen warns).
+          description: Members today. 0 = the group applies to nobody (the screen warns). Null = a condition reads a PERSONAL company field and the caller lacks people.personal.read.
         version:
           type: integer
           format: int32
@@ -19888,6 +20416,7 @@ components:
         - description
         - kind
         - manager
+        - extra_managers
         - member_count
         - version
       properties:
@@ -19908,10 +20437,18 @@ components:
           oneOf:
             - type: "null"
             - $ref: "#/components/schemas/EmployeeRef"
+          description: The main manager.
+        extra_managers:
+          type: array
+          items:
+            $ref: "#/components/schemas/EmployeeRef"
+          description: Extra managers beside the main one, by employee code.
         member_count:
-          type: integer
+          type:
+            - integer
+            - "null"
           format: int64
-          description: Members today.
+          description: Members today; null as in Group.member_count.
         version:
           type: integer
           format: int32
@@ -24756,7 +25293,7 @@ components:
     TimePolicyKind:
       type: string
       description: "EXCUSE = permission to be away for part of a day or a whole day."
-      enum: [OVERTIME, EXCUSE, PUNCH_CORRECTION]
+      enum: [OVERTIME, EXCUSE, PUNCH_CORRECTION, PUNCH_LOCATION]
     OvertimeRate:
       type: string
       description: "How an overtime hour is paid. NORMAL = 1.5, the legal minimum; DOUBLE = 2; CUSTOM = `multiplier_bp`, at least 1.5."
@@ -24936,6 +25473,14 @@ components:
           oneOf:
             - $ref: "#/components/schemas/PunchCorrectionRules"
             - type: "null"
+        punch_location:
+          oneOf:
+            - $ref: "#/components/schemas/PunchLocationRules"
+            - type: "null"
+          description: "The rules of a PUNCH_LOCATION policy (T-0242). Always sent."
+        is_default:
+          type: boolean
+          description: "PUNCH_LOCATION only: the policy of every employee no policy covers (new hires included); exactly one per company. Always sent."
         employee_count:
           type: integer
           format: int64
@@ -24996,11 +25541,224 @@ components:
             - $ref: "#/components/schemas/PunchCorrectionRules"
             - type: "null"
           description: "Required for PUNCH_CORRECTION, otherwise absent."
+        punch_location:
+          oneOf:
+            - $ref: "#/components/schemas/PunchLocationRules"
+            - type: "null"
+          description: "Required for PUNCH_LOCATION, otherwise absent (T-0242)."
+        is_default:
+          type: [boolean, "null"]
+          description: "PUNCH_LOCATION only. True makes it the default location policy and clears the mark on the one before; false on the default is refused (mark another one instead); absent = unchanged (create: not the default)."
         expected_version:
           type: [integer, "null"]
           format: int32
           description: "Required to change: the `version` you read. Ignored on create."
       additionalProperties: false
+    PunchLocationMode:
+      type: string
+      description: "From where a self-punch is accepted. SCHEDULE = inside the fence of the day's place; ANY_COMPANY_LOCATION = inside any active fence; ANYWHERE = anywhere, outside every fence flagged OUTSIDE_FENCE; BLOCKED = no self-punch; LOCATION_GROUP = inside a fence of the named group."
+      enum: [SCHEDULE, ANY_COMPANY_LOCATION, ANYWHERE, BLOCKED, LOCATION_GROUP]
+    PunchChannel:
+      type: string
+      description: "MOBILE = the phone app; WEB = the browser."
+      enum: [MOBILE, WEB]
+    PunchSide:
+      type: string
+      description: "For which direction a place counts: IN = check-in only, OUT = check-out only, BOTH."
+      enum: [IN, OUT, BOTH]
+    PunchLocationRules:
+      type: object
+      description: The rules of a PUNCH_LOCATION policy (T-0242).
+      required: [mode, channels, location_group_id]
+      properties:
+        mode:
+          $ref: "#/components/schemas/PunchLocationMode"
+        channels:
+          type: array
+          items:
+            $ref: "#/components/schemas/PunchChannel"
+          description: "At least one, each once, unless the mode is BLOCKED. A new policy on the screen starts with MOBILE only."
+        location_group_id:
+          type: [string, "null"]
+          format: uuid
+          description: "The location group: only and always with LOCATION_GROUP."
+      additionalProperties: false
+    PunchLocationGroup:
+      type: object
+      description: A named set of work locations for LOCATION_GROUP policies (T-0242).
+      required: [id, name_ar, name_en, separate_in_out, location_ids, check_in_location_ids, check_out_location_ids, policy_count, version, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name_ar:
+          type: string
+        name_en:
+          type: string
+        separate_in_out:
+          type: boolean
+          description: One list for check-in and another for check-out.
+        location_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: The one list (empty with `separate_in_out`).
+        check_in_location_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: Check-in places (empty without `separate_in_out`).
+        check_out_location_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: Check-out places (empty without `separate_in_out`).
+        policy_count:
+          type: integer
+          format: int64
+          description: Location policies that name it; it cannot be deleted while one does.
+        version:
+          type: integer
+          format: int32
+          description: Send it back as `expected_version` to change or delete it.
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        updated_at:
+          $ref: "#/components/schemas/Timestamp"
+    PunchLocationGroupList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PunchLocationGroup"
+          description: By Arabic name.
+    PunchLocationGroupInput:
+      type: object
+      description: A new location group, or the whole of a changed one.
+      required: [name_ar, name_en, separate_in_out]
+      properties:
+        name_ar:
+          type: string
+          description: "1–100 characters, unique in the company."
+        name_en:
+          type: string
+          description: "1–100 characters, unique in the company."
+        separate_in_out:
+          type: boolean
+        location_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: "Without `separate_in_out`: 1–500 locations; with it: absent or empty."
+        check_in_location_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: "With `separate_in_out`: 1–500 locations; without it: absent or empty."
+        check_out_location_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: "With `separate_in_out`: 1–500 locations; without it: absent or empty."
+        expected_version:
+          type: [integer, "null"]
+          format: int32
+          description: "Required to change: the `version` you read. Ignored on create."
+      additionalProperties: false
+    PunchPolicyOverrideInput:
+      type: object
+      description: Pin one PUNCH_LOCATION policy on one employee, whatever the order.
+      required: [policy_id, expected_version]
+      properties:
+        policy_id:
+          type: string
+          format: uuid
+          description: A PUNCH_LOCATION policy of this company.
+        expected_version:
+          type: [integer, "null"]
+          format: int32
+          description: The `override_version` you read; null when he has no own policy yet.
+      additionalProperties: false
+    PunchPolicySource:
+      type: string
+      description: "Where the effective location policy comes from: OVERRIDE = named for him; ORDER = the first policy in the order that covers him; DEFAULT = the company's default location policy; BUILT_IN = no location policy, nobody punches himself."
+      enum: [OVERRIDE, ORDER, DEFAULT, BUILT_IN]
+    PunchPolicyRef:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+    AllowedPunchLocation:
+      type: object
+      description: A fenced place where the employee may punch himself.
+      required: [id, name_ar, name_en, side, latitude, longitude, radius_m]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name_ar:
+          type: string
+        name_en:
+          type: string
+        side:
+          $ref: "#/components/schemas/PunchSide"
+        latitude:
+          type: string
+          description: Fence centre, WGS84 degrees as text with 6 decimals.
+        longitude:
+          type: string
+        radius_m:
+          type: integer
+          format: int32
+    EffectivePunchPolicy:
+      type: object
+      description: The location policy that applies to one employee now (T-0242).
+      required: [employee_id, policy, source, mode, channels, location_group_id, locations, no_place_today, override_version]
+      properties:
+        employee_id:
+          type: string
+          format: uuid
+        policy:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/PunchPolicyRef"
+          description: Null with BUILT_IN.
+        source:
+          $ref: "#/components/schemas/PunchPolicySource"
+        mode:
+          $ref: "#/components/schemas/PunchLocationMode"
+        channels:
+          type: array
+          items:
+            $ref: "#/components/schemas/PunchChannel"
+        location_group_id:
+          type: [string, "null"]
+          format: uuid
+          description: LOCATION_GROUP only.
+        locations:
+          type: array
+          items:
+            $ref: "#/components/schemas/AllowedPunchLocation"
+          description: "The fenced places he may punch at (ANYWHERE: every fence, used to flag punches outside them). SCHEDULE: the work location on his record until the self-punch slice. Empty for BLOCKED."
+        no_place_today:
+          type: boolean
+          description: True for SCHEDULE without any place for him.
+        override_version:
+          type: [integer, "null"]
+          format: int32
+          description: The version of his own policy (send it to change or remove it); null when he has none.
     TimePolicyOrderInput:
       type: object
       description: The new order of every policy of a kind.
@@ -29896,6 +30654,157 @@ components:
           format: uuid
         totals:
           $ref: "#/components/schemas/RunGroupTotals"
+    RunSummary:
+      type: object
+      description: The summary of one calculated run (T-0244 slice 1). Integer halalas throughout.
+      required:
+        - run_id
+        - month
+        - status
+        - totals
+        - by_item
+        - by_payment_method
+        - counts
+        - previous
+        - change
+        - breakdown_withheld
+      properties:
+        breakdown_withheld:
+          type: boolean
+          description: |-
+            True when the caller reads the run only as a party to its approval request (no `payroll.run.read`): then
+            `by_item` and `by_payment_method` are empty and `previous` and `change` null, as an item or a method held by
+            few people would show what one person is paid. `totals` and `counts` are always sent.
+        by_item:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunColumn"
+          description: |-
+            One line per item (code and kind) of the run, as the run's columns: the amounts of a group add up to
+            that group's total; `employee_count` = the people with the item.
+        by_payment_method:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunSummaryPaymentMethod"
+          description: |-
+            Every payment method, in a fixed order, also with 0 people: the people add up to `counts.included`, the
+            net to `totals.net`.
+        change:
+          oneOf:
+            - $ref: "#/components/schemas/RunSummaryChange"
+              description: This run minus `previous`; null when `previous` is.
+            - type: "null"
+        counts:
+          $ref: "#/components/schemas/RunSummaryCounts"
+        month:
+          type: string
+          description: "`YYYY-MM`."
+        previous:
+          oneOf:
+            - $ref: "#/components/schemas/RunSummaryPrevious"
+              description: The latest LOCKED run of the same legal entity before this month; null for the first one.
+            - type: "null"
+        run_id:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/RunStatus"
+        totals:
+          $ref: "#/components/schemas/RunGroupTotals"
+          description: |-
+            The totals by group: `fixed_pay` + `additions` = `gross`; `gross` − `deductions` = `net`; `employer` =
+            the employer's share. Equal to the run's stored totals.
+    RunSummaryChange:
+      type: object
+      description: This run minus the previous one.
+      required:
+        - gross
+        - deductions
+        - net
+        - included
+        - people_new
+        - people_removed
+        - people_changed
+      properties:
+        deductions:
+          $ref: "#/components/schemas/Money"
+        gross:
+          $ref: "#/components/schemas/Money"
+        included:
+          type: integer
+          format: int64
+          description: People with a payslip now minus then.
+        net:
+          $ref: "#/components/schemas/Money"
+        people_changed:
+          type: integer
+          format: int64
+          description: People in both runs whose net or any item differs (a name joined into another one is no difference).
+        people_new:
+          type: integer
+          format: int64
+          description: People paid now and not in the previous run.
+        people_removed:
+          type: integer
+          format: int64
+          description: People in the previous run and not paid now.
+    RunSummaryCounts:
+      type: object
+      description: How many people the run pays and leaves out.
+      required:
+        - included
+        - left_out
+      properties:
+        included:
+          type: integer
+          format: int64
+          description: People with a payslip in the run (= the run's `employee_count`).
+        left_out:
+          type: integer
+          format: int64
+          description: |-
+            People of the legal entity the run does not pay, with a reason. Always 0 until the reasons are stored
+            on the run (T-0244 slice 7); the field is there already.
+    RunSummaryPaymentMethod:
+      type: object
+      description: The people of a run and the net paid to them by one payment method.
+      required:
+        - method
+        - people
+        - net
+      properties:
+        method:
+          $ref: "#/components/schemas/PaymentMethod"
+          description: "As on the payroll table: whether a bank account is on file today."
+        net:
+          $ref: "#/components/schemas/Money"
+          description: The sum of their net pay.
+        people:
+          type: integer
+          format: int64
+          description: Payslips of people paid so.
+    RunSummaryPrevious:
+      type: object
+      description: The previous locked run of the same legal entity.
+      required:
+        - run_id
+        - month
+        - included
+        - totals
+      properties:
+        included:
+          type: integer
+          format: int64
+          description: Its people with a payslip.
+        month:
+          type: string
+          description: "`YYYY-MM`."
+        run_id:
+          type: string
+          format: uuid
+        totals:
+          $ref: "#/components/schemas/RunGroupTotals"
+          description: Its totals by group, read as this run's.
     RunComparison:
       type: object
       description: This run against the same legal entity's run of the previous month.

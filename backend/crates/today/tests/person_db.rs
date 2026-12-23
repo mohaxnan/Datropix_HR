@@ -235,6 +235,7 @@ impl World {
                 end_date: date(2026, 12, 22),
                 note: None,
                 paper_file_ids: Vec::new(),
+                event_date: None,
             },
         )
         .await

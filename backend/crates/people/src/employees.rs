@@ -1003,6 +1003,9 @@ async fn binds(
     let group = match filter.group_id {
         None => None,
         Some(group) => {
+            // A group on a PERSONAL field is a filter on that field: the same right as the direct
+            // custom-field filter (T-0240).
+            groups::require_personal_right(tx, reader.rights, &[group]).await?;
             let mut members = groups::resolve::resolve(tx, &[group], None, today).await?;
             let members = members
                 .remove(&group)

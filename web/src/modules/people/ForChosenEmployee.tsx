@@ -24,7 +24,11 @@ async function loadOne(client: ApiClient, id: string, mayReadCompany: boolean): 
   const directory = await loadEmployeeDirectory(client, { mayReadCompany, activeOnly: false });
   const known = directory.data?.items.find((employee) => employee.id === id);
   if (known) return { response: directory.response, data: known };
-  return peopleApi.getEmployee(client, id);
+  // The full file has other shapes for some list fields (birth date): only what the list and the file share.
+  const one = await peopleApi.getEmployee(client, id);
+  if (!one.data) return one;
+  const { employee_code, full_name_ar, full_name_en, status } = one.data;
+  return { response: one.response, data: { id, employee_code, full_name_ar, full_name_en, status } };
 }
 
 /**

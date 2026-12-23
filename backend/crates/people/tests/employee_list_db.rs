@@ -498,6 +498,7 @@ async fn every_new_filter_finds_its_people() {
                 },
             ],
             manager_employee_id: None,
+            extra_manager_ids: Vec::new(),
         },
     )
     .await

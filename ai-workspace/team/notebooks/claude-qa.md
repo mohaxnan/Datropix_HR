@@ -9,6 +9,13 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-22 (newest): worktree qa-q592. #592 T-0178 S1 server (statutory leave types, event date, floor, private types,
+  0073) @ c28707b2: APPROVE (conditional merge gate), NOT merged (orch merges). Gate: #607 (0072) merges -> builder merges main
+  -> rust + ci-gate green with the 5 new leave_db tests + law/events unit tests visibly run; claude-db 0073 + claude-security
+  (private types) sign-offs. Release condition: attendance roster/sheet/report still show private codes (issue 2026-12-21_1800)
+  -> card P1 before S4 web. q592-1..8 -> T-0116. Review reports/reviews/2026-12-22_claude-qa_PR592_T-0178-s1.md.
+  LESSON: a "per event" cap must use the same event-matching rule as the rules that follow it (exact date vs window);
+  a floor on numbers is not enough when a rule switch (event_rule NONE) turns the protective checks off.
 - 2026-12-21 (newest): worktree qa-pr584. #584 T-0238 web slice 2 @ 6262745b: CHANGES REQUESTED, not merged. B1 isolation:
   `fieldDefinitions.ts` caches per ApiClient only; one client per app + in-place `switchCompany` → company A's field
   definitions used in company B ≤5 min (probe reproduced). Rest OK (required on add, T-0241 card, personal rights, 20 cap,
@@ -1491,3 +1498,18 @@
 - 2026-12-21 PR #577 (T-0238 web: custom fields) @ 2f40333b: APPROVE + merged (1ad56ce6); card → done; q577-1..3.
   Lesson: for a list that sends a capped parameter (here 20 custom columns), check what the screen shows for the part
   past the cap — a silent «not recorded» column looks like missing data.
+- 2026-12-21: #581 (T-0239) APPROVE + merged `6aa56478`; #595 (T-0243 W1–W3) CHANGES REQUESTED — web typecheck vs
+  RecordedDate `birth_date` (mock :76, listCells :117); re-check item 1 only, then merge. Lessons: a branch checked out in
+  another worktree → merge on a new local branch and `git push origin HEAD:refs/heads/<branch>`; Bash calls >180 s are
+  moved to the background — poll in short sleeps; `gh` may fail on DNS right after a merge succeeded, so check state first.
+- 2026-12-21: review PR #593 (T-0240 groups slice 2) → CHANGES REQUESTED: personal-field group reachable through
+  the employee-list `group_id` filter and the approvals audience preview (no `people.personal.read` check). Lesson:
+  when a slice adds a permission-gated criterion, grep EVERY caller of the shared resolver, not only the new endpoints.
+- 2026-12-21 (resume): #595 re-check closed (RecordedDate + q595-1) → APPROVE, merged `86da94f0`.
+- 2026-12-21/22: PR #593 re-check → APPROVE, merged `eb916654` (main merged locally first; one flaky node test
+  `custodySteps.test.tsx` re-run with `gh run rerun --failed` only after the whole run completed). GitHub refuses
+  `gh pr review --approve` on our own-account PRs: record the verdict as a PR comment instead.
+- 2026-12-22 PR #605 (T-0244 S1 web: run summary panel) one round **APPROVE** on `2f186f92`; main merged locally → `091bdebe`
+  (noreply), CI green, merged `7e484d69`. vitest runSummary + payRunTable 40/40, tsc clean. Withheld breakdown: server empties it AND the web
+  never renders items/methods/comparison when `breakdown_withheld`; 403 → panel absent. Backlog q605-1..5. Review:
+  `reports/reviews/PR-605_T-0244-S1-web_review.md`.

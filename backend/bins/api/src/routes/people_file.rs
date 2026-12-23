@@ -17,6 +17,7 @@ use people::employment_changes::{
     EmploymentChange, EmploymentChangeInput, EmploymentChangeList, EmploymentChangePage,
     EmploymentChangeStatus,
 };
+use people::fences::WorkLocationFenceInput;
 use people::home::{EmployeeHome, EmployeeHomeInput};
 use people::qualifications::{Qualification, QualificationInput, QualificationList};
 use people::work_locations::{
@@ -602,6 +603,65 @@ pub async fn set_work_location_head(
             &input,
         )
         .await?,
+    ))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct WorkLocationVersionQuery {
+    /// The `version` of the location you read.
+    pub expected_version: i32,
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/people/work-locations/{work_location_id}/fence",
+    tag = "people",
+    operation_id = "setWorkLocationFence",
+    params(WorkLocationPath),
+    request_body = WorkLocationFenceInput,
+    responses(
+        (status = 200, description = "The work location with its geofence for self check-in / check-out (T-0242); version + 1 when something changed; new punches only. Needs people.employee.write for the whole company. 404 unknown location; 409 `expected_version` STALE_VERSION; 400 `latitude` / `longitude` INVALID_VALUE, `radius_m` OUT_OF_RANGE (50-5000). Audited without coordinates.", body = WorkLocation),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn set_work_location_fence(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<WorkLocationPath>,
+    ApiJson(input): ApiJson<WorkLocationFenceInput>,
+) -> Result<ApiJson<WorkLocation>, ApiError> {
+    let caller = caller(&state, principal);
+    let id = path.work_location_id;
+    Ok(ApiJson(
+        people::fences::set_fence(&ctx(&state, &caller), &meta, id, &input).await?,
+    ))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/v1/people/work-locations/{work_location_id}/fence",
+    tag = "people",
+    operation_id = "clearWorkLocationFence",
+    params(WorkLocationPath, WorkLocationVersionQuery),
+    responses(
+        (status = 200, description = "The work location without a geofence: it no longer matches self-punches (T-0242). Needs people.employee.write for the whole company. 404 unknown location; 409 `expected_version` STALE_VERSION. Audited.", body = WorkLocation),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn clear_work_location_fence(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<WorkLocationPath>,
+    ApiQuery(query): ApiQuery<WorkLocationVersionQuery>,
+) -> Result<ApiJson<WorkLocation>, ApiError> {
+    let caller = caller(&state, principal);
+    let (id, version) = (path.work_location_id, query.expected_version);
+    Ok(ApiJson(
+        people::fences::clear_fence(&ctx(&state, &caller), &meta, id, version).await?,
     ))
 }
 

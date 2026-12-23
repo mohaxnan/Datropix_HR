@@ -241,6 +241,7 @@ export function createGroupsHandlers(people: PeopleDb): RequestHandler[] {
     description: group.description,
     kind: group.kind,
     manager: employee(group.manager_employee_id),
+    extra_managers: [],
     member_count: count(group),
     version: group.version,
   });

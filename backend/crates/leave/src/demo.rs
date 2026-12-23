@@ -173,6 +173,7 @@ fn request(
         end_date: CivilDate::from_naive(end),
         note: None,
         paper_file_ids: Vec::new(),
+        event_date: None,
     }
 }
 

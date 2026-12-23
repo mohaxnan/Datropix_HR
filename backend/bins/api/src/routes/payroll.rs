@@ -28,6 +28,7 @@ use payroll::runs::{
     EntryKind, PayrollRun, PayrollRunInput, PayrollRunPage, RunEntriesInput, RunEntry,
     RunEntryInput, RunEntryList, RunEntryUpdate, RunFilter, RunStatus,
 };
+use payroll::summary::RunSummary;
 use payroll::wps::{WpsFile, WpsFileInput};
 use serde::Deserialize;
 use utoipa::IntoParams;
@@ -1035,6 +1036,28 @@ pub async fn get_payroll_comparison(
     let caller = caller(&state, principal);
     Ok(ApiJson(
         payroll::payslips::comparison(&module(&state), &caller, path.run_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/payroll/runs/{run_id}/summary",
+    tag = "payroll",
+    operation_id = "getPayrollRunSummary",
+    params(PayrollRunPath),
+    responses(
+        (status = 200, description = "The summary of a calculated run, read from its stored payslips (T-0244): the totals by group, one line per item, the people and net per payment method, the people in and left out, and the latest LOCKED run of the same legal entity before this month with the change. Integer halalas. Needs payroll.run.read, or to be a party to the run's approval request (its requester, whoever acted on it, whoever it waits for now): then `breakdown_withheld` is true and only the totals and counts are sent (`by_item` and `by_payment_method` empty, `previous` and `change` null). 403 otherwise; 404 unknown run; 409 `status` NOT_CALCULATED for a DRAFT run.", body = RunSummary),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_payroll_run_summary(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<PayrollRunPath>,
+) -> Result<ApiJson<RunSummary>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        payroll::summary::summary(&module(&state), &caller, path.run_id).await?,
     ))
 }
 
