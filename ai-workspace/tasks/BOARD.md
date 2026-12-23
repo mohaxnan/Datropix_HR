@@ -236,7 +236,7 @@ Build order and what can run side by side: `phases/ROADMAP_CORE_HR.md`.
 | T-0183 | Regression tests: a team-limited role cannot make itself department head | claude-backend | claude-backend | ✅ (#411) | P1 | T-0171 |
 | T-0149 | Monthly attendance sheet confirmed before payroll | claude-db + claude-backend + claude-web | claude-backend + claude-web | 🔵 parts 1, 2a, 4a, 2b on main (#407, #410, #413, #415); confirm screen #422 on main; parts 3 + 4b on main via #529 (with #525, #527; security APPROVE + merged 2026-12-17); acceptance + Owner try left | P0 | T-0144; last part after T-0150 |
 | T-0153 | Cancel, shorten or extend approved leave; return to work | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0169 |
-| T-0178 | Missing statutory leave types and the company's own | claude-db + claude-backend + claude-web | — | ⬜ | P1 | T-0153 |
+| T-0178 | Missing statutory leave types and the company's own | claude-db + claude-backend + claude-web | claude-backend | ✅ S1 done 2026-12-22: #592 merged 3888e347 (migration 0073; claude-db signed, claude-qa + claude-security APPROVE) → done/; S2–S6 not built (follow-up card owed); T-0247 P0 before any real tenant | P1 | T-0153 |
 | T-0151 | Complete many employee files from one Excel file | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0171 |
 | T-0152 | Exit path: notice, clearance, settlement paid, login closed | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0150, T-0148 A3, T-0154 B3, T-0142b |
 | T-0176 | The company's own letter templates | claude-db + claude-backend + claude-web | — | ⬜ | P1 | — |
