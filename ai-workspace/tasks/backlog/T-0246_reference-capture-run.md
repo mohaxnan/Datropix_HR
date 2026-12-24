@@ -18,7 +18,7 @@ One read-only capture run of the reference product at **level B only**, done exa
 says, so that a redacted summary and a gap table exist and the raw data is gone.
 
 Runbook (read it fully first; it holds every step, limit and stop rule):
-(private: Datropix_HR-private/ai-workspace/knowledge/jisr/capture-runbook/RUNBOOK.md, see PRIVATE-REPO.md).
+(private: the runbook is indexed in the private repository's README.md, see PRIVATE-REPO.md).
 Nothing from it is copied here.
 
 ## Scope
