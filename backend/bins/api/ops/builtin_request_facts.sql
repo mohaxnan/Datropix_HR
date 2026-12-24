@@ -26,6 +26,7 @@
 -- A payroll request sent before T-0185 has no gross_total / deduction_total: both are listed for it.
 -- A loan request sent before T-0194 has no first_month: that alone is not listed; a wrong month is.
 -- A loan change keeps what its approver was shown in its own record (`payload.facts`, T-0193; older ones have none).
+-- A leave of a private type version carries `leave_type_code` = 'private' (T-0178 R8, T-0248 s592-5): compared so.
 -- A new built-in type must be added to `record` (test: permission_matrix.rs).
 WITH record AS (
     SELECT 'loan' AS type_code, id, approval_request_id,
@@ -47,8 +48,11 @@ WITH record AS (
                               'gross_total', gross_total, 'deduction_total', deduction_total, 'net_total', net_total)
     FROM payroll_runs
     UNION ALL
-    SELECT 'leave', id, approval_request_id, jsonb_build_object('leave_type_code', leave_type_code, 'days', days)
-    FROM leave_requests
+    SELECT 'leave', r.id, r.approval_request_id,
+           jsonb_build_object('leave_type_code', CASE WHEN t.private THEN 'private' ELSE r.leave_type_code END,
+                              'days', r.days)
+    FROM leave_requests r
+    JOIN leave_types t ON t.tenant_id = r.tenant_id AND t.id = r.leave_type_id
     UNION ALL
     SELECT 'attendance_correction', id, approval_request_id, jsonb_build_object('work_date', work_date)
     FROM time_corrections

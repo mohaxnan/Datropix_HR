@@ -14,11 +14,14 @@
 //! date and the leaves of the same birth or death are checked by [`crate::events`]. A private type shows as code
 //! `private` to every reader outside the employee and the holders of `leave.paper.open` (the circle of the paper),
 //! also in the facts of its approval request.
+//!
+//! T-0248: a type with `max_days_per_year` refuses a request above it (`end_date` ABOVE_YEARLY_LIMIT, per calendar year);
+//! a private type on behalf of an employee needs the circle of her paper (403 before any rule that reads her leaves).
 
 use access::Caller;
 use approvals::requests::SubmitInput;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use db::TenantTx;
 use kernel::{AppError, CivilDate, ErrorCode, PageInfo, PageRequest, Timestamp};
 use people::directory::EmployeeFacts;
@@ -275,6 +278,17 @@ pub async fn submit(
         .await?
         .filter(|t| t.enabled)
         .ok_or_else(|| invalid("leave_type_code", "NOT_FOUND"))?;
+    // T-0248 s592-6: a private type (any version private, as the masking reads it) on behalf of an employee only
+    // inside the circle of her paper (`leave.paper.open` on her). Before every rule that reads her other leaves, so
+    // the answer never tells whether one exists (NO_PREVIOUS_LEAVE): one 403 for every private type.
+    if on_behalf {
+        let mut view = PrivateLeave::load(&mut tx).await?;
+        if (leave_type.private || view.is_private(&leave_type.code))
+            && !view.sees(&mut tx, caller, employee.id).await?
+        {
+            return Err(access::AccessDenied.into());
+        }
+    }
     check_employment(&employee, &leave_type, start, end)?;
     if !on_behalf
         && !leave_type.self_service
@@ -306,6 +320,9 @@ pub async fn submit(
     }
     if leave_type.max_days.is_some_and(|max| days > i64::from(max)) {
         return Err(invalid("end_date", "ABOVE_MAX_DAYS"));
+    }
+    if let Some(limit) = leave_type.max_days_per_year {
+        check_yearly_limit(&mut tx, employee.id, &leave_type, start, end, limit).await?;
     }
     if let Some(event) = event_date {
         events::check_related(
@@ -505,6 +522,61 @@ pub(crate) struct CountedDays {
     pub calendar: i64,
     pub working: i64,
     pub days: i64,
+}
+
+/// R10 (T-0248): at most `limit` counted days of the type per calendar year, the employee's PENDING and APPROVED
+/// requests of the code with this one. A request that crosses 31 December counts the days of each year in that year
+/// (such a part is counted again with the day count of the version the new request reads). 400 `end_date`
+/// ABOVE_YEARLY_LIMIT; the message tells the days left in that year (no personal data).
+async fn check_yearly_limit(
+    tx: &mut TenantTx,
+    employee_id: Uuid,
+    leave_type: &LeaveType,
+    start: NaiveDate,
+    end: NaiveDate,
+    limit: i32,
+) -> Result<(), AppError> {
+    for year in start.year()..=end.year() {
+        let first = NaiveDate::from_ymd_opt(year, 1, 1).ok_or_else(AppError::internal)?;
+        let last = NaiveDate::from_ymd_opt(year, 12, 31).ok_or_else(AppError::internal)?;
+        let rows: Vec<(NaiveDate, NaiveDate, i32)> = sqlx::query_as(
+            "SELECT start_date, end_date, days FROM leave_requests \
+             WHERE tenant_id = $1 AND employee_id = $2 AND leave_type_code = $3 \
+               AND status IN ('PENDING', 'APPROVED') AND start_date <= $5 AND end_date >= $4",
+        )
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(employee_id)
+        .bind(&leave_type.code)
+        .bind(first)
+        .bind(last)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(query_failed("read the leaves of one year"))?;
+        let mut held = 0_i64;
+        for (from, to, days) in rows {
+            held += if from >= first && to <= last {
+                i64::from(days)
+            } else {
+                counted_days(tx, leave_type.day_count, from.max(first), to.min(last))
+                    .await?
+                    .days
+            };
+        }
+        let wanted = counted_days(tx, leave_type.day_count, start.max(first), end.min(last))
+            .await?
+            .days;
+        if held + wanted > i64::from(limit) {
+            let left = (i64::from(limit) - held).max(0);
+            return Err(AppError {
+                code: ErrorCode::ValidationFailed,
+                message: format!(
+                    "The yearly limit of this leave type leaves {left} days in {year}."
+                ),
+                details: vec![field_error("end_date", "ABOVE_YEARLY_LIMIT")],
+            });
+        }
+    }
+    Ok(())
 }
 
 async fn taken_before(tx: &mut TenantTx, employee_id: Uuid, code: &str) -> Result<bool, AppError> {

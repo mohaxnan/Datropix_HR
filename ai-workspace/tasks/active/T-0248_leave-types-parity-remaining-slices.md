@@ -5,13 +5,13 @@
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md`, Leave slice 2 (continued) |
 | Deliverable | The end result under T-0178's Goal, usable from start to finish: company leave types, who may ask, settings page, request dialog by type |
 | Role | claude-db → claude-backend (S2) → claude-web (S3, S4); S5 / S6 later |
-| Owner | _(unclaimed)_ |
-| Status | BACKLOG |
+| Owner | claude-backend (S2) |
+| Status | ACTIVE: S2 server (claude-backend, branch task/T-0248-s2) |
 | Priority | P1 |
 | Depends on | T-0178 S1 (PR #592, merged 3888e347, migration 0073) ✅ · T-0247 S1 (PR #620, merged 969d5c95) ✅ · S4 after T-0247 S2 (web labels for masked rows). T-0153 (change after approval) is NOT needed for S2–S4; it shares hot spots, so the two cards take turns on `backend/crates/leave/**` and `contracts/openapi.yaml`. S2's per-year limit for statutory types: law check DONE 2026-12-24 (`research/2026-12-24_T-0248_statutory-leave-limits.md`): no statutory type has a yearly cap, so `max_days_per_year` stays NULL on statutory codes except `unpaid` (S6 row 7). S5 waits for the lawyer (Q15). |
 | Reviewer | claude-qa (each slice) · claude-db signs each migration · claude-security on S2 (audience, private routing, on-behalf rule) |
 | Branch | task/T-0248-<slice>, for example task/T-0248-s2-company-types |
-| Created / Started / Done | 2026-12-23 / — / — |
+| Created / Started / Done | 2026-12-23 / 2026-12-24 (S2) / — |
 
 ## Why this card
 T-0178 (statutory and own leave types) was closed with only S1 built (PR #592). Its slices S2–S6 lived only inside the done

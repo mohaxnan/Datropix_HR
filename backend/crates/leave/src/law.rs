@@ -161,6 +161,9 @@ pub mod codes {
     pub const IDDAH: &str = "iddah";
     pub const IDDAH_SHORT: &str = "iddah_short";
     pub const IDDAH_UNPAID: &str = "iddah_unpaid";
+    /// Unpaid leave (Art. 116): the only statutory type that may take a yearly limit (`max_days_per_year`), because
+    /// the employer agrees to each one (`research/2026-12-24_T-0248_statutory-leave-limits.md`).
+    pub const UNPAID: &str = "unpaid";
     /// The code every reader outside the employee and HR sees for a private type (R8).
     pub const PRIVATE: &str = "private";
 }
@@ -543,6 +546,9 @@ pub struct VersionTerms<'a> {
     pub event_window_days: Option<i32>,
     pub min_notice_days: i32,
     pub private: bool,
+    pub event_rule: EventRule,
+    pub self_service: bool,
+    pub max_days_per_year: Option<i32>,
 }
 
 /// The statutory floor (T-0178 R9): the fields of `terms` that are less than the law gives for `code`, each to be
@@ -550,7 +556,9 @@ pub struct VersionTerms<'a> {
 /// the law or more. A company may give more days and more pay, count working days where the law counts calendar
 /// days, drop a window or a notice, and keep a type for HR to record (`self_service` false). It may not lower days or
 /// pay, ask for more service, narrow the gender, ask for a paper the law does not ask for, shorten a window, lengthen
-/// a notice, switch the type off, or show a private type to everyone.
+/// a notice, switch the type off, show a private type to everyone, drop the event date the law counts from
+/// (REQUIRED, T-0248 q592-2), open a type only HR records to the employee (Iddah, R6, q592-3), or set a yearly limit
+/// on a type the law grants per event (every statutory code except `unpaid`, T-0248 S2).
 pub fn below_floor(code: &str, terms: &VersionTerms<'_>) -> Vec<&'static str> {
     let Some(law) = statutory(code) else {
         return Vec::new();
@@ -610,6 +618,15 @@ pub fn below_floor(code: &str, terms: &VersionTerms<'_>) -> Vec<&'static str> {
     }
     if law.private && !terms.private {
         fields.push("private");
+    }
+    if law.event_rule == EventRule::Required && terms.event_rule != EventRule::Required {
+        fields.push("event_rule");
+    }
+    if !law.self_service && terms.self_service {
+        fields.push("self_service");
+    }
+    if terms.max_days_per_year.is_some() && law.code != codes::UNPAID {
+        fields.push("max_days_per_year");
     }
     fields
 }
@@ -1602,6 +1619,9 @@ mod tests {
             event_window_days: one.event_window_days,
             min_notice_days: one.min_notice_days,
             private: one.private,
+            event_rule: one.event_rule,
+            self_service: one.self_service,
+            max_days_per_year: None,
         }
     }
 
@@ -1751,6 +1771,52 @@ mod tests {
             }),
             ["pay_bp", "max_days"]
         );
+        // T-0248 q592-2: the event date the law counts from stays REQUIRED.
+        for code in ["maternity", "iddah", "paternity"] {
+            assert_eq!(
+                below(code, &|t| t.event_rule = EventRule::None),
+                ["event_rule"],
+                "{code}"
+            );
+            assert_eq!(
+                below(code, &|t| t.event_rule = EventRule::Optional),
+                ["event_rule"],
+                "{code}"
+            );
+        }
+        assert_eq!(
+            below("marriage", &|t| t.event_rule = EventRule::None),
+            Vec::<&str>::new()
+        );
+        assert_eq!(
+            below("annual", &|t| t.event_rule = EventRule::Required),
+            Vec::<&str>::new()
+        );
+        // T-0248 q592-3: the Iddah types stay with HR (R6); another type may still become HR-only (Q-L5 open).
+        for code in ["iddah", "iddah_short", "iddah_unpaid"] {
+            assert_eq!(
+                below(code, &|t| t.self_service = true),
+                ["self_service"],
+                "{code}"
+            );
+        }
+        assert_eq!(
+            below("maternity", &|t| t.self_service = false),
+            Vec::<&str>::new()
+        );
+        // T-0248 S2: a yearly limit only on unpaid leave (Art. 116); every other statutory leave is per event.
+        assert_eq!(
+            below("unpaid", &|t| t.max_days_per_year = Some(20)),
+            Vec::<&str>::new()
+        );
+        for one in default_types().iter().filter(|one| one.code != "unpaid") {
+            assert_eq!(
+                below(one.code, &|t| t.max_days_per_year = Some(366)),
+                ["max_days_per_year"],
+                "{}",
+                one.code
+            );
+        }
         // A code that is not statutory has no floor.
         assert_eq!(
             below_floor("co_event_day", &law("unpaid")),
