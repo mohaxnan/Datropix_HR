@@ -23,7 +23,7 @@ use ring::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair};
 use serde_json::{Value, json};
 use url::Url;
 
-use crate::config::{ClientCredentials, IdentityConfig, Secret};
+use crate::config::{ClientCredentials, ClientKinds, IdentityConfig, Secret};
 
 pub const REALM: &str = "datropix";
 pub const LOGIN_CLIENT: &str = "datropix-api";
@@ -171,6 +171,7 @@ impl FakeKeycloak {
             },
             redirect_uri: Url::parse(REDIRECT_URI).unwrap(),
             web_origin: WEB_ORIGIN.into(),
+            client_kinds: ClientKinds::web_only(LOGIN_CLIENT),
         }
     }
 

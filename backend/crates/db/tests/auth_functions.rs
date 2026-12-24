@@ -167,7 +167,12 @@ async fn auth_resolve_session_returns_user_tenant_expiry_only_for_a_live_session
         .fetch_one(&mut *tx)
         .await
         .unwrap();
-    assert_eq!(column_names(&row), ["user_id", "tenant_id", "expires_at"]);
+    assert_eq!(
+        column_names(&row),
+        ["user_id", "tenant_id", "expires_at", "client_kind"]
+    );
+    // T-0245: a row written without a kind (a session from before 0075) reads as WEB.
+    assert_eq!(row.get::<String, _>("client_kind"), "WEB");
     assert_eq!(row.get::<Uuid, _>("user_id"), a.user_id);
     assert_eq!(row.get::<Uuid, _>("tenant_id"), a.id);
 

@@ -451,6 +451,14 @@ Open point **O-K4** below.
 - Exploit-level detail of the misconfiguration paths behind KC-2b … KC-6 and KC-12 is kept in the private companion
   repo (PRIVATE-REPO.md), not here.
 
+*Note T-0245 (2026-12-21) — client kind per session.* Each of our sessions records which client it was opened
+through (`sessions.client_kind`: `WEB` / `MOBILE_APP`, migration 0075). The server takes it at sign-in from the OIDC
+client the ID token was checked against (`aud` / `azp`), through a configured client id → kind map; a client id with
+no kind opens no session (fail closed). It is never read from a request header, query or body, a company switch keeps
+it, and sessions from before 0075 are `WEB` (the kind with fewer rights). Handlers read it from the request's session
+(`api::auth::SessionClient`). Until the Phase 5 app has its own OIDC client, only the web login client is mapped, so
+no `MOBILE_APP` session can be created outside tests. Closes the T-0242 security findings F1 / F2 on the server side.
+
 ## Alternatives considered
 - **Build identity ourselves (ADR-0002 A2 + ADR-0013 A1 as accepted)** — rejected by the Owner's direction: most
   security-critical code to own and maintain; Keycloak already does it.

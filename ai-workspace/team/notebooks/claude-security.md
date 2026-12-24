@@ -915,3 +915,8 @@
 - Attendance views are a separate card (another claude-security instance); they must merge before S4 or pilot data.
 - Lesson: when masking a record, list EVERY field a writer other than the data subject can fill (free text, audit,
   facts, error codes), not only the coded fields: a free-text note written by HR is a channel the subject never chose.
+
+## 7g. 2026-12-24 — PR #625 T-0245 session client kind
+- APPROVED @ 601063ff (comment 8042172200); merged locally → main 4e371d7e; card done; backlog H-0245-1..3 in T-0116.
+- Lesson: for "who is the client" facts, check (1) source = server config tied to the validated token audience,
+  (2) column INSERT-only for the definer role, (3) session switch copies it, (4) default = lesser-rights value.
