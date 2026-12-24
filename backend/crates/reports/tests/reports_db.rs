@@ -1621,6 +1621,7 @@ async fn private_leave_types_stay_out_of_the_managers_reports() {
             private: Some(true),
             min_notice_days: None,
             law_ref: None,
+            max_days_per_year: None,
         },
     )
     .await

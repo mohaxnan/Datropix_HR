@@ -17194,7 +17194,9 @@ components:
             covers 42 days from the birth), ABOVE_MAX_DAYS (84 maternity days, or the unpaid extension, per birth);
             `event_date` NO_MATERNITY, NO_PREVIOUS_LEAVE. Also (T-0178): `leave_type_code` HR_ONLY for a type HR records
             (`self_service` false) sent by the employee herself; `start_date` NOTICE_TOO_SHORT for a self-sent request
-            inside the type's notice.
+            inside the type's notice. T-0248: `end_date` ABOVE_YEARLY_LIMIT above the type's `max_days_per_year` (the
+            message tells the days left in that year); 403 for a private type sent on behalf of an employee by a caller
+            without `leave.paper.open` on her.
         leave_type_code:
           type: string
         note:
@@ -17325,6 +17327,13 @@ components:
         law_ref:
           type: [ string, "null" ]
           description: The article the type comes from, for example `Art. 151(1)`.
+        max_days_per_year:
+          type: [ integer, "null" ]
+          format: int32
+          description: |-
+            At most this many counted days of the type per calendar year, PENDING and APPROVED requests together; a request
+            that crosses 31 December counts its days in each year. Null = no yearly limit. Of the statutory types only
+            `unpaid` may have one (T-0248). Always sent.
         floor:
           oneOf:
             - type: "null"
@@ -17335,7 +17344,7 @@ components:
       description: |-
         What the labour law gives for a statutory type (T-0178 R9). A version may give more, never less: more days, more
         pay, working days where the law counts calendar days, no window, no notice.
-      required: [ balance_rule, day_count, annual_days, annual_days_after, threshold_years, pay_tiers, pay_bp, min_days, max_days, min_service_days, gender, paper_after_days, event_window_days, min_notice_days, private ]
+      required: [ balance_rule, day_count, annual_days, annual_days_after, threshold_years, pay_tiers, pay_bp, min_days, max_days, min_service_days, gender, paper_after_days, event_window_days, min_notice_days, private, event_rule, self_service, max_days_per_year_allowed ]
       properties:
         annual_days:
           type: [ integer, "null" ]
@@ -17390,6 +17399,15 @@ components:
           type: [ integer, "null" ]
           format: int32
           description: The version's threshold is at most this.
+        event_rule:
+          $ref: "#/components/schemas/EventRule"
+          description: REQUIRED = the version keeps the event date required (T-0248 q592-2).
+        self_service:
+          type: boolean
+          description: false = the version stays recorded by HR only (Iddah, R6; T-0248 q592-3).
+        max_days_per_year_allowed:
+          type: boolean
+          description: "false = the version may set no `max_days_per_year`: the law grants the type per event (T-0248)."
     LeaveTypeList:
       type: object
       required: [ items ]
@@ -17468,6 +17486,12 @@ components:
         law_ref:
           type: [ string, "null" ]
           description: 1–60 characters; null = none. Omit = as the version before.
+        max_days_per_year:
+          type: [ integer, "null" ]
+          format: int32
+          description: |-
+            1–366 counted days per calendar year; null = no yearly limit. Omit = as the version before. A statutory type
+            other than `unpaid`: 400 `BELOW_STATUTORY_MINIMUM` (T-0248).
       additionalProperties: false
     Money:
       type: integer

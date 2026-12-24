@@ -265,6 +265,7 @@ async fn version(w: &World, code: &str, from: CivilDate, private: bool) {
         private: Some(private),
         min_notice_days: None,
         law_ref: None,
+        max_days_per_year: None,
     };
     leave::types::create_version(
         &w.leave,
@@ -537,32 +538,17 @@ async fn balances_and_cancellation_follow_the_circle() {
     .unwrap();
     assert_eq!(adjusted.leave_type_code, "annual");
 
-    // B13: Iddah asked on her behalf by HR outside the circle answers `private`.
+    // B13 (T-0248 s592-6): HR outside the circle may not ask for Iddah on her behalf at all; HR inside it may.
     let death = date(2026, 12, 1);
-    let requested = leave::requests::submit(
-        &w.leave,
-        &hr_outside,
-        &meta,
-        &LeaveRequestInput {
-            employee_id: Some(w.her_employee),
-            leave_type_code: "iddah".into(),
-            start_date: death,
-            end_date: CivilDate::from_naive(death.as_naive() + chrono::Duration::days(129)),
-            note: Some("synthetic private reason".into()),
-            paper_file_ids: Vec::new(),
-            event_date: Some(death),
-        },
-    )
-    .await
-    .unwrap();
-    assert_eq!(
-        (
-            requested.leave_type_code.as_str(),
-            requested.event_date,
-            requested.note.as_deref()
-        ),
-        ("private", None, None)
-    );
+    let iddah = iddah_input(&w, death);
+    let error = leave::requests::submit(&w.leave, &hr_outside, &meta, &iddah)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    let requested = leave::requests::submit(&w.leave, &caller(&w.hr), &meta, &iddah)
+        .await
+        .unwrap();
+    assert_eq!(requested.leave_type_code, "iddah");
     // A1: the list stays masked for the manager.
     let listed = leave::requests::list(
         &w.leave,
@@ -634,6 +620,118 @@ async fn balances_and_cancellation_follow_the_circle() {
         !params.contains("dialysis") && !params.contains("leave_type"),
         "{params}"
     );
+}
+
+/// Iddah for her from the day of the death, 130 days.
+fn iddah_input(w: &World, death: CivilDate) -> LeaveRequestInput {
+    LeaveRequestInput {
+        employee_id: Some(w.her_employee),
+        leave_type_code: "iddah".into(),
+        start_date: death,
+        end_date: CivilDate::from_naive(death.as_naive() + chrono::Duration::days(129)),
+        note: Some("synthetic private reason".into()),
+        paper_file_ids: Vec::new(),
+        event_date: Some(death),
+    }
+}
+
+/// T-0248 s592-6: a role that may ask on behalf of an employee but is outside the circle of her paper (no
+/// `leave.paper.open`) gets one and the same 403 for a private type, whether or not the leave it would follow exists;
+/// so it cannot learn of her Iddah or her newborn's care from NO_PREVIOUS_LEAVE. The circle still gets the real rule.
+#[tokio::test]
+async fn a_private_type_on_behalf_needs_the_circle_and_tells_nothing() {
+    let w = world().await;
+    let meta = RequestMeta::default();
+    let without_paper = WithoutPaper::default();
+    let outside = Caller {
+        principal: w.hr,
+        access: &without_paper,
+    };
+    let death = date(2026, 12, 1);
+    let after_iddah = CivilDate::from_naive(death.as_naive() + chrono::Duration::days(130));
+    let follow_up = |code: &str, start: CivilDate, event: CivilDate| LeaveRequestInput {
+        employee_id: Some(w.her_employee),
+        leave_type_code: code.into(),
+        start_date: start,
+        end_date: start,
+        note: None,
+        paper_file_ids: Vec::new(),
+        event_date: Some(event),
+    };
+    let unpaid = follow_up("iddah_unpaid", after_iddah, death);
+    let error = leave::requests::submit(&w.leave, &caller(&w.hr), &meta, &unpaid)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        error
+            .details
+            .iter()
+            .map(|d| (d.field.as_str(), d.code.as_str()))
+            .collect::<Vec<_>>(),
+        [("event_date", "NO_PREVIOUS_LEAVE")]
+    );
+    let before = leave::requests::submit(&w.leave, &outside, &meta, &unpaid)
+        .await
+        .unwrap_err();
+    leave::requests::submit(&w.leave, &caller(&w.hr), &meta, &iddah_input(&w, death))
+        .await
+        .unwrap();
+    let after = leave::requests::submit(&w.leave, &outside, &meta, &unpaid)
+        .await
+        .unwrap_err();
+    assert_eq!(before.code, ErrorCode::Forbidden);
+    assert_eq!(before, after, "the same answer with and without her Iddah");
+    let birth = date(2026, 11, 1);
+    let care = follow_up("newborn_care_unpaid", date(2026, 12, 20), birth);
+    let error = leave::requests::submit(&w.leave, &outside, &meta, &care)
+        .await
+        .unwrap_err();
+    assert_eq!(error, before);
+}
+
+/// T-0188's operator check `ops/builtin_request_facts.sql`.
+const FACT_CHECK: &str = include_str!("../../../bins/api/ops/builtin_request_facts.sql");
+
+/// T-0248 s592-5: the approval request of a private leave carries `leave_type_code` = `private` (its approvers see
+/// "Leave"), and the operator's fact check reads it so: the request is not listed as DIFFERENT_FACTS.
+#[tokio::test]
+async fn the_fact_check_reads_a_private_request_as_its_approvers_see_it() {
+    use sqlx::Row;
+    let w = world().await;
+    let requested = leave::requests::submit(
+        &w.leave,
+        &caller(&w.hr),
+        &RequestMeta::default(),
+        &iddah_input(&w, date(2026, 12, 1)),
+    )
+    .await
+    .unwrap();
+    let approval = requested.approval_request_id.unwrap();
+    let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap();
+    sqlx::query("SET TRANSACTION READ ONLY")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let fact: String = sqlx::query_scalar(
+        "SELECT facts ->> 'leave_type_code' FROM approval_requests WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(approval)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let listed: Vec<Uuid> = sqlx::query(FACT_CHECK)
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap()
+        .iter()
+        .map(|row| row.get("request_id"))
+        .collect();
+    tx.commit().await.unwrap();
+    assert_eq!(fact, "private");
+    assert!(!listed.contains(&approval), "listed: {listed:?}");
 }
 
 /// Another company's HR, with `leave.paper.open` company-wide, never reads this company's private leave: the helper

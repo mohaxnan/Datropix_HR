@@ -11235,7 +11235,9 @@ export interface components {
              *     covers 42 days from the birth), ABOVE_MAX_DAYS (84 maternity days, or the unpaid extension, per birth);
              *     `event_date` NO_MATERNITY, NO_PREVIOUS_LEAVE. Also (T-0178): `leave_type_code` HR_ONLY for a type HR records
              *     (`self_service` false) sent by the employee herself; `start_date` NOTICE_TOO_SHORT for a self-sent request
-             *     inside the type's notice.
+             *     inside the type's notice. T-0248: `end_date` ABOVE_YEARLY_LIMIT above the type's `max_days_per_year` (the
+             *     message tells the days left in that year); 403 for a private type sent on behalf of an employee by a caller
+             *     without `leave.paper.open` on her.
              */
             event_date?: null | components["schemas"]["CivilDate"];
             leave_type_code: string;
@@ -11327,6 +11329,13 @@ export interface components {
             law_ref?: string | null;
             /** Format: int32 */
             max_days: number | null;
+            /**
+             * Format: int32
+             * @description At most this many counted days of the type per calendar year, PENDING and APPROVED requests together; a request
+             *     that crosses 31 December counts its days in each year. Null = no yearly limit. Of the statutory types only
+             *     `unpaid` may have one (T-0248). Always sent.
+             */
+            max_days_per_year?: number | null;
             /** Format: int32 */
             min_days: number | null;
             /**
@@ -11378,6 +11387,8 @@ export interface components {
             balance_rule: components["schemas"]["BalanceRule"];
             /** @description WORKING: the version may not count calendar days. */
             day_count: components["schemas"]["DayCount"];
+            /** @description REQUIRED = the version keeps the event date required (T-0248 q592-2). */
+            event_rule: components["schemas"]["EventRule"];
             /**
              * Format: int32
              * @description The version's window is at least this, or none.
@@ -11390,6 +11401,8 @@ export interface components {
              * @description The version's maximum is at least this; null = the version may set none.
              */
             max_days: number | null;
+            /** @description false = the version may set no `max_days_per_year`: the law grants the type per event (T-0248). */
+            max_days_per_year_allowed: boolean;
             /**
              * Format: int32
              * @description The version's minimum is at most this (null = 1 day).
@@ -11416,6 +11429,8 @@ export interface components {
             pay_tiers: components["schemas"]["PayTier"][] | null;
             /** @description true = the version stays private. */
             private: boolean;
+            /** @description false = the version stays recorded by HR only (Iddah, R6; T-0248 q592-3). */
+            self_service: boolean;
             /**
              * Format: int32
              * @description The version's threshold is at most this.
@@ -11466,6 +11481,12 @@ export interface components {
             law_ref?: string | null;
             /** Format: int32 */
             max_days?: number | null;
+            /**
+             * Format: int32
+             * @description 1–366 counted days per calendar year; null = no yearly limit. Omit = as the version before. A statutory type
+             *     other than `unpaid`: 400 `BELOW_STATUTORY_MINIMUM` (T-0248).
+             */
+            max_days_per_year?: number | null;
             /** Format: int32 */
             min_days?: number | null;
             /**

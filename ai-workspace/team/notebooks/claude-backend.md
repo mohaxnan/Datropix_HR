@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-backend
 
-> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-22 (T-0247 S1 private leave mask)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-24 (T-0248 S2 part 1, PR #628)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0130 notifications + alerts)
 
 ## 1. My area (what I own, what I must not touch)
@@ -12,6 +12,14 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-24 T-0248 S2 part 1 PR #628 (branch task/T-0248-s2, worktree `.claude/worktrees/be-t0248s2`, migration 0076,
+  claude-db hash 311968a8...): `max_days_per_year` + ABOVE_YEARLY_LIMIT (per calendar year, crossing 31 Dec
+  recounted per part), floor adds event_rule / self_service (Iddah) / max_days_per_year (unpaid only), maternity per birth,
+  `ensure_setup` updates pre-T-0178 FUTURE versions in place (`upgrade_waiting_versions`, needs the 0076 UPDATE grant),
+  facts script masks private, on-behalf private = 403 without the circle (PrivateLeave::sees). NEXT: S2 part 2 (POST /v1/leave/types,
+  audience column + CHECKs + `co_` code CHECK in a new migration, requestable audience, NOT_ELIGIBLE, GroupUseSource port: callers of
+  `people::groups::uses::uses_of` are outside the card lock -> registry or lock change, ask orch). LESSON: rustfmt runs without a
+  build (safe on low RAM); contract generate needs only node.
 - 2026-12-23 T-0152 S1 PR #596 final round: main 3888e347 merged in (TENANT_TABLES 117 counted), AREA 0074 row after 0073,
   static-scan fix in `exit_cases::load`. LESSON: the I-SQL-10 scan refuses `sqlx::query(var)` even when `var` is chosen from
   two `concat!`s; use UPPER_CASE consts and one `sqlx::query(CONST)` per branch.

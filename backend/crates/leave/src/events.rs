@@ -117,9 +117,8 @@ pub fn related_refusal(
     };
     match code {
         codes::MATERNITY => {
-            let same: Vec<&Related> = of(codes::MATERNITY)
-                .filter(|one| one.event == event)
-                .collect();
+            // Per birth, not per exact date: the expected date is replaced by the real one later (T-0248 q592-1).
+            let same: Vec<&Related> = of(codes::MATERNITY).filter(same_birth).collect();
             if same.iter().map(|one| one.days).sum::<i64>() + days > i64::from(MATERNITY_DAYS) {
                 return Some(("end_date", "ABOVE_MAX_DAYS"));
             }
@@ -378,6 +377,41 @@ mod tests {
                 &[first]
             ),
             Some(("end_date", "ABOVE_MAX_DAYS"))
+        );
+    }
+
+    /// T-0248 q592-1: a first request on the expected date, a second one on the real date 10 days later. Both belong
+    /// to the same birth, so the 84 days are counted over both.
+    #[test]
+    fn the_maternity_limit_counts_per_birth_not_per_exact_date() {
+        let expected = date(2026, 6, 1);
+        let first = leave(
+            "maternity",
+            expected,
+            plus(expected, -28),
+            plus(expected, 55),
+        );
+        let real = plus(expected, 10);
+        let (start, end) = (plus(expected, 56), plus(expected, 60));
+        let days = law::calendar_days(start, end);
+        assert_eq!(
+            related_refusal(
+                "maternity",
+                real,
+                start,
+                end,
+                days,
+                std::slice::from_ref(&first)
+            ),
+            Some(("end_date", "ABOVE_MAX_DAYS"))
+        );
+        // A birth far from the first one (another pregnancy) counts alone.
+        let next_birth = plus(expected, 300);
+        let (start, end) = (plus(next_birth, -28), plus(next_birth, 55));
+        let days = law::calendar_days(start, end);
+        assert_eq!(
+            related_refusal("maternity", next_birth, start, end, days, &[first]),
+            None
         );
     }
 

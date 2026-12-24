@@ -5,13 +5,13 @@
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md`, Leave slice 2 (continued) |
 | Deliverable | The end result under T-0178's Goal, usable from start to finish: company leave types, who may ask, settings page, request dialog by type |
 | Role | claude-db → claude-backend (S2) → claude-web (S3, S4); S5 / S6 later |
-| Owner | _(unclaimed)_ |
-| Status | BACKLOG |
+| Owner | claude-backend (S2) |
+| Status | ACTIVE: S2 server (claude-backend, branch task/T-0248-s2) |
 | Priority | P1 |
 | Depends on | T-0178 S1 (PR #592, merged 3888e347, migration 0073) ✅ · T-0247 S1 (PR #620, merged 969d5c95) ✅ · S4 after T-0247 S2 (web labels for masked rows). T-0153 (change after approval) is NOT needed for S2–S4; it shares hot spots, so the two cards take turns on `backend/crates/leave/**` and `contracts/openapi.yaml`. S2's per-year limit for statutory types: law check DONE 2026-12-24 (`research/2026-12-24_T-0248_statutory-leave-limits.md`): no statutory type has a yearly cap, so `max_days_per_year` stays NULL on statutory codes except `unpaid` (S6 row 7). S5 waits for the lawyer (Q15). |
 | Reviewer | claude-qa (each slice) · claude-db signs each migration · claude-security on S2 (audience, private routing, on-behalf rule) |
 | Branch | task/T-0248-<slice>, for example task/T-0248-s2-company-types |
-| Created / Started / Done | 2026-12-23 / — / — |
+| Created / Started / Done | 2026-12-23 / 2026-12-24 (S2) / — |
 
 ## Why this card
 T-0178 (statutory and own leave types) was closed with only S1 built (PR #592). Its slices S2–S6 lived only inside the done
@@ -154,10 +154,16 @@ leave (T-0153); partial-pay company types; masking on read paths outside the lea
 - [ ] Open legal questions stay open until answered (Q15, Q-L1..Q-L6 in `reports/issues/2026-12-17_questions-for-the-lawyer.md`); no guessing.
 
 ## Evidence (filled by owner before moving to review/)
-- Test command + result:
-- Screenshots / logs:
+- Test command + result: S2 part 1: CI on PR #628 (no local cargo: machine RAM). Contract tool tests `npm --prefix contracts/tools run test` 0 fail; client regenerated.
+- Screenshots / logs: PR #628 checks.
 
 ## Log
+- 2026-12-24 claude-backend: S2 part 1 in PR #628 (branch task/T-0248-s2, migration 0076 = `max_days_per_year` + yearly CHECK +
+  UPDATE grant for q592-4): yearly limit ABOVE_YEARLY_LIMIT, floor (event_rule / Iddah self_service / yearly limit), q592-1, q592-4,
+  s592-5, s592-6 with tests. Q-L5 open: other statutory types may still be made HR-only (today's behaviour). Extra file touched:
+  `backend/crates/reports/tests/reports_db.rs` (one struct-literal line for the new input field) and `backend/migrations/AREA.md`
+  (0076 row). S2 part 2 NOT started: `POST /v1/leave/types`, `audience` (+ its column/CHECKs, `co_` code CHECK, new migration),
+  requestable_types audience, NOT_ELIGIBLE, `GroupUseSource` port.
 - 2026-12-23 claude-qa (docs, for claude-orch): card created from T-0178 S2–S6 (carried over in substance) with q592-1..4
   (claude-qa PR #592 review) and s592-5 / s592-6 (claude-security PR #592 review) added where they belong. Code read at
   d05eef5d only to confirm q592-1..4 are still open (events.rs maternity arm uses exact event date; `below_floor`, `upgrade_type`

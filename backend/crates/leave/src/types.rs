@@ -26,7 +26,7 @@ macro_rules! type_columns {
         "id, code, effective_from, name_ar, name_en, enabled, balance_rule, day_count, annual_days, \
          annual_days_after, threshold_years, pay_tiers, pay_bp, min_days, max_days, once_per_employment, \
          min_service_days, gender, paper_after_days, origin, event_rule, event_window_days, self_service, private, \
-         min_notice_days, law_ref"
+         min_notice_days, law_ref, max_days_per_year"
     };
 }
 
@@ -95,6 +95,11 @@ pub struct LeaveType {
     /// The article the type comes from, for example `Art. 151(1)`.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub law_ref: Option<String>,
+    /// At most this many counted days of the type per calendar year, PENDING and APPROVED requests together; a request
+    /// that crosses 31 December counts its days in each year. Null = no yearly limit. Of the statutory types only
+    /// `unpaid` may have one (T-0248). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub max_days_per_year: Option<i32>,
     /// The law's minimum of a statutory type: a new version below it is refused with `BELOW_STATUTORY_MINIMUM` on the
     /// field. Null for a company type.
     #[cfg_attr(feature = "openapi", schema(required = false))]
@@ -141,6 +146,12 @@ pub struct LeaveTypeFloor {
     pub min_notice_days: i32,
     /// true = the version stays private.
     pub private: bool,
+    /// REQUIRED = the version keeps the event date required (T-0248 q592-2).
+    pub event_rule: EventRule,
+    /// false = the version stays recorded by HR only (Iddah, R6; T-0248 q592-3).
+    pub self_service: bool,
+    /// false = the version may set no `max_days_per_year`: the law grants the type per event (T-0248).
+    pub max_days_per_year_allowed: bool,
 }
 
 impl LeaveTypeFloor {
@@ -164,6 +175,9 @@ impl LeaveTypeFloor {
             event_window_days: law.event_window_days,
             min_notice_days: law.min_notice_days,
             private: law.private,
+            event_rule: law.event_rule,
+            self_service: law.self_service,
+            max_days_per_year_allowed: law.code == law::codes::UNPAID,
         }
     }
 }
@@ -220,6 +234,11 @@ pub struct LeaveTypeVersionInput {
     #[cfg_attr(feature = "openapi", schema(value_type = Option<String>))]
     #[serde(default, deserialize_with = "present")]
     pub law_ref: Option<Option<String>>,
+    /// 1–366 counted days per calendar year; null = no yearly limit. Omit = as the version before. A statutory type
+    /// other than `unpaid`: 400 `BELOW_STATUTORY_MINIMUM` (T-0248).
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<i32>))]
+    #[serde(default, deserialize_with = "present")]
+    pub max_days_per_year: Option<Option<i32>>,
 }
 
 /// A field that is present (`Some`), with its value or null.
@@ -238,6 +257,7 @@ struct Kept {
     private: bool,
     min_notice_days: i32,
     law_ref: Option<String>,
+    max_days_per_year: Option<i32>,
 }
 
 impl Kept {
@@ -253,6 +273,7 @@ impl Kept {
                 Some(sent) => sent.as_deref().map(str::trim).map(str::to_owned),
                 None => before.law_ref.clone(),
             },
+            max_days_per_year: input.max_days_per_year.unwrap_or(before.max_days_per_year),
         }
     }
 }
@@ -328,9 +349,9 @@ pub async fn create_version(
         "INSERT INTO leave_types (tenant_id, code, effective_from, name_ar, name_en, enabled, balance_rule, \
          day_count, annual_days, annual_days_after, threshold_years, pay_tiers, pay_bp, min_days, max_days, \
          once_per_employment, min_service_days, gender, paper_after_days, origin, event_rule, event_window_days, \
-         self_service, private, min_notice_days, law_ref) \
+         self_service, private, min_notice_days, law_ref, max_days_per_year) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, \
-         $23, $24, $25, $26) \
+         $23, $24, $25, $26, $27) \
          ON CONFLICT DO NOTHING RETURNING ",
         type_columns!()
     ))
@@ -360,6 +381,7 @@ pub async fn create_version(
     .bind(kept.private)
     .bind(kept.min_notice_days)
     .bind(&kept.law_ref)
+    .bind(kept.max_days_per_year)
     .fetch_optional(&mut *tx)
     .await
     .map_err(query_failed("insert leave type version"))?;
@@ -393,6 +415,7 @@ pub async fn create_version(
                 "origin": created.origin, "event_rule": created.event_rule,
                 "event_window_days": created.event_window_days, "self_service": created.self_service,
                 "private": created.private, "min_notice_days": created.min_notice_days, "law_ref": created.law_ref,
+                "max_days_per_year": created.max_days_per_year,
             })),
         },
     )
@@ -427,6 +450,9 @@ fn check_floor(code: &str, input: &LeaveTypeVersionInput, kept: &Kept) -> Result
         event_window_days: kept.event_window_days,
         min_notice_days: kept.min_notice_days,
         private: kept.private,
+        event_rule: kept.event_rule,
+        self_service: kept.self_service,
+        max_days_per_year: kept.max_days_per_year,
     };
     let below = law::below_floor(code, &terms);
     if below.is_empty() {
@@ -513,6 +539,9 @@ fn validate(input: &LeaveTypeVersionInput, kept: &Kept) -> Result<(), AppError> 
     }
     if kept.event_window_days.is_some() && kept.event_rule != EventRule::Required {
         fail("event_window_days", "FIELDS_DO_NOT_MATCH_RULE");
+    }
+    if !in_range(kept.max_days_per_year, 1, 366) {
+        fail("max_days_per_year", "OUT_OF_RANGE");
     }
     if !(0..=90).contains(&kept.min_notice_days) {
         fail("min_notice_days", "OUT_OF_RANGE");
@@ -642,6 +671,7 @@ pub(crate) fn to_type(row: &sqlx::postgres::PgRow) -> Result<LeaveType, sqlx::Er
         private: row.try_get("private")?,
         min_notice_days: row.try_get("min_notice_days")?,
         law_ref: row.try_get("law_ref")?,
+        max_days_per_year: row.try_get("max_days_per_year")?,
         floor,
     })
 }

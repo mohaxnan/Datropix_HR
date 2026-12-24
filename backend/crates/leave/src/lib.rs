@@ -175,13 +175,23 @@ impl Leave {
 /// A company that uses leave already gets, once, what a later release added to the defaults (T-0178): every default
 /// code it does not have yet (one version from the law's date), and for the codes of [`law::UPGRADED_CODES`] one new
 /// version from today that adds the event rule, window, notice and law reference to the version in force today.
-/// Nothing that exists is changed: a version is an insert.
+/// A version the company made before that release and that starts today or later gets the same four fields in place
+/// (T-0248 q592-4): it is not in force yet, and without them the event rules would drop out the day it starts.
+/// Nothing else that exists is changed: a version is an insert.
 pub async fn ensure_setup(tx: &mut TenantTx) -> Result<(), AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
-    let (any, codes, upgraded): (bool, Vec<String>, Vec<String>) = sqlx::query_as(
-        "SELECT EXISTS (SELECT 1 FROM leave_types WHERE tenant_id = $1),                 ARRAY(SELECT DISTINCT code FROM leave_types WHERE tenant_id = $1),                 ARRAY(SELECT DISTINCT code FROM leave_types WHERE tenant_id = $1 AND law_ref IS NOT NULL)",
+    let (any, codes, upgraded, waiting): (bool, Vec<String>, Vec<String>, Vec<String>) = sqlx::query_as(
+        "SELECT EXISTS (SELECT 1 FROM leave_types WHERE tenant_id = $1), \
+                ARRAY(SELECT DISTINCT code FROM leave_types WHERE tenant_id = $1), \
+                ARRAY(SELECT DISTINCT code FROM leave_types WHERE tenant_id = $1 AND law_ref IS NOT NULL), \
+                ARRAY(SELECT DISTINCT code FROM leave_types v WHERE tenant_id = $1 AND code = ANY($2) \
+                        AND law_ref IS NULL AND effective_from >= (now() AT TIME ZONE 'Asia/Riyadh')::date \
+                        AND created_at < coalesce((SELECT min(created_at) FROM leave_types w \
+                                                   WHERE w.tenant_id = v.tenant_id AND w.code = v.code \
+                                                     AND w.law_ref IS NOT NULL), 'infinity'))",
     )
     .bind(tenant)
+    .bind(law::UPGRADED_CODES)
     .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("check leave setup"))?;
@@ -193,12 +203,18 @@ pub async fn ensure_setup(tx: &mut TenantTx) -> Result<(), AppError> {
         seed_type(tx, default).await?;
     }
     if any {
-        for default in defaults.iter().filter(|one| {
-            law::UPGRADED_CODES.contains(&one.code)
-                && codes.iter().any(|code| code == one.code)
-                && !upgraded.iter().any(|code| code == one.code)
-        }) {
-            upgrade_type(tx, default).await?;
+        for default in defaults
+            .iter()
+            .filter(|one| law::UPGRADED_CODES.contains(&one.code))
+        {
+            if waiting.iter().any(|code| code == default.code) {
+                upgrade_waiting_versions(tx, default).await?;
+            }
+            if codes.iter().any(|code| code == default.code)
+                && !upgraded.iter().any(|code| code == default.code)
+            {
+                upgrade_type(tx, default).await?;
+            }
         }
         return Ok(());
     }
@@ -298,6 +314,33 @@ async fn upgrade_type(tx: &mut TenantTx, default: &law::TypeDefault) -> Result<(
     .execute(&mut **tx)
     .await
     .map_err(query_failed("add the event rule to a leave type"))?;
+    Ok(())
+}
+
+/// The versions of a type from before T-0178 that start today or later: the event rule, window, notice and law reference
+/// of the default, in place (T-0248 q592-4). A version made after that release is never touched: its `created_at` is
+/// later than the first version of the code with a law reference (the upgrade or the seed always comes first).
+async fn upgrade_waiting_versions(
+    tx: &mut TenantTx,
+    default: &law::TypeDefault,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE leave_types v SET event_rule = $3, event_window_days = $4, min_notice_days = $5, law_ref = $6 \
+         WHERE tenant_id = $1 AND code = $2 AND law_ref IS NULL \
+           AND effective_from >= (now() AT TIME ZONE 'Asia/Riyadh')::date \
+           AND created_at < coalesce((SELECT min(created_at) FROM leave_types w \
+                                      WHERE w.tenant_id = v.tenant_id AND w.code = v.code \
+                                        AND w.law_ref IS NOT NULL), 'infinity')",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(default.code)
+    .bind(default.event_rule.db_value())
+    .bind(default.event_window_days)
+    .bind(default.min_notice_days)
+    .bind(default.law_ref)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("add the event rule to a later version of a leave type"))?;
     Ok(())
 }
 

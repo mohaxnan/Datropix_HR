@@ -1368,6 +1368,7 @@ async fn a_medical_paper_is_required_and_its_manager_sees_only_that_it_is_there(
         private: None,
         min_notice_days: None,
         law_ref: None,
+        max_days_per_year: None,
     };
     let hr = caller(&w.hr);
     let error = leave::types::create_version(&w.leave, &hr, &meta, "sick", &version(Some(367)))
@@ -1832,6 +1833,7 @@ async fn paternity_keeps_its_window_and_a_statutory_type_is_not_lowered() {
         private: None,
         min_notice_days: None,
         law_ref: None,
+        max_days_per_year: None,
     };
     let error =
         leave::types::create_version(&w.leave, &hr, &meta, "bereavement_sibling", &version(2))
@@ -2159,4 +2161,266 @@ async fn reload_id(w: &World, id: Uuid) -> LeaveRequest {
     leave::requests::get(&w.leave, &caller(&w.owner), id)
         .await
         .unwrap()
+}
+
+/// A new version of `code` from `from`: the version in force today, the T-0178 / T-0248 fields left out (kept).
+async fn version_input(
+    w: &World,
+    code: &str,
+    from: CivilDate,
+) -> leave::types::LeaveTypeVersionInput {
+    let current = leave::types::list(&w.leave, &caller(&w.hr))
+        .await
+        .unwrap()
+        .items
+        .into_iter()
+        .find(|one| one.code == code)
+        .unwrap();
+    leave::types::LeaveTypeVersionInput {
+        effective_from: from,
+        name_ar: current.name_ar,
+        name_en: current.name_en,
+        enabled: current.enabled,
+        balance_rule: current.balance_rule,
+        day_count: current.day_count,
+        annual_days: current.annual_days,
+        annual_days_after: current.annual_days_after,
+        threshold_years: current.threshold_years,
+        pay_tiers: current.pay_tiers,
+        pay_bp: current.pay_bp,
+        min_days: current.min_days,
+        max_days: current.max_days,
+        once_per_employment: current.once_per_employment,
+        min_service_days: current.min_service_days,
+        gender: current.gender,
+        paper_after_days: current.paper_after_days,
+        event_rule: None,
+        event_window_days: None,
+        self_service: None,
+        private: None,
+        min_notice_days: None,
+        law_ref: None,
+        max_days_per_year: None,
+    }
+}
+
+fn below_minimum(field: &str) -> Vec<(String, String)> {
+    vec![(field.to_owned(), "BELOW_STATUTORY_MINIMUM".to_owned())]
+}
+
+/// T-0248 q592-2, q592-3 and the yearly limit, through the version endpoint: the event date the law counts from stays
+/// REQUIRED, Iddah stays with HR, and only unpaid leave takes a yearly limit; `floor` says so.
+#[tokio::test]
+async fn the_floor_keeps_the_event_date_iddah_with_hr_and_yearly_limits_off_statutory_types() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let meta = RequestMeta::default();
+    let from = date(2027, 1, 1);
+    for code in ["maternity", "iddah", "paternity"] {
+        let mut input = version_input(&w, code, from).await;
+        input.event_rule = Some(leave::law::EventRule::None);
+        input.event_window_days = Some(None);
+        let error = leave::types::create_version(&w.leave, &hr, &meta, code, &input)
+            .await
+            .unwrap_err();
+        assert_eq!(field_codes(&error), below_minimum("event_rule"), "{code}");
+    }
+    let mut input = version_input(&w, "iddah", from).await;
+    input.self_service = Some(true);
+    let error = leave::types::create_version(&w.leave, &hr, &meta, "iddah", &input)
+        .await
+        .unwrap_err();
+    assert_eq!(field_codes(&error), below_minimum("self_service"));
+    let mut input = version_input(&w, "bereavement", from).await;
+    input.max_days_per_year = Some(Some(10));
+    let error = leave::types::create_version(&w.leave, &hr, &meta, "bereavement", &input)
+        .await
+        .unwrap_err();
+    assert_eq!(field_codes(&error), below_minimum("max_days_per_year"));
+    let mut input = version_input(&w, "unpaid", from).await;
+    input.max_days_per_year = Some(Some(367));
+    let error = leave::types::create_version(&w.leave, &hr, &meta, "unpaid", &input)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        field_codes(&error),
+        [("max_days_per_year".to_owned(), "OUT_OF_RANGE".to_owned())]
+    );
+    input.max_days_per_year = Some(Some(20));
+    let created = leave::types::create_version(&w.leave, &hr, &meta, "unpaid", &input)
+        .await
+        .unwrap();
+    assert_eq!(created.max_days_per_year, Some(20));
+    let types = leave::types::list(&w.leave, &hr).await.unwrap().items;
+    let floor = |code: &str| {
+        types
+            .iter()
+            .find(|one| one.code == code)
+            .and_then(|one| one.floor.clone())
+            .unwrap()
+    };
+    assert!(floor("unpaid").max_days_per_year_allowed);
+    assert!(!floor("marriage").max_days_per_year_allowed);
+    assert_eq!(
+        floor("maternity").event_rule,
+        leave::law::EventRule::Required
+    );
+    assert!(!floor("iddah_short").self_service);
+    assert!(floor("maternity").self_service);
+}
+
+/// T-0248 S2 (R10): unpaid leave limited to 10 days a year. A request across 31 December counts 7 days in 2026 and 3 in
+/// 2027; PENDING requests count; the refusal tells the days left in that year.
+#[tokio::test]
+async fn the_yearly_limit_counts_each_year_across_31_december() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let staff = caller(&w.staff);
+    let meta = RequestMeta::default();
+    let mut limited = version_input(&w, "unpaid", date(2026, 1, 1)).await;
+    limited.max_days_per_year = Some(Some(10));
+    leave::types::create_version(&w.leave, &hr, &meta, "unpaid", &limited)
+        .await
+        .unwrap();
+    let ask = |start, end| input(None, "unpaid", start, end);
+    let across = leave::requests::submit(
+        &w.leave,
+        &staff,
+        &meta,
+        &ask(date(2026, 12, 25), date(2027, 1, 3)),
+    )
+    .await
+    .unwrap();
+    assert_eq!(across.days, 10);
+    let refused = |error: AppError, left: &str| {
+        assert_eq!(
+            field_codes(&error),
+            [("end_date".to_owned(), "ABOVE_YEARLY_LIMIT".to_owned())]
+        );
+        assert!(error.message.contains(left), "{}", error.message);
+    };
+    let error = leave::requests::submit(
+        &w.leave,
+        &staff,
+        &meta,
+        &ask(date(2026, 12, 20), date(2026, 12, 23)),
+    )
+    .await
+    .unwrap_err();
+    refused(error, "3 days in 2026");
+    leave::requests::submit(
+        &w.leave,
+        &staff,
+        &meta,
+        &ask(date(2026, 12, 20), date(2026, 12, 22)),
+    )
+    .await
+    .unwrap();
+    let error = leave::requests::submit(
+        &w.leave,
+        &staff,
+        &meta,
+        &ask(date(2027, 1, 10), date(2027, 1, 17)),
+    )
+    .await
+    .unwrap_err();
+    refused(error, "7 days in 2027");
+    leave::requests::submit(
+        &w.leave,
+        &staff,
+        &meta,
+        &ask(date(2027, 1, 10), date(2027, 1, 16)),
+    )
+    .await
+    .unwrap();
+}
+
+/// T-0248 q592-4: a company that made a LATER version of bereavement and exam before T-0178 (not in force yet) gets
+/// the event rule of the law on that version too, so the rules do not drop out the day it starts. A version made after
+/// the upgrade is left as HR saved it.
+#[tokio::test]
+async fn a_later_version_made_before_t0178_gets_the_event_rules() {
+    let w = world().await;
+    let t = *w.tenant.tenant_id.as_uuid();
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    for (code, from) in [
+        ("bereavement", "2005-01-01"),
+        ("bereavement", "2030-01-01"),
+        ("exam", "2005-01-01"),
+        ("exam", "2030-01-01"),
+    ] {
+        let one = leave::law::statutory(code).unwrap();
+        // As the release before T-0178 wrote a version (no T-0178 column set).
+        sqlx::query(
+            "INSERT INTO leave_types (tenant_id, code, effective_from, name_ar, name_en, balance_rule, day_count, \
+             pay_bp, max_days) VALUES ($1, $2, $3::date, $4, $5, 'NONE', $6, $7, $8)",
+        )
+        .bind(t)
+        .bind(code)
+        .bind(from)
+        .bind(one.name_ar)
+        .bind(one.name_en)
+        .bind(one.day_count.db_value())
+        .bind(one.pay_bp)
+        .bind(one.max_days)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let hr = caller(&w.hr);
+    for _ in 0..2 {
+        leave::types::list(&w.leave, &hr).await.unwrap();
+    }
+    let world = &w;
+    let later = |code: &'static str, from: &'static str| async move {
+        let mut tx = world
+            .db
+            .app_user()
+            .begin_tenant(&world.tenant)
+            .await
+            .unwrap();
+        let row: (String, i32, Option<String>) = sqlx::query_as(
+            "SELECT event_rule, min_notice_days, law_ref FROM leave_types \
+             WHERE tenant_id = $1 AND code = $2 AND effective_from = $3::date",
+        )
+        .bind(t)
+        .bind(code)
+        .bind(from)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        row
+    };
+    assert_eq!(
+        later("bereavement", "2030-01-01").await,
+        ("REQUIRED".to_owned(), 0, Some("Art. 113".to_owned()))
+    );
+    assert_eq!(
+        later("exam", "2030-01-01").await,
+        ("OPTIONAL".to_owned(), 15, Some("Art. 115".to_owned()))
+    );
+    // The version in force before the upgrade is history: never changed.
+    assert_eq!(
+        later("bereavement", "2005-01-01").await,
+        ("NONE".to_owned(), 0, None)
+    );
+    // Made after the upgrade, without a law reference on purpose: kept as saved.
+    let mut input = version_input(&w, "bereavement", date(2031, 1, 1)).await;
+    input.law_ref = Some(None);
+    leave::types::create_version(
+        &w.leave,
+        &hr,
+        &RequestMeta::default(),
+        "bereavement",
+        &input,
+    )
+    .await
+    .unwrap();
+    leave::types::list(&w.leave, &hr).await.unwrap();
+    assert_eq!(
+        later("bereavement", "2031-01-01").await,
+        ("REQUIRED".to_owned(), 0, None)
+    );
 }
