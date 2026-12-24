@@ -89,6 +89,24 @@ The study of other approaches is still running (private repo). When it is done, 
 private comparison and then this table, in our own words. Nothing is copied here.
 (private: Datropix_HR-private/ai-workspace/plans/2026-12-15_permission-matrix.md)
 
+### Additions from the deep read of 2026-12-25
+evidence: private repo, indexed in its README.md
+- **Reach "pay group" for payroll duties (P1, part B3, after T-0250 S1).** Each of these can be held for chosen pay
+  groups only: view the run sheet · change amounts · hold pay · review and send · export run reports · export
+  accounting entries · view a payment batch · update a payment state · pay. Until pay groups exist the legal entity
+  stays the narrowest reach.
+- **Reach by chosen groups and chosen legal entities (P2).** Besides company, legal entity, unit, team and self, the
+  reach of a right can be a list of employee groups (T-0240) or of legal entities. This is reach, not "a role given
+  to a group", which stays out.
+- **View before change (P2).** A change right cannot be held without its view right: the editor switches the view
+  right on with it and refuses to remove the view right alone. Order inside one area: view → change → change without
+  approval → change in bulk.
+- **Baseline rights (P2).** What every employee may do with no role (his own file, payslips, requests, punches) is
+  one fixed list, shown in the matrix as the column "every employee" and in "who can and why", so a person with no
+  role does not read as "no rights".
+- **Entry from the employee file (P2).** A tab "roles and rights" on the file: his roles, and the effective summary
+  from "who can and why".
+
 ## Build steps (each part is one agent session, in this order)
 | Part | Role | Steps |
 |------|------|-------|
@@ -96,6 +114,7 @@ private comparison and then this table, in our own words. Nothing is copied here
 | B1 | claude-db + claude-backend | Files: rights for pay and bank account. Every role that holds the old right keeps what it can do today and is listed for the Owner to review. Read-only and team roles do not get pay. Metadata fixes. |
 | B2 | claude-db + claude-backend | Payroll: split rights, reach by legal entity, own-record rule, approver rule, ready roles, warnings, matrix read. |
 | W1 | claude-web | Matrix page, warnings, print and Excel · the new rights in the role editor · menus and buttons follow them. |
+| B3 | claude-backend → claude-web | Added 2026-12-25, after T-0250 S1: pay-group reach for the payroll duties; reach by groups and entities; the view-before-change rule; baseline column; file tab. |
 
 ## Files / areas locked
 - Hot spots, one card at a time: backend/migrations/<next, reserved by orch>, contracts/openapi.yaml, packages/api-client/src/**
@@ -126,6 +145,7 @@ private comparison and then this table, in our own words. Nothing is copied here
 - [ ] The steps under "How an HR person tries it" pass on the demo, and the Owner says the slice is done.
 - [ ] Role × duty × reach test matrix covers every right above, including "another company" and "outside his reach".
 - [ ] Without the pay right, salary and IBAN are absent from the API answer, reports and exports, not only hidden on screen (test).
+- [ ] B3 (added 2026-12-25): a preparer for pay group A cannot read or change a run of pay group B of the same legal entity (API, reports and exports; test); a change right saved without its view right is refused; a user with no role shows the baseline list.
 - [ ] The default roles keep every ability they have today unless the Owner decided otherwise.
 - [ ] Every change of a right is audited, with before and after.
 - [ ] Every new company-owned table has RLS and a row in the isolation suite; another company's ids give 404.
@@ -137,3 +157,4 @@ private comparison and then this table, in our own words. Nothing is copied here
 
 ## Log
 - 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.
+- 2026-12-25 claude-research (for claude-orch): part B3 and four P2 additions (pay-group reach, reach by groups / entities, view before change, baseline, file tab) from the deep read of 2026-12-25. Docs only; nothing built or run.
