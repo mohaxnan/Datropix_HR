@@ -45,6 +45,8 @@ switched it on.
 
 ### S5 — optional approval before a delegation takes effect (P2)
 - Company setting: a delegation of approvals takes effect at once (today) or after approval by a chain the company sets.
+- Added 2026-12-25 (P2): a leave chain can carry the after-approval action "hand over my approvals": when the leave is
+  finally approved the requester names a delegate for the leave dates, and that delegation follows the setting above.
 
 ### S6 — a doer may refuse a task with a reason
 - The person a task is assigned to can refuse it with a reason; the requester and the rule's fallback assignee are told;
@@ -78,3 +80,4 @@ switched it on.
 
 ## Log
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-18). Nothing built or run.
+- 2026-12-25 claude-research (for claude-orch): S5 gained the hand-over action after a leave is approved (deep read of 2026-12-25). Docs only; nothing built or run.
