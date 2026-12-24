@@ -554,5 +554,159 @@
       "noLimit": "This policy has no limit on overtime hours.",
       "remaining": "Left within the policy's limits before this request: {{value}}"
     }
+  },
+  "punchPlaces": {
+    "title": "Punch places",
+    "subtitle": "Where employees may check in and out themselves: the fence of each location, place policies and location groups.",
+    "tabs": "Punch places sections",
+    "tab": {
+      "locations": "Locations and fences",
+      "policies": "Place policies",
+      "groups": "Location groups"
+    },
+    "close": "Close",
+    "cancel": "Cancel",
+    "working": "Working…",
+    "saving": "Saving…",
+    "loading": "Loading…",
+    "listSeparator": ", ",
+    "modes": {
+      "SCHEDULE": "By the work schedule",
+      "ANY_COMPANY_LOCATION": "Any company location",
+      "LOCATION_GROUP": "A location group",
+      "ANYWHERE": "Anywhere",
+      "BLOCKED": "Not allowed"
+    },
+    "channels": {
+      "MOBILE": "Phone app",
+      "WEB": "Browser"
+    },
+    "sides": {
+      "IN": "check-in",
+      "OUT": "check-out",
+      "BOTH": "check-in and check-out"
+    },
+    "refused": {
+      "STALE_VERSION": "Someone else changed this a moment ago. Close and open it again to see the latest version.",
+      "IN_USE": "A place policy uses this group. Give that policy another group or another mode first, then delete the group.",
+      "NOT_FOUND": "This item no longer exists. Refresh the page.",
+      "POLICY_UNKNOWN": "The chosen policy no longer exists or is not a place policy. Choose another one."
+    },
+    "fence": {
+      "intro": "A fence is a circle around a work location: its centre in coordinates and its radius in metres. A punch inside the circle counts as at the location.",
+      "noMap": "There is no map for now: type the coordinates, or press “Use my current position” while you are at the place.",
+      "homeWarning": "Do not put a fence on an employee's home (for example a remote worker): a home's coordinates are personal data and show to everyone who can see the work locations. For someone who works from home, use the “Anywhere” policy instead.",
+      "emptyTitle": "No work locations",
+      "empty": "Add the work locations on the work locations page, then set each one's fence here.",
+      "list": "Work locations and their fences",
+      "set": "Fence: {{radius}} m around",
+      "none": "No fence: self punches are refused here under policies that require a fence.",
+      "archived": "Archived location: it never matches a punch.",
+      "add": "Set a fence",
+      "change": "Change the fence",
+      "remove": "Remove the fence",
+      "addTitle": "Fence of “{{name}}”",
+      "changeTitle": "Change the fence of “{{name}}”",
+      "dialogHelp": "The centre in decimal degrees (WGS84) and the radius in metres.",
+      "latitude": "Latitude",
+      "latitudeHint": "-90 to 90, such as 24.713600.",
+      "longitude": "Longitude",
+      "longitudeHint": "-180 to 180, such as 46.675300.",
+      "useMine": "Use my current position",
+      "locating": "Reading the position…",
+      "useMineHint": "Press it while you are at the work location itself, not at home. The browser reads your position once, only when you press it, and puts it in the two fields; nothing is saved until you press Save.",
+      "locate": {
+        "denied": "The browser did not allow reading the position. Allow location for this site in the browser settings, or type the coordinates.",
+        "unavailable": "The position could not be found now. Move to an open place and try again, or type the coordinates.",
+        "timeout": "Reading the position took too long. Try again, or type the coordinates.",
+        "unsupported": "This browser cannot read the position. Type the coordinates."
+      },
+      "radius": "Radius (metres)",
+      "radiusHint": "{{min}} to {{max}} metres. Proposed: {{proposed}}.",
+      "newPunchesOnly": "The change applies to new punches only.",
+      "saved": "Fence of “{{name}}” saved.",
+      "removeTitle": "Remove the fence of “{{name}}”",
+      "removeDo": "Remove the fence",
+      "removeConfirm": "After removing it, self punches at this location are refused under every policy that requires a fence; under “Anywhere” they are marked “outside the fence”.",
+      "removed": "Fence of “{{name}}” removed.",
+      "err": {
+        "required": "This field is required.",
+        "latitude": "Enter the latitude as a number from -90 to 90.",
+        "longitude": "Enter the longitude as a number from -180 to 180.",
+        "radius": "Enter the radius as a whole number from {{min}} to {{max}} metres."
+      }
+    },
+    "groups": {
+      "intro": "A group is a list of locations used by an “A location group” policy: one list for check-in and check-out, or two.",
+      "add": "New group",
+      "emptyTitle": "No location groups",
+      "empty": "Make a group when a team should punch from chosen locations only.",
+      "list": "Location groups",
+      "oneCount": "One list for check-in and check-out · locations: {{n}}",
+      "separateCount": "Check-in locations: {{in}} · Check-out locations: {{out}}",
+      "usedBy": "Policies using it: {{n}}",
+      "edit": "Edit {{name}}",
+      "delete": "Delete {{name}}",
+      "editTitle": "Edit group “{{name}}”",
+      "dialogHelp": "A name in Arabic and English, and the locations where a punch is accepted.",
+      "nameAr": "Name in Arabic",
+      "nameEn": "Name in English",
+      "separate": "Check-in places differ from check-out places",
+      "separateHint": "For example: in at the warehouse, out at the office. Without it one list serves both.",
+      "listName": {
+        "location_ids": "Check-in and check-out locations",
+        "check_in_location_ids": "Check-in locations",
+        "check_out_location_ids": "Check-out locations"
+      },
+      "addAll": "Choose all locations",
+      "removeAll": "Clear the choice",
+      "noLocations": "There are no active work locations.",
+      "archived": "Archived: it never matches a punch.",
+      "noFence": "No fence: it matches no punch until a fence is set.",
+      "saved": "Group “{{name}}” saved.",
+      "deleteTitle": "Delete group “{{name}}”",
+      "deleteDo": "Delete the group",
+      "deleteConfirm": "No policy uses it. It cannot be restored after deleting.",
+      "deleted": "Group “{{name}}” deleted.",
+      "err": {
+        "required": "This field is required.",
+        "nameLong": "The name is 1 to {{max}} characters.",
+        "INVALID_LENGTH": "The name is 1 to {{max}} characters.",
+        "NAME_TAKEN": "Another group has this name. Choose another.",
+        "noPlace": "Choose at least one location.",
+        "NOT_ALLOWED": "This list is not used with this choice. Refresh the form and try again.",
+        "TOO_MANY": "At most 500 locations in a list.",
+        "TOO_MANY_GROUPS": "The company has reached the highest number of groups. Delete a group you do not use.",
+        "UNKNOWN_ID": "One of the chosen locations no longer exists. Update the choice."
+      }
+    },
+    "employee": {
+      "title": "Punch place",
+      "policy": "Policy",
+      "builtIn": "No place policy",
+      "source": "Comes from",
+      "sources": {
+        "OVERRIDE": "Set for this employee by name",
+        "ORDER": "The highest policy in the order that covers him",
+        "DEFAULT": "The company's default policy",
+        "BUILT_IN": "No place policies set yet: nobody punches himself"
+      },
+      "mode": "From where",
+      "channels": "Channels",
+      "places": "Allowed places",
+      "radius": "fence {{radius}} m",
+      "noPlaceToday": "He has no place today: no shift with a place and no work location on his record, so his own punch is refused.",
+      "noPlaces": "No fenced place in this policy, so his own punch is refused until a fence is set.",
+      "change": "Set a policy for him",
+      "changeHelp": "A policy set for him by name comes before the order of policies until it is removed.",
+      "pick": "Place policy",
+      "choose": "Choose a policy",
+      "save": "Save",
+      "clear": "Remove his own policy",
+      "saved": "“{{name}}” is now his policy.",
+      "cleared": "His own policy was removed: the policies apply to him in order.",
+      "notFoundTitle": "Not available",
+      "notFound": "The punch place of this employee cannot be shown."
+    }
   }
 }

@@ -280,6 +280,14 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT e.tenant_id, e.id, d.id, 'true'::jsonb FROM e, d"
         ),
     },
+    // T-0239 (0070): a saved view of the employee list, owned by the fixture member.
+    TenantTable {
+        name: "public.employee_list_views",
+        insert: with_params!(
+            "INSERT INTO employee_list_views (tenant_id, owner_membership_id, name, columns, filters) \
+             SELECT tenant_id, membership_id, left('View ' || marker || ' ' || tag, 100), '{NAME_AR}', '{}'::jsonb FROM p"
+        ),
+    },
     TenantTable {
         name: "public.employee_private_details",
         insert: with_params!(
@@ -534,13 +542,15 @@ pub const TENANT_TABLES: &[TenantTable] = &[
         ),
     },
     // T-0237 (0066): an attendance policy, and whom one covers (policy and employee in the same statement).
-    // The position comes from the tag, so a second insert of the same tenant takes another one.
+    // The position is the next free one of the tenant and kind, so a second insert of the same tenant never collides
+    // with the first (a position from a hash of the tag collided at random: time_policies_position_unique).
     TenantTable {
         name: "public.time_policies",
         insert: with_params!(
             "INSERT INTO time_policies (tenant_id, kind, name, position, applies_to_all, rules) \
              SELECT tenant_id, 'EXCUSE', left(marker || ' ' || tag, 100), \
-             1 + (('x' || left(md5(tag), 6))::bit(24)::int % 999), true, '{}'::jsonb FROM p"
+             (SELECT coalesce(max(q.position), 0) + 1 FROM time_policies q WHERE q.tenant_id = p.tenant_id AND q.kind = 'EXCUSE'), \
+             true, '{}'::jsonb FROM p"
         ),
     },
     TenantTable {
@@ -549,10 +559,54 @@ pub const TENANT_TABLES: &[TenantTable] = &[
             employee_cte!(),
             ", pol AS (INSERT INTO time_policies (tenant_id, kind, name, position, applies_to_all, rules) \
                  SELECT e.tenant_id, 'PUNCH_CORRECTION', left(p.marker || ' ' || p.tag, 100), \
-                 1 + (('x' || left(md5(p.tag), 6))::bit(24)::int % 999), false, '{}'::jsonb FROM e, p \
+                 (SELECT coalesce(max(q.position), 0) + 1 FROM time_policies q WHERE q.tenant_id = e.tenant_id AND q.kind = 'PUNCH_CORRECTION'), false, '{}'::jsonb FROM e, p \
                  RETURNING tenant_id, id) \
              INSERT INTO time_policy_targets (tenant_id, policy_id, employee_id) \
              SELECT pol.tenant_id, pol.id, e.id FROM pol, e"
+        ),
+    },
+    // T-0242 (0072): the kept position of a punch, a location group and one of its places (group and location in
+    // the same statement), and an employee's own location policy (policy and employee in the same statement).
+    TenantTable {
+        name: "public.time_punch_positions",
+        insert: with_params!(
+            employee_cte!(),
+            ", pu AS (INSERT INTO time_punches (tenant_id, employee_id, punched_at, direction, source, location_verdict, \
+                 flags) SELECT tenant_id, id, TIMESTAMPTZ '2026-02-01 05:00Z', 'IN', 'SELF_WEB', 'OUTSIDE', \
+                 '{OUTSIDE_FENCE}' FROM e RETURNING tenant_id, id) \
+             INSERT INTO time_punch_positions (tenant_id, punch_id, latitude, longitude, purge_after) \
+             SELECT tenant_id, id, 24.7136, 46.6753, DATE '2026-08-01' FROM pu"
+        ),
+    },
+    TenantTable {
+        name: "public.time_punch_location_groups",
+        insert: with_params!(
+            "INSERT INTO time_punch_location_groups (tenant_id, name_ar, name_en) \
+             SELECT tenant_id, left('م ' || tag, 100), left(marker || ' ' || tag, 100) FROM p"
+        ),
+    },
+    TenantTable {
+        name: "public.time_punch_location_group_items",
+        insert: with_params!(
+            ", g AS (INSERT INTO time_punch_location_groups (tenant_id, name_ar, name_en) \
+                 SELECT tenant_id, left('ق ' || tag, 100), left('Items ' || marker || ' ' || tag, 100) FROM p \
+                 RETURNING tenant_id, id), \
+             l AS (INSERT INTO work_locations (tenant_id, code, name_ar, name_en) \
+                 SELECT tenant_id, 'qg_' || tag, 'موقع', marker FROM p RETURNING tenant_id, id) \
+             INSERT INTO time_punch_location_group_items (tenant_id, group_id, work_location_id, side) \
+             SELECT g.tenant_id, g.id, l.id, 'BOTH' FROM g, l"
+        ),
+    },
+    TenantTable {
+        name: "public.time_punch_policy_overrides",
+        insert: with_params!(
+            employee_cte!(),
+            ", pol AS (INSERT INTO time_policies (tenant_id, kind, name, position, applies_to_all, rules) \
+                 SELECT e.tenant_id, 'PUNCH_LOCATION', left(p.marker || ' ' || p.tag, 100), \
+                 (SELECT coalesce(max(q.position), 0) + 1 FROM time_policies q WHERE q.tenant_id = e.tenant_id AND q.kind = 'PUNCH_LOCATION'), true, \
+                 '{\"mode\": \"BLOCKED\", \"channels\": []}'::jsonb FROM e, p RETURNING tenant_id, id) \
+             INSERT INTO time_punch_policy_overrides (tenant_id, employee_id, policy_id, set_by_membership_id) \
+             SELECT pol.tenant_id, e.id, pol.id, p.membership_id FROM pol, e, p"
         ),
     },
     // T-0172: an employee group, and a person named in one (group and employee in the same statement).
@@ -572,6 +626,18 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                  'STATIC' FROM p RETURNING tenant_id, id) \
              INSERT INTO employee_group_people (tenant_id, group_id, employee_id, mode) \
              SELECT g.tenant_id, g.id, e.id, 'INCLUDE' FROM g, e"
+        ),
+    },
+    // T-0240: an extra manager of a group (group and employee in the same statement).
+    TenantTable {
+        name: "public.employee_group_managers",
+        insert: with_params!(
+            employee_cte!(),
+            ", g AS (INSERT INTO employee_groups (tenant_id, name_ar, name_en, kind) \
+                 SELECT p.tenant_id, left('د ' || p.tag, 200), left('Managed ' || p.marker || ' ' || p.tag, 200), \
+                 'STATIC' FROM p RETURNING tenant_id, id) \
+             INSERT INTO employee_group_managers (tenant_id, group_id, employee_id) \
+             SELECT g.tenant_id, g.id, e.id FROM g, e"
         ),
     },
     // T-0149 attendance month: the sheet, its version and the employee are created in the same statement. A
@@ -821,6 +887,29 @@ pub const TENANT_TABLES: &[TenantTable] = &[
             " INSERT INTO eos_settlements (tenant_id, employee_id, termination_type, last_working_day, service_days, \
              wage_base, award_amount, leave_encashment, loan_deduction, net_amount, calculation, note) \
              SELECT e.tenant_id, e.id, 'RESIGNATION', DATE '2026-12-31', 365, 100, 0, 0, 0, 0, '{}', p.marker FROM e, p"
+        ),
+    },
+    // T-0152 (0074): an exit case of its own employee, and a history row of one.
+    TenantTable {
+        name: "public.exit_cases",
+        insert: with_params!(
+            employee_cte!(),
+            " INSERT INTO exit_cases (tenant_id, employee_id, initiated_by, legal_reason, notice_date, last_working_day, \
+             notice_required_days, notice_given_days, internal_reason) \
+             SELECT e.tenant_id, e.id, 'EMPLOYER', 'CLOSURE', DATE '2026-12-01', DATE '2026-12-31', 0, 31, \
+             left(p.marker, 200) FROM e, p"
+        ),
+    },
+    TenantTable {
+        name: "public.exit_case_events",
+        insert: with_params!(
+            employee_cte!(),
+            ", c AS (INSERT INTO exit_cases (tenant_id, employee_id, initiated_by, legal_reason, notice_date, \
+                 last_working_day, notice_required_days, notice_given_days) \
+                 SELECT tenant_id, id, 'NONE', 'RETIREMENT', DATE '2026-12-01', DATE '2026-12-31', 0, 31 FROM e \
+                 RETURNING tenant_id, id) \
+             INSERT INTO exit_case_events (tenant_id, case_id, kind, changes) \
+             SELECT c.tenant_id, c.id, 'CREATED', jsonb_build_object('note', p.marker) FROM c, p"
         ),
     },
     TenantTable {
@@ -1319,6 +1408,11 @@ pub enum FkTarget {
     EmployeeGroup,
     /// T-0238: a company-defined employee field of B.
     CustomField,
+    /// T-0242: a punch of B and a punch location group of B.
+    TimePunch,
+    PunchLocationGroup,
+    /// T-0152: an exit case of B.
+    ExitCase,
 }
 
 /// I-SQL-7: one probe per foreign key between two tenant tables. Run as a runtime role inside tenant
@@ -1605,6 +1699,55 @@ pub const FK_PROBES: &[FkProbe] = &[
                     AND id = (SELECT id FROM time_overtime_requests WHERE tenant_id = $2 AND status = 'APPROVED' \
                     ORDER BY id LIMIT 1)",
     },
+    // T-0242 (0072): the place of a punch, its kept position, location groups and an employee's own location policy.
+    FkProbe {
+        constraint: "public.time_punches.time_punches_work_location_fk",
+        target: FkTarget::WorkLocation,
+        statement: "INSERT INTO time_punches (tenant_id, employee_id, punched_at, direction, source, location_verdict, \
+                    work_location_id) SELECT $2, e.id, TIMESTAMPTZ '2026-02-07 05:00Z', 'IN', 'SELF_WEB', 'INSIDE', \
+                    $1::uuid FROM employees e WHERE e.tenant_id = $2 ORDER BY e.id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.time_punch_positions.time_punch_positions_punch_fk",
+        target: FkTarget::TimePunch,
+        statement: "INSERT INTO time_punch_positions (tenant_id, punch_id, latitude, longitude, purge_after) \
+                    VALUES ($2, $1::uuid, 24.7136, 46.6753, DATE '2026-08-01')",
+    },
+    FkProbe {
+        constraint: "public.time_punch_location_group_items.time_punch_location_group_items_group_fk",
+        target: FkTarget::PunchLocationGroup,
+        statement: "INSERT INTO time_punch_location_group_items (tenant_id, group_id, work_location_id, side) \
+                    SELECT $2, $1::uuid, l.id, 'BOTH' FROM work_locations l WHERE l.tenant_id = $2 ORDER BY l.id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.time_punch_location_group_items.time_punch_location_group_items_work_location_fk",
+        target: FkTarget::WorkLocation,
+        statement: "INSERT INTO time_punch_location_group_items (tenant_id, group_id, work_location_id, side) \
+                    SELECT $2, g.id, $1::uuid, 'BOTH' FROM time_punch_location_groups g WHERE g.tenant_id = $2 \
+                    ORDER BY g.id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.time_punch_policy_overrides.time_punch_policy_overrides_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO time_punch_policy_overrides (tenant_id, employee_id, policy_id, set_by_membership_id) \
+                    SELECT $2, $1::uuid, p.id, $3 FROM time_policies p WHERE p.tenant_id = $2 ORDER BY p.id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.time_punch_policy_overrides.time_punch_policy_overrides_policy_fk",
+        target: FkTarget::TimePolicy,
+        statement: "INSERT INTO time_punch_policy_overrides (tenant_id, employee_id, policy_id, set_by_membership_id) \
+                    SELECT $2, e.id, $1::uuid, $3 FROM employees e WHERE e.tenant_id = $2 AND NOT EXISTS \
+                    (SELECT 1 FROM time_punch_policy_overrides o WHERE o.tenant_id = $2 AND o.employee_id = e.id) \
+                    ORDER BY e.id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.time_punch_policy_overrides.time_punch_policy_overrides_set_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO time_punch_policy_overrides (tenant_id, employee_id, policy_id, set_by_membership_id) \
+                    SELECT $2, e.id, p.id, $1::uuid FROM employees e JOIN time_policies p ON p.tenant_id = e.tenant_id \
+                    WHERE e.tenant_id = $2 AND NOT EXISTS (SELECT 1 FROM time_punch_policy_overrides o \
+                    WHERE o.tenant_id = $2 AND o.employee_id = e.id) ORDER BY e.id, p.id LIMIT 1",
+    },
     // T-0237 (0066): whom an attendance policy covers.
     FkProbe {
         constraint: "public.time_policy_targets.time_policy_targets_policy_fk",
@@ -1642,6 +1785,19 @@ pub const FK_PROBES: &[FkProbe] = &[
         target: FkTarget::Employee,
         statement: "INSERT INTO employee_group_people (tenant_id, group_id, employee_id, mode) \
                     SELECT $2, g.id, $1::uuid, 'EXCLUDE' FROM employee_groups g WHERE g.tenant_id = $2 LIMIT 1",
+    },
+    // T-0240 (0071): an extra manager names a group and an employee of the same company.
+    FkProbe {
+        constraint: "public.employee_group_managers.employee_group_managers_group_fk",
+        target: FkTarget::EmployeeGroup,
+        statement: "INSERT INTO employee_group_managers (tenant_id, group_id, employee_id) \
+                    SELECT $2, $1::uuid, e.id FROM employees e WHERE e.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.employee_group_managers.employee_group_managers_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO employee_group_managers (tenant_id, group_id, employee_id) \
+                    SELECT $2, g.id, $1::uuid FROM employee_groups g WHERE g.tenant_id = $2 LIMIT 1",
     },
     FkProbe {
         constraint: "public.time_punches.time_punches_employee_fk",
@@ -2083,6 +2239,13 @@ pub const FK_PROBES: &[FkProbe] = &[
                     SELECT $2, e.id, $1::uuid, 'true'::jsonb FROM employees e \
                     WHERE e.tenant_id = $2 ORDER BY e.id LIMIT 1",
     },
+    // T-0239 (0070): a saved view belongs to a member of the same company.
+    FkProbe {
+        constraint: "public.employee_list_views.employee_list_views_owner_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO employee_list_views (tenant_id, owner_membership_id, name) \
+                    VALUES ($2, $1::uuid, 'probe')",
+    },
     FkProbe {
         constraint: "public.employee_private_details.employee_private_details_employee_fk",
         target: FkTarget::Employee,
@@ -2437,6 +2600,49 @@ pub const FK_PROBES: &[FkProbe] = &[
         constraint: "public.eos_settlements.eos_settlements_approval_fk",
         target: FkTarget::ApprovalRequest,
         statement: "UPDATE eos_settlements SET approval_request_id = $1::uuid WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM eos_settlements WHERE tenant_id = $2 AND status = 'DRAFT' ORDER BY id LIMIT 1)",
+    },
+    // T-0152 (0074): an exit case belongs to an employee, a takeover person, a creator and a settlement of the same
+    // company; its history to a case and an actor of the same company. A's seeded case is changed with its version.
+    FkProbe {
+        constraint: "public.exit_cases.exit_cases_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO exit_cases (tenant_id, employee_id, initiated_by, legal_reason, notice_date, \
+                    last_working_day, notice_required_days, notice_given_days) \
+                    VALUES ($2, $1::uuid, 'NONE', 'RETIREMENT', DATE '2026-12-01', DATE '2026-12-31', 0, 31)",
+    },
+    FkProbe {
+        constraint: "public.exit_cases.exit_cases_takeover_fk",
+        target: FkTarget::Employee,
+        statement: "UPDATE exit_cases SET takeover_employee_id = $1::uuid, version = version + 1 WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM exit_cases WHERE tenant_id = $2 AND status = 'DRAFT' ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.exit_cases.exit_cases_created_by_fk",
+        target: FkTarget::Membership,
+        statement: "WITH l AS (SELECT id FROM legal_entities WHERE tenant_id = $2 LIMIT 1), \
+                    e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+                    family_name_en, nationality, gender, hire_date, legal_entity_id) \
+                    SELECT $2, 'probe_' || left(md5(random()::text), 10), 'أ', 'ب', 'P', 'B', 'SAU', 'MALE', DATE '2026-01-01', l.id FROM l RETURNING id) \
+                    INSERT INTO exit_cases (tenant_id, employee_id, initiated_by, legal_reason, notice_date, last_working_day, \
+                    notice_required_days, notice_given_days, created_by_membership_id) \
+                    SELECT $2, e.id, 'NONE', 'RETIREMENT', DATE '2026-12-01', DATE '2026-12-31', 0, 31, $1::uuid FROM e",
+    },
+    FkProbe {
+        constraint: "public.exit_case_events.exit_case_events_case_fk",
+        target: FkTarget::ExitCase,
+        statement: "INSERT INTO exit_case_events (tenant_id, case_id, kind) VALUES ($2, $1::uuid, 'CREATED')",
+    },
+    FkProbe {
+        constraint: "public.exit_case_events.exit_case_events_actor_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO exit_case_events (tenant_id, case_id, kind, actor_membership_id) \
+                    SELECT $2, id, 'CHANGED', $1::uuid FROM exit_cases WHERE tenant_id = $2 ORDER BY id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.eos_settlements.eos_settlements_exit_case_fk",
+        target: FkTarget::ExitCase,
+        statement: "UPDATE eos_settlements SET exit_case_id = $1::uuid WHERE tenant_id = $2 \
                     AND id = (SELECT id FROM eos_settlements WHERE tenant_id = $2 AND status = 'DRAFT' ORDER BY id LIMIT 1)",
     },
     // T-0123 letters (A's own employee / PENDING letter next to the attacked FK; the columns that

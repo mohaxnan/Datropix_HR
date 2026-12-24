@@ -157,6 +157,9 @@ async fn updatable_column(world: &World, role: &str, table: &str) -> Option<Stri
     .unwrap()
 }
 
+/// Tables with a version trigger (an UPDATE must raise `version` by one).
+const VERSION_GUARDED: &[&str] = &["public.exit_cases"];
+
 #[tokio::test]
 async fn sql3_update_and_delete_of_a_b_row_affect_nothing() {
     let world = World::create().await;
@@ -169,9 +172,18 @@ async fn sql3_update_and_delete_of_a_b_row_affect_nothing() {
             let a_id = world.some_id(name, a.id).await;
             let b_row = world.row_hash(name, b_id).await;
             let column = updatable_column(&world, role, name).await;
+            // Tables whose trigger demands `version = version + 1` on every UPDATE (0074): the
+            // no-op write must bump it too, or the positive control is refused by that guard.
+            let bump = if VERSION_GUARDED.contains(&name) {
+                ", version = version + 1"
+            } else {
+                ""
+            };
             let update = match &column {
-                // Audited: registry table name + catalog column name.
-                Some(column) => format!("UPDATE {name} SET {column} = {column} WHERE id = $1"),
+                // Audited: registry table name + catalog column name + constant text.
+                Some(column) => {
+                    format!("UPDATE {name} SET {column} = {column}{bump} WHERE id = $1")
+                }
                 None => format!("UPDATE {name} SET tenant_id = tenant_id WHERE id = $1"),
             };
 
@@ -376,6 +388,9 @@ fn probe_value(tenant: &Tenant, target: FkTarget) -> String {
         FkTarget::TimePolicy => tenant.time_policy.to_string(),
         FkTarget::EmployeeGroup => tenant.employee_group.to_string(),
         FkTarget::CustomField => tenant.custom_field.to_string(),
+        FkTarget::TimePunch => tenant.time_punch.to_string(),
+        FkTarget::PunchLocationGroup => tenant.punch_location_group.to_string(),
+        FkTarget::ExitCase => tenant.exit_case.to_string(),
     }
 }
 

@@ -31,6 +31,9 @@
 //! Card T-0207: [`short_absence`], hours away inside a work day through the approvals engine (request
 //! type `short_absence`); approved, the sheet does not count them. [`overtime_request`], overtime asked
 //! for before or after the work (`overtime_request`); approved, the sheet offers HR its minutes.
+//!
+//! Card T-0242: [`punch_location`], location policies of the employee's own check-in / check-out (the PUNCH_LOCATION
+//! kind of [`policies`]), location groups, per-employee overrides and the place decision.
 
 pub mod book;
 pub mod compute;
@@ -42,6 +45,7 @@ pub mod now;
 pub mod overtime_request;
 pub mod patterns;
 pub mod policies;
+pub mod punch_location;
 pub mod punches;
 pub mod report;
 pub mod roster;
@@ -237,6 +241,84 @@ pub struct PendingLeave {
     pub leave_type_code: String,
 }
 
+/// What one reader may see of the leave types of a read (T-0247, T-0178 R8): a leave of a private type (Iddah,
+/// newborn care, dialysis, a company type marked private) shows as [`LeaveMask::PRIVATE`] to every reader outside
+/// the employee herself and the holders of `leave.paper.open` with her in scope. Built by
+/// [`AbsenceCalendar::leave_mask`] for the leaves the read found, and applied at the read edge only: what is stored
+/// and what payroll reads ([`LeaveSpan`], [`PendingLeave`], `time_sheet_days`) keep the real code.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LeaveMask {
+    /// Per employee: the leave type codes the reader may not see.
+    hidden: std::collections::HashMap<Uuid, BTreeSet<String>>,
+}
+
+impl LeaveMask {
+    /// The code a reader outside the circle sees (shown as "Leave").
+    pub const PRIVATE: &'static str = "private";
+
+    /// A mask that hides these (employee, code) pairs.
+    pub fn hiding(hidden: impl IntoIterator<Item = (Uuid, String)>) -> Self {
+        let mut mask = LeaveMask::default();
+        for (employee, code) in hidden {
+            mask.hidden.entry(employee).or_default().insert(code);
+        }
+        mask
+    }
+
+    /// The code the reader sees for a leave of `employee` of type `code`.
+    pub fn shown<'s>(&self, employee: Uuid, code: &'s str) -> &'s str {
+        if self
+            .hidden
+            .get(&employee)
+            .is_some_and(|codes| codes.contains(code))
+        {
+            Self::PRIVATE
+        } else {
+            code
+        }
+    }
+
+    /// [`Self::shown`] of an optional code, owned.
+    pub fn shown_owned(&self, employee: Uuid, code: Option<&str>) -> Option<String> {
+        code.map(|code| self.shown(employee, code).to_owned())
+    }
+}
+
+/// The reader's mask for the leaves `leaves` (employee, code) of a read: no call when there is none.
+pub(crate) async fn leave_mask(
+    calendar: &dyn AbsenceCalendar,
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    mut leaves: Vec<(Uuid, String)>,
+) -> Result<LeaveMask, AppError> {
+    leaves.sort_unstable();
+    leaves.dedup();
+    if leaves.is_empty() {
+        return Ok(LeaveMask::default());
+    }
+    calendar.leave_mask(tx, caller, &leaves).await
+}
+
+/// `spans` as `caller` may see them (T-0247), for a read that only shows them.
+pub(crate) async fn mask_spans(
+    calendar: &dyn AbsenceCalendar,
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    spans: &mut [LeaveSpan],
+) -> Result<(), AppError> {
+    let leaves = spans
+        .iter()
+        .map(|span| (span.employee_id, span.leave_type_code.clone()))
+        .collect();
+    let mask = leave_mask(calendar, tx, caller, leaves).await?;
+    for span in spans {
+        if mask.shown(span.employee_id, &span.leave_type_code) == LeaveMask::PRIVATE {
+            span.leave_type_code = LeaveMask::PRIVATE.to_owned();
+        }
+    }
+    Ok(())
+}
+
 /// Leave and public holidays as attendance sees them. Implemented by the `leave` module (which
 /// depends on `time`), read in the caller's tenant transaction.
 pub trait AbsenceCalendar: Send + Sync {
@@ -280,6 +362,18 @@ pub trait AbsenceCalendar: Send + Sync {
         _at: Option<chrono::DateTime<chrono::Utc>>,
     ) -> CalendarFuture<'a, i32> {
         Box::pin(async { Ok(0) })
+    }
+
+    /// What `caller` may see of the leave types of `leaves` (employee, code) (T-0247): the private types are read
+    /// from the leave module's data, and whether the caller is in the circle once per employee. Hides nothing unless
+    /// the implementation knows private types.
+    fn leave_mask<'a, 'c: 'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _caller: &'a Caller<'c>,
+        _leaves: &'a [(Uuid, String)],
+    ) -> CalendarFuture<'a, LeaveMask> {
+        Box::pin(async { Ok(LeaveMask::default()) })
     }
 }
 

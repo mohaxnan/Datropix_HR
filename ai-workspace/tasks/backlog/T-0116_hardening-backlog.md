@@ -1441,3 +1441,44 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q577-1 claude-web list: more than 20 field columns shown → only the first 20 are sent as `custom_columns`; the rest render «غير مسجّل». Cap the picker at 20 or say so.
   - q577-2 claude-web: D3 not done — the add-employee form does not ask custom fields, so a required field can stay empty from creation (slice 2).
   - q577-3 claude-web list: the fields definition list is fetched on every employee-list mount; cache it with the lookups.
+  - s597-1 claude-backend: letter classes follow the CURRENT template; a template that drops `salary.*` after issue reopens already-rendered salary PDFs to team managers (fails open). Until T-0176 S2 stores classes at issue, treat a letter as PAY when its template `updated_at` > letter `issued_at`.
+  - s597-2 claude-backend: `letters::list` reads on until a page of visible rows fills — unbounded when most rows are hidden; cap rows scanned per request (return a cursor) or filter classes in SQL.
+  - s597-3 claude-backend: `revoke` answers 200 on a letter the revoker may not read (pay class); return 404 like get/pdf if HR revokers without pay should not learn of it.
+  - s597-4 claude-backend: `FieldClass::of_placeholder` maps only `salary.*`; when ID / birth-date placeholders are added, map them in the same PR — add a test that every PLACEHOLDERS key has a decided class.
+  - q584-1 claude-web: definitions cache is per tab for 5 min; another admin's change (e.g. a new required field) is seen late; T-0241 closes the server side.
+  - q584-2 claude-web: `?values=unsaved` warning comes from the URL; a reload shows it again after the values were saved. Drop the param after saving.
+  - q584-3 claude-web: `ValueInput` exported from `EmployeeFieldsTab.tsx` for `NewEmployeeFields.tsx`; move to its own file.
+  - q584-4 claude-web: approvals/designer/peopleEdit/decisionPapers tests near the 5 s default timeout; flaky on a loaded machine.
+  - q581-1 claude-backend: the list is now open to limited readers, but `q` still matches national ID / iqama blind indexes, so a reader who may not see ID_NUMBER can confirm which of his people holds a known number. Skip the ID-number match (or refuse an ID-shaped `q`) when the reach is limited.
+  - q581-2 claude-backend: shared employee-list views return the sharer's `filters` as stored, incl. `custom_filters` values on PERSONAL fields, to readers without `people.personal.read` (applying them 403s, but the condition value is shown). Hide or redact those conditions for such readers.
+  - q581-3 claude-backend: `group_id` list filter is accepted from limited readers although listing groups needs company-wide read; no leak (reach-intersected, no personal criteria) — align or document.
+  - q581-4 claude-backend: non-default list sort pages by OFFSET (T-0239 D3): rows changing between pages can repeat or be skipped; document it or let the web restart on change.
+  - q581-5 Not checked by the reviewer: nothing built locally (no cargo, by instruction); proof = ci-gate green at 9adc38d2 only.
+  - q595-1 claude-web: employee-list views menu offers "share" on `can(employeeWrite)` at any scope; the server needs the company-wide right → offer it only then. — DONE in #595 (f0e9c177).
+  - d0072-1 claude-backend/claude-db: `time_punches_verdict_check` lets a SELF_WEB / SELF_MOBILE punch have `location_verdict` NULL (NULL in CHECK passes); require NOT NULL for SELF sources in a later migration.
+  - d0072-2 claude-db: `time_punch_positions` DELETE granted to app_user too; only the retention job (app_worker) needs it — narrow with slice 4 (positions are 180-day evidence of OUTSIDE punches, O3).
+  - d0072-3 claude-db: purge index `(purge_after)` lacks tenant_id; a per-tenant purge under FORCE RLS wants `(tenant_id, purge_after)` — decide with the slice 4 job.
+  - d0072-4 claude-db: 0072 NOT VALID + VALIDATE in the same migration tx gives no lock benefit; comment overstates it (harmless at current sizes).
+  - d0072-5 claude-backend: `time_punches.device_id` has no FK until slice 3; the FK must be composite (tenant_id, device_id); write no device_id before it.
+  - d0072-6 claude-backend: override policy kind (PUNCH_LOCATION) and item side vs `separate_in_out` are api-only checks; keep tests on them.
+  - d0073-1 claude-db: `leave_types.event_window_days` not tied to `event_rule`; add CHECK (event_rule <> 'NONE' OR event_window_days IS NULL).
+  - d0073-2 claude-backend: event_rule REQUIRED → request `event_date` NOT NULL is api-only (cross-table); keep a test.
+  - d0073-3 claude-db: `leave_requests_event_date_check` has no lower bound; consider `event_date >= start_date - 366`.
+  - d0073-4 claude-backend: a new version may flip `origin` / `private` of a statutory code; api must refuse (tests).
+  - d0073-5 claude-db: 0073 CHECKs added without NOT VALID take a full scan under ACCESS EXCLUSIVE; harmless now.
+  - s592-2 claude-backend: private leave `pay_breakdown` ({days, pay_bp}) shows paid vs unpaid outside the circle; send a single `{days, pay_bp: null}` there or leave the field out (contract change). Low. (claude-security PR #592)
+  - s592-3 claude-backend (= q592-8): `cancel::preview` / `cancel::cancel` return the real private code to a `leave.type.manage` holder; make `hide_private` pub(crate) and apply it to the cancel result and preview. Matters only with configurable roles. — DONE in #620 (969d5c95).
+  - s592-4 claude-backend: audit `after` of leave submit / cancel stores the real private `leave_type_code` and `event_date` in clear; put under the ADR-0013 field-encryption card, consider leaving `event_date` out of the audit for private types.
+  - s592-5 claude-backend: never add the real private code as a hidden approval fact (facts are readable by every approver); route private requests on `leave_type_code = private` (e.g. an HR-only chain) and document it in the S3 designer; `builtin_request_facts.sql` compares against `private` when the type version is private.
+  - s592-6 claude-backend: related-leave oracle: a custom role with `submit_on_behalf` but no `paper.open` can probe `iddah_unpaid` / `newborn_care_unpaid` (`NO_PREVIOUS_LEAVE` vs another answer). Default roles unaffected; when roles become configurable require `paper.open` on the employee for an on-behalf submit of a private type.
+- PR #620 (claude-security 2026-12-23, APPROVE at d1a45036, merged 969d5c95; T-0247 S1 private leave types masked; review `reports/reviews/2026-12-23_0900_claude-security_PR620_T-0247-s1.md`):
+  - s620-1 claude-backend: leave report (B9) folded `private` total is summed over rows the reader may not see; with a narrow filter (one department / one person) it says "N days of a private leave" for that person. Sum only the rows the reader sees, or leave the folded total out below a small group size.
+  - s620-2 claude-backend: test gaps named by the builder: payroll run with a private unpaid type (D1/D2 acceptance), search the rendered xlsx/pdf (not only the export data) for `iddah`/`عدة`/`dialysis`/`غسيل`, sheet tests with the real `leave.paper.open` circle instead of a fake mask.
+  - s620-3 claude-backend: `SheetDayValue::key_matches` accepts the masked key, so a reader outside the circle deciding a difference does not detect a change between two private types on the same day (pay effect may differ: paid vs unpaid). Low; consider binding the key to an opaque per-value hash.
+- PR #617 (claude-ux 2026-12-22, APPROVE (UX) at ca60b582; T-0242 W1 punch places web; review `reports/reviews/2026-12-22_0708_claude-ux_PR617_T-0242-w1.md`):
+  - u617-1 claude-web: repeat the home-fence warning (`punchPlaces.fence.homeWarning`) inside the fence dialog, the decision point, not only on the tab.
+  - u617-2 claude-web: EN mode title "Not allowed" → "Self punch blocked" (Arabic already «ممنوع التسجيل الذاتي»; update the tests that assert it).
+  - u617-3 claude-web: group dialog list error (`noPlace`) is a plain `<p>` not tied to its fieldset; link it (aria-describedby / alert) — WCAG 3.3.1 / 1.3.1.
+  - u617-4 claude-web + claude-ux: a non-BLOCKED policy whose only channel is MOBILE lets nobody punch until the app ships; say so in the list summary and on the employee tab.
+  - u617-5 claude-web: employee tab "خصّص له سياسة" — show the chosen policy's mode sentence before save.
+  - u617-6 claude-backend (s607-5): `AllowedPunchLocation` in the effective-policy answer carries latitude/longitude the HR tab never shows; drop or gate them when W2 defines what the employee reader needs.

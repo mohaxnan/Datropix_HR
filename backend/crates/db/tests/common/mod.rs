@@ -49,7 +49,7 @@ macro_rules! sheet_version_cte {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 109] = [
+pub const TENANT_TABLES: [TenantTable; 117] = [
     // T-0113 approvals: parents (type, request) are created in the same statement; codes derive
     // from the user id so the fixture can run once per runtime role in the same tenant.
     TenantTable {
@@ -141,6 +141,12 @@ pub const TENANT_TABLES: [TenantTable; 109] = [
                  'Value ' || left(md5($2::text), 12), 1) RETURNING tenant_id, id) \
                  INSERT INTO employee_field_values (tenant_id, employee_id, field_id, value) \
                  SELECT d.tenant_id, e.id, d.id, 'true'::jsonb FROM d, employees e LIMIT 1",
+    },
+    // T-0239: a saved view of the employee list (name random: the fixture runs once per runtime role).
+    TenantTable {
+        name: "employee_list_views",
+        insert: "INSERT INTO employee_list_views (tenant_id, owner_membership_id, name, columns, filters) \
+                 VALUES ($1, $3, 'View ' || left(md5(random()::text), 12), '{NAME_AR}', '{}'::jsonb)",
     },
     // One row per employee: a new employee of the same tenant comes with it.
     TenantTable {
@@ -345,6 +351,43 @@ pub const TENANT_TABLES: [TenantTable; 109] = [
                  INSERT INTO time_policy_targets (tenant_id, policy_id, employee_id) \
                  SELECT pol.tenant_id, pol.id, e.id FROM pol, employees e LIMIT 1",
     },
+    // T-0242: the kept position of a self-punch (the punch in the same statement, its instant from the user id), a
+    // location group and one of its places, and an employee's own location policy (a new employee and policy with it).
+    TenantTable {
+        name: "time_punch_positions",
+        insert: "WITH pu AS (INSERT INTO time_punches (tenant_id, employee_id, punched_at, direction, source, \
+                 location_verdict, flags) \
+                 SELECT $1, id, TIMESTAMPTZ '2030-01-01 05:00Z' + (('x' || left(md5($2::text), 6))::bit(24)::int \
+                 * interval '1 minute'), 'IN', 'SELF_WEB', 'OUTSIDE', '{OUTSIDE_FENCE}' FROM employees LIMIT 1 \
+                 RETURNING tenant_id, id) \
+                 INSERT INTO time_punch_positions (tenant_id, punch_id, latitude, longitude, purge_after) \
+                 SELECT tenant_id, id, 24.7136, 46.6753, DATE '2030-07-01' FROM pu",
+    },
+    TenantTable {
+        name: "time_punch_location_groups",
+        insert: "INSERT INTO time_punch_location_groups (tenant_id, name_ar, name_en) \
+                 VALUES ($1, 'مواقع ' || left(md5($2::text), 12), 'Sites ' || left(md5($2::text), 12))",
+    },
+    TenantTable {
+        name: "time_punch_location_group_items",
+        insert: "WITH g AS (INSERT INTO time_punch_location_groups (tenant_id, name_ar, name_en) \
+                 VALUES ($1, 'قائمة ' || left(md5($2::text), 12), 'Places ' || left(md5($2::text), 12)) \
+                 RETURNING tenant_id, id) \
+                 INSERT INTO time_punch_location_group_items (tenant_id, group_id, work_location_id, side) \
+                 SELECT g.tenant_id, g.id, l.id, 'BOTH' FROM g, work_locations l LIMIT 1",
+    },
+    TenantTable {
+        name: "time_punch_policy_overrides",
+        insert: "WITH e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+                 family_name_en, nationality, gender, hire_date, legal_entity_id) \
+                 SELECT $1, 'FO' || left(md5(random()::text), 20), 'أ', 'ب', 'A', 'B', 'SAU', 'MALE', DATE '2026-01-01', id \
+                 FROM legal_entities LIMIT 1 RETURNING tenant_id, id), \
+                 pol AS (INSERT INTO time_policies (tenant_id, kind, name, position, applies_to_all, rules) \
+                 VALUES ($1, 'PUNCH_LOCATION', 'Fixture ' || left(md5($2::text), 12), \
+                 1 + (('x' || left(md5($2::text), 6))::bit(24)::int % 999), true, '{}'::jsonb) RETURNING id) \
+                 INSERT INTO time_punch_policy_overrides (tenant_id, employee_id, policy_id, set_by_membership_id) \
+                 SELECT e.tenant_id, e.id, pol.id, m.id FROM e, pol, user_memberships m WHERE m.tenant_id = $1 LIMIT 1",
+    },
     // T-0172: an employee group, and a person named in one (the group in the same statement). The names
     // derive from the user id, so the fixture can run once per runtime role.
     TenantTable {
@@ -359,6 +402,15 @@ pub const TENANT_TABLES: [TenantTable; 109] = [
                  RETURNING tenant_id, id) \
                  INSERT INTO employee_group_people (tenant_id, group_id, employee_id, mode) \
                  SELECT g.tenant_id, g.id, e.id, 'INCLUDE' FROM g, employees e LIMIT 1",
+    },
+    // T-0240: an extra manager of a group (the group in the same statement).
+    TenantTable {
+        name: "employee_group_managers",
+        insert: "WITH g AS (INSERT INTO employee_groups (tenant_id, name_ar, name_en, kind) \
+                 VALUES ($1, 'مدراء ' || left(md5($2::text), 12), 'Managed ' || left(md5($2::text), 12), 'STATIC') \
+                 RETURNING tenant_id, id) \
+                 INSERT INTO employee_group_managers (tenant_id, group_id, employee_id) \
+                 SELECT g.tenant_id, g.id, e.id FROM g, employees e LIMIT 1",
     },
     TenantTable {
         name: "time_punches",
@@ -496,6 +548,30 @@ pub const TENANT_TABLES: [TenantTable; 109] = [
                  INSERT INTO eos_settlements (tenant_id, employee_id, termination_type, last_working_day, service_days, \
                  wage_base, award_amount, leave_encashment, loan_deduction, net_amount, calculation) \
                  SELECT tenant_id, id, 'RESIGNATION', DATE '2026-12-31', 2557, 100, 0, 0, 0, 0, '{}' FROM e",
+    },
+    // T-0152 (0074): an exit case of its own employee (one open case per employee), and a history row of one.
+    TenantTable {
+        name: "exit_cases",
+        insert: "WITH e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+                 family_name_en, nationality, gender, hire_date, legal_entity_id) \
+                 SELECT $1, 'fe_' || left(md5($2::text), 10), 'أ', 'ب', 'Fixture', 'Employee', 'SAU', 'MALE', \
+                 DATE '2020-01-01', id FROM legal_entities LIMIT 1 RETURNING tenant_id, id) \
+                 INSERT INTO exit_cases (tenant_id, employee_id, initiated_by, legal_reason, notice_date, last_working_day, \
+                 notice_required_days, notice_given_days, created_by_membership_id) \
+                 SELECT tenant_id, id, 'EMPLOYER', 'CLOSURE', DATE '2026-12-01', DATE '2026-12-31', 0, 31, $3 FROM e",
+    },
+    TenantTable {
+        name: "exit_case_events",
+        insert: "WITH e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+                 family_name_en, nationality, gender, hire_date, legal_entity_id) \
+                 SELECT $1, 'fy_' || left(md5($2::text), 10), 'أ', 'ب', 'Fixture', 'Employee', 'SAU', 'MALE', \
+                 DATE '2020-01-01', id FROM legal_entities LIMIT 1 RETURNING tenant_id, id), \
+                 c AS (INSERT INTO exit_cases (tenant_id, employee_id, initiated_by, legal_reason, notice_date, \
+                 last_working_day, notice_required_days, notice_given_days) \
+                 SELECT tenant_id, id, 'NONE', 'RETIREMENT', DATE '2026-12-01', DATE '2026-12-31', 0, 31 FROM e \
+                 RETURNING tenant_id, id) \
+                 INSERT INTO exit_case_events (tenant_id, case_id, kind, actor_membership_id) \
+                 SELECT tenant_id, id, 'CREATED', $3 FROM c",
     },
     TenantTable {
         name: "loan_installments",
@@ -1036,6 +1112,9 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          SELECT $1, e.id, d.id, '\"m\"'::jsonb \
          FROM employees e JOIN employee_field_definitions d ON d.tenant_id = e.tenant_id WHERE e.tenant_id = $1",
         "INSERT INTO employee_drafts (tenant_id, created_by_membership_id) VALUES ($1, $3)",
+        // T-0239: one saved view of the employee list.
+        "INSERT INTO employee_list_views (tenant_id, owner_membership_id, name, columns, filters) \
+         VALUES ($1, $3, 'Seed view', '{NAME_AR,HIRE_DATE}', '{\"status\": \"ACTIVE\"}'::jsonb)",
         "INSERT INTO employment_changes (tenant_id, employee_id, effective_date, reason, fields, work_location_id, \
            requested_by_membership_id) \
          SELECT $1, e.id, DATE '2027-01-01', 'Synthetic reason', '{WORK_LOCATION}', l.id, $3 \
@@ -1074,12 +1153,26 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
         "INSERT INTO time_policy_targets (tenant_id, policy_id, employee_id) \
          SELECT $1, p.id, e.id FROM time_policies p JOIN employees e ON e.tenant_id = p.tenant_id \
          WHERE p.tenant_id = $1",
+        // T-0242: the seed punch kept a position, a location group with the seed location, and the seed employee's own
+        // location policy (the seed policy: the database does not check its kind).
+        "INSERT INTO time_punch_positions (tenant_id, punch_id, latitude, longitude, purge_after) \
+         SELECT $1, id, 24.7136, 46.6753, DATE '2026-09-01' FROM time_punches WHERE tenant_id = $1",
+        "INSERT INTO time_punch_location_groups (tenant_id, name_ar, name_en) VALUES ($1, 'مواقع تجريبية', 'Seed sites')",
+        "INSERT INTO time_punch_location_group_items (tenant_id, group_id, work_location_id, side) \
+         SELECT $1, g.id, l.id, 'BOTH' FROM time_punch_location_groups g JOIN work_locations l ON l.tenant_id = g.tenant_id \
+         WHERE g.tenant_id = $1",
+        "INSERT INTO time_punch_policy_overrides (tenant_id, employee_id, policy_id, set_by_membership_id) \
+         SELECT $1, e.id, p.id, $3 FROM employees e JOIN time_policies p ON p.tenant_id = e.tenant_id WHERE e.tenant_id = $1",
         // T-0172: a group managed by the seed employee, who is also named in it.
         "INSERT INTO employee_groups (tenant_id, name_ar, name_en, kind, manager_employee_id) \
          SELECT $1, 'مجموعة', 'Seed group', 'STATIC', id FROM employees WHERE tenant_id = $1 LIMIT 1",
         "INSERT INTO employee_group_people (tenant_id, group_id, employee_id, mode) \
          SELECT $1, g.id, e.id, 'INCLUDE' FROM employee_groups g JOIN employees e ON e.tenant_id = g.tenant_id \
          WHERE g.tenant_id = $1",
+        // T-0240: the seed employee is also an extra manager of that group.
+        "INSERT INTO employee_group_managers (tenant_id, group_id, employee_id) \
+         SELECT $1, g.id, e.id FROM employee_groups g JOIN employees e ON e.tenant_id = g.tenant_id \
+         WHERE g.tenant_id = $1 LIMIT 1",
         // T-0144: one period of the seed shift and one special case.
         "INSERT INTO time_shift_periods (tenant_id, shift_id, weekday, seq, start_time, end_time, ends_next_day) \
          SELECT $1, id, 7, 1, TIME '08:00', TIME '17:00', false FROM time_shifts WHERE tenant_id = $1",
@@ -1142,6 +1235,13 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          award_amount, leave_encashment, loan_deduction, net_amount, calculation, created_by_membership_id) \
          SELECT $1, id, 'CONTRACT_END', DATE '2026-12-31', 365, 100000, 50000, 0, 0, 50000, '{}', $3 \
          FROM employees WHERE tenant_id = $1",
+        // T-0152: an exit case of each employee, with its history row.
+        "INSERT INTO exit_cases (tenant_id, employee_id, initiated_by, legal_reason, notice_date, last_working_day, \
+         notice_required_days, notice_given_days, created_by_membership_id) \
+         SELECT $1, id, 'NONE', 'FIXED_TERM_END', DATE '2026-12-01', DATE '2026-12-31', 0, 31, $3 \
+         FROM employees WHERE tenant_id = $1",
+        "INSERT INTO exit_case_events (tenant_id, case_id, kind, actor_membership_id) \
+         SELECT $1, id, 'CREATED', $3 FROM exit_cases WHERE tenant_id = $1",
         // T-0111 files: one file waiting for its bytes and one link to it.
         "INSERT INTO files (tenant_id, owner_type, owner_id, file_name, content_type, size_bytes, sha256, \
          uploaded_by_membership_id) VALUES ($1, 'fixture', gen_random_uuid(), 'fixture.pdf', 'application/pdf', 10, \

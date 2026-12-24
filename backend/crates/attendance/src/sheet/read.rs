@@ -16,10 +16,10 @@ use super::{
     SheetEmployeePage, SheetEmployeeState, SheetExclusion, SheetItem, SheetItemGroup,
     SheetItemPage, SheetItemSort, SheetItemState, SheetItemType, SheetOpinion, SheetOpinionCode,
     SheetOvertime, SheetPendingLeave, SheetStatus, SheetSuspiciousDay, SheetTeamReview,
-    SheetTotals, StoredExclusion, TimeSheet, confirm, covers, covers_all, differences, month_of,
-    month_text, names_of, open_scope, people_of, read_grants, records_of,
+    SheetTotals, StoredExclusion, TimeSheet, confirm, covers, covers_all, differences, mask_of,
+    month_of, month_text, names_of, open_scope, people_of, read_grants, records_of,
 };
-use crate::{Attendance, PendingLeave, invalid, query_failed};
+use crate::{Attendance, LeaveMask, PendingLeave, invalid, query_failed};
 
 /// The most people a name search may match.
 const SEARCH_LIMIT: i64 = 5_000;
@@ -639,10 +639,11 @@ pub async fn items(
         }
     }
     let names = names_of(&mut tx, &users).await?;
+    let mask = mask_of(module, &mut tx, caller, &records).await?;
     tx.commit().await?;
     let items = lines
         .iter()
-        .map(|(_, line)| item_wire(line, &scope, &records, &names))
+        .map(|(_, line)| item_wire(line, &scope, &records, &names, &mask))
         .collect();
     Ok(SheetItemPage { items, total, page })
 }
@@ -679,6 +680,7 @@ pub(super) fn item_wire(
     scope: &Scope,
     records: &Records,
     names: &HashMap<Uuid, EmployeeRef>,
+    mask: &LeaveMask,
 ) -> SheetItem {
     let (person, day) = (line.person, line.day);
     let employee = person.facts.id;
@@ -741,7 +743,7 @@ pub(super) fn item_wire(
             .map(|leave| SheetPendingLeave {
                 leave_request_id: leave.id,
                 approval_request_id: leave.approval_request_id,
-                leave_type_code: leave.leave_type_code.clone(),
+                leave_type_code: mask.shown(employee, &leave.leave_type_code).to_owned(),
             }),
         opinion: opinion.map(|o| SheetOpinion {
             opinion: o.code,

@@ -1634,6 +1634,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/eos/exit-cases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listExitCases"];
+        put?: never;
+        post: operations["createExitCase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/eos/exit-cases/{case_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getExitCase"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["updateExitCase"];
+        trace?: never;
+    };
+    "/v1/eos/exit-cases/{case_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["cancelExitCase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/eos/exit-cases/{case_id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["confirmExitCase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/eos/rules": {
         parameters: {
             query?: never;
@@ -3638,6 +3702,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/runs/{run_id}/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getPayrollRunSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/runs/{run_id}/table/xlsx": {
         parameters: {
             query?: never;
@@ -3799,6 +3879,38 @@ export interface paths {
         /** @description Needs `people.employee.write` for the whole company. Makes the employee, and his first contract when `contract` is filled in, and deletes the draft: all or nothing. 400 names every missing (REQUIRED) or wrong field; those of the contract begin with `contract.`. The other refusals are those of `createEmployee`. Audited. */
         post: operations["finishEmployeeDraft"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/employee-views": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listEmployeeViews"];
+        put?: never;
+        post: operations["createEmployeeView"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/employee-views/{view_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["updateEmployeeView"];
+        post?: never;
+        delete: operations["deleteEmployeeView"];
         options?: never;
         head?: never;
         patch?: never;
@@ -4060,6 +4172,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/people/employees/{employee_id}/exit-case": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getEmployeeExitCase"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/people/employees/{employee_id}/home": {
         parameters: {
             query?: never;
@@ -4158,6 +4286,22 @@ export interface paths {
         };
         get?: never;
         put: operations["linkEmployeeUser"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/employees/counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["countEmployees"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -4441,6 +4585,22 @@ export interface paths {
         put: operations["updateWorkLocation"];
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/work-locations/{work_location_id}/fence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["setWorkLocationFence"];
+        post?: never;
+        delete: operations["clearWorkLocationFence"];
         options?: never;
         head?: never;
         patch?: never;
@@ -5540,6 +5700,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/time/employees/{employee_id}/punch-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["setEmployeePunchPolicy"];
+        post?: never;
+        delete: operations["clearEmployeePunchPolicy"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/employees/{employee_id}/punch-policy/effective": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getEffectivePunchPolicy"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/time/overtime-requests": {
         parameters: {
             query?: never;
@@ -5792,6 +5984,38 @@ export interface paths {
          */
         post: operations["orderTimePolicies"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/punch-location-groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listPunchLocationGroups"];
+        put?: never;
+        post: operations["createPunchLocationGroup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/punch-location-groups/{group_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getPunchLocationGroup"];
+        put: operations["updatePunchLocationGroup"];
+        post?: never;
+        delete: operations["deletePunchLocationGroup"];
         options?: never;
         head?: never;
         patch?: never;
@@ -6778,6 +7002,19 @@ export interface components {
             /** @description Days before an expiry / contract end / probation end at which HR and the direct manager are alerted (1–5 distinct values, each 1–365; default 60, 30, 7). An alert also comes on the date itself. */
             lead_days: number[];
         };
+        /** @description A fenced place where the employee may punch himself. */
+        AllowedPunchLocation: {
+            /** Format: uuid */
+            id: string;
+            /** @description Fence centre, WGS84 degrees as text with 6 decimals. */
+            latitude: string;
+            longitude: string;
+            name_ar: string;
+            name_en: string;
+            /** Format: int32 */
+            radius_m: number;
+            side: components["schemas"]["PunchSide"];
+        };
         /** @description Requests waiting for you (your approvals inbox) and how many are past their step due time. */
         ApprovalCounts: {
             /** Format: int64 */
@@ -7076,7 +7313,7 @@ export interface components {
              * @description Minutes after the shift start, counted in full once beyond the grace.
              */
             late_minutes: number;
-            /** @description ON_LEAVE: the leave type. */
+            /** @description ON_LEAVE: the leave type; `private` when the reader may not see the type (T-0178 R8, T-0247). */
             leave_type_code: string | null;
             /** @description PRESENT with only one of check-in / check-out. */
             missing_punch: boolean;
@@ -7344,6 +7581,10 @@ export interface components {
             as_of: components["schemas"]["CivilDate"];
             /** Format: uuid */
             employee_id: string;
+            /**
+             * @description No row of a private type for a reader outside the employee herself and the holders of `leave.paper.open` with
+             *     her in scope (T-0178 R8, T-0247).
+             */
             items: components["schemas"]["LeaveBalance"][];
         };
         /**
@@ -8580,6 +8821,11 @@ export interface components {
             name_ar: string;
             name_en: string;
         };
+        /**
+         * @description How a document-expiry filter compares the expiry with today.
+         * @enum {string}
+         */
+        DocumentExpiry: "EXPIRED" | "EXPIRING" | "EXPIRED_OR_EXPIRING";
         DocumentRow: {
             /**
              * Format: int32
@@ -8680,6 +8926,30 @@ export interface components {
             /** Format: uuid */
             policy_id: string | null;
             rules: components["schemas"]["PunchCorrectionRules"];
+        };
+        /** @description The location policy that applies to one employee now (T-0242). */
+        EffectivePunchPolicy: {
+            channels: components["schemas"]["PunchChannel"][];
+            /** Format: uuid */
+            employee_id: string;
+            /**
+             * Format: uuid
+             * @description LOCATION_GROUP only.
+             */
+            location_group_id: string | null;
+            /** @description The fenced places he may punch at (ANYWHERE: every fence, used to flag punches outside them). SCHEDULE: the work location on his record until the self-punch slice. Empty for BLOCKED. */
+            locations: components["schemas"]["AllowedPunchLocation"][];
+            mode: components["schemas"]["PunchLocationMode"];
+            /** @description True for SCHEDULE without any place for him. */
+            no_place_today: boolean;
+            /**
+             * Format: int32
+             * @description The version of his own policy (send it to change or remove it); null when he has none.
+             */
+            override_version: number | null;
+            /** @description Null with BUILT_IN. */
+            policy: null | components["schemas"]["PunchPolicyRef"];
+            source: components["schemas"]["PunchPolicySource"];
         };
         EffectiveScope: {
             kind: components["schemas"]["EffectiveScopeKind"];
@@ -8817,6 +9087,46 @@ export interface components {
             work_phone?: string | null;
             /** @description 1–6 digits; needs a work phone. */
             work_phone_extension?: string | null;
+        };
+        /**
+         * @description How many employees each quick filter finds today among those the other filters find, counted
+         *     within the reader's reach only.
+         */
+        EmployeeCounts: {
+            /**
+             * Format: int64
+             * @description At work (ACTIVE).
+             */
+            active: number;
+            /**
+             * Format: int64
+             * @description Everybody the filters find.
+             */
+            all: number;
+            /**
+             * Format: int64
+             * @description At work, with a contract, ID / iqama or passport expired or expiring within
+             *     `expiry_within_days` (default 30).
+             */
+            documents: number;
+            /** @description True when the reader may read only some employees: the others are not counted. */
+            limited: boolean;
+            /** Format: int64 */
+            new: number;
+            /** Format: int64 */
+            notice: number;
+            /** Format: int64 */
+            probation: number;
+            /**
+             * Format: int64
+             * @description Not at work any more (TERMINATED).
+             */
+            terminated: number;
+            /**
+             * Format: int64
+             * @description At work and never signed in (no user linked).
+             */
+            without_user_account: number;
         };
         /** @description One company field of an employee's file, with its value. */
         EmployeeCustomField: {
@@ -9012,6 +9322,51 @@ export interface components {
              */
             work_location_id?: string | null;
         };
+        /**
+         * @description The filters of the employee list as one request names them (also what a saved view stores):
+         *     every one optional, all combined with AND. The same names as the list's query parameters.
+         */
+        EmployeeListParams: {
+            /** Format: date */
+            contract_end_from?: string | null;
+            /** Format: date */
+            contract_end_to?: string | null;
+            contract_type?: components["schemas"]["ContractType"] | null;
+            /** @description Comma-separated ids of the company's own fields (T-0238). */
+            custom_columns?: string | null;
+            /** @description A JSON array of `FieldCondition` (T-0238). */
+            custom_filters?: string | null;
+            document_expiry?: components["schemas"]["DocumentExpiry"] | null;
+            employment_state?: components["schemas"]["EmploymentState"] | null;
+            expiry_document?: components["schemas"]["ExpiryDocument"] | null;
+            /**
+             * Format: int32
+             * @description 1–365, default 30.
+             */
+            expiry_within_days?: number | null;
+            /** Format: uuid */
+            group_id?: string | null;
+            /** Format: date */
+            hire_date_from?: string | null;
+            /** Format: date */
+            hire_date_to?: string | null;
+            /** Format: uuid */
+            legal_entity_id?: string | null;
+            /** Format: uuid */
+            manager_id?: string | null;
+            nationality?: string | null;
+            /** Format: uuid */
+            org_unit_id?: string | null;
+            payment_details?: components["schemas"]["PaymentDetails"] | null;
+            /** Format: uuid */
+            position_id?: string | null;
+            /** @description Part of a name or of the employee code. Never stored in a saved view. */
+            q?: string | null;
+            status?: components["schemas"]["EmployeeStatus"] | null;
+            user_account?: components["schemas"]["UserAccount"] | null;
+            /** Format: uuid */
+            work_location_id?: string | null;
+        };
         /** @description The first page of a person's file. */
         EmployeeOverview: {
             /** @description Today (Asia/Riyadh). */
@@ -9030,6 +9385,8 @@ export interface components {
         /** @description A page of employees, by employee code. */
         EmployeePage: {
             items: components["schemas"]["EmployeeSummary"][];
+            /** @description True when the reader may read only some employees: the others are left out (T-0239). */
+            limited?: boolean;
             page: components["schemas"]["PageInfo"];
         };
         /** @description The pay of one employee. */
@@ -9097,45 +9454,113 @@ export interface components {
         EmployeeScope: "ANYONE" | "TEAM" | "SAME_UNIT";
         /** @enum {string} */
         EmployeeStatus: "ACTIVE" | "INACTIVE";
-        /** @description An employee as listed (no identity numbers, no IBAN), with display names of unit and position. */
+        /**
+         * @description An employee as listed (no identity numbers, no IBAN, no pay), with the display names of where he is
+         *     placed and the dates of his latest contract. The last fields are always sent (T-0210).
+         */
         EmployeeSummary: {
-            contract_end_date?: null | components["schemas"]["CivilDate"];
-            contract_type?: null | components["schemas"]["ContractType"];
+            birth_date?: components["schemas"]["RecordedDate"] | null;
+            contract_end_date?: components["schemas"]["CivilDate"] | null;
+            contract_type?: components["schemas"]["ContractType"] | null;
             /**
-             * @description The values of the company's own fields asked for with `custom_columns`, in that order; empty otherwise.
-             *     Always sent (T-0238).
+             * @description The values of the company's own fields asked for with `custom_columns`, in that order; empty
+             *     otherwise. Always sent (not required in the contract so that older clients stay valid, T-0238).
              */
             custom_values?: components["schemas"]["EmployeeCustomValue"][];
             employee_code: string;
+            /**
+             * @description What the dates say today (Saudi time): ACTIVE or TERMINATED, and on top of ACTIVE any of NEW,
+             *     PROBATION, NOTICE.
+             */
+            employment_states?: components["schemas"]["EmploymentState"][];
             end_date: components["schemas"]["CivilDate"] | null;
             full_name_ar: string;
             full_name_en: string;
             gender: components["schemas"]["Gender"];
+            /** @description An IBAN is on file. */
+            has_iban?: boolean;
+            /** @description Linked to a user of the system (has signed in at least once). */
+            has_user_account?: boolean;
             hire_date: components["schemas"]["CivilDate"];
             /** Format: uuid */
             id: string;
+            id_expiry_date?: components["schemas"]["CivilDate"] | null;
+            /** @description On request (`ID_NUMBER`, company-wide `people.employee.read`): national ID, else iqama. */
+            id_number?: string | null;
+            /**
+             * @description On request (`LEAVING_REASON`, company-wide `people.employee.read`): of the latest end of
+             *     service recorded.
+             */
+            leaving_reason?: string | null;
             /** Format: uuid */
             legal_entity_id: string;
             /** Format: uuid */
             manager_id: string | null;
-            /** @description Always sent. */
             manager_name_ar?: string | null;
             manager_name_en?: string | null;
+            /** @description On request (`MOBILE`, `people.personal.read`). */
+            mobile?: string | null;
             nationality: string;
             /** Format: uuid */
             org_unit_id: string | null;
             org_unit_name_ar: string | null;
             org_unit_name_en: string | null;
+            passport_expiry_date?: components["schemas"]["CivilDate"] | null;
+            /** @description On request (`PASSPORT_NUMBER`, company-wide `people.employee.read`). */
+            passport_number?: string | null;
+            /** @description On request (`PERSONAL_EMAIL`, `people.personal.read`). */
+            personal_email?: string | null;
             /** Format: uuid */
             position_id: string | null;
             position_title_ar: string | null;
             position_title_en: string | null;
+            probation_end_date?: components["schemas"]["CivilDate"] | null;
             status: components["schemas"]["EmployeeStatus"];
             work_email?: string | null;
             /** Format: uuid */
             work_location_id?: string | null;
             work_location_name_ar?: string | null;
             work_location_name_en?: string | null;
+        };
+        /** @description A saved view. */
+        EmployeeView: {
+            columns: string[];
+            filters: components["schemas"]["EmployeeListParams"];
+            /** Format: uuid */
+            id: string;
+            /** @description The caller's own view: he may change and delete it. */
+            mine: boolean;
+            name: string;
+            shared: boolean;
+            sort: components["schemas"]["EmployeeViewSort"] | null;
+            updated_at: components["schemas"]["Timestamp"];
+            /**
+             * Format: int32
+             * @description +1 on every change; a change or a delete names the version the person saw.
+             */
+            version: number;
+        };
+        /** @description The writable fields of a view (create and full replace). */
+        EmployeeViewInput: {
+            /** @description Column codes of the list, in order (≤ 60, each once). */
+            columns?: string[];
+            /** @description The list's filters, with the names of its query parameters; never `q`. */
+            filters?: components["schemas"]["EmployeeListParams"];
+            /** @description 1–100 characters; unique among the person's own views. */
+            name: string;
+            /** @description Shown to the whole company: needs `people.employee.write` for the whole company. */
+            shared?: boolean;
+            sort?: components["schemas"]["EmployeeViewSort"] | null;
+        };
+        /** @description The caller's own views, then those shared with the company, each by name. */
+        EmployeeViewList: {
+            items: components["schemas"]["EmployeeView"][];
+        };
+        /** @description The order a view asks for: a column code of the list. */
+        EmployeeViewSort: {
+            /** @description A column code of the list that can sort (as `sort` of `listEmployees`). */
+            column: string;
+            descending?: boolean;
         };
         /** @description The employment inside the month and the full wage, as the calculation used them. */
         Employment: {
@@ -9272,6 +9697,14 @@ export interface components {
             /** Format: uuid */
             work_location_id: string | null;
         };
+        /**
+         * @description What an employee's dates say about him today (Saudi time). Derived on every read from the
+         *     status, the hire date, the last working day and the latest contract; never stored. Every
+         *     employee is either ACTIVE or TERMINATED; NEW, PROBATION and NOTICE come on top of ACTIVE
+         *     (a NEW employee is usually also on PROBATION).
+         * @enum {string}
+         */
+        EmploymentState: "ACTIVE" | "NEW" | "PROBATION" | "NOTICE" | "TERMINATED";
         /** @description The present name of a unit, position, manager or work location. */
         EmploymentValueName: {
             name_ar: string;
@@ -9614,6 +10047,11 @@ export interface components {
             error: components["schemas"]["ErrorBody"];
         };
         /**
+         * @description Whether a request of a type carries the date of its event (T-0178). NONE: no event date (one sent along is kept, nothing is checked). OPTIONAL: may be given (marriage, exam). REQUIRED: no request without it (death, birth).
+         * @enum {string}
+         */
+        EventRule: "NONE" | "OPTIONAL" | "REQUIRED";
+        /**
          * @description MID_DAY = out in the middle of the day and back.
          * @enum {string}
          */
@@ -9654,6 +10092,211 @@ export interface components {
             /** @description Limits of work reasons; only when work reasons are allowed. */
             work: components["schemas"]["ExcuseReasonLimits"] | null;
         };
+        /**
+         * @description When the leaver's access to this company ends (slice 4 acts on it).
+         * @enum {string}
+         */
+        ExitAccessEnds: "END_OF_LAST_DAY" | "ON_CONFIRM";
+        /**
+         * @description The Art. 87 case of a full-award resignation: MARRIAGE (6 months), BIRTH (3 months), FORCE_MAJEURE.
+         * @enum {string}
+         */
+        ExitArt87Case: "MARRIAGE" | "BIRTH" | "FORCE_MAJEURE";
+        /** @description Cancel an open case. */
+        ExitCancelInput: {
+            /** @description Up to 500 characters. */
+            note?: string | null;
+            reason: components["schemas"]["ExitCancelReason"];
+            /** Format: int32 */
+            version: number;
+        };
+        /**
+         * @description Why a case was cancelled; WITHDRAWN = the worker withdrew his resignation within 7 days (Art. 79 bis).
+         * @enum {string}
+         */
+        ExitCancelReason: "WITHDRAWN" | "DECIDED_OTHERWISE" | "ENTERED_IN_ERROR";
+        /** @description An exit case with what the rules compute from it. */
+        ExitCase: {
+            access_ends: components["schemas"]["ExitAccessEnds"];
+            art87_case: components["schemas"]["ExitArt87Case"] | null;
+            art87_date: components["schemas"]["CivilDate"] | null;
+            /** @description The Labour Law articles of the reason, e.g. "74(3 bis), 79 bis, 85". */
+            articles: string;
+            cancel_note: string | null;
+            cancel_reason: components["schemas"]["ExitCancelReason"] | null;
+            cancelled_at: components["schemas"]["Timestamp"] | null;
+            confirmed_at: components["schemas"]["Timestamp"] | null;
+            /** @description The worker's written consent (mutual agreement; an early release from his notice). */
+            consent_on: components["schemas"]["CivilDate"] | null;
+            created_at: components["schemas"]["Timestamp"];
+            /** @description Art. 79 bis: a resignation without a reply counts as accepted on this day (day 30, or the deferral date). Null unless a resignation. */
+            deemed_accepted_on: components["schemas"]["CivilDate"] | null;
+            deferral_reason: string | null;
+            deferred_until: components["schemas"]["CivilDate"] | null;
+            due_by: components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            employee_id: string;
+            /** @description The history, oldest first; empty in lists. */
+            events: components["schemas"]["ExitCaseEvent"][];
+            /** Format: uuid */
+            id: string;
+            initiated_by: components["schemas"]["ExitInitiatedBy"];
+            /** @description HR only (≤ 200); null in lists and for anyone else. */
+            internal_reason: string | null;
+            last_working_day: components["schemas"]["CivilDate"];
+            legal_reason: components["schemas"]["ExitLegalReason"];
+            notice_date: components["schemas"]["CivilDate"];
+            /**
+             * Format: int32
+             * @description A longer notice agreed in the contract; null = the law's notice.
+             */
+            notice_days: number | null;
+            /**
+             * Format: int32
+             * @description `last_working_day − notice_date + 1`.
+             */
+            notice_given_days: number;
+            /** @description Who owed the notice; null = no notice under this reason or contract. */
+            notice_owed_by: components["schemas"]["ExitNoticeSide"] | null;
+            /**
+             * Format: int32
+             * @description Art. 75: 30 days from the employee, 60 from the employer (indefinite contract, read as monthly pay), none on a fixed term or without notice; or the longer `notice_days`.
+             */
+            notice_required_days: number;
+            /**
+             * Format: int32
+             * @description `notice_required_days − notice_given_days`, at least 0 (Art. 76: paid by whoever owed it).
+             */
+            notice_shortfall_days: number;
+            /** @description Art. 80: the day the worker was told and could answer (required to confirm a dismissal). */
+            objection_heard_on: components["schemas"]["CivilDate"] | null;
+            /** @description null = not said. */
+            rehire_eligible: boolean | null;
+            resignation_submitted_on: components["schemas"]["CivilDate"] | null;
+            /**
+             * Format: uuid
+             * @description The settlement the case made (open first, else the latest); null before confirmation.
+             */
+            settlement_id: string | null;
+            settlement_status: components["schemas"]["SettlementStatus"] | null;
+            settlement_type: components["schemas"]["TerminationType"];
+            status: components["schemas"]["ExitCaseStatus"];
+            /**
+             * Format: uuid
+             * @description Who takes over his team and roles on the last day (slice 4); null = his own manager.
+             */
+            takeover_employee_id: string | null;
+            /**
+             * Format: int32
+             * @description Send it back with every change (409 STALE_VERSION when another change came first).
+             */
+            version: number;
+            /** @description NO_CONTRACT, MONTHLY_PAY_ASSUMED, JOB_SEARCH_DAY, NOTICE_PAY_OWED, NOTICE_OWED_BY_EMPLOYEE, RELEASED_BY_CONSENT, NOTICE_AND_COMPENSATION_BOTH, OBJECTION_DATE_MISSING, CONSENT_DATE_MISSING, ART87_CASE_MISSING, PAYMENT_OVERDUE, ONLY_ADMIN (more may come: show an unknown code as it is). */
+            warnings: string[];
+            /** @description Art. 79 bis: the last day the worker may withdraw (unless accepted before). Null unless a resignation. */
+            withdrawal_open_until: components["schemas"]["CivilDate"] | null;
+        };
+        /** @description One row of a case's history. */
+        ExitCaseEvent: {
+            /**
+             * Format: uuid
+             * @description Who did it; null = the system.
+             */
+            actor_membership_id: string | null;
+            /** @description `{field: {"from": …, "to": …}}` for dates, reason, codes and status; a changed free text shows as `{"changed": true}` only. */
+            changes: Record<string, never>;
+            created_at: components["schemas"]["Timestamp"];
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["ExitCaseEventKind"];
+        };
+        /** @enum {string} */
+        ExitCaseEventKind: "CREATED" | "CHANGED" | "CONFIRMED" | "CANCELLED";
+        /** @description A new exit case. */
+        ExitCaseInput: {
+            /** @description Default END_OF_LAST_DAY. */
+            access_ends?: components["schemas"]["ExitAccessEnds"] | null;
+            /** @description RESIGNATION_FULL_AWARD only, with `art87_date`. */
+            art87_case?: components["schemas"]["ExitArt87Case"] | null;
+            art87_date?: components["schemas"]["CivilDate"] | null;
+            /** @description MUTUAL_AGREEMENT or a resignation only. */
+            consent_on?: components["schemas"]["CivilDate"] | null;
+            deferral_reason?: string | null;
+            /** @description Resignation only: acceptance deferred to this day (at most 60 days after submission), with `deferral_reason` (10–500 characters). */
+            deferred_until?: components["schemas"]["CivilDate"] | null;
+            /** Format: uuid */
+            employee_id: string;
+            initiated_by: components["schemas"]["ExitInitiatedBy"];
+            /** @description Up to 200 characters, HR only. */
+            internal_reason?: string | null;
+            last_working_day: components["schemas"]["CivilDate"];
+            legal_reason: components["schemas"]["ExitLegalReason"];
+            notice_date: components["schemas"]["CivilDate"];
+            /**
+             * Format: int32
+             * @description A longer notice agreed in the contract (never shorter than the law's).
+             */
+            notice_days?: number | null;
+            /** @description DISMISSAL_ART_80 only. */
+            objection_heard_on?: components["schemas"]["CivilDate"] | null;
+            rehire_eligible?: boolean | null;
+            /** @description Required for a resignation; never in the future. */
+            resignation_submitted_on?: components["schemas"]["CivilDate"] | null;
+            /** Format: uuid */
+            takeover_employee_id?: string | null;
+        };
+        ExitCasePage: {
+            items: components["schemas"]["ExitCase"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @description A change of an open case: only the fields sent change; a nullable field sent as null is cleared. */
+        ExitCasePatch: {
+            access_ends?: components["schemas"]["ExitAccessEnds"] | null;
+            art87_case?: components["schemas"]["ExitArt87Case"] | null;
+            art87_date?: components["schemas"]["CivilDate"] | null;
+            consent_on?: components["schemas"]["CivilDate"] | null;
+            deferral_reason?: string | null;
+            deferred_until?: components["schemas"]["CivilDate"] | null;
+            initiated_by?: components["schemas"]["ExitInitiatedBy"] | null;
+            internal_reason?: string | null;
+            last_working_day?: components["schemas"]["CivilDate"] | null;
+            legal_reason?: components["schemas"]["ExitLegalReason"] | null;
+            notice_date?: components["schemas"]["CivilDate"] | null;
+            /** Format: int32 */
+            notice_days?: number | null;
+            objection_heard_on?: components["schemas"]["CivilDate"] | null;
+            rehire_eligible?: boolean | null;
+            resignation_submitted_on?: components["schemas"]["CivilDate"] | null;
+            /** Format: uuid */
+            takeover_employee_id?: string | null;
+            /**
+             * Format: int32
+             * @description The version read.
+             */
+            version: number;
+        };
+        /** @enum {string} */
+        ExitCaseStatus: "DRAFT" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
+        /** @description Confirm a DRAFT case. */
+        ExitConfirmInput: {
+            /** Format: int32 */
+            version: number;
+        };
+        /**
+         * @description Who ended the employment.
+         * @enum {string}
+         */
+        ExitInitiatedBy: "EMPLOYEE" | "EMPLOYER" | "BOTH" | "NONE";
+        /**
+         * @description The legal reason of an exit (Labour Law Arts. 53–54, 74–81, 87).
+         * @enum {string}
+         */
+        ExitLegalReason: "RESIGNATION" | "RESIGNATION_FULL_AWARD" | "EMPLOYEE_LEAVES_ART_81" | "EMPLOYER_WITH_NOTICE" | "EMPLOYER_NO_VALID_REASON" | "DISMISSAL_ART_80" | "PROBATION" | "MUTUAL_AGREEMENT" | "FIXED_TERM_END" | "RETIREMENT" | "FORCE_MAJEURE" | "CLOSURE" | "DEATH_OR_INCAPACITY";
+        /**
+         * @description Who owes notice: EMPLOYEE (a shortfall is his debt, Art. 76), EMPLOYER (a shortfall is paid to the worker), AGREED (mutual agreement).
+         * @enum {string}
+         */
+        ExitNoticeSide: "EMPLOYEE" | "EMPLOYER" | "AGREED";
         /** @description A document in the expiry list (no number). */
         ExpiringDocument: {
             /**
@@ -9690,6 +10333,11 @@ export interface components {
             /** Format: int32 */
             within_days: number;
         };
+        /**
+         * @description Which documents a document-expiry filter looks at; none = any of them.
+         * @enum {string}
+         */
+        ExpiryDocument: "CONTRACT" | "ID" | "PASSPORT";
         FeatureFlagsResponse: {
             flags: components["schemas"]["FeatureFlagView"][];
         };
@@ -9940,15 +10588,18 @@ export interface components {
         /** @description A group with its rules, its named people and how many members it has today. */
         Group: {
             description: string | null;
+            /** @description Extra managers beside the main one, by employee code. */
+            extra_managers: components["schemas"]["EmployeeRef"][];
             /** Format: uuid */
             id: string;
             kind: components["schemas"]["GroupKind"];
+            /** @description The main manager. */
             manager: null | components["schemas"]["EmployeeRef"];
             /**
              * Format: int64
-             * @description Members today. 0 = the group applies to nobody (the screen warns).
+             * @description Members today. 0 = the group applies to nobody (the screen warns). Null = a condition reads a PERSONAL company field and the caller lacks people.personal.read.
              */
-            member_count: number;
+            member_count: number | null;
             name_ar: string;
             name_en: string;
             people: components["schemas"]["NamedPerson"][];
@@ -9962,7 +10613,12 @@ export interface components {
         /** @description One condition. Only the members its `field` reads are sent; the others stay empty. */
         GroupCondition: {
             field: components["schemas"]["GroupConditionField"];
-            /** @description LEGAL_ENTITY, ORG_UNIT (with its sub-units), WORK_LOCATION, POSITION, MANAGER (the direct manager, employee ids): 1–50 ids of this company. */
+            /**
+             * Format: uuid
+             * @description CUSTOM_FIELD: an active SINGLE_CHOICE or MULTI_CHOICE company field (NOT_FOUND unknown or archived, NOT_ALLOWED another type). A PERSONAL field needs people.personal.read (403).
+             */
+            field_id?: string | null;
+            /** @description LEGAL_ENTITY, ORG_UNIT (with its sub-units), WORK_LOCATION, POSITION, MANAGER (the direct manager, employee ids), UNDER_EMPLOYEE (employee ids; the person is a member when one of them is above him in the reporting line, at any depth; nobody is under himself): 1–50 ids of this company. */
             ids?: string[];
             /** @description PROBATION: true = the probation of the latest contract has not ended today; false = it has ended or there is none. */
             in_probation?: boolean | null;
@@ -9976,14 +10632,14 @@ export interface components {
              * @description SERVICE_MONTHS: at least this many full months since the hire date (0–600).
              */
             min?: number | null;
-            /** @description CONTRACT_TYPE: FIXED and/or INDEFINITE (of the latest contract). */
+            /** @description CONTRACT_TYPE: FIXED and/or INDEFINITE (of the latest contract). CUSTOM_FIELD: 1–100 choice ids of the field; holds when the employee's value holds any of them. */
             values?: string[];
         };
         /**
          * @description What a condition looks at.
          * @enum {string}
          */
-        GroupConditionField: "LEGAL_ENTITY" | "ORG_UNIT" | "WORK_LOCATION" | "POSITION" | "MANAGER" | "CONTRACT_TYPE" | "SERVICE_MONTHS" | "PROBATION";
+        GroupConditionField: "LEGAL_ENTITY" | "ORG_UNIT" | "WORK_LOCATION" | "POSITION" | "MANAGER" | "UNDER_EMPLOYEE" | "CUSTOM_FIELD" | "CONTRACT_TYPE" | "SERVICE_MONTHS" | "PROBATION";
         /**
          * @description A count per group (department, position, gender, …). `key` is the group's id or code; null =
          *     employees without one (e.g. no department).
@@ -9999,10 +10655,12 @@ export interface components {
         GroupInput: {
             /** @description 1–1000 characters. */
             description?: string | null;
+            /** @description Extra managers beside the main one (≤ 10 ACTIVE employees of this company, each once, never the main manager; only with a main manager). */
+            extra_manager_ids?: string[];
             kind: components["schemas"]["GroupKind"];
             /**
              * Format: uuid
-             * @description The manager of the group, an ACTIVE employee of this company; null = none. He answers a future approval step «group manager».
+             * @description The main manager of the group, an ACTIVE employee of this company; null = none. Managers are stored only; they matter where a workflow step or a role scope names them.
              */
             manager_employee_id?: string | null;
             /** @description 1–200 characters; unique in the company. */
@@ -10064,15 +10722,18 @@ export interface components {
         /** @description A group in the list (without its rules and named people). */
         GroupSummary: {
             description: string | null;
+            /** @description Extra managers beside the main one, by employee code. */
+            extra_managers: components["schemas"]["EmployeeRef"][];
             /** Format: uuid */
             id: string;
             kind: components["schemas"]["GroupKind"];
+            /** @description The main manager. */
             manager: null | components["schemas"]["EmployeeRef"];
             /**
              * Format: int64
-             * @description Members today.
+             * @description Members today; null as in Group.member_count.
              */
-            member_count: number;
+            member_count: number | null;
             name_ar: string;
             name_en: string;
             /** Format: int32 */
@@ -10374,6 +11035,7 @@ export interface components {
              * @description Days lost at past service-year ends above the company's carry-over cap (ACCRUAL only).
              */
             forfeited_x100: number;
+            /** @description `private` when the reader may not see the type (T-0178 R8, T-0247). */
             leave_type_code: string;
             /**
              * @description Why `available` is lower than entitled + adjustment − used − pending: the days not counted and
@@ -10430,6 +11092,7 @@ export interface components {
             end_date: components["schemas"]["CivilDate"];
             /** Format: uuid */
             leave_request_id: string;
+            /** @description `private` when the reader may not see the type (T-0178 R8, T-0247). */
             leave_type_code: string;
             /**
              * @description The pay runs with a day of the leave, oldest first. One that is CALCULATED, REVIEWED or APPROVED
@@ -10467,6 +11130,11 @@ export interface components {
          */
         LeaveNotCountedReason: "CARRY_OVER_CAP";
         /**
+         * @description Where a leave type comes from (T-0178). STATUTORY: the labour law, never below its floor. COMPANY: the company's own type.
+         * @enum {string}
+         */
+        LeaveOrigin: "STATUTORY" | "COMPANY";
+        /**
          * @description ATTACHED: there, checked. BEING_CHECKED: there, nobody can open it yet. UNUSABLE: something was sent, but it is harmful or could not be checked.
          * @enum {string}
          */
@@ -10492,7 +11160,10 @@ export interface components {
             by_type: components["schemas"]["LeaveTypeTotal"][];
             /** @description The usage period. */
             from: components["schemas"]["CivilDate"];
-            /** @description By employee code, then leave type code. */
+            /**
+             * @description By employee code, then leave type code. No row of a private type for a reader outside the employee herself
+             *     and the holders of `leave.paper.open` with her in scope (T-0178 R8, T-0247).
+             */
             items: components["schemas"]["LeaveRow"][];
             to: components["schemas"]["CivilDate"];
         };
@@ -10514,14 +11185,22 @@ export interface components {
             /** Format: uuid */
             employee_id: string;
             end_date: components["schemas"]["CivilDate"];
+            /**
+             * @description The date of the event the leave belongs to (T-0178); null when none, and for a private type the reader may
+             *     not see (then `leave_type_code` is `private`, shown as "إجازة / Leave", and `leave_type_id` the nil uuid).
+             *     Always sent.
+             */
+            event_date?: null | components["schemas"]["CivilDate"];
             /** Format: uuid */
             id: string;
+            /** @description The type's code; `private` for a private type outside the employee and the holders of `leave.paper.open` (T-0178). */
             leave_type_code: string;
             /**
              * Format: uuid
              * @description The type version the request was counted with.
              */
             leave_type_id: string;
+            /** @description The note sent with the request; null for a private type the reader may not see (T-0178). */
             note: string | null;
             /**
              * @description Is there a paper, and can it be opened by those who may? Left out when there is none. Its name and content:
@@ -10536,6 +11215,8 @@ export interface components {
             requested_by_membership_id: string | null;
             start_date: components["schemas"]["CivilDate"];
             status: components["schemas"]["LeaveStatus"];
+            /** @description `LATE_EXAM_REQUEST`: HR sent it later than the notice of the type (exam: 15 days before). Always sent. */
+            warnings?: string[];
         };
         /** @description A new leave request. */
         LeaveRequestInput: {
@@ -10546,6 +11227,17 @@ export interface components {
             employee_id?: string | null;
             /** @description Inclusive; start to end spans at most 366 days. */
             end_date: components["schemas"]["CivilDate"];
+            /**
+             * @description The date of the event the leave belongs to (death, birth or expected birth, marriage, exam; T-0178). 400
+             *     `event_date` REQUIRED for a type with `event_rule` REQUIRED, OUT_OF_RANGE more than a year after the start. With it: `start_date` BEFORE_EVENT, TOO_EARLY (maternity: 4 weeks before),
+             *     NOT_EVENT_DATE (Iddah), NOT_AFTER_PREVIOUS (an extension or newborn care starts the day after the leave it
+             *     follows); `end_date` OUTSIDE_EVENT_WINDOW (paternity: 7 days from the birth), MANDATORY_AFTER_BIRTH (maternity
+             *     covers 42 days from the birth), ABOVE_MAX_DAYS (84 maternity days, or the unpaid extension, per birth);
+             *     `event_date` NO_MATERNITY, NO_PREVIOUS_LEAVE. Also (T-0178): `leave_type_code` HR_ONLY for a type HR records
+             *     (`self_service` false) sent by the employee herself; `start_date` NOTICE_TOO_SHORT for a self-sent request
+             *     inside the type's notice.
+             */
+            event_date?: null | components["schemas"]["CivilDate"];
             leave_type_code: string;
             /** @description Up to 500 characters. */
             note?: string | null;
@@ -10618,19 +11310,37 @@ export interface components {
             day_count: components["schemas"]["DayCount"];
             effective_from: components["schemas"]["CivilDate"];
             enabled: boolean;
+            /** @description Does a request carry the date of its event (death, birth, marriage, exam)? Always sent. */
+            event_rule?: components["schemas"]["EventRule"];
+            /**
+             * Format: int32
+             * @description Every day of a request lies within this many days from the event date (paternity: 7); null = no window.
+             */
+            event_window_days?: number | null;
+            /** @description The law's minimum of a statutory type; a new version below it is refused with `BELOW_STATUTORY_MINIMUM` on the field. Null for a company type. */
+            floor?: null | components["schemas"]["LeaveTypeFloor"];
             /** @description `MALE` / `FEMALE` when only one may take it. */
             gender: string | null;
             /** Format: uuid */
             id: string;
+            /** @description The article the type comes from, for example `Art. 151(1)`. */
+            law_ref?: string | null;
             /** Format: int32 */
             max_days: number | null;
             /** Format: int32 */
             min_days: number | null;
+            /**
+             * Format: int32
+             * @description A request the employee sends herself starts at least this many days later (exam: 15). Always sent.
+             */
+            min_notice_days?: number;
             /** Format: int32 */
             min_service_days: number;
             name_ar: string;
             name_en: string;
             once_per_employment: boolean;
+            /** @description STATUTORY = a type of the labour law, never below its `floor`; COMPANY = the company's own (T-0178). Always sent. */
+            origin?: components["schemas"]["LeaveOrigin"];
             /**
              * Format: int32
              * @description A paper must come with a request of more counted days than this (0 = always). Left out = never.
@@ -10649,7 +11359,67 @@ export interface components {
             pay_bp: number;
             /** @description SICK_TIERS: consecutive pay tiers within a rolling year. */
             pay_tiers: components["schemas"]["PayTier"][] | null;
+            /** @description The type tells a health or family reason; outside the employee and HR its requests show as code `private` ("Leave"). Always sent. */
+            private?: boolean;
+            /** @description false = only HR records it, on behalf of the employee (Iddah); not offered to the employee. Always sent. */
+            self_service?: boolean;
             /** Format: int32 */
+            threshold_years: number | null;
+        };
+        /**
+         * @description What the labour law gives for a statutory type (T-0178 R9). A version may give more, never less: more days, more
+         *     pay, working days where the law counts calendar days, no window, no notice.
+         */
+        LeaveTypeFloor: {
+            /** Format: int32 */
+            annual_days: number | null;
+            /** Format: int32 */
+            annual_days_after: number | null;
+            balance_rule: components["schemas"]["BalanceRule"];
+            /** @description WORKING: the version may not count calendar days. */
+            day_count: components["schemas"]["DayCount"];
+            /**
+             * Format: int32
+             * @description The version's window is at least this, or none.
+             */
+            event_window_days: number | null;
+            /** @description null = the version may not limit the type to one gender. */
+            gender: string | null;
+            /**
+             * Format: int32
+             * @description The version's maximum is at least this; null = the version may set none.
+             */
+            max_days: number | null;
+            /**
+             * Format: int32
+             * @description The version's minimum is at most this (null = 1 day).
+             */
+            min_days: number | null;
+            /**
+             * Format: int32
+             * @description The version asks for at most this notice.
+             */
+            min_notice_days: number;
+            /**
+             * Format: int32
+             * @description The version asks for at most this much service.
+             */
+            min_service_days: number;
+            /**
+             * Format: int32
+             * @description The version asks for a paper after this many days or later (null = it may ask for none).
+             */
+            paper_after_days: number | null;
+            /** Format: int32 */
+            pay_bp: number;
+            /** @description Every day of these tiers is paid at least as well, and the version's tiers hold at least as many days. */
+            pay_tiers: components["schemas"]["PayTier"][] | null;
+            /** @description true = the version stays private. */
+            private: boolean;
+            /**
+             * Format: int32
+             * @description The version's threshold is at most this.
+             */
             threshold_years: number | null;
         };
         LeaveTypeList: {
@@ -10661,6 +11431,10 @@ export interface components {
             available_x100: number;
             /** Format: int64 */
             employee_count: number;
+            /**
+             * @description `private`: one total of every private type, unless the reader holds `leave.paper.open` for the whole company
+             *     (T-0178 R8, T-0247).
+             */
             leave_type_code: string;
             name_ar: string;
             name_en: string;
@@ -10677,11 +11451,28 @@ export interface components {
             day_count: components["schemas"]["DayCount"];
             effective_from: components["schemas"]["CivilDate"];
             enabled: boolean;
+            /**
+             * @description Omit = as the version in force on `effective_from` (T-0178; the same for the fields below). A
+             *     statutory type: 400 `BELOW_STATUTORY_MINIMUM` on every field that gives less than its `floor`.
+             */
+            event_rule?: components["schemas"]["EventRule"];
+            /**
+             * Format: int32
+             * @description 1–366; null = no window. Omit = as the version before.
+             */
+            event_window_days?: number | null;
             gender?: string | null;
+            /** @description 1–60 characters; null = none. Omit = as the version before. */
+            law_ref?: string | null;
             /** Format: int32 */
             max_days?: number | null;
             /** Format: int32 */
             min_days?: number | null;
+            /**
+             * Format: int32
+             * @description 0–90.
+             */
+            min_notice_days?: number;
             /** Format: int32 */
             min_service_days: number;
             name_ar: string;
@@ -10695,6 +11486,8 @@ export interface components {
             /** Format: int32 */
             pay_bp: number;
             pay_tiers?: components["schemas"]["PayTier"][] | null;
+            private?: boolean;
+            self_service?: boolean;
             /** Format: int32 */
             threshold_years?: number | null;
         };
@@ -11455,6 +12248,11 @@ export interface components {
         MyLeave: {
             /** Format: uuid */
             employee_id: string | null;
+            /**
+             * @description The types you may ask for yourself today: in force, enabled, not recorded by HR only, and open to you
+             *     (gender, service). Empty when your user is not linked to an employee. Always sent.
+             */
+            requestable_types?: components["schemas"]["RequestableLeaveType"][];
         };
         /** @description One of the caller's own payslips (a LOCKED run): the list row of the self-service screens. */
         MyPayslipItem: {
@@ -12363,6 +13161,7 @@ export interface components {
             end_date: components["schemas"]["CivilDate"];
             /** Format: uuid */
             leave_request_id: string;
+            /** @description `private` when the reader may not see the type (T-0178 R8, T-0247). */
             leave_type_code: string;
             start_date: components["schemas"]["CivilDate"];
         };
@@ -12671,6 +13470,12 @@ export interface components {
             rate_bp: number | null;
             unit: components["schemas"]["LineUnit"] | null;
         };
+        /**
+         * @description Whether the payment details (IBAN) are on file. A stored IBAN was checked for its form when it
+         *     was entered; there is no bank verification to filter by (yet).
+         * @enum {string}
+         */
+        PaymentDetails: "PRESENT" | "MISSING";
         /**
          * @description How a person can be paid, as far as the system knows it (T-0198).
          * @enum {string}
@@ -13707,6 +14512,11 @@ export interface components {
             /** @description e.g. `fields[2].options`, `chains[<id>].condition`, `audience`. */
             path: string;
         };
+        /**
+         * @description MOBILE = the phone app; WEB = the browser.
+         * @enum {string}
+         */
+        PunchChannel: "MOBILE" | "WEB";
         PunchCorrectionRules: {
             /**
              * Format: int64
@@ -13754,10 +14564,99 @@ export interface components {
             note?: string | null;
             punched_at: components["schemas"]["Timestamp"];
         };
+        /** @description A named set of work locations for LOCATION_GROUP policies (T-0242). */
+        PunchLocationGroup: {
+            /** @description Check-in places (empty without `separate_in_out`). */
+            check_in_location_ids: string[];
+            /** @description Check-out places (empty without `separate_in_out`). */
+            check_out_location_ids: string[];
+            created_at: components["schemas"]["Timestamp"];
+            /** Format: uuid */
+            id: string;
+            /** @description The one list (empty with `separate_in_out`). */
+            location_ids: string[];
+            name_ar: string;
+            name_en: string;
+            /**
+             * Format: int64
+             * @description Location policies that name it; it cannot be deleted while one does.
+             */
+            policy_count: number;
+            /** @description One list for check-in and another for check-out. */
+            separate_in_out: boolean;
+            updated_at: components["schemas"]["Timestamp"];
+            /**
+             * Format: int32
+             * @description Send it back as `expected_version` to change or delete it.
+             */
+            version: number;
+        };
+        /** @description A new location group, or the whole of a changed one. */
+        PunchLocationGroupInput: {
+            /** @description With `separate_in_out`: 1–500 locations; without it: absent or empty. */
+            check_in_location_ids?: string[];
+            /** @description With `separate_in_out`: 1–500 locations; without it: absent or empty. */
+            check_out_location_ids?: string[];
+            /**
+             * Format: int32
+             * @description Required to change: the `version` you read. Ignored on create.
+             */
+            expected_version?: number | null;
+            /** @description Without `separate_in_out`: 1–500 locations; with it: absent or empty. */
+            location_ids?: string[];
+            /** @description 1–100 characters, unique in the company. */
+            name_ar: string;
+            /** @description 1–100 characters, unique in the company. */
+            name_en: string;
+            separate_in_out: boolean;
+        };
+        PunchLocationGroupList: {
+            /** @description By Arabic name. */
+            items: components["schemas"]["PunchLocationGroup"][];
+        };
+        /**
+         * @description From where a self-punch is accepted. SCHEDULE = inside the fence of the day's place; ANY_COMPANY_LOCATION = inside any active fence; ANYWHERE = anywhere, outside every fence flagged OUTSIDE_FENCE; BLOCKED = no self-punch; LOCATION_GROUP = inside a fence of the named group.
+         * @enum {string}
+         */
+        PunchLocationMode: "SCHEDULE" | "ANY_COMPANY_LOCATION" | "ANYWHERE" | "BLOCKED" | "LOCATION_GROUP";
+        /** @description The rules of a PUNCH_LOCATION policy (T-0242). */
+        PunchLocationRules: {
+            /** @description At least one, each once, unless the mode is BLOCKED. A new policy on the screen starts with MOBILE only. */
+            channels: components["schemas"]["PunchChannel"][];
+            /**
+             * Format: uuid
+             * @description The location group: only and always with LOCATION_GROUP.
+             */
+            location_group_id: string | null;
+            mode: components["schemas"]["PunchLocationMode"];
+        };
         PunchPage: {
             items: components["schemas"]["PunchRecord"][];
             page: components["schemas"]["PageInfo"];
         };
+        /** @description Pin one PUNCH_LOCATION policy on one employee, whatever the order. */
+        PunchPolicyOverrideInput: {
+            /**
+             * Format: int32
+             * @description The `override_version` you read; null when he has no own policy yet.
+             */
+            expected_version: number | null;
+            /**
+             * Format: uuid
+             * @description A PUNCH_LOCATION policy of this company.
+             */
+            policy_id: string;
+        };
+        PunchPolicyRef: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        /**
+         * @description Where the effective location policy comes from: OVERRIDE = named for him; ORDER = the first policy in the order that covers him; DEFAULT = the company's default location policy; BUILT_IN = no location policy, nobody punches himself.
+         * @enum {string}
+         */
+        PunchPolicySource: "OVERRIDE" | "ORDER" | "DEFAULT" | "BUILT_IN";
         PunchRecord: {
             created_at: components["schemas"]["Timestamp"];
             direction: components["schemas"]["PunchDirection"];
@@ -13772,6 +14671,11 @@ export interface components {
             recorded_by_membership_id: string | null;
             source: components["schemas"]["PunchSource"];
         };
+        /**
+         * @description For which direction a place counts: IN = check-in only, OUT = check-out only, BOTH.
+         * @enum {string}
+         */
+        PunchSide: "IN" | "OUT" | "BOTH";
         /** @enum {string} */
         PunchSource: "MANUAL" | "IMPORT";
         /** @description A qualification of an employee. */
@@ -13846,6 +14750,15 @@ export interface components {
             org_unit_id: string | null;
             org_unit_name_ar: string | null;
             org_unit_name_en: string | null;
+        };
+        /** @description A leave type the employee may ask for (T-0178). */
+        RequestableLeaveType: {
+            code: string;
+            day_count: components["schemas"]["DayCount"];
+            event_rule: components["schemas"]["EventRule"];
+            law_ref: string | null;
+            name_ar: string;
+            name_en: string;
         };
         /**
          * @description Groups the employee's picker.
@@ -14886,6 +15799,104 @@ export interface components {
         };
         /** @enum {string} */
         RunStatus: "DRAFT" | "CALCULATED" | "REVIEWED" | "APPROVED" | "LOCKED";
+        /** @description The summary of one calculated run (T-0244 slice 1). Integer halalas throughout. */
+        RunSummary: {
+            /**
+             * @description True when the caller reads the run only as a party to its approval request (no `payroll.run.read`): then
+             *     `by_item` and `by_payment_method` are empty and `previous` and `change` null, as an item or a method held by
+             *     few people would show what one person is paid. `totals` and `counts` are always sent.
+             */
+            breakdown_withheld: boolean;
+            /**
+             * @description One line per item (code and kind) of the run, as the run's columns: the amounts of a group add up to
+             *     that group's total; `employee_count` = the people with the item.
+             */
+            by_item: components["schemas"]["RunColumn"][];
+            /**
+             * @description Every payment method, in a fixed order, also with 0 people: the people add up to `counts.included`, the
+             *     net to `totals.net`.
+             */
+            by_payment_method: components["schemas"]["RunSummaryPaymentMethod"][];
+            change: components["schemas"]["RunSummaryChange"] | null;
+            counts: components["schemas"]["RunSummaryCounts"];
+            /** @description `YYYY-MM`. */
+            month: string;
+            previous: components["schemas"]["RunSummaryPrevious"] | null;
+            /** Format: uuid */
+            run_id: string;
+            status: components["schemas"]["RunStatus"];
+            /**
+             * @description The totals by group: `fixed_pay` + `additions` = `gross`; `gross` − `deductions` = `net`; `employer` =
+             *     the employer's share. Equal to the run's stored totals.
+             */
+            totals: components["schemas"]["RunGroupTotals"];
+        };
+        /** @description This run minus the previous one. */
+        RunSummaryChange: {
+            deductions: components["schemas"]["Money"];
+            gross: components["schemas"]["Money"];
+            /**
+             * Format: int64
+             * @description People with a payslip now minus then.
+             */
+            included: number;
+            net: components["schemas"]["Money"];
+            /**
+             * Format: int64
+             * @description People in both runs whose net or any item differs (a name joined into another one is no difference).
+             */
+            people_changed: number;
+            /**
+             * Format: int64
+             * @description People paid now and not in the previous run.
+             */
+            people_new: number;
+            /**
+             * Format: int64
+             * @description People in the previous run and not paid now.
+             */
+            people_removed: number;
+        };
+        /** @description How many people the run pays and leaves out. */
+        RunSummaryCounts: {
+            /**
+             * Format: int64
+             * @description People with a payslip in the run (= the run's `employee_count`).
+             */
+            included: number;
+            /**
+             * Format: int64
+             * @description People of the legal entity the run does not pay, with a reason. Always 0 until the reasons are stored
+             *     on the run (T-0244 slice 7); the field is there already.
+             */
+            left_out: number;
+        };
+        /** @description The people of a run and the net paid to them by one payment method. */
+        RunSummaryPaymentMethod: {
+            /** @description As on the payroll table: whether a bank account is on file today. */
+            method: components["schemas"]["PaymentMethod"];
+            /** @description The sum of their net pay. */
+            net: components["schemas"]["Money"];
+            /**
+             * Format: int64
+             * @description Payslips of people paid so.
+             */
+            people: number;
+        };
+        /** @description The previous locked run of the same legal entity. */
+        RunSummaryPrevious: {
+            /**
+             * Format: int64
+             * @description Its people with a payslip.
+             */
+            included: number;
+            /** @description `YYYY-MM`. */
+            month: string;
+            /** Format: uuid */
+            run_id: string;
+            /** @description Its totals by group, read as this run's. */
+            totals: components["schemas"]["RunGroupTotals"];
+        };
         RunTableColumn: {
             /** @description Only with ITEM: the line code. */
             code?: string | null;
@@ -15152,6 +16163,7 @@ export interface components {
             late_grace_minutes: number | null;
             /** @description Approved leave. */
             leave: boolean;
+            /** @description The approved leave's type; `private` when the reader may not see the type (T-0178 R8, T-0247). */
             leave_type_code: string | null;
             /** @description The assignment's note for the employee. */
             note: string | null;
@@ -15505,7 +16517,7 @@ export interface components {
             excused_minutes?: number;
             /** Format: int64 */
             late_minutes: number;
-            /** @description ON_LEAVE only. */
+            /** @description ON_LEAVE only; `private` when the reader may not see the type (T-0178 R8, T-0247). */
             leave_type_code: string | null;
             /** @description The late, early-leave and short minutes are not deducted. */
             minutes_waived: boolean;
@@ -15934,6 +16946,7 @@ export interface components {
             approval_request_id: string | null;
             /** Format: uuid */
             leave_request_id: string;
+            /** @description `private` when the reader may not see the type (T-0178 R8, T-0247). */
             leave_type_code: string;
         };
         /** @description The company settings the sheet follows (spec ux/15 §8). Change them with `updateCompanySettings`. */
@@ -17067,7 +18080,7 @@ export interface components {
          * @description Why the employment ends.
          * @enum {string}
          */
-        TerminationType: "CONTRACT_END" | "EMPLOYER_TERMINATION" | "ART_80_DISMISSAL" | "ART_81_EMPLOYEE_EXIT" | "RESIGNATION" | "RETIREMENT" | "DEATH" | "FORCE_MAJEURE";
+        TerminationType: "CONTRACT_END" | "EMPLOYER_TERMINATION" | "ART_80_DISMISSAL" | "ART_81_EMPLOYEE_EXIT" | "RESIGNATION" | "RETIREMENT" | "DEATH" | "FORCE_MAJEURE" | "RESIGNATION_ART_87" | "ART_77_UNLAWFUL" | "PROBATION" | "MUTUAL_AGREEMENT" | "CLOSURE";
         /** @description A named attendance policy (T-0237). Exactly the rules of its kind are set. */
         TimePolicy: {
             /** @description Covers every employee; then `org_unit_ids` and `employee_ids` are empty. */
@@ -17082,6 +18095,8 @@ export interface components {
             excuse: components["schemas"]["ExcuseRules"] | null;
             /** Format: uuid */
             id: string;
+            /** @description PUNCH_LOCATION only: the policy of every employee no policy covers (new hires included); exactly one per company. Always sent. */
+            is_default?: boolean;
             kind: components["schemas"]["TimePolicyKind"];
             name: string;
             /** @description Org units it covers, with their sub-units. */
@@ -17093,6 +18108,8 @@ export interface components {
              */
             position: number;
             punch_correction: components["schemas"]["PunchCorrectionRules"] | null;
+            /** @description The rules of a PUNCH_LOCATION policy (T-0242). Always sent. */
+            punch_location?: components["schemas"]["PunchLocationRules"] | null;
             updated_at: components["schemas"]["Timestamp"];
             /**
              * Format: int32
@@ -17111,6 +18128,8 @@ export interface components {
              * @description Required to change: the `version` you read. Ignored on create.
              */
             expected_version?: number | null;
+            /** @description PUNCH_LOCATION only. True makes it the default location policy and clears the mark on the one before; false on the default is refused (mark another one instead); absent = unchanged (create: not the default). */
+            is_default?: boolean | null;
             /** @description Cannot change once created. */
             kind: components["schemas"]["TimePolicyKind"];
             /** @description 1–100 characters, unique among the policies of the kind. */
@@ -17121,12 +18140,14 @@ export interface components {
             overtime?: components["schemas"]["OvertimeRules"] | null;
             /** @description Required for PUNCH_CORRECTION, otherwise absent. */
             punch_correction?: components["schemas"]["PunchCorrectionRules"] | null;
+            /** @description Required for PUNCH_LOCATION, otherwise absent (T-0242). */
+            punch_location?: components["schemas"]["PunchLocationRules"] | null;
         };
         /**
          * @description EXCUSE = permission to be away for part of a day or a whole day.
          * @enum {string}
          */
-        TimePolicyKind: "OVERTIME" | "EXCUSE" | "PUNCH_CORRECTION";
+        TimePolicyKind: "OVERTIME" | "EXCUSE" | "PUNCH_CORRECTION" | "PUNCH_LOCATION";
         TimePolicyList: {
             /** @description In position order: the first one that covers an employee wins. */
             items: components["schemas"]["TimePolicy"][];
@@ -17304,6 +18325,12 @@ export interface components {
          * @enum {string}
          */
         UnpricedAttendance: "EARLY_LEAVE" | "SHORT_HOURS" | "MISSING_PUNCH" | "OVERTIME";
+        /**
+         * @description Whether the employee is linked to a user of the system. A user exists only after the person
+         *     signed in once (an invite is accepted after a sign-in), so NONE = never signed in.
+         * @enum {string}
+         */
+        UserAccount: "LINKED" | "NONE";
         UserLink: {
             /** Format: uuid */
             employee_id: string;
@@ -17580,6 +18607,8 @@ export interface components {
             active_employee_count: number;
             city: string | null;
             code: string | null;
+            /** @description The geofence for self check-in / check-out (T-0242); null = none, so self-punches never match it. Always sent. */
+            fence?: null | components["schemas"]["WorkLocationFence"];
             /** @description The manager of the location (approval step BRANCH_MANAGER, T-0236); null = none. Same shape as the head of an org unit. Always sent. */
             head?: null | components["schemas"]["OrgUnitHead"];
             /** Format: uuid */
@@ -17592,6 +18621,35 @@ export interface components {
              * @description +1 on every change (fields or manager). Always sent; a manager change names it.
              */
             version?: number;
+        };
+        /** @description The geofence of a work location (T-0242). */
+        WorkLocationFence: {
+            /** @description Centre, WGS84 degrees as text with 6 decimals, e.g. "24.713600". */
+            latitude: string;
+            /** @description Centre, WGS84 degrees as text with 6 decimals, e.g. "46.675300". */
+            longitude: string;
+            /**
+             * Format: int32
+             * @description 50–5000 metres. A punch at exactly this distance is inside.
+             */
+            radius_m: number;
+        };
+        /** @description Set or move the geofence of a work location. */
+        WorkLocationFenceInput: {
+            /**
+             * Format: int32
+             * @description The `version` of the location the person saw.
+             */
+            expected_version: number;
+            /** @description WGS84 degrees as text, −90..90, e.g. "24.7136"; more than 6 decimals are rounded to 6. */
+            latitude: string;
+            /** @description WGS84 degrees as text, −180..180, e.g. "46.6753"; more than 6 decimals are rounded to 6. */
+            longitude: string;
+            /**
+             * Format: int32
+             * @description 50–5000 metres (the screen proposes 150).
+             */
+            radius_m: number;
         };
         /** @description Set (or with a null `employee_id`, clear) the manager of a work location (T-0236). */
         WorkLocationHeadInput: {
@@ -21684,6 +22742,211 @@ export interface operations {
             };
         };
     };
+    listExitCases: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                employee_id?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                status?: "DRAFT" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Exit cases, newest first (no internal reason, no history). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExitCasePage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createExitCase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExitCaseInput"];
+            };
+        };
+        responses: {
+            /** @description The new DRAFT case with its notice, payment deadline and warnings (409 OPEN_CASE when the employee has an open case). */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExitCase"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getExitCase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The case with its history. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExitCase"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateExitCase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExitCasePatch"];
+            };
+        };
+        responses: {
+            /** @description The changed case; a new reason or last day of a confirmed case recalculates its settlement draft (409 STALE_VERSION, NOT_OPEN, SETTLEMENT_PENDING). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExitCase"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    cancelExitCase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExitCancelInput"];
+            };
+        };
+        responses: {
+            /** @description The case CANCELLED, its settlement draft too (409 AFTER_LAST_DAY, ALREADY_ACCEPTED, WITHDRAWAL_CLOSED, SETTLEMENT_PENDING, SETTLEMENT_CONFIRMED). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExitCase"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    confirmExitCase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExitConfirmInput"];
+            };
+        };
+        responses: {
+            /** @description The case IN_PROGRESS with its settlement draft (400 a date the reason needs; 409 LAST_ADMIN, OPEN_SETTLEMENT, STALE_VERSION, NOT_DRAFT). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExitCase"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listEosRules: {
         parameters: {
             query?: never;
@@ -22269,6 +23532,8 @@ export interface operations {
         parameters: {
             query: {
                 end_date: string;
+                /** @description The date of the event the leave belongs to (T-0178): when sent, the event rules of the type are checked too, with the errors of a submit. */
+                event_date?: string;
                 leave_type_code: string;
                 start_date: string;
             };
@@ -26298,6 +27563,37 @@ export interface operations {
             };
         };
     };
+    getPayrollRunSummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The summary of a calculated run, read from its stored payslips (T-0244): the totals by group, one line per item, the people and net per payment method, the people in and left out, and the latest LOCKED run of the same legal entity before this month with the change. Integer halalas. Needs payroll.run.read, or to be a party to the run's approval request (its requester, whoever acted on it, whoever it waits for now): then `breakdown_withheld` is true and only the totals and counts are sent (`by_item` and `by_payment_method` empty, `previous` and `change` null). 403 otherwise; 404 unknown run; 409 `status` NOT_CALCULATED for a DRAFT run. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunSummary"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     createPayrollRunTable: {
         parameters: {
             query?: never;
@@ -26477,7 +27773,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The field; version + 1 when something changed. Needs people.employee.write. 404 unknown field; 409 `expected_version` STALE_VERSION; 400 `field_type` TYPE_LOCKED / `category` CATEGORY_LOCKED (type and category never change); a PERSONAL field needs people.personal.write (403); 409 `options` OPTION_IN_USE (a left-out choice is held by an employee). Audited. */
+            /** @description The field; version + 1 when something changed. Needs people.employee.write. 404 unknown field; 409 `expected_version` STALE_VERSION; 400 `field_type` TYPE_LOCKED / `category` CATEGORY_LOCKED (type and category never change); a PERSONAL field needs people.personal.write (403); 409 `options` OPTION_IN_USE (a left-out choice is held by an employee); 409 `options` FIELD_USED_BY_GROUP (an employee group reads a left-out choice; the message names the groups). Audited. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -26511,7 +27807,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description DELETED when nobody held a value, ARCHIVED otherwise (hidden, values kept, can be restored): a value is never lost. Needs people.employee.write. 404 unknown field; 409 `expected_version` STALE_VERSION. Audited. */
+            /** @description DELETED when nobody held a value, ARCHIVED otherwise (hidden, values kept, can be restored): a value is never lost. Needs people.employee.write. 404 unknown field; 409 `expected_version` STALE_VERSION; 409 `id` FIELD_USED_BY_GROUP while an employee group reads the field (the message names the groups). Audited. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -26796,13 +28092,160 @@ export interface operations {
             };
         };
     };
+    listEmployeeViews: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller's own saved views of the employee list, then those shared with the company, each by name. Needs people.employee.read at any scope. A view is applied through the list with the reader's own reach and rights. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeViewList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createEmployeeView: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmployeeViewInput"];
+            };
+        };
+        responses: {
+            /** @description The saved view (version 1), the caller's own. Needs people.employee.read at any scope; `shared` needs people.employee.write for the whole company (403). 400 `filters.<name>` as the list answers it, `filters.q` NOT_ALLOWED (a search is never stored), `columns` / `sort.column` INVALID_VALUE or DUPLICATE, `name` TOO_MANY (50 views a person); 409 `name` DUPLICATE. Audited. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeView"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateEmployeeView: {
+        parameters: {
+            query: {
+                /**
+                 * @description The `version` of the view the person saw. Another one now: 409 `expected_version`
+                 *     STALE_VERSION and nothing changes.
+                 */
+                expected_version: number;
+            };
+            header?: never;
+            path: {
+                view_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmployeeViewInput"];
+            };
+        };
+        responses: {
+            /** @description The view after the change (version + 1 when something changed). Only the caller's own view: 404 unknown (also another person's private view), 403 another person's shared view; 409 `expected_version` STALE_VERSION; otherwise as create. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeView"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteEmployeeView: {
+        parameters: {
+            query: {
+                /**
+                 * @description The `version` of the view the person saw. Another one now: 409 `expected_version`
+                 *     STALE_VERSION and nothing changes.
+                 */
+                expected_version: number;
+            };
+            header?: never;
+            path: {
+                view_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. Only the caller's own view: 404 / 403 / 409 as for update. Audited. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listEmployees: {
         parameters: {
             query?: {
+                /**
+                 * @description Column codes to fill beyond the list (comma-separated): MOBILE, PERSONAL_EMAIL, BIRTH_DATE need
+                 *     `people.personal.read`; ID_NUMBER, PASSPORT_NUMBER, LEAVING_REASON need `people.employee.read`
+                 *     for the whole company (403 otherwise). A page that shows them is audited. Other codes are
+                 *     accepted and always filled.
+                 */
+                columns?: string;
                 /** @description Only employees whose latest contract ends on or after this day (`YYYY-MM-DD`). */
                 contract_end_from?: string;
                 /** @description Only employees whose latest contract ends on or before this day (`YYYY-MM-DD`). */
                 contract_end_to?: string;
+                /** @description Only employees whose latest contract is of this type. */
+                contract_type?: "FIXED" | "INDEFINITE";
                 /** @description `page.next_cursor` of the previous page; omit for the first page. */
                 cursor?: string;
                 /**
@@ -26817,6 +28260,25 @@ export interface operations {
                  *     NOT_FOR_TYPE.
                  */
                 custom_filters?: string;
+                /** @description With `sort`: largest first. */
+                descending?: boolean;
+                /** @description Only employees with a document expired / expiring within `expiry_within_days`. */
+                document_expiry?: "EXPIRED" | "EXPIRING" | "EXPIRED_OR_EXPIRING";
+                /**
+                 * @description Only employees in this state today (T-0239): ACTIVE (at work), NEW (at work, hired in the
+                 *     last 30 days), PROBATION, NOTICE (last working day set, not yet passed), TERMINATED.
+                 */
+                employment_state?: "ACTIVE" | "NEW" | "PROBATION" | "NOTICE" | "TERMINATED";
+                /** @description With `document_expiry`: only this document (contract end, national ID / iqama, passport). */
+                expiry_document?: "CONTRACT" | "ID" | "PASSPORT";
+                /** @description The window of `document_expiry` EXPIRING and of the documents count, 1–365 (default 30). */
+                expiry_within_days?: number;
+                /** @description Only today's members of this employee group (400 `group_id` NOT_FOUND for an unknown one). */
+                group_id?: string;
+                /** @description Only employees hired on or after this day (`YYYY-MM-DD`). */
+                hire_date_from?: string;
+                /** @description Only employees hired on or before this day (`YYYY-MM-DD`). */
+                hire_date_to?: string;
                 /** @description Only employees of this legal entity. */
                 legal_entity_id?: string;
                 /** @description Page size, 1–200 (default 50). */
@@ -26827,6 +28289,8 @@ export interface operations {
                 nationality?: string;
                 /** @description Only employees of this org unit or any unit below it. */
                 org_unit_id?: string;
+                /** @description Only employees with (PRESENT) / without (MISSING) an IBAN on file. */
+                payment_details?: "PRESENT" | "MISSING";
                 /** @description Only employees with this position. */
                 position_id?: string;
                 /**
@@ -26834,8 +28298,18 @@ export interface operations {
                  *     national ID or iqama number matches that employee exactly.
                  */
                 q?: string;
+                /**
+                 * @description Order by this column code (T-0239): EMPLOYEE_CODE (default), NAME_AR, NAME_EN, STATUS,
+                 *     ORG_UNIT, POSITION, MANAGER, WORK_LOCATION, NATIONALITY, GENDER, CONTRACT_TYPE, WORK_EMAIL,
+                 *     HIRE_DATE, END_DATE, CONTRACT_END, PROBATION_END, ID_EXPIRY, PASSPORT_EXPIRY (400 `sort`
+                 *     INVALID_VALUE otherwise). Empty values last; ties by employee code. A cursor belongs to its
+                 *     order (400 `cursor` INVALID_VALUE after a change of order).
+                 */
+                sort?: string;
                 /** @description Only employees with this status. */
                 status?: "ACTIVE" | "INACTIVE";
+                /** @description Only employees linked (LINKED) / not linked (NONE, never signed in) to a user. */
+                user_account?: "LINKED" | "NONE";
                 /** @description Only employees of this work location. */
                 work_location_id?: string;
             };
@@ -27758,6 +29232,37 @@ export interface operations {
             };
         };
     };
+    getEmployeeExitCase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The employee's open exit case with its history (404 when there is none). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExitCase"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     getEmployeeHome: {
         parameters: {
             query?: never;
@@ -28057,21 +29562,129 @@ export interface operations {
             };
         };
     };
-    exportEmployees: {
+    countEmployees: {
         parameters: {
             query?: {
                 /**
-                 * @description Column codes separated by commas, in the order of the file. Codes: `EMPLOYEE_CODE`, `NAME_AR`, `NAME_EN`,
-                 *     `STATUS`, `LEGAL_ENTITY`, `ORG_UNIT`, `POSITION`, `MANAGER`, `WORK_LOCATION`, `NATIONALITY`, `GENDER`,
-                 *     `HIRE_DATE`, `END_DATE`, `CONTRACT_TYPE`, `CONTRACT_END`, `WORK_EMAIL`. Omitted = `EMPLOYEE_CODE`, `NAME_AR`,
-                 *     `LEGAL_ENTITY`, `ORG_UNIT`, `POSITION`, `HIRE_DATE`, `STATUS`. An unknown code is 400 `INVALID_VALUE`, a
-                 *     repeated one 400 `DUPLICATE`.
+                 * @description Column codes to fill beyond the list (comma-separated): MOBILE, PERSONAL_EMAIL, BIRTH_DATE need
+                 *     `people.personal.read`; ID_NUMBER, PASSPORT_NUMBER, LEAVING_REASON need `people.employee.read`
+                 *     for the whole company (403 otherwise). A page that shows them is audited. Other codes are
+                 *     accepted and always filled.
                  */
                 columns?: string;
                 /** @description Only employees whose latest contract ends on or after this day (`YYYY-MM-DD`). */
                 contract_end_from?: string;
                 /** @description Only employees whose latest contract ends on or before this day (`YYYY-MM-DD`). */
                 contract_end_to?: string;
+                /** @description Only employees whose latest contract is of this type. */
+                contract_type?: "FIXED" | "INDEFINITE";
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /**
+                 * @description Ids of the company's own fields to send as `custom_values` / columns, comma-separated, at most
+                 *     20, in this order (T-0238). A PERSONAL field needs `people.personal.read` (403 otherwise).
+                 */
+                custom_columns?: string;
+                /**
+                 * @description Conditions on the company's own fields (T-0238): a JSON array of `FieldCondition`, at most 10,
+                 *     all must hold. A PERSONAL field needs `people.personal.read` (403 otherwise).
+                 */
+                custom_filters?: string;
+                /** @description With `sort`: largest first. */
+                descending?: boolean;
+                /** @description Only employees with a document expired / expiring within `expiry_within_days`. */
+                document_expiry?: "EXPIRED" | "EXPIRING" | "EXPIRED_OR_EXPIRING";
+                /**
+                 * @description Only employees in this state today (T-0239): ACTIVE (at work), NEW (at work, hired in the
+                 *     last 30 days), PROBATION, NOTICE (last working day set, not yet passed), TERMINATED.
+                 */
+                employment_state?: "ACTIVE" | "NEW" | "PROBATION" | "NOTICE" | "TERMINATED";
+                /** @description With `document_expiry`: only this document (contract end, national ID / iqama, passport). */
+                expiry_document?: "CONTRACT" | "ID" | "PASSPORT";
+                /** @description The window of `document_expiry` EXPIRING and of the documents count, 1–365 (default 30). */
+                expiry_within_days?: number;
+                /** @description Only today's members of this employee group (400 `group_id` NOT_FOUND for an unknown one). */
+                group_id?: string;
+                /** @description Only employees hired on or after this day (`YYYY-MM-DD`). */
+                hire_date_from?: string;
+                /** @description Only employees hired on or before this day (`YYYY-MM-DD`). */
+                hire_date_to?: string;
+                /** @description Only employees of this legal entity. */
+                legal_entity_id?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                /** @description Only employees who report directly to this employee. */
+                manager_id?: string;
+                /** @description Only employees of this nationality (ISO 3166-1 alpha-3, e.g. `SAU`). */
+                nationality?: string;
+                /** @description Only employees of this org unit or any unit below it. */
+                org_unit_id?: string;
+                /** @description Only employees with (PRESENT) / without (MISSING) an IBAN on file. */
+                payment_details?: "PRESENT" | "MISSING";
+                /** @description Only employees with this position. */
+                position_id?: string;
+                /**
+                 * @description Part of a name (Arabic or English) or of the employee code, 1–100 characters. A 10-digit
+                 *     national ID or iqama number matches that employee exactly.
+                 */
+                q?: string;
+                /**
+                 * @description Order by this column code (T-0239): EMPLOYEE_CODE (default), NAME_AR, NAME_EN, STATUS,
+                 *     ORG_UNIT, POSITION, MANAGER, WORK_LOCATION, NATIONALITY, GENDER, CONTRACT_TYPE, WORK_EMAIL,
+                 *     HIRE_DATE, END_DATE, CONTRACT_END, PROBATION_END, ID_EXPIRY, PASSPORT_EXPIRY (400 `sort`
+                 *     INVALID_VALUE otherwise). Empty values last; ties by employee code. A cursor belongs to its
+                 *     order (400 `cursor` INVALID_VALUE after a change of order).
+                 */
+                sort?: string;
+                /** @description Only employees with this status. */
+                status?: "ACTIVE" | "INACTIVE";
+                /** @description Only employees linked (LINKED) / not linked (NONE, never signed in) to a user. */
+                user_account?: "LINKED" | "NONE";
+                /** @description Only employees of this work location. */
+                work_location_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How many employees each quick filter finds today (all, active, new, probation, notice, terminated, documents due, active without a user = never signed in) among those the other filters find. `limit`, `cursor`, `columns`, `sort` and `descending` are ignored. Needs people.employee.read at any scope; counts only the employees the reader may read (`limited`). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeCounts"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    exportEmployees: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Column codes separated by commas, in the order of the file. Codes: `EMPLOYEE_CODE`, `NAME_AR`, `NAME_EN`, `STATUS`, `EMPLOYMENT_STATES`, `LEGAL_ENTITY`, `ORG_UNIT`, `POSITION`, `MANAGER`, `WORK_LOCATION`, `NATIONALITY`, `GENDER`, `HIRE_DATE`, `END_DATE`, `CONTRACT_TYPE`, `CONTRACT_END`, `PROBATION_END`, `WORK_EMAIL`, `ID_EXPIRY`, `PASSPORT_EXPIRY`, `PAYMENT_DETAILS`, `USER_ACCOUNT`, `ID_NUMBER`, `PASSPORT_NUMBER`, `LEAVING_REASON`, `MOBILE`, `PERSONAL_EMAIL`, `BIRTH_DATE`.
+                 *     MOBILE, PERSONAL_EMAIL and BIRTH_DATE need `people.personal.read`; ID_NUMBER, PASSPORT_NUMBER and
+                 *     LEAVING_REASON need `people.employee.read` for the whole company (403 with `columns.<CODE>` NOT_ALLOWED
+                 *     per refused column). Omitted = `EMPLOYEE_CODE`, `NAME_AR`, `LEGAL_ENTITY`, `ORG_UNIT`, `POSITION`,
+                 *     `HIRE_DATE`, `STATUS`. An unknown code is 400 `INVALID_VALUE`, a repeated one 400 `DUPLICATE`.
+                 */
+                columns?: string;
+                /** @description Only employees whose latest contract ends on or after this day (`YYYY-MM-DD`). */
+                contract_end_from?: string;
+                /** @description Only employees whose latest contract ends on or before this day (`YYYY-MM-DD`). */
+                contract_end_to?: string;
+                contract_type?: "FIXED" | "INDEFINITE";
                 /**
                  * @description Ids of the company's own fields to send as `custom_values` (columns), comma-separated, at most 20,
                  *     in this order (T-0238). A PERSONAL field needs `people.personal.read` (403 otherwise).
@@ -28084,6 +29697,15 @@ export interface operations {
                  *     NOT_FOR_TYPE.
                  */
                 custom_filters?: string;
+                /** @description With `sort`: largest first. */
+                descending?: boolean;
+                document_expiry?: "EXPIRED" | "EXPIRING" | "EXPIRED_OR_EXPIRING";
+                employment_state?: "ACTIVE" | "NEW" | "PROBATION" | "NOTICE" | "TERMINATED";
+                expiry_document?: "CONTRACT" | "ID" | "PASSPORT";
+                expiry_within_days?: number;
+                group_id?: string;
+                hire_date_from?: string;
+                hire_date_to?: string;
                 legal_entity_id?: string;
                 /** @description Only employees who report directly to this employee. */
                 manager_id?: string;
@@ -28091,11 +29713,15 @@ export interface operations {
                 nationality?: string;
                 /** @description The unit and every unit below it. */
                 org_unit_id?: string;
+                payment_details?: "PRESENT" | "MISSING";
                 /** @description Only employees with this position. */
                 position_id?: string;
                 /** @description Part of a name or of the employee code; a 10-digit national ID or iqama number matches exactly. */
                 q?: string;
+                /** @description The order of the rows, as `sort` of `listEmployees` (default: by employee code). */
+                sort?: string;
                 status?: "ACTIVE" | "INACTIVE";
+                user_account?: "LINKED" | "NONE";
                 /** @description Only employees of this work location. */
                 work_location_id?: string;
             };
@@ -28170,7 +29796,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Every employee group of the company, by Arabic name, with its member count today. Needs people.employee.read for the whole company. */
+            /** @description Every employee group of the company, by Arabic name, with its managers and member count today (null when the group reads a PERSONAL company field and the caller lacks people.personal.read). Needs people.employee.read for the whole company. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -28203,7 +29829,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The created group (version 1). Needs people.employee.write for the whole company. 400 on the shape (field paths such as `rules.include[0].conditions[1].ids`) and NOT_FOUND for an id that is not of this company; `manager_employee_id` INACTIVE; `rules` / `people[i].mode` NOT_ALLOWED in a STATIC group; 409 DUPLICATE `name_ar` / `name_en`. Audited. */
+            /** @description The created group (version 1). Needs people.employee.write for the whole company. 400 on the shape (field paths such as `rules.include[0].conditions[1].ids`) and NOT_FOUND for an id that is not of this company; `manager_employee_id` / `extra_manager_ids[i]` INACTIVE; `manager_employee_id` REQUIRED with extra managers; `extra_manager_ids[i]` DUPLICATE, `extra_manager_ids` TOO_MANY; `rules` / `people[i].mode` NOT_ALLOWED in a STATIC group; 403 for a condition on a PERSONAL company field without people.personal.read; 409 DUPLICATE `name_ar` / `name_en`. Audited. */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -28234,7 +29860,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The group with its rules, named people, manager and member count today. Needs people.employee.read for the whole company. 404 unknown group (also another company's). */
+            /** @description The group with its rules, named people, managers and member count today (null as in the list). Needs people.employee.read for the whole company. 404 unknown group (also another company's). */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -28335,7 +29961,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The members today, oldest hire first, and why each one is in (at most 1000 listed, `total` exact). Needs people.employee.read at any scope; only the people the caller may read are listed (`limited`). 404 unknown group. */
+            /** @description The members today, oldest hire first, and why each one is in (at most 1000 listed, `total` exact). Needs people.employee.read at any scope; only the people the caller may read are listed (`limited`). 404 unknown group; 403 when the group reads a PERSONAL company field and the caller lacks people.personal.read. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -28399,7 +30025,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Live preview of an unsaved definition, who would be a member today and why (at most 1000 listed, `total` exact). Needs people.employee.read at any scope; only the people the caller may read are listed (`limited`). 400 as for create. */
+            /** @description Live preview of an unsaved definition, who would be a member today and why (at most 1000 listed, `total` exact). Needs people.employee.read at any scope; only the people the caller may read are listed (`limited`). 400 as for create; 403 for a condition on a PERSONAL company field without people.personal.read. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -28910,6 +30536,75 @@ export interface operations {
         };
         responses: {
             /** @description The updated work location. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkLocation"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    setWorkLocationFence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_location_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkLocationFenceInput"];
+            };
+        };
+        responses: {
+            /** @description The work location with its geofence for self check-in / check-out (T-0242); version + 1 when something changed; new punches only. Needs people.employee.write for the whole company. 404 unknown location; 409 `expected_version` STALE_VERSION; 400 `latitude` / `longitude` INVALID_VALUE, `radius_m` OUT_OF_RANGE (50-5000). Audited without coordinates. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkLocation"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    clearWorkLocationFence: {
+        parameters: {
+            query: {
+                /** @description The `version` of the location you read. */
+                expected_version: number;
+            };
+            header?: never;
+            path: {
+                work_location_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The work location without a geofence; it no longer matches self-punches (T-0242). Needs people.employee.write for the whole company. 404 unknown location; 409 `expected_version` STALE_VERSION. Audited. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -31451,6 +33146,106 @@ export interface operations {
             };
         };
     };
+    setEmployeePunchPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PunchPolicyOverrideInput"];
+            };
+        };
+        responses: {
+            /** @description His effective location policy, the one named here whatever the order. Needs `time.shift.manage`. 404 unknown employee; 400 `policy_id` UNKNOWN_ID (not a PUNCH_LOCATION policy of this company); 409 `expected_version` STALE_VERSION (null while he has one, or a number while he has none). Audited with ids only. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EffectivePunchPolicy"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    clearEmployeePunchPolicy: {
+        parameters: {
+            query: {
+                /** @description The `override_version` you read. */
+                expected_version: number;
+            };
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description His effective location policy, from the order again. Needs `time.shift.manage`. 404 unknown employee or no own policy; 409 `expected_version` STALE_VERSION. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EffectivePunchPolicy"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getEffectivePunchPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The location policy that applies to him now (OVERRIDE, ORDER, DEFAULT or BUILT_IN = blocked), its mode, channels and the fenced places he may punch at. Needs `time.attendance.read` covering him (his own included); 404 unknown or out of reach. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EffectivePunchPolicy"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listOvertimeRequests: {
         parameters: {
             query?: {
@@ -31818,7 +33613,7 @@ export interface operations {
     listTimePolicies: {
         parameters: {
             query: {
-                kind: "OVERTIME" | "EXCUSE" | "PUNCH_CORRECTION";
+                kind: "OVERTIME" | "EXCUSE" | "PUNCH_CORRECTION" | "PUNCH_LOCATION";
             };
             header?: never;
             path?: never;
@@ -32029,6 +33824,166 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["TimePolicyList"];
                 };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listPunchLocationGroups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The company's location groups by Arabic name. Needs a company-wide `time.attendance.read`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PunchLocationGroupList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createPunchLocationGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PunchLocationGroupInput"];
+            };
+        };
+        responses: {
+            /** @description The group. Needs `time.shift.manage`. 400 `name_ar` / `name_en` INVALID_LENGTH; `location_ids` / `check_in_location_ids` / `check_out_location_ids` REQUIRED / NOT_ALLOWED / TOO_MANY / UNKNOWN_ID. 409 `name_ar` / `name_en` NAME_TAKEN; `name_ar` TOO_MANY. Audited. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PunchLocationGroup"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getPunchLocationGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The group. Needs a company-wide `time.attendance.read`. 404 unknown id. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PunchLocationGroup"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updatePunchLocationGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PunchLocationGroupInput"];
+            };
+        };
+        responses: {
+            /** @description The changed group; policies that name it read it from the next punch on. Needs `time.shift.manage`. The refusals of create, and 400 `expected_version` REQUIRED; 409 `expected_version` STALE_VERSION. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PunchLocationGroup"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deletePunchLocationGroup: {
+        parameters: {
+            query: {
+                /** @description The `version` you read. */
+                expected_version: number;
+            };
+            header?: never;
+            path: {
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. Needs `time.shift.manage`. 409 `id` IN_USE (a location policy names it); 409 `expected_version` STALE_VERSION. Audited. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Any error, in the standard error format. */
             default: {

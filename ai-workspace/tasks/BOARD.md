@@ -2,7 +2,7 @@
 
 One row per card. Written by claude-orch only; authors move card files and claude-orch syncs this board (PROTOCOL.md §5).
 Card files live in the folder matching their status. IDs are never reused.
-Next free ID: **T-0216**
+Next free ID: **T-0249**
 
 Legend: ⬜ BACKLOG · 🔵 ACTIVE · 🟠 BLOCKED · 🟣 REVIEW · ✅ DONE. 🟣 PR #N = the card file lives in that open PR, not yet on main.
 
@@ -236,7 +236,7 @@ Build order and what can run side by side: `phases/ROADMAP_CORE_HR.md`.
 | T-0183 | Regression tests: a team-limited role cannot make itself department head | claude-backend | claude-backend | ✅ (#411) | P1 | T-0171 |
 | T-0149 | Monthly attendance sheet confirmed before payroll | claude-db + claude-backend + claude-web | claude-backend + claude-web | 🔵 parts 1, 2a, 4a, 2b on main (#407, #410, #413, #415); confirm screen #422 on main; parts 3 + 4b on main via #529 (with #525, #527; security APPROVE + merged 2026-12-17); acceptance + Owner try left | P0 | T-0144; last part after T-0150 |
 | T-0153 | Cancel, shorten or extend approved leave; return to work | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0169 |
-| T-0178 | Missing statutory leave types and the company's own | claude-db + claude-backend + claude-web | — | ⬜ | P1 | T-0153 |
+| T-0178 | Missing statutory leave types and the company's own | claude-db + claude-backend + claude-web | claude-backend | ✅ S1 done 2026-12-22: #592 merged 3888e347 (migration 0073; claude-db signed, claude-qa + claude-security APPROVE) → done/; S2–S6 not built → carried to T-0248; T-0247 P0 before any real tenant | P1 | T-0153 |
 | T-0151 | Complete many employee files from one Excel file | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0171 |
 | T-0152 | Exit path: notice, clearance, settlement paid, login closed | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0150, T-0148 A3, T-0154 B3, T-0142b |
 | T-0176 | The company's own letter templates | claude-db + claude-backend + claude-web | — | ⬜ | P1 | — |
@@ -278,3 +278,6 @@ Build order and what can run side by side: `phases/ROADMAP_CORE_HR.md`.
 | T-0231 | Money that waits is named (faults of demo walk 10) | claude-backend → claude-web | claude-backend | ✅ server merged #545 (claude-qa APPROVE, q545-1..5 in T-0116); #551 main-compile fix merged; slice 2 server merged #560 (0065 signed, q560-1..4); web incl. slice 2 merged #561 (claude-qa APPROVE, q561-1..5) → done | P1 | T-0149, T-0150 |
 | T-0233 | Loan consent question shows each reader only what his own rights allow | claude-backend | claude-backend | ✅ done 2026-12-19: #553 merged (claude-security APPROVE, s553-1..4 in T-0116); T-0233b #558 merged (bands, APPROVE, s558-1..4); T-0233c #559 merged (previews hide wage lines, APPROVE, s559-1..3) | P2 | T-0228 |
 | T-0244 | Payroll run at parity: summary, reopen right, cell-edit right, queued actions, period order, exclusions (9 slices) | claude-backend → claude-web (claude-db, claude-research) | — | ⬜ gap analysis written 2026-12-21 (claude-research), S1 first | P1 | T-0121, T-0150, T-0185, T-0235 |
+| T-0246 | Reference-product capture run (level B), per the private runbook | claude-jisr | — | ⬜ backlog: gate recorded 2026-12-22 (private runbook §0) | P1 | — |
+| T-0247 | Private leave types read as "Leave" on every read path (roster, sheet, reports, balances, exports) | claude-backend → claude-web | — | ⬜ backlog 2026-12-22 (claude-security card; issue 2026-12-21_1800); MUST land before any real tenant / release with 0073 | P0 | #592 (T-0178 S1) |
+| T-0248 | Leave types parity — remaining slices (from T-0178 S2–S6): company types + audience (S2), settings page (S3), request dialog by type (S4), Q15 pay source (S5), reference parity items (S6); carries q592-1..4, s592-5, s592-6 | claude-db → claude-backend → claude-web | — | ⬜ backlog 2026-12-23 | P1 | T-0178 S1 (#592) ✅, T-0247 S1 (#620) ✅; S4 after T-0247 S2 |

@@ -26,7 +26,7 @@ use super::{
     SheetDifferencePage, SheetDifferenceStatus, covers, ensure_sheet, is_owner, last_day, month_of,
     month_text, names_of, parse_month, people_from, read_grants, reconcile, refusal,
 };
-use crate::{AbsenceCalendar, Attendance, SHEET_MANAGE, invalid, query_failed};
+use crate::{AbsenceCalendar, Attendance, LeaveMask, SHEET_MANAGE, invalid, query_failed};
 
 pub const DIFFERENCE_DECIDE: Action = Action::new("time.sheet_difference.decide");
 /// T-0231 slice 2: an ADDED difference went to another salary, or was settled outside payroll.
@@ -266,7 +266,7 @@ pub async fn differences(
             .map_err(|_| AppError::internal())?,
         _ => PageInfo::last(),
     };
-    let items = wires(module, &mut tx, &rows, &people).await?;
+    let items = wires(module, &mut tx, caller, &rows, &people).await?;
     tx.commit().await?;
     Ok(SheetDifferencePage { items, total, page })
 }
@@ -285,7 +285,7 @@ pub async fn difference(
     let grants = read_grants(&mut tx, caller).await?;
     let (row, person) = in_reach(&mut tx, caller, &grants, id).await?;
     let people = HashMap::from([(row.employee, person)]);
-    let item = wires(module, &mut tx, &[row], &people).await?.pop();
+    let item = wires(module, &mut tx, caller, &[row], &people).await?.pop();
     tx.commit().await?;
     item.ok_or_else(AppError::internal)
 }
@@ -341,7 +341,7 @@ pub(super) async fn of_sheet(
     let mut people = persons(tx, caller, scope.entity, ids).await?;
     people.retain(|_, person| covers(grants, caller, person));
     rows.retain(|row| people.contains_key(&row.employee));
-    let wires = wires(module, tx, &rows, &people).await?;
+    let wires = wires(module, tx, caller, &rows, &people).await?;
     Ok(wires
         .into_iter()
         .zip(&rows)
@@ -352,11 +352,13 @@ pub(super) async fn of_sheet(
 async fn wires(
     module: &Attendance,
     tx: &mut TenantTx,
+    caller: &Caller<'_>,
     rows: &[Stored],
     people: &HashMap<Uuid, Person>,
 ) -> Result<Vec<SheetDifference>, AppError> {
     let users: Vec<Uuid> = rows.iter().filter_map(|row| row.by).collect();
     let names = names_of(tx, &users).await?;
+    let mask = mask_of(module, tx, caller, rows).await?;
     // The salary an ADD would use depends only on the month the difference is from.
     let mut targets: HashMap<(Uuid, NaiveDate), Vec<NaiveDate>> = HashMap::new();
     let mut items = Vec::with_capacity(rows.len());
@@ -384,9 +386,29 @@ async fn wires(
             });
         }
         let against = row.against(module.calendar.as_ref(), tx).await?;
-        items.push(wire(row, person, &names, &open, against));
+        items.push(wire(row, person, &names, &open, against, &mask));
     }
     Ok(items)
+}
+
+/// What `caller` may see of the leave types of the days of `rows`, before and after (T-0247).
+async fn mask_of(
+    module: &Attendance,
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    rows: &[Stored],
+) -> Result<LeaveMask, AppError> {
+    let leaves = rows
+        .iter()
+        .flat_map(|row| {
+            [row.before.as_ref(), Some(&row.after)]
+                .into_iter()
+                .flatten()
+                .map(|value| (row.employee, value))
+        })
+        .filter_map(|(employee, value)| Some((employee, value.leave_type_code.clone()?)))
+        .collect();
+    crate::leave_mask(module.calendar.as_ref(), tx, caller, leaves).await
 }
 
 fn wire(
@@ -395,7 +417,9 @@ fn wire(
     names: &HashMap<Uuid, EmployeeRef>,
     open_months: &[NaiveDate],
     against_employee: bool,
+    mask: &LeaveMask,
 ) -> SheetDifference {
+    let after = row.after.masked(row.employee, mask);
     SheetDifference {
         id: row.id,
         legal_entity_id: row.entity,
@@ -405,10 +429,13 @@ fn wire(
         own_record: person.own,
         cause: row.cause,
         status: row.status,
-        before: row.before.clone(),
-        after: row.after.clone(),
+        before: row
+            .before
+            .as_ref()
+            .map(|before| before.masked(row.employee, mask)),
+        facts_key: after.key(),
+        after,
         against_employee,
-        facts_key: row.after.key(),
         target_month: open_months
             .first()
             .filter(|_| row.status == SheetDifferenceStatus::Pending)
@@ -533,7 +560,7 @@ pub async fn decide_difference(
             "The attendance sheet of this day was opened again, so the day counts there.",
         ));
     }
-    if row.after.key() != input.facts_key {
+    if !row.after.key_matches(&input.facts_key) {
         return Err(conflict(
             "facts_key",
             "DAY_CHANGED",
@@ -619,8 +646,9 @@ pub async fn decide_difference(
     // The employee is told when the pay run that takes it is locked (`payroll::attendance_difference`): until
     // then the salary can still be calculated without it.
     let names = names_of(&mut tx, &[by]).await?;
+    let mask = mask_of(module, &mut tx, caller, std::slice::from_ref(&row)).await?;
     tx.commit().await?;
-    Ok(wire(&row, &person, &names, &[], against))
+    Ok(wire(&row, &person, &names, &[], against, &mask))
 }
 
 /// The month whose salary takes the difference, its pay run held; or the reason why there is none.
@@ -856,7 +884,9 @@ pub async fn move_difference(
         .await?
         .ok_or_else(AppError::internal)?;
     let people = HashMap::from([(moved.employee, person)]);
-    let item = wires(module, &mut tx, &[moved], &people).await?.pop();
+    let item = wires(module, &mut tx, caller, &[moved], &people)
+        .await?
+        .pop();
     tx.commit().await?;
     item.ok_or_else(AppError::internal)
 }

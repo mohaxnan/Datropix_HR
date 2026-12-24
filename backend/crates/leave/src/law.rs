@@ -88,12 +88,117 @@ pub struct PayTier {
     pub pay_bp: i32,
 }
 
+/// Whether a request of a type carries the date of the event it belongs to (death, birth, marriage, exam).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum EventRule {
+    /// No event date: a date sent along is kept, nothing is checked.
+    None,
+    /// The event date may be given (marriage, exam).
+    Optional,
+    /// No request without it (death, birth).
+    Required,
+}
+
+impl EventRule {
+    pub const fn db_value(self) -> &'static str {
+        match self {
+            EventRule::None => "NONE",
+            EventRule::Optional => "OPTIONAL",
+            EventRule::Required => "REQUIRED",
+        }
+    }
+
+    pub fn from_db(value: &str) -> Option<Self> {
+        match value {
+            "NONE" => Some(EventRule::None),
+            "OPTIONAL" => Some(EventRule::Optional),
+            "REQUIRED" => Some(EventRule::Required),
+            _ => None,
+        }
+    }
+}
+
+/// Where a leave type comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum LeaveOrigin {
+    /// The labour law: seeded from [`default_types`], never below its [`floor`].
+    Statutory,
+    /// The company's own type (T-0178 slice 2).
+    Company,
+}
+
+impl LeaveOrigin {
+    pub const fn db_value(self) -> &'static str {
+        match self {
+            LeaveOrigin::Statutory => "STATUTORY",
+            LeaveOrigin::Company => "COMPANY",
+        }
+    }
+
+    pub fn from_db(value: &str) -> Option<Self> {
+        match value {
+            "STATUTORY" => Some(LeaveOrigin::Statutory),
+            "COMPANY" => Some(LeaveOrigin::Company),
+            _ => None,
+        }
+    }
+}
+
+/// The statutory codes the engine has rules for beyond the columns of a version (T-0178 R1–R7).
+pub mod codes {
+    pub const MARRIAGE: &str = "marriage";
+    pub const BEREAVEMENT: &str = "bereavement";
+    pub const PATERNITY: &str = "paternity";
+    pub const EXAM: &str = "exam";
+    pub const MATERNITY: &str = "maternity";
+    pub const MATERNITY_UNPAID: &str = "maternity_unpaid";
+    pub const NEWBORN_CARE: &str = "newborn_care";
+    pub const NEWBORN_CARE_UNPAID: &str = "newborn_care_unpaid";
+    pub const IDDAH: &str = "iddah";
+    pub const IDDAH_SHORT: &str = "iddah_short";
+    pub const IDDAH_UNPAID: &str = "iddah_unpaid";
+    /// The code every reader outside the employee and HR sees for a private type (R8).
+    pub const PRIVATE: &str = "private";
+}
+
+// The numbers of the law, and the product readings of the open questions of card T-0178 (Q-L1..Q-L6). A reading
+// that counsel answers otherwise changes HERE (the seed of a new company) and, for companies that exist, by a new
+// version of the type (`POST /v1/leave/types/{code}/versions`).
+
+/// Maternity leave: 12 weeks at full pay (Art. 151(1), from M/44).
+pub const MATERNITY_DAYS: i32 = 84;
+/// It starts at the earliest 4 weeks before the expected birth date (Art. 151(1)).
+pub const MATERNITY_EARLIEST_BEFORE_DAYS: i64 = 28;
+/// The 6 weeks after the birth are mandatory (Art. 151(1)).
+pub const MATERNITY_MANDATORY_AFTER_DAYS: i64 = 42;
+/// The unpaid extension of maternity leave: "one month" read as 30 days (Q-L3).
+pub const MATERNITY_EXTENSION_DAYS: i64 = 30;
+/// Care of a sick or disabled newborn, paid and then unpaid: "one month" each, read as 30 days (Q-L3).
+pub const NEWBORN_CARE_DAYS: i32 = 30;
+/// Iddah: "four months and ten days", read as 130 days, the longer reading that never pays her short (Q-L4).
+pub const IDDAH_DAYS: i32 = 130;
+/// Iddah of a worker who is not Muslim: 15 days (Art. 160).
+pub const IDDAH_SHORT_DAYS: i32 = 15;
+/// Paternity leave lies within the 7 days from the birth (Art. 113, M/44).
+pub const PATERNITY_WINDOW_DAYS: i32 = 7;
+/// Exam leave is asked for at least 15 days before (Art. 115).
+pub const EXAM_NOTICE_DAYS: i32 = 15;
+/// Product rule, not law: a maternity leave belongs to a birth when its (expected) birth date lies at most this many
+/// days from the real one, so the unpaid extension and newborn care find the maternity they follow.
+pub const SAME_BIRTH_DAYS: i64 = 84;
+
 /// One default leave type (labour-law parameters).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TypeDefault {
     pub code: &'static str,
     pub name_ar: &'static str,
     pub name_en: &'static str,
+    /// The first day of the law version the default describes.
+    pub effective_from: (i32, u32, u32),
     pub balance_rule: BalanceRule,
     pub day_count: DayCount,
     /// ACCRUAL: (days per year, days per year after the threshold, threshold in years).
@@ -105,10 +210,21 @@ pub struct TypeDefault {
     pub once_per_employment: bool,
     pub min_service_days: i32,
     pub gender: Option<&'static str>,
+    /// A paper must come with a request of more counted days than this (0 = always); `None` = never.
+    pub paper_after_days: Option<i32>,
+    pub event_rule: EventRule,
+    pub event_window_days: Option<i32>,
+    pub self_service: bool,
+    pub private: bool,
+    pub min_notice_days: i32,
+    pub law_ref: Option<&'static str>,
 }
 
 /// The law version the defaults describe (the first `effective_from`).
 pub const DEFAULTS_EFFECTIVE_FROM: (i32, u32, u32) = (2005, 1, 1);
+/// The amendment of the labour law by Royal Decree M/44 (maternity 12 weeks, a brother's or sister's death, paternity
+/// within 7 days of the birth).
+pub const M44_EFFECTIVE_FROM: (i32, u32, u32) = (2025, 2, 19);
 
 const SICK_TIERS: &[PayTier] = &[
     PayTier {
@@ -131,11 +247,13 @@ const fn simple(
     name_en: &'static str,
     day_count: DayCount,
     pay_bp: i32,
+    law_ref: &'static str,
 ) -> TypeDefault {
     TypeDefault {
         code,
         name_ar,
         name_en,
+        effective_from: DEFAULTS_EFFECTIVE_FROM,
         balance_rule: BalanceRule::None,
         day_count,
         accrual: None,
@@ -146,97 +264,389 @@ const fn simple(
         once_per_employment: false,
         min_service_days: 0,
         gender: None,
+        paper_after_days: None,
+        event_rule: EventRule::None,
+        event_window_days: None,
+        self_service: true,
+        private: false,
+        min_notice_days: 0,
+        law_ref: Some(law_ref),
     }
 }
 
-/// The Saudi defaults (card T-0118 D3–D7).
+/// A type that needs the date of its event, `max_days` at most per request.
+fn from_event(mut base: TypeDefault, max_days: Option<i32>) -> TypeDefault {
+    base.max_days = max_days;
+    base.event_rule = EventRule::Required;
+    base
+}
+
+/// The Saudi defaults (card T-0118 D3–D7, card T-0178 for the types of Art. 113 (2025), 151, 160 and Annex 1 Art. 42).
 pub fn default_types() -> Vec<TypeDefault> {
+    const FULL: i32 = FULL_PAY_BP;
     let mut marriage = simple(
         "marriage",
         "إجازة زواج",
         "Marriage leave",
         DayCount::Working,
-        FULL_PAY_BP,
+        FULL,
+        "Art. 113",
     );
     marriage.max_days = Some(5);
-    let mut bereavement = simple(
-        "bereavement",
-        "إجازة وفاة",
-        "Bereavement leave",
-        DayCount::Working,
-        FULL_PAY_BP,
+    marriage.event_rule = EventRule::Optional;
+    let bereavement = from_event(
+        simple(
+            "bereavement",
+            "إجازة وفاة",
+            "Bereavement leave",
+            DayCount::Working,
+            FULL,
+            "Art. 113",
+        ),
+        Some(5),
     );
-    bereavement.max_days = Some(5);
-    let mut paternity = simple(
-        "paternity",
-        "إجازة مولود",
-        "Paternity leave",
-        DayCount::Working,
-        FULL_PAY_BP,
+    let mut sibling = from_event(
+        simple(
+            "bereavement_sibling",
+            "إجازة وفاة أخ أو أخت",
+            "Bereavement leave (brother or sister)",
+            DayCount::Working,
+            FULL,
+            "Art. 113",
+        ),
+        Some(3),
     );
-    paternity.max_days = Some(3);
+    sibling.effective_from = M44_EFFECTIVE_FROM;
+    let mut paternity = from_event(
+        simple(
+            "paternity",
+            "إجازة مولود",
+            "Paternity leave",
+            DayCount::Working,
+            FULL,
+            "Art. 113",
+        ),
+        Some(3),
+    );
     paternity.gender = Some("MALE");
+    paternity.event_window_days = Some(PATERNITY_WINDOW_DAYS);
+    let female = |mut one: TypeDefault| {
+        one.gender = Some("FEMALE");
+        one
+    };
+    let mut maternity = female(from_event(
+        simple(
+            "maternity",
+            "إجازة وضع",
+            "Maternity leave",
+            DayCount::Calendar,
+            FULL,
+            "Art. 151(1)",
+        ),
+        Some(MATERNITY_DAYS),
+    ));
+    maternity.effective_from = M44_EFFECTIVE_FROM;
+    // A start before the birth needs a medical certificate (R-ML-01).
+    maternity.paper_after_days = Some(0);
+    let mut maternity_unpaid = female(from_event(
+        simple(
+            "maternity_unpaid",
+            "تمديد إجازة الوضع بدون أجر",
+            "Maternity extension (unpaid)",
+            DayCount::Calendar,
+            0,
+            "Art. 151(1)",
+        ),
+        None,
+    ));
+    maternity_unpaid.effective_from = M44_EFFECTIVE_FROM;
+    let mut newborn_care = female(from_event(
+        simple(
+            "newborn_care",
+            "إجازة رعاية مولود مريض أو ذي إعاقة",
+            "Care of a sick or disabled newborn",
+            DayCount::Calendar,
+            FULL,
+            "Art. 151(2)",
+        ),
+        Some(NEWBORN_CARE_DAYS),
+    ));
+    newborn_care.paper_after_days = Some(0);
+    newborn_care.private = true;
+    let mut newborn_care_unpaid = female(from_event(
+        simple(
+            "newborn_care_unpaid",
+            "تمديد رعاية المولود بدون أجر",
+            "Newborn care extension (unpaid)",
+            DayCount::Calendar,
+            0,
+            "Art. 151(2)",
+        ),
+        Some(NEWBORN_CARE_DAYS),
+    ));
+    newborn_care_unpaid.private = true;
+    // Only HR records an Iddah leave (R6): there is no religion field, HR chooses the type per case.
+    let iddah = |code, name_ar, name_en, pay_bp, max_days| {
+        let mut one = female(from_event(
+            simple(
+                code,
+                name_ar,
+                name_en,
+                DayCount::Calendar,
+                pay_bp,
+                "Art. 160",
+            ),
+            max_days,
+        ));
+        one.self_service = false;
+        one.private = true;
+        one
+    };
     let mut hajj = simple(
         "hajj",
         "إجازة حج",
         "Hajj leave",
         DayCount::Calendar,
-        FULL_PAY_BP,
+        FULL,
+        "Art. 114",
     );
     hajj.min_days = Some(10);
     hajj.max_days = Some(15);
     hajj.once_per_employment = true;
     hajj.min_service_days = 730;
+    let exam = |code, name_ar, name_en, pay_bp| {
+        let mut one = simple(
+            code,
+            name_ar,
+            name_en,
+            DayCount::Working,
+            pay_bp,
+            "Art. 115",
+        );
+        one.event_rule = EventRule::Optional;
+        one.min_notice_days = EXAM_NOTICE_DAYS;
+        one
+    };
+    let mut dialysis = simple(
+        "dialysis",
+        "إجازة غسيل كلوي",
+        "Kidney dialysis day",
+        DayCount::Calendar,
+        FULL,
+        "Annex 1 Art. 42",
+    );
+    dialysis.paper_after_days = Some(0);
+    dialysis.private = true;
+    let mut annual = simple(
+        "annual",
+        "إجازة سنوية",
+        "Annual leave",
+        DayCount::Working,
+        FULL,
+        "Arts. 109-111",
+    );
+    annual.balance_rule = BalanceRule::Accrual;
+    annual.accrual = Some((21, 30, 5));
+    let mut sick = simple(
+        "sick",
+        "إجازة مرضية",
+        "Sick leave",
+        DayCount::Calendar,
+        FULL,
+        "Art. 117",
+    );
+    sick.balance_rule = BalanceRule::SickTiers;
+    sick.pay_tiers = SICK_TIERS;
+    // Every sick leave is proved by a paper (Art. 117, T-0229). Only a company that starts now gets it by itself.
+    sick.paper_after_days = Some(0);
     vec![
-        TypeDefault {
-            code: "annual",
-            name_ar: "إجازة سنوية",
-            name_en: "Annual leave",
-            balance_rule: BalanceRule::Accrual,
-            day_count: DayCount::Working,
-            accrual: Some((21, 30, 5)),
-            pay_tiers: &[],
-            pay_bp: FULL_PAY_BP,
-            min_days: None,
-            max_days: None,
-            once_per_employment: false,
-            min_service_days: 0,
-            gender: None,
-        },
-        TypeDefault {
-            code: "sick",
-            name_ar: "إجازة مرضية",
-            name_en: "Sick leave",
-            balance_rule: BalanceRule::SickTiers,
-            day_count: DayCount::Calendar,
-            accrual: None,
-            pay_tiers: SICK_TIERS,
-            pay_bp: FULL_PAY_BP,
-            min_days: None,
-            max_days: None,
-            once_per_employment: false,
-            min_service_days: 0,
-            gender: None,
-        },
+        annual,
+        sick,
         marriage,
         bereavement,
         paternity,
         hajj,
-        simple(
-            "exam",
-            "إجازة امتحان",
-            "Exam leave",
-            DayCount::Working,
-            FULL_PAY_BP,
-        ),
+        exam("exam", "إجازة امتحان", "Exam leave", FULL),
         simple(
             "unpaid",
             "إجازة بدون راتب",
             "Unpaid leave",
             DayCount::Calendar,
             0,
+            "Art. 116",
         ),
+        sibling,
+        maternity,
+        maternity_unpaid,
+        newborn_care,
+        newborn_care_unpaid,
+        iddah(
+            "iddah",
+            "إجازة عدة",
+            "Iddah leave (4 months and 10 days)",
+            FULL,
+            Some(IDDAH_DAYS),
+        ),
+        iddah(
+            "iddah_short",
+            "إجازة عدة (15 يومًا)",
+            "Iddah leave (15 days)",
+            FULL,
+            Some(IDDAH_SHORT_DAYS),
+        ),
+        iddah(
+            "iddah_unpaid",
+            "تمديد العدة بدون أجر",
+            "Iddah extension (unpaid)",
+            0,
+            None,
+        ),
+        exam(
+            "exam_unpaid",
+            "إجازة امتحان بدون أجر",
+            "Exam leave (unpaid)",
+            0,
+        ),
+        dialysis,
     ]
+}
+
+/// The codes that existed before card T-0178 and gain an event rule, a window, a notice or a law reference: a company
+/// that has them gets ONE new version from the day it first uses leave after this release (`ensure_setup`).
+pub const UPGRADED_CODES: &[&str] = &[
+    codes::MARRIAGE,
+    codes::BEREAVEMENT,
+    codes::PATERNITY,
+    codes::EXAM,
+];
+
+/// The law version of a statutory code (`None` for any other code).
+pub fn statutory(code: &str) -> Option<TypeDefault> {
+    default_types().into_iter().find(|one| one.code == code)
+}
+
+/// A version of a statutory type as the floor compares it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VersionTerms<'a> {
+    pub enabled: bool,
+    pub balance_rule: BalanceRule,
+    pub day_count: DayCount,
+    pub accrual: Option<(i32, i32, i32)>,
+    pub pay_tiers: &'a [PayTier],
+    pub pay_bp: i32,
+    pub min_days: Option<i32>,
+    pub max_days: Option<i32>,
+    pub once_per_employment: bool,
+    pub min_service_days: i32,
+    pub gender: Option<&'a str>,
+    pub paper_after_days: Option<i32>,
+    pub event_window_days: Option<i32>,
+    pub min_notice_days: i32,
+    pub private: bool,
+}
+
+/// The statutory floor (T-0178 R9): the fields of `terms` that are less than the law gives for `code`, each to be
+/// refused with `BELOW_STATUTORY_MINIMUM`. Empty for a code that is not statutory, and for a version as generous as
+/// the law or more. A company may give more days and more pay, count working days where the law counts calendar
+/// days, drop a window or a notice, and keep a type for HR to record (`self_service` false). It may not lower days or
+/// pay, ask for more service, narrow the gender, ask for a paper the law does not ask for, shorten a window, lengthen
+/// a notice, switch the type off, or show a private type to everyone.
+pub fn below_floor(code: &str, terms: &VersionTerms<'_>) -> Vec<&'static str> {
+    let Some(law) = statutory(code) else {
+        return Vec::new();
+    };
+    let mut fields = Vec::new();
+    if !terms.enabled {
+        fields.push("enabled");
+    }
+    if terms.balance_rule != law.balance_rule {
+        fields.push("balance_rule");
+    }
+    if law.day_count == DayCount::Working && terms.day_count == DayCount::Calendar {
+        fields.push("day_count");
+    }
+    if let (Some((per_year, after, threshold)), Some((own_year, own_after, own_threshold))) =
+        (law.accrual, terms.accrual)
+    {
+        if own_year < per_year {
+            fields.push("annual_days");
+        }
+        if own_after < after {
+            fields.push("annual_days_after");
+        }
+        if own_threshold > threshold {
+            fields.push("threshold_years");
+        }
+    }
+    if !law.pay_tiers.is_empty() && !tiers_cover(terms.pay_tiers, law.pay_tiers) {
+        fields.push("pay_tiers");
+    }
+    if terms.pay_bp < law.pay_bp {
+        fields.push("pay_bp");
+    }
+    if terms.min_days.unwrap_or(1) > law.min_days.unwrap_or(1) {
+        fields.push("min_days");
+    }
+    if !at_least(terms.max_days, law.max_days) {
+        fields.push("max_days");
+    }
+    if terms.once_per_employment && !law.once_per_employment {
+        fields.push("once_per_employment");
+    }
+    if terms.min_service_days > law.min_service_days {
+        fields.push("min_service_days");
+    }
+    if terms.gender.is_some() && terms.gender != law.gender {
+        fields.push("gender");
+    }
+    if !at_least(terms.paper_after_days, law.paper_after_days) {
+        fields.push("paper_after_days");
+    }
+    if !at_least(terms.event_window_days, law.event_window_days) {
+        fields.push("event_window_days");
+    }
+    if terms.min_notice_days > law.min_notice_days {
+        fields.push("min_notice_days");
+    }
+    if law.private && !terms.private {
+        fields.push("private");
+    }
+    fields
+}
+
+/// `None` = no limit. A limit of the company is at least the law's: none when the law has none, the same or more when
+/// it has one.
+fn at_least(own: Option<i32>, law: Option<i32>) -> bool {
+    match (own, law) {
+        (None, _) => true,
+        (Some(_), None) => false,
+        (Some(own), Some(law)) => own >= law,
+    }
+}
+
+/// Every day of the law's tiers is paid at least as well by `own`, and `own` holds at least as many days.
+fn tiers_cover(own: &[PayTier], law: &[PayTier]) -> bool {
+    let per_day = |tiers: &[PayTier]| -> Vec<i32> {
+        tiers
+            .iter()
+            .flat_map(|tier| {
+                std::iter::repeat_n(tier.pay_bp, usize::try_from(tier.days).unwrap_or(0))
+            })
+            .collect()
+    };
+    let (own, law) = (per_day(own), per_day(law));
+    own.len() >= law.len() && own.iter().zip(&law).all(|(own, law)| own >= law)
+}
+
+/// How many unpaid days the maternity extension of one birth may hold (R4, TC-ML-02): the month of Art. 151(1) plus
+/// the days the 6 mandatory weeks after the birth lack, when the paid leave left after a late birth is shorter.
+pub fn maternity_extension_cap(paid_days_from_birth: i64) -> i64 {
+    MATERNITY_EXTENSION_DAYS + (MATERNITY_MANDATORY_AFTER_DAYS - paid_days_from_birth).max(0)
+}
+
+/// The days of `start..=end` on or after `birth`.
+pub fn days_from(birth: NaiveDate, start: NaiveDate, end: NaiveDate) -> i64 {
+    calendar_days(start.max(birth), end)
 }
 
 /// One default public holiday.
@@ -891,7 +1301,17 @@ mod tests {
                 "paternity",
                 "hajj",
                 "exam",
-                "unpaid"
+                "unpaid",
+                "bereavement_sibling",
+                "maternity",
+                "maternity_unpaid",
+                "newborn_care",
+                "newborn_care_unpaid",
+                "iddah",
+                "iddah_short",
+                "iddah_unpaid",
+                "exam_unpaid",
+                "dialysis",
             ]
         );
         let get = |code: &str| types.iter().find(|t| t.code == code).unwrap();
@@ -913,6 +1333,429 @@ mod tests {
         let dates: BTreeSet<_> = holidays.iter().map(|h| h.date).collect();
         assert_eq!(dates.len(), holidays.len(), "no duplicate date");
         assert!(dates.contains(&(2026, 3, 22)) && dates.contains(&(2026, 9, 23)));
+    }
+
+    /// One row per statutory type (card T-0178 "one test per type"): days per request, pay, day count, who, event.
+    #[test]
+    fn every_statutory_type_has_the_days_and_pay_of_the_law() {
+        use EventRule::{None as NoEvent, Optional, Required};
+        type Row = (
+            &'static str,
+            Option<i32>,
+            i32,
+            DayCount,
+            Option<&'static str>,
+            EventRule,
+            bool,
+            bool,
+        );
+        let full = FULL_PAY_BP;
+        let rows: [Row; 18] = [
+            // code, max days, pay, day count, gender, event, self service, private
+            (
+                "annual",
+                None,
+                full,
+                DayCount::Working,
+                None,
+                NoEvent,
+                true,
+                false,
+            ),
+            (
+                "sick",
+                None,
+                full,
+                DayCount::Calendar,
+                None,
+                NoEvent,
+                true,
+                false,
+            ),
+            (
+                "marriage",
+                Some(5),
+                full,
+                DayCount::Working,
+                None,
+                Optional,
+                true,
+                false,
+            ),
+            (
+                "bereavement",
+                Some(5),
+                full,
+                DayCount::Working,
+                None,
+                Required,
+                true,
+                false,
+            ),
+            (
+                "paternity",
+                Some(3),
+                full,
+                DayCount::Working,
+                Some("MALE"),
+                Required,
+                true,
+                false,
+            ),
+            (
+                "hajj",
+                Some(15),
+                full,
+                DayCount::Calendar,
+                None,
+                NoEvent,
+                true,
+                false,
+            ),
+            (
+                "exam",
+                None,
+                full,
+                DayCount::Working,
+                None,
+                Optional,
+                true,
+                false,
+            ),
+            (
+                "unpaid",
+                None,
+                0,
+                DayCount::Calendar,
+                None,
+                NoEvent,
+                true,
+                false,
+            ),
+            (
+                "bereavement_sibling",
+                Some(3),
+                full,
+                DayCount::Working,
+                None,
+                Required,
+                true,
+                false,
+            ),
+            (
+                "maternity",
+                Some(84),
+                full,
+                DayCount::Calendar,
+                Some("FEMALE"),
+                Required,
+                true,
+                false,
+            ),
+            (
+                "maternity_unpaid",
+                None,
+                0,
+                DayCount::Calendar,
+                Some("FEMALE"),
+                Required,
+                true,
+                false,
+            ),
+            (
+                "newborn_care",
+                Some(30),
+                full,
+                DayCount::Calendar,
+                Some("FEMALE"),
+                Required,
+                true,
+                true,
+            ),
+            (
+                "newborn_care_unpaid",
+                Some(30),
+                0,
+                DayCount::Calendar,
+                Some("FEMALE"),
+                Required,
+                true,
+                true,
+            ),
+            (
+                "iddah",
+                Some(130),
+                full,
+                DayCount::Calendar,
+                Some("FEMALE"),
+                Required,
+                false,
+                true,
+            ),
+            (
+                "iddah_short",
+                Some(15),
+                full,
+                DayCount::Calendar,
+                Some("FEMALE"),
+                Required,
+                false,
+                true,
+            ),
+            (
+                "iddah_unpaid",
+                None,
+                0,
+                DayCount::Calendar,
+                Some("FEMALE"),
+                Required,
+                false,
+                true,
+            ),
+            (
+                "exam_unpaid",
+                None,
+                0,
+                DayCount::Working,
+                None,
+                Optional,
+                true,
+                false,
+            ),
+            (
+                "dialysis",
+                None,
+                full,
+                DayCount::Calendar,
+                None,
+                NoEvent,
+                true,
+                true,
+            ),
+        ];
+        assert_eq!(rows.len(), default_types().len());
+        for (code, max_days, pay_bp, day_count, gender, event_rule, self_service, private) in rows {
+            let one = statutory(code).unwrap_or_else(|| panic!("{code} is seeded"));
+            assert_eq!(
+                (
+                    one.max_days,
+                    one.pay_bp,
+                    one.day_count,
+                    one.gender,
+                    one.event_rule
+                ),
+                (max_days, pay_bp, day_count, gender, event_rule),
+                "{code}"
+            );
+            assert_eq!(
+                (one.self_service, one.private),
+                (self_service, private),
+                "{code}"
+            );
+            assert!(
+                one.law_ref
+                    .is_some_and(|text| (1..=60).contains(&text.len())),
+                "{code}"
+            );
+        }
+        let get = |code| statutory(code).unwrap();
+        assert_eq!(get("paternity").event_window_days, Some(7));
+        assert_eq!(
+            (
+                get("exam").min_notice_days,
+                get("exam_unpaid").min_notice_days
+            ),
+            (15, 15)
+        );
+        for code in ["maternity", "newborn_care", "dialysis", "sick"] {
+            assert_eq!(get(code).paper_after_days, Some(0), "{code}: paper always");
+        }
+        for code in ["bereavement_sibling", "maternity", "maternity_unpaid"] {
+            assert_eq!(get(code).effective_from, M44_EFFECTIVE_FROM, "{code}");
+        }
+        assert_eq!(get("annual").effective_from, DEFAULTS_EFFECTIVE_FROM);
+        // Every statutory default is at its own floor.
+        for one in default_types() {
+            assert_eq!(
+                below_floor(one.code, &terms_of(&one)),
+                Vec::<&str>::new(),
+                "{}",
+                one.code
+            );
+        }
+    }
+
+    fn terms_of(one: &TypeDefault) -> VersionTerms<'static> {
+        VersionTerms {
+            enabled: true,
+            balance_rule: one.balance_rule,
+            day_count: one.day_count,
+            accrual: one.accrual,
+            pay_tiers: one.pay_tiers,
+            pay_bp: one.pay_bp,
+            min_days: one.min_days,
+            max_days: one.max_days,
+            once_per_employment: one.once_per_employment,
+            min_service_days: one.min_service_days,
+            gender: one.gender,
+            paper_after_days: one.paper_after_days,
+            event_window_days: one.event_window_days,
+            min_notice_days: one.min_notice_days,
+            private: one.private,
+        }
+    }
+
+    /// R9, per field: each change below the law is refused on that field, each change above it is allowed.
+    #[test]
+    fn the_statutory_floor_refuses_less_than_the_law() {
+        fn law(code: &str) -> VersionTerms<'static> {
+            terms_of(&statutory(code).unwrap())
+        }
+        let below = |code: &str, change: &dyn Fn(&mut VersionTerms<'static>)| {
+            let mut terms = law(code);
+            change(&mut terms);
+            below_floor(code, &terms)
+        };
+        // Lowering `bereavement_sibling` to 2 days (the card's acceptance case).
+        assert_eq!(
+            below("bereavement_sibling", &|t| t.max_days = Some(2)),
+            ["max_days"]
+        );
+        assert_eq!(
+            below("bereavement_sibling", &|t| t.max_days = Some(4)),
+            Vec::<&str>::new()
+        );
+        assert_eq!(
+            below("bereavement_sibling", &|t| t.max_days = None),
+            Vec::<&str>::new()
+        );
+        assert_eq!(below("unpaid", &|t| t.max_days = Some(300)), ["max_days"]);
+        assert_eq!(below("maternity", &|t| t.pay_bp = 5_000), ["pay_bp"]);
+        assert_eq!(
+            below("marriage", &|t| t.day_count = DayCount::Calendar),
+            ["day_count"]
+        );
+        assert_eq!(
+            below("maternity", &|t| t.day_count = DayCount::Working),
+            Vec::<&str>::new()
+        );
+        assert_eq!(
+            below("annual", &|t| t.accrual = Some((20, 30, 5))),
+            ["annual_days"]
+        );
+        assert_eq!(
+            below("annual", &|t| t.accrual = Some((21, 28, 5))),
+            ["annual_days_after"]
+        );
+        assert_eq!(
+            below("annual", &|t| t.accrual = Some((21, 30, 6))),
+            ["threshold_years"]
+        );
+        assert_eq!(
+            below("annual", &|t| t.accrual = Some((30, 30, 2))),
+            Vec::<&str>::new()
+        );
+        assert_eq!(
+            below("annual", &|t| t.balance_rule = BalanceRule::None),
+            ["balance_rule"]
+        );
+        const LOWER: &[PayTier] = &[
+            PayTier {
+                days: 30,
+                pay_bp: FULL_PAY_BP,
+            },
+            PayTier {
+                days: 60,
+                pay_bp: 5_000,
+            },
+            PayTier {
+                days: 30,
+                pay_bp: 0,
+            },
+        ];
+        const SHORTER: &[PayTier] = &[
+            PayTier {
+                days: 30,
+                pay_bp: FULL_PAY_BP,
+            },
+            PayTier {
+                days: 60,
+                pay_bp: 7_500,
+            },
+        ];
+        const BETTER: &[PayTier] = &[
+            PayTier {
+                days: 90,
+                pay_bp: FULL_PAY_BP,
+            },
+            PayTier {
+                days: 60,
+                pay_bp: 0,
+            },
+        ];
+        assert_eq!(below("sick", &|t| t.pay_tiers = LOWER), ["pay_tiers"]);
+        assert_eq!(below("sick", &|t| t.pay_tiers = SHORTER), ["pay_tiers"]);
+        assert_eq!(below("sick", &|t| t.pay_tiers = BETTER), Vec::<&str>::new());
+        assert_eq!(below("hajj", &|t| t.min_days = Some(12)), ["min_days"]);
+        assert_eq!(below("hajj", &|t| t.min_days = Some(5)), Vec::<&str>::new());
+        assert_eq!(
+            below("hajj", &|t| t.min_service_days = 1000),
+            ["min_service_days"]
+        );
+        assert_eq!(
+            below("hajj", &|t| t.min_service_days = 365),
+            Vec::<&str>::new()
+        );
+        assert_eq!(
+            below("exam", &|t| t.once_per_employment = true),
+            ["once_per_employment"]
+        );
+        assert_eq!(below("marriage", &|t| t.gender = Some("MALE")), ["gender"]);
+        assert_eq!(
+            below("paternity", &|t| t.gender = Some("FEMALE")),
+            ["gender"]
+        );
+        assert_eq!(below("paternity", &|t| t.gender = None), Vec::<&str>::new());
+        assert_eq!(
+            below("marriage", &|t| t.paper_after_days = Some(3)),
+            ["paper_after_days"]
+        );
+        assert_eq!(
+            below("maternity", &|t| t.paper_after_days = Some(3)),
+            Vec::<&str>::new()
+        );
+        assert_eq!(
+            below("paternity", &|t| t.event_window_days = Some(5)),
+            ["event_window_days"]
+        );
+        assert_eq!(
+            below("paternity", &|t| t.event_window_days = None),
+            Vec::<&str>::new()
+        );
+        assert_eq!(
+            below("exam", &|t| t.min_notice_days = 30),
+            ["min_notice_days"]
+        );
+        assert_eq!(
+            below("exam", &|t| t.min_notice_days = 0),
+            Vec::<&str>::new()
+        );
+        assert_eq!(below("iddah", &|t| t.private = false), ["private"]);
+        assert_eq!(below("iddah", &|t| t.max_days = Some(128)), ["max_days"]);
+        assert_eq!(below("sick", &|t| t.enabled = false), ["enabled"]);
+        // Several at once: every field is named.
+        assert_eq!(
+            below("maternity", &|t| {
+                t.max_days = Some(70);
+                t.pay_bp = 0;
+            }),
+            ["pay_bp", "max_days"]
+        );
+        // A code that is not statutory has no floor.
+        assert_eq!(
+            below_floor("co_event_day", &law("unpaid")),
+            Vec::<&str>::new()
+        );
     }
 
     #[test]

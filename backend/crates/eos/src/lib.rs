@@ -1,5 +1,5 @@
 //! Layer 3 module `eos` — end of service (architecture/module-boundaries.md). Card T-0122,
-//! migration 0021.
+//! migrations 0021, 0074 (exit cases).
 //!
 //! - [`rules`] — the Art. 84 / 85 / 111 rules as data (seeded per tenant, effective-dated) and the
 //!   pure arithmetic;
@@ -9,6 +9,9 @@
 //!   charged to the settlement at an HR-entered value, or waived with an audited override reason —
 //!   otherwise the settlement cannot be sent), recalculate, send it for confirmation (approvals
 //!   request type `eos_settlement`), cancel, read, the settlement document data;
+//! - [`exit_rules`] / [`exit_cases`] — the exit case (T-0152): one leaver from notice to the end,
+//!   the 13 legal reasons, notice, payment deadline, resignation dates; confirming it makes the
+//!   settlement DRAFT;
 //! - [`decision`] — the worker job that applies the approval decision: CONFIRMED (and the loans
 //!   settled) or back to DRAFT;
 //! - [`demo`] — synthetic demo data (local demo only).
@@ -19,6 +22,8 @@
 
 pub mod decision;
 pub mod demo;
+pub mod exit_cases;
+pub mod exit_rules;
 pub mod reporting;
 pub mod rules;
 pub mod settlements;
@@ -40,6 +45,10 @@ pub const SETTLEMENT_READ: Permission = Permission::new("eos.settlement.read");
 pub const SETTLEMENT_MANAGE: Permission = Permission::new("eos.settlement.manage");
 /// Manage the end-of-service rules.
 pub const RULE_MANAGE: Permission = Permission::new("eos.rule.manage");
+/// View exit cases (T-0152).
+pub const EXIT_READ: Permission = Permission::new("eos.exit.read");
+/// Start, change, confirm and cancel exit cases (T-0152).
+pub const EXIT_MANAGE: Permission = Permission::new("eos.exit.manage");
 
 /// Every permission this crate checks, with its default roles (OWNER holds every permission). The
 /// descriptions equal the catalog rows of migration 0021.
@@ -57,6 +66,16 @@ pub const PERMISSIONS: &[PermissionDef] = &[
     PermissionDef {
         permission: RULE_MANAGE,
         description: "Manage the end-of-service rules",
+        roles: &[DefaultRole::HrAdmin],
+    },
+    PermissionDef {
+        permission: EXIT_READ,
+        description: "View exit cases",
+        roles: &[DefaultRole::HrAdmin],
+    },
+    PermissionDef {
+        permission: EXIT_MANAGE,
+        description: "Start, change, confirm and cancel exit cases",
         roles: &[DefaultRole::HrAdmin],
     },
 ];

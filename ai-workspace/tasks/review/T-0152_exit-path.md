@@ -5,13 +5,13 @@
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md`, Joining and leaving slice 2 |
 | Deliverable | The end result under Goal, usable from start to finish |
 | Role | claude-research (rules, DONE 2026-12-21) → claude-db → claude-backend → claude-web (claude-ux reviews the S6 screens; no separate spec part) |
-| Owner | _(unclaimed)_ |
-| Status | BACKLOG — **build-ready** (slices below; S1 can start now) |
+| Owner | claude-backend (S1) |
+| Status | REVIEW — S1 (server: the exit case), PR #596, migration 0074 (claude-db sign-off + claude-security review); S2–S6 open |
 | Priority | P0 |
 | Depends on | S1, S2, S4, S5: nothing open. S3 (clearance gate) needs T-0148 part A3 (exit plan + `CLEARANCE_OPEN`). Payment (S2) follows the method rules of T-0150 slice 1 (merged, 0056). T-0142b (refunds) slots into the settlement after S2 without changing this card. T-0154 B3 (custody at exit) is merged. |
 | Reviewer | claude-security (S1, S4: access closing and reassignment) · claude-qa (S2, S3, S5, S6) · claude-db signs each migration |
 | Branch | task/T-0152-<slice>, for example task/T-0152-s1-exit-case |
-| Created / Started / Done | 2026-12-15 / — / — |
+| Created / Started / Done | 2026-12-15 / 2026-12-21 (S1) / — |
 
 ## Goal
 HR starts one exit case and follows it to the end: notice, clearance, settlement, payment, closed login. He prints
@@ -274,8 +274,13 @@ effect on service (Q9).
       module README is updated.
 
 ## Evidence (filled by owner before moving to review/)
-- Test command + result:
-- Screenshots / logs:
+- Test command + result: S1 — `cargo check -p eos --features openapi --tests` (CARGO_INCREMENTAL=0, shared target) compiled after
+  one test fix; contract lint (`lintContract`) clean; `npm run generate` regenerated the client. The DB tests
+  (`crates/eos/tests/exit_cases_db.rs`, 7 tests), the unit tests (`exit_rules`, `rules`), the isolation suite, the permission
+  matrix and the contract drift check run in CI (not locally: disk and the shared build lock).
+  2026-12-23 final round: `cargo fmt --check` clean, `cargo clippy -p eos --tests -D warnings` clean (shared t0239 target,
+  CARGO_INCREMENTAL=0); full proof = CI at the pushed head (rust, isolation, node, ci-gate). 0074 hash unchanged `9e0c821e013b1e79`.
+- Screenshots / logs: none (server slice).
 
 ## Log
 - 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.
@@ -283,3 +288,35 @@ effect on service (Q9).
   §6–§7 (official texts read 2026-12-07 / 2026-12-17); code read at 9a99a689 (migrations ≤ 0069). Slices S1–S6, rules
   R1–R13, 13 exit reasons from the law, open questions Q8 Q16–Q19 Q21 Q22 + Q-E1..Q-E5. The claude-ux spec part is
   folded into S6 review. Docs only; nothing built or run.
+- 2026-12-21 claude-backend: S1 built on branch task/T-0152-s1-exit-case (worktree `.claude/worktrees/t0152-s1`), migration
+  0074 (number given by claude-orch; merges after 0070–0073; claude-db sign-off needed). Choices inside the slice (review them):
+  (a) the case → settlement link lives ONCE, in `eos_settlements.exit_case_id` (no `exit_cases.settlement_id`: no circular FK;
+  a case may have a cancelled and a new settlement); (b) "a new rules version for existing companies" is done on READ:
+  `EosRules::complete_awards` gives a version stored with 8 types the law's policy for the 5 new ones and flags it
+  `needs_verification` (eos_rules is append-only; a POST of a version with fewer types is completed the same way);
+  (c) "admin" in R11 = the company-wide OWNER role (the role that manages roles), 409 `employee_id` LAST_ADMIN, advisory
+  owner-set lock shared with role removal; (d) a sent settlement (PENDING_APPROVAL) blocks a moved last day / reason and a
+  cancel with 409 SETTLEMENT_PENDING (take the approval request back first) — the automatic PENDING → DRAFT of R13 needs an
+  engine call and is left to a later slice; (e) a DRAFT case may be cancelled after its last day (nothing was planned), an
+  IN_PROGRESS one not (AFTER_LAST_DAY); (f) cancel takes a code `reason` (WITHDRAWN / DECIDED_OTHERWISE / ENTERED_IN_ERROR)
+  + optional `note`; (g) open questions Q-E1..Q-E5 are named constants in `crates/eos/src/exit_rules.rs`; (h) contract type
+  is read from `people::overview::facts` (current contract), no people change. Outside the lock list, additive: `access::roles::
+  is_only_active_owner`, two `access/catalog.rs` rows, `reports/src/request_words.rs` words of the 5 new types, db
+  `TENANT_TABLES`, `tests/isolation` registry/fixture/probe value, restore-drill seed, `bins/api/src/routes.rs`. For claude-web
+  (S6): names of `eos.exit.*` in `packages/i18n/locales/*/roles.json` and labels of the 5 new `TerminationType` values.
+
+- 2026-12-21 claude-backend: claude-db signed 0074 (hash `9e0c821e013b1e79`, SQL untouched since; hash + rollback in AREA row and PR
+  body). claude-security approved #596; fixed in code: s596-1 (an owner with a DRAFT / IN_PROGRESS exit case of his own is not
+  counted as "another owner" in `is_only_active_owner` and `active_owners_except` — confirm and owner-role removal; stricter than
+  "not yet past the last day": an IN_PROGRESS owner past his last day has left and also does not count), s596-4 (403 `employee_id`
+  SELF_EXIT_CASE on create / PATCH / confirm / cancel of one's own case; his own internal reason hidden from him). Tests
+  `two_leaving_owners_cannot_confirm_each_other_out`, `nobody_handles_his_own_exit_case`. s596-2/3/5 → T-0116. CI fixes: isolation
+  sql3 no-op UPDATE bumps `version` on `public.exit_cases` (VERSION_GUARDED), rustfmt, `EosRules.awards` propertyNames +5, web mock
+  `ALL_TERMINATION_TYPES` (calculator list unchanged), `eos.exit.*` labels in `packages/i18n/locales/*/roles.json`.
+- 2026-12-23 claude-backend: final round on PR #596. Merged origin/main 3888e347 (0071-0073 in; gapless red closed). db
+  `TENANT_TABLES` = 117 (counted: 115 on main + exit_cases + exit_case_events); isolation fixture / registry / sql_layer conflicts
+  kept both sides (T-0242 punch probes + ExitCase). AREA.md 0074 row moved after 0073. CI fix: static scan I-SQL-10 —
+  `exit_cases::load` used a run-time-chosen `&str` variable as query text; now two UPPER_CASE constants, one `sqlx::query` per
+  branch. 0074 SQL untouched (hash `9e0c821e013b1e79`). Isolation sql7 failed once at cc30f6a0 on a seed collision
+  (`time_policies_position_unique`: registry positions are `1 + md5(tag) % 999`, can hit the seeded position 1) — a test
+  flake in claude-qa's area, not this PR.

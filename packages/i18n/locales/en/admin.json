@@ -696,7 +696,8 @@
       "employee_groups": "Employee groups",
       "special_cases": "Special cases",
       "custody_types": "Custody types and undertaking",
-      "time_policies": "Attendance policies"
+      "time_policies": "Attendance policies",
+      "punch_places": "Punch places"
     },
     "syn": {
       "COMPANY": "company profile, logo, commercial registration, unified number, establishment, الشركة، الشعار، السجل التجاري، الرقم الموحد، المنشأة",
@@ -737,7 +738,8 @@
       "special_cases": "special cases, punch exempt, ramadan reduced hours, حالات خاصة، معفى من البصمة، دوام رمضان المخفض، الساعات المخفضة",
       "TASK_RULES": "مهام، قواعد المهام، سير العمل، أتمتة، ماذا يحدث بعد الاعتماد، متابعة، tasks, rules, workflow, automation, after approval, follow-up",
       "custody_types": "custody types, undertaking, accessories, أنواع العهد، نص التعهد، ملحقات",
-      "time_policies": "attendance policies, overtime, excuse, punch correction, hour rate, سياسات الحضور، العمل الإضافي"
+      "time_policies": "attendance policies, overtime, excuse, punch correction, hour rate, سياسات الحضور، العمل الإضافي",
+      "punch_places": "punch places, geofence, fence, location policy, location groups, self check-in, phone punch, أماكن تسجيل الحضور، نطاق"
     },
     "key_syn": {
       "work_weekend_days": "weekend, days off, rest days, الويكند، العطلة الأسبوعية، الإجازة الأسبوعية، أيام الراحة",

@@ -132,6 +132,13 @@ const CUSTODY_HIDDEN: [(&str, &str); 6] = [
 /// `callers_without_a_usable_membership_are_refused_everywhere`).
 const LOAN_HIDDEN: [(&str, &str); 1] = [("GET", "/v1/loans/{loan_id}/consent")];
 
+/// T-0242 (security review): the effective location policy of an employee out of the caller's reach (manager: TEAM,
+/// employee: SELF; the fixture employee is in no team and nobody's own) does not exist for him: 404, like `LOAN_HIDDEN`.
+const PUNCH_POLICY_HIDDEN: [(&str, &str); 1] = [(
+    "GET",
+    "/v1/time/employees/{employee_id}/punch-policy/effective",
+)];
+
 /// T-0148: operations on ONE task / series / template / rule. Who may act depends on the caller's
 /// relation to that task (assignee, creator, pool member, reach on its subject — D3, D5, D6), so
 /// they are tested per relation in crates/tasks tests/tasks_db.rs (every role gets 403 / 404 there
@@ -201,6 +208,15 @@ const DRAFT_OWNED: [(&str, &str); 4] = [
     ("PUT", "/v1/people/employee-drafts/{draft_id}"),
     ("DELETE", "/v1/people/employee-drafts/{draft_id}"),
     ("POST", "/v1/people/employee-drafts/{draft_id}/finish"),
+];
+
+/// T-0239: a saved view of the employee list is changed and deleted only by its owner (another
+/// person's private view = 404, a shared one = 403), so no second role could get a 2xx on one view.
+/// The owner, a colleague, a reader without the company-wide write right and another company are in
+/// crates/people tests/employee_list_db.rs.
+const VIEW_OWNED: [(&str, &str); 2] = [
+    ("PUT", "/v1/people/employee-views/{view_id}"),
+    ("DELETE", "/v1/people/employee-views/{view_id}"),
 ];
 
 /// T-0148: the task lists, counts and report, the bulk bar (a task of nobody answers 200 with a
@@ -530,6 +546,14 @@ struct EosIds {
     to_cancel: Uuid,
     /// An employee without a settlement (create).
     free_employee: Uuid,
+    /// T-0152: an employee without an exit case (create).
+    exit_free_employee: Uuid,
+    /// T-0152: a DRAFT exit case (RETIREMENT) of an employee without a settlement: read, change,
+    /// confirm (its settlement draft is made), and his profile's open case.
+    exit_case: Uuid,
+    exit_employee: Uuid,
+    /// T-0152: a DRAFT exit case of another employee: cancel.
+    exit_to_cancel: Uuid,
 }
 
 #[derive(Clone, Copy)]
@@ -589,6 +613,11 @@ struct TimeIds {
     policy: Uuid,
     default_policy: Uuid,
     spare_policy: Uuid,
+    /// T-0242: a fenced work location, a location group naming it and one to delete, and the default location policy.
+    punch_site: Uuid,
+    punch_group: Uuid,
+    spare_punch_group: Uuid,
+    location_policy: Uuid,
 }
 
 #[derive(Clone, Copy)]
@@ -885,6 +914,10 @@ fn time_cases(fixture: &Fixture) -> Vec<Case> {
         policy,
         default_policy,
         spare_policy,
+        punch_site,
+        punch_group,
+        spare_punch_group,
+        location_policy,
         ..
     } = fixture.time;
     let case = |method, template, uri: String, body, allowed| Case {
@@ -1152,6 +1185,70 @@ fn time_cases(fixture: &Fixture) -> Vec<Case> {
             format!("/v1/time/policies/effective?employee_id={employee}"),
             None,
             HR,
+        ),
+        // T-0242: location groups, an employee's own location policy, the effective one.
+        case(
+            "GET",
+            "/v1/time/punch-location-groups",
+            "/v1/time/punch-location-groups".into(),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/time/punch-location-groups",
+            "/v1/time/punch-location-groups".into(),
+            Some(json!({
+                "name_ar": "مجموعة المصفوفة", "name_en": "Matrix group", "separate_in_out": false,
+                "location_ids": [punch_site]
+            })),
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/time/punch-location-groups/{group_id}",
+            format!("/v1/time/punch-location-groups/{punch_group}"),
+            None,
+            HR,
+        ),
+        case(
+            "PUT",
+            "/v1/time/punch-location-groups/{group_id}",
+            format!("/v1/time/punch-location-groups/{punch_group}"),
+            Some(json!({
+                "name_ar": "مداخل", "name_en": "Gates", "separate_in_out": true,
+                "check_in_location_ids": [punch_site], "check_out_location_ids": [punch_site],
+                "expected_version": 1
+            })),
+            ADMINS,
+        ),
+        case(
+            "DELETE",
+            "/v1/time/punch-location-groups/{group_id}",
+            format!("/v1/time/punch-location-groups/{spare_punch_group}?expected_version=1"),
+            None,
+            ADMINS,
+        ),
+        case(
+            "PUT",
+            "/v1/time/employees/{employee_id}/punch-policy",
+            format!("/v1/time/employees/{employee}/punch-policy"),
+            Some(json!({"policy_id": location_policy, "expected_version": null})),
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/time/employees/{employee_id}/punch-policy/effective",
+            format!("/v1/time/employees/{employee}/punch-policy/effective"),
+            None,
+            HR,
+        ),
+        case(
+            "DELETE",
+            "/v1/time/employees/{employee_id}/punch-policy",
+            format!("/v1/time/employees/{employee}/punch-policy?expected_version=1"),
+            None,
+            ADMINS,
         ),
     ]);
     cases.extend(roster_cases(fixture));
@@ -1768,6 +1865,14 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             None,
             HR,
         ),
+        // T-0244 S1: a run not yet sent has no approval parties: the payroll right only.
+        case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/summary",
+            format!("/v1/payroll/runs/{calculated}/summary"),
+            None,
+            HR,
+        ),
         case(
             "POST",
             "/v1/payroll/runs/{run_id}/review",
@@ -2262,6 +2367,10 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
         draft,
         to_cancel,
         free_employee,
+        exit_free_employee,
+        exit_case,
+        exit_employee,
+        exit_to_cancel,
     } = fixture.eos;
     // Today in Saudi Arabia (the payment date may not be in the future).
     let today = (chrono::Utc::now() + chrono::TimeDelta::hours(3)).date_naive();
@@ -2484,6 +2593,60 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
             None,
             ADMINS,
         ),
+        // T-0152: exit cases, `eos.exit.read` / `eos.exit.manage` (owner, hr_admin). Order: the case
+        // is read and changed (version 1 → 2) before it is confirmed.
+        case(
+            "GET",
+            "/v1/eos/exit-cases",
+            "/v1/eos/exit-cases?status=DRAFT".into(),
+            None,
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/eos/exit-cases",
+            "/v1/eos/exit-cases".into(),
+            Some(json!({
+                "employee_id": exit_free_employee, "initiated_by": "EMPLOYER", "legal_reason": "CLOSURE",
+                "notice_date": "2026-12-01", "last_working_day": "2026-12-31"
+            })),
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/eos/exit-cases/{case_id}",
+            format!("/v1/eos/exit-cases/{exit_case}"),
+            None,
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/people/employees/{employee_id}/exit-case",
+            format!("/v1/people/employees/{exit_employee}/exit-case"),
+            None,
+            ADMINS,
+        ),
+        case(
+            "PATCH",
+            "/v1/eos/exit-cases/{case_id}",
+            format!("/v1/eos/exit-cases/{exit_case}"),
+            Some(json!({"version": 1, "rehire_eligible": true})),
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/eos/exit-cases/{case_id}/confirm",
+            format!("/v1/eos/exit-cases/{exit_case}/confirm"),
+            Some(json!({"version": 2})),
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/eos/exit-cases/{case_id}/cancel",
+            format!("/v1/eos/exit-cases/{exit_to_cancel}/cancel"),
+            Some(json!({"version": 1, "reason": "DECIDED_OTHERWISE"})),
+            ADMINS,
+        ),
     ]
 }
 
@@ -2587,7 +2750,7 @@ async fn eos_ids(db: &TestDb, tenant: TenantContext, entity: Uuid, employee_id: 
     let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
     let t = *tenant.tenant_id.as_uuid();
     let mut employees = Vec::new();
-    for code in ["EOS01", "EOS02"] {
+    for code in ["EOS01", "EOS02", "EOS03", "EOS04", "EOS05"] {
         let id: Uuid = sqlx::query_scalar(
             "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
              family_name_en, nationality, gender, hire_date, legal_entity_id) \
@@ -2697,6 +2860,21 @@ async fn eos_ids(db: &TestDb, tenant: TenantContext, entity: Uuid, employee_id: 
         .unwrap();
         drafts.push(draft.id);
     }
+    // T-0152: two DRAFT exit cases (EOS04 to confirm, EOS05 to cancel); EOS03 has none.
+    let mut cases = Vec::new();
+    for who in [employees[3], employees[4]] {
+        let id: Uuid = sqlx::query_scalar(
+            "INSERT INTO exit_cases (tenant_id, employee_id, initiated_by, legal_reason, notice_date, last_working_day, \
+             notice_required_days, notice_given_days) \
+             VALUES ($1, $2, 'NONE', 'RETIREMENT', DATE '2026-12-01', DATE '2026-12-31', 0, 31) RETURNING id",
+        )
+        .bind(t)
+        .bind(who)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        cases.push(id);
+    }
     tx.commit().await.unwrap();
     EosIds {
         loan,
@@ -2706,6 +2884,10 @@ async fn eos_ids(db: &TestDb, tenant: TenantContext, entity: Uuid, employee_id: 
         draft: drafts[0],
         to_cancel: drafts[1],
         free_employee: employees[1],
+        exit_free_employee: employees[2],
+        exit_case: cases[0],
+        exit_employee: employees[3],
+        exit_to_cancel: cases[1],
     }
 }
 
@@ -3347,6 +3529,28 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
             "/v1/people/employees?q=synth&status=ACTIVE".into(),
             None,
         ),
+        // T-0239: the count cards and the saved views of the list (each role saves its own view).
+        case(
+            "GET",
+            "/v1/people/employees/counts",
+            "/v1/people/employees/counts?employment_state=ACTIVE".into(),
+            None,
+        ),
+        case(
+            "GET",
+            "/v1/people/employee-views",
+            "/v1/people/employee-views".into(),
+            None,
+        ),
+        case(
+            "POST",
+            "/v1/people/employee-views",
+            "/v1/people/employee-views".into(),
+            Some(
+                json!({"name": "Probation", "columns": ["NAME_AR", "PROBATION_END"],
+                "filters": {"employment_state": "PROBATION"}, "sort": {"column": "PROBATION_END"}}),
+            ),
+        ),
         // T-0210: half-entered people, and the printed summary with a private part.
         case(
             "GET",
@@ -3688,6 +3892,22 @@ fn employee_file_cases(fixture: &Fixture) -> Vec<Case> {
             work_location,
             Some(json!({"employee_id": null, "expected_version": 1})),
         ),
+        // T-0242: the fence moves the version to 2; clearing it names 2.
+        case(
+            "PUT",
+            "/v1/people/work-locations/{work_location_id}/fence",
+            work_location,
+            Some(json!({"latitude": "24.7136", "longitude": "46.6753", "radius_m": 150, "expected_version": 1})),
+        ),
+        Case {
+            uri: format!("/v1/people/work-locations/{work_location}/fence?expected_version=2"),
+            ..case(
+                "DELETE",
+                "/v1/people/work-locations/{work_location_id}/fence",
+                work_location,
+                None,
+            )
+        },
         // T-0238: the company's own fields. The PUT sends the fixture's values (version stays 1), the value makes the
         // DELETE archive the field; restoring an active field changes nothing.
         case("GET", "/v1/people/custom-fields", none, None),
@@ -4665,6 +4885,8 @@ async fn time_ids(
             .then(attendance::policies::ExcuseRules::builtin),
         punch_correction: (kind == attendance::policies::TimePolicyKind::PunchCorrection)
             .then(attendance::policies::PunchCorrectionRules::default),
+        punch_location: None,
+        is_default: None,
         expected_version: None,
     };
     let policy = attendance::policies::manage::create(
@@ -4695,7 +4917,59 @@ async fn time_ids(
     .unwrap()
     .items[0]
         .id;
+    // T-0242: a fenced location, two groups naming it, and the default location policy (written on first list).
+    // FORCE RLS: the row is written inside the tenant, as the owner.
+    let mut site_tx = db::testing::owner_tenant_tx(db.migrator(), &tenant)
+        .await
+        .unwrap();
+    let punch_site: Uuid = sqlx::query_scalar(
+        "INSERT INTO work_locations (tenant_id, name_ar, name_en, latitude, longitude, fence_radius_m) \
+         VALUES ($1, 'موقع البصمة', 'Punch site', 24.7136, 46.6753, 150) RETURNING id",
+    )
+    .bind(tenant.tenant_id.as_uuid())
+    .fetch_one(&mut *site_tx)
+    .await
+    .unwrap();
+    site_tx.commit().await.unwrap();
+    let group_input = |name: &str| attendance::punch_location::groups::PunchLocationGroupInput {
+        name_ar: format!("مجموعة {name}"),
+        name_en: name.into(),
+        separate_in_out: false,
+        location_ids: vec![punch_site],
+        check_in_location_ids: Vec::new(),
+        check_out_location_ids: Vec::new(),
+        expected_version: None,
+    };
+    let punch_group = attendance::punch_location::groups::create(
+        &module,
+        &as_owner,
+        &meta,
+        &group_input("Fixture group"),
+    )
+    .await
+    .unwrap();
+    let spare_punch_group = attendance::punch_location::groups::create(
+        &module,
+        &as_owner,
+        &meta,
+        &group_input("Spare group"),
+    )
+    .await
+    .unwrap();
+    let location_policy = attendance::policies::manage::list(
+        &module,
+        &as_owner,
+        attendance::policies::TimePolicyKind::PunchLocation,
+    )
+    .await
+    .unwrap()
+    .items[0]
+        .id;
     TimeIds {
+        punch_site,
+        punch_group: punch_group.id,
+        spare_punch_group: spare_punch_group.id,
+        location_policy,
         shift: shift.id,
         assignment: assignment.id,
         correction: correction.id,
@@ -4750,6 +5024,7 @@ async fn leave_ids(db: &TestDb, tenant: TenantContext, employee_id: Uuid) -> Lea
             end_date: kernel::CivilDate::from_ymd(2027, 2, 1).unwrap(),
             note: None,
             paper_file_ids: Vec::new(),
+            event_date: None,
         },
     )
     .await
@@ -4939,6 +5214,10 @@ fn the_matrix_lists_every_documented_operation() {
             policy: Uuid::nil(),
             default_policy: Uuid::nil(),
             spare_policy: Uuid::nil(),
+            punch_site: Uuid::nil(),
+            punch_group: Uuid::nil(),
+            spare_punch_group: Uuid::nil(),
+            location_policy: Uuid::nil(),
         },
         payroll: PayrollIds {
             draft: Uuid::nil(),
@@ -4967,6 +5246,10 @@ fn the_matrix_lists_every_documented_operation() {
             draft: Uuid::nil(),
             to_cancel: Uuid::nil(),
             free_employee: Uuid::nil(),
+            exit_free_employee: Uuid::nil(),
+            exit_case: Uuid::nil(),
+            exit_employee: Uuid::nil(),
+            exit_to_cancel: Uuid::nil(),
         },
         letter: Uuid::nil(),
         custody: CustodyIds {
@@ -5005,6 +5288,7 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(FILE_OWNED.iter())
         .chain(ENTRY_FILE_OWNED.iter())
         .chain(DRAFT_OWNED.iter())
+        .chain(VIEW_OWNED.iter())
         .copied()
         .collect();
     assert_covers_every_operation(&cases(&fixture), &elsewhere);
@@ -5104,7 +5388,8 @@ async fn every_default_role_against_every_endpoint() {
         for case in cases(&fixture) {
             let allowed = case.allowed.contains(&role.code());
             let hidden = CUSTODY_HIDDEN.contains(&(case.method, case.template))
-                || LOAN_HIDDEN.contains(&(case.method, case.template));
+                || LOAN_HIDDEN.contains(&(case.method, case.template))
+                || PUNCH_POLICY_HIDDEN.contains(&(case.method, case.template));
             if !allowed && hidden {
                 check_hidden(db.app_user(), role.code(), principal, &case).await;
             } else {

@@ -86,6 +86,11 @@ pub struct Tenant {
     pub employee_group: Uuid,
     /// T-0238: a company-defined employee field of this tenant (field value FK probes).
     pub custom_field: Uuid,
+    /// T-0242: a punch of the tenant's employee and a punch location group (punch places FK probes).
+    pub time_punch: Uuid,
+    pub punch_location_group: Uuid,
+    /// T-0152: a DRAFT exit case of this tenant's employee (exit case FK probes).
+    pub exit_case: Uuid,
     /// A user who is a member of this tenant only.
     pub only_user: Uuid,
 }
@@ -541,6 +546,9 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
         time_policy: Uuid::nil(),
         employee_group: Uuid::nil(),
         custom_field: Uuid::nil(),
+        time_punch: Uuid::nil(),
+        punch_location_group: Uuid::nil(),
+        exit_case: Uuid::nil(),
         only_user: Uuid::nil(),
     };
     for code in DEFAULT_ROLES {
@@ -782,6 +790,16 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .execute(&mut *tx)
     .await
     .expect("employee group person");
+    // T-0240: the same employee is also an extra manager of the group.
+    sqlx::query(
+        "INSERT INTO employee_group_managers (tenant_id, group_id, employee_id) VALUES ($1, $2, $3)",
+    )
+    .bind(id)
+    .bind(tenant.employee_group)
+    .bind(employee)
+    .execute(&mut *tx)
+    .await
+    .expect("employee group manager");
     // T-0238: a company field of this tenant.
     tenant.custom_field = sqlx::query_scalar(
         "INSERT INTO employee_field_definitions (tenant_id, field_type, category, label_ar, label_en, position) \
@@ -792,6 +810,17 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .fetch_one(&mut *tx)
     .await
     .expect("custom field");
+    // T-0152: a DRAFT exit case of the tenant's employee.
+    tenant.exit_case = sqlx::query_scalar(
+        "INSERT INTO exit_cases (tenant_id, employee_id, initiated_by, legal_reason, notice_date, last_working_day, \
+         notice_required_days, notice_given_days) \
+         VALUES ($1, $2, 'NONE', 'RETIREMENT', DATE '2026-12-01', DATE '2026-12-31', 0, 31) RETURNING id",
+    )
+    .bind(id)
+    .bind(tenant.employee)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("exit case");
     // T-0200: one row per table of the employee file.
     tenant.work_location = sqlx::query_scalar(
         "INSERT INTO work_locations (tenant_id, name_ar, name_en) VALUES ($1, 'موقع', $2) RETURNING id",
@@ -813,6 +842,35 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .fetch_one(&mut *tx)
     .await
     .expect("employment change");
+    // T-0242: a punch of the tenant's employee and a location group naming the work location.
+    tenant.time_punch = sqlx::query_scalar(
+        "INSERT INTO time_punches (tenant_id, employee_id, punched_at, direction, source) \
+         VALUES ($1, $2, TIMESTAMPTZ '2026-02-06 05:00Z', 'IN', 'MANUAL') RETURNING id",
+    )
+    .bind(id)
+    .bind(tenant.employee)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("punch");
+    tenant.punch_location_group = sqlx::query_scalar(
+        "INSERT INTO time_punch_location_groups (tenant_id, name_ar, name_en) VALUES ($1, 'مجموعة مواقع', $2) \
+         RETURNING id",
+    )
+    .bind(id)
+    .bind(&tenant.marker)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("punch location group");
+    sqlx::query(
+        "INSERT INTO time_punch_location_group_items (tenant_id, group_id, work_location_id, side) \
+         VALUES ($1, $2, $3, 'BOTH')",
+    )
+    .bind(id)
+    .bind(tenant.punch_location_group)
+    .bind(tenant.work_location)
+    .execute(&mut *tx)
+    .await
+    .expect("punch location group item");
     tx.commit().await.expect("commit approval request");
     tenant
 }

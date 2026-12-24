@@ -107,6 +107,10 @@ rust_xlsxwriter = { version = "0.105.0", default-features = false }
 # evaluates a formula; the caller limits the size first (payroll `entry_file`).
 calamine = { version = "0.39.0", default-features = false }
 
+# Great-circle distance of a punch to a geofence (T-0242). MIT OR Apache-2.0, georust; only `Haversine` +
+# `Distance` are used. No default features: no triangulation (spade, earcut), no multithreading.
+geo = { version = "0.34.0", default-features = false }
+
 # Database (T-0009 decision: sqlx, not SeaORM — explicit SQL + explicit transactions, ADR-0002).
 # Runtime query API + embedded migrations; no compile-time `query!` macros yet (would need a live
 # DB or committed .sqlx data in every build).

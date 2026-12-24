@@ -46,7 +46,7 @@ pub struct AttendanceDay {
     pub missing_punch: bool,
     /// An approved attendance correction changed this day.
     pub corrected: bool,
-    /// ON_LEAVE: the leave type.
+    /// ON_LEAVE: the leave type; `private` when the reader may not see the type (T-0178 R8, T-0247).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub leave_type_code: Option<String>,
     /// T-0144: scheduled minutes not worked - an OPEN day's missing hours, or a FIXED period
@@ -117,13 +117,20 @@ pub async fn employee_days(
     ensure_setup(&mut tx).await?;
     let last = to.min(yesterday(module));
     let mut computed = compute(module, &mut tx, &[employee], from, last).await?;
-    tx.commit().await?;
     let days = computed.remove(&employee_id).unwrap_or_default();
+    // T-0247: a private leave type shows as `private` to a reader outside the circle.
+    let leaves = days
+        .iter()
+        .filter_map(|day| Some((employee_id, day.leave_type_code.clone()?)))
+        .collect();
+    let mask = crate::leave_mask(module.calendar.as_ref(), &mut tx, caller, leaves).await?;
+    tx.commit().await?;
     let mut totals = AttendanceTotals::default();
     let days = days
         .into_iter()
-        .map(|day| {
+        .map(|mut day| {
             totals.add(&day.result);
+            day.leave_type_code = mask.shown_owned(employee_id, day.leave_type_code.as_deref());
             day.into_wire()
         })
         .collect();

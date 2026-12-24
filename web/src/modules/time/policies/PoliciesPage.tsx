@@ -28,7 +28,8 @@ export function readPolicyKind(search: string): TimePolicyKind {
   return POLICY_KINDS.find((candidate) => candidate === kind) ?? 'OVERTIME';
 }
 
-const TAB_KEY: Record<TimePolicyKind, string> = { OVERTIME: 'overtime', EXCUSE: 'excuse', PUNCH_CORRECTION: 'correction' };
+// PUNCH_LOCATION (T-0242) is listed on the punch places page (W1, `PolicyList` below); it is never a tab here.
+const TAB_KEY: Record<TimePolicyKind, string> = { OVERTIME: 'overtime', EXCUSE: 'excuse', PUNCH_CORRECTION: 'correction', PUNCH_LOCATION: 'location' };
 
 /**
  * `/admin/time/policies` — the company's overtime, excuse and punch-correction policies (T-0237), one tab per kind.
@@ -84,7 +85,8 @@ export function PoliciesPage() {
   );
 }
 
-function PolicyList({ kind }: { kind: TimePolicyKind }) {
+/** One kind's policies in order, with add / edit / order / delete for `time.shift.manage` (also the punch places page). */
+export function PolicyList({ kind }: { kind: TimePolicyKind }) {
   const { t } = useScheduleTranslation();
   const client = useApiClient();
   const permissions = usePermissions();
@@ -130,6 +132,7 @@ function PolicyList({ kind }: { kind: TimePolicyKind }) {
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <InlineMessage tone="info" className="sm:max-w-2xl">
           <p>{t('policies.order')}</p>
+          {kind === 'PUNCH_LOCATION' ? <p className="mt-1">{t('policies.location.orderDefault')}</p> : null}
           {canManage ? <p className="mt-1">{t('policies.orderHow')}</p> : null}
         </InlineMessage>
         {add}
@@ -228,7 +231,7 @@ function PolicyList({ kind }: { kind: TimePolicyKind }) {
       {removing ? (
         <DeletePolicyDialog
           title={t('policies.deleteTitle', { name: removing.name })}
-          blocked={items.length === 1}
+          blocked={items.length === 1 || removing.is_default === true}
           onClose={() => setRemoving(null)}
           onConfirm={async () => {
             const failure = await callNoContent(() => policiesApi.remove(client, removing.id, removing.version));
@@ -239,7 +242,13 @@ function PolicyList({ kind }: { kind: TimePolicyKind }) {
             return null;
           }}
         >
-          <p>{items.length === 1 ? t('policies.refused.LAST_POLICY') : t('policies.deleteConfirm', { n: removing.employee_count })}</p>
+          <p>
+            {items.length === 1
+              ? t('policies.refused.LAST_POLICY')
+              : removing.is_default
+                ? t('policies.refused.IS_DEFAULT')
+                : t('policies.deleteConfirm', { n: removing.employee_count })}
+          </p>
         </DeletePolicyDialog>
       ) : null}
     </>
@@ -279,9 +288,17 @@ function PolicySummary({ policy }: { policy: TimePolicy }) {
     facts.push(cap === null ? t('policies.fact.noCap') : t('policies.fact.cap', { n: cap }));
     facts.push(window === null ? t('policies.fact.noWindow') : t('policies.fact.window', { n: window }));
   }
+  if (policy.punch_location) {
+    const { mode, channels } = policy.punch_location;
+    facts.push(t(`policies.location.modes.${mode}.title`));
+    if (mode !== 'BLOCKED') facts.push(channels.map((channel) => t(`policies.location.channelShort.${channel}`)).join(t('common.list')));
+  }
   return (
     <div className="flex min-w-0 flex-col gap-1">
-      <p className="font-medium text-foreground">{policy.name}</p>
+      <p className="font-medium text-foreground">
+        {policy.name}
+        {policy.is_default ? <span className="ms-2 rounded-badge border border-border px-2 text-xs font-normal text-muted-foreground">{t('policies.location.defaultBadge')}</span> : null}
+      </p>
       <p className="text-muted-foreground">
         {covers} · {t('policies.count', { n: policy.employee_count })}
       </p>

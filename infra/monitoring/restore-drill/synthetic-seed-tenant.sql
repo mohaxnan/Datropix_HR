@@ -232,6 +232,11 @@ WHERE e.tenant_id = :'tenant'::uuid;
 -- T-0210 (migration 0053): one half-entered person (the content is ciphertext, left empty here).
 INSERT INTO employee_drafts (tenant_id, created_by_membership_id)
 SELECT tenant_id, id FROM user_memberships WHERE tenant_id = :'tenant'::uuid ORDER BY id LIMIT 1;
+-- T-0239 (migration 0070): one saved view of the employee list, shared with the company.
+INSERT INTO employee_list_views (tenant_id, owner_membership_id, name, shared, columns, filters, sort_column)
+SELECT tenant_id, id, 'Synthetic view', true, '{EMPLOYEE_CODE,NAME_AR,HIRE_DATE}', '{"status": "ACTIVE"}'::jsonb,
+       'HIRE_DATE'
+FROM user_memberships WHERE tenant_id = :'tenant'::uuid ORDER BY id LIMIT 1;
 -- T-0118 leave (migration 0017): one type, two holidays, a balance and one approved request per employee.
 INSERT INTO leave_types (tenant_id, code, effective_from, name_ar, name_en, balance_rule, day_count,
                          annual_days, annual_days_after, threshold_years)
@@ -283,6 +288,30 @@ VALUES (:'tenant'::uuid, 'OVERTIME', 'Synthetic policy', 1, false,
 INSERT INTO time_policy_targets (tenant_id, policy_id, employee_id)
 SELECT e.tenant_id, p.id, e.id FROM employees e JOIN time_policies p ON p.tenant_id = e.tenant_id
 WHERE e.tenant_id = :'tenant'::uuid;
+-- T-0242 (migration 0072): a fence on every synthetic location, a location group with them, a location policy
+-- (anywhere, browser allowed), one employee's own location policy, and a flagged self-punch with its kept position.
+UPDATE work_locations SET latitude = 24.713600, longitude = 46.675300, fence_radius_m = 150, version = version + 1
+WHERE tenant_id = :'tenant'::uuid;
+INSERT INTO time_punch_location_groups (tenant_id, name_ar, name_en)
+VALUES (:'tenant'::uuid, 'مواقع اصطناعية', 'Synthetic sites');
+INSERT INTO time_punch_location_group_items (tenant_id, group_id, work_location_id, side)
+SELECT g.tenant_id, g.id, l.id, 'BOTH' FROM time_punch_location_groups g JOIN work_locations l ON l.tenant_id = g.tenant_id
+WHERE g.tenant_id = :'tenant'::uuid;
+INSERT INTO time_policies (tenant_id, kind, name, position, applies_to_all, rules, is_default)
+VALUES (:'tenant'::uuid, 'PUNCH_LOCATION', 'Synthetic places', 1, true,
+        '{"mode": "ANYWHERE", "channels": ["WEB"], "location_group_id": null}'::jsonb, true);
+INSERT INTO time_punch_policy_overrides (tenant_id, employee_id, policy_id, set_by_membership_id)
+SELECT e.tenant_id, e.id, p.id, m.id FROM employees e
+JOIN time_policies p ON p.tenant_id = e.tenant_id AND p.kind = 'PUNCH_LOCATION'
+JOIN LATERAL (SELECT id FROM user_memberships WHERE tenant_id = e.tenant_id ORDER BY id LIMIT 1) m ON true
+WHERE e.tenant_id = :'tenant'::uuid ORDER BY e.id LIMIT 1;
+INSERT INTO time_punches (tenant_id, employee_id, punched_at, direction, source, location_verdict, distance_m,
+                          accuracy_m, flags)
+SELECT tenant_id, id, TIMESTAMPTZ '2026-03-06 05:00Z', 'IN', 'SELF_WEB', 'OUTSIDE', 3200, 20, '{OUTSIDE_FENCE}'
+FROM employees WHERE tenant_id = :'tenant'::uuid;
+INSERT INTO time_punch_positions (tenant_id, punch_id, latitude, longitude, purge_after)
+SELECT tenant_id, id, 24.7424, 46.6753, DATE '2026-09-02' FROM time_punches
+WHERE tenant_id = :'tenant'::uuid AND source = 'SELF_WEB';
 -- T-0172: a dynamic group (rule sets) and a static one naming every synthetic employee.
 INSERT INTO employee_groups (tenant_id, name_ar, name_en, kind, rules)
 VALUES (:'tenant'::uuid, 'مجموعة اصطناعية', 'Synthetic group', 'DYNAMIC',
@@ -291,6 +320,10 @@ VALUES (:'tenant'::uuid, 'مجموعة اصطناعية', 'Synthetic group', 'DY
 INSERT INTO employee_group_people (tenant_id, group_id, employee_id, mode)
 SELECT e.tenant_id, g.id, e.id, 'INCLUDE' FROM employees e JOIN employee_groups g ON g.tenant_id = e.tenant_id
 WHERE e.tenant_id = :'tenant'::uuid AND g.kind = 'STATIC';
+-- T-0240 (migration 0071): an extra manager of the synthetic list.
+INSERT INTO employee_group_managers (tenant_id, group_id, employee_id)
+SELECT e.tenant_id, g.id, e.id FROM employees e JOIN employee_groups g ON g.tenant_id = e.tenant_id
+WHERE e.tenant_id = :'tenant'::uuid AND g.kind = 'STATIC' LIMIT 1;
 -- T-0121 payroll (migration 0020): a GOSI rate, a component per employee, one run with an entry and payslips.
 INSERT INTO payroll_gosi_rates (tenant_id, regime, effective_from, employee_rate_bp, employer_rate_bp, min_wage, max_wage)
 VALUES (:'tenant'::uuid, 'SAUDI_LEGACY', DATE '2000-01-01', 975, 1175, 150000, 4500000);
@@ -357,6 +390,14 @@ INSERT INTO eos_settlements (tenant_id, employee_id, termination_type, last_work
                              award_amount, leave_encashment, loan_deduction, net_amount, calculation)
 SELECT tenant_id, id, 'CONTRACT_END', DATE '2026-12-31', 365, 1250000, 625000, 0, 300000, 325000, '{"lines": []}'
 FROM employees WHERE tenant_id = :'tenant'::uuid;
+-- T-0152 (migration 0074): an exit case of each employee and its history row.
+INSERT INTO exit_cases (tenant_id, employee_id, initiated_by, legal_reason, notice_date, last_working_day,
+                        notice_required_days, notice_given_days, internal_reason)
+SELECT tenant_id, id, 'NONE', 'FIXED_TERM_END', DATE '2026-12-01', DATE '2026-12-31', 0, 31, 'Synthetic reason'
+FROM employees WHERE tenant_id = :'tenant'::uuid;
+INSERT INTO exit_case_events (tenant_id, case_id, kind, changes)
+SELECT tenant_id, id, 'CREATED', '{"status": {"from": null, "to": "DRAFT"}}'
+FROM exit_cases WHERE tenant_id = :'tenant'::uuid;
 -- T-0123 letters (migration 0023): one template, one ISSUED salary certificate per employee (status, PDF and hashes
 -- are not INSERT columns: issued the way the decision job does; the hash derives from the letter id, globally unique).
 INSERT INTO letter_templates (tenant_id, letter_type, language, title, body)

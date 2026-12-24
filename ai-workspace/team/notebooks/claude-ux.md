@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-ux
 
-> Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-12 12:00 (#303 sign-off + merge)
+> Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-22 (spec 18 self-punch copy brief)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/specs/ux/**`, `docs/user-guide/**`.
@@ -175,7 +175,15 @@
   Tip: no privacy crate, consent table or data-map code exists yet — only `files.legal_hold` (0040); discipline objections
   (`discipline_objections`, 0030) are the closest thing to a grievance record.
 
+- 2026-12-21 T-0173 S0: notification e-mail texts as minijinja templates `specs/ux/email-templates/` (subject / body.txt /
+  body.html shared, text catalog per language in `ar|en/_strings.j2`, dynamic `{% import lang ~ "/_strings.j2" %}`) + screen
+  copy spec `specs/ux/17-email-notifications.md` (settings, log, my choices, refusals incl. E9). Decisions D1–D6 in the spec.
+  Tip: the minijinja Python wheel (pip download minijinja==3.1.0 into a scratch venv) renders with the same engine as the
+  Rust crate: auto-escape follows the `.html.j2` name, `/` is escaped as `&#x2f;`. Scratchpad is wiped on restart.
+  Tip: Arabic CLDR plural in a template = `n % 100` ranges (3–10 few, 11–99 many); 101/102 are `other`.
+
 ## 8. Messages from orch
+- 2026-12-21 T-0173 S0 email texts (Arabic first, templates, settings copy, E9 refusal); docs PR, merge if CI green.
 - 2026-12-21 fold the PDPL + security reviews into T-0242 slices, new card T-0245, O4; docs PR, merge if CI green.
 - 2026-12-21 T-0243 card (list + groups web) on main 130619ce: docs only, own worktree, PR, merge if CI green.
 - 2026-12-21 T-0242 card (self-punch parity) on main 9a99a689: docs only, own worktree, PR, merge myself if CI green.
@@ -197,3 +205,16 @@
 - 2026-12-12 area sign-off of #341 (T-0129w reports screens, web commits only) @ 5c92165c → SIGNED OFF, QA merges.
   8 non-blocking → T-0116 ux129-1..8 (plurals in EOS service again, raw payroll month, truncated bar labels, live
   region on static meta, term drift). Review file reports/reviews/2026-12-12_2130_claude-ux_T-0129w.md.
+- 2026-12-22 one-round review of PR #617 (T-0242 W1 punch places web, claude-web) @ ae6fd4e4 → **APPROVE (UX)**, not merged
+  (orch merges; CI isolation seed issue unrelated). Builder wrote the five-mode Arabic without my brief: I fixed it in place,
+  commit ca60b582 on `task/T-0242-w1-web` (effects name "outside = refused", ANYWHERE needs position, BLOCKED title
+  «ممنوع التسجيل الذاتي», home-fence warning + "use my position" at the workplace, no-fence/remove sentences true for ANYWHERE,
+  plural-free group count). Vitest 51/51 before and after, i18n 32/32. 6 → T-0116 u617-1..6.
+  Lesson: when a card says "copy in the slice brief from claude-ux", write that brief before the builder starts, or the copy
+  is written without it. Restricted-mode effect sentences must say what happens OUTSIDE, not only what is accepted.
+  Pending UX for later W slices: `keep_outside_position` checkbox + hint (S2), device-binding tab (S3), retention hint (S4), W2 notice §4a.
+- 2026-12-22 copy brief written before W2: `specs/ux/18-self-punch.md` (W2 punch card + refusals + browser permission,
+  notice dialog = §4a refined: company line first, DPO own line, Western digits; W1 follow-ups `keep_outside_position`,
+  settings, device-binding tab, employee devices; u617-1..5). D1–D8, A1–A4 in §9. O1–O3: card holds only the
+  recommended answers (no Owner answer recorded) → brief uses them and names the sections that change otherwise.
+  Linked from card W2. Docs PR from worktree `.claude/worktrees/ux-T0242-copy`. Next: review W2 against spec 18 §10.

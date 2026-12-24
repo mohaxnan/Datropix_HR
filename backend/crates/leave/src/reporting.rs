@@ -10,7 +10,7 @@ use people::directory::EmployeeFacts;
 use uuid::Uuid;
 
 use crate::balances::{LeaveBalance, balances_of};
-use crate::law::BalanceRule;
+use crate::law::{BalanceRule, codes};
 use crate::types::current_versions;
 use crate::{ensure_setup, query_failed};
 
@@ -22,17 +22,24 @@ pub struct BalanceType {
     pub name_en: String,
 }
 
-/// The names of every leave type in force on `on` (a printed request, T-0206).
+/// The names of every leave type in force on `on` (a printed request, T-0206), and "Leave" for the code `private` that
+/// the approval request of a private type carries (T-0178 R8).
 pub async fn type_names(tx: &mut TenantTx, on: NaiveDate) -> Result<Vec<BalanceType>, AppError> {
     let types = current_versions(tx, on).await?;
-    Ok(types
+    let mut names: Vec<BalanceType> = types
         .into_iter()
         .map(|t| BalanceType {
             code: t.code,
             name_ar: t.name_ar,
             name_en: t.name_en,
         })
-        .collect())
+        .collect();
+    names.push(BalanceType {
+        code: codes::PRIVATE.to_owned(),
+        name_ar: crate::privacy::NAME_AR.to_owned(),
+        name_en: crate::privacy::NAME_EN.to_owned(),
+    });
+    Ok(names)
 }
 
 /// First and last day of the leave behind an approval request (a printed request, the brief of a task;

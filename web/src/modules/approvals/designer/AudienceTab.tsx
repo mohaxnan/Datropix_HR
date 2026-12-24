@@ -367,9 +367,11 @@ function GroupsField({ ids, failure, onChange }: { ids: string[]; failure: ApiFa
           <label key={group.id} className="flex min-h-(--control-height) flex-wrap items-center gap-x-2 text-sm">
             <input type="checkbox" className="size-4 accent-primary" checked={on} disabled={!on && full} onChange={(e) => toggle(group.id, e.target.checked)} />
             {pick(group.name_ar, group.name_en)}
-            <span className="text-xs text-muted-foreground">
-              {group.member_count === 0 ? t('rd.audience.group_empty') : t('rd.audience.group_members', { n: group.member_count })}
-            </span>
+            {group.member_count === null ? null : (
+              <span className="text-xs text-muted-foreground">
+                {group.member_count === 0 ? t('rd.audience.group_empty') : t('rd.audience.group_members', { n: group.member_count })}
+              </span>
+            )}
           </label>
         );
       })}

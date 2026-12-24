@@ -18,6 +18,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::law::{self, BalanceRule};
+use crate::privacy::PrivateLeave;
 use crate::tiers::{self, DaysOff, StoredLeave, YearUse};
 use crate::types::{LeaveType, current_versions};
 use crate::{
@@ -32,6 +33,7 @@ pub const MAX_ADJUSTMENT_X100: i64 = 36_600;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct LeaveBalance {
+    /// `private` when the reader may not see the type (T-0178 R8, T-0247).
     pub leave_type_code: String,
     pub balance_rule: BalanceRule,
     /// Hundredths of a day: accrued (ACCRUAL) or the tier total (SICK_TIERS).
@@ -98,6 +100,8 @@ pub enum LeaveNotCountedReason {
 pub struct BalanceList {
     pub employee_id: Uuid,
     pub as_of: CivilDate,
+    /// No row of a private type for a reader outside the employee herself and the holders of `leave.paper.open` with
+    /// her in scope (T-0178 R8, T-0247).
     pub items: Vec<LeaveBalance>,
 }
 
@@ -126,9 +130,16 @@ pub async fn get(
         .await?;
     let employee = require_on_employee(&mut tx, caller, LEAVE_READ, employee_id).await?;
     ensure_setup(&mut tx).await?;
+    // B10 (T-0247): a reader outside the circle gets no row of a private type: its used days, and its presence
+    // alone, would tell the reason.
+    let mut view = PrivateLeave::load(&mut tx).await?;
     let mut items = Vec::new();
     for leave_type in current_versions(&mut tx, as_of).await? {
-        if leave_type.balance_rule != BalanceRule::None {
+        if leave_type.balance_rule != BalanceRule::None
+            && view
+                .shows(&mut tx, caller, employee_id, &leave_type.code)
+                .await?
+        {
             items.push(balance_of(&mut tx, &employee, &leave_type, as_of).await?);
         }
     }
@@ -210,7 +221,13 @@ pub async fn adjust(
         },
     )
     .await?;
-    let balance = balance_of(&mut tx, &employee, &leave_type, today).await?;
+    let mut balance = balance_of(&mut tx, &employee, &leave_type, today).await?;
+    // B13 (T-0247): the right to adjust is not the circle of the type.
+    let mut view = PrivateLeave::load(&mut tx).await?;
+    balance.leave_type_code = view
+        .shown(&mut tx, caller, employee_id, &balance.leave_type_code)
+        .await?
+        .to_owned();
     tx.commit().await?;
     Ok(balance)
 }

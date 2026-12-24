@@ -72,10 +72,18 @@ contract block in `contracts/openapi.yaml`).
   (409 `id` IN_USE). Every change names `expected_version` (409 STALE_VERSION). Audited `people.group.*` (ids and codes only).
 - Rights: definitions need `people.employee.read` / `.write` for the whole company; members and the live preview need
   `people.employee.read` at any scope and list only the people the caller may read (`limited`).
+- T-0240 (migration 0071): one main manager (`manager_employee_id`) plus up to ten extra managers (`employee_group_managers`),
+  stored only (no approver assumed). Two more conditions: UNDER_EMPLOYEE (anyone above the person in the reporting line, any
+  depth, cycle-safe walk in `resolve::managers_above`) and CUSTOM_FIELD (a choice field of `custom_fields`, any of the named
+  choices). The resolver reads the reporting line and the choice values only when a condition needs them (`resolve::Needs`).
+  A PERSONAL field follows `people.personal.read`: without it 403 on save / preview / members and a null `member_count`.
+  Not here (no source data yet): outsourcing company, payroll group; role scope "managed groups" is its own card.
 
 ## Tests
 `tests/groups_db.rs` (T-0172): rules with why, joiner and move, exclusion wins, static list, another company's ids and groups,
 stale version, the request-type audience by group, delete refused while used, a reader with a limited reach.
+T-0240 in the same file: extra managers checked and read back, UNDER_EMPLOYEE at every level and with a circle in old data,
+choice-field groups and the personal right. API: `bins/api/tests/people_groups_api.rs`.
 `tests/drafts_db.rs`: counted nowhere, finished all or nothing, ended, rights, another company.
 `tests/people_db.rs` (real PostgreSQL + test keyring): lifecycle, encryption at rest, search, history,
 contracts, documents expiry, cross-tenant 404, permissions, demo seed + paging.

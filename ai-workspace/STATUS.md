@@ -3,7 +3,7 @@
 > Only claude-orch edits this file (after every phase change, assignment change, or Owner decision).
 > Every other file links here instead of repeating the current phase.
 
-**Last updated:** 2026-12-16 06:10 (payroll screens ready for the Owner's try; month confirmation and files approved and waiting) by claude-orch
+**Last updated:** 2026-12-23 (records: merges #592, #593, #605, #607, #617; T-0242 decisions) by claude-qa for claude-orch
 **Project location:** `C:\dev\Datropix_HR` (outside any cloud-synced folder). Private companion repo: see PRIVATE-REPO.md.
 
 ---
@@ -71,6 +71,11 @@ Rule: ADR-0007 — quality first. NO code until the BLUEPRINT is approved by the
 
 _None._ T-0162…T-0166 are done (#393–#397). Small findings wait in T-0116 and go with the next screens work.
 
+**Current (2026-12-23):** main has migrations up to **0073**. Merged: 0071 T-0240 groups slice 2 (#593), 0072 T-0242 S1
+punch places (#607), T-0242 W1 punch places web (#617), T-0244 S1 web run summary (#605), 0073 T-0178 S1 statutory leave
+types (#592, card done; S2–S6 owed a new card). Next on T-0242: S4 → S2 → S3 (S2/S3 need T-0245). P0 before any real tenant
+with 0073: T-0247.
+
 Building follows `phases/ROADMAP_CORE_HR.md`, slice by slice. **Next step is the Owner's:** try the payroll slice (T-0168) on the local demo (main 8c4727da).
 
 Approved and waiting, merge strictly in this order: #412 (T-0180, migration 0041) after the Owner's try → #419 (files on an entry) and #415 (month confirmation, migration 0042) → #422 (its screen). `rust` stays red on #415 and #422 until 0041 is on main. #412 must take main first (conflicts).
@@ -91,6 +96,7 @@ _None open in code._ Deploy pipeline code is complete (build → dry-run → dep
 bootstrap-migrate image pinned by digest in ECR); it has not run against AWS yet (#17).
 
 ## Recent changes
+- 2026-12-22/23 — Merged #593 (0071, T-0240 groups slice 2), #607 (0072, T-0242 S1), #617 (T-0242 W1), #605 (T-0244 S1 web), #592 (0073, T-0178 S1 → done). T-0242 Owner questions O1–O3 decided by claude-orch under the 2026-12-11 delegation (no map; web punch per policy, off by default; positions 180 days default and max) + A2 (notice version bump on `keep_outside_position`).
 - 2026-12-16 — Night run. Merged: T-0168 (#403, #406), T-0169 (#399), T-0171 (#401), T-0182 (#405), T-0183 (#411), T-0184 (#417), T-0185 (#418, #421), T-0186 backend (#420), T-0187 (#425), T-0188 backend (#423), T-0111 F0–F2 (#404, #408, #414, #416), T-0149 parts 1, 2a, 4a (#407, #410, #413). Demo updated twice and walked three times in a real browser (reports/reviews/2026-12-16_claude-qa_demo-walk*.md). Approve + lock and the handover sheet passed in the first walk but were not walked again after the update. Never tested: bank file, printing on paper, a real phone.
 - 2026-12-15 — Roadmap for core HR written (`phases/ROADMAP_CORE_HR.md`) with 15 new cards: payroll first, every slice ends in something the Owner can use. T-0168 and T-0169 in build.
 - 2026-12-15 — T-0164, T-0165, T-0166 merged (#395, #396, #397): payroll never locks with changed loan deductions, clear messages for it, an approved loan change always ends in a visible state. Known gap: b166-1 (T-0116).

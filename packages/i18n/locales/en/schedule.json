@@ -623,19 +623,22 @@
     "kind": {
       "overtime": "Overtime",
       "excuse": "Excuses",
-      "correction": "Punch corrections"
+      "correction": "Punch corrections",
+      "location": "Punch place"
     },
     "order": "When several policies cover one employee, only the highest one in the list applies to him.",
     "orderHow": "Change the order with the up and down buttons, or drag a policy into place.",
     "add": {
       "overtime": "New overtime policy",
       "excuse": "New excuse policy",
-      "correction": "New punch-correction policy"
+      "correction": "New punch-correction policy",
+      "location": "New place policy"
     },
     "list": {
       "overtime": "Overtime policies in order",
       "excuse": "Excuse policies in order",
-      "correction": "Punch-correction policies in order"
+      "correction": "Punch-correction policies in order",
+      "location": "Punch place policies in order"
     },
     "moved": "“{{name}}” is now number {{position}}.",
     "emptyTitle": "No policies",
@@ -701,7 +704,14 @@
       "STALE_VERSION": "Someone else changed this policy or its order a moment ago. Close and open it again to see the latest version.",
       "LAST_POLICY": "This is the last policy of its kind and cannot be deleted: every employee needs a policy that applies to him. Edit it instead.",
       "NOT_THE_SAME_SET": "The list of policies changed while you were ordering it. It was reloaded; order it again.",
-      "KIND_FIXED": "The kind of a policy cannot change after it is created."
+      "KIND_FIXED": "The kind of a policy cannot change after it is created.",
+      "NOT_FOR_KIND": "The request carries rules that do not belong to this kind of policy. Close the form and open it again.",
+      "NOT_FOR_MODE": "A group is chosen only with “A location group”.",
+      "DEFAULT_REQUIRED": "The company needs a default place policy: mark another policy as the default instead of removing the mark.",
+      "IS_DEFAULT": "The default policy cannot be deleted. Mark another policy as the default first.",
+      "IN_USE": "This policy is set for some employees by name. Remove it from their files first, then delete it.",
+      "GROUP_UNKNOWN": "The chosen group no longer exists. Choose another one.",
+      "RULES_REQUIRED": "The rules of this policy are missing. Close the form and open it again."
     },
     "err": {
       "required": "This field is required.",
@@ -710,7 +720,9 @@
       "range": "The value is out of the allowed range.",
       "multiplier": "Enter the rate as a number, such as 1.75.",
       "duration": "Enter hours, such as 10 or 10:30.",
-      "kinds": "Choose at least one kind."
+      "kinds": "Choose at least one kind.",
+      "channels": "Choose at least one channel.",
+      "group": "Choose the location group."
     },
     "timeOff": {
       "title": "How long time off for overtime stays valid",
@@ -728,7 +740,8 @@
       "description": {
         "overtime": "How overtime is made up for, its limits, and when it may be asked for.",
         "excuse": "Which excuses are allowed, for which reason, and the limits of each reason.",
-        "correction": "How many punch corrections are accepted a month, and how long after the work day."
+        "correction": "How many punch corrections are accepted a month, and how long after the work day.",
+        "location": "From where an employee may check in and out himself, and through which channel."
       },
       "name": "Policy name",
       "nameHint": "Up to {{max}} characters, unique among policies of the same kind.",
@@ -792,6 +805,56 @@
       "capHint": "1 to 100 requests for days of one month, waiting and approved.",
       "window": "Days to send",
       "windowHint": "0 to 365 days after the work day. Zero means on the day itself."
+    },
+    "location": {
+      "orderDefault": "The policy marked “default” applies to every employee no other policy covers, new hires included.",
+      "defaultBadge": "Default — new hires and anyone not covered",
+      "mode": "Where a punch is accepted",
+      "modes": {
+        "SCHEDULE": {
+          "title": "By the work schedule",
+          "effect": "He punches inside the fence of today's shift place, or of his work location when the shift has none. Outside the fence, or with no place for the day, the punch is refused."
+        },
+        "ANY_COMPANY_LOCATION": {
+          "title": "Any company location",
+          "effect": "He punches inside the fence of any active work location that has one. Outside every fence the punch is refused; if no location has a fence, every punch is refused."
+        },
+        "LOCATION_GROUP": {
+          "title": "A location group",
+          "effect": "He punches only inside a fence of the chosen group; check-in and check-out places may differ. Outside them the punch is refused."
+        },
+        "ANYWHERE": {
+          "title": "Anywhere",
+          "effect": "Accepted from any place as long as he allows his position to be read; a punch outside every fence is marked “outside the fence” with the distance to the nearest location."
+        },
+        "BLOCKED": {
+          "title": "Not allowed",
+          "effect": "He cannot punch himself, from the phone or the browser; HR records his attendance in the other ways (manual entry or the punch-device file)."
+        }
+      },
+      "group": "Location group",
+      "groupHint": "Groups are made in the “Location groups” tab.",
+      "chooseGroup": "Choose a group",
+      "groupsFailed": "The groups could not be loaded",
+      "channels": "Allowed channels",
+      "channelsHint": "Where the employee may punch from.",
+      "channelsBlocked": "Channels are not used with “Not allowed”.",
+      "channel": {
+        "MOBILE": "Phone app",
+        "WEB": "Browser"
+      },
+      "channelShort": {
+        "MOBILE": "Phone",
+        "WEB": "Browser"
+      },
+      "channelNote": {
+        "MOBILE": "Works once the phone app is released.",
+        "WEB": "The browser is not bound to the employee's device: any device signed in to his account can punch."
+      },
+      "default": "Default policy",
+      "makeDefault": "Make it the default policy",
+      "makeDefaultHint": "Applies to new hires and to everybody no other policy covers; the mark moves from the previous default.",
+      "isDefaultHint": "This is the default. To change it, mark another policy as the default."
     }
   }
 }

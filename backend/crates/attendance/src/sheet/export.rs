@@ -12,7 +12,7 @@ use super::read::{employee_wire, header, item_wire, lines_of, searched};
 use super::write::record;
 use super::{
     PeopleFilter, SheetDifference, SheetEmployee, SheetItem, SheetItemState, TimeSheet, covers,
-    differences, month_of, names_of, open_for_write, people_of, records_of,
+    differences, mask_of, month_of, names_of, open_for_write, people_of, records_of,
 };
 use crate::{Attendance, SHEET_MANAGE, invalid};
 
@@ -82,12 +82,13 @@ pub async fn export_data(
     let mut users: Vec<Uuid> = records.exclusions.values().map(|e| e.by).collect();
     users.extend(records.decisions.values().map(|d| d.by));
     let names = names_of(&mut tx, &users).await?;
+    let mask = mask_of(module, &mut tx, caller, &records).await?;
     tx.commit().await?;
     let decisions = people
         .iter()
         .flat_map(|person| lines_of(person, &records))
         .filter(|line| line.state == SheetItemState::Decided)
-        .map(|line| item_wire(&line, &scope, &records, &names))
+        .map(|line| item_wire(&line, &scope, &records, &names, &mask))
         .collect();
     Ok(SheetExport {
         entity_name_ar,
