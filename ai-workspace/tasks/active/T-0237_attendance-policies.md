@@ -64,6 +64,22 @@ and employees, and the rule higher in the list wins for an employee in several.
   kind and a reason first (slice 2, migration on `time_short_absences`).
 - Web screens (see "What the web needs").
 
+## Slice 2 — additions from the deep read of 2026-12-25 (with the open slice 2 items above)
+evidence: private repo, indexed in its README.md
+- **Targets.** A policy can also target employee groups (T-0240), beside org units and employees.
+- **Conflict report.** On save and on the list, the server reports the employees covered by more than one policy of
+  the same kind, and which policy wins for each (by position). HR sees it before saving; nothing is refused.
+- **Excuse limits read by the request.** Per month by count and by hours, separately for personal and for work
+  reasons; the correction policy keeps its monthly count and days-back window.
+- **Effect shown before the decision.** A short-absence or excuse request shows the approver what approving changes:
+  allowed minutes and deduction for that day before and after, and the month's totals of excuses and late minutes
+  so far. The same figures are stored on the decision.
+
+Acceptance (slice 2 additions):
+- [ ] An employee in a targeted group gets that policy; in two policies he gets the higher one and appears in the conflict report with the winner named.
+- [ ] A request over the monthly count or hours of its reason kind is refused with what is left; personal and work limits do not mix.
+- [ ] The preview figures equal the day and month figures after approval (test), and a refused request changes nothing.
+
 ## Acceptance criteria
 - [ ] Policies CRUD + order per kind, audited, `time.shift.manage` to change, `time.attendance.read` company-wide to read
 - [ ] Resolution order test; legal minimum test; limits and conditions tests; default keeps today's payroll result
@@ -105,6 +121,7 @@ and employees, and the rule higher in the list wins for an employee in several.
 - 2026-12-20 claude-qa: PR #572 (web part) fast lane APPROVE at 7cf2f1de, merged --no-ff (noreply) onto main 0b300821. Legal 1.5
   floor kept on screen + server, time off "not applied yet" said plainly, rights match the server. q572-1..5 in T-0116. Review
   `reports/reviews/PR-572_T-0237-web_review.md`. Card stays in active/ for slice 2 (server).
+- 2026-12-25 claude-research (for claude-orch): slice 2 additions (group targets, conflict report, limits per reason kind, effect preview) from the deep read of 2026-12-25. Docs only; nothing built or run.
 
 ## Evidence
 - PR #568. Migration 0066 SQL hash `210fa2481a1690f8` (`tr -d '\r' < FILE | grep -vE '^[[:space:]]*(--|$)' | sha256sum`).

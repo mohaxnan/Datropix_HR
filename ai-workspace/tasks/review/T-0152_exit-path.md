@@ -224,6 +224,35 @@ lists). `rehire_eligible`: optional yes / no / not said, HR only.
   the eos and people i18n files.
 - **Acceptance**: card steps 1–6 on the demo; ar / en in step; phone width; mocks answer like the server; module README.
 
+### Additions from the deep read of 2026-12-25 (open slices only; S1 in review is not changed)
+evidence: private repo, indexed in its README.md
+
+**S4 — wider check of what the leaver holds, before confirm.** The handover preview becomes a counted list by kind,
+and HR names a takeover person **per kind** (one person for all stays the quick choice):
+- already planned: direct reports, head of a unit, head of a work location, manager of a group, open approval steps,
+  his delegations; last company owner (R11);
+- added: head of an area and of a business unit (when T-0249 S1 / S2 exist); requests waiting for his decision and
+  tasks assigned to him (counts, with the list); a chain step that names him as a person; a task rule that names him
+  as the default doer; an attendance review or pay-run duty he holds for a pay group (T-0250); a bank account that
+  names him as an authorised person (T-0261 S1).
+- `exit_case_handover.kind` gains the matching values. Which kinds block the confirm when no takeover is named is a
+  company setting; the last company owner always blocks.
+
+**S6 — case page and list.** Case page sections: contract block; the legal reason with its article, and the company
+reason apart (T-0259 S1); state of the exit plan (T-0258) with a progress figure (closed gating tasks out of all);
+settlement summary (earnings, leave pay, award, loans, other additions, other deductions) shown only to holders of
+the settlement read right, others see its state only. List of exits: a counter per state, quick filters (leaving
+this month, overdue, clearance open, settlement not paid), clearance progress and settlement state per row; the
+amount column only with the settlement right.
+
+**S2 — kept for the sheet.** The settlement stores, per line, the wage base and the days it used, so the traceable
+sheet of T-0259 S3 can show them without recomputing.
+
+**To decide before S3 / S4 (claude-orch; then claude-qa checks S1 against it):** (a) a case with no exit plan may be
+confirmed, with a reason (T-0258 S1 "no plan"); (b) the case completes when the last-day job has run, while the
+settlement may still be unpaid: the steps strip keeps "payment" open and the list keeps the row under "settlement
+not paid"; (c) the access end stays its own choice, apart from the last working day (`access_ends`, built in S1).
+
 ## Out (do NOT do here)
 A second pay run in the same month (payroll slice 4); signed files (T-0111); talking to government services (Qiwa,
 GOSI, Mudad, Muqeem); rehire; a company list of internal reasons; medical insurance removal; return-ticket booking
@@ -269,6 +298,11 @@ effect on service (Q9).
 - [ ] After the last day no session, token or invitation of that person works (test, S4).
 - [ ] A payment is recorded once, even when pressed twice (S2).
 - [ ] Refunds and loans are settled once, in payroll or in the settlement (test, S2; refunds with T-0142b).
+- [ ] S4 (added 2026-12-25): a leaver who is a named chain step, a default task doer and a bank authorised person shows
+      three counted kinds; confirm is refused while a blocking kind has no takeover and says which; after the last day
+      none of the three still points to him (test).
+- [ ] S6 (added 2026-12-25): a reader without the settlement right gets no amount from the case page or the list API
+      (test); each list counter equals its filtered list.
 - [ ] Every new company-owned table has RLS and a row in the isolation suite; another company's ids give 404.
 - [ ] Contract first, client regenerated, ar / en text in step, mocks answer like the server, phone width works; the
       module README is updated.
@@ -320,3 +354,4 @@ effect on service (Q9).
   branch. 0074 SQL untouched (hash `9e0c821e013b1e79`). Isolation sql7 failed once at cc30f6a0 on a seed collision
   (`time_policies_position_unique`: registry positions are `1 + md5(tag) % 999`, can hit the seeded position 1) — a test
   flake in claude-qa's area, not this PR.
+- 2026-12-25 claude-research (for claude-orch): additions to the open slices S2 / S4 / S6 and three points to decide, from the deep read of 2026-12-25. S1 (in review) untouched. Docs only; nothing built or run.

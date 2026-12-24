@@ -1,0 +1,79 @@
+# T-0254 — Leave request rules and holidays
+
+| Field | Value |
+|-------|-------|
+| Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md`, Leave (reference parity, capture 2026-12-24) |
+| Deliverable | Request date window, day count from the employee's own schedule, probation rules per type, holidays as scoped ranges |
+| Role | claude-backend → claude-web (claude-db for each migration) |
+| Owner | _(unclaimed)_ |
+| Status | BACKLOG |
+| Priority | P1 (S5 is P2) |
+| Size | M (5 slices) |
+| Depends on | T-0248 S2 (shares `backend/crates/leave/**`, take turns); S2 needs the published roster (attendance); S3 needs T-0211 (probation end); S4 scope by area needs T-0249 S2 |
+| Reviewer | claude-qa (each slice) · claude-db signs each migration |
+| Branch | task/T-0254-<slice> |
+| Created / Started / Done | 2026-12-24 / — / — |
+
+evidence: private repo, indexed in its README.md
+
+## Goal
+The rules around a leave request become company settings: how far back and ahead a request may be dated, how its days are
+counted, what is allowed in probation, and which holidays apply to whom. S3 takes over T-0248 S6 rows 4 and 11
+("extends probation"); do not build it twice.
+
+## Slices (each slice = one PR; server first, then screen)
+
+### S1 — request date window
+- Company setting, with an optional value per leave type: maximum days in the past and maximum days in the future for the
+  start date. The minimum notice per type (exists) stays. HR on behalf may pass the window with a right and a reason.
+
+### S2 — working-day count from the employee's own schedule
+- For types counted in working days: the count uses the employee's own roster / work pattern for those dates, not only the
+  company weekend. No roster for a date = the company weekend rule.
+- The count and the days it was based on are stored on the request (a snapshot), so a later roster change does not change
+  an approved request silently; a change after approval goes through T-0153.
+
+### S3 — leave and probation
+- Per leave type: "allowed during probation" (yes / no), "maximum days during probation", "extends the probation end".
+- When "extends" is on, an approved leave moves the probation end date by its days, within the legal limit; the move is
+  shown on the file and audited; cancelling the leave moves it back. Read by the probation decision of T-0211.
+- Added 2026-12-25: the probation length and how its days are counted come from the employee's probation policy
+  (T-0249 S6) once that exists; until then from the contract dates as today.
+
+### S4 — holidays as ranges with scope
+- A holiday is a date range with name ar / en and description; it can be edited, not only added and deleted.
+- Scope: whole company, or chosen work locations / areas / departments. Option "extends probation".
+- Seeded defaults for the Saudi official holidays of the year (dates confirmed by HR before they apply; Hijri shown).
+- Leave day counts and attendance read the holidays that apply to that employee.
+
+### S5 — team calendar (P2)
+- An "overlap" tab (who is off at the same time in my team), counters per day, and a saved view per reader.
+
+## Scope
+- In: the five slices; audit entry for every setting change.
+- Out (do NOT do here): balances and carry (T-0252); half days (T-0253); change of an approved leave and return
+  confirmation (T-0153); leave types and audience (T-0248); settings that differ per legal entity.
+
+## Files / areas locked
+- `backend/migrations/` (new migration per slice that needs one; number reserved by claude-orch)
+- `backend/crates/leave/**`, the leave routes under `backend/bins/api/src/routes/`
+- `backend/crates/people/**` (S3: probation end port only), `backend/crates/attendance/**` (S2, S4: read only)
+- `contracts/openapi.yaml`, `packages/api-client/src/**`
+- `web/src/modules/leave/**`, `web/src/modules/settings/**` (links), mocks and i18n files
+
+## Acceptance criteria
+- [ ] S1: a start date outside the window is refused for the employee with the allowed range in the message; HR with the right and a reason passes, audited.
+- [ ] S2: an employee on a Sunday–Thursday roster and one on a six-day roster get different counts for the same dates; a roster change after approval does not alter the stored count.
+- [ ] S3: a type not allowed in probation is refused for a probationer; the day limit holds; an approved "extends" leave moves the probation end and a cancel moves it back; never past the legal maximum.
+- [ ] S4: a holiday for one location shortens the count only for employees there; editing a range re-counts PENDING requests only and lists the approved ones it touches.
+- [ ] S5: the overlap tab shows only people within the reader's reach; private leave types still read as "Leave" (T-0247).
+- [ ] Existing leave tests green without change at default settings; RLS and isolation test for any new table.
+- [ ] Contract first, client regenerated, ar / en in step, Hijri and Gregorian shown on holidays, mocks answer like the server.
+
+## Evidence (filled by owner before moving to review/)
+- Test command + result:
+- Screenshots / logs:
+
+## Log
+- 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-08). Nothing built or run.
+- 2026-12-25 claude-research (for claude-orch): S3 reads the probation policy of T-0249 S6 (deep read of 2026-12-25). Docs only; nothing built or run.

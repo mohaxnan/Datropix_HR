@@ -108,6 +108,22 @@ Designer: offer MAIN_DEPARTMENT_HEAD / BRANCH_MANAGER (`STEP_ACTORS`, `useStepAc
 head"); work-location screen: manager picker (`setWorkLocationHead` with `version`); path reorder: send
 `?expected_version=` for every chain it moves (then the server may make it required).
 
+## Slice 6 — additions from the deep read of 2026-12-25 (not started; check first, build only what is missing)
+evidence: private repo, indexed in its README.md
+
+| # | What ours must offer | First step |
+|---|----------------------|------------|
+| A1 | **Who may file, per sub-type.** The audience of a request type (everyone / employee groups / named people, include and exclude) can also be set per sub-type of a built-in type (each leave type, each letter kind, each loan kind) and per legal entity. The designer shows how many people may file. | Check what the audience of T-0147 covers; add the sub-type level and the count if missing |
+| A2 | **Catalogue of condition facts.** The API serves the typed list of facts a condition may use: requester facts (the same employee facts that groups may use, T-0240 / T-0260, and nothing beyond them) and facts per request kind (leave: type, days, start date, balance after, attachment present; punch correction: which punch; exit: reason, who started it, notice days, service length, contract type). Operators by type: in / not in a list, empty / present, range, any of / none of. The designer builds its pickers from this list. | List today's `request.*` / `employee.*` facts and operators; add the missing ones |
+| A3 | **Step record and what the reader may do.** Each step shows: reminded (when, by whom), decided by a delegate, skipped by rule, decided by the system, decided by an administrator in place of the approver (own right, reason, audited; never on his own request). The request read returns the reader's actions: decide, comment, cancel, return for correction, change. | Compare with the history rows and action flags we return; build the gaps |
+| A4 | **Checks only (claude-qa).** Chains are tested in priority order with a fallback chain; a chain can be copied; a draft chain never runs; built-in types keep a fixed form while company types keep versioned forms and an old request shows the version it was filed with; an archived type takes no new request and its old ones stay filterable; inbox counters (mine, assigned to me, visible by right, returned to me, tasks) and the home groups (delayed, reminded, expired) each equal their list. | Test list in the review report; gaps become rows here |
+
+Acceptance (slice 6):
+- [ ] A1: a leave type limited to one group is not offered to, and is refused for, an employee outside it; the count shown equals the people who can file.
+- [ ] A2: every fact in the catalogue can be used in a saved condition and is evaluated in a dry run; a fact outside the catalogue is refused on save.
+- [ ] A3: an administrator's decision in place of an approver needs the right and a reason, is marked on the step, and is refused on his own request; the action flags match what the server then allows (test per action).
+- [ ] A4: review report filed by claude-qa with one line per check.
+
 ## Files / areas locked
 - backend/crates/approvals/** · contracts/openapi.yaml · packages/api-client/src/schema.d.ts
 - ai-workspace/tasks/active/T-0236_approvals-parity.md · my notebook · my daily report · one issue file (session records)
@@ -225,3 +241,4 @@ my notebook, my daily report.
   onto f6465808; review reports/reviews/PR-571_T-0236-s3-server_review.md; backlog q571-1..3. Card stays ACTIVE (later slices).
 - 2026-12-20 claude-qa: fast-lane review of PR #573 (slice 3 web) @ b0343daa → APPROVE, merged locally (noreply, --no-ff)
   onto 924a0602; review reports/reviews/PR-573_T-0236-s3-web_review.md; backlog q573-1..4. Card stays ACTIVE (later slices).
+- 2026-12-25 claude-research (for claude-orch): Slice 6 (A1–A4) written from the deep read of 2026-12-25: audience per sub-type, condition fact catalogue, step record and reader actions, checks for claude-qa. Docs only; nothing built or run.

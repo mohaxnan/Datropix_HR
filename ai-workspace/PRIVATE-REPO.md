@@ -12,6 +12,8 @@ The public repository itself is `mohaxnan/Datropix_HR` (owner account chosen in 
 A reference written as `(private: Datropix_HR-private/<path>)` points to a file in that repository,
 at the same relative path it would have here.
 
+Private how-tos are indexed in the private repository's README.md.
+
 ## Rules for every agent
 1. Read private files from `C:\dev\Datropix_HR-private` when your card needs them.
 2. **Never copy, quote or summarize private content into this public repository** — not in code,

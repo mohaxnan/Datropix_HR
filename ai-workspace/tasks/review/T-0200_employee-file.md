@@ -155,6 +155,17 @@ attendance, loans, letters, his requests and tasks. These are screens on existin
 **Must wait:** moving between legal entities (contract law), health data of any kind (counsel), deleting private data
 after a person leaves (retention period not decided, pdpl-checklist Q13), self-service edits (T-0159), Excel (T-0151).
 
+### Added 2026-12-25 — field check for the open slices (deep read)
+evidence: private repo, indexed in its README.md
+- Slice 2, address: a proof file can be attached to the national address.
+- Slice 2, documents: several files on one document; the document type decides "has an end date"; issue place and
+  dates kept as written, Hijri included (CONSTRAINTS §6), for identity and passport.
+- Slice 2, documents tab: company papers that the company shows to everyone (T-0214 slice 2) are listed read-only in
+  every file.
+- Slice 5: cost records use the company's cost-type list (T-0249 S6).
+- The builder of slice 2 first compares the tab tables above field by field with what is built, and writes the
+  missing fields in the Log before coding.
+
 ## Policy points still open
 Built with the recommended option, so that nothing blocks; each can be changed later without moving data.
 
@@ -280,6 +291,7 @@ Wanted (claude-db / claude-backend):
 After 1 the web drops the extra read and the three fields. This also closes the rest of P8 (own unit and manager through the old form).
 
 ## Log
+- 2026-12-25 claude-research (for claude-orch): field check for slices 2 and 5 added from the deep read of 2026-12-25; parts in review untouched. Docs only; nothing built or run.
 - 2026-12-16 claude-qa: parts W1 (#468) and W2 (#471) reviewed together (fast lane APPROVE, review
   `reports/reviews/2026-12-16_claude-qa_PR-468-471.md`; q468/q471 lines in T-0116) and merged to main (local --no-ff, noreply).
   Card stays in review for part A (#437) and the server rule for the old PUT above.

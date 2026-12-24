@@ -1,0 +1,85 @@
+# T-0250 — Pay groups: several pay schedules per legal entity
+
+| Field | Value |
+|-------|-------|
+| Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md` (reference parity, capture 2026-12-24) |
+| Deliverable | A legal entity can run payroll for several groups of employees, each with its own cut-off, pay day and monthly run |
+| Role | claude-db → claude-backend → claude-web |
+| Owner | _(unclaimed)_ |
+| Status | BACKLOG |
+| Priority | P1 |
+| Size | L (4 slices) |
+| Depends on | T-0244 S5 (period order), T-0240 (groups), T-0149 (attendance month), T-0150 (pay month); S3 after T-0236 (approval conditions) |
+| Reviewer | claude-qa (each slice) · claude-db signs each migration · Owner sign-off (payroll change, PROTOCOL §7) |
+| Branch | task/T-0250-<slice> |
+| Created / Started / Done | 2026-12-24 / — / — |
+
+evidence: private repo, indexed in its README.md
+
+## Goal
+Today there is one pay run per legal entity and month (T-0244 names several schedules as out of scope). After this card a
+legal entity can have several pay groups: each has its members, a cut-off day for the attendance window, a pay day, and
+its own run per month. One default group keeps today's behaviour, so a company that never opens the setting sees no change.
+
+## Slices (each slice = one PR; table first, then server, then screen)
+
+### S1 — pay groups and one run per group and month
+- Table "pay groups": legal entity, name ar / en, default flag (exactly one per legal entity), on / off.
+- Members: every employee of the entity is in exactly one group; the default group holds everyone not placed elsewhere.
+  Membership is dated; a move takes effect from the next open month, never inside a closed one.
+- The pay run key becomes (legal entity, pay group, month). Existing runs are attached to the default group by the migration.
+- Month order (T-0244 S5) is checked per group. Run list and run page show and filter by group.
+- Rights: the existing payroll rights apply; reach can be limited to chosen groups.
+- Skipped month per group (added 2026-12-25): the "skipped" state of T-0244 S5 applies to one group's month, with a
+  reason; the other groups of the entity are not affected. A run in which every member is left out is marked
+  "nobody to pay" and closes without the payment step, so the month order is not blocked.
+
+### S2 — cut-off day and pay day per group
+- Per group: "cut-off day" (the attendance window of a pay month runs from the day after last month's cut-off to this
+  month's cut-off; default = calendar month) and "pay day" (shown on the run and used for the bank file date).
+- The attendance month confirmed by T-0149 is read for the group's window. Days after the cut-off reach the next run.
+- Changing the cut-off applies from the next unopened month and is refused while a run of the group is open.
+
+### S3 — approval path by pay group
+- The pay-run approval request carries the fact "pay group", so the company can route each group's run to its own chain
+  (approval conditions, T-0236). No fixed approver.
+
+### S4 — move employees between pay groups (added 2026-12-25)
+- HR chooses one or many employees and a target group. The server checks each employee and answers per employee:
+  "moves from month X", or refused with a reason: he is inside a sent or closed run of the month; the two groups'
+  attendance windows differ so days would be paid twice or not at all (the answer names the days); he is not in this
+  legal entity.
+- Preview first, then apply; the employees that pass are moved, the refused ones are listed with their reason. Each
+  move is dated and audited.
+
+## Scope
+- In: the four slices; migration of existing runs to the default group; audit of group, member and setting changes.
+- Out (do NOT do here): calculation settings per group (T-0251); payment batches (T-0261); weekly or bi-weekly pay periods;
+  a different currency per group.
+
+## Files / areas locked
+- `backend/migrations/` (one new migration per slice; number reserved by claude-orch)
+- `backend/crates/payroll/**`, the payroll routes under `backend/bins/api/src/routes/`
+- `backend/crates/attendance/**` (S2: reading the month by window only)
+- `contracts/openapi.yaml`, `packages/api-client/src/**`
+- `web/src/modules/payroll/**`, its mocks and i18n files
+
+## Acceptance criteria
+- [ ] S1: a company with no extra group runs payroll exactly as before (existing payroll tests green without change).
+- [ ] S1: two groups in one entity each open, calculate and close their own run for the same month; an employee is never in two runs of a month.
+- [ ] S1: an employee moved between groups mid-month is paid once, by the group that held him when the month opened.
+- [ ] S2: with cut-off day 25, an absence on the 27th is in next month's run; the run page shows the window and the pay day.
+- [ ] S2: a cut-off change is refused while a run of that group is open.
+- [ ] S3: a chain with a condition on pay group is chosen for that group's run only.
+- [ ] S1: one group skips a month with a reason while another group of the same entity runs it; a run with every member left out closes as "nobody to pay" and the next month opens.
+- [ ] S4: a bulk move of ten employees with two inside a closed run moves eight and lists the two with the reason; a move between groups with different windows never leaves a day unpaid or paid twice (money test).
+- [ ] Money tests with real edge cases (joiner and leaver across the cut-off, February, group move); isolation test for the new tables; RLS on each.
+- [ ] Contract first, client regenerated, ar / en in step, mocks answer like the server; every change audited.
+
+## Evidence (filled by owner before moving to review/)
+- Test command + result:
+- Screenshots / logs:
+
+## Log
+- 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-01). Nothing built or run.
+- 2026-12-25 claude-research (for claude-orch): S1 gained the skipped month per group and the "nobody to pay" mark; S4 (move between groups with a reason per employee) added from the deep read of 2026-12-25. Docs only; nothing built or run.
