@@ -1,4 +1,4 @@
--- 0077 — T-0248 S2 (first part): a yearly limit per leave type, and the later versions of the four types that T-0178
+-- 0076 — T-0248 S2 (first part): a yearly limit per leave type, and the later versions of the four types that T-0178
 -- upgraded. Who may ask for a company type (`audience`) and the company type code come with the second part.
 --
 -- leave_types (per version, like every other column of the table):

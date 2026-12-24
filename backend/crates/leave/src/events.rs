@@ -395,7 +395,14 @@ mod tests {
         let (start, end) = (plus(expected, 56), plus(expected, 60));
         let days = law::calendar_days(start, end);
         assert_eq!(
-            related_refusal("maternity", real, start, end, days, &[first.clone()]),
+            related_refusal(
+                "maternity",
+                real,
+                start,
+                end,
+                days,
+                std::slice::from_ref(&first)
+            ),
             Some(("end_date", "ABOVE_MAX_DAYS"))
         );
         // A birth far from the first one (another pregnancy) counts alone.

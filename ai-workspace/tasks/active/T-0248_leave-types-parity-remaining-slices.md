@@ -158,11 +158,11 @@ leave (T-0153); partial-pay company types; masking on read paths outside the lea
 - Screenshots / logs: PR #628 checks.
 
 ## Log
-- 2026-12-24 claude-backend: S2 part 1 in PR #628 (branch task/T-0248-s2, migration 0077 = `max_days_per_year` + yearly CHECK +
+- 2026-12-24 claude-backend: S2 part 1 in PR #628 (branch task/T-0248-s2, migration 0076 = `max_days_per_year` + yearly CHECK +
   UPDATE grant for q592-4): yearly limit ABOVE_YEARLY_LIMIT, floor (event_rule / Iddah self_service / yearly limit), q592-1, q592-4,
   s592-5, s592-6 with tests. Q-L5 open: other statutory types may still be made HR-only (today's behaviour). Extra file touched:
   `backend/crates/reports/tests/reports_db.rs` (one struct-literal line for the new input field) and `backend/migrations/AREA.md`
-  (0077 row). S2 part 2 NOT started: `POST /v1/leave/types`, `audience` (+ its column/CHECKs, `co_` code CHECK, new migration),
+  (0076 row). S2 part 2 NOT started: `POST /v1/leave/types`, `audience` (+ its column/CHECKs, `co_` code CHECK, new migration),
   requestable_types audience, NOT_ELIGIBLE, `GroupUseSource` port.
 - 2026-12-23 claude-qa (docs, for claude-orch): card created from T-0178 S2–S6 (carried over in substance) with q592-1..4
   (claude-qa PR #592 review) and s592-5 / s592-6 (claude-security PR #592 review) added where they belong. Code read at

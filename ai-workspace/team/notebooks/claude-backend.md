@@ -12,10 +12,10 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
-- 2026-12-24 T-0248 S2 part 1 PR #628 (branch task/T-0248-s2, worktree `.claude/worktrees/be-t0248s2`, migration 0077, must merge
-  after 0076 T-0242 S4; claude-db hash 311968a8...): `max_days_per_year` + ABOVE_YEARLY_LIMIT (per calendar year, crossing 31 Dec
+- 2026-12-24 T-0248 S2 part 1 PR #628 (branch task/T-0248-s2, worktree `.claude/worktrees/be-t0248s2`, migration 0076,
+  claude-db hash 311968a8...): `max_days_per_year` + ABOVE_YEARLY_LIMIT (per calendar year, crossing 31 Dec
   recounted per part), floor adds event_rule / self_service (Iddah) / max_days_per_year (unpaid only), maternity per birth,
-  `ensure_setup` updates pre-T-0178 FUTURE versions in place (`upgrade_waiting_versions`, needs the 0077 UPDATE grant),
+  `ensure_setup` updates pre-T-0178 FUTURE versions in place (`upgrade_waiting_versions`, needs the 0076 UPDATE grant),
   facts script masks private, on-behalf private = 403 without the circle (PrivateLeave::sees). NEXT: S2 part 2 (POST /v1/leave/types,
   audience column + CHECKs + `co_` code CHECK in a new migration, requestable audience, NOT_ELIGIBLE, GroupUseSource port: callers of
   `people::groups::uses::uses_of` are outside the card lock -> registry or lock change, ask orch). LESSON: rustfmt runs without a
