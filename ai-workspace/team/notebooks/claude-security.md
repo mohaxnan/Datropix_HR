@@ -920,3 +920,8 @@
 - APPROVED @ 601063ff (comment 8042172200); merged locally → main 4e371d7e; card done; backlog H-0245-1..3 in T-0116.
 - Lesson: for "who is the client" facts, check (1) source = server config tied to the validated token audience,
   (2) column INSERT-only for the definer role, (3) session switch copies it, (4) default = lesser-rights value.
+
+## 7g. 2026-12-25 — PR #628 T-0248 S2 part 1 (migration 0076)
+- APPROVED @ 115ee045 (comment 8049750861). s592-6: on-behalf private type → bare 403 before any rule that reads her leaves; test asserts equal error with/without prior Iddah. 0076 UPDATE grant column-scoped, RLS USING+WITH CHECK. Floor: origin not in input, so it can't be bypassed.
+- Backlog T-0116: H1 trigger guarding the UPDATE grant (d0076-1); H2 DB CHECKs for the event_rule/self_service floors; H3 facts shown_code vs any-version-private masking.
+- Lesson: for an existence-oracle fix, list every early exit before the gate and confirm none reads the subject's rows.

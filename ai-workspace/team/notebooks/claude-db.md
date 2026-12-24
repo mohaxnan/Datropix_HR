@@ -397,3 +397,4 @@
 - 2026-12-24: 0075 session client kind (T-0245, PR #625) SIGNED OFF by reading at 601063ff; stripped hash
   ca1ca4d928d89788. Global sessions table (no RLS by design), TENANT_TABLES unchanged. Backlog d0075-1..3.
   Lesson: the main checkout here can be far behind; grep migrations via `git show origin/main:`, not the working tree.
+- 2026-12-25: signed off 0076 (`leave_type_yearly_limit`, PR #628, head 115ee045), hash 311968a8439b354a. Hardening d0076-1: trigger to restrict the new in-place UPDATE of event_rule/window/notice/law_ref to pre-law waiting versions.
