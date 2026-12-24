@@ -1,0 +1,79 @@
+# T-0252 — Annual leave balance rules
+
+| Field | Value |
+|-------|-------|
+| Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md`, Leave (reference parity, capture 2026-12-24) |
+| Deliverable | The company sets how annual leave is earned, carried and made available, per company and per employee |
+| Role | claude-db → claude-backend → claude-web |
+| Owner | _(unclaimed)_ |
+| Status | BACKLOG |
+| Priority | P1 |
+| Size | L (6 slices) |
+| Depends on | T-0248 S2 (company leave types; shares `backend/crates/leave/**`, take turns); S1 scope by group needs T-0240; S5 waits for the lawyer (Q9); S6 after T-0237 slice 2 |
+| Reviewer | claude-qa (each slice) · claude-db signs each migration |
+| Branch | task/T-0252-<slice> |
+| Created / Started / Done | 2026-12-24 / — / — |
+
+evidence: private repo, indexed in its README.md
+
+## Goal
+Today the annual entitlement sits on the leave type version (21 days, 30 after five years), accrues by service year, and
+only a cap applies at year end. After this card HR sets the entitlement per employee, chooses the balance year and the
+year-end rule, chooses whether the balance is available as accrued or in full, and every reader sees a clear breakdown.
+The legal minimum (21 / 30 days) can never be undercut. This card takes over T-0248 S6 rows 8 and 9.
+
+## Slices (each slice = one PR; table first, then server, then screen)
+
+### S1 — entitlement per employee
+- A company list of entitlements (for example 21, 26, 30 days) with one default. Each employee has one, dated.
+- Upgrade by service (21 → 30 after five years): applies to all, or to chosen employees / groups. Never below the law.
+- A "recalculate" action for one employee or all, with a preview of the difference before it is written.
+
+### S2 — availability
+- Company setting: a request may use the balance accrued so far (today), or the full balance expected by year end.
+- The check covers the request up to its last day, not only its start date.
+
+### S3 — balance year and year-end rule
+- Balance year per company, with an override per employee: calendar year, joining date (today), or a custom date.
+- Year-end rule: carry everything, carry up to N days, or reset. Applied on the balance year by a dated job, visible as a
+  line in the balance history; never reduces what the law protects.
+
+### S4 — balance breakdown
+- Balance view (employee, manager, HR): opening balance with its date, earned to date, taken, reserved by pending and
+  approved future requests, available now, projected at year end.
+
+### S5 — unpaid leave reduces accrual (blocked on the legal answer, Q9)
+- Setting: threshold in days, mode (whole period or days above the threshold), and which leave types count. Not built
+  until the lawyer answers; no guessing.
+
+### S6 — time off in lieu used in a leave request
+- A balance earned from overtime (T-0237 slice 2) can be chosen as the source of a leave request; expiry is respected;
+  pending requests are re-checked when the policy changes.
+
+## Scope
+- In: the six slices; audit entry for every setting change (old and new value).
+- Out (do NOT do here): half days (T-0253); request windows, probation and holidays (T-0254); leave types themselves
+  (T-0248); earning time off in lieu (T-0237); leave pay in advance (T-0205).
+
+## Files / areas locked
+- `backend/migrations/` (new migration per slice; number reserved by claude-orch)
+- `backend/crates/leave/**`, the leave routes under `backend/bins/api/src/routes/`
+- `contracts/openapi.yaml`, `packages/api-client/src/**`
+- `web/src/modules/leave/**`, `web/src/modules/settings/**` (one link), mocks and i18n files
+
+## Acceptance criteria
+- [ ] With default settings every existing leave test is green without change.
+- [ ] S1: an entitlement below the legal minimum for the employee's service is refused; recalculation shows a preview and writes a history line.
+- [ ] S2: with "accrued", a request whose last day needs more than will be accrued by then is refused; with "full year" it is accepted.
+- [ ] S3: calendar, joining-date and custom years each roll over on the right day; limited carry keeps N days and records the rest as lapsed.
+- [ ] S4: the six figures add up on a file with an opening balance, a taken leave, a pending request and a future approved one.
+- [ ] S5: not started before Q9 is answered (`reports/issues/2026-12-17_questions-for-the-lawyer.md`).
+- [ ] S6: a request can draw on time off in lieu; expired hours are not offered.
+- [ ] RLS and isolation test for each new table; contract first, client regenerated, ar / en in step, mocks answer like the server.
+
+## Evidence (filled by owner before moving to review/)
+- Test command + result:
+- Screenshots / logs:
+
+## Log
+- 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-06). Nothing built or run.
