@@ -1,0 +1,66 @@
+# T-0262 — Roster tools: filters, conflict check, Excel upload, clearing a shift
+
+| Field | Value |
+|-------|-------|
+| Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md` (reference parity, capture 2026-12-24) |
+| Deliverable | HR plans and fixes the roster faster: filters and counters, upload from Excel, safe clearing, import undo |
+| Role | claude-backend → claude-web |
+| Owner | _(unclaimed)_ |
+| Status | BACKLOG |
+| Priority | P1 (S4 is P2) |
+| Size | M (4 slices) |
+| Depends on | T-0207 (short absence and overtime requests), T-0149 (month sheet); shares `backend/crates/attendance/**` with T-0237 and T-0255, take turns |
+| Reviewer | claude-qa (each slice) · claude-security on S2 (file upload) |
+| Branch | task/T-0262-<slice> |
+| Created / Started / Done | 2026-12-24 / — / — |
+
+evidence: private repo, indexed in its README.md
+
+## Goal
+The roster with drafts exists. This card adds the tools a planner needs around it.
+
+## Slices (each slice = one PR; server first, then screen)
+
+### S1 — filters, grouping, counters, conflict check
+- Quick filters (department, work location, pattern, unassigned), grouping by unit or location, counters per day
+  (planned, off, on leave, unassigned).
+- Conflict check across days before publishing: overlapping shifts, less than the legal daily rest between two shifts,
+  more than the legal weekly hours, a shift on an approved leave day. Conflicts are listed; legal ones block, the rest warn.
+
+### S2 — upload from Excel
+- A template to download; upload validates every row (employee, date, pattern) and writes the good rows as drafts.
+- Bad rows come back as a "rejected rows" file with the reason per row. Nothing is published by the upload.
+- File checks per T-0174 (type, size, no macros).
+
+### S3 — clearing a published shift ends its open requests
+- When a published shift is cleared or replaced, open overtime and short-absence requests tied to it are closed with the
+  reason "shift removed" and their requesters told; approved ones are listed for HR to decide. Nothing vanishes silently.
+
+### S4 — import undo and overtime from a file (P2)
+- Undo one punch import as a whole: its punches are marked withdrawn (never deleted), the days recalculated, the audit kept.
+  Refused when a touched month is closed.
+- Accepted overtime for a month can be loaded from a file onto the month sheet, each row audited as "from file".
+
+## Scope
+- In: the four slices.
+- Out (do NOT do here): pattern options (T-0255); the daily issues board (T-0256); devices (T-0266); auto-scheduling.
+
+## Files / areas locked
+- `backend/crates/attendance/**`, the attendance routes under `backend/bins/api/src/routes/`
+- `backend/migrations/` (only if a slice needs one; number reserved by claude-orch)
+- `contracts/openapi.yaml`, `packages/api-client/src/**`
+- `web/src/modules/time/**`, mocks and i18n files
+
+## Acceptance criteria
+- [ ] S1: each conflict kind has a test; a legal conflict blocks publish with the rule named; counters match the grid.
+- [ ] S2: a file with 3 good and 2 bad rows writes 3 drafts and returns 2 rejected rows with reasons; a wrong file type is refused.
+- [ ] S3: clearing a shift with one PENDING overtime request closes it with the reason and notifies the requester; an approved one is listed, not changed.
+- [ ] S4: undo marks the import's punches withdrawn, recalculates, keeps the audit, and is refused on a closed month.
+- [ ] Reach respected in every list; contract first, client regenerated, ar / en in step, mocks answer like the server.
+
+## Evidence (filled by owner before moving to review/)
+- Test command + result:
+- Screenshots / logs:
+
+## Log
+- 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-12). Nothing built or run.

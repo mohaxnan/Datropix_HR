@@ -1,0 +1,63 @@
+# T-0261 — Payment batches and payments outside the run
+
+| Field | Value |
+|-------|-------|
+| Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md` (reference parity, capture 2026-12-24) |
+| Deliverable | A run's payments grouped into batches with a status; one amount paid outside the monthly run with its own record |
+| Role | claude-db → claude-backend → claude-web |
+| Owner | _(unclaimed)_ |
+| Status | BACKLOG |
+| Priority | P1 |
+| Size | M (2 slices) |
+| Depends on | T-0244 S8 (payment methods), T-0150 (pay month and proof), T-0203 (after the pay month); T-0250 S1 if pay groups are live |
+| Reviewer | claude-qa (each slice) · claude-db signs each migration · claude-security on S2 (a new way to pay money) · Owner sign-off (payroll, PROTOCOL §7) |
+| Branch | task/T-0261-<slice> |
+| Created / Started / Done | 2026-12-24 / — / — |
+
+evidence: private repo, indexed in its README.md
+
+## Goal
+Payments of a run are per employee today. After this card they are grouped into batches the finance person can follow
+and cancel, and HR can pay a single amount between runs without opening a run, with the same proof and approval.
+
+## Slices (each slice = one PR; table first, then server, then screen)
+
+### S1 — payment batches
+- When a run is approved, its payments are grouped into batches by payment method (bank file, cash, cheque, other) and
+  by the company registration the money leaves from. Each batch: count, total, state
+  (prepared → sent → confirmed, or cancelled with a reason), the file it produced, who did what and when.
+- Cancelling a batch returns its payments to "to pay" so a new batch can be made; a confirmed batch cannot be cancelled.
+- The proof of payment of T-0150 attaches at batch level and still shows per employee.
+
+### S2 — a payment outside the monthly run
+- HR records one amount for one employee (kind from the company's addition kinds, reason, date), outside any run. It has
+  its own record, goes through an approval chain the company sets (no fixed approver), is paid through a batch like S1,
+  and appears as a line on a payslip for that date.
+- The next monthly run does not pay it again; yearly totals and the legal deduction limits of T-0229 count it.
+- Asks for a fresh second factor when the company requires one for paying.
+
+## Scope
+- In: the two slices.
+- Out (do NOT do here): bank connections or automatic sending (files only); accounting entries (T-0267); loan payout
+  (T-0154); settlement payment (T-0152 S2), which may reuse the batch of S1.
+
+## Files / areas locked
+- `backend/migrations/` (new migration per slice; number reserved by claude-orch)
+- `backend/crates/payroll/**`, the payroll routes under `backend/bins/api/src/routes/`
+- `contracts/openapi.yaml`, `packages/api-client/src/**`
+- `web/src/modules/payroll/**`, mocks and i18n files
+
+## Acceptance criteria
+- [ ] S1: a run with bank and cash employees gives two batches whose totals equal the run's net total; every payment is in exactly one live batch.
+- [ ] S1: cancel needs a reason, frees the payments, and is audited; a confirmed batch refuses cancel.
+- [ ] S2: an out-of-run payment is approved, batched, paid, shown on a payslip, and not paid again by the next run (money test).
+- [ ] S2: a reader without the pay right cannot create or see it; another company's ids give 404.
+- [ ] Existing payroll tests green without change; RLS and isolation test for each new table; every state change audited.
+- [ ] Contract first, client regenerated, ar / en in step, mocks answer like the server.
+
+## Evidence (filled by owner before moving to review/)
+- Test command + result:
+- Screenshots / logs:
+
+## Log
+- 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-04). Nothing built or run.
