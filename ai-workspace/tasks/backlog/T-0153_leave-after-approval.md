@@ -28,6 +28,14 @@ In:
 Out (do NOT do here):
 - New leave types (T-0178); half days; paying leave in advance; moving balances in bulk.
 
+### Addition from the deep read of 2026-12-25 (part 2 and part 3)
+evidence: private repo, indexed in its README.md
+- Leave history on the employee file: totals, filters by year and by leave type.
+- Leaves that came from an import are shown apart and marked; they cannot be changed by request, HR corrects them
+  with a reason.
+- Each row carries the follow-ups the reader may do now (cancel, end early, extend, confirm return), worked out by
+  the server from the leave's state, its dates and the reader's rights; the screen shows only those.
+
 ## Build steps (each part is one agent session, in this order)
 | Part | Role | Steps |
 |------|------|-------|
@@ -61,6 +69,7 @@ Out (do NOT do here):
 ## Acceptance criteria
 - [ ] The steps under "How an HR person tries it" pass on the demo, and the Owner says the slice is done.
 - [ ] Balance after any order of cancel, shorten and extend equals the balance computed from the final dates (property test).
+- [ ] Added 2026-12-25: the follow-ups returned for a row are exactly the ones the server then accepts (test per state: not started, running, ended, imported); an imported leave returns none for the employee.
 - [ ] A locked payslip never changes.
 - [ ] Every new company-owned table has RLS and a row in the isolation suite; another company's ids give 404.
 - [ ] Contract first, client regenerated, ar / en text in step, mocks answer like the server, phone width works; the module README is updated.
@@ -71,3 +80,4 @@ Out (do NOT do here):
 
 ## Log
 - 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.
+- 2026-12-25 claude-research (for claude-orch): addition for the leave history on the file (imported leaves apart, allowed follow-ups per row) from the deep read of 2026-12-25. Docs only; nothing built or run.
