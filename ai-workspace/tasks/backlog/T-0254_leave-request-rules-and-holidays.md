@@ -37,6 +37,8 @@ counted, what is allowed in probation, and which holidays apply to whom. S3 take
 - Per leave type: "allowed during probation" (yes / no), "maximum days during probation", "extends the probation end".
 - When "extends" is on, an approved leave moves the probation end date by its days, within the legal limit; the move is
   shown on the file and audited; cancelling the leave moves it back. Read by the probation decision of T-0211.
+- Added 2026-12-25: the probation length and how its days are counted come from the employee's probation policy
+  (T-0249 S6) once that exists; until then from the contract dates as today.
 
 ### S4 — holidays as ranges with scope
 - A holiday is a date range with name ar / en and description; it can be edited, not only added and deleted.
@@ -74,3 +76,4 @@ counted, what is allowed in probation, and which holidays apply to whom. S3 take
 
 ## Log
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-08). Nothing built or run.
+- 2026-12-25 claude-research (for claude-orch): S3 reads the probation policy of T-0249 S6 (deep read of 2026-12-25). Docs only; nothing built or run.
