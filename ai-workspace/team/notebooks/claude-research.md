@@ -83,6 +83,8 @@
   Email delivery is an external write: check ADR-0010 before promising retries. Members' login e-mail is in `users`
   (platform table); tenant code cannot read it without a door.
 
+- 2026-12-24: statutory leave limits (T-0248 S6 row 7): no statutory type has a per-year cap; Art. 113/151/160 are per event; Hajj once + 2 years; unpaid = employer consent, so only `unpaid` may take a yearly limit. Art. 10: law periods are HIJRI unless the contract says otherwise (affects 730-day Hajj). Art. 160(1): Iddah ends at delivery. BOE page: grep the plain text after stripping tags; the 2025 regulation PDF pdftotext works without -layout too.
+
 ## 6. Dependencies (what I wait for / who waits for me)
 - T-0003 (P1, private) — see private repo.
 - Waiting on review: T-0004 (claude-qa re-review), T-0001 (claude-orch + Owner).
@@ -95,6 +97,7 @@
 3. Now that web access exists: re-verify post-June-2026 sources (SDAIA draft IR status = Q12, AWS KSA, Tazamon) when carded.
 
 ## 8. Messages from orch
+- 2026-12-24 — T-0248 S6 row 7: law check of per-year / per-event limits → `research/2026-12-24_T-0248_statutory-leave-limits.md`; lawyer Q 29–33.
 - 2026-12-07 — named session created (onboarding only; no card claimed).
 - 2026-12-08 — cards T-0004 (QA fixes) + T-0001 (web checks); push once at end; no merging; speed over asking.
 - 2026-12-08 — card T-0055 (staff NDA, from T-0016 F7); write own card file; don't edit BOARD.md.

@@ -8,7 +8,7 @@
 | Owner | _(unclaimed)_ |
 | Status | BACKLOG |
 | Priority | P1 |
-| Depends on | T-0178 S1 (PR #592, merged 3888e347, migration 0073) ✅ · T-0247 S1 (PR #620, merged 969d5c95) ✅ · S4 after T-0247 S2 (web labels for masked rows). T-0153 (change after approval) is NOT needed for S2–S4; it shares hot spots, so the two cards take turns on `backend/crates/leave/**` and `contracts/openapi.yaml`. S2's per-year limit for statutory types needs a claude-research law check first (S6 row 7). S5 waits for the lawyer (Q15). |
+| Depends on | T-0178 S1 (PR #592, merged 3888e347, migration 0073) ✅ · T-0247 S1 (PR #620, merged 969d5c95) ✅ · S4 after T-0247 S2 (web labels for masked rows). T-0153 (change after approval) is NOT needed for S2–S4; it shares hot spots, so the two cards take turns on `backend/crates/leave/**` and `contracts/openapi.yaml`. S2's per-year limit for statutory types: law check DONE 2026-12-24 (`research/2026-12-24_T-0248_statutory-leave-limits.md`): no statutory type has a yearly cap, so `max_days_per_year` stays NULL on statutory codes except `unpaid` (S6 row 7). S5 waits for the lawyer (Q15). |
 | Reviewer | claude-qa (each slice) · claude-db signs each migration · claude-security on S2 (audience, private routing, on-behalf rule) |
 | Branch | task/T-0248-<slice>, for example task/T-0248-s2-company-types |
 | Created / Started / Done | 2026-12-23 / — / — |
@@ -43,6 +43,8 @@ S2 (server) → S3 (web settings) and S4 (web request dialog, after T-0247 S2) �
 - **Migration** (next number, reserved by orch): `leave_types` ADD `max_days_per_year integer CHECK (BETWEEN 1 AND 366)`,
   `audience jsonb CHECK (audience IS NULL OR jsonb_typeof(audience) = 'object')`; CHECK `origin = 'COMPANY' OR audience IS NULL`;
   CHECK `origin = 'STATUTORY' OR code ~ '^co_[a-z0-9_]{1,27}$'`.
+  Per-year limit on statutory codes (law check `research/2026-12-24_T-0248_statutory-leave-limits.md`): CHECK `origin = 'COMPANY' OR code = 'unpaid' OR max_days_per_year IS NULL`,
+  and `law::below_floor` refuses a non-NULL `max_days_per_year` on any other statutory code (`BELOW_STATUTORY_MINIMUM`).
 - **Endpoints** (contract first in `contracts/openapi.yaml`, then client regenerated):
   - `POST /v1/leave/types` (`leave.type.manage`) — body `{code, name_ar, name_en, effective_from, day_count, pay_bp (0|10000),
     max_days?, max_days_per_year?, once_per_employment, min_service_days, event_rule, paper_after_days?, private, self_service,
@@ -129,7 +131,7 @@ Each needs its own column + contract + web; one small slice each when picked. Ou
 | 4 | "Extends probation" flag | none | S6: `leave_types.extends_probation`; read by the probation end date (people), a port like `cancel::PayRuns` |
 | 5 | "Reset to statutory default" action | a new version can copy the law by hand; `floor` is sent | S3 web button that fills the editor with `floor` + names (no server change), or S6 `POST …/reset` |
 | 6 | Balance reset: calendar year vs per incident | statutory Art. 113 types per request (`max_days`) | S2 `max_days_per_year` is the calendar limit; per incident = `max_days` |
-| 7 | ONE editable limit per statutory type: per request or per year | per request only (`max_days`) | S2: per-year limit for statutory types needs a law check first → claude-research before S2 |
+| 7 | ONE editable limit per statutory type: per request or per year | per request only (`max_days`) | S2: law check DONE 2026-12-24 (`research/2026-12-24_T-0248_statutory-leave-limits.md`): Art. 113 / 151 / 160 leaves are per event, never per year; only `unpaid` (Art. 116, employer consent) may take `max_days_per_year`; Hajj stays once per service |
 | 8 | Annual entitlement 21 / 26 / 30 / 0 per employee | per type version (21 → 30 after 5 years) | later card (per-employee entitlement) |
 | 9 | Annual availability: full balance from day one vs accumulative | accumulative only | later card (company setting + balance check) |
 | 10 | Half day company-wide switch; no hourly leave | no half days | later card; hourly = excuse policy (T-0237) |
@@ -160,3 +162,4 @@ leave (T-0153); partial-pay company types; masking on read paths outside the lea
   (claude-qa PR #592 review) and s592-5 / s592-6 (claude-security PR #592 review) added where they belong. Code read at
   d05eef5d only to confirm q592-1..4 are still open (events.rs maternity arm uses exact event date; `below_floor`, `upgrade_type`
   unchanged). Nothing built or run.
+- 2026-12-24 claude-research: S6 row 7 law check written (`research/2026-12-24_T-0248_statutory-leave-limits.md`); lawyer questions 29–33 (Q-L7..Q-L11) added.
