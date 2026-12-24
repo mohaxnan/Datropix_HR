@@ -546,6 +546,14 @@ struct EosIds {
     to_cancel: Uuid,
     /// An employee without a settlement (create).
     free_employee: Uuid,
+    /// T-0152: an employee without an exit case (create).
+    exit_free_employee: Uuid,
+    /// T-0152: a DRAFT exit case (RETIREMENT) of an employee without a settlement: read, change,
+    /// confirm (its settlement draft is made), and his profile's open case.
+    exit_case: Uuid,
+    exit_employee: Uuid,
+    /// T-0152: a DRAFT exit case of another employee: cancel.
+    exit_to_cancel: Uuid,
 }
 
 #[derive(Clone, Copy)]
@@ -2359,6 +2367,10 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
         draft,
         to_cancel,
         free_employee,
+        exit_free_employee,
+        exit_case,
+        exit_employee,
+        exit_to_cancel,
     } = fixture.eos;
     // Today in Saudi Arabia (the payment date may not be in the future).
     let today = (chrono::Utc::now() + chrono::TimeDelta::hours(3)).date_naive();
@@ -2581,6 +2593,60 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
             None,
             ADMINS,
         ),
+        // T-0152: exit cases, `eos.exit.read` / `eos.exit.manage` (owner, hr_admin). Order: the case
+        // is read and changed (version 1 → 2) before it is confirmed.
+        case(
+            "GET",
+            "/v1/eos/exit-cases",
+            "/v1/eos/exit-cases?status=DRAFT".into(),
+            None,
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/eos/exit-cases",
+            "/v1/eos/exit-cases".into(),
+            Some(json!({
+                "employee_id": exit_free_employee, "initiated_by": "EMPLOYER", "legal_reason": "CLOSURE",
+                "notice_date": "2026-12-01", "last_working_day": "2026-12-31"
+            })),
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/eos/exit-cases/{case_id}",
+            format!("/v1/eos/exit-cases/{exit_case}"),
+            None,
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/people/employees/{employee_id}/exit-case",
+            format!("/v1/people/employees/{exit_employee}/exit-case"),
+            None,
+            ADMINS,
+        ),
+        case(
+            "PATCH",
+            "/v1/eos/exit-cases/{case_id}",
+            format!("/v1/eos/exit-cases/{exit_case}"),
+            Some(json!({"version": 1, "rehire_eligible": true})),
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/eos/exit-cases/{case_id}/confirm",
+            format!("/v1/eos/exit-cases/{exit_case}/confirm"),
+            Some(json!({"version": 2})),
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/eos/exit-cases/{case_id}/cancel",
+            format!("/v1/eos/exit-cases/{exit_to_cancel}/cancel"),
+            Some(json!({"version": 1, "reason": "DECIDED_OTHERWISE"})),
+            ADMINS,
+        ),
     ]
 }
 
@@ -2684,7 +2750,7 @@ async fn eos_ids(db: &TestDb, tenant: TenantContext, entity: Uuid, employee_id: 
     let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
     let t = *tenant.tenant_id.as_uuid();
     let mut employees = Vec::new();
-    for code in ["EOS01", "EOS02"] {
+    for code in ["EOS01", "EOS02", "EOS03", "EOS04", "EOS05"] {
         let id: Uuid = sqlx::query_scalar(
             "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
              family_name_en, nationality, gender, hire_date, legal_entity_id) \
@@ -2794,6 +2860,21 @@ async fn eos_ids(db: &TestDb, tenant: TenantContext, entity: Uuid, employee_id: 
         .unwrap();
         drafts.push(draft.id);
     }
+    // T-0152: two DRAFT exit cases (EOS04 to confirm, EOS05 to cancel); EOS03 has none.
+    let mut cases = Vec::new();
+    for who in [employees[3], employees[4]] {
+        let id: Uuid = sqlx::query_scalar(
+            "INSERT INTO exit_cases (tenant_id, employee_id, initiated_by, legal_reason, notice_date, last_working_day, \
+             notice_required_days, notice_given_days) \
+             VALUES ($1, $2, 'NONE', 'RETIREMENT', DATE '2026-12-01', DATE '2026-12-31', 0, 31) RETURNING id",
+        )
+        .bind(t)
+        .bind(who)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        cases.push(id);
+    }
     tx.commit().await.unwrap();
     EosIds {
         loan,
@@ -2803,6 +2884,10 @@ async fn eos_ids(db: &TestDb, tenant: TenantContext, entity: Uuid, employee_id: 
         draft: drafts[0],
         to_cancel: drafts[1],
         free_employee: employees[1],
+        exit_free_employee: employees[2],
+        exit_case: cases[0],
+        exit_employee: employees[3],
+        exit_to_cancel: cases[1],
     }
 }
 
@@ -5161,6 +5246,10 @@ fn the_matrix_lists_every_documented_operation() {
             draft: Uuid::nil(),
             to_cancel: Uuid::nil(),
             free_employee: Uuid::nil(),
+            exit_free_employee: Uuid::nil(),
+            exit_case: Uuid::nil(),
+            exit_employee: Uuid::nil(),
+            exit_to_cancel: Uuid::nil(),
         },
         letter: Uuid::nil(),
         custody: CustodyIds {

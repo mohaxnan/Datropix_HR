@@ -587,6 +587,12 @@ fn benefit_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(eos::submit_eos_settlement))
         .routes(routes!(eos::cancel_eos_settlement))
         .routes(routes!(eos::get_eos_settlement_document))
+        // T-0152: exit cases.
+        .routes(routes!(eos::list_exit_cases, eos::create_exit_case))
+        .routes(routes!(eos::get_exit_case, eos::update_exit_case))
+        .routes(routes!(eos::confirm_exit_case))
+        .routes(routes!(eos::cancel_exit_case))
+        .routes(routes!(eos::get_employee_exit_case))
         .routes(routes!(letters::list_letters, letters::request_letter))
         .routes(routes!(letters::list_letter_templates))
         .routes(routes!(letters::update_letter_template))

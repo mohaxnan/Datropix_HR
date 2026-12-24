@@ -52,10 +52,22 @@ pub enum TerminationType {
     Retirement,
     Death,
     ForceMajeure,
+    /// T-0152: a resignation that keeps the full award (Art. 87: marriage, birth, force majeure).
+    #[serde(rename = "RESIGNATION_ART_87")]
+    ResignationArt87,
+    /// T-0152: the employer ended it without a valid reason (Art. 77): full award.
+    #[serde(rename = "ART_77_UNLAWFUL")]
+    Art77Unlawful,
+    /// T-0152: ended during probation (Arts. 53, 54): no award.
+    Probation,
+    /// T-0152: ended by mutual agreement (Art. 74(1)): full award.
+    MutualAgreement,
+    /// T-0152: closure, end of the activity, bankruptcy (Art. 74(6)–(7 bis)): full award.
+    Closure,
 }
 
 impl TerminationType {
-    pub const ALL: [TerminationType; 8] = [
+    pub const ALL: [TerminationType; 13] = [
         TerminationType::ContractEnd,
         TerminationType::EmployerTermination,
         TerminationType::Art80Dismissal,
@@ -64,6 +76,11 @@ impl TerminationType {
         TerminationType::Retirement,
         TerminationType::Death,
         TerminationType::ForceMajeure,
+        TerminationType::ResignationArt87,
+        TerminationType::Art77Unlawful,
+        TerminationType::Probation,
+        TerminationType::MutualAgreement,
+        TerminationType::Closure,
     ];
 
     pub const fn db_value(self) -> &'static str {
@@ -76,6 +93,22 @@ impl TerminationType {
             TerminationType::Retirement => "RETIREMENT",
             TerminationType::Death => "DEATH",
             TerminationType::ForceMajeure => "FORCE_MAJEURE",
+            TerminationType::ResignationArt87 => "RESIGNATION_ART_87",
+            TerminationType::Art77Unlawful => "ART_77_UNLAWFUL",
+            TerminationType::Probation => "PROBATION",
+            TerminationType::MutualAgreement => "MUTUAL_AGREEMENT",
+            TerminationType::Closure => "CLOSURE",
+        }
+    }
+
+    /// The law's award policy of this type (R-EOS-01..13; T-0152 R4): no award after an Art. 80
+    /// dismissal or during probation, the Art. 85 fractions on a plain resignation, else the full
+    /// award. Seeds [`default_rules`] and completes rules versions written before a type existed.
+    pub const fn default_policy(self) -> AwardPolicy {
+        match self {
+            TerminationType::Art80Dismissal | TerminationType::Probation => AwardPolicy::None,
+            TerminationType::Resignation => AwardPolicy::ResignationTiers,
+            _ => AwardPolicy::Full,
         }
     }
 
@@ -139,14 +172,7 @@ pub struct EosRules {
 pub fn default_rules() -> EosRules {
     let awards = TerminationType::ALL
         .into_iter()
-        .map(|t| {
-            let policy = match t {
-                TerminationType::Art80Dismissal => AwardPolicy::None,
-                TerminationType::Resignation => AwardPolicy::ResignationTiers,
-                _ => AwardPolicy::Full,
-            };
-            (t, policy)
-        })
+        .map(|t| (t, t.default_policy()))
         .collect();
     EosRules {
         days_per_year: 365,
@@ -197,6 +223,21 @@ pub fn default_rules() -> EosRules {
 }
 
 impl EosRules {
+    /// Gives every termination type this version does not name the law's policy
+    /// ([`TerminationType::default_policy`]) and returns the types added. Versions written before
+    /// T-0152 name 8 of the 13 types; whoever adds a type must have it verified
+    /// (`needs_verification`), because the company never chose it.
+    pub fn complete_awards(&mut self) -> Vec<TerminationType> {
+        let missing: Vec<TerminationType> = TerminationType::ALL
+            .into_iter()
+            .filter(|t| !self.awards.contains_key(t))
+            .collect();
+        for t in &missing {
+            self.awards.insert(*t, t.default_policy());
+        }
+        missing
+    }
+
     /// Every problem of this version (empty = valid).
     pub fn problems(&self) -> Vec<FieldProblem> {
         let mut problems = Vec::new();
@@ -401,7 +442,7 @@ pub fn calculate(rules: &EosRules, input: &EosInput) -> EosResult {
         .awards
         .get(&input.termination)
         .copied()
-        .unwrap_or(AwardPolicy::Full);
+        .unwrap_or(input.termination.default_policy());
     let fraction = fraction_for(rules, policy, days);
     let award = mul_div(
         i128::from(full_award),
@@ -686,5 +727,53 @@ mod tests {
         );
         let back: EosRules = serde_json::from_value(json).unwrap();
         assert_eq!(back, rules);
+    }
+
+    /// T-0152 R4: the five new settlement types and their award.
+    #[test]
+    fn the_new_types_follow_the_law() {
+        let rules = default_rules();
+        for (t, award) in [
+            (TerminationType::ResignationArt87, 650_000),
+            (TerminationType::Art77Unlawful, 650_000),
+            (TerminationType::MutualAgreement, 650_000),
+            (TerminationType::Closure, 650_000),
+            (TerminationType::Probation, 0),
+        ] {
+            assert_eq!(calculate(&rules, &input(365, t)).award, award, "{t:?}");
+        }
+        let probation = calculate(&rules, &input(80, TerminationType::Probation));
+        assert!(probation.lines.iter().any(|l| l.code == "NO_AWARD"));
+        let json = serde_json::to_value(&rules).unwrap();
+        assert_eq!(json["awards"]["RESIGNATION_ART_87"], "FULL");
+        assert_eq!(json["awards"]["ART_77_UNLAWFUL"], "FULL");
+        assert_eq!(json["awards"]["PROBATION"], "NONE");
+        for t in TerminationType::ALL {
+            assert_eq!(TerminationType::from_db(t.db_value()), Some(t));
+        }
+    }
+
+    /// A version stored before T-0152 names 8 types: the others get the law's policy, also when
+    /// the arithmetic reads a version that was never completed (probation never pays the award).
+    #[test]
+    fn an_older_version_is_completed_with_the_law() {
+        let mut old = default_rules();
+        for t in [
+            TerminationType::ResignationArt87,
+            TerminationType::Art77Unlawful,
+            TerminationType::Probation,
+            TerminationType::MutualAgreement,
+            TerminationType::Closure,
+        ] {
+            old.awards.remove(&t);
+        }
+        assert_eq!(
+            calculate(&old, &input(365, TerminationType::Probation)).award,
+            0
+        );
+        let added = old.complete_awards();
+        assert_eq!(added.len(), 5);
+        assert_eq!(old, default_rules());
+        assert!(old.complete_awards().is_empty());
     }
 }

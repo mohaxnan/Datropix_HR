@@ -12,6 +12,9 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-23 T-0152 S1 PR #596 final round: main 3888e347 merged in (TENANT_TABLES 117 counted), AREA 0074 row after 0073,
+  static-scan fix in `exit_cases::load`. LESSON: the I-SQL-10 scan refuses `sqlx::query(var)` even when `var` is chosen from
+  two `concat!`s; use UPPER_CASE consts and one `sqlx::query(CONST)` per branch.
 - 2026-12-22 PAUSED (Owner): T-0247 S1 PR #620 head c785f7fe, CI rust+node pending; next = read CI, green -> card to review/ (claude-security), red -> fix. Trap: a test Leave without `with_pay_runs` makes cancel preview answer Internal.
 - 2026-12-22 T-0247 S1 (branch task/T-0247-s1, worktree `.claude/worktrees/be-t0247`, no migration): ONE rule `leave::privacy`
   (`PrivateLeave::load` = private codes, ANY version private, one query; `sees` = own employee or `holds_on(PAPER_OPEN)`, cached per
@@ -60,6 +63,12 @@
   or `payroll.run.read` holders covering him (ID/PERSONAL → `people.personal.read`); else 404 on get/pdf, hidden in list.
   Download audit carries field_classes. CONFLICT with T-0176 L4 wording (people.employee.read / 403) flagged. DB tests not run
   locally (Docker down, disk ~12 GB) — CI. LESSON: clippy alone took 40 min with CARGO_INCREMENTAL=0 on the shared target.
+- 2026-12-21 IN REVIEW T-0152 S1 exit case (branch task/T-0152-s1-exit-case, worktree `.claude/worktrees/t0152-s1`, migration 0074 after
+  0070–0073, claude-db sign-off needed): `eos::exit_rules` (pure; Q-E1..Q-E5 = named constants), `eos::exit_cases` (services),
+  5 new TerminationTypes (`default_policy`, `complete_awards` on read), `access::roles::is_only_active_owner`. Link case→settlement
+  lives only in `eos_settlements.exit_case_id`. Contract section written by hand (no local dump: disk); CI proves it.
+  LESSONS: with many agents on one target dir, a check waits minutes on the lock: commit first, compile once, let CI do the rest;
+  `ErrorCode` is `ValidationFailed`, not `Validation`; a trigger that demands `version + 1` also binds every FK probe UPDATE.
 - 2026-12-21 IN REVIEW T-0239 slice 1 (branch task/T-0239-employee-list, worktree `.claude/worktrees/t0239`, migration 0070,
   SQL hash `19a0d241d61583bf`, claude-db sign-off needed). `people::employee_list` = THE registry (columns + need + sort kind,
   states, filter enums, `EmployeeListParams` = query = stored view filters); `employees::filtered!` = one filter SQL for list,
@@ -1259,3 +1268,6 @@
   covering the subject) + `approvals::requests::is_decider` for "a right to the request" of any step kind. Out-of-reach
   reads → 404 via mapping require_on_employee's Forbidden after the any-scope grants check. Contract is hand-written;
   `contract:check --server-json` lets me dump the server doc with `-j 1` myself.
+- 2026-12-21 T-0152 S1 follow-up: a new permission code needs Arabic + English labels in `packages/i18n/locales/*/roles.json`
+  (web test reads catalog.rs); a widened enum used as `propertyNames` (EosRules.awards) is a second place in the contract;
+  tables with a version trigger need the isolation sql3 VERSION_GUARDED list. Run `cargo fmt --all` before every push.

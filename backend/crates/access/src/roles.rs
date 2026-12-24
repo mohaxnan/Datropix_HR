@@ -588,21 +588,60 @@ pub async fn lock_owner_set(tx: &mut TenantTx) -> Result<(), AppError> {
     Ok(())
 }
 
+/// SQL condition over the owner membership `m`: its person has an exit case under way (DRAFT or
+/// IN_PROGRESS, T-0152). Such an owner is leaving and does not keep the company owned (security
+/// review s596-1): two owners cannot confirm each other out, nor remove each other's owner role.
+macro_rules! leaving_owner {
+    () => {
+        "EXISTS (SELECT 1 FROM employees e \
+         JOIN exit_cases ec ON ec.tenant_id = e.tenant_id AND ec.employee_id = e.id \
+         WHERE e.tenant_id = m.tenant_id AND e.membership_id = m.id \
+           AND ec.status IN ('DRAFT', 'IN_PROGRESS'))"
+    };
+}
+
 /// Active memberships holding the owner role over the whole company (scope ALL), not counting
-/// assignment `except` (fresh snapshot: call after [`lock_owner_set`]).
+/// assignment `except` nor owners who are leaving (fresh snapshot: call after [`lock_owner_set`]).
 async fn active_owners_except(tx: &mut TenantTx, except: Uuid) -> Result<i64, AppError> {
-    sqlx::query_scalar(
+    sqlx::query_scalar(concat!(
         "SELECT count(*) FROM membership_roles mr \
          JOIN user_memberships m ON m.tenant_id = mr.tenant_id AND m.id = mr.membership_id \
          WHERE mr.tenant_id = $1 AND mr.role_code = $2 AND mr.scope = 'ALL' \
-           AND m.status = 'active' AND mr.id <> $3",
-    )
+           AND m.status = 'active' AND mr.id <> $3 AND NOT ",
+        leaving_owner!(),
+    ))
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(DefaultRole::Owner.code())
     .bind(except)
     .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("count owners"))
+}
+
+/// True when `membership_id` holds the owner role over the whole company and no other active
+/// membership that is not itself leaving (see `leaving_owner!`) does (T-0152 R11: such a person
+/// cannot be let go before another holds it). Call [`lock_owner_set`] first when the answer guards
+/// a change.
+pub async fn is_only_active_owner(
+    tx: &mut TenantTx,
+    membership_id: Uuid,
+) -> Result<bool, AppError> {
+    let (his, others): (bool, bool) = sqlx::query_as(concat!(
+        "SELECT coalesce(bool_or(mr.membership_id = $3), false), \
+                coalesce(bool_or(mr.membership_id <> $3 AND NOT ",
+        leaving_owner!(),
+        "), false) \
+         FROM membership_roles mr \
+         JOIN user_memberships m ON m.tenant_id = mr.tenant_id AND m.id = mr.membership_id \
+         WHERE mr.tenant_id = $1 AND mr.role_code = $2 AND mr.scope = 'ALL' AND m.status = 'active'",
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(DefaultRole::Owner.code())
+    .bind(membership_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("count owners"))?;
+    Ok(his && !others)
 }
 
 /// A role row.

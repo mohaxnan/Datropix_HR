@@ -412,8 +412,10 @@ pub(crate) async fn rules_on(
     .await
     .map_err(query_failed("read eos rules"))?;
     let (from, value, verify) = row.ok_or_else(AppError::internal)?;
-    let rules: EosRules = serde_json::from_value(value).map_err(|_| AppError::internal())?;
-    Ok((from, rules, verify))
+    let mut rules: EosRules = serde_json::from_value(value).map_err(|_| AppError::internal())?;
+    // T-0152: a version written before a termination type existed reads with the law's policy, flagged.
+    let completed = !rules.complete_awards().is_empty();
+    Ok((from, rules, verify || completed))
 }
 
 /// The settlement of `employee_id` ending on `last_day` (no permission check, no write).
@@ -574,7 +576,7 @@ fn check_note(note: Option<&str>) -> Result<Option<&str>, AppError> {
     Ok(note)
 }
 
-fn amounts(s: &Settlement) -> serde_json::Value {
+pub(crate) fn amounts(s: &Settlement) -> serde_json::Value {
     json!({
         "employee_id": s.employee_id, "termination_type": s.termination_type,
         "last_working_day": s.last_working_day, "status": s.status, "service_days": s.service_days,
@@ -690,7 +692,7 @@ pub async fn recalculate(
     Ok(after)
 }
 
-async fn recalculate_in(
+pub(crate) async fn recalculate_in(
     tx: &mut TenantTx,
     current: &Settlement,
     termination: TerminationType,
@@ -767,7 +769,7 @@ async fn recalculate_with(
 }
 
 /// The settlement row-locked (404), 409 NOT_DRAFT unless DRAFT.
-async fn lock_draft(tx: &mut TenantTx, id: Uuid) -> Result<Settlement, AppError> {
+pub(crate) async fn lock_draft(tx: &mut TenantTx, id: Uuid) -> Result<Settlement, AppError> {
     sqlx::query("SELECT id FROM eos_settlements WHERE tenant_id = $1 AND id = $2 FOR UPDATE")
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(id)
@@ -783,6 +785,81 @@ async fn lock_draft(tx: &mut TenantTx, id: Uuid) -> Result<Settlement, AppError>
         ));
     }
     Ok(current)
+}
+
+// --- for the exit case (T-0152) -----------------------------------------------------------------
+
+/// The employee's open (not cancelled) settlement, row-locked: its id, status and exit case.
+pub(crate) async fn lock_open_of(
+    tx: &mut TenantTx,
+    employee_id: Uuid,
+) -> Result<Option<(Uuid, SettlementStatus, Option<Uuid>)>, AppError> {
+    let row: Option<(Uuid, String, Option<Uuid>)> = sqlx::query_as(
+        "SELECT id, status, exit_case_id FROM eos_settlements WHERE tenant_id = $1 AND employee_id = $2 \
+         AND status <> 'CANCELLED' FOR UPDATE",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("lock open settlement"))?;
+    row.map(|(id, status, case)| {
+        SettlementStatus::from_db(&status)
+            .map(|status| (id, status, case))
+            .ok_or_else(AppError::internal)
+    })
+    .transpose()
+}
+
+/// The settlement an exit case made (the open one first, else the latest): id and status.
+pub(crate) async fn of_exit_case(
+    tx: &mut TenantTx,
+    case_id: Uuid,
+) -> Result<Option<(Uuid, SettlementStatus)>, AppError> {
+    let row: Option<(Uuid, String)> = sqlx::query_as(
+        "SELECT id, status FROM eos_settlements WHERE tenant_id = $1 AND exit_case_id = $2 \
+         ORDER BY (status <> 'CANCELLED') DESC, created_at DESC, id DESC LIMIT 1",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(case_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("read settlement of exit case"))?;
+    row.map(|(id, status)| {
+        SettlementStatus::from_db(&status)
+            .map(|status| (id, status))
+            .ok_or_else(AppError::internal)
+    })
+    .transpose()
+}
+
+/// Ties a DRAFT settlement to the exit case that made or adopted it.
+pub(crate) async fn link_exit_case(
+    tx: &mut TenantTx,
+    settlement_id: Uuid,
+    case_id: Uuid,
+) -> Result<(), AppError> {
+    sqlx::query("UPDATE eos_settlements SET exit_case_id = $3 WHERE tenant_id = $1 AND id = $2")
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(settlement_id)
+        .bind(case_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(query_failed("link settlement to exit case"))?;
+    Ok(())
+}
+
+/// Cancels a DRAFT settlement in the caller's transaction (the exit case was cancelled).
+pub(crate) async fn cancel_draft_in(tx: &mut TenantTx, id: Uuid) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE eos_settlements SET status = 'CANCELLED' WHERE tenant_id = $1 AND id = $2 AND status = 'DRAFT'",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("cancel settlement of exit case"))?;
+    Ok(())
 }
 
 // --- submit / cancel ----------------------------------------------------------------------------
@@ -1254,11 +1331,15 @@ async fn rule_versions(tx: &mut TenantTx) -> Result<Vec<EosRulesVersion>, AppErr
     .map_err(query_failed("list eos rules"))?;
     rows.into_iter()
         .map(|(id, from, rules, verify, created)| {
+            let mut rules: EosRules =
+                serde_json::from_value(rules).map_err(|_| AppError::internal())?;
+            // T-0152: a version written before a termination type existed reads with the law's policy.
+            let completed = !rules.complete_awards().is_empty();
             Ok(EosRulesVersion {
                 id,
                 effective_from: CivilDate::from_naive(from),
-                rules: serde_json::from_value(rules).map_err(|_| AppError::internal())?,
-                needs_verification: verify,
+                rules,
+                needs_verification: verify || completed,
                 created_at: Timestamp::from_datetime(created),
             })
         })
@@ -1266,14 +1347,19 @@ async fn rule_versions(tx: &mut TenantTx) -> Result<Vec<EosRulesVersion>, AppErr
 }
 
 /// Needs `eos.rule.manage`. 400 invalid rules; 409 DUPLICATE when a version already starts on
-/// that date. A version written by a person is not flagged for verification. Audited.
+/// that date. A version written by a person is not flagged for verification, unless it left out a
+/// termination type (completed with the law's policy, T-0152). Audited.
 pub async fn create_rules_version(
     module: &Eos,
     caller: &Caller<'_>,
     meta: &RequestMeta,
     input: &EosRulesInput,
 ) -> Result<EosRulesVersion, AppError> {
-    let problems = input.rules.problems();
+    // T-0152: a client that does not know every termination type yet sends fewer; the law's policy
+    // completes them and the version stays flagged for verification.
+    let mut rules = input.rules.clone();
+    let completed = !rules.complete_awards().is_empty();
+    let problems = rules.problems();
     if !problems.is_empty() {
         return Err(AppError::validation(
             problems
@@ -1288,14 +1374,15 @@ pub async fn create_rules_version(
         .await?;
     caller.require(&mut tx, RULE_MANAGE).await?;
     ensure_setup(&mut tx).await?;
-    let rules = serde_json::to_value(&input.rules).map_err(|_| AppError::internal())?;
+    let rules = serde_json::to_value(&rules).map_err(|_| AppError::internal())?;
     let id: Option<Uuid> = sqlx::query_scalar(
-        "INSERT INTO eos_rules (tenant_id, effective_from, rules, needs_verification) VALUES ($1, $2, $3, false) \
+        "INSERT INTO eos_rules (tenant_id, effective_from, rules, needs_verification) VALUES ($1, $2, $3, $4) \
          ON CONFLICT (tenant_id, effective_from) DO NOTHING RETURNING id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(input.effective_from.as_naive())
     .bind(&rules)
+    .bind(completed)
     .fetch_optional(&mut *tx)
     .await
     .map_err(query_failed("insert eos rules"))?;

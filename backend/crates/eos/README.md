@@ -8,7 +8,9 @@ End-of-service settlements per Saudi Labour Law, as DATA-driven rules.
     by days (`days_per_year` 365);
   - Art. 85 resignation fractions: < 2 y → 0, 2–5 y → 1/3, 5–10 y → 2/3, ≥ 10 y → full;
   - award policy per termination type: CONTRACT_END, EMPLOYER_TERMINATION, ART_81_EMPLOYEE_EXIT, RETIREMENT,
-    DEATH, FORCE_MAJEURE → FULL; ART_80_DISMISSAL → NONE; RESIGNATION → RESIGNATION_TIERS;
+    DEATH, FORCE_MAJEURE, and since T-0152 RESIGNATION_ART_87, ART_77_UNLAWFUL, MUTUAL_AGREEMENT, CLOSURE → FULL;
+    ART_80_DISMISSAL, PROBATION → NONE; RESIGNATION → RESIGNATION_TIERS (`TerminationType::default_policy`). A
+    version stored before a type existed is completed with that policy when read and flagged `needs_verification`;
   - wage base = the last contract's BASIC + HOUSING (configurable `wage_components`);
   - Art. 111 leave encashment: unused ANNUAL balance on the last working day × (BASIC + HOUSING + OTHER) / 30
     (configurable `leave_wage_components`, `leave_days_per_month`).
@@ -21,3 +23,18 @@ End-of-service settlements per Saudi Labour Law, as DATA-driven rules.
 
 Data comes only through `people::payroll` (contract), `leave::payroll::annual_available_x100` and
 `loans::settlement`.
+
+## Exit cases (T-0152 slice 1, migration 0074)
+
+- `exit_rules` (pure): the 13 legal reasons (who may end it, the articles, who owes notice, the settlement type),
+  notice (Art. 75: 30 days from the employee, 60 from the employer, none on a fixed term; a longer contract
+  notice), shortfall (Art. 76), payment deadline (Art. 88), resignation dates (Art. 79 bis), the input and
+  confirmation checks and the warnings. Every open legal question (Q-E1..Q-E5) is one named constant there.
+- `exit_cases` (`/v1/eos/exit-cases`, `/v1/people/employees/{id}/exit-case`; `eos.exit.read`, `eos.exit.manage`):
+  create / list / get / patch / confirm / cancel; one open case per employee; confirm makes the settlement DRAFT
+  with the reason's type and `exit_case_id` (or takes over the employee's open DRAFT), refuses the company's only
+  owner (409 LAST_ADMIN) and an Art. 80 dismissal without the objection date; a moved last day recalculates the
+  DRAFT; cancel cancels the DRAFT. History in `exit_case_events`, free texts never in history, audit or logs.
+- Later slices: notice / Art. 77 lines and the payment record (S2), clearance gate (S3), access and handover on the
+  last day (S4), leaver sheet (S5).
+

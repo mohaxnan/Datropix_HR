@@ -20,6 +20,16 @@ export const TERMINATION_TYPES = [
   'ART_80_DISMISSAL',
 ] as const satisfies readonly TerminationType[];
 
+/** Every value the server accepts: the calculator's list plus the types an exit case gives (T-0152). */
+export const ALL_TERMINATION_TYPES: readonly TerminationType[] = [
+  ...TERMINATION_TYPES,
+  'RESIGNATION_ART_87',
+  'ART_77_UNLAWFUL',
+  'PROBATION',
+  'MUTUAL_AGREEMENT',
+  'CLOSURE',
+];
+
 export type SettlementStatus = Schemas['SettlementStatus'];
 export type ServicePeriod = Schemas['ServicePeriod'];
 export type EosLine = Schemas['EosLine'];

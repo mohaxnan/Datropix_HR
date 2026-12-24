@@ -1,7 +1,7 @@
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { calculateSettlement } from '@/modules/eos/eosModel';
 import {
-  TERMINATION_TYPES,
+  ALL_TERMINATION_TYPES,
   type CustodyCharge,
   type CustodyItem,
   type RecalculateInput,
@@ -89,7 +89,7 @@ function employeeOf(db: EosDb, id: string) {
 function compute(db: EosDb, input: Pick<SettlementInput, 'employee_id' | 'termination_type' | 'last_working_day'>, settlementId?: string) {
   const { index, employee } = employeeOf(db, input.employee_id);
   if (!employee) throw new Invalid([{ field: 'employee_id', code: 'NOT_FOUND' }]);
-  if (!TERMINATION_TYPES.includes(input.termination_type)) throw new Invalid([{ field: 'termination_type', code: 'INVALID_VALUE' }]);
+  if (!ALL_TERMINATION_TYPES.includes(input.termination_type)) throw new Invalid([{ field: 'termination_type', code: 'INVALID_VALUE' }]);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.last_working_day ?? '')) throw new Invalid([{ field: 'last_working_day', code: 'INVALID_FORMAT' }]);
   if (input.last_working_day < employee.hire_date) throw new Invalid([{ field: 'last_working_day', code: 'BEFORE_HIRE_DATE' }]);
   const contracts = db.loans.people.contracts.get(employee.id) ?? [];
