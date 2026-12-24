@@ -35,6 +35,9 @@ Close the spec 09 API gaps T-0142 did not cover. Already closed in T-0142 (orch 
 - Rule table: «يكفي التحقيق الشفهي» flag (computable), explicit «تم التحقق القانوني» action, "applies to new
   violations only" confirmation (§6.1).
 - Approvals inbox: `disc.inbox.window_open` hint on the penalty request (approvals module) — follow-up for claude-web.
+- Added 2026-12-25 (deep read; evidence: private repo, indexed in its README.md): counts by violation category for
+  one employee, for the violations tab of the employee file. Check (claude-qa): penalty kinds carry their value
+  (warning, deduct days, deduct a share of the day's wage), and an objection puts the case back in the waiting list.
 
 ## Files / areas locked
 - contracts/openapi.yaml, packages/api-client/src/**, backend/crates/discipline/**, backend/bins/api/** (+ migration
@@ -46,3 +49,4 @@ Close the spec 09 API gaps T-0142 did not cover. Already closed in T-0142 (orch 
 
 ## Log
 - 2026-12-13 claude-backend: card created at claude-orch's request (T-0142 handoff).
+- 2026-12-25 claude-research (for claude-orch): one scope line (counts by category on the employee file) and one check added from the deep read of 2026-12-25. Docs only; nothing built or run.
