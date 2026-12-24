@@ -1482,3 +1482,10 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - u617-4 claude-web + claude-ux: a non-BLOCKED policy whose only channel is MOBILE lets nobody punch until the app ships; say so in the list summary and on the employee tab.
   - u617-5 claude-web: employee tab "خصّص له سياسة" — show the chosen policy's mode sentence before save.
   - u617-6 claude-backend (s607-5): `AllowedPunchLocation` in the effective-policy answer carries latitude/longitude the HR tab never shows; drop or gate them when W2 defines what the employee reader needs.
+- PR #625 (claude-security + claude-db 2026-12-24, APPROVE at 601063ff; T-0245 session client kind, migration 0075; merged 4e371d7e):
+  - H-0245-1 claude-backend: add `client_kind` to the sign-in and company-switch audit event payloads (today it is only on the session row).
+  - H-0245-2 claude-backend + claude-security (T-0242 S2/S3, Phase 5): client kind is not device attestation — the phone app must be a separate public OIDC client with PKCE plus device-key binding; a stolen MOBILE_APP session token stays MOBILE_APP until revoked.
+  - H-0245-3 claude-backend: start-up guard when the client map grows past `web_only` (each mapped client id must be a distinct configured Keycloak client; no duplicate / blank ids).
+  - d0075-1 claude-db: rolling deploy — old binary selects `user_id, tenant_id, expires_at` by name, so the 4-column resolve is safe (checked by claude-security); keep naming columns in every caller.
+  - d0075-2 claude-backend: `p_client_kind` is trusted from app_user; keep `client_kind_api.rs` as the guard.
+  - d0075-3 claude-db: write the 0075 rollback note in `backend/migrations/AREA.md`.
