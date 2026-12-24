@@ -97,7 +97,12 @@ impl Env {
     /// `POST /v1/auth/login`, the fake Keycloak page, then `POST /v1/auth/callback`.
     async fn callback(&self, subject: &str) -> Response<Body> {
         let response = self
-            .call(post("/v1/auth/login", json!({ "purpose": "LOGIN" }), "", None))
+            .call(post(
+                "/v1/auth/login",
+                json!({ "purpose": "LOGIN" }),
+                "",
+                None,
+            ))
             .await;
         assert_eq!(response.status(), StatusCode::OK);
         let pre_session = set_cookie(&response, identity::PRE_SESSION_COOKIE).unwrap();

@@ -197,7 +197,13 @@ mod tests {
     fn client_kinds_answer_only_configured_client_ids_exactly() {
         let web = ClientKinds::web_only("datropix-api");
         assert_eq!(web.kind_of("datropix-api"), Some(ClientKind::Web));
-        for unknown in ["", "datropix-app", "Datropix-api", "datropix-api ", "datropix"] {
+        for unknown in [
+            "",
+            "datropix-app",
+            "Datropix-api",
+            "datropix-api ",
+            "datropix",
+        ] {
             assert_eq!(web.kind_of(unknown), None, "{unknown:?}");
         }
         let both = ClientKinds::new([

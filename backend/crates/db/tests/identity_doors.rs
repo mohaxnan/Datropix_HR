@@ -1354,13 +1354,11 @@ async fn a_session_keeps_the_client_kind_it_was_created_with() {
     let kind_of = |token: Vec<u8>| {
         let pool = w.user_pool.clone();
         async move {
-            sqlx::query_scalar::<_, String>(
-                "SELECT client_kind FROM auth_resolve_session($1)",
-            )
-            .bind(token)
-            .fetch_optional(&pool)
-            .await
-            .unwrap()
+            sqlx::query_scalar::<_, String>("SELECT client_kind FROM auth_resolve_session($1)")
+                .bind(token)
+                .fetch_optional(&pool)
+                .await
+                .unwrap()
         }
     };
 
@@ -1404,7 +1402,11 @@ async fn a_session_keeps_the_client_kind_it_was_created_with() {
     assert_eq!(kind_of(old_caller).await.as_deref(), Some("WEB"));
 
     // Anything else is refused by the CHECK / NOT NULL, and no row is written.
-    for (kind, state) in [(Some("TABLET"), "23514"), (Some("web"), "23514"), (None, "23502")] {
+    for (kind, state) in [
+        (Some("TABLET"), "23514"),
+        (Some("web"), "23514"),
+        (None, "23502"),
+    ] {
         let token = secret();
         let error = sqlx::query(create)
             .bind(ISS)

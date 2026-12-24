@@ -1125,6 +1125,11 @@
 - Lesson (s383-9): a CSS selector LIST in `querySelector` matches in document order, not in list order.
 
 ## 8. Messages from orch
+- 2026-12-21 — T-0245 session client kind (migration 0075, after 0070–0074): handlers read `api::auth::SessionClient`
+  (from `CurrentSession.client_kind`, never from a request); `IdentityConfig.client_kinds` maps client id → kind, unknown
+  → sign-in refused. Disk rules: CARGO_INCREMENTAL=0 (`--config build.incremental=false`), shared target
+  `.claude/worktrees/t0239/backend/target`, stop below 8 GB, only fmt + clippy locally, CI runs tests; never
+  `gh pr update-branch`, merge main locally. Lesson: concurrent builds in a shared target can leave invalid metadata.
 - 2026-12-12 — extend T-0136 / PR #353: block self-record + self-cancel of one's own penalty on every path
   (generic guard in approvals if none exists, leave/loans cancel unchanged), web codes AR+EN, DB tests, merge
   main, one push, wait for green ci-gate, do not merge, report head SHA.
