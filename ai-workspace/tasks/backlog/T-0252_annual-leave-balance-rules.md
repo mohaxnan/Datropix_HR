@@ -41,6 +41,10 @@ The legal minimum (21 / 30 days) can never be undercut. This card takes over T-0
 ### S4 — balance breakdown
 - Balance view (employee, manager, HR): opening balance with its date, earned to date, taken, reserved by pending and
   approved future requests, available now, projected at year end.
+- Added 2026-12-25 (P2, display): on the employee file the balance cards are annual and sick (sick with the days left
+  in each pay tier); the other leave types are shown in the request form, each with its own limit and what is left of it.
+- Added 2026-12-25: the breakdown also shows days booked in this balance year and in the next, and the date the
+  balance year ends.
 
 ### S5 — unpaid leave reduces accrual (blocked on the legal answer, Q9)
 - Setting: threshold in days, mode (whole period or days above the threshold), and which leave types count. Not built
@@ -77,3 +81,4 @@ The legal minimum (21 / 30 days) can never be undercut. This card takes over T-0
 
 ## Log
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-06). Nothing built or run.
+- 2026-12-25 claude-research (for claude-orch): S4 gained the file balance cards and the booked-this-year / next-year figures (deep read of 2026-12-25). Docs only; nothing built or run.

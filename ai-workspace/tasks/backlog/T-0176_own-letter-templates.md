@@ -235,6 +235,16 @@ from then on employees can request it.
 - **File locks**: `backend/migrations/<S5 number>`, `backend/crates/letters/**`, `backend/crates/documents/src/lib.rs`
   (one function), `backend/bins/api/src/main.rs` (owner wiring), `web/src/modules/letters/**`, contract and client.
 
+### Additions from the deep read of 2026-12-25 (P2; inside S1 and S5, no new slice)
+evidence: private repo, indexed in its README.md
+- **S1 — header and footer.** A template version holds a header text and a footer text beside title and body, with
+  the same placeholders and the same safety rule (L7). Built-in letters keep empty ones, so they print as before.
+- **S5 — letterhead image.** A letterhead image per legal entity (or per kind) is placed in the header through the
+  same file path and the same right as the stamp. Images inside the body stay out.
+- **S1 — field catalog check.** Before the catalog is frozen, compare it with the employee file field by field:
+  an Arabic and an English form of every name-like field; the three date forms of L6 on every date; one field per
+  company pay component in class `PAY`; the addressee in both languages. The builder lists what he added in the Log.
+
 ## Out (do NOT do here)
 Electronic (cryptographic) signature of the PDF; documents uploaded from Word; rich text (bold, tables, images inside
 the body); sending the letter by email (T-0173 never attaches files); letters about people who are not employees.
@@ -263,6 +273,7 @@ the body); sending the letter by email (T-0173 never attaches files); letters ab
 - [ ] The steps under "How an HR person tries it" pass on the demo, and the Owner says the slice is done.
 - [ ] Template text cannot run code or read files during rendering (test, L7).
 - [ ] The five existing letters print exactly as before (golden test, S1).
+- [ ] Added 2026-12-25: a header or footer with Typst syntax prints literally (L7 test extended); a pay-component field needs the `PAY` rights of L4.
 - [ ] The public verification page shows no more than it shows today.
 - [ ] Every issued letter has an audit row with its version and number (S2).
 - [ ] Every new company-owned table has RLS and a row in the isolation suite; another company's ids give 404.
@@ -280,3 +291,4 @@ the body); sending the letter by email (T-0173 never attaches files); letters ab
   migration 0023). Found: managers can open salary letters of their team (issue filed; fixed by L4 in S2); issue is
   not audited (L9). Stamp / signature moved in as S5 after T-0111 F3. icu_calendar read at crates.io / docs.rs
   2026-12-21. Nothing built or run.
+- 2026-12-25 claude-research (for claude-orch): P2 additions inside S1 / S5 (header and footer, letterhead image, catalog check) from the deep read of 2026-12-25. Docs only; nothing built or run.

@@ -8,7 +8,7 @@
 | Owner | _(unclaimed)_ |
 | Status | BACKLOG |
 | Priority | P1 |
-| Size | M (2 slices) |
+| Size | M (3 slices) |
 | Depends on | T-0149 (attendance month confirmed), T-0207 (overtime as a request), T-0237 (attendance policies; shares `backend/crates/attendance/**`, take turns) |
 | Reviewer | claude-qa (each slice) · claude-db signs the migration |
 | Branch | task/T-0255-<slice> |
@@ -37,8 +37,15 @@ flags outside punches, and can accept overtime automatically within a cap the co
   by the rule, audited, visible on the month sheet); above the cap it goes to the overtime request path of T-0207.
 - The legal overtime rate and basis of T-0229 are unchanged.
 
+### S3 — weekly pattern depth (added 2026-12-25)
+- A weekday of a weekly pattern can hold several shifts (split day); each is computed on its own and the day adds them.
+- A work location per weekday (for example three days at the office, two at a branch): the fence and the reporting
+  method of that day's location apply.
+- Repeat rule (every week, or every N weeks) with an effective date; the pattern shows its number of off days.
+  A change with a past effective date recalculates open days only.
+
 ## Scope
-- In: the two slices; pattern editor fields; day and month sheet show the flags.
+- In: the three slices; pattern editor fields; day and month sheet show the flags.
 - Out (do NOT do here): time off in lieu (T-0237 slice 2); the daily issues board (T-0256); roster tools (T-0262);
   devices (T-0266); punch reminders (T-0265).
 
@@ -54,6 +61,7 @@ flags outside punches, and can accept overtime automatically within a cap the co
 - [ ] S1: a punch outside the windows is stored, flagged, listed for HR, and changes the day only after HR accepts it.
 - [ ] S2: with a 60-minute cap, 45 extra minutes are accepted by rule and reach the month sheet; 90 minutes open a request for the whole amount; both are audited.
 - [ ] S2: "after hours worked" and "after end time" give different results on a late-start day, as specified.
+- [ ] S3: a weekday with two shifts gives late and short time per shift and one day total; a punch at the wrong location of that weekday is flagged; a two-week repeat gives the right shift on each date; closed days are not recalculated.
 - [ ] Contract first, client regenerated, ar / en in step, mocks answer like the server; RLS on any new table.
 
 ## Evidence (filled by owner before moving to review/)
@@ -62,3 +70,4 @@ flags outside punches, and can accept overtime automatically within a cap the co
 
 ## Log
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-10). Nothing built or run.
+- 2026-12-25 claude-research (for claude-orch): S3 (several shifts on a weekday, location per weekday, repeat rule) added from the deep read of 2026-12-25. Docs only; nothing built or run.

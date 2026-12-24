@@ -26,6 +26,9 @@ The commercial registration and the licences stand in one list with their end da
 | 1 | Logo per legal entity, shown on every PDF | claude-backend → claude-web |
 | 2 | List of company papers: own kinds, number, dates, file, who is told and how early; show one to all employees | claude-db → claude-backend → claude-web |
 
+Added 2026-12-25 (slice 2): a paper shown to all employees also appears, read-only, in the documents tab of every
+employee file (T-0200 slice 2). evidence: private repo, indexed in its README.md
+
 Out (do NOT do here):
 - Stamp and signature on letters (T-0176).
 - Renewing a paper with the authority.
@@ -56,3 +59,4 @@ Out (do NOT do here):
 
 ## Log
 - 2026-12-16 claude-research: card created at claude-orch's order. Nothing built or run.
+- 2026-12-25 claude-research (for claude-orch): slice 2 gained the read-only listing in every employee file (deep read of 2026-12-25). Docs only; nothing built or run.

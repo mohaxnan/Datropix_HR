@@ -8,7 +8,7 @@
 | Owner | _(unclaimed)_ |
 | Status | BACKLOG |
 | Priority | P1 (S5 is P2) |
-| Size | L (5 slices) |
+| Size | L (6 slices) |
 | Depends on | T-0200 (employee file), T-0240 (groups slice 2), T-0242 (work locations and fences); S3 after T-0211 (contract type); S5 after T-0244 S8 |
 | Reviewer | claude-qa (each slice) · claude-db signs each migration |
 | Branch | task/T-0249-<slice>, for example task/T-0249-s1-units-grades |
@@ -49,8 +49,17 @@ on an employee file, shown as a list column, filtered on, and (after T-0260) use
 - A supplied worker's line in the pay run can carry the supplier's fee; the run summary shows a total per supply company.
 - Depends on S3 and T-0244 S8.
 
+### S6 — probation policies and cost types (added 2026-12-25)
+- Catalogue "probation policies": name ar / en, length in days, counted as calendar days or working days, exactly one
+  default, and the number of employees on each. A contract names its policy; the probation end date is worked out from
+  it. A length above the legal maximum (`knowledge/saudi-labor-rules.md`, probation rules) is refused with the rule.
+- A policy change applies to contracts made after it; running probations keep their dates. Read by the probation
+  decision of T-0211 and by "leave and probation" of T-0254 S3.
+- (P2) Catalogue "cost types" with a seeded starting list the company can change; used by the "what he costs the
+  company" records of T-0200 slice 5.
+
 ## Scope
-- In: the five slices above; audit of every catalogue change; ar / en names.
+- In: the six slices above; audit of every catalogue change; ar / en names.
 - Out (do NOT do here): group criteria on these catalogues (T-0260); a people chart (T-0263); cost centres and
   accounting dimensions (T-0267); settings that differ per legal entity.
 
@@ -67,6 +76,7 @@ on an employee file, shown as a list column, filtered on, and (after T-0260) use
 - [ ] S3: HR adds an employment type and a supply company and sets them on an employee; the legal contract type is unchanged.
 - [ ] S4: department headcount with sub-units is right on a three-level tree; a position in use refuses delete with a clear message.
 - [ ] S5: a pay run with supplied workers shows the fee per line and the total per supply company.
+- [ ] S6: two policies (90 calendar days, 60 working days) give the right end date for the same start date; a length over the legal maximum is refused; changing the default does not move a running probation; the count per policy is right.
 - [ ] Every new company-owned table has `tenant_id`, RLS and a row in the isolation suite; another company's ids give 404.
 - [ ] Contract first, client regenerated, ar / en in step, mocks answer like the server, phone width works; module README updated.
 - [ ] Every catalogue change is in the audit log.
@@ -77,3 +87,4 @@ on an employee file, shown as a list column, filtered on, and (after T-0260) use
 
 ## Log
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-09). Nothing built or run.
+- 2026-12-25 claude-research (for claude-orch): S6 (probation policies; cost types as P2) added from the deep read of 2026-12-25. Docs only; nothing built or run.
