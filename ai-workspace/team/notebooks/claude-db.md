@@ -394,3 +394,6 @@
 - 2026-12-22: 0073 statutory leave types (T-0178 S1, PR #592) SIGNED OFF by reading at c28707b2; stripped hash
   6e62fa44d771b539. No collision with 0071/0072. Backlog d0073-1..5. Private-code issue: DB-neutral, but new private
   types reach attendance unmasked until the attendance card lands. Builder must add the AREA.md row on rebase.
+- 2026-12-24: 0075 session client kind (T-0245, PR #625) SIGNED OFF by reading at 601063ff; stripped hash
+  ca1ca4d928d89788. Global sessions table (no RLS by design), TENANT_TABLES unchanged. Backlog d0075-1..3.
+  Lesson: the main checkout here can be far behind; grep migrations via `git show origin/main:`, not the working tree.
