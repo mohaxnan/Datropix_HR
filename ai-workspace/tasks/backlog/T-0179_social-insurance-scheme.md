@@ -34,6 +34,11 @@ Out (do NOT do here):
 | 2 | claude-backend | Contract · use the record in calculation · list of assumed schemes. |
 | 3 | claude-web | Field in the pay tab · warning on the run page. |
 
+Added 2026-12-25 (deep read; evidence: private repo, indexed in its README.md) — check in part 0 / part 1: the
+contribution rates are stored as dated rows per scheme and nationality group (employee share, employer share, valid
+from / to), so a change by the authority is a new row and closed months keep theirs. If they are constants in code
+today, part 1 adds the table.
+
 ## Files / areas locked
 - Hot spots, one card at a time: backend/migrations/<next, reserved by orch>, contracts/openapi.yaml, packages/api-client/src/**
 - backend/crates/payroll/**
@@ -67,3 +72,4 @@ Out (do NOT do here):
 
 ## Log
 - 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.
+- 2026-12-25 claude-research (for claude-orch): one check added (rates as dated rows) from the deep read of 2026-12-25. Docs only; nothing built or run.
