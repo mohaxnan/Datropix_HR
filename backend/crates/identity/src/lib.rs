@@ -26,7 +26,7 @@ pub mod store;
 #[cfg(feature = "test-util")]
 pub mod testing;
 
-pub use config::{ClientCredentials, ConfigProblem, IdentityConfig, Secret};
+pub use config::{ClientCredentials, ClientKinds, ConfigProblem, IdentityConfig, Secret};
 pub use service::{
     CallbackInput, CurrentSession, Identity, LoginStart, MembershipView, Outcome, Purpose,
     RequestInfo, SessionView, SignedIn,

@@ -225,12 +225,20 @@ impl Identity {
                 other => Refusal::Error(keycloak_unavailable(other)),
             })?;
         let now = self.clock.now();
+        // T-0245: the session's client kind comes from the client the ID token is checked against
+        // (`aud` / `azp`), never from the request; a client id without a configured kind opens
+        // nothing (fail closed).
+        let client_id = self.keycloak.client_id();
+        let Some(client_kind) = self.config.client_kinds.kind_of(client_id) else {
+            tracing::error!("sign-in refused: the login client has no configured client kind");
+            return Err(refused.into());
+        };
         let claims = id_token::validate(
             &self.keycloak,
             &id_token,
             &Expected {
                 issuer: self.keycloak.issuer(),
-                client_id: self.keycloak.client_id(),
+                client_id,
                 nonce: &state.nonce,
                 now,
             },
@@ -349,6 +357,7 @@ impl Identity {
                 kc_sid: &claims.sid,
                 timeouts,
                 replace_token_hash: replace.as_ref(),
+                client_kind,
             },
         )
         .await?

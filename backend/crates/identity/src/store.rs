@@ -8,7 +8,7 @@ use std::net::IpAddr;
 
 use chrono::{DateTime, Utc};
 use db::{Database, DbError, TenantTx};
-use kernel::{AppError, Pii, TenantContext, TenantId, UserId};
+use kernel::{AppError, ClientKind, Pii, TenantContext, TenantId, UserId};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -67,6 +67,8 @@ pub struct ResolvedSession {
     pub user_id: UserId,
     pub tenant_id: TenantId,
     pub expires_at: DateTime<Utc>,
+    /// The client the session was opened through (T-0245), as stored at sign-in.
+    pub client_kind: ClientKind,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -89,6 +91,8 @@ pub struct CreateSession<'a> {
     pub kc_sid: &'a str,
     pub timeouts: Timeouts,
     pub replace_token_hash: Option<&'a [u8; 32]>,
+    /// From the OIDC client the ID token was checked against (T-0245), never from the request.
+    pub client_kind: ClientKind,
 }
 
 /// `auth_security_events.kind` values this crate writes.
@@ -259,7 +263,7 @@ impl Store {
     ) -> Result<Option<NewSession>, AppError> {
         let row: Option<(Uuid, Uuid, DateTime<Utc>, DateTime<Utc>)> = sqlx::query_as(
             "SELECT session_id, user_id, expires_at, idle_expires_at \
-             FROM auth_create_session($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+             FROM auth_create_session($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
         )
         .bind(input.issuer)
         .bind(input.subject)
@@ -271,6 +275,7 @@ impl Store {
         .bind(input.timeouts.idle_seconds)
         .bind(input.timeouts.absolute_seconds)
         .bind(input.replace_token_hash.map(<[u8; 32]>::as_slice))
+        .bind(input.client_kind.code())
         .fetch_optional(conn)
         .await
         .map_err(db_error("auth_create_session"))?;
@@ -329,14 +334,20 @@ impl Store {
             .begin_without_tenant()
             .await
             .map_err(begin_error)?;
-        let resolved: Option<(Uuid, Uuid, DateTime<Utc>)> =
-            sqlx::query_as("SELECT user_id, tenant_id, expires_at FROM auth_resolve_session($1)")
-                .bind(token_hash.as_slice())
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(db_error("auth_resolve_session"))?;
-        let Some((user_id, tenant_id, expires_at)) = resolved else {
+        let resolved: Option<(Uuid, Uuid, DateTime<Utc>, String)> = sqlx::query_as(
+            "SELECT user_id, tenant_id, expires_at, client_kind FROM auth_resolve_session($1)",
+        )
+        .bind(token_hash.as_slice())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db_error("auth_resolve_session"))?;
+        let Some((user_id, tenant_id, expires_at, client_kind)) = resolved else {
             return Ok(None);
+        };
+        // The CHECK allows only known codes; anything else is a broken database, not a session.
+        let Some(client_kind) = ClientKind::from_code(&client_kind) else {
+            tracing::error!("identity door answered an unknown client kind");
+            return Err(AppError::internal());
         };
         let idle: Option<DateTime<Utc>> =
             sqlx::query_scalar("SELECT idle_expires_at FROM auth_session_touch($1)")
@@ -351,6 +362,7 @@ impl Store {
                     user_id: UserId::from_uuid(user_id),
                     tenant_id: TenantId::from_uuid(tenant_id),
                     expires_at,
+                    client_kind,
                 },
                 idle_expires_at,
             )

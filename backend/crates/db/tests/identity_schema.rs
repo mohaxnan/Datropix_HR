@@ -69,6 +69,7 @@ const IDENTITY_COLUMNS: &[(&str, &[(&str, &str)])] = &[
         "sessions",
         &[
             ("authenticated_at", TS),
+            ("client_kind", "text"),
             ("created_at", TS),
             ("expires_at", TS),
             ("id", "uuid"),
