@@ -37,6 +37,10 @@ the company sets and are assigned by role in the org structure, with a warning w
   pool, or the employee himself.
 - Assignee health: a list of plan tasks whose role resolves to nobody, to the leaving employee himself, or to someone
   inactive; shown on the plan and on the case before the tasks open.
+- Three classes of plan task (added 2026-12-25): system clearance tasks with a fixed key (custody return, loan
+  settlement, access closure), the company's own clearance tasks, and additional tasks. The first two gate the
+  settlement (T-0152 S3); additional tasks never do. Each system task has its own doer setting.
+- A role assignee is resolved for each case when its tasks open, and the case shows who it resolved to.
 
 ### S3 — more triggers, templates and payment tasks (P2)
 - Trigger events "clearance closed" and "settlement paid"; ready task templates the company can add to a plan.
@@ -59,6 +63,7 @@ the company sets and are assigned by role in the org structure, with a warning w
 - [ ] S2: in sequence mode task 2 opens only when task 1 closes; in parallel all open at once.
 - [ ] S2: an employee holding two asset types gets one clearance task per type; none when he holds nothing.
 - [ ] S2: a role that resolves to nobody (or to the leaver) is listed as a warning and the task goes to the fallback pool.
+- [ ] S2: an open additional task does not hold the settlement, an open system or own clearance task does; the same plan on two cases resolves "head of his unit" to two different people.
 - [ ] S3: "settlement paid" starts its tasks once; a payment task cannot close without a reference.
 - [ ] The existing seeded plan keeps working for companies that change nothing; isolation test and RLS for each new table.
 - [ ] Contract first, client regenerated, ar / en in step, mocks answer like the server.
@@ -69,3 +74,4 @@ the company sets and are assigned by role in the org structure, with a warning w
 
 ## Log
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-27). Nothing built or run.
+- 2026-12-25 claude-research (for claude-orch): S2 gained the three task classes and the per-case resolution of role assignees, from the deep read of 2026-12-25. Docs only; nothing built or run.
