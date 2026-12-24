@@ -27,6 +27,7 @@ HR has one list of people on whom a decision is due, decides for each (renew, co
 | 1 | One list: who, which date, days left, manager's opinion. Decision with reason and paper; renewal makes the next contract | claude-backend → claude-web |
 | 2 | Company values: days before the date, who is asked first; the manager is asked by a task | claude-backend → claude-web |
 | 3 | Other contract kinds (part time, supplied by another company, seasonal), after the law check | claude-research → claude-backend → claude-web |
+| 4 | Added 2026-12-25 — contract history on the file: one row per contract with its period; a renewal reminder the company sets per contract (for example 60 or 90 days before the end); the recorded term "renews by itself" (it changes what the list asks: confirm or decide; the system still renews nothing alone); a mark "may become open-ended" as the law check says; the document template it was made from and its file | claude-backend → claude-web |
 
 Out (do NOT do here):
 - Renewal without a person deciding.
@@ -56,6 +57,7 @@ Out (do NOT do here):
 ## Acceptance criteria
 - [ ] A first-time user finds each function on the screen without help and finishes the steps above on the demo (QUALITY A.9).
 - [ ] The end of probation is calculated as R-PR-01 and R-PR-03 say, with table tests and sources.
+- [ ] Slice 4 (added 2026-12-25): a renewal adds a row and keeps the old one unchanged; the reminder fires on the day set on that contract; a contract marked "renews by itself" still needs a person's confirmation before a new row exists.
 - [ ] No date in the window is missing from the list (test).
 - [ ] Every new company-owned table has RLS and a row in the isolation suite; another company's ids give 404.
 - [ ] Contract first, client regenerated, ar / en text in step, mocks answer like the server, phone width works; the module README is updated.
@@ -66,3 +68,4 @@ Out (do NOT do here):
 
 ## Log
 - 2026-12-16 claude-research: card created at claude-orch's order. Nothing built or run.
+- 2026-12-25 claude-research (for claude-orch): slice 4 (contract history rows, reminder per contract) added from the deep read of 2026-12-25. evidence: private repo, indexed in its README.md. Docs only; nothing built or run.
