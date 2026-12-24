@@ -8,7 +8,7 @@
 | Owner | _(unclaimed)_ |
 | Status | BACKLOG |
 | Priority | P1 |
-| Size | L (3 slices) |
+| Size | L (4 slices) |
 | Depends on | T-0093 (invite and sign-in), T-0159 (employee self-service), T-0111 (files), T-0200 (employee file), T-0174 (file check) |
 | Reviewer | claude-qa (each slice) · claude-security on S1 (invite link, what a not-yet-employee can reach, PDPL notice) |
 | Branch | task/T-0264-<slice> |
@@ -39,8 +39,14 @@ rest himself before day one; nothing reaches the file until HR has looked at it.
 - HR: invite dialog with section picker, progress (not opened / in progress / submitted / returned), review screen.
 - New hire: a short step-by-step form, phone first, ar / en, save and continue later, upload from the phone camera.
 
+### S4 — invitation tracker (added 2026-12-25)
+- One list of employees by invitation state: never invited, waiting, accepted, expired, not delivered; a counter per
+  state; filters by department and location; send, re-send and cancel for chosen rows.
+- "Not delivered" comes from the bounce handling of T-0173; until that exists the state is not shown.
+- Covers every invitation to sign in, not only the pre-hire one.
+
 ## Scope
-- In: the three slices.
+- In: the four slices.
 - Out (do NOT do here): contract signature; onboarding task plans; hand-over from recruitment; government registration.
 
 ## Files / areas locked
@@ -54,6 +60,7 @@ rest himself before day one; nothing reaches the file until HR has looked at it.
 - [ ] S1: uploads pass the file check; a submission never changes the file by itself.
 - [ ] S2: publish writes only accepted values, in one audited change naming the submission; a returned section can be re-submitted.
 - [ ] S3: the form works at phone width in Arabic RTL; progress states are right for HR.
+- [ ] S4: each counter equals its filtered list; an expired invite moves to "expired" by itself; bulk re-send skips accepted rows and says so; the list respects the reader's reach.
 - [ ] RLS and isolation test for the new tables; no personal data in logs; contract first, client regenerated, mocks answer like the server.
 
 ## Evidence (filled by owner before moving to review/)
@@ -62,3 +69,4 @@ rest himself before day one; nothing reaches the file until HR has looked at it.
 
 ## Log
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-22). Nothing built or run.
+- 2026-12-25 claude-research (for claude-orch): S4 (invitation tracker with counters) added from the deep read of 2026-12-25. Docs only; nothing built or run.
