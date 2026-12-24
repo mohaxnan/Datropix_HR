@@ -28,6 +28,9 @@ and cancel, and HR can pay a single amount between runs without opening a run, w
   (prepared → sent → confirmed, or cancelled with a reason), the file it produced, who did what and when.
 - Cancelling a batch returns its payments to "to pay" so a new batch can be made; a confirmed batch cannot be cancelled.
 - The proof of payment of T-0150 attaches at batch level and still shows per employee.
+- Added 2026-12-25 (P2): a batch page lists the payment state per employee inside the batch; the "who may pay" list
+  is read from the pay right; a company bank account names its authorised persons with an authorisation state, and a
+  bank batch is refused when the sender is not one of them.
 
 ### S2 — a payment outside the monthly run
 - HR records one amount for one employee (kind from the company's addition kinds, reason, date), outside any run. It has
@@ -35,6 +38,9 @@ and cancel, and HR can pay a single amount between runs without opening a run, w
   and appears as a line on a payslip for that date.
 - The next monthly run does not pay it again; yearly totals and the legal deduction limits of T-0229 count it.
 - Asks for a fresh second factor when the company requires one for paying.
+- Added 2026-12-25: every addition kind says where it may be paid: inside the monthly run, outside it, or either with
+  a default; and each kind can be switched on or off per pay group (T-0250). The out-of-run form offers only the kinds
+  allowed outside; the run's manual entries offer only the kinds allowed inside.
 
 ## Scope
 - In: the two slices.
@@ -51,6 +57,7 @@ and cancel, and HR can pay a single amount between runs without opening a run, w
 - [ ] S1: a run with bank and cash employees gives two batches whose totals equal the run's net total; every payment is in exactly one live batch.
 - [ ] S1: cancel needs a reason, frees the payments, and is audited; a confirmed batch refuses cancel.
 - [ ] S2: an out-of-run payment is approved, batched, paid, shown on a payslip, and not paid again by the next run (money test).
+- [ ] S2: a kind marked "inside the run only" is not offered and is refused by the server outside a run; a kind switched off for a pay group is refused for its members.
 - [ ] S2: a reader without the pay right cannot create or see it; another company's ids give 404.
 - [ ] Existing payroll tests green without change; RLS and isolation test for each new table; every state change audited.
 - [ ] Contract first, client regenerated, ar / en in step, mocks answer like the server.
@@ -61,3 +68,4 @@ and cancel, and HR can pay a single amount between runs without opening a run, w
 
 ## Log
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-04). Nothing built or run.
+- 2026-12-25 claude-research (for claude-orch): S2 gained "where paid" per addition kind and the per-pay-group switch; S1 gained the authorised persons of a bank account (P2), from the deep read of 2026-12-25. Docs only; nothing built or run.
