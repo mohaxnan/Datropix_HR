@@ -109,3 +109,8 @@
 - 2026-12-21 — T-0242 O3 brief (PDPL check of self-punch positions; write a section in the card; docs PR; merge if green). Done: "PDPL note (O3)" in the card.
 - 2026-12-21 — T-0244 brief (payroll parity gap analysis from private live/22; backlog card with slices; docs PR; merge if green).
 - 2026-12-21 — T-0173 + T-0176 brief (build-ready slices; email: sender, prefs, digest, bounces, outbox; letters: versions, rights, Hijri, numbering, audit, stamps).
+- 2026-12-25 — orch brief (no card id): mapped the deep rows of the capture read onto existing cards (public PR #630, branch
+  `cards/deep-2026-12-25`, worktree C:\dev\wt-cards-deep, not merged). 23 cards edited, no new card; next free id stays T-0268.
+  Row → card / slice mapping is in the private capture README §3.6. T-0236 and T-0237 have no BOARD row on main (orch to add).
+  New law checks owed by me: probation maximum for T-0249 S6; service days not counted for T-0259 S3 (waits for Q9).
+  Lesson: edit cards with an anchor script that fails when the anchor is missing, one commit per card, PR after the first batch.
