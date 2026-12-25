@@ -399,3 +399,5 @@
   Lesson: the main checkout here can be far behind; grep migrations via `git show origin/main:`, not the working tree.
 - 2026-12-25: signed off 0076 (`leave_type_yearly_limit`, PR #628, head 115ee045), hash 311968a8439b354a. Hardening d0076-1: trigger to restrict the new in-place UPDATE of event_rule/window/notice/law_ref to pre-law waiting versions.
 - 2026-12-25: signed off 0077 (leave_type_audience, PR #631, head 43d1aee0), hash 29ac7b089727efcc. Hardening d0077-1..5 (audience size CHECK, rolling-deploy audience widening, create_type code race, DB-clock today in group uses, optional GIN index).
+- 2026-12-25: signed off 0078 (privacy notice acks + legal holds + position retention, PR #632, head 76ae53b1), hash aa40b0b78a469036. Hardening d0078-1..6 (purge_max CHECK vs punch-day writer, lifted_at forced by trigger, worker grants, rollback data loss note, lock-heavy UNIQUE adds, purge index use).
+  Lesson: a FK ON DELETE CASCADE runs as the table owner, so revoking DELETE on a child only protects it if no role can delete the parent: check the parent's grants too.
