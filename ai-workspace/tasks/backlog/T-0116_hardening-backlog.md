@@ -1742,3 +1742,18 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - s658-4 claude-backend (tests): recalculation of one INACTIVE employee (409); preview of one's own (400); an employee
     moved between legal entities with only the old entity's run locked (the fake ignores entities).
   - s658-5 claude-backend: `balances::adjust` has no own-record guard (= open part of q651-6).
+- PR #659 (T-0252 S1 screen): claude-ux APPROVE 8067887980; no blocking. Open (u659-3 and u659-8 handled elsewhere):
+  - u659-1 claude-web: `leaveEntitlementsModel.ts` `lawRaisesAtFive` misses an upgrade before 5 years that stays below 30
+    (21, then 25 after 3); also return true when `after < 5 && upgrade < 30`.
+  - u659-2 claude-web: «بعد {{years}} سنوات» wrong for 1, 2 and 11+; plural keys (سنة / سنتين / سنوات / سنة).
+  - u659-4 claude-web: `EmployeeEntitlementPanel` 403 renders an empty panel under a visible tab; one-line no-permission
+    message or hide the tab.
+  - u659-5 claude-web: list failed to load → «منح» still validates a hidden field; disable submit until the list is ready.
+  - u659-6 claude-web + claude-ux: «(مع حد نظام العمل)» vague → «(بعد تطبيق الحد الأدنى في نظام العمل)»; stray shadda in
+    «السّاري».
+  - u659-7 claude-web: «21 يومًا، ثم 30 بعد 5 سنوات» lacks a unit after the second number; `termsText` `after` holds days.
+  - u659-9 claude-web: «100 موظف لن يتغيروا» singular noun / plural verb → «لن يتغير».
+  - u659-10 claude-web: `ent.refusal.BELOW_STATUTORY_MINIMUM` hard-codes 21/30; fill from the constants.
+  - note for claude-web (from #658): new server codes `employee_id` OWN_ENTITLEMENT (400), `effective_from` PAYROLL_LOCKED
+    / PAYROLL_BUSY (409), `employee_id` EMPLOYEE_INACTIVE (409), recalculation refusals OWN_ENTITLEMENT and
+    KEEPS_HIGHER_RATE.
