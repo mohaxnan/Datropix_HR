@@ -1959,3 +1959,15 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - d687-3 claude-db: no index on `(tenant_id, marked_by_membership_id)` / `ended_by` for the membership FKs (only matters if memberships are hard-deleted).
   - d687-4 claude-backend: AREA.md 0084 row says db `TENANT_TABLES` (125); it is 126 after the 0083 merge.
   - d687-5 claude-security + claude-db: the PDPL retention / erasure card must list `time_sheet_ready_days` (never deleted, holds membership ids).
+- PR #687 (T-0256 S1 server, daily issues board + ready days): claude-qa review APPROVE (comment 8077477309), all non-blocking:
+  - q687-1 claude-backend: ready days are not shown on the T-0149 confirmation / sheet header (card S1 bullet); only GET ready-days has them.
+  - q687-2 claude-backend: `ready_days` for a partial-reach reader counts open rows in reach only, so `ready: true` can show while
+    out-of-reach people still hold open rows (`sheet/ready.rs` `readiness()`); compute `ready` over everyone or document.
+  - q687-3 claude-web + claude-backend: readiness counts open Overtime / LeavePending / NoPattern rows the board never lists; a
+    day without board issues can be skipped. S2 must explain, or ready-days returns the open row types.
+  - q687-4 claude-web: WAIVE on LATE / EARLY_LEAVE / SHORT_HOURS writes one Policy WAIVED that also waives the day's other minute
+    kinds; the board shows only the first kind. Say so in the S2 confirm dialog.
+  - q687-5 claude-backend (contract): `SheetBoardActionInput.rows` lacks `minItems: 1` / `maxItems: 200`.
+  - q687-6 (doc) claude-backend: board UNDO uses only `kind.item()` and no `facts_key`; it ends a decision whose day changed since.
+  - q687-7 (doc) claude-web: a one-row board action answers 200 + REFUSED (sheet `decide` with one row answers the error).
+  - q687-8 claude-backend (S5): ready marks survive a reopen and read `ready` again without a new review.
