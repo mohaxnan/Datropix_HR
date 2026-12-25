@@ -3,7 +3,7 @@ import { http, HttpResponse, type RequestHandler } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { createApprovalsDb, createApprovalsHandlers } from '@/mocks/approvalsHandlers';
-import { type LeaveDb, createLeaveDb, createLeaveHandlers } from '@/mocks/leaveHandlers';
+import { type LeaveDb, createLeaveDb, createLeaveHandlers, maskLeave } from '@/mocks/leaveHandlers';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { createPeopleDb } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
@@ -273,4 +273,18 @@ it('the employee reads the cancellation on his own leave page', async () => {
   expect(within(table).getByText(`Reason: ${REASON}`)).toBeInTheDocument();
   expect(within(table).getByText(/Cancelled by: HR\./)).toBeInTheDocument();
   expect(table).not.toHaveTextContent('ffffffff');
+});
+
+describe('the preview of a private leave outside its circle (T-0247)', () => {
+  it.each([
+    ['ar', 'نوع الإجازة', 'إجازة'],
+    ['en', 'Leave type', 'Leave'],
+  ] as const)('names the type with the plain word (%s)', async (locale, label, word) => {
+    const api = mockApi();
+    maskLeave(api.db, api.leave(1).id);
+    const { dialog } = await openDialog(api, locale);
+    const value = await within(dialog).findByText(label);
+    expect(value.nextElementSibling!.textContent).toBe(word);
+    expect(dialog.textContent).not.toMatch(/private/i);
+  });
 });

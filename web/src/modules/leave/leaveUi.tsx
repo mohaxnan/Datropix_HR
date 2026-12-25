@@ -3,7 +3,7 @@ import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
 import { Badge, useMemberLabel, usePick } from '@/modules/approvals/approvalsUi';
-import { dayWords, formatDaysX100 } from './leaveModel';
+import { dayWords, formatDaysX100, leaveTypeLabel } from './leaveModel';
 import { leaveApi } from './leaveApi';
 import type { LeaveBalance, LeaveCancellation, LeaveStatus, LeaveType } from './leaveTypes';
 import { useLeaveTranslation } from './useLeaveTranslation';
@@ -47,17 +47,17 @@ export function CancellationNote({ cancellation }: { cancellation: LeaveCancella
   );
 }
 
-/** The tenant's leave types (version in force today) + a code → name lookup. Failure leaves the codes shown. */
+/**
+ * The tenant's leave types (version in force today) + a code → name lookup (`leaveTypeLabel`): the masked code
+ * `private` reads «إجازة» / "Leave" (T-0247); failure leaves the other codes shown.
+ */
 export function useLeaveTypes() {
   const client = useApiClient();
   const pick = usePick();
+  const { t } = useLeaveTranslation();
   const types = useApiLoad(() => leaveApi.listTypes(client), [client]);
   const list: LeaveType[] = types.state.status === 'ready' ? types.state.data.items : [];
-  const name = (code: string | null | undefined): string => {
-    if (!code) return '';
-    const type = list.find((candidate) => candidate.code === code);
-    return type ? pick(type.name_ar, type.name_en) : code;
-  };
+  const name = (code: string | null | undefined): string => leaveTypeLabel(code, list, pick, t('common.privateType'));
   return { types, list, name };
 }
 

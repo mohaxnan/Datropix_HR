@@ -87,7 +87,8 @@ export function createTodayDb({ now = () => new Date() }: { now?: () => Date } =
       { employee: P(0), leave_request_id: uuid('l0000000', 1), leave_type_code: 'ANNUAL', start_date: days(-2), end_date: days(3) },
     ],
     onLeaveRestOfWeek: [
-      { employee: P(3), leave_request_id: uuid('l0000000', 2), leave_type_code: 'SICK', start_date: days(2), end_date: days(3) },
+      // A private type as the board shows it to everyone (T-0178 R8, T-0247): code `private`.
+      { employee: P(3), leave_request_id: uuid('l0000000', 2), leave_type_code: 'private', start_date: days(2), end_date: days(3) },
     ],
     newHires: [{ employee: P(4), date: days(-1) }],
     birthdaysEnabled: true,

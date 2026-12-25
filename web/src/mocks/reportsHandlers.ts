@@ -177,8 +177,13 @@ function leave(db: ReportsDb, url: URL): Schemas['LeaveReport'] {
     as_of: asOf,
     from: url.searchParams.get('from') ?? `${asOf.slice(0, 4)}-01-01`,
     to: asOf,
+    // T-0247: the private types fold into one `private` total for a reader without company-wide `leave.paper.open`
+    // (no per-employee row of a private type for him).
     by_type: items.length
-      ? [{ leave_type_code: 'ANNUAL', name_ar: 'إجازة سنوية', name_en: 'Annual leave', employee_count: items.length, available_x100: items.reduce((s, r) => s + r.available_x100, 0), taken_in_period_days: items.reduce((s, r) => s + r.taken_in_period_days, 0) }]
+      ? [
+          { leave_type_code: 'ANNUAL', name_ar: 'إجازة سنوية', name_en: 'Annual leave', employee_count: items.length, available_x100: items.reduce((s, r) => s + r.available_x100, 0), taken_in_period_days: items.reduce((s, r) => s + r.taken_in_period_days, 0) },
+          { leave_type_code: 'private', name_ar: 'إجازة', name_en: 'Leave', employee_count: 1, available_x100: 0, taken_in_period_days: 10 },
+        ]
       : [],
     items,
   };

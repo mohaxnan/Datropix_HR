@@ -1,4 +1,6 @@
 import { useDateFormatters } from '@/lib/date';
+import { PRIVATE_LEAVE_CODE } from '@/modules/leave/leaveTypes';
+import { useLeaveTranslation } from '@/modules/leave/useLeaveTranslation';
 import { type LeaveReport, reportsApi } from './reportsApi';
 import { DepartmentCell, EmployeeCell, ReportMeta, ReportScreen, ReportSection, ReportTable, X100, numClasses, tdClasses, thClasses, usePickName } from './reportsUi';
 import { useReportsTranslation } from './useReportsTranslation';
@@ -29,6 +31,9 @@ function Leave({ data }: { data: LeaveReport }) {
   const { t } = useReportsTranslation();
   const dates = useDateFormatters();
   const pick = usePickName();
+  const leave = useLeaveTranslation();
+  // T-0247: the masked code reads «إجازة» / "Leave" whatever names the server sent with it.
+  const typeName = (code: string, ar: string, en: string) => (code === PRIVATE_LEAVE_CODE ? leave.t('common.privateType') : pick(ar, en));
   return (
     <>
       <ReportMeta>
@@ -49,7 +54,7 @@ function Leave({ data }: { data: LeaveReport }) {
           >
             {data.by_type.map((type) => (
               <tr key={type.leave_type_code} className="border-t border-border">
-                <th scope="row" className={`${tdClasses} font-medium`}>{pick(type.name_ar, type.name_en)}</th>
+                <th scope="row" className={`${tdClasses} font-medium`}>{typeName(type.leave_type_code, type.name_ar, type.name_en)}</th>
                 <td className={tdClasses}>{t('count.employees', { count: type.employee_count })}</td>
                 <td className={numClasses}><X100 value={type.available_x100} /></td>
                 <td className={numClasses}>{type.taken_in_period_days}</td>
@@ -77,7 +82,7 @@ function Leave({ data }: { data: LeaveReport }) {
             <tr key={`${row.employee.id}-${row.leave_type_code}`} className="border-t border-border">
               <EmployeeCell employee={row.employee} />
               <DepartmentCell employee={row.employee} />
-              <td className={tdClasses}>{pick(row.leave_type_name_ar, row.leave_type_name_en)}</td>
+              <td className={tdClasses}>{typeName(row.leave_type_code, row.leave_type_name_ar, row.leave_type_name_en)}</td>
               {BALANCE_COLUMNS.map(([label, field]) => (
                 <td key={label} className={`${numClasses} ${field === 'available_x100' && row.available_x100 < 0 ? 'font-semibold text-danger-fg' : ''}`}>
                   <X100 value={row[field]} />

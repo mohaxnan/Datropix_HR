@@ -117,7 +117,11 @@ export function overviewOf(db: PeopleDb, employee: Employee): EmployeeOverview {
           status === 'ON_LEAVE'
             ? { leave_request_id: '0e210000-0000-4000-8000-000000000001', leave_type_code: 'ANNUAL', start_date: addDays(db.today, -2), end_date: addDays(db.today, 3) }
             : null,
-        next: null,
+        // T-0247: a private type the reader may not see comes as code `private`.
+        next:
+          status === 'ON_LEAVE'
+            ? { leave_request_id: '0e210000-0000-4000-8000-000000000002', leave_type_code: 'private', start_date: addDays(db.today, 20), end_date: addDays(db.today, 29) }
+            : null,
       },
     },
     missing: { state: 'OPEN', items: missingOf(db, employee), personal: 'OPEN' },

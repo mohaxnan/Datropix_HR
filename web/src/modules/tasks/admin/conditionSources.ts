@@ -8,6 +8,8 @@ import { FACT_CODES } from '@/modules/approvals/requestFacts';
 import { CONDITION_TYPES, formatUnits } from '@/modules/approvals/designer/formModel';
 import { useApprovalsTranslation } from '@/modules/approvals/useApprovalsTranslation';
 import { leaveApi } from '@/modules/leave/leaveApi';
+import { leaveTypeChoices } from '@/modules/leave/leaveModel';
+import { useLeaveTranslation } from '@/modules/leave/useLeaveTranslation';
 import { useTasksTranslation } from '../useTasksTranslation';
 import { REQUEST_APPROVED, type TaskRuleLine } from './ruleModel';
 
@@ -80,6 +82,7 @@ export interface RequestSources {
 /** The data of a request a condition may ask about: the module's own, then the fields of the type's form. */
 export function useRequestSources(scope: SourceScope, wanted: { form: boolean; leaveTypes: boolean }): RequestSources {
   const { t } = useApprovalsTranslation();
+  const leaveWords = useLeaveTranslation();
   const client = useApiClient();
   const typeId = wanted.form ? scope.typeId : null;
   const leave = wanted.leaveTypes && scope.builtIn === 'leave';
@@ -113,7 +116,11 @@ export function useRequestSources(scope: SourceScope, wanted: { form: boolean; l
         field_type: 'SINGLE_CHOICE',
         ...words('fact.label.leave_type_code'),
         required: false,
-        options: types.state.data.items.map((item) => ({ code: item.code, label_ar: item.name_ar, label_en: item.name_en })),
+        // T-0247: the facts carry `private` for every private type, so they are one choice.
+        options: leaveTypeChoices(types.state.data.items, {
+          ar: leaveWords.t('common.privateType', { lng: 'ar' }),
+          en: leaveWords.t('common.privateType', { lng: 'en' }),
+        }),
       },
     });
   }

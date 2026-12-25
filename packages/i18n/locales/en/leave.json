@@ -2,7 +2,8 @@
   "common": {
     "days_one": "1 day",
     "days_other": "{{n}} days",
-    "close": "Close"
+    "close": "Close",
+    "privateType": "Leave"
   },
   "status": {
     "PENDING": "Waiting for approval",

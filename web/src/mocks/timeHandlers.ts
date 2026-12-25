@@ -138,7 +138,8 @@ export function createTimeDb({
       if (date < employee.hire_date || ![1, 2, 3, 4, 7].includes(isoWeekday(date))) continue;
       const seed = i * 31 + back * 7;
       if (seed % 23 === 0) {
-        db.leave.set(`${employee.id}|${date}`, 'ANNUAL');
+        // Every other one is a private type as a reader outside its circle sees it (T-0178 R8, T-0247).
+        db.leave.set(`${employee.id}|${date}`, seed % 46 === 0 ? 'private' : 'ANNUAL');
         continue;
       }
       if (seed % 13 === 0) continue; // absent

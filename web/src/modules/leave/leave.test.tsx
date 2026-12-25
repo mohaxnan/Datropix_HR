@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { MOCK_ME, createApprovalsDb, createApprovalsHandlers } from '@/mocks/approvalsHandlers';
-import { type LeaveDb, createLeaveDb, createLeaveHandlers } from '@/mocks/leaveHandlers';
+import { type LeaveDb, createLeaveDb, createLeaveHandlers, maskLeave } from '@/mocks/leaveHandlers';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { createPeopleDb } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
@@ -329,5 +329,54 @@ describe('the sick leave year (T-0228)', () => {
     first.unmount();
     renderScreen(<BalanceCards typeName={() => 'Sick leave'} items={[sick]} />, { client, locale: 'en' });
     expect(await screen.findByText(/^No sick leave year is running today/)).toBeInTheDocument();
+  });
+});
+
+describe('a private leave outside its circle (T-0247)', () => {
+  /** The approved sick leave of employee 1, as a manager without `leave.paper.open` gets it. */
+  function masked() {
+    const api = mockApi();
+    const request = api.db.requests.find((r) => r.employee_id === api.db.employees[1]!.id)!;
+    maskLeave(api.db, request.id);
+    return { ...api, request };
+  }
+
+  it.each([
+    ['ar', 'إجازة', 'rtl'],
+    ['en', 'Leave', 'ltr'],
+  ] as const)('the team calendar reads it as the plain word (%s)', async (locale, word, dir) => {
+    const { client, db, request } = masked();
+    const { container } = renderScreen(<TeamCalendarPage />, { client, locale });
+    const list = await screen.findByRole('table', { name: locale === 'ar' ? 'إجازات هذا الشهر' : 'Leave this month' });
+    const name = db.employees.find((e) => e.id === request.employee_id)!;
+    const row = (await within(list).findByRole('rowheader', { name: locale === 'ar' ? name.full_name_ar : name.full_name_en })).closest('tr')!;
+    expect(within(row).getByText(word)).toBeInTheDocument();
+    expect(document.documentElement).toHaveAttribute('dir', dir);
+    expect(container.textContent).not.toMatch(/private/i);
+  });
+
+  it('the inbox line and the request details say "Leave", in English and Arabic', async () => {
+    const { client, db } = mockApi();
+    const pending = db.requests.find((r) => r.status === 'PENDING')!;
+    maskLeave(db, pending.id);
+    const inbox = renderScreen(withSession(<InboxPage />), { client, locale: 'en' });
+    const table = await screen.findByRole('table', { name: 'Requests waiting for my decision' });
+    expect(await within(table).findByText(`Leave · ${pending.days} days`)).toBeInTheDocument();
+    expect(inbox.container.textContent).not.toMatch(/private/i);
+    inbox.unmount();
+
+    const detail = renderScreen(withSession(<RequestDetailPage id={pending.approval_request_id!} />), { client, locale: 'ar' });
+    const section = await screen.findByRole('region', { name: 'تفاصيل الإجازة' });
+    expect(await within(section).findByText('إجازة')).toBeInTheDocument();
+    expect(detail.container.textContent).not.toMatch(/private/i);
+  });
+
+  it('the employee herself keeps the real type on her own page', async () => {
+    const { client, db } = mockApi();
+    db.me = db.employees[1]!.id;
+    const { container } = renderScreen(<MyLeavePage />, { client, locale: 'en' });
+    const table = await screen.findByRole('table', { name: 'Leave requests' });
+    expect(await within(table).findByText('Sick leave')).toBeInTheDocument();
+    expect(container.textContent).not.toMatch(/private/i);
   });
 });

@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-web
 
-> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-25 (T-0248 S3 leave types settings)
+> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-25 (T-0247 S2 private leave labels)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `web/**`, `packages/i18n/**`, `packages/design-tokens/**`, `packages/date-utils/**` (`packages/ui/**` if created).
@@ -1269,3 +1269,16 @@
 - Mock: `type()` in `leaveHandlers.ts` sets origin / floor (seeded version = law; SICK paper 0; UNPAID may have a yearly
   limit), `createLeaveDb({ withCompanyType })` seeds `co_training`; version POST refuses BELOW_STATUTORY_MINIMUM.
 - No node_modules in a fresh worktree and the RAM rule says no local runs: CI only.
+
+## 2026-12-25 — T-0247 S2 private leave labels (IN REVIEW, claude-qa; branch `task/T-0247-s2-web` from main 5e3e038f)
+- One rule for every leave type name: `leaveTypeLabel(code, types, pick, privateWord)` (leaveModel) — code `private`
+  (backend `leave::codes::PRIVATE`, const `PRIVATE_LEAVE_CODE` in leaveTypes.ts) reads `leave:common.privateType`
+  «إجازة» / "Leave" even before the type list loads. `useLeaveTypes().name` calls it: any new screen that names a type
+  MUST go through `useLeaveTypes().name` (or `leaveTypeLabel` when the server sends names, as the leave report does).
+- Conditions on `request.leave_type_code`: `leaveTypeChoices` folds private types into one choice `private` (facts carry
+  `private` for everyone). Never offer `iddah`/`dialysis` as a condition value.
+- Mocks: `maskLeave(db, id)` in leaveHandlers turns a request into the masked view (code, nil type id, no note/event date,
+  facts `private`).
+- Trap: a local branch `task/T-0247-s2-web` was held by an abandoned worktree `C:/dev/wt-T-0247-s2-web` (uncommitted
+  start of 2026-12-23); I ported its diff onto a new local branch and pushed to the remote name. That worktree is now
+  stale — ask the orch before deleting it.

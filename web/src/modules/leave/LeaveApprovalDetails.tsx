@@ -11,7 +11,7 @@ import { peopleApi } from '@/modules/people/peopleApi';
 import { useMyEmployee } from '@/modules/time/timeUi';
 import { CancelLeaveDialog, useMayCancelLeave } from './CancelLeaveDialog';
 import { LeavePaperCell } from './LeavePapers';
-import { dayWords, leaveFacts, payPercent } from './leaveModel';
+import { dayWords, leaveFacts, leaveTypeLabel, payPercent } from './leaveModel';
 import { leaveApi } from './leaveApi';
 import { LEAVE_APPROVAL_TYPE_CODE, type LeaveRequest } from './leaveTypes';
 import { CancellationNote, LeaveStatusBadge, useLeaveTypes } from './leaveUi';
@@ -22,7 +22,8 @@ export function isLeaveApproval(request: { request_type_code: string }): boolean
   return request.request_type_code === LEAVE_APPROVAL_TYPE_CODE;
 }
 
-const LeaveTypeNames = createContext<(code: string) => string>((code) => code);
+/** Null outside a `LeaveTypeNamesProvider`: the line then knows only the masked code's word (T-0247). */
+const LeaveTypeNames = createContext<((code: string) => string) | null>(null);
 
 /** Loads the leave type names once for a list (render it only when the list holds leave requests). */
 export function LeaveTypeNamesProvider({ children }: { children: ReactNode }) {
@@ -33,7 +34,8 @@ export function LeaveTypeNamesProvider({ children }: { children: ReactNode }) {
 /** Inbox line under a leave request: "Annual leave · 5 days" (from the request's facts). */
 export function LeaveFactsLine({ facts }: { facts: unknown }) {
   const { t } = useLeaveTranslation();
-  const name = useContext(LeaveTypeNames);
+  const names = useContext(LeaveTypeNames);
+  const name = names ?? ((code: string) => leaveTypeLabel(code, [], (ar) => ar, t('common.privateType')));
   const { leaveTypeCode, days } = leaveFacts(facts);
   if (!leaveTypeCode) return null;
   return (
