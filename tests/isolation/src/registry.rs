@@ -418,13 +418,17 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT e.tenant_id, e.id, 'CUSTOM', 4, 1 FROM e"
         ),
     },
+    // 0085 (d681-1): a correction names a written line, so the new employee gets one first.
     TenantTable {
         name: "public.leave_year_end_corrections",
         insert: with_params!(
             employee_cte!(),
-            " INSERT INTO leave_year_end_corrections (tenant_id, employee_id, leave_type_code, year_end, lapsed_x100, \
+            ", y AS (INSERT INTO leave_year_end_lines (tenant_id, employee_id, leave_type_code, year_end, held_x100, \
+             kept_x100, lapsed_x100, rule) SELECT e.tenant_id, e.id, 'annual', DATE '2027-01-01', 0, 0, 0, 'RESET' FROM e \
+             RETURNING tenant_id, employee_id) \
+             INSERT INTO leave_year_end_corrections (tenant_id, employee_id, leave_type_code, year_end, lapsed_x100, \
              reason, corrected_by_membership_id) \
-             SELECT e.tenant_id, e.id, 'annual', DATE '2027-01-01', 0, marker, p.membership_id FROM e, p"
+             SELECT y.tenant_id, y.employee_id, 'annual', DATE '2027-01-01', 0, marker, p.membership_id FROM y, p"
         ),
     },
     TenantTable {
@@ -1514,6 +1518,8 @@ pub enum FkTarget {
     TimeDevice,
     /// T-0252 S1: an annual leave entitlement of B.
     LeaveEntitlement,
+    /// T-0116 (0085): an approved leave request of B.
+    LeaveRequest,
     /// T-0249 S1: a business unit and a grade of B.
     BusinessUnit,
     Grade,
@@ -1706,6 +1712,26 @@ pub const FK_PROBES: &[FkProbe] = &[
                     lapsed_x100, reason, corrected_by_membership_id) \
                     SELECT $2, e.id, 'annual', DATE '2027-01-01', 0, 'Probe', $1::uuid \
                     FROM employees e WHERE e.tenant_id = $2 LIMIT 1",
+    },
+    // 0085 (T-0116 d681-1, q681-1): a correction names a written line of the same company, and the request that wrote
+    // it of the same company (a line of A is written first in the request probe, so only the request can fail).
+    FkProbe {
+        constraint: "public.leave_year_end_corrections.leave_year_end_corrections_line_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO leave_year_end_corrections (tenant_id, employee_id, leave_type_code, year_end, \
+                    lapsed_x100, reason, corrected_by_membership_id) \
+                    VALUES ($2, $1::uuid, 'annual', DATE '2027-01-01', 0, 'Probe', $3)",
+    },
+    FkProbe {
+        constraint: "public.leave_year_end_corrections.leave_year_end_corrections_request_fk",
+        target: FkTarget::LeaveRequest,
+        statement: "WITH y AS (INSERT INTO leave_year_end_lines (tenant_id, employee_id, leave_type_code, year_end, \
+                    held_x100, kept_x100, lapsed_x100, rule) \
+                    SELECT $2, e.id, 'annual', DATE '2031-01-01', 0, 0, 0, 'RESET' FROM employees e \
+                    WHERE e.tenant_id = $2 LIMIT 1 RETURNING tenant_id, employee_id) \
+                    INSERT INTO leave_year_end_corrections (tenant_id, employee_id, leave_type_code, year_end, \
+                    lapsed_x100, reason, leave_request_id) \
+                    SELECT y.tenant_id, y.employee_id, 'annual', DATE '2031-01-01', 0, 'Probe', $1::uuid FROM y",
     },
     FkProbe {
         constraint: "public.leave_year_end_lines.leave_year_end_lines_employee_fk",

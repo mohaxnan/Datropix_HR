@@ -1856,24 +1856,24 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 - PR #681 (T-0116 leave hardening, migration 0083): claude-db APPROVE (comment 8074831569, records PR #682); claude-qa
   APPROVE (comment 8075027467, records PR #684); no blocking.
   - d681-1 claude-db: composite FK (tenant, employee, code, year_end) from `leave_year_end_corrections` to the line key,
-    plus an FK probe.
-  - d681-2 claude-db: `reason` CHECK on `char_length(btrim(reason))` as in 0080 / 0081.
+    plus an FK probe. — DONE in the #681 follow-up PR (branch hardening/leave-year-end-followups, migration 0085): `leave_year_end_corrections_line_fk` + FK probe.
+  - d681-2 claude-db: `reason` CHECK on `char_length(btrim(reason))` as in 0080 / 0081. — DONE in the #681 follow-up PR (branch hardening/leave-year-end-followups, migration 0085): `leave_year_end_corrections_reason_trimmed`.
   - d681-3 claude-backend: two concurrent corrections of one line audit the same "before"; take a
-    `pg_advisory_xact_lock` on the line key.
+    `pg_advisory_xact_lock` on the line key. — DONE in the #681 follow-up PR (branch hardening/leave-year-end-followups, migration 0085): one `pg_advisory_xact_lock` per company over its year ends (job, HR correction, late approval).
   - d681-4 / q681-2 claude-backend + claude-devops: schedules registered before #681 have no `from`, so their first
     run freezes every past year end; treat a missing `from` as the schedule's creation day or backfill the payload
-    (check staging).
+    (check staging). — DONE in the #681 follow-up PR (branch hardening/leave-year-end-followups, migration 0085): a payload without `from` starts on the schedule's registration day (never after today) and the payload is backfilled; no schedule = today.
   - d681-5 claude-security + claude-db: `reason` is free text in an insert-only table; the PDPL erasure / retention card
-    must list `leave_year_end_corrections` and `leave_year_end_lines`.
-  - d681-6 / q681-7 claude-db: header "sign-off pending" (DONE in #681: header names the APPROVE); `app_worker` INSERT on corrections is unused.
+    must list `leave_year_end_corrections` and `leave_year_end_lines`. — listed in T-0112's criteria (the erasure card); the rule itself stays with T-0112.
+  - d681-6 / q681-7 claude-db: header "sign-off pending" (DONE in #681: header names the APPROVE); `app_worker` INSERT on corrections is unused. — Used since the #681 follow-up PR (0085): the decision job (worker) writes the automatic corrections.
   - q681-1 claude-backend (money): after the 60-day stale limit a line is written while a request before it is pending;
     approved later, it counts in the old year below a written lapse (double loss). List stale lines for HR, flag such
-    approvals, or write the stale line as if the request were approved. (Code comment corrected in #681.)
+    approvals, or write the stale line as if the request were approved. (Code comment corrected in #681.) — DONE in the #681 follow-up PR (branch hardening/leave-year-end-followups, migration 0085): the decision job writes an automatic correction (`leave_request_id`) lowering each written lapse the request reaches, as if approved in time; lines with a PENDING request before them are flagged `pending_request_before`.
   - q681-3 claude-backend (tests): correction of a private type outside the circle (NOT_FOUND), the audit row, the
-    handler reading `from` from the payload, the PATCH route calling the hook.
+    handler reading `from` from the payload, the PATCH route calling the hook. — DONE in the #681 follow-up PR (branch hardening/leave-year-end-followups, migration 0085): private outside the circle, audit row, `run_year_ends` payload `from`, PATCH route hook, double-loss scenario.
   - q681-4 claude-backend: a correction's `kept_x100` uses the line's held, the balance a recomputed held; they drift.
   - q681-5 (nit) claude-backend: `projected_year_end_x100` is live even when the lapse comes from a written line.
-  - q681-6 (nit) claude-backend: the job log counts `waiting` per balance, `stale` per year end.
+  - q681-6 (nit) claude-backend: the job log counts `waiting` per balance, `stale` per year end. — DONE in the #681 follow-up PR (branch hardening/leave-year-end-followups, migration 0085): log fields renamed `waiting_balances` / `stale_year_ends`.
 - PR #667 (T-0263 S1 server, structure overview): claude-security review APPROVE (comment 8070222573), all non-blocking:
   - s667-1 claude-backend: the gap row's `manager` is a full `EmployeeRef`, so a manager outside the reader's reach shows his
     `employee_code` too (the list gives only `manager_id` + names). Drop the code for a limited reader, or document it as accepted.
@@ -1971,3 +1971,34 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q687-6 (doc) claude-backend: board UNDO uses only `kind.item()` and no `facts_key`; it ends a decision whose day changed since.
   - q687-7 (doc) claude-web: a one-row board action answers 200 + REFUSED (sheet `decide` with one row answers the error).
   - q687-8 claude-backend (S5): ready marks survive a reopen and read `ready` again without a new review.
+- PR #688 (T-0116 follow-ups of #681, migration 0085): claude-db APPROVE (comment 8077899213, stripped hash 835e90e4), no blocking.
+  - d688-1 claude-backend + claude-devops: the release before 0085 decodes `corrected_by_membership_id` as non-null `Uuid`;
+    in a mixed-version window or after an app rollback its line list fails for an employee with an automatic correction.
+    Note it in the release note or roll the reader out before the worker writes.
+  - d688-2 claude-db: `leave_year_end_corrections_request_fk` proves the tenant only, not same employee / type code;
+    composite FK to a new `UNIQUE (tenant_id, id, employee_id)` on `leave_requests` if the DB should enforce it.
+  - d688-3 claude-qa: the `line_fk` FkProbe repeats the `employee_fk` statement, so `employee_fk` fires first; add a probe
+    with an A employee and a year end without a line.
+  - d688-4 claude-db: FKs/CHECKs added validated (SHARE ROW EXCLUSIVE scan); for larger tables later use `NOT VALID` +
+    `VALIDATE CONSTRAINT`.
+  - d688-5 (nit) claude-db: app_user gets INSERT on `leave_request_id` though only the worker writes automatic corrections
+    (kept for the same-grants convention).
+- PR #688 (T-0116 follow-ups of #681: late approval corrects a written year end, 0085): claude-qa review APPROVE (comment
+  8077915540), all non-blocking. Arithmetic checked: as if approved in time, no double loss or gain. Open, claude-backend unless named:
+  - q688-1 (money, employer side): cancelling an APPROVED request after a written line keeps the lapse (cancel.rs only lowers
+    `used_x100`); after an automatic correction the employee keeps the days above the cap. Needs a symmetric automatic
+    "raise back", never above the value before this request's correction (open part of d669-1).
+  - q688-2: `approved_late` returns 0 with no log when the employee's facts are missing or the type is no longer ACCRUAL today;
+    `pending_request_before` then disappears, so HR loses the signal. Warn, or flag "approved after line, not corrected".
+  - q688-3: an automatic correction's `kept_x100` (line held − lapsed) overstates the kept days by the request's days (the line's
+    held excludes the request). Same root as q681-4.
+  - q688-4: HR's correction range uses the line's held, not the held after a late-approved request: a lapse up to d above what
+    was held (negative carry) is accepted. Cap by the recomputed held, or warn.
+  - q688-5 (tests): d > lapse (the remainder carries to the next written year end), a late REJECTION after a line (no correction),
+    two written year ends, and a unit test of the two-pass computation.
+  - q688-6 (perf): the per-company advisory lock is taken before the EXISTS check, so every ACCRUAL approval serialises per
+    company; pre-check, then lock and re-check.
+  - q688-7 (nit): the without-request set drops the request by `(start, days)`; select it by id.
+  - q688-8 (low) claude-backend + claude-web: HR lowering a lapse ahead of time for a PENDING request, then a late approval,
+    lowers it twice (double gain). UI copy: `pending_request_before` = wait for the decision; or skip lines HR corrected
+    after the request was submitted.

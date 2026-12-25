@@ -266,17 +266,21 @@ pub const TENANT_TABLES: [TenantTable; 128] = [
         insert: "INSERT INTO leave_types (tenant_id, code, effective_from, name_ar, name_en, balance_rule, day_count) \
                  VALUES ($1, 'fx_' || left(md5($2::text), 12), DATE '2026-01-01', 'نوع', 'Fixture type', 'NONE', 'CALENDAR')",
     },
-    // T-0116 d669-1: one correction of a year end (a fresh employee; any membership of the tenant).
+    // T-0116 d669-1: one correction of a year end (a fresh employee and his line, 0085 d681-1; any membership of the
+    // tenant).
     TenantTable {
         name: "leave_year_end_corrections",
         insert: "WITH e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
                  family_name_en, nationality, gender, hire_date, legal_entity_id) \
                  SELECT $1, 'FC' || left(md5(random()::text), 20), 'أ', 'ب', 'A', 'B', 'SAU', 'MALE', DATE '2026-01-01', id \
-                 FROM legal_entities LIMIT 1 RETURNING tenant_id, id) \
+                 FROM legal_entities LIMIT 1 RETURNING tenant_id, id), \
+                 l AS (INSERT INTO leave_year_end_lines (tenant_id, employee_id, leave_type_code, year_end, held_x100, \
+                 kept_x100, lapsed_x100, rule) SELECT tenant_id, id, 'annual', DATE '2027-01-01', 0, 0, 0, 'RESET' FROM e \
+                 RETURNING tenant_id, employee_id) \
                  INSERT INTO leave_year_end_corrections (tenant_id, employee_id, leave_type_code, year_end, lapsed_x100, \
                  reason, corrected_by_membership_id) \
-                 SELECT e.tenant_id, e.id, 'annual', DATE '2027-01-01', 0, 'Fixture correction', m.id \
-                 FROM e, user_memberships m WHERE m.tenant_id = $1 LIMIT 1",
+                 SELECT l.tenant_id, l.employee_id, 'annual', DATE '2027-01-01', 0, 'Fixture correction', m.id \
+                 FROM l, user_memberships m WHERE m.tenant_id = $1 LIMIT 1",
     },
     // T-0252 S3: one year-end line (a fresh employee, so the key never repeats).
     TenantTable {

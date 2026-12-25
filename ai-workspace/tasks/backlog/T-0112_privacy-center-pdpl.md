@@ -27,6 +27,8 @@ Sources: `phases/PHASE2_PLATFORM_CORE.md`, `specs/platform-core.md`, `architectu
 - [ ] **Ordering conflict to resolve first:** ADR-0013 A1.8 says the ledger entry is written *before* the DB commit, the T-0091 AC says *after*. claude-security proposes one rule (ADR-0013 amendment line, Owner sign-off) before code.
 - [ ] claude-research confirms PDPL article mapping (no legal advice; T-0003 legal sign-off still required before external customers).
 - [ ] Isolation suite green (register every new tenant table); docs (AREA.md/README) updated.
+- [ ] **Insert-only tables the erasure / retention rules must name (T-0116 d681-5):** `leave_year_end_lines` (0082: day counts per employee and year end) and `leave_year_end_corrections` (0083 + 0085: HR's free-text `reason`, the correcting membership, the request of an automatic correction). Neither may be updated or deleted by the runtime roles, so erasure needs a definer path or an anonymising rule (e.g. replace `reason`) decided here.
 
 ## Log
 - 2026-12-11 created by claude-orch.
+- 2026-12-26 claude-backend (T-0116 d681-5, PR on branch hardening/leave-year-end-followups): the two leave year-end tables added to the criteria.
