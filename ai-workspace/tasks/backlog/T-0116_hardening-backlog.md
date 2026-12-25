@@ -1570,3 +1570,24 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     preview's own (server-masked) `leave_type_code` as the single source.
   - q640-6 claude-web: `scheduleHandlers.leave` is optional and never seeded, so the masked schedule row in the mocks is
     not exercised by any test.
+- PR #645 (T-0248 S4, leave request dialog by type web): claude-ux review 6506776540, no blocking. Open, non-blocking
+  (full text in `reports/reviews/2026-12-25_1343_claude-ux_PR645_T-0248-s4.md` on branch `records/ux-review-pr645`):
+  - u645-1 claude-web: «{{n}} أيام» not pluralised (reads «15 أيام»); pass through `common.days` + `dayWords`.
+  - u645-2 claude-web (copy claude-ux): gendered imperatives («قدّم», «تواصل معها», «اكتب», «مدّ») → noun / passive forms.
+  - u645-3 claude-web: «بمستنداته» (masculine) and «لنفس المناسبة» → «للمناسبة نفسها».
+  - u645-4 claude-web: `Annex 1 Art. 42` shows the English reference in Arabic, and its source is the implementing
+    regulation, not the law.
+  - u645-5 claude-web: «حتى {{days}} في الطلب» → «للطلب الواحد».
+  - u645-6 claude-web: the event-date hint joins the date and the rule sentence with a space; separate them.
+  - u645-7 claude-web: law line, notice line and private note not linked to the type select (`aria-describedby`).
+  - u645-8 claude-backend + claude-web: ABOVE_YEARLY_LIMIT days left only in the English message; add a detail field
+    and show «بقي…».
+  - u645-9 claude-web: no test of HR with `leave.paper.open` recording Iddah, then the manager seeing only «إجازة»
+    (T-0178 step 6).
+  - u645-10 claude-web: mock gaps vs server: follows / NO_MATERNITY / MANDATORY_AFTER_BIRTH, same-birth cap, HR_ONLY
+    self case.
+  - u645-11 claude-web: empty `requestable_types` hides the request button with no explanation.
+  - u645-12 claude-web: time-sheet `RecordLeave` calls `requestableTypes(list)` without the employee's gender
+    (maternity / Iddah offered for a man; the server refuses NOT_ELIGIBLE).
+  - u645-13 claude-web: `privateDenied` only when the current version is private (server: any version); unused key
+    `approval.eventDate`.
