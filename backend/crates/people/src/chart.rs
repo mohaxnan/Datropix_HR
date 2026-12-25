@@ -8,7 +8,8 @@
 //! the direct-report counts count only people in his reach. A person out of reach (or not ACTIVE,
 //! or unknown, or another company's) answers 404.
 //!
-//! The path ABOVE a person is shown as names only ([`EmployeeRef`]), also where it leaves the
+//! The path ABOVE a person is shown as names only ([`EmployeeRef`]: id, employee code and the
+//! Arabic / English name, as a manager is shown on the gap rows), also where it leaves the
 //! reader's reach. This is on purpose (q667-8): a manager's name is not private within the company
 //! (the gap rows and the directory show it the same way), and without it a narrow reader could
 //! not place his people. Nothing else of a person above is returned.

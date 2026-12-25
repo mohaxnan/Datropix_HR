@@ -262,18 +262,24 @@ async fn the_chart_opens_level_by_level_from_the_top_or_from_anyone() {
         .await
         .unwrap();
     assert_eq!(shape(&first.items), vec![(w.a1, 1, false)]);
-    let next = PageRequest::new(Some(1), first.page.next_cursor.clone()).unwrap();
+    let next = PageRequest::new(Some(1), first.page.next_cursor().map(str::to_owned)).unwrap();
     let second = chart::reports(&ctx(&w.db, &caller), w.boss, &next)
         .await
         .unwrap();
     assert_eq!(shape(&second.items), vec![(w.a3, 0, false)]);
-    assert!(second.page.next_cursor.is_none());
+    assert!(second.page.next_cursor().is_none());
 }
 
 #[tokio::test]
 async fn a_reader_sees_only_his_reach_and_the_names_above_it() {
     let w = World::new().await;
-    // Sales holds A1, A2 and B1 (LEFT is inactive).
+    // Sales holds A1, A2 and B1 (LEFT is inactive). C1 reports to A1 but has no unit: out of
+    // reach, so not counted for the narrow reader (s680-2).
+    let c1 = insert_employee(&w.db, w.tenant, w.entity, "C1", None, Some(w.a1)).await;
+    assert_eq!(
+        shape(&w.reports(w.hr, w.a1).await.unwrap().items),
+        vec![(w.b1, 0, false), (c1, 0, false)]
+    );
     let narrow = w.narrow("sales_reader", DataScope::OrgUnit(w.sales)).await;
     let top = w.top(narrow).await.unwrap();
     assert!(top.limited);
@@ -283,7 +289,7 @@ async fn a_reader_sees_only_his_reach_and_the_names_above_it() {
         shape(&w.reports(narrow, w.a1).await.unwrap().items),
         vec![(w.b1, 0, false)]
     );
-    // The path above B1 names BOSS, who is out of reach (names only, q667-8).
+    // The path above B1 names BOSS, who is out of reach (names and code only, q667-8).
     let b1 = w.person(narrow, w.b1).await.unwrap();
     assert_eq!(ids(&b1.above), vec![w.boss, w.a1]);
     assert!(b1.limited);
