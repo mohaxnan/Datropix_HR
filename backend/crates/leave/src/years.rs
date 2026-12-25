@@ -17,7 +17,14 @@
 //!   never an edit: the line and every correction stay, the newest correction is what the balance reads (T-0116 d669-1).
 //! - The job writes only the year ends that pass while it runs (from the day its schedule was registered, q669-2): the
 //!   older ones stay computed with today's settings, as before S3. It is registered when the company changes a leave
-//!   setting, when an ACCRUAL leave is approved, and when an employee gets his own year.
+//!   setting, when an ACCRUAL leave is approved, and when an employee gets his own year. A schedule registered before
+//!   that day was kept in its payload counts from the day it was registered (q681-2 / d681-4).
+//! - A request that starts before a written year end and is approved after it (it was pending when the line was
+//!   written, or it was entered later) counts in its own leave year, below a lapse already written. So that the
+//!   employee never loses those days twice, the decision job writes an automatic correction of each written year end
+//!   the request reaches ([`approved_late`], q681-1): the lapse it would have had if the request had been approved
+//!   before the line was written. A line with a PENDING request before it is flagged ([`LeaveYearEndLine`]).
+//! - The daily job, HR's correction and a late approval take one lock per company over its year ends (d681-3).
 //!
 //! Permissions: `leave.request.read` on the employee to read his year and lines, `leave.type.manage` on him to set his
 //! own year or correct a year end (never one's own: [`OWN_BALANCE_YEAR`]).
@@ -105,6 +112,10 @@ pub struct LeaveYearEndLine {
     pub written_at: Timestamp,
     /// HR's corrections, newest first; the newest is what the balance reads (the line itself never changes).
     pub corrections: Vec<LeaveYearEndCorrection>,
+    /// A PENDING request of this balance starts before this year end: if it is approved, the line gets an automatic
+    /// correction (q681-1). Always sent (not required in the contract so that older clients stay valid).
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub pending_request_before: bool,
 }
 
 /// One correction of a written year end (T-0116 d669-1).
@@ -116,7 +127,12 @@ pub struct LeaveYearEndCorrection {
     /// The line's held days less `lapsed_x100`.
     pub kept_x100: i64,
     pub reason: String,
-    pub corrected_by_membership_id: Uuid,
+    /// HR's membership; null for an automatic correction.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub corrected_by_membership_id: Option<Uuid>,
+    /// The approved leave request whose late approval wrote this correction (q681-1); null for HR's.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub leave_request_id: Option<Uuid>,
     pub corrected_at: Timestamp,
 }
 
@@ -444,7 +460,15 @@ type LineRow = (
     Option<i32>,
     DateTime<Utc>,
 );
-type CorrectionRow = (String, NaiveDate, i64, String, Uuid, DateTime<Utc>);
+type CorrectionRow = (
+    String,
+    NaiveDate,
+    i64,
+    String,
+    Option<Uuid>,
+    Option<Uuid>,
+    DateTime<Utc>,
+);
 
 async fn lines_of(tx: &mut TenantTx, employee_id: Uuid) -> Result<Vec<LeaveYearEndLine>, AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
@@ -459,8 +483,8 @@ async fn lines_of(tx: &mut TenantTx, employee_id: Uuid) -> Result<Vec<LeaveYearE
     .await
     .map_err(query_failed("list leave year-end lines"))?;
     let corrections: Vec<CorrectionRow> = sqlx::query_as(
-        "SELECT leave_type_code, year_end, lapsed_x100, reason, corrected_by_membership_id, created_at \
-         FROM leave_year_end_corrections WHERE tenant_id = $1 AND employee_id = $2 \
+        "SELECT leave_type_code, year_end, lapsed_x100, reason, corrected_by_membership_id, leave_request_id, \
+         created_at FROM leave_year_end_corrections WHERE tenant_id = $1 AND employee_id = $2 \
          ORDER BY created_at DESC, id DESC",
     )
     .bind(tenant)
@@ -468,20 +492,37 @@ async fn lines_of(tx: &mut TenantTx, employee_id: Uuid) -> Result<Vec<LeaveYearE
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("list leave year-end corrections"))?;
+    // The earliest start of a PENDING request per type: a line after it may still get an automatic correction.
+    let pending: Vec<(String, NaiveDate)> = sqlx::query_as(
+        "SELECT leave_type_code, min(start_date) FROM leave_requests \
+         WHERE tenant_id = $1 AND employee_id = $2 AND status = 'PENDING' GROUP BY leave_type_code",
+    )
+    .bind(tenant)
+    .bind(employee_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read pending leave starts"))?;
+    let first_pending: HashMap<String, NaiveDate> = pending.into_iter().collect();
     rows.into_iter()
         .map(
             |(code, year_end, held, kept, lapsed, rule, cap_days, written_at)| {
                 let corrections = corrections
                     .iter()
                     .filter(|one| one.0 == code && one.1 == year_end)
-                    .map(|(_, _, lapsed, reason, by, at)| LeaveYearEndCorrection {
-                        lapsed_x100: *lapsed,
-                        kept_x100: held - lapsed,
-                        reason: reason.clone(),
-                        corrected_by_membership_id: *by,
-                        corrected_at: Timestamp::from_datetime(*at),
-                    })
+                    .map(
+                        |(_, _, lapsed, reason, by, request, at)| LeaveYearEndCorrection {
+                            lapsed_x100: *lapsed,
+                            kept_x100: held - lapsed,
+                            reason: reason.clone(),
+                            corrected_by_membership_id: *by,
+                            leave_request_id: *request,
+                            corrected_at: Timestamp::from_datetime(*at),
+                        },
+                    )
                     .collect();
+                let pending_request_before = first_pending
+                    .get(&code)
+                    .is_some_and(|first| *first < year_end);
                 Ok(LeaveYearEndLine {
                     leave_type_code: code,
                     year_end: CivilDate::from_naive(year_end),
@@ -492,6 +533,7 @@ async fn lines_of(tx: &mut TenantTx, employee_id: Uuid) -> Result<Vec<LeaveYearE
                     cap_days,
                     written_at: Timestamp::from_datetime(written_at),
                     corrections,
+                    pending_request_before,
                 })
             },
         )
@@ -534,6 +576,8 @@ pub async fn correct(
         return Err(not_found());
     }
     let year_end = input.year_end.as_naive();
+    // Two corrections of one line never audit the same "before" (d681-3).
+    lock_year_ends(&mut tx).await?;
     let held: Option<i64> = sqlx::query_scalar(
         "SELECT held_x100 FROM leave_year_end_lines \
          WHERE tenant_id = $1 AND employee_id = $2 AND leave_type_code = $3 AND year_end = $4",
@@ -628,26 +672,166 @@ pub(crate) async fn ensure_schedule(tx: &mut TenantTx) -> Result<(), AppError> {
         .map_err(query_failed("read the database clock"))?;
     // The first day the job writes year ends of (q669-2): the day it is registered, in Saudi Arabia.
     let from = approvals::saudi_date(now);
-    let spec = ScheduleSpec {
+    jobs::upsert_schedule(tx, &schedule_spec(from)?, now).await?;
+    Ok(())
+}
+
+fn schedule_spec(from: NaiveDate) -> Result<ScheduleSpec, AppError> {
+    Ok(ScheduleSpec {
         name: SCHEDULE,
         kind: YEAR_END_JOB,
         payload: json!({ "from": from.to_string() }),
         cron: CronSchedule::saudi(CRON)?,
         retry: Retry::UpTo(3),
+    })
+}
+
+/// The first day of a run whose payload has no `from` (a schedule registered before q669-2; q681-2 / d681-4): the day
+/// the schedule was registered (Saudi Arabia), never after `today`; `today` when there is no schedule. The schedule's
+/// payload gets that day, so every later run reads the same one. Never every past year end: those stay live.
+pub(crate) async fn first_day_without_from(
+    tx: &mut TenantTx,
+    today: NaiveDate,
+) -> Result<NaiveDate, AppError> {
+    let Some(created) = jobs::schedule_created_at(tx, &SCHEDULE).await? else {
+        return Ok(today);
     };
-    jobs::upsert_schedule(tx, &spec, now).await?;
+    let from = approvals::saudi_date(created).min(today);
+    let now: DateTime<Utc> = sqlx::query_scalar("SELECT now()")
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(query_failed("read the database clock"))?;
+    jobs::upsert_schedule(tx, &schedule_spec(from)?, now).await?;
+    Ok(from)
+}
+
+/// One transaction-scoped lock per company over its written year ends (d681-3, q681-1): the daily job, HR's
+/// correction and a late approval's correction take it before they read the lines, so none of them works from a line
+/// or a request another one is changing (READ COMMITTED: the statements after the lock see what the other committed).
+async fn lock_year_ends(tx: &mut TenantTx) -> Result<(), AppError> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('leave.year_end:' || $1::text, 0))")
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .execute(&mut **tx)
+        .await
+        .map_err(query_failed("lock the leave year ends"))?;
     Ok(())
+}
+
+/// The reason of a correction a late approval writes (q681-1).
+const LATE_APPROVAL_REASON: &str =
+    "Automatic: a leave request that starts before this year end was approved after it was written";
+
+/// q681-1: `request_id` (of `employee_id`, type `code`, from `start`, `days`) was just approved, in `tx`, after one or
+/// more year ends of its balance were written. Writes one automatic correction per written year end whose lapse goes
+/// down once the request counts in its year: the lapse it would have had if the request had been approved before the
+/// line was written (the rule never raises a balance and never lets more lapse than was held). The written lines and
+/// HR's corrections stay; the newest correction stands as always. Audited per correction (system). Returns how many
+/// were written: 0 when no written year end comes after the start, or the type has no ACCRUAL version today.
+pub(crate) async fn approved_late(
+    tx: &mut TenantTx,
+    request_id: Uuid,
+    employee_id: Uuid,
+    code: &str,
+    start: NaiveDate,
+    days: i64,
+) -> Result<usize, AppError> {
+    lock_year_ends(tx).await?;
+    let tenant = *tx.tenant().tenant_id.as_uuid();
+    let after_start: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM leave_year_end_lines \
+         WHERE tenant_id = $1 AND employee_id = $2 AND leave_type_code = $3 AND year_end > $4)",
+    )
+    .bind(tenant)
+    .bind(employee_id)
+    .bind(code)
+    .bind(start)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("read leave year-end lines"))?;
+    if !after_start {
+        return Ok(0);
+    }
+    let now: DateTime<Utc> = sqlx::query_scalar("SELECT now()")
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(query_failed("read the database clock"))?;
+    let today = approvals::saudi_date(now);
+    let Some(employee) = people::directory::employee_facts(tx, employee_id).await? else {
+        return Ok(0);
+    };
+    let Some(leave_type) = current_versions(tx, today)
+        .await?
+        .into_iter()
+        .find(|one| one.code == code && one.balance_rule == BalanceRule::Accrual)
+    else {
+        return Ok(0);
+    };
+    let changes = crate::balances::lapses_after_late_approval(
+        tx,
+        &employee,
+        &leave_type,
+        (start, days),
+        today,
+    )
+    .await?;
+    for change in &changes {
+        sqlx::query(
+            "INSERT INTO leave_year_end_corrections (tenant_id, employee_id, leave_type_code, year_end, lapsed_x100, \
+             reason, leave_request_id) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        )
+        .bind(tenant)
+        .bind(employee_id)
+        .bind(code)
+        .bind(change.year_end)
+        .bind(change.lapsed_x100)
+        .bind(LATE_APPROVAL_REASON)
+        .bind(request_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(query_failed("write leave year-end correction"))?;
+        audit::record(
+            tx,
+            &Actor::System,
+            &RequestMeta::default(),
+            AuditEvent {
+                action: YEAR_END_CORRECT,
+                entity_type: "employee",
+                entity_id: Some(employee_id),
+                before: Some(json!({
+                    "leave_type_code": code, "year_end": CivilDate::from_naive(change.year_end), "lapsed_x100": change.before_x100,
+                })),
+                after: Some(json!({
+                    "leave_type_code": code, "year_end": CivilDate::from_naive(change.year_end), "lapsed_x100": change.lapsed_x100,
+                    "leave_request_id": request_id,
+                })),
+            },
+        )
+        .await?;
+    }
+    Ok(changes.len())
+}
+
+/// One written year end whose lapse a late approval lowers ([`approved_late`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct LateLapse {
+    pub(crate) year_end: NaiveDate,
+    /// The lapse that stood before (the line's, or its newest correction's).
+    pub(crate) before_x100: i64,
+    pub(crate) lapsed_x100: i64,
 }
 
 /// Writes every passed year end of every ACCRUAL balance that has no line yet, up to `today` and from `from` on (the
 /// job's first day; None = every one): employees employed now or who left within a year. Idempotent (one line per
 /// balance and year end). A year end with a PENDING request of the balance starting before it waits until that request
-/// is decided (q669-1), at most 60 days (q669-8). Returns the lines written.
+/// is decided (q669-1), at most 60 days (q669-8); approved after that, the request corrects the line itself
+/// ([`approved_late`], q681-1). Returns the lines written.
 pub async fn record_year_ends(
     tx: &mut TenantTx,
     today: NaiveDate,
     from: Option<NaiveDate>,
 ) -> Result<usize, AppError> {
+    // Before the requests are read: a decision committed while this run waits is seen (q681-1, d681-3).
+    lock_year_ends(tx).await?;
     let types: Vec<_> = current_versions(tx, today)
         .await?
         .into_iter()
@@ -664,10 +848,10 @@ pub async fn record_year_ends(
     .await?;
     let found = crate::balances::year_ends_due(tx, &employees, &types, today, from).await?;
     if found.waiting > 0 || found.stale > 0 {
-        // Counts only (no ids): HR sees the pending requests in the approvals inbox.
+        // Counts only (no ids): HR sees the pending requests in the approvals inbox, and the flagged lines.
         tracing::warn!(
-            waiting = found.waiting,
-            stale = found.stale,
+            waiting_balances = found.waiting,
+            stale_year_ends = found.stale,
             "leave year ends held back by pending requests"
         );
     }
@@ -714,6 +898,24 @@ pub(crate) struct DueYearEnd {
     pub(crate) rule: YearEndRule,
 }
 
+/// One run of [`YEAR_END_JOB`] with its `payload`: from its `from` day, or for a payload without one (q681-2 /
+/// d681-4) from [`first_day_without_from`].
+pub async fn run_year_ends(
+    tx: &mut TenantTx,
+    payload: &serde_json::Value,
+    today: NaiveDate,
+) -> Result<usize, AppError> {
+    let from = payload
+        .get("from")
+        .and_then(serde_json::Value::as_str)
+        .and_then(|day| day.parse::<NaiveDate>().ok());
+    let from = match from {
+        Some(day) => day,
+        None => first_day_without_from(tx, today).await?,
+    };
+    record_year_ends(tx, today, Some(from)).await
+}
+
 /// The [`YEAR_END_JOB`] handler: one transaction of the job's tenant, today in Saudi Arabia.
 #[derive(Clone)]
 pub struct YearEndHandler {
@@ -724,13 +926,8 @@ impl JobHandler for YearEndHandler {
     fn run<'a>(&'a self, job: &'a JobContext) -> BoxFuture<'a, Result<(), JobFailure>> {
         Box::pin(async move {
             let today = approvals::saudi_date(self.clock.now());
-            let from = job
-                .payload
-                .get("from")
-                .and_then(serde_json::Value::as_str)
-                .and_then(|day| day.parse::<NaiveDate>().ok());
             let mut tx = job.begin().await?;
-            let written = record_year_ends(&mut tx, today, from)
+            let written = run_year_ends(&mut tx, &job.payload, today)
                 .await
                 .map_err(|error| {
                     tracing::error!(code = ?error.code, "leave year-end job failed");

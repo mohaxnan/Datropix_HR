@@ -434,3 +434,40 @@ async fn company_admin_flow_is_audited_isolated_and_logs_no_values() {
     }
     db.drop_database().await;
 }
+
+/// T-0116 q681-3: the PATCH route calls the leave hook: another key registers nothing, a `leave.*` key registers the
+/// leave year-end schedule with the day it starts writing (q669-2).
+#[tokio::test]
+async fn a_leave_setting_change_registers_the_leave_year_end_schedule() {
+    let db = TestDb::create().await;
+    let a = tenant(&db).await;
+    let app = app_as(&db, a, Arc::new(AllowAll));
+    let schedules = || async {
+        let mut tx = db.app_user().begin_tenant(&a.tenant).await.unwrap();
+        let rows: Vec<Value> = sqlx::query_scalar(
+            "SELECT payload FROM job_schedules WHERE tenant_id = $1 AND name = 'leave.year_end'",
+        )
+        .bind(a.tenant.tenant_id.as_uuid())
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        rows
+    };
+    let patch = |key: &str, value: Value| {
+        request(
+            "PATCH",
+            "/v1/tenancy/settings",
+            Some(json!({"changes": [{"key": key, "value": value}]})),
+        )
+    };
+    let response = send(app.clone(), patch("work.weekend_days", json!([5]))).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(schedules().await.is_empty());
+    let response = send(app.clone(), patch("leave.annual_year_end", json!("RESET"))).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let rows = schedules().await;
+    assert_eq!(rows.len(), 1);
+    assert!(rows[0]["from"].as_str().is_some_and(|day| day.len() == 10));
+    db.drop_database().await;
+}

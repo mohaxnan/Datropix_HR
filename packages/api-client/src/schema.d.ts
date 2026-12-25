@@ -12479,8 +12479,11 @@ export interface components {
         /** @description One correction of a written year end (T-0116 d669-1). */
         LeaveYearEndCorrection: {
             corrected_at: components["schemas"]["Timestamp"];
-            /** Format: uuid */
-            corrected_by_membership_id: string;
+            /**
+             * Format: uuid
+             * @description HR's membership; null for an automatic correction.
+             */
+            corrected_by_membership_id: string | null;
             /**
              * Format: int64
              * @description The line's held days less `lapsed_x100`.
@@ -12491,6 +12494,11 @@ export interface components {
              * @description The lapsed days that stand from this correction on.
              */
             lapsed_x100: number;
+            /**
+             * Format: uuid
+             * @description The approved leave request whose late approval wrote this correction (q681-1); null for HR's.
+             */
+            leave_request_id: string | null;
             reason: string;
         };
         /**
@@ -12524,6 +12532,11 @@ export interface components {
             /** Format: int64 */
             lapsed_x100: number;
             leave_type_code: string;
+            /**
+             * @description A PENDING request of this balance starts before this year end: if it is approved, the line gets an automatic
+             *     correction (q681-1). Always sent (not required in the contract so that older clients stay valid).
+             */
+            pending_request_before?: boolean;
             rule: components["schemas"]["LeaveYearEndRule"];
             written_at: components["schemas"]["Timestamp"];
             year_end: components["schemas"]["CivilDate"];

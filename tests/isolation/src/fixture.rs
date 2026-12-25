@@ -44,6 +44,8 @@ pub struct Tenant {
     pub employee: Uuid,
     /// T-0118: a leave type (version) of this tenant (leave FK probes).
     pub leave_type: Uuid,
+    /// T-0221 / T-0116 (0085): the approved leave request of this tenant (year-end correction FK probe).
+    pub leave_request: Uuid,
     /// T-0120: a shift of this tenant (attendance FK probes).
     pub shift: Uuid,
     /// T-0121: a DRAFT payroll run of this tenant (payroll FK probes).
@@ -374,18 +376,18 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .fetch_one(&mut *tx)
     .await
     .expect("leave type");
-    // T-0221: an approved leave that can be taken back (cancelled_by FK probe).
-    sqlx::query(
+    // T-0221: an approved leave that can be taken back (cancelled_by FK probe; 0085 year-end correction probe).
+    let leave_request: Uuid = sqlx::query_scalar(
         "INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_code, start_date, end_date, \
          days, pay_breakdown, note, status, decided_at) \
-         VALUES ($1, $2, $3, $4, DATE '2026-04-01', DATE '2026-04-01', 1, '[]', $5, 'APPROVED', now())",
+         VALUES ($1, $2, $3, $4, DATE '2026-04-01', DATE '2026-04-01', 1, '[]', $5, 'APPROVED', now()) RETURNING id",
     )
     .bind(id)
     .bind(employee)
     .bind(leave_type)
     .bind(format!("seed_{tag}"))
     .bind(&marker)
-    .execute(&mut *tx)
+    .fetch_one(&mut *tx)
     .await
     .expect("approved leave");
     // T-0207: an approved short absence that can be taken back (withdrawn_by FK probe).
@@ -526,6 +528,7 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
         position,
         employee,
         leave_type,
+        leave_request,
         shift,
         payroll_run,
         loan,
