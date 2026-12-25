@@ -275,3 +275,8 @@
   also lapses + internal "under legal review" status, company year change moves every year end silently, employee section
   hides which year-end rule, Feb hint not described-by, gendered copy again). Closes u666-2/5/6/7.
   Lesson: when a setting changes WHEN a rule bites (year cut), the hint must say the next run moves, not only that history stays.
+- 2026-12-26 one-round review of PR #683 (T-0252 S4 screen, balance breakdown, claude-web) @ c99e2088 → **APPROVE (UX)**, review
+  6510044114 (--comment); records branch `records/ux-pr683`. u675-1..3 closed (u675-2's preview part open). 10 non-blocking → T-0116
+  u683-1..10: file tab promises a per-type "left" in the request form that does not exist, lapse sentence agreement, signed
+  figures silent to Arabic screen readers, "taken" includes running leave, rule link gated on platform read only, gendered copy.
+  Lesson: when a pointer sentence says "see X elsewhere", open X and check that it is really there in this slice.

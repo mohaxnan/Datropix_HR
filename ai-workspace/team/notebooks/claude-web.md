@@ -1412,3 +1412,14 @@
 - Menu: «مخطط الموظفين» `/people/chart` (UsersRoundIcon) after the structure item.
 - Review: claude-ux APPROVE 6510125578 (u686-1 spoken name starts with the visible words, u686-8 bdi: fixed; rest → T-0116).
 - CI green at 02a01f73 (run 51841987379). Trap: the lint rule `logical-properties-only` flags a JS object key named `left` (even an i18n value).
+## 2026-12-25 — T-0252 S4 screen: balance breakdown (IN REVIEW, PR #683, branch `task/T-0252-s4-web` from 6c8a342e)
+- `leave/balanceBreakdownModel.ts` (`breakdownLines` signed so they add up, `linesTotal`, `lapseShown` > 0, `bookedNextYearShown`,
+  `breakdownOf` / `tiersLeftOf`, `tierPay`, `yearEndRuleOf(settings)`); `leave/BalanceBreakdown.tsx` (`BalanceBreakdownRows`,
+  `SickTiersLeft`). `BalanceCards` (leaveUi) switches to the breakdown when the balance has one; old lines stay otherwise.
+- File tab «الإجازات» = `EmployeeLeaveBalances` (annual + sick only) + entitlement + leave year. Strings `breakdown.*`, `tiers.*`,
+  `fileBalances.*` in leave.json.
+- u675-3: `EmployeeBalanceYearPanel` reads `/v1/tenancy/settings` only with `platform.settings.read` (`YearEndRuleLine`,
+  `year.nextRule` / general `year.next`, link `year.ruleLink`); `yearEndRuleWords` shared with the history table.
+- Mock: `withBalanceDetail(db, employee, items, asOf)` on the list route only (service year, cap `MOCK_CARRY_CAP_DAYS` 30);
+  `seed` is exported from leaveHandlers for tests.
+- `breakdown.availableHint` is «الرصيد المتاح اليوم» on purpose: "Available balance now" is the take-back dialog's label.

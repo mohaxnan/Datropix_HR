@@ -53,7 +53,8 @@ describe('Employee leave year (T-0252 S3)', () => {
     const { user } = renderScreen(<EmployeeBalanceYearPanel employee={fileOf(api, 1)} />, { client: api.client, locale: 'en' });
     expect(await screen.findByText("The company's year: from the hire date.")).toBeInTheDocument();
     expect(screen.getByText(/^Current year: .+ to .+$/)).toBeInTheDocument();
-    expect(screen.getByText(/^The next year starts on .+; the year-end rule applies to the balance then\.$/)).toBeInTheDocument();
+    // No settings answer here (no mock): the rule stays general (u675-3).
+    expect(screen.getByText(/^The next year starts on .+; the year-end rule set in the company settings then applies to the balance\.$/)).toBeInTheDocument();
     const table = screen.getByRole('table', { name: 'Year-end history' });
     const rows = within(table).getAllByRole('row').slice(1);
     // Newest first, with what was held, carried and lapsed, and the rule.

@@ -206,7 +206,7 @@
       },
       "leave_balance_year": {
         "label": "Annual leave balance year",
-        "desc": "The day the balance year starts; the year-end rule applies at its end. An employee can have his own year, set on his file, \"Leave\" tab. Year ends already recorded stay as they are."
+        "desc": "The day the balance year starts; the year-end rule applies at its end. An employee can have an own year, set on the employee's file, \"Leave\" tab. Year ends already recorded stay as they are. After a change, the current year of every employee on the company's year ends on the first day of the new year, and the year-end rule applies then."
       },
       "leave_balance_year_start": {
         "label": "First day of the balance year",
@@ -217,7 +217,7 @@
       },
       "leave_annual_year_end": {
         "label": "The balance at the end of the balance year",
-        "desc": "Applied automatically on the first day of each new balance year, and recorded as a line in the employee's balance history showing what was carried and what lapsed; it is not recalculated afterwards. Whether the law lets annual leave days lapse is under legal review; check your company's work rules before choosing \"Reset the balance\"."
+        "desc": "Applied automatically on the first day of each new balance year, and recorded as a line in the employee's balance history showing what was carried and what lapsed; it is not recalculated afterwards. Two of the three choices drop days: \"Carry up to the cap\" drops what is above the cap, and \"Reset the balance\" drops the whole balance. Make sure this agrees with the labor law and your company's work rules before choosing either."
       },
       "leave_annual_carry_over_max_days": {
         "label": "Annual leave carried over (max days)",
