@@ -182,7 +182,8 @@ function EntitlementDialog({
     ...(live.days_per_year === 'leave:ent.law.days' ? { days_per_year: live.days_per_year } : {}),
     ...(live.upgrade_days === 'leave:ent.law.upgrade' ? { upgrade_days: live.upgrade_days } : {}),
   };
-  const shown: Errors<EntitlementField> = { ...lawLive, ...errors };
+  // A field cleared as it is typed holds `undefined` in `errors`: the law's sentence must still show there.
+  const shown = (field: EntitlementField) => errors[field] ?? lawLive[field];
 
   function set<K extends keyof EntitlementValues>(field: K, value: EntitlementValues[K]) {
     setValues((prev) => ({ ...prev, [field]: value }));
@@ -210,7 +211,7 @@ function EntitlementDialog({
     return Object.keys(server).filter((field) => field !== 'audience').length > 0;
   }
 
-  const error = (field: EntitlementField) => (shown[field] ? t(shown[field]!, { days: LAW_DAYS, after: LAW_DAYS_AFTER, years: LAW_AFTER_YEARS, max: MAX_DAYS }) : undefined);
+  const error = (field: EntitlementField) => (shown(field) ? t(shown(field)!, { days: LAW_DAYS, after: LAW_DAYS_AFTER, years: LAW_AFTER_YEARS, max: MAX_DAYS }) : undefined);
   const number = (field: 'days_per_year' | 'after_years' | 'upgrade_days', label: string, hint: string, min: number) => (
     <Field label={label} required hint={hint} error={error(field)}>
       {(control) => (

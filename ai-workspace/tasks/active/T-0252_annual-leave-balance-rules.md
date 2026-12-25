@@ -90,7 +90,12 @@ The legal minimum (21 / 30 days) can never be undercut. This card takes over T-0
 - Migration 0081 comments-stripped sha256 e3ba3e11b02c245bb04f8b657b63bb099ee89754ba794cc566616a2f7943af74: claude-db
   APPROVE (PR comment 8065919136, records PR #653, d0081-1..6 non-blocking). claude-qa APPROVE (PR comment 8067001009,
   records PR #657, q651-1..9 non-blocking → T-0116; q651-6 own-entitlement guard for claude-security).
-- Screenshots / logs: server only; the screen is the next S1 part (claude-web).
+- S1 screen (PR #659, claude-web): `leaveEntitlementsModel.test.ts` (form + law floor, service years, refusal mapping) and
+  `entitlements.test.tsx` (10 screen tests: list + add with live law refusal, empty ar, read-only, recalculation preview /
+  drop / refused / confirm, locked-payroll sentence, file assign with below-law option disabled, ended-employee sentence,
+  own file, recalculate one, 403). CI only (no local npm, RAM). First CI: typecheck (`erasableSyntaxOnly` in the mock)
+  and one test (law sentence hidden after a clear) failed, both fixed; final CI state in the PR. claude-ux APPROVE
+  (comment 8067887980, records PR #660; u659-3 / u659-8 fixed, rest → T-0116).
 
 ## Log
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-06). Nothing built or run.
