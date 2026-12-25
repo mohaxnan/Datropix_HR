@@ -1524,3 +1524,8 @@
   start (infra) → `gh run rerun --failed`. Backlog q640-1..6. Review: `reports/reviews/2026-12-25_claude-qa_PR640_T-0247-s2.md`.
   Lesson: for a masking label, follow the code into the condition builder too. A choice list built from the catalogue offers codes
   the facts never carry (the facts hold `private`), so the right fix is to fold them into one choice, not to hide them.
+- 2026-12-25 PR #651 (T-0252 S1 server: annual entitlement per employee, 0081) @ 8e3a9438: one round **APPROVE** (comment
+  8067001009), not merged. CI run 51784339292 green (rust 37 min; 4 law + 4 entitlements_db tests seen `ok`). q651-1..9 → T-0116.
+  Review `reports/reviews/2026-12-25_1530_claude-qa_T-0252-s1.md`. Lesson: when a balance formula is generalised (rate
+  schedule), prove the old path is the special case (same split + one floor at the end) before trusting "existing tests
+  unchanged"; and check who can write a date in the past — a retroactive row rewrites balances already settled in payroll.
