@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-web
 
-> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-22 (T-0242 W1 punch places web)
+> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-25 (T-0248 S3 leave types settings)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `web/**`, `packages/i18n/**`, `packages/design-tokens/**`, `packages/date-utils/**` (`packages/ui/**` if created).
@@ -1257,3 +1257,15 @@
 - Lesson: other worktrees' node_modules may be links to a deleted worktree (T-0243-w1-w3). Check `node_modules/vite/package.json`
   exists before reusing one. Moving one in = re-point the `@datropix/*` junctions.
 - Open: 5 failures in other payroll tests seen in one run under load. Check them before the PR.
+
+## 78. 2026-12-25 — T-0248 S3 web: leave types settings (IN REVIEW, branch `task/T-0248-s3-web-types`)
+- Tab «أنواع الإجازات» of `/admin/leave` is now `leave/LeaveTypesPage.tsx` (`LeaveTypesPanel`); dialogs in `LeaveTypeDialogs.tsx`;
+  rules in `leaveTypesModel.ts`: `groupTypes`, `audienceKind` (list says ALL / RULES, never names: the list is read by
+  non-HR too), `belowFloor` (mirror of backend `law::below_floor`; NOT `once_per_employment`: the floor lacks it),
+  `serverBelowFloor`, `floorMessage` (key + law value), company form (`codeFromName`, `COMPANY_CODE`), `toLeaveAudience`
+  (all → null, unlike the designer's `{}`).
+- Audience picker `LeaveAudienceFields.tsx` copies the designer's rules UI with the approvals strings (`rd.audience.*`),
+  because `modules/approvals/**` is locked by T-0236; the rules part mounts only in "rules" mode (lists load then).
+- Mock: `type()` in `leaveHandlers.ts` sets origin / floor (seeded version = law; SICK paper 0; UNPAID may have a yearly
+  limit), `createLeaveDb({ withCompanyType })` seeds `co_training`; version POST refuses BELOW_STATUTORY_MINIMUM.
+- No node_modules in a fresh worktree and the RAM rule says no local runs: CI only.

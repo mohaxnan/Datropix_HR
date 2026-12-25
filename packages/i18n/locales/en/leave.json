@@ -240,7 +240,10 @@
       "pay": "Pay",
       "limits": "Conditions",
       "since": "In force from",
-      "actions": "Actions"
+      "actions": "Actions",
+      "audience": "Who may ask",
+      "law": "Law article",
+      "state": "State"
     },
     "min": "at least {{n}} days",
     "max": "at most {{n}} days",
@@ -283,16 +286,93 @@
       "paper_rule": "Paper with the request (such as a medical one)",
       "paper_days": "Needed when the counted days are more than",
       "once": "Once per employment",
-      "enabled": "Enabled"
+      "enabled": "Enabled",
+      "max_days_per_year": "Maximum per calendar year (days)",
+      "paper_required": "An attachment is required with the request",
+      "paper_when": "When",
+      "event_rule": "Event date",
+      "self_service": "The employee asks for it himself",
+      "private": "Private type (a health or family reason)"
     },
     "hint": {
       "effective_from": "Today or a later date.",
       "pay": "100 = full pay, 0 = unpaid.",
-      "paper": "The request is not taken without it, also when HR sends it for the employee."
+      "paper": "The request is not taken without it, also when HR sends it for the employee.",
+      "yearly": "Pending and approved days together in a calendar year. Leave empty for no limit.",
+      "noLimit": "Leave empty for no limit.",
+      "event_rule": "Such as the date of a death, a birth or an exam.",
+      "self_service": "Unticked: employees do not see the type; HR records it for them.",
+      "private": "Only the employee and authorised HR see the request's type; others see “Leave”. Approval chains see its type as private: to route these requests, for example to an HR-only chain, set the chain's condition to “leave type = private”.",
+      "enabled": "Untick to stop the type from the version's date. Pending requests are still decided."
     },
     "tiersKept": "The sick leave tiers stay as they are in this version.",
     "wholeNumber": "Type a whole number.",
-    "payRange": "From 0 to 100."
+    "payRange": "From 0 to 100.",
+    "group": {
+      "statutory": "Labour law types",
+      "statutoryHelp": "Set by the labour law. You may give more than the law gives, never less.",
+      "company": "Company types",
+      "companyHelp": "Types the company adds, with who may ask for them. They are never deleted; they can be switched off.",
+      "companyEmptyTitle": "No company types yet",
+      "companyEmpty": "Add a type such as training or volunteering leave, and choose who may ask for it."
+    },
+    "on": "On",
+    "off": "Off",
+    "maxPerYear": "at most {{n}} days a year",
+    "eventRequired": "event date required",
+    "eventOptional": "event date optional",
+    "hrOnly": "recorded by HR only",
+    "privateShort": "private (others see “Leave”)",
+    "audience": {
+      "ALL": "Every active employee",
+      "RULES": "Employees by rules"
+    },
+    "dialogDescriptionLaw": "The version is in force from its date; earlier requests keep their rules. Nothing below what the labour law gives is accepted.",
+    "lawLine": "Source: the labour law, {{ref}}",
+    "eventRule": {
+      "NONE": "Not asked",
+      "OPTIONAL": "Optional",
+      "REQUIRED": "Required"
+    },
+    "dayRange": "Type a number from 1 to 366.",
+    "audienceMonths": "Type a number from 1 to 600.",
+    "floor": {
+      "enabled": "A labour law type cannot be switched off.",
+      "day_count": "This type counts working days, the more generous count, so it cannot count calendar days.",
+      "annual_days": "The law gives at least {{n}} days.",
+      "threshold_years": "The law raises it after {{n}} years at most.",
+      "pay": "The law gives at least {{pay}}% pay.",
+      "min_days": "The law asks for a minimum of {{n}} days at most.",
+      "max_days": "The law gives up to {{n}} days: make the limit {{n}} or more, or leave it empty.",
+      "max_days_none": "The law sets no maximum for this type: leave it empty.",
+      "min_service_days": "The law asks for {{n}} days of service at most.",
+      "gender_none": "The law gives it to everyone: it cannot be limited to men or women.",
+      "gender_MALE": "The law gives it to men only.",
+      "gender_FEMALE": "The law gives it to women only.",
+      "paper_none": "The law asks for no paper for this type.",
+      "paper_after": "The law asks for a paper only above {{n}} days.",
+      "private": "This type stays private in every version, to protect the employee's privacy.",
+      "event_rule": "This type is counted from the event, so the event date stays required.",
+      "self_service": "HR records this type for the employee in every version, so its reason is not shown to others.",
+      "max_days_per_year": "The law grants this type per event, with no yearly limit.",
+      "once_per_employment": "The law does not limit it to once per employment.",
+      "general": "Some values give less than the labour law."
+    },
+    "create": {
+      "open": "Add a company type",
+      "title": "Company leave type",
+      "description": "In force from the date you choose. It is never deleted after saving; a new version can switch it off.",
+      "submit": "Add type",
+      "code": "Code",
+      "codeHint": "Made from the English name; you may change it. Used in reports and approval conditions; it cannot change after saving.",
+      "codeInvalid": "co_ then 1 to 27 small English letters, digits or _.",
+      "codeTaken": "The company has a type with this code (even a stopped one); choose another.",
+      "pay": "Pay",
+      "paid": "Full pay",
+      "unpaid": "Unpaid",
+      "yearBelowRequest": "The yearly limit is below the limit of one request.",
+      "saved": "{{name}} was added, in force from {{date}}."
+    }
   },
   "balanceRule": {
     "ACCRUAL": "Balance earned with service",

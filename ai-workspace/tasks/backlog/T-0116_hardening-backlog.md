@@ -1537,3 +1537,20 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - d0079-4 claude-db (docs): idempotency keys stay on `time_punches` forever (no expiry); reuse of a key months later
     answers IDEMPOTENCY_KEY_REUSED. Document in the contract; rollback of 0079 drops the keys (replays then double-punch
     until the code is rolled back too).
+- PR #635 (T-0248 S3, leave types settings web): claude-ux review 6505724832 (u635-1 BLOCKING fixed in the PR: four floor
+  refusals no longer claim the law requires product rules; u635-7 / u635-8 code hint and taken-code text also applied).
+  Open, non-blocking:
+  - u635-2 claude-web: `law_ref` shows in English in Arabic («Art. 109»); show «المادة 109» (server sends free text: needs
+    a number field or a safe parse).
+  - u635-3 claude-web + claude-backend: the private-type hint names «نوع الإجازة = private», but the chain editor has no
+    field with that label; confirm the fact path (`leave_type_code`) and align the hint and issue
+    `reports/issues/2026-12-25_T-0248-s3_designer-private-help.md`.
+  - u635-4 claude-web: day plurals in the new strings («حتى 5 يوم», «حد سنوي 2 يوم»): pass through `common.days` + `dayWords`.
+  - u635-5 claude-web: clearer `types.floor.threshold_years` / `min_service_days` / `min_days` (texts in the review).
+  - u635-6 claude-web: add the action to `paper_none`, `once_per_employment`, `gender_*`, `max_days_per_year` refusals.
+  - u635-9 claude-web: column «من يحق له الطلب» vs picker «يمكن التقديم لـ» → «من يمكنه التقديم»; drop unused `types.disabled`.
+  - u635-10 claude-web (high): «خاص» means both "company's own" and "private"; rename the privacy flag
+    («إخفاء نوع الإجازة عن غير المخوّلين …», `privateShort` «مخفي …»).
+  - u635-11 claude-web: `hint.yearly` wording; en "himself" → "Employees ask for it in self-service".
+  - w635-1 claude-backend: `LeaveTypeFloor` lacks the law's `once_per_employment`, so the web refuses it only after Save.
+  - w635-2 claude-backend: no audience count preview for a leave type (approvals preview is per request type).

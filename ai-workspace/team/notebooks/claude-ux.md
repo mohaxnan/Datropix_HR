@@ -218,3 +218,8 @@
   settings, device-binding tab, employee devices; u617-1..5). D1–D8, A1–A4 in §9. O1–O3: card holds only the
   recommended answers (no Owner answer recorded) → brief uses them and names the sections that change otherwise.
   Linked from card W2. Docs PR from worktree `.claude/worktrees/ux-T0242-copy`. Next: review W2 against spec 18 §10.
+- 2026-12-25 one-round review of PR #635 (T-0248 S3 leave types settings, claude-web) @ a21f7ef1 → **CHANGES REQUESTED** (review
+  6505724832, --comment): u635-1 BLOCKING = floor refusals say «النظام …» for product rules (private, HR-only, working days = Q-L1,
+  event date). 10 non-blocking → T-0116 u635-2..11 (law_ref in English, private-routing help names an unpickable field, plurals
+  again, «خاص» = company AND private on one dialog). File reports/reviews/2026-12-25_1057_claude-ux_PR635_T-0248-s3.md (not committed).
+  Lesson: a refusal sentence that starts with "the law…" must be checked against the law, not the floor table.

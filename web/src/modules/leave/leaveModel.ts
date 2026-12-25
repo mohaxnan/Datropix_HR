@@ -13,6 +13,7 @@ import { toLatinDigits } from '@/lib/digits';
 import type {
   BalanceRule,
   DayCount,
+  EventRule,
   HolidayInput,
   LeaveRequest,
   LeaveRequestInput,
@@ -63,7 +64,7 @@ export function payPercent(payBp: number): number {
 }
 
 /** Optional whole number from a text box: '' → null, else the integer, or NaN when not one. */
-function optionalInt(text: string): number | null {
+export function optionalInt(text: string): number | null {
   const value = toLatinDigits(text.trim());
   if (value === '') return null;
   return /^\d{1,4}$/.test(value) ? Number(value) : Number.NaN;
@@ -388,9 +389,17 @@ export interface TypeVersionValues {
   paper_days: string;
   /** SICK_TIERS only: kept as they are (editing tiers is not offered in v1). */
   pay_tiers: PayTier[] | null;
+  /** T-0178 / T-0248: the event date a request carries, who sends it, who sees its type, the yearly limit. */
+  event_rule: EventRule;
+  self_service: boolean;
+  private: boolean;
+  max_days_per_year: string;
 }
 
-export type TypeVersionField = Exclude<keyof TypeVersionValues, 'enabled' | 'once_per_employment' | 'paper_rule' | 'pay_tiers'>;
+export type TypeVersionField = Exclude<
+  keyof TypeVersionValues,
+  'enabled' | 'once_per_employment' | 'paper_rule' | 'pay_tiers' | 'event_rule' | 'self_service' | 'private'
+>;
 
 const text = (value: number | null | undefined) => (value === null || value === undefined ? '' : String(value));
 
@@ -415,6 +424,10 @@ export function typeToVersionValues(type: LeaveType, today: string): TypeVersion
     paper_rule: typeof type.paper_after_days !== 'number' ? 'NEVER' : type.paper_after_days === 0 ? 'ALWAYS' : 'AFTER',
     paper_days: type.paper_after_days ? String(type.paper_after_days) : '',
     pay_tiers: type.pay_tiers ?? null,
+    event_rule: type.event_rule ?? 'NONE',
+    self_service: type.self_service ?? true,
+    private: type.private ?? false,
+    max_days_per_year: text(type.max_days_per_year),
   };
 }
 
@@ -445,6 +458,8 @@ export function validateTypeVersion(values: TypeVersionValues): Errors<TypeVersi
     if (days === null) errors.paper_days = REQUIRED;
     else if (Number.isNaN(days) || days < 1 || days > 366) errors.paper_days = 'leave:types.paperRange';
   }
+  const yearly = optionalInt(values.max_days_per_year);
+  if (yearly !== null && (Number.isNaN(yearly) || yearly < 1 || yearly > 366)) errors.max_days_per_year = 'leave:types.dayRange';
   const service = optionalInt(values.min_service_days);
   if (service === null) errors.min_service_days = REQUIRED;
   else if (Number.isNaN(service)) errors.min_service_days = 'leave:types.wholeNumber';
@@ -475,5 +490,9 @@ export function toTypeVersionInput(values: TypeVersionValues): LeaveTypeVersionI
     gender: values.gender || null,
     // Always said: a version without it has no rule, also when the one before had.
     paper_after_days: values.paper_rule === 'NEVER' ? null : values.paper_rule === 'ALWAYS' ? 0 : optionalInt(values.paper_days),
+    event_rule: values.event_rule,
+    self_service: values.self_service,
+    private: values.private,
+    max_days_per_year: optionalInt(values.max_days_per_year),
   };
 }
