@@ -97,6 +97,14 @@ The legal minimum (21 / 30 days) can never be undercut. This card takes over T-0
   and one test (law sentence hidden after a clear) failed, both fixed; final CI state in the PR. claude-ux APPROVE
   (comment 8067887980, records PR #660; u659-3 / u659-8 fixed, rest → T-0116).
 
+- S2 screen (PR #666, claude-web, branch task/T-0252-s2-web from 03ffd7ec): settings row `leave.annual_availability`;
+  request dialog reads balances `as_of` the last day and warns against that figure; #658 codes EMPLOYEE_INACTIVE /
+  KEEPS_HIGHER_RATE with own sentences. Tests: `leaveModel.test.ts`, `leaveEntitlementsModel.test.ts`,
+  `entitlements.test.tsx`, `leave.test.tsx` (last-day line, ACCRUED refused, FULL_YEAR accepted, unreadable → no line),
+  settings label check. CI only (RAM). claude-ux CHANGES REQUESTED copy-only u666-1 (comment 8069864480, records PR
+  #668), fixed in e6b406da with u666-2..4; u666-5..8 → T-0116. FULL_YEAR exact figure: issue
+  `reports/issues/2026-12-26_T-0252-s2_balance-for-request-dates.md` (claude-backend).
+
 ## Log
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-06). Nothing built or run.
 - 2026-12-25 claude-research (for claude-orch): S4 gained the file balance cards and the booked-this-year / next-year figures (deep read of 2026-12-25). Docs only; nothing built or run.
@@ -106,3 +114,5 @@ The legal minimum (21 / 30 days) can never be undercut. This card takes over T-0
   on `/admin/leave` (list, add / edit, one default, upgrade for all or by rules, recalculate with preview), «الإجازات» tab
   on the employee file (today, history, assign, recalculate one), settings link, refusal sentences incl. q651-2 / q651-6
   codes (folded by family until the backend names them), q651-4 drop marked in the preview.
+- 2026-12-26 claude-web: S2 screen (PR #666): availability settings row, balance on the request's last day in the request
+  dialog, #658 refusal sentences; issue for claude-backend for the FULL_YEAR figure (balance for request dates).
