@@ -47,7 +47,7 @@ describe('the board', () => {
     const setup = setUp();
     setup.drop(1, DAYS[2]!);
     lateDay(setup, 2, DAYS[3]!);
-    setup.drop(3, DAYS[4]!, 'OUT');
+    setup.drop(4, DAYS[4]!, 'OUT');
     const { user } = await openBoard(setup);
     const kinds = screen.getByRole('group', { name: 'Kinds of issues' });
     // Waiting for a decision: the absence and the missing punch; the late day is counted by company policy.
@@ -58,7 +58,7 @@ describe('the board', () => {
 
     await user.click(within(kinds).getByRole('button', { name: 'Missing punch (1)' }));
     await waitFor(() => expect(within(list()).getAllByRole('listitem')).toHaveLength(1));
-    expect(within(list()).getByText(setup.name(3))).toBeInTheDocument();
+    expect(within(list()).getByText(setup.name(4))).toBeInTheDocument();
 
     await user.selectOptions(screen.getByLabelText('State'), '');
     await user.click(within(kinds).getByRole('button', { name: /^Late arrival/ }));
@@ -74,7 +74,8 @@ describe('the board', () => {
 
   it('waives several issues at once with a reason, and the monthly sheet shows the same decisions', async () => {
     const setup = setUp();
-    [1, 2, 3].forEach((i) => setup.drop(i, DAYS[2]!));
+    // Employee 3 is not on this sheet in the mock company.
+    [1, 2, 4].forEach((i) => setup.drop(i, DAYS[2]!));
     const { user } = await openBoard(setup);
     await user.click(screen.getByRole('checkbox', { name: 'Select all rows shown' }));
     const bar = screen.getByRole('group', { name: 'Actions on the selected rows' });
@@ -198,7 +199,7 @@ describe('ready for payroll', () => {
     setup.drop(1, DAYS[2]!);
     setup.sheet.narrowReach = true;
     await openBoard(setup);
-    expect(screen.getByText(/^You see the issues of the employees within your access only\./)).toBeInTheDocument();
+    expect(await screen.findByText(/^You see the issues of the employees within your access only\./)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Mark the days shown ready' })).not.toBeInTheDocument();
   });
 });
@@ -231,7 +232,7 @@ describe('rights', () => {
     setup.drop(1, DAYS[2]!);
     confirmSheet(setup.sheet, scopeOf(setup.sheet, ENTITY, MONTH), false, null);
     await openBoard(setup);
-    expect(screen.getByText(/^The sheet of this month is confirmed, so the board only shows\./)).toBeInTheDocument();
+    expect(await screen.findByText(/^The sheet of this month is confirmed, so the board only shows\./)).toBeInTheDocument();
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Count the absence' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Mark the days shown ready' })).not.toBeInTheDocument();

@@ -18,7 +18,7 @@ import { MonthNav, useMonthLabel } from '../../timeUi';
 import { SearchAndUnit, type UnitOption, useTyped } from '../ItemsSection';
 import { type BoardQuery, sheetApi } from '../sheetApi';
 import { findSheets } from '../sheetEntities';
-import type { SheetBoardAction, SheetBoardActionResult, SheetBoardIssue, SheetBoardKind, SheetBoardState, SheetKey } from '../sheetTypes';
+import type { SheetBoardAction, SheetBoardActionResult, SheetBoardIssue, SheetBoardKind, SheetBoardState, SheetKey, TimeSheet } from '../sheetTypes';
 import { useSheetTranslation } from '../useSheetTranslation';
 import { ActionDialog } from './ActionDialog';
 import { BoardRow, Outcome, PeriodPicker, useActionLabel } from './BoardParts';
@@ -163,7 +163,11 @@ function Board({
 
   // The sheet says whether the caller reads everybody on it (its `facts_key` is null otherwise) and its state.
   const sheet = useApiLoad(() => sheetApi.get(client, sheetKey), [client, sheetKey, version]);
-  const sheetData = sheet.state.status === 'ready' ? sheet.state.data : null;
+  // The last answer stays while it is read again after an action: the notices and the mark do not blink.
+  const [sheetData, setSheetData] = useState<TimeSheet | null>(null);
+  useEffect(() => {
+    if (sheet.state.status === 'ready') setSheetData(sheet.state.data);
+  }, [sheet.state]);
   const units = useApiLoad(() => peopleApi.listOrgUnits(client), [client]);
   const unitList: UnitOption[] =
     units.state.status === 'ready' ? units.state.data.items.map((item) => ({ id: item.id, name: pick(item.name_ar, item.name_en) })) : [];
@@ -380,7 +384,7 @@ function Board({
         sheetKey={sheetKey}
         period={period}
         markable={valid ? markablePeriod(period, month, today) : null}
-        canMark={manages && !confirmed && !limited && valid}
+        canMark={manages && sheetData !== null && !confirmed && !limited && valid}
         version={version}
         onShowDay={(date) => {
           setPeriod({ from: date, to: date });
