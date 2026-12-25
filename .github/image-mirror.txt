@@ -1,0 +1,13 @@
+# Third-party images CI pulls, copied to GHCR (T-0275, .github/CI.md "Images").
+# One line = <source>/<name>:<tag>@sha256:<digest>. Workflow mirror-images.yml copies each one to
+#   ghcr.io/mohaxnan/ci-mirror/<name>:<tag>
+# and fails unless the copy answers with the SAME digest. CI and the image builds pull the copy by digest:
+#   ghcr.io/mohaxnan/ci-mirror/<name>:<tag>@sha256:<digest>
+# Guard (repo-guards, image-mirror.test.mjs): every such reference in the repo matches a line here, and every
+# `image:` of a workflow and every FROM / # syntax= of the CI-built Dockerfiles uses the copy.
+# A new or bumped image: add/change the line here first (the mirror workflow runs on the PR), then the references.
+public.ecr.aws/docker/library/postgres:17.6-alpine@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94
+public.ecr.aws/docker/library/alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
+public.ecr.aws/docker/library/rust:1.100.1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578
+mirror.gcr.io/docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
+gcr.io/distroless/cc-debian13:nonroot@sha256:46bae1955087b0be4992274c775bbc94896c664fad4a45c0ab0cbbb6d4cf47ea
