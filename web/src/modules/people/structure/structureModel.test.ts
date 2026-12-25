@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { StructureAssignRow, StructureOverview } from './structureApi';
-import { assignServerErrors, chosenRefusal, companyNumbers, keepChosen, readGap, refusalKey, shownGaps, validateAssign, waitingIds } from './structureModel';
+import { assignServerErrors, chosenRefusal, companyNumbers, keepChosen, managerGapLeft, readGap, refusalKey, shownGaps, validateAssign, waitingIds } from './structureModel';
 
 const overview = (over: Partial<StructureOverview> = {}): StructureOverview => ({
   employees: 10,
@@ -26,6 +26,13 @@ const row = (employee_id: string, over: Partial<StructureAssignRow> = {}): Struc
 });
 
 describe('structure model', () => {
+  it('leaves the top of the company out of the without-manager gap (u677-2)', () => {
+    expect(managerGapLeft(overview({ without_manager: 3, without_manager_top: 1 }))).toBe(2);
+    expect(managerGapLeft(overview({ without_manager: 1, without_manager_top: 1 }))).toBe(0);
+    // An older server sends no top count: everybody is still to fix.
+    expect(managerGapLeft(overview({ without_manager: 2 }))).toBe(2);
+  });
+
   it('reads only a known gap from the address', () => {
     expect(readGap('?gap=WITHOUT_ORG_UNIT')).toBe('WITHOUT_ORG_UNIT');
     expect(readGap('?gap=NOPE')).toBeNull();

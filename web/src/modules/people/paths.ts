@@ -22,6 +22,9 @@ export const PEOPLE_PATHS = {
   /** The structure in numbers and its gaps (T-0263 S1); one gap's list with `?gap=`. */
   structure: '/people/structure',
   structureGap: (gap: 'WITHOUT_MANAGER' | 'WITHOUT_ORG_UNIT' | 'WITHOUT_WORK_LOCATION') => `/people/structure/gaps?gap=${gap}`,
+  /** People along the reporting line (T-0263 S2), from the top or from one person (`?person=`). */
+  chart: '/people/chart',
+  chartPerson: (id: string) => `/people/chart?person=${encodeURIComponent(id)}`,
   positions: '/people/positions',
   expiring: '/people/expiring-documents',
   /** Dated changes of everybody: what is coming, what could not be done (T-0200). */

@@ -1,7 +1,7 @@
-# attendance (layer 3, module `time`) — T-0120, T-0144, T-0149
+# attendance (layer 3, module `time`) — T-0120, T-0144, T-0149, T-0256
 
 Shifts and work patterns, punches, the judged day, corrections through the `approvals` engine, the monthly summary and the
-monthly attendance sheet. Migrations 0019, 0033, 0039 and 0042 (the sheet).
+monthly attendance sheet with its daily issues board. Migrations 0019, 0033, 0039, 0042 (the sheet) and 0084 (ready days).
 
 | Module | What |
 |--------|------|
@@ -99,6 +99,16 @@ monthly attendance sheet. Migrations 0019, 0033, 0039 and 0042 (the sheet).
 - A confirmed sheet is shown from the stored days, never computed again.
 - Reopening: refused from the pay run state SENT on, and when a difference of the month was settled. The run row is held through
   `PayrollLocks::run_state` (`NOWAIT`; 409 `PAYROLL_BUSY`). Waiting differences become VOID: their days count in the sheet again.
+
+### The daily issues board and ready days (`sheet/board.rs`, `ready.rs`, T-0256 S1)
+- **One store, two views.** An issue is a row of the sheet (`read::lines_of`) of kind ABSENCE (not one a waiting leave covers),
+  LATE / EARLY_LEAVE / SHORT_HOURS (the POLICY row: one issue per day, of the first kind with minutes) or MISSING_PUNCH. APPLY,
+  WAIVE and UNDO write or end a `time_sheet_decisions` row with `write::{check_decision, store, end_decision}` and the same audit
+  actions as the sheet. Never add a board-only table for answers.
+- States: OPEN (sheet row open), APPLIED (an absence CONFIRMED, or minutes policy deducts), WAIVED (EXCUSED, WAIVED, KEPT).
+  Every issue carries the `actions` the caller may take now (none on a confirmed sheet or on his own day).
+- Ready days (`time_sheet_ready_days`, 0084): marked per day by `time.sheet.manage` covering everybody; a day with open rows is
+  skipped. READY = marked and no open row, computed on read, so a row that opens again unreadies the day without a write.
 
 ### Differences (`sheet/reconcile.rs`, `differences.rs`, `month_end.rs`)
 - **Every writer of a fact calls `sheet::fact_changed` (or `holiday_changed`) in its own transaction**: punches, corrections, leave,

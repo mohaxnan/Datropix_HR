@@ -49,7 +49,7 @@ macro_rules! sheet_version_cte {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 125] = [
+pub const TENANT_TABLES: [TenantTable; 126] = [
     // T-0113 approvals: parents (type, request) are created in the same statement; codes derive
     // from the user id so the fixture can run once per runtime role in the same tenant.
     TenantTable {
@@ -925,6 +925,15 @@ pub const TENANT_TABLES: [TenantTable; 125] = [
              SELECT s.tenant_id, s.id, e.id, s.month, 'ABSENCE', 'DID_NOT_ATTEND', $3 FROM s, employees e LIMIT 1"
         ),
     },
+    // T-0256 S1: a day of a new open sheet marked ready for payroll.
+    TenantTable {
+        name: "time_sheet_ready_days",
+        insert: concat!(
+            sheet_cte!(),
+            " INSERT INTO time_sheet_ready_days (tenant_id, sheet_id, work_date, marked_by_membership_id) \
+             SELECT tenant_id, id, month, $3 FROM s"
+        ),
+    },
     TenantTable {
         name: "time_sheet_versions",
         insert: concat!(
@@ -1440,6 +1449,9 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
         "INSERT INTO time_sheet_exclusions (tenant_id, sheet_id, employee_id, reason, excluded_by_membership_id) \
          SELECT $1, s.id, e.id, 'Seed', $3 \
          FROM time_sheets s JOIN employees e ON e.tenant_id = s.tenant_id WHERE s.tenant_id = $1",
+        // T-0256 S1: one day of the March sheet marked ready while it is open.
+        "INSERT INTO time_sheet_ready_days (tenant_id, sheet_id, work_date, marked_by_membership_id) \
+         SELECT $1, id, DATE '2026-03-05', $3 FROM time_sheets WHERE tenant_id = $1",
         "INSERT INTO time_sheet_versions (tenant_id, sheet_id, version_no, closed_through, policy, \
          confirmed_by_membership_id) \
          SELECT $1, id, 1, DATE '2026-03-31', '{}', $3 FROM time_sheets WHERE tenant_id = $1",

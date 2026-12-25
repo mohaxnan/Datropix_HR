@@ -252,7 +252,7 @@ async fn judge_earlier_months(
     Ok(())
 }
 
-async fn require_everyone(
+pub(super) async fn require_everyone(
     tx: &mut TenantTx,
     caller: &Caller<'_>,
     grants: &Grants,

@@ -1618,7 +1618,9 @@
         "title": "Employees without a manager",
         "help": "Employees with no manager, or whose recorded manager is no longer active.",
         "emptyTitle": "Every employee has a manager",
-        "top": "The person at the top of the company (such as the general manager) always shows here, because nobody manages him. That is expected and needs no fix."
+        "top": "The person at the top of the company (such as the general manager) always shows here, because nobody manages him. That is expected and needs no fix.",
+        "onlyTop": "Complete: only the top of the company is left ({{n}}), who needs no manager.",
+        "topCount": "{{n}} of them are at the top of the company and need no manager. Still to fix: {{toFix}}."
       },
       "WITHOUT_ORG_UNIT": {
         "title": "Employees without a department",
@@ -1701,6 +1703,57 @@
       "rowDone": "{{name}}: done.",
       "rowWaits": "{{name}}: done on {{date}}.",
       "dismiss": "Hide the result"
-    }
+    },
+    "toChart": "People chart",
+    "topOfCompany": "Top of the company: no manager needed"
+  },
+  "chart": {
+    "title": "People chart",
+    "subtitle": "Who reports to whom. Open a person to see his direct reports, one level at a time, or search to jump to someone.",
+    "toStructure": "Structure overview",
+    "search": {
+      "region": "Find a person on the chart",
+      "label": "Find a person",
+      "hint": "Type a name or an employee number, then open the chart from him.",
+      "searching": "Searching…",
+      "none": "Nobody found among the active employees you can see.",
+      "found": "Found: {{n}}",
+      "firstFound": "The first {{n}} found. Type more of the name to narrow it down.",
+      "failed": "The search did not work. Try again in a moment.",
+      "results": "Search results"
+    },
+    "limited": "You see the people you follow only. A manager above them shows by name only. Assigning a manager needs the right to change every employee of the company.",
+    "topHeading": "The top of the chart",
+    "topHelp": "People nobody above them manages (in the part of the company you see). Open a person to see who reports to him.",
+    "loading": "Loading the chart…",
+    "emptyTitle": "No active employees",
+    "empty": "Add employees and their managers, then come back to see the chart.",
+    "emptyLimited": "No active employees among the people you follow.",
+    "fromPerson": "The chart from {{name}}",
+    "fromPersonUnknown": "The chart from one person",
+    "backToTop": "Back to the top of the chart",
+    "loadingPerson": "Loading the person and the managers above him…",
+    "notOnChartTitle": "This person is not on your chart",
+    "notOnChart": "He may have left the company, or he is outside the people you follow.",
+    "treeLabel": "The person and his direct reports",
+    "nobodyAbove": "Nobody manages {{name}}: he is at the top of the chart.",
+    "pathLabel": "Managers above {{name}}",
+    "pathHelp": "Managers above, from the top down (names only):",
+    "reportsOf": "Direct reports of {{name}}",
+    "loadingReports": "Loading the direct reports of {{name}}…",
+    "levelGone": "This level cannot be shown any more: the person may have left, or is no longer among the people you follow.",
+    "levelDenied": "You do not have the right to see these people.",
+    "levelFailed": "These people could not be loaded.",
+    "retry": "Try again",
+    "noReports": "No direct reports now.",
+    "moreOf": "Show more direct reports of {{name}}",
+    "moreTop": "Show more people at the top of the chart",
+    "toggle": "Direct reports of {{name}}: {{n}}",
+    "topOfCompany": "Top of the company",
+    "directReports": "Direct reports: {{n}}",
+    "fromHere": "Chart from here",
+    "fromHereOf": "Chart from here: {{name}}",
+    "assignManager": "Assign manager",
+    "assignManagerOf": "Assign manager: {{name}}"
   }
 }

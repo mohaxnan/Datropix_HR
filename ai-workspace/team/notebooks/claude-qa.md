@@ -1564,3 +1564,8 @@
   the stale limit reopens q669-1 double loss because a late approval counts in the old year). Review
   `reports/reviews/2026-12-25_2230_claude-qa_PR681_T-0116-leave-year-ends.md`, branch records/qa-pr681. Lesson: when a fix
   adds a time limit to a guard, re-run the scenario the guard was protecting against past the limit.
+- 2026-12-26 PR #687 (T-0256 S1 server: daily issues board, bulk APPLY/WAIVE/UNDO, ready days 0084) @ f9ff41cb: one round
+  **APPROVE** (comment 8077477309), not merged. CI run 51851446664 green (board_db 6/6). q687-1..8 → T-0116 (q687-2: partial
+  reader sees `ready` over his reach only). Review `reports/reviews/2026-12-26_0200_claude-qa_PR687_T-0256-s1.md`, branch
+  records/qa-pr687. Lesson: a second view of one store is safe only if it calls the same check/store/audit functions; read
+  the call chain and test both directions.

@@ -771,6 +771,15 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              p.membership_id FROM s, e, p"
         ),
     },
+    // T-0256 S1 (0084): a day of a new open sheet marked ready for payroll.
+    TenantTable {
+        name: "public.time_sheet_ready_days",
+        insert: with_params!(
+            sheet_cte!(),
+            " INSERT INTO time_sheet_ready_days (tenant_id, sheet_id, work_date, marked_by_membership_id) \
+             SELECT s.tenant_id, s.id, DATE '2026-02-02', p.membership_id FROM s, p"
+        ),
+    },
     TenantTable {
         name: "public.time_sheet_versions",
         insert: with_params!(
@@ -2191,6 +2200,28 @@ pub const FK_PROBES: &[FkProbe] = &[
              given_by_membership_id) \
              SELECT $2, s.id, e.id, DATE '2031-01-05', 'ABSENCE', 'DID_NOT_ATTEND', $1::uuid FROM s, e"
         ),
+    },
+    // T-0256 S1 (0084): a ready mark names a sheet and memberships of the same company.
+    FkProbe {
+        constraint: "public.time_sheet_ready_days.time_sheet_ready_days_sheet_fk",
+        target: FkTarget::TimeSheet,
+        statement: "INSERT INTO time_sheet_ready_days (tenant_id, sheet_id, work_date, marked_by_membership_id) \
+             VALUES ($2, $1::uuid, DATE '2026-02-02', $3)",
+    },
+    FkProbe {
+        constraint: "public.time_sheet_ready_days.time_sheet_ready_days_marked_by_fk",
+        target: FkTarget::Membership,
+        statement: concat!(
+            sheet_probe_cte!(),
+            "INSERT INTO time_sheet_ready_days (tenant_id, sheet_id, work_date, marked_by_membership_id) \
+             SELECT $2, s.id, DATE '2031-01-06', $1::uuid FROM s"
+        ),
+    },
+    FkProbe {
+        constraint: "public.time_sheet_ready_days.time_sheet_ready_days_ended_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE time_sheet_ready_days SET ended_by_membership_id = $1::uuid, ended_at = now() \
+             WHERE id = (SELECT id FROM time_sheet_ready_days WHERE tenant_id = $2 AND ended_at IS NULL ORDER BY id LIMIT 1)",
     },
     FkProbe {
         constraint: "public.time_sheet_exclusions.time_sheet_exclusions_sheet_fk",
