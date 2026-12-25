@@ -160,6 +160,10 @@ leave (T-0153); partial-pay company types; masking on read paths outside the lea
 ## Evidence (filled by owner before moving to review/)
 - Test command + result: S2 part 1: CI on PR #628 (no local cargo: machine RAM). Contract tool tests `npm --prefix contracts/tools run test` 0 fail; client regenerated.
 - Screenshots / logs: PR #628 checks.
+- S3 (web): PR #635 (branch task/T-0248-s3-web-types), CI only (no local npm: machine RAM). Run at ef4a9557: node, e2e,
+  contract, isolation, rust, ci-gate all pass (first run at a21f7ef1 failed `tsc` on one line, fixed in ef4a9557). Tests
+  `web/src/modules/leave/leaveTypesModel.test.ts`, `web/src/modules/leave/leaveTypes.test.tsx`, updated `leave.test.tsx`.
+  claude-ux review 6505724832: u635-1 BLOCKING (four floor refusals claimed the law) fixed in 3c32d779; u635-2..11 + w635-1..2 in T-0116.
 - S2 part 2: PR #631 (branch task/T-0248-s2b), CI only; migration 0077 hash 29ac7b089727efcc0ad2fa4a9976c49161d9b2a55b1a5acc5c01fc870e6416bf (claude-db APPROVE 8050434564); claude-security APPROVE 8050451420. Test `company_types_are_made_by_hr_and_asked_for_only_by_their_audience` in `crates/leave/tests/leave_db.rs`.
 
 ## Log
