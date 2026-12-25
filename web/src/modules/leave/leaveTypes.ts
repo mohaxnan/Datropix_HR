@@ -42,6 +42,13 @@ export type LeaveEntitlementRecalculationInput = Schemas['LeaveEntitlementRecalc
 export type LeaveEntitlementRecalculation = Schemas['LeaveEntitlementRecalculation'];
 export type LeaveEntitlementChange = Schemas['LeaveEntitlementChange'];
 export type LeaveEntitlementRefusal = Schemas['LeaveEntitlementRefusal'];
+// T-0252 S3: leave (balance) years and their written year ends.
+export type BalanceYear = Schemas['BalanceYear'];
+export type EmployeeBalanceYear = Schemas['EmployeeBalanceYear'];
+export type EmployeeBalanceYearInput = Schemas['EmployeeBalanceYearInput'];
+export type LeaveYearEndLine = Schemas['LeaveYearEndLine'];
+export type LeaveYearEndRule = Schemas['LeaveYearEndRule'];
+export type LeaveAvailability = Schemas['LeaveAvailability'];
 
 export const LEAVE_STATUSES: readonly LeaveStatus[] = ['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'];
 export const BALANCE_RULES: readonly BalanceRule[] = ['ACCRUAL', 'SICK_TIERS', 'NONE'];

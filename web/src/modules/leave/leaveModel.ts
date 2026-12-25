@@ -77,15 +77,7 @@ export function formatDaysX100(x100: number): string {
   return `${sign}${whole}.${decimals}`;
 }
 
-/**
- * T-0252 S2: the server checks an annual (ACCRUAL) request against the balance on its LAST day, not today's. This is
- * the ACCRUAL balance of `code` among the balances read `as_of` that day; undefined for other rules or when unread.
- */
-export function accrualBalanceOf(items: readonly { leave_type_code: string; balance_rule: string; available_x100: number }[], code: string) {
-  return items.find((item) => item.leave_type_code === code && item.balance_rule === 'ACCRUAL');
-}
-
-/** The counted days need more than the balance available by the last day (`available_x100`, hundredths). */
+/** The counted days need more than the balance a request for these dates may use (`available_x100`, hundredths). */
 export function needsMoreThan(countedDays: number | null, availableX100: number | undefined): boolean {
   return countedDays !== null && availableX100 !== undefined && countedDays * 100 > availableX100;
 }

@@ -23,8 +23,10 @@ import {
   type SettingChange,
   type SettingView,
   changesFor,
+  dependentsAfterDeciding,
   errorsByKey,
   i18nKeyOf,
+  isShown,
   privacyContactMissing,
   shownIsDefault,
   shownValue,
@@ -66,7 +68,9 @@ export function SettingsSectionPage({ def }: { def: SectionDef }) {
     [state, def.groups],
   );
   const keys = useMemo(() => settings.map((s) => s.key), [settings]);
-  const pending = changesFor(settings, drafts);
+  // A key that means nothing with the other values on screen is hidden, and its unsaved value is not sent (T-0252 S3).
+  const shown = dependentsAfterDeciding(settings).filter((setting) => isShown(setting, settings, drafts));
+  const pending = changesFor(shown, drafts);
   const readOnly = settings.length > 0 && settings.every((s) => !s.can_change);
 
   // Leaving with unsaved changes: the browser's own "leave site?" prompt.
@@ -241,7 +245,7 @@ export function SettingsSectionPage({ def }: { def: SectionDef }) {
         {groups.map((group) => (
           <Fragment key={group}>
             {groups.length > 1 ? <h3 className="text-lg font-semibold">{t(`settings.group.${group}`)}</h3> : null}
-            {settings
+            {shown
               .filter((s) => s.group === group)
               .map((setting) => (
                 <SettingControl

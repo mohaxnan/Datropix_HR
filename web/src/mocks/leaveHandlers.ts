@@ -740,11 +740,22 @@ export function createLeaveHandlers(db: LeaveDb = createLeaveDb()): RequestHandl
         if (end < start) throw invalid('end_date', 'BEFORE_START_DATE');
         const counted = countDays(db, leaveType, start, end);
         const after = leaveType.paper_after_days;
+        // T-0252 (u666-6): an ACCRUAL type also gives the balance a request for these dates is checked against, by the
+        // same rule as the submit check (pending requests already taken off); the employee is the caller's own if omitted.
+        const person = db.employees.find((e) => e.id === (url.searchParams.get('employee_id') ?? db.me));
+        const availability = db.annualAvailability ?? 'ACCRUED';
+        const balance =
+          leaveType.balance_rule === 'ACCRUAL' && person && end >= start
+            ? balancesOf(db, person, availability === 'FULL_YEAR' ? nextServiceYearStart(person.hire_date, end) : end).find(
+                (b) => b.leave_type_code === leaveType.code,
+              )
+            : undefined;
         return HttpResponse.json({
           leave_type_code: leaveType.code,
           day_count: leaveType.day_count,
           ...counted,
           paper_required: typeof after === 'number' && counted.days > after,
+          ...(balance ? { available_x100: balance.available_x100, availability } : {}),
         });
       }),
     ),
