@@ -93,19 +93,23 @@ export function ReadyDays({
     setAnswer(READY_ERRORS.has(code) ? { kind: 'refused', code } : { kind: 'failed', failure: outcome.failure });
   }
 
+  // The answer of a mark or a clear first, then the last read (never a blank between the read and the effect).
+  const shown = current ?? (ready.state.status === 'ready' ? ready.state.data : null);
   let body: ReactNode;
-  if (current === null && ready.state.status === 'loading') body = <LoadingState lines={3} />;
-  else if (current === null && ready.state.status === 'failed') body = <ApiFailureState failure={ready.state.failure} onRetry={reload} headingLevel={3} />;
-  else if (current === null || current.days.length === 0) body = <EmptyState icon={CalendarCheckIcon} title={t('board.ready.none')} headingLevel={3} />;
-  else {
+  if (shown === null && ready.state.status === 'failed') body = <ApiFailureState failure={ready.state.failure} onRetry={reload} headingLevel={3} />;
+  else if (shown === null) body = <LoadingState lines={3} />;
+  else if (shown.days.length === 0) {
+    body = <EmptyState icon={CalendarCheckIcon} title={t('board.ready.none')} description={t('board.empty.notJudged')} headingLevel={3} />;
+  } else {
+    const readiness = shown;
     body = (
       <>
         <p role="status" className="text-sm font-medium">
-          {t('board.ready.counts', { ready: current.ready_days, open: current.open_days })}
+          {t('board.ready.counts', { ready: readiness.ready_days, open: readiness.open_days })}
         </p>
-        {current.open_days > 0 ? <p className="text-xs text-muted-foreground">{t('board.ready.openHint')}</p> : null}
+        {readiness.open_days > 0 ? <p className="text-xs text-muted-foreground">{t('board.ready.openHint')}</p> : null}
         <ul aria-label={t('board.ready.days')} className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          {current.days.map((day) => {
+          {readiness.days.map((day) => {
             const state = readinessOf(day);
             const look = LOOK[state];
             const inView = day.date >= period.from && day.date <= period.to;
