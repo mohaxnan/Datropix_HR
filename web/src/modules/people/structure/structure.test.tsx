@@ -154,7 +154,7 @@ describe('a gap list', () => {
 
   it('marks the top of the company on the without-manager list', async () => {
     open('gap', { gap: 'WITHOUT_MANAGER', setUp: headsTheCompany });
-    const top = (await screen.findByRole('link', { name: 'Khalid Altajribi' })).closest('th')!;
+    const top = (await screen.findByRole('link', { name: 'Ahmad Almithali' })).closest('th')!;
     expect(within(top).getByText('Top of the company: no manager needed')).toBeInTheDocument();
   });
 

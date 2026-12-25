@@ -1792,8 +1792,8 @@
     "topOfCompany": "أعلى الشركة",
     "directReports": "يتبعه مباشرة: {{n}}",
     "fromHere": "المخطط من هنا",
-    "fromHereOf": "افتح المخطط من {{name}} مع المديرين فوقه",
+    "fromHereOf": "المخطط من هنا: {{name}}",
     "assignManager": "تعيين المدير",
-    "assignManagerOf": "تعيين مدير لـ {{name}}"
+    "assignManagerOf": "تعيين المدير: {{name}}"
   }
 }

@@ -164,7 +164,7 @@ function NodeCard({ node, name, isOpen, isRoot, controls }: { node: ChartNode; n
       <div className="flex min-w-0 grow basis-48 flex-col gap-1">
         <span className="flex flex-wrap items-baseline gap-x-2">
           <Link href={PEOPLE_PATHS.employee(id)} className={cn(textLink, 'font-medium')}>
-            {name}
+            <bdi>{name}</bdi>
           </Link>
           <span className="text-xs text-muted-foreground">
             <Ltr>{node.employee.employee_code}</Ltr>

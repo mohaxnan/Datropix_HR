@@ -77,7 +77,7 @@ describe('people chart', () => {
     const path = screen.getByRole('navigation', { name: 'Managers above Khalid Altajribi' });
     expect(within(path).getByText('Ahmad Almithali')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Back to the top of the chart' })).toHaveAttribute('href', '/people/chart');
-    expect(screen.queryByRole('link', { name: /Open the chart from Khalid Altajribi/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Chart from here: Khalid Altajribi/ })).not.toBeInTheDocument();
   });
 
   it('says so for a person who is not on the chart (404)', async () => {
@@ -110,14 +110,14 @@ describe('people chart', () => {
       },
     });
     expect(await screen.findByText(/You see the people you follow only/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^Assign a manager/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Assign manager/ })).not.toBeInTheDocument();
   });
 
   it('offers no assignment without the write right', async () => {
     const { user } = open({ permissions: READER });
     await user.click(await screen.findByRole('button', { name: /^Direct reports of Ahmad Almithali/ }));
     await screen.findByRole('list', { name: 'Direct reports of Ahmad Almithali' });
-    expect(screen.queryByRole('button', { name: /^Assign a manager/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Assign manager/ })).not.toBeInTheDocument();
   });
 
   it('assigns a manager from a node; a loop is refused, then a good one moves him', async () => {
@@ -127,7 +127,7 @@ describe('people chart', () => {
       },
     });
     await user.click(await screen.findByRole('button', { name: /^Direct reports of Ahmad Almithali/ }));
-    await user.click(await screen.findByRole('button', { name: 'Assign a manager to Sara Alnamuthaji' }));
+    await user.click(await screen.findByRole('button', { name: 'Assign manager: Sara Alnamuthaji' }));
     let dialog = within(await screen.findByRole('dialog'));
     await dialog.findByRole('option', { name: /\(E1004\)/ });
     // Noura reports to Sara: Sara cannot report to Noura.
@@ -138,7 +138,7 @@ describe('people chart', () => {
     expect(within(refused).getByText(/reports to this employee, directly or through others/)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Direct reports of Sara Alnamuthaji: 1/ }));
-    await user.click(await screen.findByRole('button', { name: 'Assign a manager to Noura Almithali' }));
+    await user.click(await screen.findByRole('button', { name: 'Assign manager: Noura Almithali' }));
     dialog = within(await screen.findByRole('dialog'));
     await dialog.findByRole('option', { name: /\(E1003\)/ });
     await user.selectOptions(dialog.getByLabelText(/^Manager/), employeeId(2));

@@ -1752,8 +1752,8 @@
     "topOfCompany": "Top of the company",
     "directReports": "Direct reports: {{n}}",
     "fromHere": "Chart from here",
-    "fromHereOf": "Open the chart from {{name}}, with the managers above him",
+    "fromHereOf": "Chart from here: {{name}}",
     "assignManager": "Assign manager",
-    "assignManagerOf": "Assign a manager to {{name}}"
+    "assignManagerOf": "Assign manager: {{name}}"
   }
 }
