@@ -271,6 +271,7 @@ fn people_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             leave::get_employee_leave_balance_year,
             leave::set_employee_leave_balance_year
         ))
+        .routes(routes!(leave::correct_employee_leave_year_end))
         .routes(routes!(leave::preview_leave_entitlement_recalculation))
         .routes(routes!(leave::recalculate_leave_entitlements))
         .routes(routes!(leave::get_my_leave))

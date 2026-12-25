@@ -2019,6 +2019,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/leave/employees/{employee_id}/year-end-corrections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Correct a written year end of the employee's balance with a correction line, never an edit: the line and every
+         *     correction stay, the newest correction is what the balance reads (T-0116 d669-1). Needs `leave.type.manage` on
+         *     him; never one's own (400 `employee_id` OWN_BALANCE_YEAR). Audited.
+         */
+        post: operations["correctEmployeeLeaveYearEnd"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/leave/entitlement-recalculations": {
         parameters: {
             query?: never;
@@ -12293,6 +12314,35 @@ export interface components {
             /** Format: int32 */
             threshold_years?: number | null;
         };
+        /** @description One correction of a written year end (T-0116 d669-1). */
+        LeaveYearEndCorrection: {
+            corrected_at: components["schemas"]["Timestamp"];
+            /** Format: uuid */
+            corrected_by_membership_id: string;
+            /**
+             * Format: int64
+             * @description The line's held days less `lapsed_x100`.
+             */
+            kept_x100: number;
+            /**
+             * Format: int64
+             * @description The lapsed days that stand from this correction on.
+             */
+            lapsed_x100: number;
+            reason: string;
+        };
+        /**
+         * @description Correct a written year end. 400 `year_end` NOT_FOUND (no line for this type and date, or a private type outside
+         *     the reader's circle), `lapsed_x100` OUT_OF_RANGE (below 0 or above what the line held), `reason` INVALID_VALUE
+         *     (3–300 characters), `employee_id` OWN_BALANCE_YEAR (never one's own).
+         */
+        LeaveYearEndCorrectionInput: {
+            /** Format: int64 */
+            lapsed_x100: number;
+            leave_type_code: string;
+            reason: string;
+            year_end: components["schemas"]["CivilDate"];
+        };
         /** @description One written year end of a balance. */
         LeaveYearEndLine: {
             /**
@@ -12300,6 +12350,8 @@ export interface components {
              * @description The carry-over cap, for `CARRY_UP_TO`.
              */
             cap_days: number | null;
+            /** @description HR's corrections, newest first; the newest is what the balance reads (the line itself never changes). */
+            corrections: components["schemas"]["LeaveYearEndCorrection"][];
             /**
              * Format: int64
              * @description Hundredths of a day the balance held at the year end.
@@ -24892,6 +24944,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EmployeeEntitlementList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    correctEmployeeLeaveYearEnd: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LeaveYearEndCorrectionInput"];
+            };
+        };
+        responses: {
+            /** @description The employee's leave year after the correction; the line and every correction stay. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeBalanceYear"];
                 };
             };
             /** @description Any error, in the standard error format. */
