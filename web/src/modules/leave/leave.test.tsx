@@ -108,6 +108,59 @@ describe('My leave', () => {
     });
   });
 
+  describe('the balance on the last day (T-0252 S2)', () => {
+    // Hired 1 Dec 2026: by Thu 7 Jan 2027 about 2.12 days of annual leave are earned; Sun 3 → Thu 7 counts 5.
+    async function askFiveDays(availability?: 'ACCRUED' | 'FULL_YEAR') {
+      const api = mockApi([], { withRequests: false });
+      api.db.employees.find((e) => e.id === api.db.me)!.hire_date = '2026-12-01';
+      api.db.annualAvailability = availability;
+      const { user } = renderScreen(<MyLeavePage />, { client: api.client, locale: 'en' });
+      await user.click(await screen.findByRole('button', { name: 'Request leave' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Request leave' });
+      await user.selectOptions(within(dialog).getByLabelText(/^Leave type/), 'ANNUAL');
+      await user.type(within(dialog).getByLabelText(/^From/), '2027-01-03');
+      await user.type(within(dialog).getByLabelText(/^To/), '2027-01-07');
+      expect(await within(dialog).findByText('Days counted from your balance: 5', {}, { timeout: DAY_COUNT_DELAY_MS + 2000 })).toBeInTheDocument();
+      return { ...api, user, dialog };
+    }
+
+    it('shows what is available by the last day and warns against that figure, not today\'s', async () => {
+      const { db, user, dialog } = await askFiveDays();
+      expect(await within(dialog).findByText(/^Available by the last day of the request \(.+\): 2\.12 days$/, {}, { timeout: DAY_COUNT_DELAY_MS + 2000 })).toBeInTheDocument();
+      expect(within(dialog).getByText(/^That is more than your balance available by the last day of the request/)).toBeInTheDocument();
+      expect(within(dialog).getByText(/days available today$/)).toBeInTheDocument();
+      const before = db.requests.length;
+      await user.click(within(dialog).getByRole('button', { name: 'Send request' }));
+      // ACCRUED (the default): the server refuses what will not be earned by the last day.
+      expect(await within(dialog).findByText('The available balance is not enough.')).toBeInTheDocument();
+      expect(db.requests).toHaveLength(before);
+    });
+
+    it('lets the server accept it when the company gives the whole service year', async () => {
+      const { db, user, dialog } = await askFiveDays('FULL_YEAR');
+      await user.click(within(dialog).getByRole('button', { name: 'Send request' }));
+      expect(await screen.findByText('Your leave request was sent for approval.')).toBeInTheDocument();
+      expect(db.requests.at(-1)).toMatchObject({ leave_type_code: 'ANNUAL', start_date: '2027-01-03', end_date: '2027-01-07', days: 5 });
+    });
+
+    it('shows no last-day line when that balance cannot be read', async () => {
+      const api = mockApi(
+        [http.get('*/v1/leave/employees/:id/balances', ({ request }) => (new URL(request.url).searchParams.get('as_of') ? HttpResponse.error() : undefined))],
+        { withRequests: false },
+      );
+      const { user } = renderScreen(<MyLeavePage />, { client: api.client, locale: 'en' });
+      await user.click(await screen.findByRole('button', { name: 'Request leave' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Request leave' });
+      await user.selectOptions(within(dialog).getByLabelText(/^Leave type/), 'ANNUAL');
+      await user.type(within(dialog).getByLabelText(/^From/), '2027-01-03');
+      await user.type(within(dialog).getByLabelText(/^To/), '2027-01-07');
+      expect(await within(dialog).findByText('Days counted from your balance: 5', {}, { timeout: DAY_COUNT_DELAY_MS + 2000 })).toBeInTheDocument();
+      await new Promise((resolve) => setTimeout(resolve, DAY_COUNT_DELAY_MS + 200));
+      expect(within(dialog).queryByText(/^Available by the last day/)).toBeNull();
+      expect(within(dialog).queryByText(/^That is more than/)).toBeNull();
+    });
+  });
+
   it('shows the server rule on the field (overlap)', async () => {
     const { client, db } = mockApi();
     const mine = db.requests.find((r) => r.employee_id === db.me)!;

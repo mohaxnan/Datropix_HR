@@ -157,6 +157,8 @@ export const CHOICES: Readonly<Record<string, Choice>> = {
   'payroll.missing_punch_deduction': { i18n: 'deduction', values: ['UNSET', 'NONE'] },
   'payroll.attendance_difference_recovery': { i18n: 'difference_recovery', values: ['ONE_BY_ONE', 'OFF'] },
   'time.sheet_open_exceptions': { i18n: 'open_exceptions', values: ['WARN', 'STOP'] },
+  // What an annual-leave request may use, checked on its last day (T-0252 S2).
+  'leave.annual_availability': { i18n: 'annual_availability', values: ['ACCRUED', 'FULL_YEAR'] },
   'time.sheet_close_day': {
     i18n: 'close_day',
     values: ['MONTH_END', '20', '21', '22', '23', '24', '25', '26', '27', '28'],

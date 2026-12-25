@@ -200,6 +200,10 @@
         "label": "أقل طول لكلمة المرور",
         "desc": "أقل عدد من الأحرف تقبله كلمة المرور (من 12 إلى 128)."
       },
+      "leave_annual_availability": {
+        "label": "رصيد الإجازة السنوية المتاح للطلب",
+        "desc": "يُحسب الرصيد على آخر يوم في الطلب. «المكتسب» يتيح ما اكتسبه الموظف حتى ذلك اليوم، و«رصيد السنة كاملًا» يتيح رصيد سنة الخدمة كلها ولو لم يكتسبه بعد. التغيير يسري على الطلبات الجديدة؛ الطلبات المعلّقة لا يُعاد فحصها."
+      },
       "leave_annual_carry_over_max_days": {
         "label": "الحد الأعلى لترحيل الإجازة السنوية (بالأيام)",
         "desc": "أقصى عدد من أيام الإجازة السنوية غير المستخدمة يُنقل للسنة التالية (0–366)، ويسقط الباقي."
@@ -415,6 +419,10 @@
       "difference_recovery": {
         "ONE_BY_ONE": "نعم، بقرار لكل فرق على حدة",
         "OFF": "لا، الفرق على الموظف لا يُحسم"
+      },
+      "annual_availability": {
+        "ACCRUED": "المكتسب حتى آخر يوم في الطلب",
+        "FULL_YEAR": "رصيد سنة الخدمة كاملًا"
       },
       "open_exceptions": {
         "WARN": "تنبيه",
@@ -819,6 +827,7 @@
       "time_late_rounding_minutes": "تقريب التأخير، rounding, late",
       "time_short_absence_month_minutes": "استئذان، خروج، حد شهري، short absence, limit",
       "time_short_absence_over_limit": "استئذان، تجاوز الحد، منع، short absence, limit",
+      "leave_annual_availability": "رصيد الإجازة، المكتسب، السنة كاملة، الاستحقاق، annual leave, accrued, full year",
       "leave_annual_carry_over_max_days": "الترحيل، رصيد الإجازة، carry over, balance",
       "security_session_idle_minutes": "الجلسة، تسجيل الخروج التلقائي، المهلة، session, timeout, auto sign out",
       "security_session_absolute_minutes": "الجلسة، المهلة، session, timeout",
@@ -877,6 +886,7 @@
       "week_start": "عرض الأسابيع في جدول الدوام والتقارير",
       "weekly_hours": "احتساب العمل الإضافي وأجر الساعة",
       "late": "خصم التأخير في مسير الرواتب",
+      "annual_availability": "طلبات الإجازة السنوية الجديدة",
       "carry_over": "رصيد الإجازة السنوية في بداية السنة",
       "session": "الجلسات الجديدة لكل المستخدمين",
       "mfa": "تسجيل الدخول لكل المستخدمين المعنيين",

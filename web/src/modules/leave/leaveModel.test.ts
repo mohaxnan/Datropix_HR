@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   EMPTY_LEAVE_FORM,
+  accrualBalanceOf,
+  needsMoreThan,
   convertTyped,
   formatDaysX100,
   leaveTypeChoices,
@@ -48,6 +50,24 @@ describe('days in hundredths', () => {
     expect(validateAdjust({ leave_type_code: 'ANNUAL', days: '400' }).days).toBe('leave:adjust.daysRange');
     expect(validateAdjust({ leave_type_code: 'ANNUAL', days: 'x' }).days).toBe('leave:adjust.daysInvalid');
     expect(validateAdjust({ leave_type_code: 'ANNUAL', days: '-2.5' })).toEqual({});
+  });
+});
+
+describe('balance on the last day (T-0252 S2)', () => {
+  const items = [
+    { leave_type_code: 'ANNUAL', balance_rule: 'ACCRUAL', available_x100: 450 },
+    { leave_type_code: 'SICK', balance_rule: 'SICK_TIERS', available_x100: 12_000 },
+  ];
+  it('reads only the ACCRUAL balance of the chosen type', () => {
+    expect(accrualBalanceOf(items, 'ANNUAL')?.available_x100).toBe(450);
+    expect(accrualBalanceOf(items, 'SICK')).toBeUndefined();
+    expect(accrualBalanceOf([], 'ANNUAL')).toBeUndefined();
+  });
+  it('warns only when the counted days need more than that balance', () => {
+    expect(needsMoreThan(5, 450)).toBe(true);
+    expect(needsMoreThan(4, 450)).toBe(false);
+    expect(needsMoreThan(null, 450)).toBe(false);
+    expect(needsMoreThan(5, undefined)).toBe(false);
   });
 });
 
