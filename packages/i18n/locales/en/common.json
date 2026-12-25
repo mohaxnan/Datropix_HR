@@ -2,7 +2,6 @@
   "monthDay": {
     "day": "Day",
     "monthLabel": "Month",
-    "words": "{{day}} {{month}}",
     "february": "February goes up to 28 only, so the day exists every year.",
     "month": {
       "1": "January",

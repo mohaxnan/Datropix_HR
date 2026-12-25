@@ -6,9 +6,9 @@ import { Select } from '@/components/ui/field';
 
 const MONTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const;
 
-/** "1 يوليو" / "1 July": a day of every year in words (Gregorian month names, `common:monthDay`). */
+/** "1 يوليو" / "1 July": a day of every year in words (day then Gregorian month name, `common:monthDay.month`). */
 export function monthDayWords(t: TFunction, value: MonthDay): string {
-  return t('monthDay.words', { ns: 'common', day: value.day, month: t(`monthDay.month.${value.month}`, { ns: 'common' }) });
+  return `${value.day} ${t(`monthDay.month.${value.month}`, { ns: 'common' })}`;
 }
 
 /**
