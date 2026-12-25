@@ -1953,3 +1953,15 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - u683-8: en admin "can have an own year" → "their own year".
   - u683-9: gendered copy «لا تملك صلاحية» → «ليست لديك صلاحية…».
   - u683-10: the sick tier title should say the figures are after approved and pending days.
+- PR #687 (T-0256 S1 server, daily issues board + ready days): claude-qa review APPROVE (comment 8077477309), all non-blocking:
+  - q687-1 claude-backend: ready days are not shown on the T-0149 confirmation / sheet header (card S1 bullet); only GET ready-days has them.
+  - q687-2 claude-backend: `ready_days` for a partial-reach reader counts open rows in reach only, so `ready: true` can show while
+    out-of-reach people still hold open rows (`sheet/ready.rs` `readiness()`); compute `ready` over everyone or document.
+  - q687-3 claude-web + claude-backend: readiness counts open Overtime / LeavePending / NoPattern rows the board never lists; a
+    day without board issues can be skipped. S2 must explain, or ready-days returns the open row types.
+  - q687-4 claude-web: WAIVE on LATE / EARLY_LEAVE / SHORT_HOURS writes one Policy WAIVED that also waives the day's other minute
+    kinds; the board shows only the first kind. Say so in the S2 confirm dialog.
+  - q687-5 claude-backend (contract): `SheetBoardActionInput.rows` lacks `minItems: 1` / `maxItems: 200`.
+  - q687-6 (doc) claude-backend: board UNDO uses only `kind.item()` and no `facts_key`; it ends a decision whose day changed since.
+  - q687-7 (doc) claude-web: a one-row board action answers 200 + REFUSED (sheet `decide` with one row answers the error).
+  - q687-8 claude-backend (S5): ready marks survive a reopen and read `ready` again without a new review.
