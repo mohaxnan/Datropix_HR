@@ -14,20 +14,27 @@ import {
   type LeaveFormField,
   type LeaveFormValues,
   NOTE_MAX,
+  type OfferedType,
   PAPER_FILES_MAX,
+  articleNumber,
   convertTyped,
+  dayWords,
+  eventKind,
+  eventRuleHints,
   formRange,
   formatDaysX100,
+  lawLineParts,
   paperError,
   paperRefusal,
   paperRequired,
+  refusalMessage,
   serverFieldErrors,
   toCivil,
   toLeaveRequestInput,
   validateLeaveForm,
 } from './leaveModel';
 import { leaveApi } from './leaveApi';
-import type { DayCountResult, LeaveBalance, LeaveRequest, LeaveType } from './leaveTypes';
+import type { DayCountResult, LeaveBalance, LeaveRequest } from './leaveTypes';
 import { useLeaveTranslation } from './useLeaveTranslation';
 
 /** How long typing must pause before the day count is asked for. */
@@ -38,7 +45,10 @@ type Count = { status: 'idle' } | { status: 'loading' } | { status: 'ready'; dat
 /**
  * Request leave: type, dates in Gregorian (date picker) or Hijri (typed, Umm al-Qura), the day count
  * from the server (working or calendar days per type, weekend + public holidays), an optional note.
- * `employeeId`: HR requesting for someone else; omitted = for myself.
+ * T-0248 S4: the event date of a type with an event rule (its label per type), the law line under the type, the
+ * server's rules R1–R7 / yearly limit / audience in words, one neutral sentence when a private type may not be
+ * recorded for this employee.
+ * `employeeId`: HR requesting for someone else; omitted = for myself (`types` = the caller's `requestable_types`).
  */
 export function RequestLeaveDialog({
   types,
@@ -49,7 +59,7 @@ export function RequestLeaveDialog({
   onClose,
   onSubmitted,
 }: {
-  types: readonly LeaveType[];
+  types: readonly OfferedType[];
   balances: readonly LeaveBalance[];
   employeeId?: string;
   employeeName?: string;
@@ -72,6 +82,7 @@ export function RequestLeaveDialog({
   const [saving, setSaving] = useState(false);
   const [count, setCount] = useState<Count>({ status: 'idle' });
   const [personError, setPersonError] = useState<string | null>(null);
+  const [privateDenied, setPrivateDenied] = useState(false);
   // Sent while the form is still open; the request takes them over (T-0208).
   const [paper, setPaper] = useState<UnsentFiles>(noUnsentFiles);
   const [paperAsked, setPaperAsked] = useState(false);
@@ -111,26 +122,36 @@ export function RequestLeaveDialog({
       calendar,
       start_date: convertTyped(prev.start_date, prev.calendar, calendar),
       end_date: convertTyped(prev.end_date, prev.calendar, calendar),
+      event_date: convertTyped(prev.event_date, prev.calendar, calendar),
     }));
-    setErrors((prev) => ({ ...prev, start_date: undefined, end_date: undefined }));
+    setErrors((prev) => ({ ...prev, start_date: undefined, end_date: undefined, event_date: undefined }));
   }
 
   async function submit(): Promise<boolean> {
-    const found = validateLeaveForm(values);
+    const found = validateLeaveForm(values, eventRule);
     setErrors(found);
     const paperFound = paperError(paper.files, needsPaper);
     setPaperProblem(paperFound);
     setFailure(null);
     setPersonError(null);
+    setPrivateDenied(false);
     if (Object.keys(found).length > 0 || paperFound) return true;
     setSaving(true);
-    const outcome = await callApi(() => leaveApi.submitRequest(client, toLeaveRequestInput(values, employeeId, unsentIds(paper.files))));
+    const outcome = await callApi(() =>
+      leaveApi.submitRequest(client, toLeaveRequestInput(values, employeeId, unsentIds(paper.files), eventRule)),
+    );
     setSaving(false);
     if (outcome.ok) {
       onSubmitted(outcome.data);
       return false;
     }
-    const server = serverFieldErrors(outcome.failure.details, ['leave_type_code', 'start_date', 'end_date', 'note', 'employee_id'] as const);
+    // s592-6: a private type for an employee outside the caller's paper circle is one 403 for every case; one neutral
+    // sentence, never a hint whether she has another leave.
+    if (outcome.failure.kind === 'denied' && employeeId && selected?.private) {
+      setPrivateDenied(true);
+      return false;
+    }
+    const server = serverFieldErrors(outcome.failure.details, ['leave_type_code', 'event_date', 'start_date', 'end_date', 'note', 'employee_id'] as const);
     const { employee_id: employeeError, ...fieldErrors } = server;
     setErrors(fieldErrors);
     // "Your user is not linked to an employee" / "inactive" belong to no field: shown instead of the generic failure.
@@ -141,9 +162,15 @@ export function RequestLeaveDialog({
     return Object.keys(fieldErrors).length > 0 || refusedPaper !== null;
   }
 
-  const error = (field: LeaveFormField) => (errors[field] ? t(errors[field]!) : undefined);
   const hijri = values.calendar === 'HIJRI';
   const selected = types.find((type) => type.code === code);
+  const eventRule = selected?.event_rule ?? 'NONE';
+  const error = (field: LeaveFormField) => {
+    const key = errors[field];
+    if (!key) return undefined;
+    const said = refusalMessage(field, key, selected, !employeeId);
+    return t(said.key, { n: said.n, days: said.days === undefined ? undefined : t('common.days', { ...dayWords(said.days) }) });
+  };
   const balance = balances.find((item) => item.leave_type_code === code && item.balance_rule === 'ACCRUAL');
   const counted = count.status === 'ready' ? count.data.days : null;
   const paperRule = selected?.paper_after_days;
@@ -152,16 +179,21 @@ export function RequestLeaveDialog({
   const showPaper =
     !!selected && (paperAsked || needsPaper || typeof paperRule === 'number' || selected.balance_rule === 'SICK_TIERS' || paper.files.length > 0 || paperProblem !== null);
   const short = balance && counted !== null && counted * 100 > balance.available_x100;
+  const law = selected
+    ? lawLineParts(selected).map((part) =>
+        t(part.key, {
+          ref: part.ref ? (articleNumber(part.ref) ? t('request.law.article', { n: articleNumber(part.ref) }) : part.ref) : undefined,
+          days: part.days === undefined ? undefined : t('common.days', { ...dayWords(part.days) }),
+          pay: part.pay,
+        }),
+      )
+    : [];
 
-  const dateField = (field: 'start_date' | 'end_date') => {
+  const dateField = (field: 'start_date' | 'end_date' | 'event_date', label: string, required: boolean, rules: string[] = []) => {
     const civil = toCivil(values[field], values.calendar);
+    const hint = [civil ? dates.civil(civil) : hijri ? t('request.hijriHint') : null, ...rules].filter(Boolean).join(' ');
     return (
-      <Field
-        label={t(`request.field.${field}`)}
-        required
-        hint={civil ? dates.civil(civil) : hijri ? t('request.hijriHint') : undefined}
-        error={error(field)}
-      >
+      <Field label={label} required={required} hint={hint || undefined} error={error(field)}>
         {(control) => (
           <Input
             {...control}
@@ -196,9 +228,23 @@ export function RequestLeaveDialog({
           {t(personError)}
         </InlineMessage>
       ) : null}
+      {privateDenied ? (
+        <InlineMessage tone="danger" role="alert">
+          {t('request.privateDenied')}
+        </InlineMessage>
+      ) : null}
       <Field label={t('request.field.leave_type_code')} required error={error('leave_type_code')}>
         {(control) => (
-          <Select {...control} name="leave_type_code" value={code} onChange={(event) => set('leave_type_code', event.target.value)}>
+          <Select
+            {...control}
+            name="leave_type_code"
+            value={code}
+            onChange={(event) => {
+              set('leave_type_code', event.target.value);
+              setPrivateDenied(false);
+              setErrors((prev) => ({ ...prev, event_date: undefined }));
+            }}
+          >
             <option value="">{t('request.chooseType')}</option>
             {types.map((type) => (
               <option key={type.code} value={type.code}>
@@ -209,12 +255,18 @@ export function RequestLeaveDialog({
         )}
       </Field>
       {selected ? (
-        <p className="-mt-2 text-xs text-muted-foreground">
-          {t(`dayCount.${selected.day_count}`)}
-          {selected.max_days ? ` · ${t('request.maxDays', { n: selected.max_days })}` : ''}
-          {balance ? ` · ${t('request.available', { n: formatDaysX100(balance.available_x100) })}` : ''}
-          {typeof paperRule === 'number' ? ` · ${paperRule === 0 ? t('types.paperAlways') : t('types.paperAfter', { n: paperRule })}` : ''}
-        </p>
+        <div className="-mt-2 flex flex-col gap-1 text-xs text-muted-foreground">
+          {law.length > 0 ? <p className="font-medium text-foreground">{law.join(' · ')}</p> : null}
+          <p>
+            {t(`dayCount.${selected.day_count}`)}
+            {balance ? ` · ${t('request.available', { n: formatDaysX100(balance.available_x100) })}` : ''}
+            {typeof paperRule === 'number' ? ` · ${paperRule === 0 ? t('types.paperAlways') : t('types.paperAfter', { n: paperRule })}` : ''}
+          </p>
+          {!employeeId && selected.min_notice_days ? (
+            <p>{t('request.notice', { days: t('common.days', { ...dayWords(selected.min_notice_days) }) })}</p>
+          ) : null}
+          {selected.private ? <p>{t(employeeId ? 'request.privateOf' : 'request.privateMine')}</p> : null}
+        </div>
       ) : null}
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-1 text-sm font-medium">{t('request.field.calendar')}</legend>
@@ -234,9 +286,15 @@ export function RequestLeaveDialog({
           ))}
         </div>
       </fieldset>
+      {selected && eventRule !== 'NONE'
+        ? dateField('event_date', t(`request.event.${eventKind(selected.code)}`), eventRule === 'REQUIRED', [
+            ...(eventRule === 'OPTIONAL' ? [t('request.event.optional')] : []),
+            ...eventRuleHints(selected).map((hint) => t(hint.key, { n: hint.n })),
+          ])
+        : null}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        {dateField('start_date')}
-        {dateField('end_date')}
+        {dateField('start_date', t('request.field.start_date'), true)}
+        {dateField('end_date', t('request.field.end_date'), true)}
       </div>
       <div role="status" aria-live="polite">
         {count.status === 'loading' ? (

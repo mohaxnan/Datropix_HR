@@ -21,6 +21,7 @@ import {
   type LeaveTypeVersionInput,
   type PayTier,
   PRIVATE_LEAVE_CODE,
+  type RequestableLeaveType,
 } from './leaveTypes';
 
 /** Form errors: field → i18n key (`leave:…`). */
@@ -173,6 +174,97 @@ export function requestableTypes(types: readonly LeaveType[], gender?: string | 
   return types.filter((type) => type.enabled && (!type.gender || !gender || type.gender === gender));
 }
 
+/**
+ * A type the request form can offer: the full listing (HR on behalf) or the caller's own `requestable_types` joined
+ * with the listing where it is readable (T-0248 S4). Only the code, names and day count are sure.
+ */
+export type OfferedType = Pick<LeaveType, 'code' | 'name_ar' | 'name_en' | 'day_count'> & Partial<LeaveType>;
+
+/**
+ * The types the employee may ask for himself: the server's `requestable_types` (in force, enabled, not HR-only, open
+ * to him by gender, service and the company's audience), with the rest of each type from the listing when known. An
+ * older answer without the list falls back to the enabled types.
+ */
+export function myOfferedTypes(requestable: readonly RequestableLeaveType[] | undefined, list: readonly LeaveType[]): OfferedType[] {
+  if (!requestable) return requestableTypes(list);
+  return requestable.map((one) => ({ ...list.find((type) => type.code === one.code), ...one }));
+}
+
+/** True for a request whose type the reader may not see (T-0247): nothing type-specific opens for it. */
+export const isMaskedLeave = (request: Pick<LeaveRequest, 'leave_type_code'>) => request.leave_type_code === PRIVATE_LEAVE_CODE;
+
+// --- the event of a request (T-0178 R1–R7) ---------------------------------------------------------
+
+/** What the event date of a type is called: by the statutory code, `general` for any other. */
+export type EventKind = 'death' | 'birth' | 'expectedBirth' | 'exam' | 'marriage' | 'general';
+
+export function eventKind(code: string): EventKind {
+  const c = code.toLowerCase();
+  if (c.startsWith('bereavement') || c.startsWith('iddah')) return 'death';
+  if (c.startsWith('maternity')) return 'expectedBirth';
+  if (c === 'paternity' || c.startsWith('newborn_care')) return 'birth';
+  if (c.startsWith('exam')) return 'exam';
+  if (c === 'marriage') return 'marriage';
+  return 'general';
+}
+
+/** Keys (with values) of what the server checks against the event date of this type, mirror of backend `events.rs`. */
+export function eventRuleHints(type: Pick<OfferedType, 'code' | 'event_rule' | 'event_window_days'>): Array<{ key: string; n?: number }> {
+  const hints: Array<{ key: string; n?: number }> = [];
+  const c = type.code.toLowerCase();
+  if (type.event_rule === 'REQUIRED') {
+    if (c === 'maternity') hints.push({ key: 'request.event.rule.maternity' });
+    else if (c === 'iddah' || c === 'iddah_short') hints.push({ key: 'request.event.rule.onTheDay' });
+    else if (c === 'maternity_unpaid' || c === 'iddah_unpaid' || c.startsWith('newborn_care')) hints.push({ key: 'request.event.rule.follows' });
+    else hints.push({ key: 'request.event.rule.fromEvent' });
+  }
+  if (typeof type.event_window_days === 'number' && type.event_window_days > 0) {
+    hints.push({ key: 'request.event.rule.window', n: type.event_window_days });
+  }
+  return hints;
+}
+
+/** `Art. 151(1)` → the article number to put in the reader's words; null when the reference has another shape. */
+export function articleNumber(ref: string): string | null {
+  const found = /^Art\.\s*(.+)$/.exec(ref.trim());
+  return found ? found[1]! : null;
+}
+
+/** The law line of a type, as keys with values: source, days, yearly limit, pay (only what is known). */
+export function lawLineParts(
+  type: Pick<OfferedType, 'law_ref' | 'origin' | 'max_days' | 'max_days_per_year' | 'pay_bp' | 'balance_rule'>,
+): Array<{ key: string; ref?: string; days?: number; pay?: number }> {
+  const parts: Array<{ key: string; ref?: string; days?: number; pay?: number }> = [];
+  if (type.law_ref) parts.push({ key: 'request.law.statutory', ref: type.law_ref });
+  else if (type.origin === 'COMPANY') parts.push({ key: 'request.law.company' });
+  if (typeof type.max_days === 'number') parts.push({ key: 'request.law.upTo', days: type.max_days });
+  if (typeof type.max_days_per_year === 'number') parts.push({ key: 'request.law.perYear', days: type.max_days_per_year });
+  if (type.balance_rule === 'SICK_TIERS') parts.push({ key: 'request.law.payTiers' });
+  else if (type.pay_bp === 10000) parts.push({ key: 'request.law.payFull' });
+  else if (type.pay_bp === 0) parts.push({ key: 'request.law.payNone' });
+  else if (typeof type.pay_bp === 'number') parts.push({ key: 'request.law.payPart', pay: payPercent(type.pay_bp) });
+  return parts;
+}
+
+/**
+ * The words for a refusal on a request field: the server's key, made exact with the type's own numbers where the
+ * message can say them (window, notice, yearly limit), and said to the employee himself where it reads otherwise.
+ */
+export function refusalMessage(
+  field: string,
+  key: string,
+  type: Pick<OfferedType, 'event_window_days' | 'min_notice_days' | 'max_days_per_year'> | undefined,
+  mine: boolean,
+): { key: string; n?: number; days?: number } {
+  const code = key.replace(/^leave:error\./, '');
+  if (field === 'event_date' && code === 'OUT_OF_RANGE') return { key: 'leave:error.EVENT_OUT_OF_RANGE' };
+  if (code === 'NOT_ELIGIBLE' && mine) return { key: 'leave:error.NOT_ELIGIBLE_MINE' };
+  if (code === 'OUTSIDE_EVENT_WINDOW' && type?.event_window_days) return { key: 'leave:error.OUTSIDE_EVENT_WINDOW_n', n: type.event_window_days };
+  if (code === 'NOTICE_TOO_SHORT' && type?.min_notice_days) return { key: 'leave:error.NOTICE_TOO_SHORT_n', days: type.min_notice_days };
+  if (code === 'ABOVE_YEARLY_LIMIT' && type?.max_days_per_year) return { key: 'leave:error.ABOVE_YEARLY_LIMIT_n', days: type.max_days_per_year };
+  return { key };
+}
+
 /** The approvals facts of a leave request (`{ leave_type_code, days }`), when present. */
 export function leaveFacts(facts: unknown): { leaveTypeCode: string | null; days: number | null } {
   const record = (facts && typeof facts === 'object' ? facts : {}) as Record<string, unknown>;
@@ -189,16 +281,19 @@ export interface LeaveFormValues {
   calendar: CalendarChoice;
   start_date: string;
   end_date: string;
+  /** The event (death, birth, exam…), typed in the chosen calendar; sent only for a type with an event rule. */
+  event_date: string;
   note: string;
 }
 
-export type LeaveFormField = 'leave_type_code' | 'start_date' | 'end_date' | 'note';
+export type LeaveFormField = 'leave_type_code' | 'event_date' | 'start_date' | 'end_date' | 'note';
 
 export const EMPTY_LEAVE_FORM: LeaveFormValues = {
   leave_type_code: '',
   calendar: 'GREGORIAN',
   start_date: '',
   end_date: '',
+  event_date: '',
   note: '',
 };
 
@@ -212,7 +307,7 @@ export function formRange(values: LeaveFormValues): { start: string; end: string
   return { start, end };
 }
 
-export function validateLeaveForm(values: LeaveFormValues): Errors<LeaveFormField> {
+export function validateLeaveForm(values: LeaveFormValues, eventRule: EventRule = 'NONE'): Errors<LeaveFormField> {
   const errors: Errors<LeaveFormField> = {};
   if (!values.leave_type_code) errors.leave_type_code = REQUIRED;
   const dateError = values.calendar === 'HIJRI' ? 'leave:form.hijriInvalid' : 'leave:form.dateInvalid';
@@ -224,18 +319,30 @@ export function validateLeaveForm(values: LeaveFormValues): Errors<LeaveFormFiel
   else if (!end) errors.end_date = dateError;
   else if (start && end < start) errors.end_date = 'leave:error.BEFORE_START_DATE';
   else if (start && daysBetween(start, end) > 365) errors.end_date = 'leave:error.SPAN_TOO_LONG';
+  if (eventRule !== 'NONE') {
+    if (!values.event_date.trim()) {
+      if (eventRule === 'REQUIRED') errors.event_date = REQUIRED;
+    } else if (!toCivil(values.event_date, values.calendar)) errors.event_date = dateError;
+  }
   if (values.note.length > NOTE_MAX) errors.note = 'leave:form.noteTooLong';
   return errors;
 }
 
-export function toLeaveRequestInput(values: LeaveFormValues, employeeId?: string | null, paperIds: readonly string[] = []): LeaveRequestInput {
+export function toLeaveRequestInput(
+  values: LeaveFormValues,
+  employeeId?: string | null,
+  paperIds: readonly string[] = [],
+  eventRule: EventRule = 'NONE',
+): LeaveRequestInput {
   const range = formRange(values)!;
   const note = values.note.trim();
+  const event = eventRule === 'NONE' ? null : toCivil(values.event_date, values.calendar);
   return {
     leave_type_code: values.leave_type_code,
     start_date: range.start,
     end_date: range.end,
     note: note || null,
+    ...(event ? { event_date: event } : {}),
     ...(employeeId ? { employee_id: employeeId } : {}),
     ...(paperIds.length > 0 ? { paper_file_ids: [...paperIds] } : {}),
   };
@@ -285,7 +392,7 @@ export function serverFieldErrors<F extends string>(
   const errors: Errors<F> = {};
   for (const { field, code } of details) {
     if (!(fields as readonly string[]).includes(field)) continue;
-    errors[field as F] = KNOWN_CODES.has(code) ? `leave:error.${code}` : INVALID;
+    errors[field as F] = code === 'REQUIRED' ? REQUIRED : KNOWN_CODES.has(code) ? `leave:error.${code}` : INVALID;
   }
   return errors;
 }
@@ -313,6 +420,18 @@ export const KNOWN_CODES: ReadonlySet<string> = new Set([
   'FIELDS_DO_NOT_MATCH_RULE',
   'GREATER_THAN_MAX',
   'INVALID_FORMAT',
+  // T-0178 / T-0248: the event date, who sends the type, notice, yearly limit.
+  'BEFORE_EVENT',
+  'TOO_EARLY',
+  'NOT_EVENT_DATE',
+  'NOT_AFTER_PREVIOUS',
+  'OUTSIDE_EVENT_WINDOW',
+  'MANDATORY_AFTER_BIRTH',
+  'NO_MATERNITY',
+  'NO_PREVIOUS_LEAVE',
+  'HR_ONLY',
+  'NOTICE_TOO_SHORT',
+  'ABOVE_YEARLY_LIMIT',
 ]);
 
 // --- balance adjustment --------------------------------------------------------------------------

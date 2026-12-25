@@ -11,7 +11,7 @@ import { peopleApi } from '@/modules/people/peopleApi';
 import { useMyEmployee } from '@/modules/time/timeUi';
 import { CancelLeaveDialog, useMayCancelLeave } from './CancelLeaveDialog';
 import { LeavePaperCell } from './LeavePapers';
-import { dayWords, leaveFacts, leaveTypeLabel, payPercent } from './leaveModel';
+import { dayWords, eventKind, isMaskedLeave, leaveFacts, leaveTypeLabel, payPercent } from './leaveModel';
 import { leaveApi } from './leaveApi';
 import { LEAVE_APPROVAL_TYPE_CODE, type LeaveRequest } from './leaveTypes';
 import { CancellationNote, LeaveStatusBadge, useLeaveTypes } from './leaveUi';
@@ -94,6 +94,10 @@ export function LeaveApprovalDetails({ leaveRequestId, employee }: { leaveReques
     const items: Array<{ label: string; value: ReactNode }> = [
       { label: t('col.employee'), value: name },
       { label: t('col.type'), value: leaveTypes.name(request.leave_type_code) },
+      // A masked request (T-0247) carries no event date and opens nothing of its type.
+      ...(request.event_date && !isMaskedLeave(request)
+        ? [{ label: t(`request.event.${eventKind(request.leave_type_code)}`), value: dates.civil(request.event_date) }]
+        : []),
       { label: t('col.from'), value: dates.civil(request.start_date) },
       { label: t('col.to'), value: dates.civil(request.end_date) },
       { label: t('col.days'), value: t('common.days', { ...dayWords(request.days) }) },

@@ -83,7 +83,38 @@
     "overBalanceOf": "That is more than the available balance of {{name}}; the request may be refused.",
     "noteHint": "Optional, up to {{max}} characters.",
     "submitted": "Your leave request was sent for approval.",
-    "submittedFor": "The leave request for {{name}} was sent for approval."
+    "submittedFor": "The leave request for {{name}} was sent for approval.",
+    "event": {
+      "death": "Date of death",
+      "birth": "Date of birth",
+      "expectedBirth": "Date of birth, or the expected date",
+      "exam": "Date of the exam",
+      "marriage": "Date of the marriage",
+      "general": "Date of the event",
+      "optional": "Optional.",
+      "rule": {
+        "maternity": "Before the birth, write the expected date; the leave starts at most four weeks before it.",
+        "onTheDay": "The leave starts on the day of the death.",
+        "follows": "It starts the day after the leave before it for the same event ends.",
+        "fromEvent": "The leave starts on this date or later.",
+        "window": "All its days fall within {{n}} days from this date."
+      }
+    },
+    "law": {
+      "statutory": "Labour law, {{ref}}",
+      "article": "Art. {{n}}",
+      "company": "Company type",
+      "upTo": "up to {{days}} a request",
+      "perYear": "up to {{days}} a year",
+      "payFull": "full pay",
+      "payNone": "unpaid",
+      "payPart": "{{pay}}% pay",
+      "payTiers": "paid by the sick leave tiers"
+    },
+    "notice": "Send the request at least {{days}} before the leave starts.",
+    "privateMine": "Only you and authorised HR see the type of this request; your manager and others see \"Leave\".",
+    "privateOf": "Only the employee and HR authorised for their papers see the type of this request; others see \"Leave\".",
+    "privateDenied": "You cannot record this type for this employee. HR authorised for their papers records it."
   },
   "paper": {
     "field": "Paper (such as a medical one)",
@@ -146,7 +177,23 @@
     "NOT_ADJUSTABLE": "This type's balance cannot be adjusted.",
     "FIELDS_DO_NOT_MATCH_RULE": "These fields do not fit the chosen balance rule.",
     "GREATER_THAN_MAX": "The minimum is greater than the maximum.",
-    "INVALID_FORMAT": "The format is not valid."
+    "INVALID_FORMAT": "The format is not valid.",
+    "BEFORE_EVENT": "The leave starts on the event date or later.",
+    "TOO_EARLY": "Maternity leave starts at most four weeks before the expected birth.",
+    "NOT_EVENT_DATE": "Iddah leave starts on the day of the death.",
+    "NOT_AFTER_PREVIOUS": "This leave starts the day after the leave before it ends.",
+    "OUTSIDE_EVENT_WINDOW": "Some days of the leave are outside the period allowed after the event.",
+    "OUTSIDE_EVENT_WINDOW_n": "All days of the leave fall within {{n}} days from the event date.",
+    "MANDATORY_AFTER_BIRTH": "Maternity leave covers the six weeks after the birth; move the end date later.",
+    "NO_MATERNITY": "There is no maternity leave for this birth before this request.",
+    "NO_PREVIOUS_LEAVE": "There is no leave for this event before this request.",
+    "HR_ONLY": "HR records this type for you; contact HR.",
+    "NOTICE_TOO_SHORT": "The start date is inside the notice this type needs.",
+    "NOTICE_TOO_SHORT_n": "Send the request at least {{days}} before the leave starts.",
+    "ABOVE_YEARLY_LIMIT": "The days exceed the yearly limit of this type (pending and approved requests together).",
+    "ABOVE_YEARLY_LIMIT_n": "The days exceed the yearly limit of this type: {{days}} a year, pending and approved requests together.",
+    "NOT_ELIGIBLE_MINE": "This type is not available to you.",
+    "EVENT_OUT_OF_RANGE": "The event date is more than a year after the start of the leave."
   },
   "adjust": {
     "title": "Adjust balance of {{name}}",
@@ -412,7 +459,8 @@
     "title": "Leave details",
     "unavailable": "Could not load the leave details.",
     "pay": "Pay",
-    "payTier": "{{days}} at {{pay}}% pay"
+    "payTier": "{{days}} at {{pay}}% pay",
+    "eventDate": "Event date"
   },
   "takeBack": {
     "action": "Cancel approved leave",

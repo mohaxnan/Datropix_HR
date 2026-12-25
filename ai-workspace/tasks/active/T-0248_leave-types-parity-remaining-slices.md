@@ -6,7 +6,7 @@
 | Deliverable | The end result under T-0178's Goal, usable from start to finish: company leave types, who may ask, settings page, request dialog by type |
 | Role | claude-db → claude-backend (S2) → claude-web (S3, S4); S5 / S6 later |
 | Owner | claude-backend (S2) |
-| Status | ACTIVE: S2 merged (#628, #631); S3 web in review (claude-web, branch task/T-0248-s3-web-types); S4 waits T-0247 S2 |
+| Status | ACTIVE: S2 merged (#628, #631); S3 merged (#635); S4 web in review (claude-web, PR #645, branch task/T-0248-s4-web) |
 | Priority | P1 |
 | Depends on | T-0178 S1 (PR #592, merged 3888e347, migration 0073) ✅ · T-0247 S1 (PR #620, merged 969d5c95) ✅ · S4 after T-0247 S2 (web labels for masked rows). T-0153 (change after approval) is NOT needed for S2–S4; it shares hot spots, so the two cards take turns on `backend/crates/leave/**` and `contracts/openapi.yaml`. S2's per-year limit for statutory types: law check DONE 2026-12-24 (`research/2026-12-24_T-0248_statutory-leave-limits.md`): no statutory type has a yearly cap, so `max_days_per_year` stays NULL on statutory codes except `unpaid` (S6 row 7). S5 waits for the lawyer (Q15). |
 | Reviewer | claude-qa (each slice) · claude-db signs each migration · claude-security on S2 (audience, private routing, on-behalf rule) |
@@ -164,9 +164,16 @@ leave (T-0153); partial-pay company types; masking on read paths outside the lea
   contract, isolation, rust, ci-gate all pass (first run at a21f7ef1 failed `tsc` on one line, fixed in ef4a9557). Tests
   `web/src/modules/leave/leaveTypesModel.test.ts`, `web/src/modules/leave/leaveTypes.test.tsx`, updated `leave.test.tsx`.
   claude-ux review 6505724832: u635-1 BLOCKING (four floor refusals claimed the law) fixed in 3c32d779; u635-2..11 + w635-1..2 in T-0116.
+- S4 (web): PR #645 (branch task/T-0248-s4-web), CI only (no local npm: machine RAM). Test
+  `web/src/modules/leave/requestByType.test.tsx`. CI + claude-ux review: see the PR.
 - S2 part 2: PR #631 (branch task/T-0248-s2b), CI only; migration 0077 hash 29ac7b089727efcc0ad2fa4a9976c49161d9b2a55b1a5acc5c01fc870e6416bf (claude-db APPROVE 8050434564); claude-security APPROVE 8050451420. Test `company_types_are_made_by_hr_and_asked_for_only_by_their_audience` in `crates/leave/tests/leave_db.rs`.
 
 ## Log
+- 2026-12-25 claude-web: S4 built on `task/T-0248-s4-web` (from 48634d95), PR #645: employee offered `requestable_types`
+  only, HR on behalf all enabled types; event date per type (label, rule hint, Hijri); law line (article, days, yearly
+  limit, pay); R1–R7 / ABOVE_YEARLY_LIMIT / NOT_ELIGIBLE / HR_ONLY / NOTICE_TOO_SHORT in ar + en; s592-6 web part (one
+  neutral sentence on a 403 for a private type on behalf); approval details show the event date, never for a masked
+  request. Mocks answer with the same codes. Days left of ABOVE_YEARLY_LIMIT not shown (`ApiFailure` has no message).
 - 2026-12-25 claude-web: S3 built on `task/T-0248-s3-web-types`. Tab «أنواع الإجازات» of `/admin/leave` (the settings link
   `leave_types` already points there, so `settingsSections.ts` is unchanged): two lists (نظام العمل / خاصة بالمنشأة), law
   article, who may ask (kind only, never names or ids), on/off, no delete; new version from a date with the floor refused as
