@@ -398,3 +398,4 @@
   ca1ca4d928d89788. Global sessions table (no RLS by design), TENANT_TABLES unchanged. Backlog d0075-1..3.
   Lesson: the main checkout here can be far behind; grep migrations via `git show origin/main:`, not the working tree.
 - 2026-12-25: signed off 0076 (`leave_type_yearly_limit`, PR #628, head 115ee045), hash 311968a8439b354a. Hardening d0076-1: trigger to restrict the new in-place UPDATE of event_rule/window/notice/law_ref to pre-law waiting versions.
+- 2026-12-25: signed off 0077 (leave_type_audience, PR #631, head 43d1aee0), hash 29ac7b089727efcc. Hardening d0077-1..5 (audience size CHECK, rolling-deploy audience widening, create_type code race, DB-clock today in group uses, optional GIN index).

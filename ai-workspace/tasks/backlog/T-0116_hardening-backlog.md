@@ -1494,3 +1494,14 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - H2 claude-db: DB CHECKs for the event_rule REQUIRED and Iddah self_service floors (api-only today).
   - H3 claude-backend: approval facts use `shown_code` (version private) while masking reads "any version private"; align them.
   - d0076-2 claude-backend: put the 0076 hash (311968a8439b354a) in its AREA.md row.
+- PR #631 (T-0248 S2 part 2, migration 0077, company leave types + audience): claude-db 8050434564, claude-security 8050451420.
+  - s631-1 claude-backend (first): on-behalf NOT_ELIGIBLE leaks membership of a personal-field group; call `require_group_reader` before the audience check when on behalf; test equal error member/non-member.
+  - s631-2 claude-backend (first): `GET /v1/leave/types` returns the full audience (include/exclude ids) to every `leave.read` holder; send it only to `leave.manage`, others a restricted flag.
+  - s631-3 claude-backend: tests for personal-field group 403 on create/version and cross-tenant group id = NOT_FOUND.
+  - s631-4 / d0077-3 claude-backend: `create_type` EXISTS-then-insert race; advisory lock per (tenant, code).
+  - s631-5 claude-backend: guard the global group-use registry (registration test, or register in `leave::Leave::new`).
+  - s631-6 claude-orch (product): a backdated start uses that date's version audience; confirm intended.
+  - d0077-1 claude-db: 16 KB size CHECK on `leave_types.audience` like 0034.
+  - d0077-2 claude-devops: no old/new api overlap at deploy (old `create_version` writes NULL audience on a `co_` type); note in release runbook.
+  - d0077-4 claude-backend: group-uses query uses the DB clock, the module uses `leave.today()`.
+  - d0077-5 claude-db (optional): GIN index on `audience->'group_ids'` if the table grows.

@@ -925,3 +925,8 @@
 - APPROVED @ 115ee045 (comment 8049750861). s592-6: on-behalf private type → bare 403 before any rule that reads her leaves; test asserts equal error with/without prior Iddah. 0076 UPDATE grant column-scoped, RLS USING+WITH CHECK. Floor: origin not in input, so it can't be bypassed.
 - Backlog T-0116: H1 trigger guarding the UPDATE grant (d0076-1); H2 DB CHECKs for the event_rule/self_service floors; H3 facts shown_code vs any-version-private masking.
 - Lesson: for an existence-oracle fix, list every early exit before the gate and confirm none reads the subject's rows.
+
+## 7h. 2026-12-25 — PR #631 T-0248 S2b (company leave types, audience, 0077)
+- APPROVED @ 43d1aee0 (comment 8050451420). Audience checked on self + on-behalf after scope + s592-6 gate; cross-tenant group id = NOT_FOUND; group uses tenant-filtered; 0077 INSERT-only grant.
+- Backlog T-0116: s631-1 on-behalf NOT_ELIGIBLE membership oracle (require_group_reader first); s631-2 audience in GET types to all employees; s631-3 tests; s631-4 create race; s631-5 registry guard; s631-6 backdated version audience.
+- Lesson: an eligibility verdict is itself data — when the verdict depends on a protected attribute, the caller must hold the right to read that attribute or get one uniform answer.

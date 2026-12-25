@@ -1284,3 +1284,6 @@
 - 2026-12-21 T-0152 S1 follow-up: a new permission code needs Arabic + English labels in `packages/i18n/locales/*/roles.json`
   (web test reads catalog.rs); a widened enum used as `propertyNames` (EosRules.awards) is a second place in the contract;
   tables with a version trigger need the isolation sql3 VERSION_GUARDED list. Run `cargo fmt --all` before every push.
+- 2026-12-25 T-0248 S2b (PR #631): a cross-crate "who uses this group" port can be a process registry (`people::groups::uses::register`)
+  wired in api + worker main.rs, so the ~15 `people::Ctx` literals stay untouched; reviewers asked for a registration guard (s631-5).
+  An eligibility verdict on behalf of someone leaks group membership: check read rights before the verdict (s631-1).
