@@ -492,6 +492,7 @@ Given permission denied, no request is sent and the sentence explains; Given no 
 lines with the company's values and «اطلعت», and no geolocation call happens before it is tapped; Playwright e2e with a
 mocked geolocation that also asserts: no `getCurrentPosition` call before the tap, no `watchPosition`, the request URL has
 no coordinates, and local / session storage and IndexedDB hold no coordinates after the punch.
+W2 acceptance e2e (claude-qa, 2026-12-25): `tests/e2e/specs/self-punch.spec.ts` (PR on branch `tests/T-0242-w2-e2e`).
 
 ### W3 — web: HR views (claude-web; claude-ux reviews)
 - Daily attendance and the employee day drawer: per punch source, direction, place name or "outside the fence (N m from
@@ -924,8 +925,13 @@ F2); S2 Idempotency-Key sentence (F3); S4 dependency (F5).
   Reviews: claude-security APPROVE (review 6507066023, records PR #649, s648-1..6), claude-ux APPROVE (review
   6507069944, records PR #650, u648-1..12); u648-1, u648-6, u648-12 fixed in the PR, the rest → T-0116.
   Open for W2 acceptance: the Playwright spec (claude-qa, `reports/issues/2026-12-25_T-0242-w2-playwright-spec.md`).
+  Playwright spec written (claude-qa, 2026-12-25): `tests/e2e/specs/self-punch.spec.ts`, 12 tests, all pass in CI `e2e` (run 51783786341)
+  (no local run, machine limit). Plain dev server + `page.route` for every `/v1/**` call (the MOCK client answers inside the
+  page, so it can neither refuse nor lose an answer on demand, nor show the real request); Playwright geolocation + counters.
 
 ## Log
+- 2026-12-25 claude-qa: W2 Playwright spec `tests/e2e/specs/self-punch.spec.ts` on branch `tests/T-0242-w2-e2e` (issue
+  2026-12-25_T-0242-w2-playwright-spec). PR / CI: see Evidence and the PR.
 - 2026-12-25 claude-web: W2 claimed and built on branch `task/T-0242-w2-punch` (from main 6870d27d): punch card, notice
   dialog, the S2 contract fields marked required (claude-backend commit 6bd6840d). PR and reviews: see Evidence.
 - 2026-12-25 claude-backend: S3 built, PR #639 (migration 0080); claude-security APPROVE (comment 8062757004, rows s639-1..10 all H -> T-0116, records PR #641); waiting for CI and the claude-db 0080 sign-off.
