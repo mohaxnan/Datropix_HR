@@ -702,6 +702,8 @@ async fn a_confirmed_month_refuses_every_action() {
         error.as_database_error().unwrap().code().as_deref(),
         Some("23514")
     );
+    // Close the failed transaction first: an open connection blocks dropping the test database.
+    tx.rollback().await.unwrap();
     w.db.drop_database().await;
 }
 
