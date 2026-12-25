@@ -1,4 +1,4 @@
-import { ChevronLeftIcon, ChevronRightIcon, CircleAlertIcon, CircleCheckIcon, InfoIcon, UsersIcon } from 'lucide-react';
+import { ChevronLeftIcon, ChevronRightIcon, CircleAlertIcon, CircleCheckIcon, InfoIcon, UsersIcon, UsersRoundIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
@@ -9,8 +9,8 @@ import { useApiLoad } from '@/lib/apiResult';
 import { cn } from '@/lib/utils';
 import { PEOPLE_PATHS } from '../paths';
 import { usePeopleTranslation } from '../usePeopleTranslation';
-import { structureApi } from './structureApi';
-import { companyNumbers, gapCount, shownGaps } from './structureModel';
+import { type StructureOverview, structureApi } from './structureApi';
+import { companyNumbers, gapCount, managerGapLeft, shownGaps } from './structureModel';
 
 /** `/people/structure` — the structure in numbers and what it is missing; each gap opens its list (T-0263 S1). */
 export function StructurePage() {
@@ -20,7 +20,19 @@ export function StructurePage() {
 
   return (
     <>
-      <PageHeader title={t('structure.title')} subtitle={t('structure.subtitle')} />
+      <PageHeader
+        title={t('structure.title')}
+        subtitle={t('structure.subtitle')}
+        actions={
+          <Link
+            href={PEOPLE_PATHS.chart}
+            className="inline-flex min-h-(--control-height-sm) items-center gap-1 rounded-input text-sm text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <UsersRoundIcon className="size-4" aria-hidden="true" />
+            {t('structure.toChart')}
+          </Link>
+        }
+      />
       {state.status === 'loading' ? (
         <LoadingState lines={4} label={t('structure.loading')} />
       ) : state.status === 'failed' ? (
@@ -55,15 +67,13 @@ export function StructurePage() {
             </h2>
             <p className="mb-3 text-sm text-muted-foreground">{t('structure.gapsHelp')}</p>
             <ul className="grid gap-3 md:grid-cols-2">
-              {shownGaps(state.data).map((gap) => (
-                <GapTile
-                  key={gap}
-                  count={gapCount(state.data, gap)}
-                  label={t(`structure.gap.${gap}.title`)}
-                  href={PEOPLE_PATHS.structureGap(gap)}
-                  hint={gap === 'WITHOUT_MANAGER' ? t('structure.gap.WITHOUT_MANAGER.top') : undefined}
-                />
-              ))}
+              {shownGaps(state.data).map((gap) =>
+                gap === 'WITHOUT_MANAGER' ? (
+                  <ManagerGapTile key={gap} overview={state.data} />
+                ) : (
+                  <GapTile key={gap} count={gapCount(state.data, gap)} label={t(`structure.gap.${gap}.title`)} href={PEOPLE_PATHS.structureGap(gap)} />
+                ),
+              )}
               {state.data.org_units_without_head === null ? null : (
                 <GapTile
                   count={state.data.org_units_without_head}
@@ -99,11 +109,46 @@ function NumberTile({ label, value, href }: { label: string; value: number; href
   );
 }
 
+/**
+ * The without-manager gap: complete when only the top of the company is left (u677-2), who has no manager
+ * by design. An older server (no `without_manager_top`) keeps the general hint.
+ */
+function ManagerGapTile({ overview }: { overview: StructureOverview }) {
+  const { t } = usePeopleTranslation();
+  const top = overview.without_manager_top;
+  const toFix = managerGapLeft(overview);
+  return (
+    <GapTile
+      count={overview.without_manager}
+      label={t('structure.gap.WITHOUT_MANAGER.title')}
+      href={PEOPLE_PATHS.structureGap('WITHOUT_MANAGER')}
+      clear={toFix === 0}
+      clearText={overview.without_manager > 0 ? t('structure.gap.WITHOUT_MANAGER.onlyTop', { n: overview.without_manager }) : undefined}
+      hint={top === undefined ? t('structure.gap.WITHOUT_MANAGER.top') : top > 0 ? t('structure.gap.WITHOUT_MANAGER.topCount', { n: top, toFix }) : undefined}
+    />
+  );
+}
+
 /** One gap: how many, said with an icon shape too (never colour alone), and where to fix it. */
-function GapTile({ count, label, href, hint }: { count: number; label: string; href: string; hint?: ReactNode }) {
+function GapTile({
+  count,
+  label,
+  href,
+  hint,
+  clear = count === 0,
+  clearText,
+}: {
+  count: number;
+  label: string;
+  href: string;
+  hint?: ReactNode;
+  /** Nothing left to fix (by default: nobody on the list). */
+  clear?: boolean;
+  /** What "complete" means when people are still on the list. */
+  clearText?: string;
+}) {
   const { t, i18n } = usePeopleTranslation();
   const Forward = i18n.dir() === 'rtl' ? ChevronLeftIcon : ChevronRightIcon;
-  const clear = count === 0;
   return (
     <li>
       <Link href={href} className={cn(tileClasses, clear ? 'border-border' : 'border-warning-border')}>
@@ -119,7 +164,7 @@ function GapTile({ count, label, href, hint }: { count: number; label: string; h
           <Forward className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         </span>
         <span className="text-2xl font-semibold tabular-nums">{count}</span>
-        <span className="text-sm text-muted-foreground">{clear ? t('structure.clear') : t('structure.toFix')}</span>
+        <span className="text-sm text-muted-foreground">{clear ? (clearText ?? t('structure.clear')) : t('structure.toFix')}</span>
         {hint && !clear ? (
           <span className="mt-1 flex items-start gap-1 text-xs text-muted-foreground">
             <InfoIcon className="mt-0.5 size-3 shrink-0" aria-hidden="true" />

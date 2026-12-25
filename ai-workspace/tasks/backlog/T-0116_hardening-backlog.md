@@ -1896,6 +1896,37 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - u677-8: the gap list's loading state has no label; the reload after assigning drops pages already loaded.
   - u677-10: phone width: 6–7 columns, the row's assign button only by sideways scroll; 16 px checkboxes pass 2.5.8 only by spacing.
   - u677-11: English terms drift ("Job titles" vs "Positions", "organisation" vs "Organization").
+- PR #680 (T-0263 S2 server, people chart): claude-security APPROVE (review 6509687081, as comment) and claude-qa APPROVE
+  (review 6509889154, as comment; its first round's CHANGES REQUESTED was only q680-1, fixed in 557a8594). All non-blocking:
+  - s680-1 claude-backend: `above` returns the `employee_code` of managers out of reach as well as their names; the module doc
+    says "names only". Reword the doc or drop the code for refs out of reach; record the q667-8 decision (names above beyond
+    reach) in knowledge/pdpl-checklist.md (data minimisation).
+  - s680-2 claude-backend (tests): a person in reach with a direct report OUT of reach; assert `direct_reports` does not count
+    him (added in 557a8594 as C1; keep it).
+  - s680-3 claude-backend (tests): TOP for a narrow reader, the two branches apart: an in-reach person whose ACTIVE manager is
+    out of reach, and one whose in-reach manager is inactive.
+  - s680-4 claude-backend: `reports` runs the `Level::One` reach lookup, then the level query (two scoped queries). If they are
+    ever merged, keep the reach check on the target.
+  - q680-2 claude-backend: time a narrow reader with a large reach (the 2 000-person seed timed a company-wide reader only).
+  - q680-3 claude-backend: people already in a reporting loop are reachable from no top node (only by search); show them or
+    list them as a gap.
+  - q680-4 claude-backend + claude-web: the chart marks a root-unit head as top of the company even when he has an active
+    manager; the overview counts only those without one. Align the two (or say so on the screen).
+  - q680-5 claude-orch: record a list-time budget in QUALITY.md (no number exists; 2 s per call on CI was used).
+  - q680-6: closed in bd161295 (the doc in `chart.rs` states that `EmployeeRef` carries id, code and names).
+  - q680-7 claude-backend: the existence check of `reports` / `person` runs the full level query; a cheaper lookup would do.
+- PR #686 (T-0263 S2 web, people chart): claude-ux APPROVE (review 6510125578, as comment), all non-blocking. u686-1 (visible
+  label inside the spoken name, WCAG 2.5.3) and u686-8 (`<bdi>` on the node name) fixed on the PR. Open, claude-web unless named:
+  - u686-2: "show more" is disabled while loading and gone after the last page, so keyboard focus drops to the page top
+    (same pattern in `approvals/approvalsUi.tsx`); fix once in a shared component.
+  - u686-3 claude-backend → claude-web: the card asks for a photo on each node; `ChartNode` has no photo field (contract first).
+  - u686-4: three alike menu items (org / structure / chart); the chart and `/people/org` do not link to each other; one line in
+    each subtitle.
+  - u686-5: Arabic count agreement in `structure.gap.WITHOUT_MANAGER.onlyTop` / `topCount` (n = 1 vs n ≥ 2); use plural forms
+    (one copy-style rule for counts, also ux343).
+  - u686-6: search results show only name and number; add position and unit for repeated names.
+  - u686-7: the person heading on a 404 («المخطط من موظف») says nothing useful.
+  - u686-9: phone width: each level indents, so at 360 px the card is very narrow after about 5 levels.
 - PR #675 (T-0252 S3 web, balance year): claude-ux review APPROVE (comment 8072532366, records #676), all non-blocking.
   u675-1..3 fixed in the S4 screen PR (branch `task/T-0252-s4-web`); u675-2's "show the resulting next start date in the dialog
   before saving" is not done (needs the server's year cut or a client copy of it). Open, claude-web:

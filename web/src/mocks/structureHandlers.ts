@@ -8,6 +8,7 @@ import type {
   StructureGapRow,
   StructureOverview,
 } from '@/modules/people/structure/structureApi';
+import { topOfCompany } from './chartHandlers';
 import { unitsWithoutHead } from './departmentHeads';
 import { errorBody } from './employeeFileHandlers';
 import { createJobEngine } from './jobChangeHandlers';
@@ -54,6 +55,7 @@ export function createStructureHandlers(people: PeopleDb): RequestHandler[] {
       org_unit: unit ? { id: unit.id, name_ar: unit.name_ar, name_en: unit.name_en } : null,
       position: position ? { id: position.id, name_ar: position.title_ar, name_en: position.title_en } : null,
       work_location: place ? { id: place.id, name_ar: place.name_ar, name_en: place.name_en } : null,
+      top_of_company: topOfCompany(people, e),
     };
   }
 
@@ -66,6 +68,7 @@ export function createStructureHandlers(people: PeopleDb): RequestHandler[] {
         employees: reach.length,
         limited: !wide,
         without_manager: count('WITHOUT_MANAGER'),
+        without_manager_top: reach.filter((e) => lacks('WITHOUT_MANAGER', e) && topOfCompany(people, e)).length,
         without_org_unit: count('WITHOUT_ORG_UNIT'),
         without_work_location: count('WITHOUT_WORK_LOCATION'),
         org_units: wide ? people.orgUnits.length : null,
