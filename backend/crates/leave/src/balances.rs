@@ -243,12 +243,29 @@ pub(crate) async fn balance_of(
     leave_type: &LeaveType,
     as_of: NaiveDate,
 ) -> Result<LeaveBalance, AppError> {
+    balance_projected(tx, employee, leave_type, as_of, as_of).await
+}
+
+/// [`balance_of`] on `as_of` (pending, used and the carry-over cap of the service-year ends up to it), with the days of
+/// an ACCRUAL type earned up to `accrue_to` (exclusive, never past the end of employment) instead: a request is checked
+/// with `as_of` = its start and `accrue_to` = its last day, or the next service year's start for `FULL_YEAR` (T-0252
+/// S2). Other rules read `as_of` only.
+pub(crate) async fn balance_projected(
+    tx: &mut TenantTx,
+    employee: &EmployeeFacts,
+    leave_type: &LeaveType,
+    as_of: NaiveDate,
+    accrue_to: NaiveDate,
+) -> Result<LeaveBalance, AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
     let mut cap_days = 0;
     let mut sick_year = None;
     let (entitled, adjustment, used, pending, forfeited) = match leave_type.balance_rule {
         BalanceRule::Accrual => {
             let until = employee.end_date.map_or(as_of, |end| end.min(as_of));
+            let earn_until = employee
+                .end_date
+                .map_or(accrue_to, |end| end.min(accrue_to));
             let held = if leave_type.code == ANNUAL_TYPE_CODE {
                 crate::entitlements::held_of(tx, &[employee.id])
                     .await?
@@ -258,7 +275,7 @@ pub(crate) async fn balance_of(
                 Vec::new()
             };
             let schedule = schedule_of(employee, leave_type, &held);
-            let accrued = schedule.accrued_x100(employee.hire_date, until);
+            let accrued = schedule.accrued_x100(employee.hire_date, earn_until);
             let stored: Option<(i64, i64)> = sqlx::query_as(
                 "SELECT adjustment_x100, used_x100 FROM leave_balances \
                  WHERE tenant_id = $1 AND employee_id = $2 AND leave_type_code = $3",

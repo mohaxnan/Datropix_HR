@@ -2961,3 +2961,59 @@ async fn on_behalf_eligibility_tells_no_personal_group_membership() {
     );
     w.db.drop_database().await;
 }
+
+#[tokio::test]
+async fn the_annual_balance_is_checked_on_the_last_day_accrued_or_for_the_full_year() {
+    let w = world().await;
+    let submit = |start: CivilDate, end: CivilDate| {
+        let leave = w.leave.clone();
+        let hr = w.hr;
+        let newbie = w.newbie_employee;
+        async move {
+            leave::requests::submit(
+                &leave,
+                &caller(&hr),
+                &RequestMeta::default(),
+                &input(Some(newbie), "annual", start, end),
+            )
+            .await
+        }
+    };
+    let insufficient = || {
+        vec![(
+            "leave_type_code".to_owned(),
+            "INSUFFICIENT_BALANCE".to_owned(),
+        )]
+    };
+    // The new hire (2026-11-01) earns 21 days a year. Accrued (the default): 5 working days from 2027-01-03 need more
+    // than the 3.85 days earned by the last day.
+    let error = submit(date(2027, 1, 3), date(2027, 1, 7))
+        .await
+        .unwrap_err();
+    assert_eq!(field_codes(&error), insufficient());
+    // Checked on the last day, not the start: 4.83 days are earned by 2027-01-24, 5.06 by 2027-01-28.
+    let hire = date(2026, 11, 1).as_naive();
+    assert!(leave::law::accrued_x100(hire, date(2027, 1, 24).as_naive(), 21, 30, 5) < 500);
+    assert!(leave::law::accrued_x100(hire, date(2027, 1, 28).as_naive(), 21, 30, 5) >= 500);
+    submit(date(2027, 1, 24), date(2027, 1, 28)).await.unwrap();
+
+    // Full year: the 21 days of the service year ending 2027-10-31 are there from the first day.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO tenant_settings (tenant_id, key, value_type, value) \
+         VALUES ($1, 'leave.annual_availability', 'string', $2)",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(json!("FULL_YEAR"))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    submit(date(2027, 1, 3), date(2027, 1, 7)).await.unwrap();
+    // 21 − 10 pending = 11 days left: three weeks are still too much.
+    let error = submit(date(2027, 2, 7), date(2027, 2, 25))
+        .await
+        .unwrap_err();
+    assert_eq!(field_codes(&error), insufficient());
+    w.db.drop_database().await;
+}

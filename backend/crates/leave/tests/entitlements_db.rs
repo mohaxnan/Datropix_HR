@@ -13,6 +13,7 @@ use chrono::{NaiveDate, TimeZone, Utc};
 use db::testing::TestDb;
 use kernel::{AppError, CivilDate, ErrorCode, FakeClock};
 use leave::Leave;
+use leave::cancel::{LeaveDays, LeavePayRun, LeavePayRunStatus, PayRuns, PayRunsFuture};
 use leave::entitlements::{
     EmployeeEntitlementInput, EntitlementSource, LeaveEntitlementInput,
     LeaveEntitlementRecalculationInput, LeaveEntitlementUpgrade,
@@ -65,6 +66,36 @@ fn field_codes(error: &AppError) -> Vec<(String, String)> {
         .iter()
         .map(|d| (d.field.clone(), d.code.clone()))
         .collect()
+}
+
+/// Payroll with every month up to the day given LOCKED (one run from the first day asked); none without a day.
+struct LockedThrough(Option<NaiveDate>);
+
+impl PayRuns for LockedThrough {
+    fn with_days_of<'a>(
+        &'a self,
+        _: &'a mut db::TenantTx,
+        days: LeaveDays<'a>,
+        _: bool,
+    ) -> PayRunsFuture<'a> {
+        let runs = match self.0 {
+            Some(end) if days.from <= end => vec![LeavePayRun {
+                run_id: Uuid::nil(),
+                legal_entity_id: days.legal_entities[0],
+                period_start: CivilDate::from_naive(days.from),
+                period_end: CivilDate::from_naive(end),
+                status: LeavePayRunStatus::Locked,
+            }],
+            _ => Vec::new(),
+        };
+        Box::pin(async move { Ok(runs) })
+    }
+}
+
+fn locked_through(w: &World, end: NaiveDate) -> Leave {
+    w.leave
+        .clone()
+        .with_pay_runs(Arc::new(LockedThrough(Some(end))))
 }
 
 fn entitlement(name: &str, days: i32) -> LeaveEntitlementInput {
@@ -127,7 +158,8 @@ async fn world() -> World {
         Utc.with_ymd_and_hms(2026, 12, 11, 9, 0, 0).unwrap(),
     ));
     World {
-        leave: Leave::new(db.app_user().clone(), clock),
+        leave: Leave::new(db.app_user().clone(), clock)
+            .with_pay_runs(Arc::new(LockedThrough(None))),
         db,
         hr,
         staff,
@@ -519,6 +551,238 @@ async fn recalculation_previews_then_writes_one_history_line_per_change() {
         .await
         .unwrap_err();
     assert_eq!(refused.code, ErrorCode::Forbidden);
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn paid_months_own_records_and_ended_employees_are_not_changed() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let meta = RequestMeta::default();
+    let generous = leave::entitlements::create(&w.leave, &hr, &meta, &entitlement("Generous", 26))
+        .await
+        .unwrap();
+    let assign_from = |day: CivilDate| EmployeeEntitlementInput {
+        entitlement_id: generous.id,
+        effective_from: day,
+    };
+
+    // q651-2: November 2026 is paid and locked. A recalculation from a paid day starts the day after the locked run.
+    let mut standard = entitlement("Standard", 21);
+    standard.is_default = true;
+    leave::entitlements::create(&w.leave, &hr, &meta, &standard)
+        .await
+        .unwrap();
+    let paid = locked_through(&w, NaiveDate::from_ymd_opt(2026, 11, 30).unwrap());
+    let preview = leave::entitlements::preview(
+        &paid,
+        &hr,
+        &LeaveEntitlementRecalculationInput {
+            employee_id: None,
+            effective_from: Some(date(2026, 10, 1)),
+            as_of: Some(date(2026, 12, 31)),
+        },
+    )
+    .await
+    .unwrap();
+    assert!(!preview.changes.is_empty());
+    assert!(
+        preview
+            .changes
+            .iter()
+            .all(|one| one.effective_from == date(2026, 12, 1)),
+        "{:?}",
+        preview.changes
+    );
+
+    // An assignment from a day in it is refused, nothing written.
+    let error = leave::entitlements::assign(
+        &paid,
+        &hr,
+        &meta,
+        w.newbie_employee,
+        &assign_from(date(2026, 11, 1)),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Conflict);
+    assert_eq!(
+        field_codes(&error),
+        [("effective_from".into(), "PAYROLL_LOCKED".into())]
+    );
+    // From the first open day it is taken.
+    let list = leave::entitlements::assign(
+        &paid,
+        &hr,
+        &meta,
+        w.newbie_employee,
+        &assign_from(date(2026, 12, 1)),
+    )
+    .await
+    .unwrap();
+    assert_eq!(list.items.len(), 1);
+    // q651-6: an HR administrator linked to an employee never assigns or recalculates his own entitlement.
+    let mut tx = w.db.app_user().begin_tenant(&w.hr.tenant).await.unwrap();
+    people::directory::seed_user_link(&mut tx, w.senior_employee, w.hr.membership_id)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let thirty_five = leave::entitlements::create(&w.leave, &hr, &meta, &entitlement("Senior", 35))
+        .await
+        .unwrap();
+    let error = leave::entitlements::assign(
+        &w.leave,
+        &hr,
+        &meta,
+        w.senior_employee,
+        &EmployeeEntitlementInput {
+            entitlement_id: thirty_five.id,
+            effective_from: date(2026, 12, 1),
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        field_codes(&error),
+        [("employee_id".into(), "OWN_ENTITLEMENT".into())]
+    );
+    let error = leave::entitlements::recalculate(
+        &w.leave,
+        &hr,
+        &meta,
+        &LeaveEntitlementRecalculationInput {
+            employee_id: Some(w.senior_employee),
+            ..LeaveEntitlementRecalculationInput::default()
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        field_codes(&error),
+        [("employee_id".into(), "OWN_ENTITLEMENT".into())]
+    );
+    let everyone = leave::entitlements::recalculate(
+        &w.leave,
+        &hr,
+        &meta,
+        &LeaveEntitlementRecalculationInput::default(),
+    )
+    .await
+    .unwrap();
+    assert!(
+        everyone
+            .refused
+            .iter()
+            .any(|one| one.employee_id == w.senior_employee && one.code == "OWN_ENTITLEMENT")
+    );
+    assert!(
+        everyone
+            .changes
+            .iter()
+            .all(|one| one.employee_id != w.senior_employee)
+    );
+
+    // An employee who is no longer active is not changed.
+    let admin = w.db.admin_pool().await;
+    sqlx::query(
+        "UPDATE employees SET status = 'INACTIVE', end_date = DATE '2026-12-05' WHERE id = $1",
+    )
+    .bind(w.staff_employee)
+    .execute(&admin)
+    .await
+    .unwrap();
+    let error = leave::entitlements::assign(
+        &w.leave,
+        &hr,
+        &meta,
+        w.staff_employee,
+        &EmployeeEntitlementInput {
+            entitlement_id: thirty_five.id,
+            effective_from: date(2026, 12, 1),
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Conflict);
+    assert_eq!(
+        field_codes(&error),
+        [("employee_id".into(), "EMPLOYEE_INACTIVE".into())]
+    );
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn an_employee_whose_type_version_gives_more_keeps_it() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let meta = RequestMeta::default();
+    // The company's annual type gives 30 days from day one.
+    let mut tx = w.db.app_user().begin_tenant(&w.hr.tenant).await.unwrap();
+    leave::ensure_setup(&mut tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let admin = w.db.admin_pool().await;
+    sqlx::query("UPDATE leave_types SET annual_days = 30, annual_days_after = 30 WHERE tenant_id = $1 AND code = 'annual'")
+        .bind(w.hr.tenant.tenant_id.as_uuid())
+        .execute(&admin)
+        .await
+        .unwrap();
+    // The default: 21 days, 30 from the fifth year on (the law).
+    let mut standard = entitlement("Standard", 21);
+    standard.is_default = true;
+    standard.upgrade = Some(LeaveEntitlementUpgrade {
+        after_years: 5,
+        days_per_year: 30,
+        audience: None,
+    });
+    leave::entitlements::create(&w.leave, &hr, &meta, &standard)
+        .await
+        .unwrap();
+    let as_of = date(2026, 12, 31);
+    let newbie_before = annual_entitled(&w, w.newbie_employee, as_of).await;
+
+    let written = leave::entitlements::recalculate(
+        &w.leave,
+        &hr,
+        &meta,
+        &LeaveEntitlementRecalculationInput {
+            employee_id: None,
+            effective_from: Some(date(2026, 12, 1)),
+            as_of: Some(as_of),
+        },
+    )
+    .await
+    .unwrap();
+    // The newcomer would drop from 30 to 21: he keeps the type version, nothing written for him.
+    assert!(
+        written
+            .refused
+            .iter()
+            .any(|one| one.employee_id == w.newbie_employee && one.code == "KEEPS_HIGHER_RATE"),
+        "{written:?}"
+    );
+    assert!(
+        written
+            .changes
+            .iter()
+            .all(|one| one.employee_id != w.newbie_employee)
+    );
+    assert_eq!(
+        annual_entitled(&w, w.newbie_employee, as_of).await,
+        newbie_before
+    );
+    // Past five years the default gives 30 too: never less, so it is written.
+    assert!(
+        written
+            .changes
+            .iter()
+            .any(|one| one.employee_id == w.staff_employee)
+    );
+    assert!(
+        written
+            .refused
+            .iter()
+            .all(|one| one.employee_id == w.newbie_employee)
+    );
     w.db.drop_database().await;
 }
 
