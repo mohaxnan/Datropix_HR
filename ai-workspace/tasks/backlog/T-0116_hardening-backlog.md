@@ -1537,6 +1537,18 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - d0079-4 claude-db (docs): idempotency keys stay on `time_punches` forever (no expiry); reuse of a key months later
     answers IDEMPOTENCY_KEY_REUSED. Document in the contract; rollback of 0079 drops the keys (replays then double-punch
     until the code is rolled back too).
+  - d0080-1 claude-backend (PR #639, 0080 device binding): the device gate commits in its own transaction before the punch
+    transaction and the punch FK does not require ACTIVE; a phone released between them can still be written on the punch.
+    Re-check ACTIVE `FOR SHARE` inside the punch transaction before INSERT.
+  - d0080-2 claude-db: 0080 adds the punch FK + CHECK NOT VALID and VALIDATEs in the same transaction (ACCESS EXCLUSIVE on
+    `time_punches` through the scan) and builds `time_punches_device` with plain CREATE INDEX. At scale: non-transactional step.
+  - d0080-3 claude-db: `time_devices_check` does not freeze `bound_at` on ACTIVE -> REPLACED/RELEASED; add CHECK
+    `origin = 'FIRST_BIND' OR status = 'PENDING' OR approval_request_id IS NOT NULL`.
+  - d0080-4 claude-db + claude-backend (PDPL retention): `time_devices` label / platform / last_seen_on kept forever after
+    employment ends; retention job clears them on ended rows (keep id + key hash for punch FKs).
+  - d0080-5 claude-db: `time_devices_released_by_fk` (NO ACTION) blocks DELETE of a membership that released a phone and has
+    no index; document that memberships are ended, not deleted, or add the index.
+  - d0080-6 claude-db: app_worker column INSERT on `time_devices` unused (worker only UPDATEs); revoke.
 - PR #635 (T-0248 S3, leave types settings web): claude-ux review 6505724832 (u635-1 BLOCKING fixed in the PR: four floor
   refusals no longer claim the law requires product rules; u635-7 / u635-8 code hint and taken-code text also applied).
   Open, non-blocking:
