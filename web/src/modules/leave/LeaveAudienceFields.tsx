@@ -30,34 +30,46 @@ export function LeaveAudienceFields({
   onChange,
   monthsError,
   failure,
+  legend,
+  allLabel,
+  fieldPrefix = 'audience',
+  name = 'leave_audience_mode',
 }: {
   value: AudienceValues;
   onChange: (value: AudienceValues) => void;
   monthsError?: string;
-  /** The last save failure: `audience.<field>` refusals are shown here. */
+  /** The last save failure: `<fieldPrefix>.<field>` refusals are shown here. */
   failure: ApiFailure | null;
+  /** Replaces «من يقدّم» where the rules choose something else (T-0252: who gets the upgrade). */
+  legend?: string;
+  /** Replaces «كل الموظفين النشطين». */
+  allLabel?: string;
+  /** Where the server reports this audience's refusals (`upgrade.audience` for an entitlement upgrade). */
+  fieldPrefix?: string;
+  /** The radio group's name (unique per form). */
+  name?: string;
 }) {
   const { t } = useApprovalsTranslation();
-  const refused = (failure?.details ?? []).filter((detail) => detail.field.startsWith('audience'));
+  const refused = (failure?.details ?? []).filter((detail) => detail.field.startsWith(fieldPrefix));
   const set = <K extends keyof AudienceValues>(key: K, next: AudienceValues[K]) => onChange({ ...value, [key]: next });
 
   return (
     <fieldset className="flex flex-col gap-3 rounded-card border border-border p-4">
       <legend className="px-1 text-sm font-semibold">
-        {t('rd.audience.label')}
+        {legend ?? t('rd.audience.label')}
       </legend>
       <div className="flex flex-col gap-1">
         {(['all', 'rules'] as const).map((mode) => (
           <label key={mode} className="flex min-h-(--control-height) items-center gap-2 text-sm">
-            <input type="radio" name="leave_audience_mode" className="size-4 accent-primary" checked={value.mode === mode} onChange={() => set('mode', mode)} />
-            {mode === 'all' ? t('rd.audience.all') : t('rd.audience.rules')}
+            <input type="radio" name={name} className="size-4 accent-primary" checked={value.mode === mode} onChange={() => set('mode', mode)} />
+            {mode === 'all' ? (allLabel ?? t('rd.audience.all')) : t('rd.audience.rules')}
           </label>
         ))}
       </div>
       {value.mode === 'rules' ? <AudienceRules value={value} onChange={onChange} monthsError={monthsError} /> : null}
       {refused.length > 0 ? (
         <p role="alert" className="text-xs font-medium text-danger-fg">
-          {refused.every((detail) => detail.field === 'audience.min_service_months') ? t('rd.audience.months_invalid') : t('rd.audience.group_invalid')}
+          {refused.every((detail) => detail.field === `${fieldPrefix}.min_service_months`) ? t('rd.audience.months_invalid') : t('rd.audience.group_invalid')}
         </p>
       ) : null}
     </fieldset>

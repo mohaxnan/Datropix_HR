@@ -141,6 +141,8 @@ export const SECTIONS: readonly SectionDef[] = [
     readCodes: ['platform.settings.read', 'leave.type.manage', 'leave.request.read'],
     links: [
       { id: 'leave_types', href: '/admin/leave' },
+      // Annual entitlements per company and per employee (T-0252 S1).
+      { id: 'leave_entitlements', href: '/admin/leave?tab=entitlements' },
       { id: 'holidays', href: '/admin/leave?tab=holidays' },
     ],
   },

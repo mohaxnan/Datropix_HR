@@ -288,7 +288,8 @@
       "history": "History",
       "job": "Job and work location",
       "fields": "More data",
-      "attendance": "Attendance"
+      "attendance": "Attendance",
+      "leave": "Leave"
     },
     "backToList": "Back to employees",
     "notFoundTitle": "Employee not found",

@@ -1,7 +1,10 @@
 import type { ApiClient } from '@datropix/api-client';
 import type {
   BalanceAdjustmentInput,
+  EmployeeEntitlementInput,
   HolidayInput,
+  LeaveEntitlementInput,
+  LeaveEntitlementRecalculationInput,
   LeaveRequestInput,
   LeaveStatus,
   LeaveTypeCreateInput,
@@ -50,4 +53,19 @@ export const leaveApi = {
   createHoliday: (client: ApiClient, body: HolidayInput) => client.POST('/v1/leave/holidays', { body }),
   deleteHoliday: (client: ApiClient, id: string) =>
     client.DELETE('/v1/leave/holidays/{holiday_id}', { params: { path: { holiday_id: id } } }),
+  /** T-0252 S1: the company's annual entitlements (read: `leave.request.read`; change: `leave.type.manage`). */
+  listEntitlements: (client: ApiClient) => client.GET('/v1/leave/entitlements'),
+  createEntitlement: (client: ApiClient, body: LeaveEntitlementInput) => client.POST('/v1/leave/entitlements', { body }),
+  /** Every field again; no employee changes until assigned or recalculated. */
+  updateEntitlement: (client: ApiClient, id: string, body: LeaveEntitlementInput) =>
+    client.PUT('/v1/leave/entitlements/{entitlement_id}', { params: { path: { entitlement_id: id } }, body }),
+  employeeEntitlements: (client: ApiClient, employeeId: string) =>
+    client.GET('/v1/leave/employees/{employee_id}/entitlements', { params: { path: { employee_id: employeeId } } }),
+  assignEntitlement: (client: ApiClient, employeeId: string, body: EmployeeEntitlementInput) =>
+    client.POST('/v1/leave/employees/{employee_id}/entitlements', { params: { path: { employee_id: employeeId } }, body }),
+  /** What a recalculation would change; nothing stored. */
+  previewRecalculation: (client: ApiClient, body: LeaveEntitlementRecalculationInput) =>
+    client.POST('/v1/leave/entitlement-recalculations/preview', { body }),
+  recalculate: (client: ApiClient, body: LeaveEntitlementRecalculationInput) =>
+    client.POST('/v1/leave/entitlement-recalculations', { body }),
 };

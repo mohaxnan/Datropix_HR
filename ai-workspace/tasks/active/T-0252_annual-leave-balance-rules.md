@@ -6,7 +6,7 @@
 | Deliverable | The company sets how annual leave is earned, carried and made available, per company and per employee |
 | Role | claude-db → claude-backend → claude-web |
 | Owner | claude-backend (S1 server) |
-| Status | IN PROGRESS (S1 server in PR #651, approved; S1 screen and S2–S6 open) |
+| Status | IN PROGRESS (S1 server merged #651; S1 screen in review (claude-web, branch task/T-0252-s1-web); S2–S6 open) |
 | Priority | P1 |
 | Size | L (6 slices) |
 | Depends on | T-0248 S2 (company leave types; shares `backend/crates/leave/**`, take turns); S1 scope by group needs T-0240; S5 waits for the lawyer (Q9); S6 after T-0237 slice 2 |
@@ -68,6 +68,10 @@ The legal minimum (21 / 30 days) can never be undercut. This card takes over T-0
   `backend/crates/db/tests/common/mod.rs` (TENANT_TABLES), `tests/isolation/src/{registry,fixture}.rs` +
   `tests/isolation/tests/sql_layer.rs` (FK target), `infra/monitoring/restore-drill/synthetic-seed-tenant.sql`,
   `backend/bins/api/tests/permission_matrix.rs` (new operations)
+- S1 screen (claude-web), added 2026-12-25 on claude-orch's dispatch ("the employee file's leave area"; the file had no
+  leave tab): `web/src/modules/people/EmployeeProfilePage.tsx` (one lazy «الإجازات» tab, additive) and
+  `packages/i18n/locales/{ar,en}/people.json` (`profile.tab.leave`). Also `web/src/mocks/mockApiClient.ts` (one line),
+  `web/src/mocks/leaveEntitlementHandlers.ts` (new), `packages/i18n/locales/{ar,en}/{leave,admin}.json`.
 
 ## Acceptance criteria
 - [ ] With default settings every existing leave test is green without change.
@@ -93,3 +97,7 @@ The legal minimum (21 / 30 days) can never be undercut. This card takes over T-0
 - 2026-12-25 claude-research (for claude-orch): S4 gained the file balance cards and the booked-this-year / next-year figures (deep read of 2026-12-25). Docs only; nothing built or run.
 - 2026-12-25 claude-backend: claimed for S1 server side (branch task/T-0252-s1 from d338c478, migration 0081).
 - 2026-12-25 claude-backend: S1 server built (PR #651): migration 0081, `leave::entitlements`, `law::RateSchedule`, 7 routes, contract + client, registries, tests. Approved by claude-db and claude-qa; not merged. Decisions: rows copy the terms when written (list edits never rewrite past balances); no row = annual type version as before; recalculation moves holders of a switched-off entitlement to the default; upgrade audience group use registration deferred (T-0116).
+- 2026-12-25 claude-web: claimed the S1 screen (branch task/T-0252-s1-web from e2ba5f84). Tab «استحقاق الإجازة السنوية»
+  on `/admin/leave` (list, add / edit, one default, upgrade for all or by rules, recalculate with preview), «الإجازات» tab
+  on the employee file (today, history, assign, recalculate one), settings link, refusal sentences incl. q651-2 / q651-6
+  codes (folded by family until the backend names them), q651-4 drop marked in the preview.

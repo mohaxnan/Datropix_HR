@@ -38,7 +38,7 @@ import { usePeopleTranslation } from './usePeopleTranslation';
 const tabTriggerClasses =
   'inline-flex h-(--control-height) shrink-0 items-center border-b-2 border-transparent px-4 text-sm font-medium text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background data-[state=active]:border-primary data-[state=active]:text-foreground';
 
-const TABS = ['overview', 'personal', 'job', 'attendance', 'fields', 'qualifications', 'documents', 'contract', 'pay', 'custody', 'discipline', 'history'] as const;
+const TABS = ['overview', 'personal', 'job', 'attendance', 'leave', 'fields', 'qualifications', 'documents', 'contract', 'pay', 'custody', 'discipline', 'history'] as const;
 
 // The pay / custody / discipline tabs are other modules' screens: their own chunks, loaded when the tab opens.
 const PayTab = lazy(() => import('@/modules/payroll/PayTab').then((module) => ({ default: module.PayTab })));
@@ -51,6 +51,10 @@ const DisciplineTab = lazy(() =>
 // Where he may check in himself (T-0242 W1): the attendance module's panel, its own chunk.
 const AttendanceTab = lazy(() =>
   import('./file/attendancePunchPolicy').then((module) => ({ default: module.EmployeePunchPolicy })),
+);
+// His annual leave entitlement and its history (T-0252 S1): the leave module's panel, its own chunk.
+const LeaveTab = lazy(() =>
+  import('@/modules/leave/EmployeeEntitlementPanel').then((module) => ({ default: module.EmployeeEntitlementPanel })),
 );
 type Tab = (typeof TABS)[number];
 
@@ -118,6 +122,8 @@ export function EmployeeProfilePage({ id }: { id: string }) {
   const employee = state.data;
   const name = pick(employee.full_name_ar, employee.full_name_en);
   const mayWrite = can(PERMISSION.employeeWrite);
+  const mayReadLeave = can(PERMISSION.leaveRead) || can(PERMISSION.leaveManage);
+  const shown = (key: Tab) => (key !== 'attendance' || can(PERMISSION.timeAttendanceRead)) && (key !== 'leave' || mayReadLeave);
   // Nobody adds or removes papers in his own file; the server refuses it too.
   const mayChangePapers = mayWrite && !(me.state.status === 'ready' && me.state.data.employee_id === id);
   const printButton = (
@@ -180,9 +186,9 @@ export function EmployeeProfilePage({ id }: { id: string }) {
         reload={contact.reload}
         onEdit={mayWrite ? () => setEditingContact(true) : undefined}
       />
-      <Tabs.Root ref={tabsRef} value={tab === 'attendance' && !can(PERMISSION.timeAttendanceRead) ? 'overview' : tab} onValueChange={(value) => setTab(value as Tab)}>
+      <Tabs.Root ref={tabsRef} value={shown(tab) ? tab : 'overview'} onValueChange={(value) => setTab(value as Tab)}>
         <Tabs.List aria-label={t('profile.tabs')} className="mb-6 flex gap-1 overflow-x-auto border-b border-border">
-          {TABS.filter((key) => key !== 'attendance' || can(PERMISSION.timeAttendanceRead)).map((key) => (
+          {TABS.filter(shown).map((key) => (
             <Tabs.Trigger key={key} value={key} className={tabTriggerClasses}>
               {t(`profile.tab.${key}`)}
             </Tabs.Trigger>
@@ -206,6 +212,22 @@ export function EmployeeProfilePage({ id }: { id: string }) {
           <Tabs.Content value="attendance" className={cn('rounded-card', focusRingClasses)}>
             <Suspense fallback={<LoadingState lines={4} />}>
               <AttendanceTab employeeId={employee.id} />
+            </Suspense>
+          </Tabs.Content>
+        ) : null}
+        {mayReadLeave ? (
+          <Tabs.Content value="leave" className={cn('rounded-card', focusRingClasses)}>
+            <Suspense fallback={<LoadingState lines={4} />}>
+              <LeaveTab
+                employee={{
+                  id: employee.id,
+                  name,
+                  hireDate: employee.hire_date,
+                  endDate: employee.end_date,
+                  active: employee.status === 'ACTIVE',
+                  self: me.state.status === 'ready' && me.state.data.employee_id === id,
+                }}
+              />
             </Suspense>
           </Tabs.Content>
         ) : null}
