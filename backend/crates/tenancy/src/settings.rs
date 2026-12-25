@@ -324,7 +324,7 @@ pub const TASKS_ESCALATE_AFTER_DAYS_RANGE: (i64, i64) = (0, 30);
 pub const TASKS_REPEAT_LEAD_DAYS: &str = "tasks.repeat_lead_days";
 pub const TASKS_REPEAT_LEAD_DAYS_RANGE: (i64, i64) = (0, 30);
 
-pub const SETTINGS: [SettingDef; 61] = [
+pub const SETTINGS: [SettingDef; 63] = [
     SettingDef {
         key: TIMEZONE,
         group: SettingGroup::General,
