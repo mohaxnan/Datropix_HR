@@ -3967,6 +3967,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/people/chart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listChartTop"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/chart/{employee_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getChartPerson"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/chart/{employee_id}/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listChartReports"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/people/custom-fields": {
         parameters: {
             query?: never;
@@ -8088,6 +8136,37 @@ export interface components {
         ChainPage: {
             items: components["schemas"]["Chain"][];
             page: components["schemas"]["PageInfo"];
+        };
+        /** @description One level of the chart, by employee code. */
+        ChartLevel: {
+            items: components["schemas"]["ChartNode"][];
+            /** @description True when the reader may read only some employees: the others are left out. */
+            limited: boolean;
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @description A person on the chart. */
+        ChartNode: {
+            /**
+             * Format: int64
+             * @description His ACTIVE direct reports within the reader's reach (`GET .../reports` lists them).
+             */
+            direct_reports: number;
+            employee: components["schemas"]["EmployeeRef"];
+            org_unit: null | components["schemas"]["OverviewName"];
+            position: null | components["schemas"]["OverviewName"];
+            /** @description He heads a unit that has no parent unit: the top of the company, without a manager by design. */
+            top_of_company: boolean;
+        };
+        /** @description One person, to start the chart from him (or to jump to him from a search). */
+        ChartPerson: {
+            /**
+             * @description His ACTIVE managers from the top down to his direct manager, names only, also those out of
+             *     the reader's reach. Stops at a manager who is no longer active; empty at the top.
+             */
+            above: components["schemas"]["EmployeeRef"][];
+            /** @description True when the reader may read only some employees: the others are left out. */
+            limited: boolean;
+            node: components["schemas"]["ChartNode"];
         };
         /**
          * @description PASS; FAIL blocks the request; WARN informs only.
@@ -18439,6 +18518,12 @@ export interface components {
             manager: null | components["schemas"]["EmployeeRef"];
             org_unit: null | components["schemas"]["OverviewName"];
             position: null | components["schemas"]["OverviewName"];
+            /**
+             * @description He heads a unit that has no parent unit: the top of the company, without a manager by
+             *     design (q667-4). Optional in the contract only so that older screens and mocks stay valid;
+             *     always sent.
+             */
+            top_of_company?: boolean;
             work_location: null | components["schemas"]["OverviewName"];
         };
         /** @description The structure in numbers. The employee numbers count ACTIVE employees within the reader's reach. */
@@ -18471,6 +18556,13 @@ export interface components {
              * @description Without a manager, or whose manager is no longer active (as the file's own gap list).
              */
             without_manager: number;
+            /**
+             * Format: int64
+             * @description Of `without_manager`, the top of the company: heads of a unit that has no parent unit, who
+             *     have no manager by design (q667-4). The gap is complete when both numbers are equal.
+             *     Optional in the contract only so that older screens and mocks stay valid; always sent.
+             */
+            without_manager_top?: number;
             /** Format: int64 */
             without_org_unit: number;
             /**
@@ -29356,6 +29448,107 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UnderpaidSickLeaveList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listChartTop: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The reader's top level of the people chart, by employee code: the ACTIVE employees in his reach whose manager is not in his reach or is no longer active (for a company-wide reader: those without a working manager). Each node counts his direct reports in reach. Needs people.employee.read at any scope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChartLevel"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getChartPerson: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One person of the chart with the path above him (names only, also beyond the reader's reach: q667-8). Needs people.employee.read at any scope; 404 when he is not an ACTIVE employee within the reader's reach. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChartPerson"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listChartReports: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The ACTIVE direct reports of one person within the reader's reach, by employee code, each with his own direct-report count. Needs people.employee.read at any scope; 404 when the person is not an ACTIVE employee within the reader's reach. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChartLevel"];
                 };
             };
             /** @description Any error, in the standard error format. */

@@ -40,6 +40,11 @@ pub struct StructureOverview {
     pub employees: i64,
     /// Without a manager, or whose manager is no longer active (as the file's own gap list).
     pub without_manager: i64,
+    /// Of `without_manager`, the top of the company: heads of a unit that has no parent unit, who
+    /// have no manager by design (q667-4). The gap is complete when both numbers are equal.
+    /// Optional in the contract only so that older screens and mocks stay valid; always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub without_manager_top: i64,
     pub without_org_unit: i64,
     /// Without a work location; 0 while the company has no active work location.
     pub without_work_location: i64,
@@ -97,6 +102,11 @@ pub struct StructureGapRow {
     /// The recorded manager; in the WITHOUT_MANAGER gap he is one who is no longer active.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub manager: Option<EmployeeRef>,
+    /// He heads a unit that has no parent unit: the top of the company, without a manager by
+    /// design (q667-4). Optional in the contract only so that older screens and mocks stay valid;
+    /// always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub top_of_company: bool,
 }
 
 /// A page of one gap, by employee code.
@@ -174,6 +184,9 @@ pub async fn overview(ctx: &Ctx<'_>) -> Result<StructureOverview, AppError> {
     let row = sqlx::query(
         "SELECT count(*) AS employees, \
            count(*) FILTER (WHERE m.status IS DISTINCT FROM 'ACTIVE') AS without_manager, \
+           count(*) FILTER (WHERE m.status IS DISTINCT FROM 'ACTIVE' AND EXISTS ( \
+             SELECT 1 FROM org_units t WHERE t.tenant_id = e.tenant_id \
+               AND t.head_employee_id = e.id AND t.parent_id IS NULL)) AS without_manager_top, \
            count(*) FILTER (WHERE e.org_unit_id IS NULL) AS without_org_unit, \
            count(*) FILTER (WHERE e.work_location_id IS NULL AND EXISTS ( \
              SELECT 1 FROM work_locations w WHERE w.tenant_id = e.tenant_id AND w.status = 'ACTIVE')) \
@@ -195,6 +208,7 @@ pub async fn overview(ctx: &Ctx<'_>) -> Result<StructureOverview, AppError> {
     let mut overview = StructureOverview {
         employees: count("employees")?,
         without_manager: count("without_manager")?,
+        without_manager_top: count("without_manager_top")?,
         without_org_unit: count("without_org_unit")?,
         without_work_location: count("without_work_location")?,
         org_units: None,
@@ -246,7 +260,9 @@ pub async fn gap(
         ", e.hire_date, e.manager_id, \
            e.org_unit_id, u.name_ar AS org_unit_ar, u.name_en AS org_unit_en, \
            e.position_id, p.title_ar AS position_ar, p.title_en AS position_en, \
-           e.work_location_id, w.name_ar AS work_location_ar, w.name_en AS work_location_en \
+           e.work_location_id, w.name_ar AS work_location_ar, w.name_en AS work_location_en, \
+           EXISTS (SELECT 1 FROM org_units t WHERE t.tenant_id = e.tenant_id \
+             AND t.head_employee_id = e.id AND t.parent_id IS NULL) AS top_of_company \
          FROM employees e \
          LEFT JOIN employees m ON m.tenant_id = e.tenant_id AND m.id = e.manager_id \
          LEFT JOIN org_units u ON u.tenant_id = e.tenant_id AND u.id = e.org_unit_id \
@@ -320,10 +336,11 @@ fn to_gap_row(
             "work_location_en",
         )?,
         manager: manager_id.and_then(|id| managers.get(&id).cloned()),
+        top_of_company: row.try_get("top_of_company")?,
     })
 }
 
-fn named(
+pub(crate) fn named(
     row: &sqlx::postgres::PgRow,
     id: &str,
     name_ar: &str,
