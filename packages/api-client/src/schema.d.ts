@@ -4710,6 +4710,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/people/structure": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getStructureOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/structure/assign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["assignStructure"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/structure/gaps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listStructureGap"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/people/team": {
         parameters: {
             query?: never;
@@ -18161,6 +18209,109 @@ export interface components {
              * @description 0 = no timeout; calendar days, at most 90. Always 0 on AUTO_APPROVE / AUTO_REJECT (`NOT_FOR_AUTOMATIC_STEP`).
              */
             sla_days: number;
+        };
+        /** @description The same new value for chosen employees, from a date, with a reason. */
+        StructureAssignInput: {
+            /** @description From each employee's hire date to 366 days ahead. Up to today = done at once. */
+            effective_date: components["schemas"]["CivilDate"];
+            /** @description 1–100 different employees. */
+            employee_ids: string[];
+            field: components["schemas"]["EmploymentField"];
+            /** @description 3–500 characters; shown in each employee's history. */
+            reason: string;
+            /**
+             * Format: uuid
+             * @description The id of the unit, position, manager (employee) or work location.
+             */
+            value: string;
+        };
+        /**
+         * @description What became of one employee of an assignment.
+         * @enum {string}
+         */
+        StructureAssignOutcome: "DONE" | "REFUSED";
+        /** @description Every employee of an assignment, in the order asked. */
+        StructureAssignResult: {
+            /** Format: int64 */
+            done: number;
+            items: components["schemas"]["StructureAssignRow"][];
+            /** Format: int64 */
+            refused: number;
+        };
+        /** @description One employee of an assignment. */
+        StructureAssignRow: {
+            /** Format: uuid */
+            change_id: string | null;
+            change_status: null | components["schemas"]["EmploymentChangeStatus"];
+            /** Format: uuid */
+            employee_id: string;
+            /**
+             * @description E.g. NOT_FOUND, INACTIVE, OWN_RECORD, NO_CHANGE, BEFORE_HIRE_DATE, MANAGER_CYCLE,
+             *     MANAGER_INACTIVE, WORK_LOCATION_ARCHIVED.
+             */
+            error_code: string | null;
+            error_field: string | null;
+            outcome: components["schemas"]["StructureAssignOutcome"];
+        };
+        /** @description A page of one gap, by employee code. */
+        StructureGapPage: {
+            items: components["schemas"]["StructureGapRow"][];
+            /** @description True when the reader may read only some employees: the others are left out. */
+            limited: boolean;
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @description An ACTIVE employee of a gap and where he is placed today. */
+        StructureGapRow: {
+            employee: components["schemas"]["EmployeeRef"];
+            hire_date: components["schemas"]["CivilDate"];
+            /** @description The recorded manager; in the WITHOUT_MANAGER gap he is one who is no longer active. */
+            manager: null | components["schemas"]["EmployeeRef"];
+            org_unit: null | components["schemas"]["OverviewName"];
+            position: null | components["schemas"]["OverviewName"];
+            work_location: null | components["schemas"]["OverviewName"];
+        };
+        /** @description The structure in numbers. The employee numbers count ACTIVE employees within the reader's reach. */
+        StructureOverview: {
+            /**
+             * Format: int64
+             * @description ACTIVE employees.
+             */
+            employees: number;
+            /** @description True when the reader may read only some employees: the others are left out. */
+            limited: boolean;
+            /**
+             * Format: int64
+             * @description Every unit; null unless the reader reads employees company-wide.
+             */
+            org_units: number | null;
+            /**
+             * Format: int64
+             * @description Units whose own head cannot approve (`GET /v1/people/org-units/without-head`); null unless
+             *     the reader reads employees company-wide.
+             */
+            org_units_without_head: number | null;
+            /**
+             * Format: int64
+             * @description Every position; null unless the reader reads employees company-wide.
+             */
+            positions: number | null;
+            /**
+             * Format: int64
+             * @description Without a manager, or whose manager is no longer active (as the file's own gap list).
+             */
+            without_manager: number;
+            /** Format: int64 */
+            without_org_unit: number;
+            /**
+             * Format: int64
+             * @description Without a work location; 0 while the company has no active work location.
+             */
+            without_work_location: number;
+            /**
+             * Format: int64
+             * @description ACTIVE work locations; null unless the reader reads employees company-wide.
+             */
+            work_locations: number | null;
         };
         /** @description A new request. */
         SubmitInput: {
@@ -31703,6 +31854,104 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getStructureOverview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The structure in numbers and its gaps. Needs people.employee.read at any scope: the employee numbers count ACTIVE employees within the reader's reach (`limited`); units, work locations, positions and units without a head only for a company-wide reader (null otherwise). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StructureOverview"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    assignStructure: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StructureAssignInput"];
+            };
+        };
+        responses: {
+            /** @description Each employee's own dated change, as on the employee file (applied up to today, else waiting; audited), or why it was refused. Needs people.employee.write for the whole company. 400 for the whole request: `employee_ids` REQUIRED / TOO_MANY / DUPLICATE, `reason`, `effective_date` TOO_FAR_AHEAD, `value` INVALID_REFERENCE. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StructureAssignResult"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listStructureGap: {
+        parameters: {
+            query: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description The gap to list. */
+                gap: "WITHOUT_MANAGER" | "WITHOUT_ORG_UNIT" | "WITHOUT_WORK_LOCATION";
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The ACTIVE employees of one gap within the reader's reach, by employee code. Needs people.employee.read at any scope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StructureGapPage"];
+                };
             };
             /** @description Any error, in the standard error format. */
             default: {

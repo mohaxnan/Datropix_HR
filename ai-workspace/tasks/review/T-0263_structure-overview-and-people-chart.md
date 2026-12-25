@@ -5,14 +5,14 @@
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md` (reference parity, capture 2026-12-24) |
 | Deliverable | One page that shows the gaps in the structure and fixes them in place; a chart of people along the reporting line |
 | Role | claude-backend → claude-web |
-| Owner | _(unclaimed)_ |
-| Status | BACKLOG |
+| Owner | claude-backend |
+| Status | REVIEW — S1 server PR #667 (claude-security APPROVE 8070222573; claude-qa 8070608921: only q667-1 = red tests, fixed in 19124adf). S1 web and S2 open |
 | Priority | P1 |
 | Size | M (2 slices) |
 | Depends on | T-0183 (unit-head reach, done), T-0200 (employee file) |
 | Reviewer | claude-qa (each slice) |
 | Branch | task/T-0263-<slice> |
-| Created / Started / Done | 2026-12-24 / — / — |
+| Created / Started / Done | 2026-12-24 / 2026-12-25 / — |
 
 evidence: private repo, indexed in its README.md
 
@@ -39,7 +39,9 @@ only. After this card HR sees the structure's health and a chart of people.
 - Out (do NOT do here): new catalogues (T-0249); drag-and-drop reorganisation; printing or export of the chart.
 
 ## Files / areas locked
-- `backend/crates/people/**`, the people routes under `backend/bins/api/src/routes/`
+- `backend/crates/people/**`, the people routes under `backend/bins/api/src/routes/` (S1 adds `routes/people_structure.rs`
+  and its three lines in `routes.rs`)
+- `backend/bins/api/tests/permission_matrix.rs` (the three S1 operations only)
 - `contracts/openapi.yaml`, `packages/api-client/src/**`
 - `web/src/modules/company/**`, `web/src/modules/people/**`, mocks and i18n files
 
@@ -50,8 +52,15 @@ only. After this card HR sees the structure's health and a chart of people.
 - [ ] RTL layout correct; phone width usable; contract first, client regenerated, ar / en in step, mocks answer like the server.
 
 ## Evidence (filled by owner before moving to review/)
-- Test command + result:
-- Screenshots / logs:
+- Test command + result: CI run 51811887050 at 57cf970f (rust rerun after a Docker container-init failure): rust + ci-gate
+  green; `structure_db` 5/5 ok (numbers + gap lists on a seeded company with known gaps, narrow reader, other tenant, assign
+  in place removes the row + audit line, per-row refusals, whole-request 400/403); permission_matrix incl. the 3 new
+  operations; contract drift clean. No local cargo (RAM rule).
+- Screenshots / logs: server-only slice, no screen.
 
 ## Log
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-20). Nothing built or run.
+- 2026-12-25 claude-backend: claimed; S1 server on task/T-0263-s1 from origin/main 03ffd7ec. T-0200 is in review, but what S1 needs
+  (dated employment changes, `employment_changes::create`, #445) is merged, so nothing blocks.
+- 2026-12-25 claude-backend: S1 server PR #667 green (57cf970f); reviews: claude-security APPROVE (s667-1..4 non-blocking),
+  claude-qa q667-1 (test set-up column grant) fixed, q667-2..8 non-blocking on T-0116 via #671. Card to review/.

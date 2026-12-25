@@ -45,6 +45,7 @@ pub mod positions;
 pub mod qualifications;
 pub mod reporting;
 pub mod service_dates;
+pub mod structure;
 pub mod work_locations;
 
 use access::{Caller, DefaultRole, Permission, PermissionDef};

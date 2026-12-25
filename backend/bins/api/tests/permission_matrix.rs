@@ -3773,6 +3773,32 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
             "/v1/people/org-units/without-head".into(),
             None,
         ),
+        // T-0263: the structure overview; a narrow reader is answered within his reach, and
+        // assigning needs the company-wide write right.
+        case(
+            "GET",
+            "/v1/people/structure",
+            "/v1/people/structure".into(),
+            None,
+        ),
+        case(
+            "GET",
+            "/v1/people/structure/gaps",
+            "/v1/people/structure/gaps?gap=WITHOUT_MANAGER".into(),
+            None,
+        ),
+        case(
+            "POST",
+            "/v1/people/structure/assign",
+            "/v1/people/structure/assign".into(),
+            Some(json!({
+                "field": "ORG_UNIT",
+                "value": unit,
+                "effective_date": "2026-02-01",
+                "reason": "Synthetic assignment",
+                "employee_ids": [employee]
+            })),
+        ),
         case(
             "PUT",
             "/v1/people/org-units/{org_unit_id}/head",
