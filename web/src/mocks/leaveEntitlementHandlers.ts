@@ -75,12 +75,15 @@ export function createEntitlementDb({
 }
 
 class MockError extends Error {
-  constructor(
-    readonly status: number,
-    readonly code: string,
-    readonly details: Array<{ field: string; code: string }> = [],
-  ) {
+  readonly status: number;
+  readonly code: string;
+  readonly details: Array<{ field: string; code: string }>;
+
+  constructor(status: number, code: string, details: Array<{ field: string; code: string }> = []) {
     super(code);
+    this.status = status;
+    this.code = code;
+    this.details = details;
   }
 }
 

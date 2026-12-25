@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
@@ -174,10 +174,15 @@ function PreviewBody({ preview, nameOf, onBack }: { preview: LeaveEntitlementRec
   };
   const days = (x100: number) => t('common.days', { ...dayWords(formatDaysX100(x100)) });
   const drops = preview.changes.filter(lowersBalance).length;
+  const summaryRef = useRef<HTMLParagraphElement>(null);
+  // The submit button now confirms: the focus moves to the preview, so a second press does not save it unread (u659-3).
+  useEffect(() => {
+    summaryRef.current?.focus();
+  }, []);
 
   return (
     <div className="flex flex-col gap-4">
-      <p className="text-sm" role="status">
+      <p ref={summaryRef} tabIndex={-1} className="text-sm outline-none" role="status">
         {t('ent.recalc.summary', {
           changes: preview.changes.length,
           refused: preview.refused.length,
@@ -241,7 +246,7 @@ function PreviewBody({ preview, nameOf, onBack }: { preview: LeaveEntitlementRec
               <li key={refused.employee_id} className="rounded-input border border-danger-border bg-danger-bg px-3 py-2 text-danger-fg">
                 <span className="font-medium">{nameOf(refused.employee_id)}</span>
                 {' — '}
-                {t(refusalKey(refused.code) ?? 'ent.refusal.other')}
+                {t(refusalKey(refused.code, 'employee_id') ?? 'ent.refusal.other')}
               </li>
             ))}
           </ul>
