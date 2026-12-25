@@ -1732,3 +1732,13 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     before the hire date (crate-only today).
   - d0081-5 claude-db: app_worker has INSERT/UPDATE on both tables though only the api writes; narrow when roles are tightened.
   - d0081-6 claude-db: the 0081 rollback note should say to export both tables first.
+- PR #658 (T-0252 S1 follow-ups): claude-security APPROVE 8068200324 (records PR #661); no blocking. Open:
+  - s658-1 claude-backend: `assign` looks for locked runs only up to max(today, start); a run after today already LOCKED
+    (off-cycle / early) is missed. Use an open upper bound.
+  - s658-2 claude-backend: in a recalculation of everyone one employee's PAYROLL_BUSY fails the whole call; refuse that
+    employee with PAYROLL_BUSY and carry on.
+  - s658-3 claude-backend: the hold covers existing runs only; a run created and locked for the same days between read
+    and commit is not blocked (same accepted gap as T-0221 cancel). Document or re-check at commit.
+  - s658-4 claude-backend (tests): recalculation of one INACTIVE employee (409); preview of one's own (400); an employee
+    moved between legal entities with only the old entity's run locked (the fake ignores entities).
+  - s658-5 claude-backend: `balances::adjust` has no own-record guard (= open part of q651-6).
