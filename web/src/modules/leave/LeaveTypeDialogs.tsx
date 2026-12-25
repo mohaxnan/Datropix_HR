@@ -29,7 +29,7 @@ import { useLeaveTranslation } from './useLeaveTranslation';
 type PaperRule = TypeVersionValues['paper_rule'];
 
 /** A check box with its own help and refusal, linked for assistive tech (CheckboxField has neither). */
-function Flag({
+export function Flag({
   name,
   label,
   checked,

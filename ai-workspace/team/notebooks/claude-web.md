@@ -1329,3 +1329,18 @@
   `RANGES` in settingsModel is not read by any control (client hint only, unused).
 - Mocks: `punchPlacesHandlers` has `positions`, `positionReads`, `devices`, `bindingMode`, `addDevice()`.
 - userEvent.setup() installs its own `navigator.clipboard`: stub the clipboard AFTER rendering.
+
+## 2026-12-25 — T-0252 S1 screen: annual entitlements (IN REVIEW, PR #659, branch `task/T-0252-s1-web` from e2ba5f84)
+- `/admin/leave?tab=entitlements` = `leave/LeaveEntitlementsPanel.tsx` (list + `EntitlementDialog`); recalculation =
+  `leave/EntitlementRecalculation.tsx` (`RecalculationDialog`, optional fixed `employee`; preview → confirm; the confirm's
+  own answer is told, "differs" sentence when counts changed). Employee file tab «الإجازات» (lazy, `leaveRead || leaveManage`)
+  = `leave/EmployeeEntitlementPanel.tsx` (today, history, `AssignDialog`); the profile passes hire/end date, active, self.
+- Rules in `leaveEntitlementsModel.ts`: `LAW_DAYS` 21 / `LAW_DAYS_AFTER` 30 / 5 years, `validateEntitlement`,
+  `surelyBelowLaw` (assign option disabled; upgrade with rules audience left to the server), `serviceYears`,
+  `refusalKey(code, field)` folds code families (SELF_*, OWN_*, PAYROLL_LOCKED-ish, ended) → `ent.refusal.*`.
+  When claude-backend names the q651-2 / q651-6 codes, check they fall in a family (else add them to the lists).
+- `LeaveAudienceFields` now takes `legend`, `allLabel`, `fieldPrefix` (`upgrade.audience`), `name`. `Flag` is exported.
+- Mock `mocks/leaveEntitlementHandlers.ts` (`db.next` forces one refusal, `db.selfCode`, rows pushable in tests).
+- Traps: web tsconfig has `erasableSyntaxOnly` → no constructor parameter properties (CI typecheck failed once).
+  i18n test: plural suffix keys (`_one`…) are reserved — `scope_one` broke parity; en plurals are exactly one/other.
+- UX review APPROVE (u659-1..10; u659-3 and u659-8 fixed in ce1e558b, the rest → T-0116).

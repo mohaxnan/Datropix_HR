@@ -18,6 +18,7 @@ import { createDisciplineDb, createDisciplineHandlers } from './disciplineHandle
 import { createEosDb, createEosHandlers } from './eosHandlers';
 import { createFilesDb, createFilesHandlers } from './filesHandlers';
 import { linkGroupsToApprovals } from './groupsHandlers';
+import { createEntitlementDb, createEntitlementHandlers } from './leaveEntitlementHandlers';
 import { createLeaveDb, createLeaveHandlers } from './leaveHandlers';
 import { createLettersDb, createLettersHandlers } from './lettersHandlers';
 import { createLoansDb, createLoansHandlers, linkLoanPapers, loanGuard, seedConsents } from './loansHandlers';
@@ -147,6 +148,8 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     ...createPeopleHandlers(people),
     ...createApprovalsHandlers(approvals),
     ...createLeaveHandlers(leave),
+    // Annual entitlements per company and per employee (T-0252 S1).
+    ...createEntitlementHandlers(createEntitlementDb({ employees: people.employees })),
     ...createScheduleHandlers(createScheduleDb({ people })),
     // Fences, location groups and own location policies (T-0242 S1).
     ...createPunchPlacesHandlers({ db: createPunchPlacesDb(), job: people.job, policies: time.policies, employees: () => people.employees }),

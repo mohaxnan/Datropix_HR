@@ -30,6 +30,18 @@ export type DayCountResult = Schemas['DayCountResult'];
 export type BalanceRule = Schemas['BalanceRule'];
 export type DayCount = Schemas['DayCount'];
 export type PayTier = Schemas['PayTier'];
+/** T-0252 S1: the company's annual entitlements, each employee's dated one, and the recalculation. */
+export type LeaveEntitlement = Schemas['LeaveEntitlement'];
+export type LeaveEntitlementInput = Schemas['LeaveEntitlementInput'];
+export type LeaveEntitlementUpgrade = Schemas['LeaveEntitlementUpgrade'];
+export type EmployeeEntitlement = Schemas['EmployeeEntitlement'];
+export type EmployeeEntitlementList = Schemas['EmployeeEntitlementList'];
+export type EmployeeEntitlementInput = Schemas['EmployeeEntitlementInput'];
+export type EntitlementTerms = Schemas['EntitlementTerms'];
+export type LeaveEntitlementRecalculationInput = Schemas['LeaveEntitlementRecalculationInput'];
+export type LeaveEntitlementRecalculation = Schemas['LeaveEntitlementRecalculation'];
+export type LeaveEntitlementChange = Schemas['LeaveEntitlementChange'];
+export type LeaveEntitlementRefusal = Schemas['LeaveEntitlementRefusal'];
 
 export const LEAVE_STATUSES: readonly LeaveStatus[] = ['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'];
 export const BALANCE_RULES: readonly BalanceRule[] = ['ACCRUAL', 'SICK_TIERS', 'NONE'];
