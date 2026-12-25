@@ -16,6 +16,9 @@ use privacy::holds::{self, LegalHoldInput, LegalHoldLiftInput, LegalHoldSource, 
 use uuid::Uuid;
 
 const REGISTRY: Registry = Registry::new(&[access::PERMISSIONS, privacy::PERMISSIONS]);
+/// action, before_data, after_data.
+type AuditRow = (String, Option<serde_json::Value>, Option<serde_json::Value>);
+
 const VERSION: &str = "0123456789abcdef0123456789abcdef";
 
 struct Company {
@@ -259,15 +262,14 @@ async fn holds_need_the_right_name_a_case_of_the_same_employee_and_are_lifted_on
 
     // Audited with ids only: the reasons never reach the audit log.
     let mut tx = owner_tenant_tx(db.migrator(), &a.tenant).await.unwrap();
-    let audits: Vec<(String, Option<serde_json::Value>, Option<serde_json::Value>)> =
-        sqlx::query_as(
-            "SELECT action, before_data, after_data FROM audit_events \
+    let audits: Vec<AuditRow> = sqlx::query_as(
+        "SELECT action, before_data, after_data FROM audit_events \
          WHERE tenant_id = $1 AND entity_type = 'privacy_legal_hold' ORDER BY occurred_at, id",
-        )
-        .bind(a.tenant.tenant_id.as_uuid())
-        .fetch_all(&mut *tx)
-        .await
-        .unwrap();
+    )
+    .bind(a.tenant.tenant_id.as_uuid())
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
     tx.commit().await.unwrap();
     let actions: Vec<&str> = audits
         .iter()

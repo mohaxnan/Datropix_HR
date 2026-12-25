@@ -102,9 +102,12 @@ pub async fn acknowledged(
     .map_err(query_failed("read notice acknowledgement"))
 }
 
+/// notice_key, text_version, channel, shown_at, acknowledged_at.
+type AckRow = (String, String, String, DateTime<Utc>, DateTime<Utc>);
+
 /// Every acknowledgement of `employee_id`, oldest first (his own data: access and copy requests).
 pub async fn of_employee(tx: &mut TenantTx, employee_id: Uuid) -> Result<Vec<NoticeAck>, AppError> {
-    let rows: Vec<(String, String, String, DateTime<Utc>, DateTime<Utc>)> = sqlx::query_as(
+    let rows: Vec<AckRow> = sqlx::query_as(
         "SELECT notice_key, text_version, channel, shown_at, acknowledged_at FROM privacy_notice_acks \
          WHERE tenant_id = $1 AND employee_id = $2 ORDER BY acknowledged_at, id",
     )
