@@ -1332,3 +1332,9 @@
   wired in api + worker main.rs, so the ~15 `people::Ctx` literals stay untouched; reviewers asked for a registration guard (s631-5).
   An eligibility verdict on behalf of someone leaks group membership: check read rights before the verdict (s631-1).
 - 2026-12-25 T-0252 S1 (PR #651): a dated per-employee rate is a `law::RateSchedule` (pieces of days-a-year); copy terms into the dated row at write time so list edits never rewrite history. sqlx 0.9 needs SqlSafeStr: build column lists with a `macro_rules!` + `concat!`, never `format!`. clippy type_complexity hits 6-tuples in `query_as`: alias them. Grant app_worker the same column rights as app_user on leave tables, else the isolation FK probes get 42501 instead of 23503.
+- 2026-12-26 T-0252 S3 (PR #669, migration 0082): year-end lines that are written once are history (dates cut the years,
+  lapsed stands); compute the rest live with the same pure fn (`law::year_ends`) in both the single and batched balance.
+  Any new per-employee read of leave data must apply `PrivateLeave::shows` (T-0247 B10) — QA caught the lines view.
+  A final (insert-only) line must not be written while a PENDING request of that period is open. utoipa internally
+  tagged enum (`serde(tag = "kind")`) = oneOf of objects with `kind: {type: string, enum: [X]}`; my hand-written guess
+  passed the drift check. Python edits on Windows: never pipe non-ASCII through stdout (cp1252) — it emptied a PR body.
