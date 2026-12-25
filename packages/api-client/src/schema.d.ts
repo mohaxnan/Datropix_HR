@@ -1962,6 +1962,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/leave/employees/{employee_id}/balance-year": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description The employee's leave year (the company's, setting `leave.balance_year`, or his own), the year he is in today, and
+         *     the year ends the daily job wrote for his balances (T-0252 S3). Needs `leave.request.read` on him.
+         */
+        get: operations["getEmployeeLeaveBalanceYear"];
+        /**
+         * @description Give the employee his own leave year, or with `own: null` the company's again. Year ends already written stay as
+         *     they are; the new year counts after the last of them. Needs `leave.type.manage` on him; never one's own (400
+         *     `employee_id` OWN_BALANCE_YEAR). 400 `own` INVALID_VALUE for a `CUSTOM` day not every year has. Audited.
+         */
+        put: operations["setEmployeeLeaveBalanceYear"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/leave/employees/{employee_id}/balances": {
         parameters: {
             query?: never;
@@ -5862,6 +5887,10 @@ export interface paths {
          *     default (with both, payroll offers cash, T-0229) · `leave.sick_paper_less_chosen` true | false (default) ·
          *     `leave.annual_availability` `ACCRUED` (default: the balance accrued by the request's last day) | `FULL_YEAR`
          *     (the balance expected at the end of the service year of the last day; T-0252 S2) ·
+         *     `leave.balance_year` `JOINING_DATE` (default: years from the hire date's anniversary) | `CALENDAR` (from 1
+         *     January) | `CUSTOM` (from `leave.balance_year_start`, `MM-DD`, default `01-01`, February at most 28) ·
+         *     `leave.annual_year_end` `CARRY_UP_TO` (default: up to `leave.annual_carry_over_max_days` is carried, the rest
+         *     lapses) | `CARRY_ALL` | `RESET` (nothing is carried; T-0252 S3) ·
          *     `payroll.missing_punch_deduction` `UNSET` | `NONE` · `payroll.attendance_difference_recovery`
          *     `ONE_BY_ONE` | `OFF` · `time.sheet_open_exceptions` `WARN` | `STOP` · `time.sheet_close_day` `MONTH_END`
          *     | `"20"`–`"28"` (text) · `approvals.remind_before_days` 0–14 (default 1; 0 = off) · `time.late_rounding_minutes` 0 | 5 | 10 | 15 ·
@@ -7914,6 +7943,25 @@ export interface components {
          * @enum {string}
          */
         BalanceRule: "ACCRUAL" | "SICK_TIERS" | "NONE";
+        /**
+         * @description How leave years are cut: from the hire date's anniversary (the service year, as the carry-over cap counted
+         *     before), from 1 January, or from a day of the year (`month` 1–12, `day` valid in that month, at most 28 in
+         *     February, so every year has it).
+         */
+        BalanceYear: {
+            /** @enum {string} */
+            kind: "JOINING_DATE";
+        } | {
+            /** @enum {string} */
+            kind: "CALENDAR";
+        } | {
+            /** Format: int32 */
+            day: number;
+            /** @enum {string} */
+            kind: "CUSTOM";
+            /** Format: int32 */
+            month: number;
+        };
         /** @description A binding request from the new phone. The key is the request's header, never a body field. */
         BindingRequestInput: {
             /** @description The phone's model name, e.g. "iPhone 15" (1–60 characters). */
@@ -8951,6 +8999,15 @@ export interface components {
         DayCount: "CALENDAR" | "WORKING";
         /** @description How many days a leave of a type counts. */
         DayCountResult: {
+            /** @description With `available_x100`: the rule that gave it (setting `leave.annual_availability`). */
+            availability?: null | components["schemas"]["LeaveAvailability"];
+            /**
+             * Format: int64
+             * @description ACCRUAL types: hundredths of a day of the balance a request for these dates is checked against (the figure of
+             *     `availability`; pending requests already taken off). Left out for other types, when there is no employee (the
+             *     caller is linked to none) or when the reader may not see the type (T-0252).
+             */
+            available_x100?: number | null;
             /** Format: int64 */
             calendar_days: number;
             day_count: components["schemas"]["DayCount"];
@@ -9448,6 +9505,23 @@ export interface components {
             employee_id: string;
             from: components["schemas"]["CivilDate"];
             totals: components["schemas"]["AttendanceTotals"];
+        };
+        /** @description An employee's leave year and the year ends written for him. */
+        EmployeeBalanceYear: {
+            company: components["schemas"]["BalanceYear"];
+            /** Format: uuid */
+            employee_id: string;
+            /** @description Newest first: the balance history of his year ends. */
+            lines: components["schemas"]["LeaveYearEndLine"][];
+            next_year_start: components["schemas"]["CivilDate"];
+            /** @description His own, in place of the company's; null = the company's. */
+            own: null | components["schemas"]["BalanceYear"];
+            year_start: components["schemas"]["CivilDate"];
+        };
+        /** @description Set (or with null remove) an employee's own leave year. */
+        EmployeeBalanceYearInput: {
+            /** @description `CUSTOM` needs a month and a day every year has (February at most 28): 400 `own` INVALID_VALUE. */
+            own?: null | components["schemas"]["BalanceYear"];
         };
         /** @description Business contact data of an employee; every field may be unknown (null). */
         EmployeeContact: {
@@ -11469,6 +11543,11 @@ export interface components {
             run_id: string;
             status: components["schemas"]["RunStatus"];
         };
+        /**
+         * @description ACCRUED = earned by the request's last day; FULL_YEAR = the whole leave year of the last day (T-0252 S2, S3).
+         * @enum {string}
+         */
+        LeaveAvailability: "ACCRUED" | "FULL_YEAR";
         LeaveBalance: {
             /**
              * Format: int64
@@ -11488,7 +11567,8 @@ export interface components {
             entitled_x100: number;
             /**
              * Format: int64
-             * @description Days lost at past service-year ends above the company's carry-over cap (ACCRUAL only).
+             * @description Days lost at past leave-year ends by the year-end rule (ACCRUAL only): above the carry-over cap, or all of
+             *     them for a reset (T-0252 S3); a year end the daily job wrote keeps its lapsed days.
              */
             forfeited_x100: number;
             /** @description `private` when the reader may not see the type (T-0178 R8, T-0247). */
@@ -11688,7 +11768,8 @@ export interface components {
             /**
              * Format: int32
              * @description The company's carry-over cap (setting `leave.annual_carry_over_max_days`): at the end of every
-             *     service year whatever is held above it is lost.
+             *     leave year whatever is held above it is lost. 0 when the year-end rule (`leave.annual_year_end`) is `RESET`
+             *     or `CARRY_ALL`.
              */
             carry_over_max_days: number;
             /**
@@ -12148,6 +12229,32 @@ export interface components {
             /** Format: int32 */
             threshold_years?: number | null;
         };
+        /** @description One written year end of a balance. */
+        LeaveYearEndLine: {
+            /**
+             * Format: int32
+             * @description The carry-over cap, for `CARRY_UP_TO`.
+             */
+            cap_days: number | null;
+            /**
+             * Format: int64
+             * @description Hundredths of a day the balance held at the year end.
+             */
+            held_x100: number;
+            /** Format: int64 */
+            kept_x100: number;
+            /** Format: int64 */
+            lapsed_x100: number;
+            leave_type_code: string;
+            rule: components["schemas"]["LeaveYearEndRule"];
+            written_at: components["schemas"]["Timestamp"];
+            year_end: components["schemas"]["CivilDate"];
+        };
+        /**
+         * @description How a written year end was decided.
+         * @enum {string}
+         */
+        LeaveYearEndRule: "CARRY_ALL" | "CARRY_UP_TO" | "RESET";
         /** @description A legal entity (establishment) of the company. */
         LegalEntity: {
             address_additional_no: string | null;
@@ -24499,6 +24606,8 @@ export interface operations {
     countLeaveDays: {
         parameters: {
             query: {
+                /** @description Whose balance to give with an ACCRUAL type (`leave.read` on him, as his balances); omit for your own (T-0252). */
+                employee_id?: string;
                 end_date: string;
                 /** @description The date of the event the leave belongs to (T-0178): when sent, the event rules of the type are checked too, with the errors of a submit. */
                 event_date?: string;
@@ -24553,6 +24662,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LeaveBalance"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getEmployeeLeaveBalanceYear: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The employee's leave year (the company's or his own) and his written year ends. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeBalanceYear"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    setEmployeeLeaveBalanceYear: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmployeeBalanceYearInput"];
+            };
+        };
+        responses: {
+            /** @description The employee's leave year after the change; written year ends stay. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeBalanceYear"];
                 };
             };
             /** @description Any error, in the standard error format. */

@@ -997,31 +997,165 @@ pub fn forfeited_by_schedule_x100(
     opening_x100: i64,
     approved: &[(NaiveDate, i64)],
 ) -> i64 {
-    let accrued_to = |date: NaiveDate| schedule.accrued_x100(hire_date, date);
-    let mut held = opening_x100;
-    let mut forfeited = 0;
-    let mut year_start = hire_date;
-    for years in 1u32.. {
-        let Some(year_end) = hire_date.checked_add_months(Months::new(years.saturating_mul(12)))
-        else {
-            break;
+    year_ends(
+        &YearEndInput {
+            hire_date,
+            until,
+            schedule,
+            year: BalanceYear::JoiningDate,
+            cap_x100,
+            opening_x100,
+            approved,
+        },
+        &BTreeMap::new(),
+    )
+    .iter()
+    .map(|one| one.lapsed_x100)
+    .sum()
+}
+
+/// How the leave years of a balance are cut (T-0252 S3): from the hire date's anniversary (the service year, as the
+/// carry-over cap counted before), from 1 January, or from a day of the year (`month` 1–12, `day` valid in that month,
+/// at most 28 in February, so every year has it).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(tag = "kind", rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum BalanceYear {
+    JoiningDate,
+    Calendar,
+    Custom { month: u32, day: u32 },
+}
+
+impl BalanceYear {
+    /// A custom start the rule accepts (see [`BalanceYear`]).
+    pub fn custom(month: u32, day: u32) -> Option<Self> {
+        let last = match month {
+            2 => 28,
+            4 | 6 | 9 | 11 => 30,
+            1..=12 => 31,
+            _ => return None,
         };
-        if year_end > until {
+        (1..=last)
+            .contains(&day)
+            .then_some(BalanceYear::Custom { month, day })
+    }
+
+    /// The first day of the leave year after the one `day` falls in (the hire date for a day before it); the first
+    /// year runs from the hire date to the first start after it. `NaiveDate::MAX` when out of range.
+    pub fn next_start(self, hire_date: NaiveDate, day: NaiveDate) -> NaiveDate {
+        if day < hire_date {
+            return hire_date;
+        }
+        let (month, day_of_month) = match self {
+            BalanceYear::JoiningDate => return next_service_year_start(hire_date, day),
+            BalanceYear::Calendar => (1, 1),
+            BalanceYear::Custom { month, day } => (month, day),
+        };
+        let this_year = NaiveDate::from_ymd_opt(day.year(), month, day_of_month);
+        match this_year {
+            Some(start) if start > day => start,
+            _ => day
+                .year()
+                .checked_add(1)
+                .and_then(|year| NaiveDate::from_ymd_opt(year, month, day_of_month))
+                .unwrap_or(NaiveDate::MAX),
+        }
+    }
+}
+
+/// What happens to a balance at the end of its leave year (T-0252 S3): everything is carried, up to a number of days
+/// is carried, or nothing is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum YearEndRule {
+    CarryAll,
+    CarryUpTo { days: u32 },
+    Reset,
+}
+
+impl YearEndRule {
+    /// The most a balance keeps at a year end, hundredths of a day.
+    pub fn cap_x100(self) -> i64 {
+        match self {
+            YearEndRule::CarryAll => i64::MAX,
+            YearEndRule::CarryUpTo { days } => i64::from(days) * 100,
+            YearEndRule::Reset => 0,
+        }
+    }
+}
+
+/// The facts a year-end computation reads ([`year_ends`]).
+#[derive(Debug, Clone, Copy)]
+pub struct YearEndInput<'a> {
+    pub hire_date: NaiveDate,
+    /// Year ends up to and including this day count.
+    pub until: NaiveDate,
+    pub schedule: &'a RateSchedule,
+    pub year: BalanceYear,
+    pub cap_x100: i64,
+    /// Counts at the hire date (adjustments, and used days that no request explains).
+    pub opening_x100: i64,
+    /// (start date, counted days) of approved requests; a request belongs to the leave year its start falls in.
+    pub approved: &'a [(NaiveDate, i64)],
+}
+
+/// One leave year end: what the balance held, and what lapsed (the rest was carried).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct YearEnd {
+    /// The first day of the next leave year.
+    pub date: NaiveDate,
+    pub held_x100: i64,
+    pub lapsed_x100: i64,
+}
+
+/// Every year end of a balance up to `until`, oldest first (T-0252 S3; the carry-over cap of T-0118b generalised).
+/// At each one, whatever the balance holds above `cap_x100` lapses; a negative balance is never raised.
+///
+/// `recorded` = the year ends the daily job already wrote (date → lapsed hundredths): they are history. Their dates
+/// cut the years up to the last of them, whatever the year setting says today, and their lapsed days stand as written
+/// (a later change of the rule, the year or the entitlement never rewrites a written year end). After the last
+/// recorded one, the years follow `year`.
+pub fn year_ends(input: &YearEndInput<'_>, recorded: &BTreeMap<NaiveDate, i64>) -> Vec<YearEnd> {
+    let accrued_to = |date: NaiveDate| input.schedule.accrued_x100(input.hire_date, date);
+    let mut out = Vec::new();
+    let mut held = input.opening_x100;
+    let mut year_start = input.hire_date;
+    loop {
+        let next = recorded
+            .range((
+                std::ops::Bound::Excluded(year_start),
+                std::ops::Bound::Unbounded,
+            ))
+            .next()
+            .map_or_else(
+                || input.year.next_start(input.hire_date, year_start),
+                |(date, _)| *date,
+            );
+        if next > input.until || next == NaiveDate::MAX || next <= year_start {
             break;
         }
-        let used: i64 = approved
+        let used: i64 = input
+            .approved
             .iter()
-            .filter(|(start, _)| *start >= year_start && *start < year_end)
+            .filter(|(start, _)| *start >= year_start && *start < next)
             .map(|(_, days)| days * 100)
             .sum();
-        held += accrued_to(year_end) - accrued_to(year_start) - used;
-        if held > cap_x100 {
-            forfeited += held - cap_x100;
-            held = cap_x100;
-        }
-        year_start = year_end;
+        held += accrued_to(next) - accrued_to(year_start) - used;
+        let lapsed = recorded.get(&next).copied().unwrap_or_else(|| {
+            if held > input.cap_x100 {
+                held - input.cap_x100
+            } else {
+                0
+            }
+        });
+        out.push(YearEnd {
+            date: next,
+            held_x100: held,
+            lapsed_x100: lapsed,
+        });
+        held -= lapsed;
+        year_start = next;
     }
-    forfeited
+    out
 }
 
 /// The anniversary `years` after `hire_date` (`NaiveDate::MAX` when out of range or negative).
@@ -1255,6 +1389,94 @@ mod tests {
         }
         // Without entitlements, the employee schedule is the type's.
         assert_eq!(RateSchedule::of_entitlements(hire, accrual, &[]), schedule);
+    }
+
+    #[test]
+    fn leave_years_start_on_the_anniversary_on_1_january_or_on_a_chosen_day() {
+        let hire = date(2024, 6, 10);
+        let custom = BalanceYear::custom(4, 1).unwrap();
+        assert_eq!(BalanceYear::custom(2, 29), None);
+        assert_eq!(BalanceYear::custom(13, 1), None);
+        assert_eq!(BalanceYear::custom(4, 31), None);
+        for (year, day, next) in [
+            (
+                BalanceYear::JoiningDate,
+                date(2024, 6, 10),
+                date(2025, 6, 10),
+            ),
+            (BalanceYear::Calendar, date(2024, 6, 10), date(2025, 1, 1)),
+            (BalanceYear::Calendar, date(2025, 1, 1), date(2026, 1, 1)),
+            (BalanceYear::Calendar, date(2025, 12, 31), date(2026, 1, 1)),
+            (custom, date(2024, 6, 10), date(2025, 4, 1)),
+            (custom, date(2025, 3, 31), date(2025, 4, 1)),
+            (custom, date(2025, 4, 1), date(2026, 4, 1)),
+            (BalanceYear::Calendar, date(2024, 1, 1), hire),
+        ] {
+            assert_eq!(year.next_start(hire, day), next, "{year:?} {day}");
+        }
+    }
+
+    #[test]
+    fn year_ends_carry_up_to_a_cap_reset_or_carry_all_and_keep_what_was_written() {
+        let hire = date(2024, 1, 1);
+        let schedule = RateSchedule::of_accrual(hire, annual_floor());
+        let approved = [(date(2024, 3, 1), 5)];
+        let input = |year, cap_x100| YearEndInput {
+            hire_date: hire,
+            until: date(2026, 6, 30),
+            schedule: &schedule,
+            year,
+            cap_x100,
+            opening_x100: 0,
+            approved: &approved,
+        };
+        let none = BTreeMap::new();
+        // Calendar years from a 1 January hire: 2025-01-01 and 2026-01-01. 2024 has 366 days: 21 × 366 / 365.
+        let earned_2024 = schedule.accrued_x100(hire, date(2025, 1, 1));
+        let earned_2025 = schedule.accrued_x100(hire, date(2026, 1, 1)) - earned_2024;
+        let up_to_10 = year_ends(
+            &input(
+                BalanceYear::Calendar,
+                YearEndRule::CarryUpTo { days: 10 }.cap_x100(),
+            ),
+            &none,
+        );
+        assert_eq!(up_to_10.len(), 2);
+        assert_eq!(up_to_10[0].date, date(2025, 1, 1));
+        assert_eq!(up_to_10[0].held_x100, earned_2024 - 500);
+        assert_eq!(up_to_10[0].lapsed_x100, earned_2024 - 500 - 1000);
+        assert_eq!(up_to_10[1].held_x100, 1000 + earned_2025);
+        assert_eq!(up_to_10[1].lapsed_x100, earned_2025);
+        let reset = year_ends(
+            &input(BalanceYear::Calendar, YearEndRule::Reset.cap_x100()),
+            &none,
+        );
+        assert_eq!(reset[0].lapsed_x100, earned_2024 - 500);
+        assert_eq!(reset[1].lapsed_x100, earned_2025);
+        let all = year_ends(
+            &input(BalanceYear::Calendar, YearEndRule::CarryAll.cap_x100()),
+            &none,
+        );
+        assert!(all.iter().all(|one| one.lapsed_x100 == 0));
+        // A written year end stands: its date and its lapsed days, even after the company moved to calendar years.
+        let written = BTreeMap::from([(date(2025, 1, 1), 300)]);
+        let kept = year_ends(&input(BalanceYear::JoiningDate, 0), &written);
+        assert_eq!(kept[0].lapsed_x100, 300);
+        assert_eq!(kept[1].date, date(2026, 1, 1));
+        assert_eq!(kept[1].held_x100, earned_2024 - 500 - 300 + earned_2025);
+        // The joining-date year is what the carry-over cap counted before (T-0118b).
+        let by_service = year_ends(&input(BalanceYear::JoiningDate, 1000), &none);
+        assert_eq!(
+            by_service.iter().map(|one| one.lapsed_x100).sum::<i64>(),
+            forfeited_by_schedule_x100(
+                hire,
+                date(2026, 6, 30),
+                &schedule,
+                1000,
+                0,
+                &[(date(2024, 3, 1), 5)]
+            )
+        );
     }
 
     #[test]

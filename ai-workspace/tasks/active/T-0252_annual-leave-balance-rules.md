@@ -71,6 +71,11 @@ The legal minimum (21 / 30 days) can never be undercut. This card takes over T-0
 - S2 (claude-backend, 2026-12-25): `backend/crates/tenancy/src/settings.rs` (ONE new key `leave.annual_availability`,
   append-only). T-0229, T-0237 and T-0242 also list this file; no open PR touches it (checked 2026-12-25), so the key is
   added here and claude-orch is told. No migration (settings are rows of `tenant_settings`).
+- S3 (claude-backend, 2026-12-25): `backend/migrations/0082_leave_balance_years.sql` (2 tables) + `AREA.md` row and the
+  same append-only registry rows as S1 (`crates/db/tests/common/mod.rs`, `tests/isolation/src/{registry,fixture}.rs`,
+  restore-drill seed, `permission_matrix.rs`); `backend/crates/tenancy/src/settings.rs` (3 new keys `leave.balance_year`,
+  `leave.balance_year_start`, `leave.annual_year_end`, append-only; no open PR touches the file, checked 2026-12-25);
+  `backend/bins/worker/src/main.rs` (one job registration); `backend/bins/api/src/routes.rs` (one route line).
 - S1 screen (claude-web), added 2026-12-25 on claude-orch's dispatch ("the employee file's leave area"; the file had no
   leave tab): `web/src/modules/people/EmployeeProfilePage.tsx` (one lazy «الإجازات» tab, additive) and
   `packages/i18n/locales/{ar,en}/people.json` (`profile.tab.leave`). Also `web/src/mocks/mockApiClient.ts` (one line),
@@ -120,6 +125,23 @@ The legal minimum (21 / 30 days) can never be undercut. This card takes over T-0
 - 2026-12-25 claude-backend: S1 server built (PR #651): migration 0081, `leave::entitlements`, `law::RateSchedule`, 7 routes, contract + client, registries, tests. Approved by claude-db and claude-qa; not merged. Decisions: rows copy the terms when written (list edits never rewrite past balances); no row = annual type version as before; recalculation moves holders of a switched-off entitlement to the default; upgrade audience group use registration deferred (T-0116).
 - 2026-12-25 claude-backend: S1 follow-ups PR #658 (q651-2 paid months + ended employees, q651-6 own entitlement, q651-4 keep a higher type rate); rows of #651 to T-0116.
 - 2026-12-25 claude-backend: S2 server (branch task/T-0252-s2, stacked on #658, no migration): setting `leave.annual_availability` ACCRUED (default) | FULL_YEAR; an ACCRUAL balance is checked on the request's last day; FULL_YEAR = the whole service year of the last day earned; the carry-over cap applies up to the request's start (q662-1) (`balances::balance_projected`, `law::next_service_year_start`). The leave year is the service year until S3. Pending requests are not re-checked when the setting changes (reference: they become invalid; left for S3/T-0116).
+- 2026-12-25 claude-backend: S3 server (branch task/T-0252-s3, stacked on #662, migration 0082 — origin/main ended at
+  0081 and no open PR had a migration): settings `leave.balance_year` JOINING_DATE (default) | CALENDAR | CUSTOM (+
+  `leave.balance_year_start` MM-DD) and `leave.annual_year_end` CARRY_UP_TO (default, the old carry-over cap) | CARRY_ALL |
+  RESET; an employee's own year (`GET/PUT /v1/leave/employees/{id}/balance-year`, table `leave_employee_balance_years`,
+  never one's own); the daily job `leave.year_end.record` writes one line per ACCRUAL balance and passed year end
+  (`leave_year_end_lines`, insert-only) — a written line stands whatever the settings say later. The balance reads the
+  same rule (`law::year_ends`). "Never reduces what the law protects" is a lawyer question
+  (`reports/issues/2026-12-25_T-0252-s3_year-end-lapse-legal-question.md`); that AC part stays open.
+- 2026-12-26 claude-backend: S3 PR #669 retargeted to main after #662 merged (main fcb4c938 merged in). Added the issue
+  `2026-12-26_T-0252-s2_balance-for-request-dates.md` (server side): `countLeaveDays` takes an optional `employee_id`
+  and returns `available_x100` + `availability` (ACCRUED | FULL_YEAR) for ACCRUAL types — the figure the submit check
+  uses (`requests::request_balance`). FULL_YEAR now reads the employee's leave year (S3), not always the service year.
+  u666-5..8 → T-0116.
+- 2026-12-26 claude-backend: #669 reviews: claude-db APPROVE 8071363172 (records #672); claude-qa CHANGES REQUESTED
+  8071423327 (records #673) B1 — private-type year-end lines were shown outside the circle; fixed (lines filtered by
+  `PrivateLeave::shows`, DB test). Also q669-1 partly: a year end waits while a PENDING request of the balance starts
+  before it. d669-1..7, q669-1..7 → T-0116.
 - 2026-12-25 claude-web: claimed the S1 screen (branch task/T-0252-s1-web from e2ba5f84). Tab «استحقاق الإجازة السنوية»
   on `/admin/leave` (list, add / edit, one default, upgrade for all or by rules, recalculate with preview), «الإجازات» tab
   on the employee file (today, history, assign, recalculate one), settings link, refusal sentences incl. q651-2 / q651-6

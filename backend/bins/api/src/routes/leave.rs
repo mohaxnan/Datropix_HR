@@ -22,6 +22,7 @@ use leave::requests::{
     RequestFilter,
 };
 use leave::types::{LeaveType, LeaveTypeCreateInput, LeaveTypeList, LeaveTypeVersionInput};
+use leave::years::{EmployeeBalanceYear, EmployeeBalanceYearInput};
 use serde::Deserialize;
 use utoipa::IntoParams;
 use uuid::Uuid;
@@ -119,6 +120,8 @@ pub struct DayCountQuery {
     /// The date of the event the leave belongs to (T-0178): when sent, the event rules of the type are checked too.
     #[param(value_type = Option<String>, format = Date)]
     pub event_date: Option<CivilDate>,
+    /// Whose balance to give with an ACCRUAL type (`leave.read` on him); omit for your own (T-0252).
+    pub employee_id: Option<Uuid>,
 }
 
 // --- types ----------------------------------------------------------------------------------------
@@ -475,6 +478,55 @@ pub async fn recalculate_leave_entitlements(
     ))
 }
 
+// --- leave years (T-0252 S3) ---------------------------------------------------------------------
+
+#[utoipa::path(
+    get,
+    path = "/v1/leave/employees/{employee_id}/balance-year",
+    tag = "leave",
+    operation_id = "getEmployeeLeaveBalanceYear",
+    params(LeaveEmployeePath),
+    responses(
+        (status = 200, description = "The employee's leave year (the company's or his own) and his written year ends.", body = EmployeeBalanceYear),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_employee_leave_balance_year(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<LeaveEmployeePath>,
+) -> Result<ApiJson<EmployeeBalanceYear>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        leave::years::of_employee(&module(&state), &caller, path.employee_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/leave/employees/{employee_id}/balance-year",
+    tag = "leave",
+    operation_id = "setEmployeeLeaveBalanceYear",
+    params(LeaveEmployeePath),
+    request_body = EmployeeBalanceYearInput,
+    responses(
+        (status = 200, description = "The employee's leave year after the change; written year ends stay.", body = EmployeeBalanceYear),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn set_employee_leave_balance_year(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<LeaveEmployeePath>,
+    ApiJson(input): ApiJson<EmployeeBalanceYearInput>,
+) -> Result<ApiJson<EmployeeBalanceYear>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        leave::years::set_own(&module(&state), &caller, &meta, path.employee_id, &input).await?,
+    ))
+}
+
 // --- requests -------------------------------------------------------------------------------------
 
 #[utoipa::path(
@@ -515,13 +567,14 @@ pub async fn count_leave_days(
 ) -> Result<ApiJson<DayCountResult>, ApiError> {
     let caller = caller(&state, principal);
     Ok(ApiJson(
-        leave::requests::day_count(
+        leave::requests::day_count_for(
             &module(&state),
             &caller,
             &query.leave_type_code,
             query.start_date,
             query.end_date,
             query.event_date,
+            query.employee_id,
         )
         .await?,
     ))

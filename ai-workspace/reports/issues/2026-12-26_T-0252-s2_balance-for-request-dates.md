@@ -4,7 +4,7 @@ Date:      2026-12-26   Time: 10:30
 Severity:  P2 (wrong behavior: the request form can warn when the server would accept)
 Phase:     Phase 4
 Related:   T-0252 S2 (server PR #662, screen PR task/T-0252-s2-web), q662-3
-Status:    OPEN (for claude-backend)
+Status:    SERVER DONE in PR #669 (claude-backend, T-0252 S3): `countLeaveDays` takes `employee_id` and returns `available_x100` + `availability` for ACCRUAL types (left out otherwise). Web follow-up open (u666-6).
 
 ## Description
 Since #662 an annual (ACCRUAL) request is checked against the balance on its last day: earned by then (`ACCRUED`) or

@@ -35,7 +35,7 @@ use sqlx::Row;
 use tenancy::settings::AnnualAvailability;
 use uuid::Uuid;
 
-use crate::balances::balance_projected;
+use crate::balances::{LeaveBalance, balance_projected};
 use crate::cancel::LeaveCancellation;
 use crate::events;
 use crate::law::{self, BalanceRule, DayCount, EventRule, PayTier, TierDay, TieredLeave, codes};
@@ -204,6 +204,23 @@ pub struct DayCountResult {
     /// A request for these days is not taken without a paper (T-0208).
     #[serde(default)]
     pub paper_required: bool,
+    /// ACCRUAL types: hundredths of a day of the balance a request for these dates is checked against (the figure of
+    /// `availability`; pending requests already taken off). Left out for other types, when there is no employee (the
+    /// caller is linked to none) or when the reader may not see the type (T-0252, issue 2026-12-26).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub available_x100: Option<i64>,
+    /// With `available_x100`: the rule that gave it (setting `leave.annual_availability`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub availability: Option<LeaveAvailability>,
+}
+
+/// ACCRUED = earned by the request's last day; FULL_YEAR = the whole leave year of the last day (T-0252 S2, S3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum LeaveAvailability {
+    Accrued,
+    FullYear,
 }
 
 /// The caller's own employee record, if his user is linked to one.
@@ -628,6 +645,32 @@ async fn overlaps(
 }
 
 /// The balance check and the pay breakdown.
+/// The balance a request of an ACCRUAL type from `start` to `end` is checked against, and the rule that gave it: earned
+/// up to the last day (`ACCRUED`) or up to the end of the leave year of the last day (`FULL_YEAR`; the employee's leave
+/// year, T-0252 S3); the year ends only up to the start, as a request counts in the leave year it starts in (q662-1).
+pub(crate) async fn request_balance(
+    tx: &mut TenantTx,
+    employee: &EmployeeFacts,
+    leave_type: &LeaveType,
+    start: NaiveDate,
+    end: NaiveDate,
+) -> Result<(LeaveBalance, LeaveAvailability), AppError> {
+    let (accrue_to, availability) = match tenancy::current_settings(tx).await?.annual_availability {
+        AnnualAvailability::Accrued => (end, LeaveAvailability::Accrued),
+        AnnualAvailability::FullYear => {
+            let year = crate::years::policy_of(tx, &[employee.id])
+                .await?
+                .year_of(employee.id);
+            (
+                year.next_start(employee.hire_date, end),
+                LeaveAvailability::FullYear,
+            )
+        }
+    };
+    let balance = balance_projected(tx, employee, leave_type, start, accrue_to).await?;
+    Ok((balance, availability))
+}
+
 async fn pay_of(
     tx: &mut TenantTx,
     employee: &EmployeeFacts,
@@ -639,15 +682,7 @@ async fn pay_of(
     let insufficient = || invalid("leave_type_code", "INSUFFICIENT_BALANCE");
     match leave_type.balance_rule {
         BalanceRule::Accrual => {
-            // Earned up to the last day (or the end of its service year); the carry-over cap only up to the start, as
-            // the cap counts a request in the service year it starts in (hardening q662-1).
-            let accrue_to = match tenancy::current_settings(tx).await?.annual_availability {
-                AnnualAvailability::Accrued => end,
-                AnnualAvailability::FullYear => {
-                    law::next_service_year_start(employee.hire_date, end)
-                }
-            };
-            let balance = balance_projected(tx, employee, leave_type, start, accrue_to).await?;
+            let (balance, _) = request_balance(tx, employee, leave_type, start, end).await?;
             if balance.available_x100 < days * 100 {
                 return Err(insufficient());
             }
@@ -817,8 +852,7 @@ fn decode_cursor(cursor: &str) -> Result<(NaiveDate, Uuid), AppError> {
     Ok((date.as_naive(), Uuid::try_parse(id).map_err(|_| bad())?))
 }
 
-/// Needs `leave.read` (any scope). The days a leave of the type counts between two dates. With `event_date`, the rules
-/// of the event date of a request alone are checked too ([`events::check_dates`]), with the same errors as a submit.
+/// [`day_count_for`] for the caller's own employee.
 pub async fn day_count(
     leave: &Leave,
     caller: &Caller<'_>,
@@ -826,6 +860,22 @@ pub async fn day_count(
     start: CivilDate,
     end: CivilDate,
     event_date: Option<CivilDate>,
+) -> Result<DayCountResult, AppError> {
+    day_count_for(leave, caller, leave_type_code, start, end, event_date, None).await
+}
+
+/// Needs `leave.read` (any scope). The days a leave of the type counts between two dates. With `event_date`, the rules
+/// of the event date of a request alone are checked too ([`events::check_dates`]), with the same errors as a submit.
+/// For an ACCRUAL type, also the balance a request for these dates is checked against ([`request_balance`]): of
+/// `employee_id` (`leave.read` on him, as his balances) or, without it, of the caller's own employee.
+pub async fn day_count_for(
+    leave: &Leave,
+    caller: &Caller<'_>,
+    leave_type_code: &str,
+    start: CivilDate,
+    end: CivilDate,
+    event_date: Option<CivilDate>,
+    employee_id: Option<Uuid>,
 ) -> Result<DayCountResult, AppError> {
     let (start, end) = (start.as_naive(), end.as_naive());
     if end < start {
@@ -858,6 +908,31 @@ pub async fn day_count(
         .map_err(|(field, code)| invalid(field, code))?;
     }
     let counted = counted_days(&mut tx, leave_type.day_count, start, end).await?;
+    let employee = match employee_id {
+        Some(id) => Some(require_on_employee(&mut tx, caller, LEAVE_READ, id).await?),
+        None => {
+            match people::directory::employee_of_membership(&mut tx, caller.principal.membership_id)
+                .await?
+            {
+                Some(own) => people::directory::employee_facts(&mut tx, own).await?,
+                None => None,
+            }
+        }
+    };
+    let mut balance = None;
+    if let Some(employee) = employee
+        && leave_type.balance_rule == BalanceRule::Accrual
+    {
+        let mut view = PrivateLeave::load(&mut tx).await?;
+        if view
+            .shows(&mut tx, caller, employee.id, &leave_type.code)
+            .await?
+        {
+            let (figures, availability) =
+                request_balance(&mut tx, &employee, &leave_type, start, end).await?;
+            balance = Some((figures.available_x100, availability));
+        }
+    }
     tx.commit().await?;
     Ok(DayCountResult {
         leave_type_code: leave_type.code,
@@ -866,6 +941,8 @@ pub async fn day_count(
         working_days: counted.working,
         days: counted.days,
         paper_required: paper::is_required(leave_type.paper_after_days, counted.days),
+        available_x100: balance.map(|(available, _)| available),
+        availability: balance.map(|(_, availability)| availability),
     })
 }
 

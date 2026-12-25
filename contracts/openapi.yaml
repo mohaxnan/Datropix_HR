@@ -267,6 +267,13 @@ paths:
           schema:
             type: string
             format: date
+        - name: employee_id
+          in: query
+          description: "Whose balance to give with an ACCRUAL type (`leave.read` on him, as his balances); omit for your own (T-0252)."
+          required: false
+          schema:
+            type: string
+            format: uuid
       responses:
         "200":
           description: How many days a leave of the type counts between the dates.
@@ -388,6 +395,66 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/EmployeeEntitlementList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/leave/employees/{employee_id}/balance-year:
+    get:
+      tags: [ leave ]
+      operationId: getEmployeeLeaveBalanceYear
+      description: |-
+        The employee's leave year (the company's, setting `leave.balance_year`, or his own), the year he is in today, and
+        the year ends the daily job wrote for his balances (T-0252 S3). Needs `leave.request.read` on him.
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The employee's leave year (the company's or his own) and his written year ends.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmployeeBalanceYear"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      tags: [ leave ]
+      operationId: setEmployeeLeaveBalanceYear
+      description: |-
+        Give the employee his own leave year, or with `own: null` the company's again. Year ends already written stay as
+        they are; the new year counts after the last of them. Needs `leave.type.manage` on him; never one's own (400
+        `employee_id` OWN_BALANCE_YEAR). 400 `own` INVALID_VALUE for a `CUSTOM` day not every year has. Audited.
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmployeeBalanceYearInput"
+        required: true
+      responses:
+        "200":
+          description: The employee's leave year after the change; written year ends stay.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmployeeBalanceYear"
         default:
           description: Any error, in the standard error format.
           content:
@@ -1058,6 +1125,10 @@ paths:
         default (with both, payroll offers cash, T-0229) · `leave.sick_paper_less_chosen` true | false (default) ·
         `leave.annual_availability` `ACCRUED` (default: the balance accrued by the request's last day) | `FULL_YEAR`
         (the balance expected at the end of the service year of the last day; T-0252 S2) ·
+        `leave.balance_year` `JOINING_DATE` (default: years from the hire date's anniversary) | `CALENDAR` (from 1
+        January) | `CUSTOM` (from `leave.balance_year_start`, `MM-DD`, default `01-01`, February at most 28) ·
+        `leave.annual_year_end` `CARRY_UP_TO` (default: up to `leave.annual_carry_over_max_days` is carried, the rest
+        lapses) | `CARRY_ALL` | `RESET` (nothing is carried; T-0252 S3) ·
         `payroll.missing_punch_deduction` `UNSET` | `NONE` · `payroll.attendance_difference_recovery`
         `ONE_BY_ONE` | `OFF` · `time.sheet_open_exceptions` `WARN` | `STOP` · `time.sheet_close_day` `MONTH_END`
         | `"20"`–`"28"` (text) · `approvals.remind_before_days` 0–14 (default 1; 0 = off) · `time.late_rounding_minutes` 0 | 5 | 10 | 15 ·
@@ -17162,6 +17233,24 @@ components:
         working_days:
           type: integer
           format: int64
+        available_x100:
+          type: [ integer, "null" ]
+          format: int64
+          description: |-
+            ACCRUAL types: hundredths of a day of the balance a request for these dates is checked against (the figure of
+            `availability`; pending requests already taken off). Left out for other types, when there is no employee (the
+            caller is linked to none) or when the reader may not see the type (T-0252).
+        availability:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/LeaveAvailability"
+          description: "With `available_x100`: the rule that gave it (setting `leave.annual_availability`)."
+    LeaveAvailability:
+      type: string
+      description: ACCRUED = earned by the request's last day; FULL_YEAR = the whole leave year of the last day (T-0252 S2, S3).
+      enum:
+        - ACCRUED
+        - FULL_YEAR
     DocumentExpiry:
       type: string
       description: How a document-expiry filter compares the expiry with today.
@@ -17591,7 +17680,9 @@ components:
         forfeited_x100:
           type: integer
           format: int64
-          description: Days lost at past service-year ends above the company's carry-over cap (ACCRUAL only).
+          description: |-
+            Days lost at past leave-year ends by the year-end rule (ACCRUAL only): above the carry-over cap, or all of
+            them for a reset (T-0252 S3); a year end the daily job wrote keeps its lapsed days.
         leave_type_code:
           type: string
           description: "`private` when the reader may not see the type (T-0178 R8, T-0247)."
@@ -17619,7 +17710,108 @@ components:
           format: int32
           description: |-
             The company's carry-over cap (setting `leave.annual_carry_over_max_days`): at the end of every
-            service year whatever is held above it is lost.
+            leave year whatever is held above it is lost. 0 when the year-end rule (`leave.annual_year_end`) is `RESET`
+            or `CARRY_ALL`.
+    BalanceYear:
+      description: |-
+        How leave years are cut: from the hire date's anniversary (the service year, as the carry-over cap counted
+        before), from 1 January, or from a day of the year (`month` 1–12, `day` valid in that month, at most 28 in
+        February, so every year has it).
+      oneOf:
+        - type: object
+          required: [ kind ]
+          properties:
+            kind:
+              type: string
+              enum: [ JOINING_DATE ]
+        - type: object
+          required: [ kind ]
+          properties:
+            kind:
+              type: string
+              enum: [ CALENDAR ]
+        - type: object
+          required: [ month, day, kind ]
+          properties:
+            month:
+              type: integer
+              format: int32
+              minimum: 0
+            day:
+              type: integer
+              format: int32
+              minimum: 0
+            kind:
+              type: string
+              enum: [ CUSTOM ]
+    LeaveYearEndRule:
+      type: string
+      description: How a written year end was decided.
+      enum:
+        - CARRY_ALL
+        - CARRY_UP_TO
+        - RESET
+    LeaveYearEndLine:
+      type: object
+      description: One written year end of a balance.
+      required: [ leave_type_code, year_end, held_x100, kept_x100, lapsed_x100, rule, cap_days, written_at ]
+      properties:
+        leave_type_code:
+          type: string
+        year_end:
+          $ref: "#/components/schemas/CivilDate"
+        held_x100:
+          type: integer
+          format: int64
+          description: Hundredths of a day the balance held at the year end.
+        kept_x100:
+          type: integer
+          format: int64
+        lapsed_x100:
+          type: integer
+          format: int64
+        rule:
+          $ref: "#/components/schemas/LeaveYearEndRule"
+        cap_days:
+          type: [ integer, "null" ]
+          format: int32
+          description: The carry-over cap, for `CARRY_UP_TO`.
+        written_at:
+          $ref: "#/components/schemas/Timestamp"
+    EmployeeBalanceYear:
+      type: object
+      description: An employee's leave year and the year ends written for him.
+      required: [ employee_id, company, own, year_start, next_year_start, lines ]
+      properties:
+        employee_id:
+          type: string
+          format: uuid
+        company:
+          $ref: "#/components/schemas/BalanceYear"
+        own:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/BalanceYear"
+          description: His own, in place of the company's; null = the company's.
+        year_start:
+          $ref: "#/components/schemas/CivilDate"
+        next_year_start:
+          $ref: "#/components/schemas/CivilDate"
+        lines:
+          type: array
+          items:
+            $ref: "#/components/schemas/LeaveYearEndLine"
+          description: "Newest first: the balance history of his year ends."
+    EmployeeBalanceYearInput:
+      type: object
+      description: Set (or with null remove) an employee's own leave year.
+      properties:
+        own:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/BalanceYear"
+          description: "`CUSTOM` needs a month and a day every year has (February at most 28): 400 `own` INVALID_VALUE."
+      additionalProperties: false
     LeaveEntitlementUpgrade:
       type: object
       description: "An upgrade by service: from the `after_years` anniversary of the hire date on, `days_per_year`."

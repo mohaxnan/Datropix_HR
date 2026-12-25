@@ -4252,6 +4252,20 @@ fn leave_cases(fixture: &Fixture) -> Vec<Case> {
             ADMINS,
         ),
         case(
+            "GET",
+            "/v1/leave/employees/{employee_id}/balance-year",
+            format!("/v1/leave/employees/{employee}/balance-year"),
+            None,
+            HR,
+        ),
+        case(
+            "PUT",
+            "/v1/leave/employees/{employee_id}/balance-year",
+            format!("/v1/leave/employees/{employee}/balance-year"),
+            Some(json!({"own": {"kind": "CALENDAR"}})),
+            ADMINS,
+        ),
+        case(
             "POST",
             "/v1/leave/entitlement-recalculations/preview",
             "/v1/leave/entitlement-recalculations/preview".into(),

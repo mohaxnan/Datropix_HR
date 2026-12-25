@@ -10,6 +10,7 @@
 //! - [`balances`] — per employee: accrued / adjustments / used / pending / available;
 //! - [`entitlements`] — the company's annual entitlements and the one each employee holds from a date on, with the
 //!   recalculate action (T-0252 S1);
+//! - [`years`] — the leave year of a balance (company or employee), the year-end rule and its daily job (T-0252 S3);
 //! - [`requests`] — submit (the leave row and its approval request in ONE transaction), read, list;
 //! - [`paper`] — the paper of a request, and who may open it (T-0208);
 //! - `tiers` — the leaves with pay tiers and the sick year they make, read in one place (T-0228);
@@ -42,6 +43,7 @@ pub mod reporting;
 pub mod requests;
 mod tiers;
 pub mod types;
+pub mod years;
 
 use std::sync::Arc;
 

@@ -394,6 +394,24 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              days_per_year, source) SELECT e.tenant_id, e.id, x.id, DATE '2026-01-01', 21, 'ASSIGNED' FROM e, x"
         ),
     },
+    // T-0252 S3 (0082): a new employee's own leave year, and a year-end line of another new employee.
+    TenantTable {
+        name: "public.leave_employee_balance_years",
+        insert: with_params!(
+            employee_cte!(),
+            " INSERT INTO leave_employee_balance_years (tenant_id, employee_id, balance_year, start_month, start_day) \
+             SELECT e.tenant_id, e.id, 'CUSTOM', 4, 1 FROM e"
+        ),
+    },
+    TenantTable {
+        name: "public.leave_year_end_lines",
+        insert: with_params!(
+            employee_cte!(),
+            " INSERT INTO leave_year_end_lines (tenant_id, employee_id, leave_type_code, year_end, held_x100, \
+             kept_x100, lapsed_x100, rule, cap_days) \
+             SELECT e.tenant_id, e.id, 'annual', DATE '2027-01-01', 4000, 3000, 1000, 'CARRY_UP_TO', 30 FROM e"
+        ),
+    },
     TenantTable {
         name: "public.leave_holidays",
         insert: with_params!(
@@ -1630,6 +1648,19 @@ pub const FK_PROBES: &[FkProbe] = &[
                     days_per_year, source) \
                     SELECT $2, e.id, $1::uuid, DATE '2026-02-01', 21, 'ASSIGNED' FROM employees e \
                     WHERE e.tenant_id = $2 LIMIT 1",
+    },
+    // T-0252 S3 (0082): an employee's own leave year and a year-end line name an employee of the same company.
+    FkProbe {
+        constraint: "public.leave_employee_balance_years.leave_employee_balance_years_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO leave_employee_balance_years (tenant_id, employee_id, balance_year) \
+                    VALUES ($2, $1::uuid, 'CALENDAR')",
+    },
+    FkProbe {
+        constraint: "public.leave_year_end_lines.leave_year_end_lines_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO leave_year_end_lines (tenant_id, employee_id, leave_type_code, year_end, held_x100, \
+                    kept_x100, lapsed_x100, rule) VALUES ($2, $1::uuid, 'annual', DATE '2027-01-01', 0, 0, 0, 'RESET')",
     },
     FkProbe {
         constraint: "public.leave_balances.leave_balances_employee_fk",
