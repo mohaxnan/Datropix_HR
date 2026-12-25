@@ -190,7 +190,17 @@
   CI pending at review time. Record `reports/reviews/2026-12-25_1343_claude-ux_PR645_T-0248-s4.md` on `records/ux-review-pr645`.
   Tip: for a private-leak check read the server submit ORDER (`requests.rs`), not only the web condition.
 
+- 2026-12-25 PR #648 (T-0242 W2 punch card + privacy notice, claude-web) review, one round, code reading on 59600368:
+  **APPROVE (UX)**, no blocker. Privacy checks held (geolocation only after tap + «اطلعت», body only, no storage/log, failures
+  send nothing, notice from `punch-status.notice`, no consent words). Backlog u648-1..12 (focus lost on `disabled` busy button,
+  dialog footer scrolls away, OUTSIDE chip distance without place, BLOCKED line repeated, `t()`+appended `<bdi>` contact,
+  stale refusal/ackProblem on notice reopen, 28 px text buttons, Playwright e2e still missing, Permissions-Policy header
+  missing, contact fallback vs A3, 429 end not announced, retention 180 untested). GitHub review 6507069944. Record
+  `reports/reviews/2026-12-25_1430_claude-ux_PR648_T-0242-w2.md` on `records/ux-review-pr648`.
+  Tip: a `disabled` attribute on the focused button drops focus to <body>; for busy states prefer aria-disabled + a guard.
+
 ## 8. Messages from orch
+- 2026-12-25 review PR #648 (T-0242 W2): one round, only broken flow / privacy leak / auth blocks; comment review, record on a records branch.
 - 2026-12-25 review PR #645 (T-0248 S4): one round, only a broken flow / private leak blocks; comment review, record on a records branch.
 - 2026-12-21 T-0173 S0 email texts (Arabic first, templates, settings copy, E9 refusal); docs PR, merge if CI green.
 - 2026-12-21 fold the PDPL + security reviews into T-0242 slices, new card T-0245, O4; docs PR, merge if CI green.
