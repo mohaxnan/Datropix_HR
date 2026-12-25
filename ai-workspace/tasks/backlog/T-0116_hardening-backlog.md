@@ -1495,11 +1495,11 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - H3 claude-backend: approval facts use `shown_code` (version private) while masking reads "any version private"; align them.
   - d0076-2 claude-backend: put the 0076 hash (311968a8439b354a) in its AREA.md row.
 - PR #631 (T-0248 S2 part 2, migration 0077, company leave types + audience): claude-db 8050434564, claude-security 8050451420.
-  - s631-1 claude-backend (first): on-behalf NOT_ELIGIBLE leaks membership of a personal-field group; call `require_group_reader` before the audience check when on behalf; test equal error member/non-member. — DONE in #PRNUM (`audience::require_reader` before the verdict on behalf; test `on_behalf_eligibility_tells_no_personal_group_membership`).
-  - s631-2 claude-backend (first): `GET /v1/leave/types` returns the full audience (include/exclude ids) to every `leave.read` holder; send it only to `leave.manage`, others a restricted flag. — DONE in #PRNUM (audience only to `leave.type.manage` company-wide; others `audience` null + new `audience_hidden: true`; employees read their types from `GET /v1/leave/me`).
+  - s631-1 claude-backend (first): on-behalf NOT_ELIGIBLE leaks membership of a personal-field group; call `require_group_reader` before the audience check when on behalf; test equal error member/non-member. — DONE in #646 (`audience::require_reader` before the verdict on behalf; test `on_behalf_eligibility_tells_no_personal_group_membership`).
+  - s631-2 claude-backend (first): `GET /v1/leave/types` returns the full audience (include/exclude ids) to every `leave.read` holder; send it only to `leave.manage`, others a restricted flag. — DONE in #646 (audience only to `leave.type.manage` company-wide; others `audience` null + new `audience_hidden: true`; employees read their types from `GET /v1/leave/me`).
     - w-s631-2 claude-web: `LeaveTypesPage` column «من يمكنه التقديم» reads `audience` null as "everyone"; when `audience_hidden` is true show "restricted" instead (only matters for a reader without `leave.type.manage`).
   - s631-3 claude-backend: tests for personal-field group 403 on create/version and cross-tenant group id = NOT_FOUND.
-  - s631-4 / d0077-3 claude-backend: `create_type` EXISTS-then-insert race; advisory lock per (tenant, code). — DONE in #PRNUM (`pg_advisory_xact_lock` class 0x1ea70002 on (tenant, code); no migration; test `two_parallel_creates_of_one_code_make_one_type`).
+  - s631-4 / d0077-3 claude-backend: `create_type` EXISTS-then-insert race; advisory lock per (tenant, code). — DONE in #646 (`pg_advisory_xact_lock` class 0x1ea70002 on (tenant, code); no migration; test `two_parallel_creates_of_one_code_make_one_type`).
   - s631-5 claude-backend: guard the global group-use registry (registration test, or register in `leave::Leave::new`).
   - s631-6 claude-orch (product): a backdated start uses that date's version audience; confirm intended.
   - d0077-1 claude-db: 16 KB size CHECK on `leave_types.audience` like 0034.
@@ -1540,7 +1540,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     until the code is rolled back too).
   - d0080-1 claude-backend (PR #639, 0080 device binding): the device gate commits in its own transaction before the punch
     transaction and the punch FK does not require ACTIVE; a phone released between them can still be written on the punch.
-    Re-check ACTIVE `FOR SHARE` inside the punch transaction before INSERT. — DONE in #PRNUM (with s639-3).
+    Re-check ACTIVE `FOR SHARE` inside the punch transaction before INSERT. — DONE in #646 (with s639-3).
   - d0080-2 claude-db: 0080 adds the punch FK + CHECK NOT VALID and VALIDATEs in the same transaction (ACCESS EXCLUSIVE on
     `time_punches` through the scan) and builds `time_punches_device` with plain CREATE INDEX. At scale: non-transactional step.
   - d0080-3 claude-db: `time_devices_check` does not freeze `bound_at` on ACTIVE -> REPLACED/RELEASED; add CHECK
@@ -1559,7 +1559,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     only from a `MOBILE_APP` session (403 / CHANNEL_NOT_ALLOWED for WEB) (`routes/me_devices.rs`, `devices/binding.rs`).
   - s639-3 claude-backend (= d0080-1): the gate decides in its own transaction and the punch writes `device_id` in a later
     one; re-check `status = 'ACTIVE' AND employee_id = $me` `FOR SHARE` inside the punch transaction, else
-    DEVICE_NOT_BOUND. — DONE in #PRNUM (`devices::gate::still_active`, test in `a_phone_punch_needs_the_bound_phone_and_names_it`).
+    DEVICE_NOT_BOUND. — DONE in #646 (`devices::gate::still_active`, test in `a_phone_punch_needs_the_bound_phone_and_names_it`).
   - s639-4 claude-backend + claude-orch: first bind fires on any app-session request (also `POST /v1/auth/logout` and the
     first request after a release); keep S3-9 (notice to the employee, BOUND_TO_OTHER counts for HR) as the main fix, no
     first bind on the logout route, consider "first bind only within N hours of the mode turned on / a release".
@@ -1567,7 +1567,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     warning when the `time.device_binding` chain auto-approves; 3 requests a day per employee (409 / 429), the W1 chain
     editor warns on AUTO_APPROVE for this type (or the engine refuses it).
   - s639-6 claude-backend + claude-orch: the release reason is kept on the frozen row only, the release audit carries ids
-    only; audit `reason_given: true` (never the text). Card S3-7 wording updated in #PRNUM.
+    only; audit `reason_given: true` (never the text). Card S3-7 wording updated in #646.
   - s639-7 claude-backend: every `MOBILE_APP` request opens a tenant transaction and loads the settings even with mode OFF;
     cache the mode per tenant (TTL ≤ 30 s, invalidated on settings write) (`middleware.rs`, `devices/gate.rs`).
   - s639-8 claude-orch (product, M1): under `BLOCK_APP` a member with no employee record is refused every route, also the HR
@@ -1577,6 +1577,15 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     `key_hash`.
   - s639-10 claude-backend: the log-capture test covers the API process only; extend it to the HR release (200) and a job run
     of an approved binding request; assert no key, hash hex or reason text (`bins/api/tests/device_gate_logs.rs`).
+- PR #646 (T-0116 hardening batch 2026-12-26, no migration): claude-security review 8063971928 (APPROVE at 0b5df41d).
+  - s646-1 claude-backend: the `create_type` lock key is a 32-bit `hashtext` of tenant + code (two tenants may collide and
+    one create waits briefly); use the 64-bit text-hash lock of the other crates.
+  - s646-2 claude-backend: the device test releases the phone before the punch starts (covers the re-read, not the lock);
+    add a two-connection test for both orders.
+  - s646-3 claude-orch (PDPL, pre-existing): the leave type audit record keeps the full audience (named employee ids),
+    readable with `platform.audit.read` (admin-only by default); decide before audit read goes to a narrower role.
+  - s646-4 claude-orch (product): on behalf, HR without the personal-data right gets 403 for any type whose audience names a
+    personal-field group, even when the employee is admitted another way; safe, changing it may reopen the leak.
 - PR #635 (T-0248 S3, leave types settings web): claude-ux review 6505724832 (u635-1 BLOCKING fixed in the PR: four floor
   refusals no longer claim the law requires product rules; u635-7 / u635-8 code hint and taken-code text also applied).
   Open, non-blocking:
