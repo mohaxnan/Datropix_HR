@@ -215,6 +215,7 @@ mod tests {
         "attendance_correction",
         "short_absence",
         "overtime_request",
+        "time.device_binding",
         "letter",
         "discipline_penalty",
         "custody_request",

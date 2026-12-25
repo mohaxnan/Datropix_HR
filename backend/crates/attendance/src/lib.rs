@@ -34,7 +34,9 @@
 //!
 //! Card T-0242: [`punch_location`], location policies of the employee's own check-in / check-out (the PUNCH_LOCATION
 //! kind of [`policies`]), location groups, per-employee overrides and the place decision; [`self_punch`], the punch
-//! itself (slice 2), its status, the privacy notice acknowledgement and HR's read of a kept position.
+//! itself (slice 2), its status, the privacy notice acknowledgement and HR's read of a kept position; [`devices`], device
+//! binding of the phone channel (slice 3): the gate of phone requests, binding requests (`time.device_binding`) and HR's
+//! list and release.
 
 pub mod book;
 pub mod compute;
@@ -42,6 +44,7 @@ pub mod corrections;
 pub mod csv_import;
 pub mod decision;
 pub mod demo;
+pub mod devices;
 pub mod now;
 pub mod overtime_request;
 pub mod patterns;
@@ -104,6 +107,8 @@ pub const SHEET_CONFIRM: Permission = Permission::new("time.sheet.confirm");
 pub const PUNCH_SELF: Permission = Permission::new("time.punch.self");
 /// Read the kept coordinates of a punch of people in scope (T-0242 slice 2; HR admin only, every read audited).
 pub const POSITION_READ: Permission = Permission::new("time.punch_position.read");
+/// List and release the bound phones of people in scope, and change the device binding mode (T-0242 slice 3).
+pub const DEVICE_MANAGE: Permission = Permission::new("time.device.manage");
 
 const EVERYONE: &[DefaultRole] = &[
     DefaultRole::HrAdmin,
@@ -194,6 +199,12 @@ pub const PERMISSIONS: &[PermissionDef] = &[
     PermissionDef {
         permission: POSITION_READ,
         description: "View the kept coordinates of punches of people in scope",
+        roles: &[DefaultRole::HrAdmin],
+    },
+    // T-0242 slice 3 (migration 0080).
+    PermissionDef {
+        permission: DEVICE_MANAGE,
+        description: "Manage the bound phones of employees in scope and the device binding mode",
         roles: &[DefaultRole::HrAdmin],
     },
 ];
@@ -520,7 +531,8 @@ impl Attendance {
 
 /// Seeds the company's attendance setup the first time it is used: a default shift (08:00–17:00,
 /// 15 minutes grace, the company's working days) when the company has no shift at all, and the
-/// approvals types `attendance_correction`, `short_absence` and `overtime_request` with their default chains.
+/// approvals types `attendance_correction`, `short_absence`, `overtime_request` and `time.device_binding` with their
+/// default chains.
 /// Runs in the caller's transaction; concurrent first uses are safe (unique keys + ON CONFLICT).
 pub async fn ensure_setup(tx: &mut TenantTx) -> Result<(), AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
@@ -553,7 +565,8 @@ pub async fn ensure_setup(tx: &mut TenantTx) -> Result<(), AppError> {
     }
     approvals::config::ensure_builtin_type(tx, &approval_type()).await?;
     approvals::config::ensure_builtin_type(tx, &short_absence::approval_type()).await?;
-    approvals::config::ensure_builtin_type(tx, &overtime_request::approval_type()).await
+    approvals::config::ensure_builtin_type(tx, &overtime_request::approval_type()).await?;
+    approvals::config::ensure_builtin_type(tx, &devices::binding_type()).await
 }
 
 /// The employee (404 when unknown) and the access target to scope a check on him.

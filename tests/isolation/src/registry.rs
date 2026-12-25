@@ -595,6 +595,15 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT e.tenant_id, e.id, 'MANUAL', p.marker, p.membership_id FROM e, p"
         ),
     },
+    // T-0242 S3 (0080): a phone bound by itself to a new employee (key hash from the tag).
+    TenantTable {
+        name: "public.time_devices",
+        insert: with_params!(
+            employee_cte!(),
+            " INSERT INTO time_devices (tenant_id, employee_id, key_hash, status, origin, bound_at) \
+             SELECT e.tenant_id, e.id, sha256(convert_to(p.tag, 'UTF8')), 'ACTIVE', 'FIRST_BIND', now() FROM e, p"
+        ),
+    },
     TenantTable {
         name: "public.time_punch_location_groups",
         insert: with_params!(
@@ -1432,6 +1441,8 @@ pub enum FkTarget {
     ExitCase,
     /// T-0242 S4: an objection (grievance) of B.
     Objection,
+    /// T-0242 S3: a bound phone of B's employee.
+    TimeDevice,
 }
 
 /// I-SQL-7: one probe per foreign key between two tenant tables. Run as a runtime role inside tenant
@@ -1724,6 +1735,34 @@ pub const FK_PROBES: &[FkProbe] = &[
         target: FkTarget::WorkLocation,
         statement: "INSERT INTO time_punches (tenant_id, employee_id, punched_at, direction, source, location_verdict, \
                     work_location_id) SELECT $2, e.id, TIMESTAMPTZ '2026-02-07 05:00Z', 'IN', 'SELF_WEB', 'INSIDE', \
+                    $1::uuid FROM employees e WHERE e.tenant_id = $2 ORDER BY e.id LIMIT 1",
+    },
+    // T-0242 S3 (0080): a phone of an employee, its binding request and who released it; a phone punch names a phone.
+    FkProbe {
+        constraint: "public.time_devices.time_devices_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO time_devices (tenant_id, employee_id, key_hash, status, origin, bound_at) \
+                    VALUES ($2, $1::uuid, sha256(convert_to(gen_random_uuid()::text, 'UTF8')), 'ACTIVE', 'FIRST_BIND', \
+                    now())",
+    },
+    FkProbe {
+        constraint: "public.time_devices.time_devices_approval_fk",
+        target: FkTarget::ApprovalRequest,
+        statement: "INSERT INTO time_devices (tenant_id, employee_id, key_hash, status, origin, approval_request_id) \
+                    SELECT $2, e.id, sha256(convert_to(gen_random_uuid()::text, 'UTF8')), 'PENDING', 'REQUEST', \
+                    $1::uuid FROM employees e WHERE e.tenant_id = $2 ORDER BY e.id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.time_devices.time_devices_released_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE time_devices SET status = 'RELEASED', ended_at = now(), released_by_membership_id = $1::uuid, \
+                    release_reason = 'probe' WHERE tenant_id = $2 AND status = 'ACTIVE'",
+    },
+    FkProbe {
+        constraint: "public.time_punches.time_punches_device_fk",
+        target: FkTarget::TimeDevice,
+        statement: "INSERT INTO time_punches (tenant_id, employee_id, punched_at, direction, source, location_verdict, \
+                    device_id) SELECT $2, e.id, TIMESTAMPTZ '2026-02-08 05:00Z', 'IN', 'SELF_MOBILE', 'OUTSIDE', \
                     $1::uuid FROM employees e WHERE e.tenant_id = $2 ORDER BY e.id LIMIT 1",
     },
     // T-0242 S4 (0078).

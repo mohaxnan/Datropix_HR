@@ -66,6 +66,7 @@ pub(crate) const FACTS: &[(&str, &str, &str, Kind)] = &[
     ("termination_type", "سبب انتهاء الخدمة", "Reason for leaving", Kind::Code),
     ("service_days", "مدة الخدمة بالأيام", "Service in days", Kind::Count),
     ("net_amount", "صافي المستحقات", "Net due", Kind::Money),
+    ("platform", "نظام الجوال", "Phone system", Kind::Code),
 ];
 
 /// (type, fact, Arabic, English): where the words of [`FACTS`] would say something else about this type.
@@ -104,7 +105,9 @@ pub(crate) fn label(
 }
 
 /// Facts that only lead to the record, or stand beside another one.
-pub(crate) const NOT_PRINTED: &[&str] = &["loan_id", "violation_code", "legal_entity_name_en"];
+/// The label of a phone (T-0242 S3) is the app's own model text: shown in the request, not on paper.
+pub(crate) const NOT_PRINTED: &[&str] =
+    &["loan_id", "violation_code", "legal_entity_name_en", "label"];
 
 /// (fact, code, Arabic, English).
 #[rustfmt::skip]
@@ -132,6 +135,8 @@ pub(crate) const CODES: &[(&str, &str, &str, &str)] = &[
     ("category", "TOOL", "عدة أو أداة", "Tool"),
     ("category", "UNIFORM", "زي العمل", "Uniform"),
     ("category", "OTHER", "أخرى", "Other"),
+    ("platform", "IOS", "آيفون", "iPhone"),
+    ("platform", "ANDROID", "أندرويد", "Android"),
     ("effect", "FULL", "سداد كل المتبقي خارج مسيرات الرواتب المحسوبة", "Pays all that is left outside calculated payroll runs"),
     ("effect", "FEWER_INSTALLMENTS", "أقساط أقل بالمبلغ نفسه", "Fewer installments of the same amount"),
     ("effect", "SMALLER_INSTALLMENTS", "العدد نفسه بمبلغ أقل", "The same number at a lower amount"),

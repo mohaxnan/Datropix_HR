@@ -80,6 +80,12 @@ WITH record AS (
     SELECT 'custody_request', r.id, r.approval_request_id, jsonb_build_object('kind', r.kind, 'category', t.category)
     FROM custody_requests r
     JOIN custody_types t ON t.tenant_id = r.tenant_id AND t.id = r.type_id
+    UNION ALL
+    -- A phone binding request (T-0242 S3); a phone bound on its first request has no approval request.
+    SELECT 'time.device_binding', id, approval_request_id,
+           jsonb_strip_nulls(jsonb_build_object('platform', platform, 'label', label))
+    FROM time_devices
+    WHERE approval_request_id IS NOT NULL
 ),
 not_compared (type_code, fact_key) AS (
     VALUES ('loan', 'installment_share_bp'), ('loan', 'installment_share_band'), ('loan', 'warnings'),

@@ -392,6 +392,7 @@ fn probe_value(tenant: &Tenant, target: FkTarget) -> String {
         FkTarget::PunchLocationGroup => tenant.punch_location_group.to_string(),
         FkTarget::ExitCase => tenant.exit_case.to_string(),
         FkTarget::Objection => tenant.objection.to_string(),
+        FkTarget::TimeDevice => tenant.time_device.to_string(),
     }
 }
 

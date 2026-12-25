@@ -49,7 +49,7 @@ macro_rules! sheet_version_cte {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 119] = [
+pub const TENANT_TABLES: [TenantTable; 120] = [
     // T-0113 approvals: parents (type, request) are created in the same statement; codes derive
     // from the user id so the fixture can run once per runtime role in the same tenant.
     TenantTable {
@@ -373,6 +373,16 @@ pub const TENANT_TABLES: [TenantTable; 119] = [
         name: "privacy_legal_holds",
         insert: "INSERT INTO privacy_legal_holds (tenant_id, employee_id, source, reason, placed_by_membership_id) \
                  SELECT $1, id, 'MANUAL', 'Fixture case', $3 FROM employees LIMIT 1",
+    },
+    // T-0242 S3: a phone bound by itself to a new employee (one ACTIVE phone per employee; key hash from the user id).
+    TenantTable {
+        name: "time_devices",
+        insert: "WITH e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+                 family_name_en, nationality, gender, hire_date, legal_entity_id) \
+                 SELECT $1, 'FD' || left(md5(random()::text), 20), 'أ', 'ب', 'A', 'B', 'SAU', 'MALE', DATE '2026-01-01', id \
+                 FROM legal_entities LIMIT 1 RETURNING tenant_id, id) \
+                 INSERT INTO time_devices (tenant_id, employee_id, key_hash, status, origin, bound_at) \
+                 SELECT tenant_id, id, sha256(convert_to($2::text, 'UTF8')), 'ACTIVE', 'FIRST_BIND', now() FROM e",
     },
     TenantTable {
         name: "time_punch_location_groups",
@@ -1173,6 +1183,9 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          SELECT $1, id, 'time.self_punch', '0123456789abcdef0123456789abcdef', 'WEB', now() FROM employees WHERE tenant_id = $1",
         "INSERT INTO privacy_legal_holds (tenant_id, employee_id, source, reason, placed_by_membership_id) \
          SELECT $1, id, 'MANUAL', 'Seed case', $3 FROM employees WHERE tenant_id = $1",
+        // T-0242 S3: every seed employee's phone, bound by itself.
+        "INSERT INTO time_devices (tenant_id, employee_id, key_hash, status, origin, bound_at) \
+         SELECT $1, id, sha256(convert_to(id::text, 'UTF8')), 'ACTIVE', 'FIRST_BIND', now() FROM employees WHERE tenant_id = $1",
         "INSERT INTO time_punch_location_groups (tenant_id, name_ar, name_en) VALUES ($1, 'مواقع تجريبية', 'Seed sites')",
         "INSERT INTO time_punch_location_group_items (tenant_id, group_id, work_location_id, side) \
          SELECT $1, g.id, l.id, 'BOTH' FROM time_punch_location_groups g JOIN work_locations l ON l.tenant_id = g.tenant_id \

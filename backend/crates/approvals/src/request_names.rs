@@ -67,6 +67,7 @@ const OLD_BUILTIN: &[(&str, &str, &[&str])] = &[
         "time",
         &["work_date", "minutes", "worked_minutes"],
     ),
+    ("time.device_binding", "time", &["platform", "label"]),
     (
         "discipline_penalty",
         "discipline",

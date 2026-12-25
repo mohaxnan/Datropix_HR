@@ -2545,6 +2545,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getMyDevices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/devices/binding-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["createMyDeviceBindingRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/devices/binding-requests/{request_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["withdrawMyDeviceBindingRequest"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/notifications": {
         parameters: {
             query?: never;
@@ -5796,6 +5844,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/time/employees/{employee_id}/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listEmployeeDevices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/employees/{employee_id}/devices/{device_id}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["releaseEmployeeDevice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/time/employees/{employee_id}/punch-policy": {
         parameters: {
             query?: never;
@@ -7704,6 +7784,12 @@ export interface components {
          * @enum {string}
          */
         BalanceRule: "ACCRUAL" | "SICK_TIERS" | "NONE";
+        /** @description A binding request from the new phone. The key is the request's header, never a body field. */
+        BindingRequestInput: {
+            /** @description The phone's model name, e.g. "iPhone 15" (1–60 characters). */
+            label: string;
+            platform: components["schemas"]["DevicePlatform"];
+        };
         /**
          * @description Which calendar the source document used.
          * @enum {string}
@@ -8873,6 +8959,54 @@ export interface components {
         DependantPurpose: "MEDICAL_INSURANCE" | "TRAVEL_TICKET" | "RESIDENCE_FEES";
         /** @enum {string} */
         DependantRelationship: "HUSBAND" | "WIFE" | "SON" | "DAUGHTER" | "FATHER" | "MOTHER" | "OTHER";
+        /** @description One phone of an employee (or his binding request). No key, no hash. */
+        Device: {
+            /**
+             * Format: uuid
+             * @description The approval request of a binding request.
+             */
+            approval_request_id: string | null;
+            /** @description When it became the bound phone; null while pending or when never bound. */
+            bound_at: null | components["schemas"]["Timestamp"];
+            /** @description When it stopped being bound or pending. */
+            ended_at: null | components["schemas"]["Timestamp"];
+            /** Format: uuid */
+            id: string;
+            /** @description The phone's model name as the app reported it; null when bound on its first request. */
+            label: string | null;
+            /** @description The Saudi date of its last request (a date only, never a time). */
+            last_seen_on: null | components["schemas"]["CivilDate"];
+            origin: components["schemas"]["DeviceOrigin"];
+            /** @description Null for a phone bound on its first request (the app sends no platform then). */
+            platform: null | components["schemas"]["DevicePlatform"];
+            requested_at: components["schemas"]["Timestamp"];
+            status: components["schemas"]["DeviceStatus"];
+        };
+        /**
+         * @description `time.device_binding.mode`: which phone requests need a phone bound to the employee (T-0242 slice 3).
+         * @enum {string}
+         */
+        DeviceBindingMode: "OFF" | "BLOCK_PUNCH" | "BLOCK_APP";
+        /**
+         * @description How a phone row came to be.
+         * @enum {string}
+         */
+        DeviceOrigin: "FIRST_BIND" | "REQUEST";
+        /**
+         * @description The phone's system, as the app reports it.
+         * @enum {string}
+         */
+        DevicePlatform: "IOS" | "ANDROID";
+        /** @description HR's release of a bound phone. */
+        DeviceReleaseInput: {
+            /** @description Why (3–300 characters). Kept on the row; never logged or audited. */
+            reason: string;
+        };
+        /**
+         * @description Where a phone row stands.
+         * @enum {string}
+         */
+        DeviceStatus: "PENDING" | "ACTIVE" | "REPLACED" | "RELEASED" | "REJECTED" | "CANCELLED" | "FAILED";
         /** @description The payment made to the employee outside the system. */
         DisburseInput: {
             method: components["schemas"]["PayoutMethod"];
@@ -9271,6 +9405,20 @@ export interface components {
             /** Format: uuid */
             field_id: string;
             value: null | components["schemas"]["CustomFieldValue"];
+        };
+        /** @description One phone as HR sees it: the employee's row and the release reason. */
+        EmployeeDevice: {
+            device: components["schemas"]["Device"];
+            /** @description Why HR released it (RELEASED only). */
+            release_reason: string | null;
+        };
+        /** @description An employee's phones as HR sees them. */
+        EmployeeDevices: {
+            /** Format: uuid */
+            employee_id: string;
+            /** @description Newest first, at most 50. */
+            items: components["schemas"]["EmployeeDevice"][];
+            mode: components["schemas"]["DeviceBindingMode"];
         };
         /** @description A draft with its content. */
         EmployeeDraft: {
@@ -12491,6 +12639,17 @@ export interface components {
             state: components["schemas"]["SheetItemState"];
             type: components["schemas"]["SheetItemType"];
             work_date: components["schemas"]["CivilDate"];
+        };
+        /** @description The caller's own phones and the company's mode. */
+        MyDevices: {
+            /** @description Newest first, at most 50: the bound phone, a waiting request and the ended rows. */
+            items: components["schemas"]["Device"][];
+            mode: components["schemas"]["DeviceBindingMode"];
+            /**
+             * Format: uuid
+             * @description The row of the phone this request came from (its key), when there is one.
+             */
+            this_device_id: string | null;
         };
         /** @description The caller's own employee record, if his user is linked to one. */
         MyLeave: {
@@ -25456,6 +25615,103 @@ export interface operations {
             };
         };
     };
+    getMyDevices: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description This phone's key (base64url, 32 bytes): marks its row in `this_device_id`. Never stored, logged or answered. */
+                "X-Device-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller's phones, newest first (the bound one, a waiting binding request, ended rows) and the company's binding mode. Needs time.punch.self; a member with no employee: 404. Allowed for an unbound phone. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyDevices"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createMyDeviceBindingRequest: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The new phone's key: base64url without padding, exactly 32 bytes (43 characters). The only source of what is bound. Missing: 400 `x_device_key` REQUIRED; malformed: INVALID_VALUE. */
+                "X-Device-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BindingRequestInput"];
+            };
+        };
+        responses: {
+            /** @description The binding request, PENDING: an approval request of type time.device_binding that the company's chain decides (never the requester himself). Approved: this phone becomes the bound one and the old one REPLACED. Needs time.punch.self; a member with no employee: 404. 409 `x_device_key` ALREADY_BOUND / DEVICE_BOUND_TO_OTHER (nobody named); 409 `status` REQUEST_OPEN. Allowed for an unbound phone. Audited (never the key). */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Device"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    withdrawMyDeviceBindingRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Withdrawn: its approval request is cancelled and the row CANCELLED; nothing else changes. Only the requester's own (another's or unknown: 404); 409 `status` NOT_PENDING. Allowed for an unbound phone. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listMyNotifications: {
         parameters: {
             query?: {
@@ -33793,6 +34049,73 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EmployeeAttendance"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listEmployeeDevices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The employee's phones, newest first (at most 50), with the release reasons. Needs time.device.manage (403 without it) and a reach covering the employee; out of reach, another company's or unknown: 404. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeDevices"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    releaseEmployeeDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                device_id: string;
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceReleaseInput"];
+            };
+        };
+        responses: {
+            /** @description The bound phone, RELEASED; the employee's next phone request binds again by itself. Needs time.device.manage and a reach covering the employee (else 403 / 404); another employee's phone: 404; 409 `status` NOT_ACTIVE; 400 `reason` INVALID_LENGTH. Audited (never the reason). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeDevice"];
                 };
             };
             /** @description Any error, in the standard error format. */

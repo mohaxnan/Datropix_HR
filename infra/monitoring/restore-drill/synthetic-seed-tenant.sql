@@ -320,6 +320,11 @@ INSERT INTO privacy_legal_holds (tenant_id, employee_id, source, reason, placed_
 SELECT e.tenant_id, e.id, 'MANUAL', 'Synthetic case', m.id FROM employees e
 JOIN LATERAL (SELECT id FROM user_memberships WHERE tenant_id = e.tenant_id ORDER BY id LIMIT 1) m ON true
 WHERE e.tenant_id = :'tenant'::uuid ORDER BY e.id LIMIT 1;
+-- T-0242 S3 (0080): every synthetic employee's phone, bound by itself (a synthetic key hash, never a real key).
+INSERT INTO time_devices (tenant_id, employee_id, key_hash, platform, status, origin, bound_at, last_seen_on)
+SELECT tenant_id, id, sha256(convert_to('synthetic-phone-' || id::text, 'UTF8')), 'ANDROID', 'ACTIVE', 'FIRST_BIND',
+       TIMESTAMPTZ '2026-03-06 04:58Z', DATE '2026-03-06'
+FROM employees WHERE tenant_id = :'tenant'::uuid;
 -- T-0172: a dynamic group (rule sets) and a static one naming every synthetic employee.
 INSERT INTO employee_groups (tenant_id, name_ar, name_en, kind, rules)
 VALUES (:'tenant'::uuid, 'مجموعة اصطناعية', 'Synthetic group', 'DYNAMIC',

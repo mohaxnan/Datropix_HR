@@ -93,6 +93,8 @@ pub struct Tenant {
     pub exit_case: Uuid,
     /// T-0242 S4: the employee's objection to `violation` (legal hold FK probes).
     pub objection: Uuid,
+    /// T-0242 S3: the ACTIVE phone of the tenant's employee (device FK probes).
+    pub time_device: Uuid,
     /// A user who is a member of this tenant only.
     pub only_user: Uuid,
 }
@@ -552,6 +554,7 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
         punch_location_group: Uuid::nil(),
         exit_case: Uuid::nil(),
         objection: Uuid::nil(),
+        time_device: Uuid::nil(),
         only_user: Uuid::nil(),
     };
     for code in DEFAULT_ROLES {
@@ -880,6 +883,17 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .fetch_one(&mut *tx)
     .await
     .expect("punch");
+    // T-0242 S3: the employee's phone, bound by itself.
+    tenant.time_device = sqlx::query_scalar(
+        "INSERT INTO time_devices (tenant_id, employee_id, key_hash, status, origin, bound_at) \
+         VALUES ($1, $2, sha256(convert_to($3, 'UTF8')), 'ACTIVE', 'FIRST_BIND', now()) RETURNING id",
+    )
+    .bind(id)
+    .bind(tenant.employee)
+    .bind(&tenant.marker)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("phone");
     tenant.punch_location_group = sqlx::query_scalar(
         "INSERT INTO time_punch_location_groups (tenant_id, name_ar, name_en) VALUES ($1, 'مجموعة مواقع', $2) \
          RETURNING id",

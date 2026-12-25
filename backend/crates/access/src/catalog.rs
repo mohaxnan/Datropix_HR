@@ -102,6 +102,8 @@ pub const METADATA: &[PermissionMeta] = &[
         true,
         &["time.attendance.read"],
     ),
+    // T-0242 slice 3: the bound phones of people in reach (list, release) and the binding mode.
+    m("time.device.manage", true, true, &["time.attendance.read"]),
     m("leave.request.read", true, false, &[]),
     m("leave.request.submit", false, false, &[]),
     m(

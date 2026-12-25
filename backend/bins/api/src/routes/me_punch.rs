@@ -7,6 +7,8 @@
 //! - `POST /v1/me/punches` needs a uuid `Idempotency-Key` header (400 without it) and counts at most
 //!   [`ATTEMPTS_PER_MINUTE`] attempts per membership (429 above; keyed on the membership, never the address).
 //! - Both POSTs keep the CSRF check of the session layer (no exemption).
+//! - A phone punch reads the device gate's verdict ([`crate::middleware::device_gate`], slice 3): in a company that
+//!   binds phones, only the employee's bound phone punches (422 DEVICE_NOT_BOUND / DEVICE_BOUND_TO_OTHER).
 //! - A refused punch is a 422 with its own body ([`SelfPunchRefused`]: a code, a fixed message and, for
 //!   OUTSIDE_FENCE, the nearest allowed place by name and distance). No answer but the position read carries
 //!   coordinates, and nothing here logs a request body.
@@ -16,17 +18,20 @@ use std::sync::{Arc, LazyLock};
 
 use access::Caller;
 use attendance::Attendance;
+use attendance::devices::{DeviceCheck, DeviceVerdict};
 use attendance::punch_location::PunchChannel;
 use attendance::self_punch::{
     self, PunchNotice, PunchNoticeAckInput, PunchPosition, PunchStatus, SelfPunchCreated,
     SelfPunchInput, SelfPunchOutcome, SelfPunchRefused,
 };
+use axum::Extension;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use governor::{DefaultKeyedRateLimiter, Quota, RateLimiter};
 use kernel::{AppError, ClientKind, ErrorCode, FieldError, SystemClock};
 use serde::Deserialize;
+use tenancy::settings::DeviceBindingMode;
 use utoipa::IntoParams;
 use uuid::Uuid;
 
@@ -70,6 +75,18 @@ fn module(state: &AppState) -> Attendance {
         Arc::new(SystemClock),
         Arc::new(leave::calendar::LeaveCalendar),
     )
+}
+
+/// What the device gate found; a phone request it did not see is treated as an unbound phone (fail closed).
+fn device_of(kind: ClientKind, gate: Option<DeviceCheck>) -> DeviceCheck {
+    match (kind, gate) {
+        (ClientKind::Web, _) => DeviceCheck::WEB,
+        (ClientKind::MobileApp, Some(check)) => check,
+        (ClientKind::MobileApp, None) => DeviceCheck {
+            mode: DeviceBindingMode::BlockPunch,
+            verdict: DeviceVerdict::NotBound,
+        },
+    }
 }
 
 /// The punch channel of a session's client kind.
@@ -153,6 +170,7 @@ pub async fn create_my_punch(
     Authenticated(principal): Authenticated,
     SessionClient(kind): SessionClient,
     Meta(meta): Meta,
+    gate: Option<Extension<DeviceCheck>>,
     headers: HeaderMap,
     ApiJson(input): ApiJson<SelfPunchInput>,
 ) -> Result<Response, ApiError> {
@@ -169,7 +187,10 @@ pub async fn create_my_punch(
         &module(&state),
         &caller,
         &meta,
-        channel_of(kind),
+        (
+            channel_of(kind),
+            device_of(kind, gate.map(|Extension(check)| check)),
+        ),
         key,
         &input,
     )
@@ -262,6 +283,22 @@ mod tests {
         assert!(!attempt_allowed(membership));
         // Another membership has its own budget.
         assert!(attempt_allowed(Uuid::now_v7()));
+    }
+
+    #[test]
+    fn a_phone_request_the_gate_did_not_see_is_not_bound() {
+        assert_eq!(device_of(ClientKind::Web, None), DeviceCheck::WEB);
+        assert_eq!(
+            device_of(ClientKind::MobileApp, None).verdict,
+            DeviceVerdict::NotBound
+        );
+        let bound = DeviceCheck {
+            mode: DeviceBindingMode::BlockApp,
+            verdict: DeviceVerdict::Bound {
+                device_id: Uuid::now_v7(),
+            },
+        };
+        assert_eq!(device_of(ClientKind::MobileApp, Some(bound)), bound);
     }
 
     #[test]

@@ -303,10 +303,11 @@ async fn a_web_session_keeps_csrf_needs_a_key_and_decides_the_channel() {
 }
 
 #[tokio::test]
-async fn a_phone_session_is_refused_until_device_binding_exists() {
+async fn a_phone_session_punches_on_the_phone_channel_only() {
     let env = Env::new().await;
     let (_, token) = env.employee_session("MOBILE_APP").await;
-    for channel in ["MOBILE", "WEB"] {
+    // Since slice 3 a phone session reaches the company rules (here: self-punch off); claiming the web is refused.
+    for (channel, code) in [("MOBILE", "SELF_PUNCH_OFF"), ("WEB", "CHANNEL_NOT_ALLOWED")] {
         let (status, body) = status_and_body(
             env.call(post(
                 PUNCHES,
@@ -319,7 +320,7 @@ async fn a_phone_session_is_refused_until_device_binding_exists() {
         )
         .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{channel}");
-        assert_eq!(body["code"], "CHANNEL_NOT_ALLOWED", "{channel}");
+        assert_eq!(body["code"], code, "{channel}");
     }
     let (status, body) = status_and_body(env.call(get("/v1/me/punch-status", &token)).await).await;
     assert_eq!(status, StatusCode::OK);
