@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-backend
 
-> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-25 (T-0242 S2, PR #636)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-25 (T-0242 S3, PR #639)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0130 notifications + alerts)
 
 ## 1. My area (what I own, what I must not touch)
@@ -12,6 +12,15 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-25 IN REVIEW T-0242 S3 PR #639 (branch task/T-0242-s3, agent worktree, migration 0080; claude-db sign-off +
+  claude-security review pending). `attendance::devices::{gate,binding,manage}`, `api::middleware::device_gate` (layer
+  between session and grant cache, allow-list DEVICE_GATE_ALLOWED), `routes/me_devices.rs`; binding decisions ride the
+  existing `time.correction.decided` job (decision.rs falls through correction -> short absence -> overtime -> device).
+  LESSONS: a new built-in request type touches approvals kinds.rs + request_names.rs + money.rs test list +
+  approvals_db facts + reports request_words + api ops/builtin_request_facts.sql + permission_matrix fact check +
+  money_types + worker wired_kinds; a layer over every route must be proven by walking `documented()` (skip routes that
+  end the session, e.g. sign-out); YAML `OFF` must be quoted; the client can be spliced by hand in openapi-typescript's
+  format (alphabetized paths / schemas, operations in path order, `null | X` keeps the contract's oneOf order).
 - 2026-12-25 IN REVIEW T-0242 S2 PR #636 (branch task/T-0242-s2, agent worktree, migration 0079; claude-db APPROVE hash
   c60d758a..., claude-security APPROVE). `attendance::self_punch` + `routes/me_punch.rs`; shift place on
   time_shift_assignments; kept position only in ANYWHERE outside/flagged and when the policy keeps it. LESSONS: Permission

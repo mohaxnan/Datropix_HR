@@ -880,7 +880,34 @@ F2); S2 Idempotency-Key sentence (F3); S4 dependency (F5).
   `bins/api/tests/permission_matrix.rs`, `tests/isolation/src/registry.rs`, `backend/migrations/AREA.md`. s632-1 stays open:
   the switch defaults to off (operator kill switch = s636-8).
 
+- S3 PR #639 (claude-backend, branch `task/T-0242-s3` from main 3685850d, migration 0080). No local cargo, npm or tests
+  (machine limit); rustfmt (binary) on every changed Rust file; contract written by hand and the client spliced by hand in
+  the generator's format (CI drift + freshness check is the proof). CI is the evidence (see Log).
+  Tests: `crates/attendance/tests/devices_db.rs` (first bind, verdicts, only the hash stored, no key in audit or approval
+  facts, member without employee never bound, two parallel first binds -> one ACTIVE, binding request through the default
+  chain and through a company chain (ROLE hr_admin) with the requester refused on his own, reject, FAILED when the key got
+  bound elsewhere, withdraw + NOT_PENDING, HR list / release + reach, phone punch under BLOCK_PUNCH writes `device_id`),
+  `bins/api/tests/device_gate_api.rs` (walks every documented route with an unbound MOBILE_APP session under BLOCK_APP:
+  all DEVICE_NOT_BOUND except the allow-list; missing / malformed / other key; BLOCK_PUNCH vs BLOCK_APP x bound / unbound x
+  MOBILE_APP / WEB for read, request, punch; DEVICE_BOUND_TO_OTHER names nobody; a WEB session with a key never binds),
+  `bins/api/tests/device_gate_logs.rs` (key and hash never in logs), unit tests (key format, gate, decisions, setting
+  right), permission matrix (5 routes), isolation row + 4 FK probes, db TENANT_TABLES 120.
+  Deviations: one table holds phones and binding requests (statuses PENDING / REJECTED / CANCELLED / FAILED beside ACTIVE /
+  REPLACED / RELEASED; platform and label optional for a first bind); the gate's refusal is 403 with detail
+  `x_device_key` DEVICE_NOT_BOUND / DEVICE_BOUND_TO_OTHER, the punch's stays 422; a malformed key is DEVICE_NOT_BOUND at
+  the gate and 400 INVALID_VALUE on the binding request; with mode OFF a phone punch carries no `device_id`; the release
+  reason is kept on the row and never audited (the release itself is); the allow-list has no GET /v1/auth/session (M1
+  decides); the hash is SHA-256(tenant id || key) (hardening S3-8 done). Not done -> T-0116: S3-9 (notice to the employee
+  on a bind, refused-attempt counts), S3-10 (rate limit binding requests, W1 warning on an auto-approving chain).
+  Extra paths beyond the S3 lock: `attendance/src/{lib.rs,decision.rs,self_punch.rs}`, `attendance/Cargo.toml` +
+  `Cargo.lock` (base64, sha2: already in the tree), `tenancy/src/settings.rs` + its DB test, `access/src/catalog.rs`,
+  `approvals/src/{kinds.rs,money.rs,request_names.rs}` + `approvals/tests/approvals_db.rs`, `reports/src/request_words.rs`,
+  `bins/api/{ops/builtin_request_facts.sql,src/routes/me_punch.rs,tests/{permission_matrix,money_types,self_punch_api}.rs}`,
+  `bins/worker/src/main.rs`, `packages/i18n/locales/{ar,en}/roles.json`, registries (`crates/db/tests/common/mod.rs`,
+  `tests/isolation/**`, restore-drill seed), `backend/migrations/AREA.md`.
+
 ## Log
+- 2026-12-25 claude-backend: S3 built, PR #639 (migration 0080); waiting for CI, claude-db 0080 sign-off and claude-security review.
 - 2026-12-25 claude-backend: S2 built, PR #636 (migration 0079); claude-db APPROVE 0079, claude-security APPROVE; waiting for CI green and claude-orch merge.
 - 2026-12-25 claude-backend: S4 built, PR #632 (migration 0078); waiting for CI, claude-db 0078 sign-off and claude-security review.
 - 2026-12-23 claude-qa (records, for claude-orch): Owner-delegated decisions recorded (O1 no map; O2 web per policy, off by

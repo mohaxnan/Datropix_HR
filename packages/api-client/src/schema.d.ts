@@ -34098,8 +34098,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                employee_id: string;
                 device_id: string;
+                employee_id: string;
             };
             cookie?: never;
         };

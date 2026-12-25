@@ -120,8 +120,10 @@ pub(crate) async fn own_employee(tx: &mut TenantTx, caller: &Caller<'_>) -> Resu
 const KEY_OWNER: &str = "SELECT employee_id FROM time_devices WHERE tenant_id = $1 AND key_hash = $2 AND status = 'ACTIVE'";
 const HAS_PENDING: &str = "SELECT EXISTS (SELECT 1 FROM time_devices \
      WHERE tenant_id = $1 AND employee_id = $2 AND status = 'PENDING')";
-const INSERT_PENDING: &str = "INSERT INTO time_devices (id, tenant_id, employee_id, key_hash, platform, label, status, \
-     origin, approval_request_id) VALUES ($1, $2, $3, $4, $5, $6, 'PENDING', 'REQUEST', $7)";
+const INSERT_PENDING: &str = "INSERT INTO time_devices (tenant_id, employee_id, key_hash, platform, label, status, \
+     origin) VALUES ($1, $2, $3, $4, $5, 'PENDING', 'REQUEST') RETURNING id";
+const SET_APPROVAL: &str = "UPDATE time_devices SET approval_request_id = $3 \
+     WHERE tenant_id = $1 AND id = $2 AND status = 'PENDING' AND approval_request_id IS NULL";
 const LOAD: &str = concat!(
     "SELECT ",
     device_columns!(),
@@ -226,7 +228,16 @@ pub async fn request(
             "A binding request is already waiting. Withdraw it first.",
         ));
     }
-    let id = Uuid::now_v7();
+    // The row first (the database makes its id), then the approval request naming it, then the row names the request.
+    let id: Uuid = sqlx::query_scalar(INSERT_PENDING)
+        .bind(tenant)
+        .bind(employee)
+        .bind(hash.as_slice())
+        .bind(input.platform.db_value())
+        .bind(label)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(query_failed("insert a binding request"))?;
     let approval = approvals::requests::submit_in(
         &module.approvals,
         &mut tx,
@@ -240,17 +251,15 @@ pub async fn request(
         },
     )
     .await?;
-    sqlx::query(INSERT_PENDING)
-        .bind(id)
+    sqlx::query(SET_APPROVAL)
         .bind(tenant)
-        .bind(employee)
-        .bind(hash.as_slice())
-        .bind(input.platform.db_value())
-        .bind(label)
+        .bind(id)
         .bind(approval.id)
         .execute(&mut *tx)
         .await
-        .map_err(query_failed("insert a binding request"))?;
+        .map_err(query_failed(
+            "link a binding request to its approval request",
+        ))?;
     let after = json!({
         "employee_id": employee, "platform": input.platform.db_value(), "approval_request_id": approval.id,
         "origin": DeviceOrigin::Request.db_value(),

@@ -172,7 +172,7 @@ async fn phone_requests_log_no_device_key() {
     for key in [BOUND_KEY, OTHER_KEY] {
         let hash = attendance::devices::DeviceKey::parse(key)
             .unwrap()
-            .hash_in(tenant.tenant_id.as_uuid());
+            .hash_in(*tenant.tenant_id.as_uuid());
         secrets.push(hex(&hash));
         // A part of the hash, too (a truncated hex print).
         secrets.push(hex(&hash[..8]));

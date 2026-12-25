@@ -1762,7 +1762,7 @@ pub const FK_PROBES: &[FkProbe] = &[
         constraint: "public.time_punches.time_punches_device_fk",
         target: FkTarget::TimeDevice,
         statement: "INSERT INTO time_punches (tenant_id, employee_id, punched_at, direction, source, location_verdict, \
-                    device_id) SELECT $2, e.id, TIMESTAMPTZ '2026-02-08 05:00Z', 'IN', 'SELF_MOBILE', 'INSIDE', \
+                    device_id) SELECT $2, e.id, TIMESTAMPTZ '2026-02-08 05:00Z', 'IN', 'SELF_MOBILE', 'OUTSIDE', \
                     $1::uuid FROM employees e WHERE e.tenant_id = $2 ORDER BY e.id LIMIT 1",
     },
     // T-0242 S4 (0078).

@@ -32,7 +32,8 @@ CREATE TABLE time_devices (
     status                     text        NOT NULL DEFAULT 'PENDING'
                                            CHECK (status IN ('PENDING', 'ACTIVE', 'REPLACED', 'RELEASED',
                                                              'REJECTED', 'CANCELLED', 'FAILED')),
-    -- FIRST_BIND: bound by itself on the first phone request (no active phone); REQUEST: through an approval.
+    -- FIRST_BIND: bound by itself on the first phone request (no active phone); REQUEST: through an approval (its
+    -- approval request is set right after the row is written, in the same transaction; a FIRST_BIND row never has one).
     origin                     text        NOT NULL CHECK (origin IN ('FIRST_BIND', 'REQUEST')),
     approval_request_id        uuid,
     requested_at               timestamptz NOT NULL DEFAULT now(),
@@ -44,7 +45,7 @@ CREATE TABLE time_devices (
     release_reason             text        CHECK (char_length(btrim(release_reason)) BETWEEN 1 AND 300),
     UNIQUE (tenant_id, id),
     CONSTRAINT time_devices_employee_key UNIQUE (tenant_id, id, employee_id),
-    CHECK ((origin = 'REQUEST') = (approval_request_id IS NOT NULL)),
+    CHECK (origin = 'REQUEST' OR approval_request_id IS NULL),
     CHECK ((status IN ('ACTIVE', 'REPLACED', 'RELEASED')) = (bound_at IS NOT NULL)),
     CHECK ((status IN ('PENDING', 'ACTIVE')) = (ended_at IS NULL)),
     CHECK ((status = 'RELEASED') = (released_by_membership_id IS NOT NULL)),
@@ -74,7 +75,8 @@ COMMENT ON COLUMN time_devices.key_hash IS
 COMMENT ON COLUMN time_devices.last_seen_on IS 'Saudi date of the last phone request, at most one write a day.';
 
 -- Status moves: PENDING -> ACTIVE / REJECTED / CANCELLED / FAILED; ACTIVE -> REPLACED / RELEASED. An ended row (any
--- other status) never changes again; while a row stays PENDING or ACTIVE only `last_seen_on` may change.
+-- other status) never changes again; while a row stays PENDING or ACTIVE only `last_seen_on` may change, and a
+-- PENDING row without an approval request may get one (once). A status move never changes the approval request.
 CREATE FUNCTION time_devices_check() RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = pg_catalog, public, pg_temp
@@ -84,6 +86,7 @@ BEGIN
         IF OLD.status NOT IN ('PENDING', 'ACTIVE')
            AND (NEW.last_seen_on IS DISTINCT FROM OLD.last_seen_on OR NEW.ended_at IS DISTINCT FROM OLD.ended_at
                 OR NEW.bound_at IS DISTINCT FROM OLD.bound_at
+                OR NEW.approval_request_id IS DISTINCT FROM OLD.approval_request_id
                 OR NEW.released_by_membership_id IS DISTINCT FROM OLD.released_by_membership_id
                 OR NEW.release_reason IS DISTINCT FROM OLD.release_reason) THEN
             RAISE EXCEPTION 'an ended device row cannot change' USING ERRCODE = '23514';
@@ -91,10 +94,15 @@ BEGIN
         IF OLD.status IN ('PENDING', 'ACTIVE')
            AND (NEW.ended_at IS DISTINCT FROM OLD.ended_at OR NEW.bound_at IS DISTINCT FROM OLD.bound_at
                 OR NEW.released_by_membership_id IS DISTINCT FROM OLD.released_by_membership_id
-                OR NEW.release_reason IS DISTINCT FROM OLD.release_reason) THEN
+                OR NEW.release_reason IS DISTINCT FROM OLD.release_reason
+                OR (NEW.approval_request_id IS DISTINCT FROM OLD.approval_request_id
+                    AND NOT (OLD.status = 'PENDING' AND OLD.approval_request_id IS NULL))) THEN
             RAISE EXCEPTION 'only last_seen_on changes without a status move' USING ERRCODE = '23514';
         END IF;
         RETURN NEW;
+    END IF;
+    IF NEW.approval_request_id IS DISTINCT FROM OLD.approval_request_id THEN
+        RAISE EXCEPTION 'a status move keeps the approval request' USING ERRCODE = '23514';
     END IF;
     IF NOT ((OLD.status = 'PENDING' AND NEW.status IN ('ACTIVE', 'REJECTED', 'CANCELLED', 'FAILED'))
             OR (OLD.status = 'ACTIVE' AND NEW.status IN ('REPLACED', 'RELEASED'))) THEN
@@ -115,11 +123,12 @@ CREATE POLICY tenant_isolation ON time_devices
 
 -- No DELETE: a device row is history (who punched from which phone) and ends by a status.
 GRANT SELECT ON time_devices TO app_user, app_worker;
--- `id` too: a binding request names its row in the approval request it is created with, before the row exists.
-GRANT INSERT (id, tenant_id, employee_id, key_hash, platform, label, status, origin, approval_request_id, bound_at,
+GRANT INSERT (tenant_id, employee_id, key_hash, platform, label, status, origin, approval_request_id, bound_at,
               last_seen_on)
     ON time_devices TO app_user, app_worker;
-GRANT UPDATE (status, bound_at, last_seen_on, ended_at, released_by_membership_id, release_reason)
+-- `approval_request_id`: a binding request row is written first, then its approval request names it (entity_ref) and
+-- the row gets the request's id (the short-absence pattern, 0051); the trigger allows that once, on a PENDING row.
+GRANT UPDATE (status, bound_at, last_seen_on, ended_at, approval_request_id, released_by_membership_id, release_reason)
     ON time_devices TO app_user, app_worker;
 
 -- (2) -------------------------------------------------------------------------------------------
