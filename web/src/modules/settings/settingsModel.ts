@@ -159,6 +159,9 @@ export const CHOICES: Readonly<Record<string, Choice>> = {
   'time.sheet_open_exceptions': { i18n: 'open_exceptions', values: ['WARN', 'STOP'] },
   // What an annual-leave request may use, checked on its last day (T-0252 S2).
   'leave.annual_availability': { i18n: 'annual_availability', values: ['ACCRUED', 'FULL_YEAR'] },
+  // How leave years are cut and what happens at a year end (T-0252 S3).
+  'leave.balance_year': { i18n: 'balance_year', values: ['JOINING_DATE', 'CALENDAR', 'CUSTOM'] },
+  'leave.annual_year_end': { i18n: 'annual_year_end', values: ['CARRY_UP_TO', 'CARRY_ALL', 'RESET'] },
   'time.sheet_close_day': {
     i18n: 'close_day',
     values: ['MONTH_END', '20', '21', '22', '23', '24', '25', '26', '27', '28'],
@@ -193,6 +196,41 @@ export function privacyContactMissing(settings: readonly SettingView[], drafts: 
   if (!selfPunch || !contact) return false;
   const shown = shownValue(contact, drafts);
   return shownValue(selfPunch, drafts) === true && (typeof shown !== 'string' || shown.trim() === '');
+}
+
+/** A day of every year as `MM-DD` (T-0252 S3): shown with a month and a day list. */
+export const MONTH_DAY_KEYS: ReadonlySet<string> = new Set(['leave.balance_year_start']);
+
+/**
+ * A key that means something only while another key has one of some values (T-0252 S3): the first day of a custom
+ * leave year, and the carry-over cap of "carry up to". Hidden otherwise, and its unsaved value is not sent.
+ */
+export const SHOWN_WHEN: Readonly<Record<string, { readonly key: string; readonly values: readonly unknown[] }>> = {
+  'leave.balance_year_start': { key: 'leave.balance_year', values: ['CUSTOM'] },
+  'leave.annual_carry_over_max_days': { key: 'leave.annual_year_end', values: ['CARRY_UP_TO'] },
+};
+
+/** Whether the key is shown with the values on screen (unsaved ones included). Shown when the deciding key is unlisted. */
+export function isShown(setting: SettingView, settings: readonly SettingView[], drafts: Drafts): boolean {
+  const rule = SHOWN_WHEN[setting.key];
+  if (!rule) return true;
+  const deciding = settings.find((other) => other.key === rule.key);
+  return !deciding || rule.values.includes(shownValue(deciding, drafts));
+}
+
+/** Screen order: each key of `SHOWN_WHEN` right after the key that decides it; everything else keeps its order. */
+export function dependentsAfterDeciding(settings: readonly SettingView[]): SettingView[] {
+  const listed = new Set(settings.map((setting) => setting.key));
+  const follows = (setting: SettingView) => {
+    const rule = SHOWN_WHEN[setting.key];
+    return rule !== undefined && listed.has(rule.key);
+  };
+  const out: SettingView[] = [];
+  for (const setting of settings) {
+    if (follows(setting)) continue;
+    out.push(setting, ...settings.filter((other) => follows(other) && SHOWN_WHEN[other.key]!.key === setting.key));
+  }
+  return out;
 }
 
 /** A day as `YYYY-MM-DD`, or empty (T-0229): shown with a date field. */

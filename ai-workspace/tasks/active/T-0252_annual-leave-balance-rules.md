@@ -81,6 +81,13 @@ The legal minimum (21 / 30 days) can never be undercut. This card takes over T-0
   `packages/i18n/locales/{ar,en}/people.json` (`profile.tab.leave`). Also `web/src/mocks/mockApiClient.ts` (one line),
   `web/src/mocks/leaveEntitlementHandlers.ts` (new), `packages/i18n/locales/{ar,en}/{leave,admin}.json`.
 
+- S3 screen (claude-web, 2026-12-26, branch `task/T-0252-s3-web` from `task/T-0252-s3` f7f2acbf): `web/src/modules/leave/**`,
+  `web/src/modules/settings/**` (3 setting rows, show-when rule), `web/src/modules/people/EmployeeProfilePage.tsx` (the
+  lazy «الإجازات» tab now loads `EmployeeLeaveTab`, one line), `web/src/components/common/MonthDayPicker.tsx` (new),
+  `packages/date-utils/src/monthDay.ts` + test + README/AREA rows (new), `packages/i18n/locales/{ar,en}/{common,admin,leave}.json`,
+  `web/src/mocks/{leaveBalanceYearHandlers.ts (new),leaveHandlers.ts,settingsHandlers.ts,mockApiClient.ts}`,
+  `web/src/test/adminFixtures.ts`; on claude-orch's dispatch `reports/issues/2026-12-17_questions-for-the-lawyer.md` (item 34).
+
 ## Acceptance criteria
 - [ ] With default settings every existing leave test is green without change.
 - [ ] S1: an entitlement below the legal minimum for the employee's service is refused; recalculation shows a preview and writes a history line.
@@ -148,3 +155,8 @@ The legal minimum (21 / 30 days) can never be undercut. This card takes over T-0
   codes (folded by family until the backend names them), q651-4 drop marked in the preview.
 - 2026-12-26 claude-web: S2 screen (PR #666): availability settings row, balance on the request's last day in the request
   dialog, #658 refusal sentences; issue for claude-backend for the FULL_YEAR figure (balance for request dates).
+- 2026-12-26 claude-web: S3 screen (branch `task/T-0252-s3-web`, based on #669's branch): settings rows
+  `leave.balance_year` / `leave.balance_year_start` (month + day lists, shown only for CUSTOM) / `leave.annual_year_end`
+  (the carry cap shown only for CARRY_UP_TO); employee file «الإجازات» tab gains the leave year panel (view, HR edit,
+  never one's own, year-end history); request dialog reads `available_x100` + `availability` from the day count (u666-6,
+  also u666-5 unreadable line and u666-7 plurals); refusals OWN_BALANCE_YEAR / own INVALID_VALUE in words; lawyer item 34.

@@ -14,6 +14,7 @@ Pure TypeScript (no React) for dates in the UI: civil dates (`YYYY-MM-DD`), Umm 
 | `civilDateToHijri`, `hijriToCivilDate`, `parseHijriDate`, `isExistingHijriDate`, `hijriMonthLength`, `HIJRI_MIN_YEAR` (1300) / `HIJRI_MAX_YEAR` (1600) | `src/hijri.ts` | Umm al-Qura both ways; out of range → `RangeError` |
 | `formatCivilDate`, `formatRecordedDate`, `formatHijriDate`, `formatInstant`, `DisplayCalendar` (`gregorian`/`hijri`/`both`), `DEFAULT_DISPLAY_CALENDAR` (`both`), `CALENDAR_SEPARATOR` | `src/format.ts` | display strings |
 | `RecordedDate` (`{ gregorian, hijri?, calendar_source }`) | `src/format.ts` | mirrors the contract's recorded-date shape |
+| `parseMonthDay`, `formatMonthDay`, `isMonthDay`, `lastDayEveryYear`, `withMonth`, `MonthDay` | `src/monthDay.ts` | a day of every year (`MM-DD`, February at most 28, as the server's `month_day`; T-0252 S3) |
 
 ## 3. Invariants (must never break)
 | # | Invariant | Guarded by |
@@ -27,6 +28,7 @@ Pure TypeScript (no React) for dates in the UI: civil dates (`YYYY-MM-DD`), Umm 
 | H7 | Default display = Hijri · Gregorian as in design-system.md | `test/format.test.ts` → `matches the design-system example (Hijri · Gregorian, Western digits)` |
 | H8 | Only real dates are accepted (no 30th of a 29-day month, no 2026-02-30) | `test/civil.test.ts` → `parses only real Gregorian days in YYYY-MM-DD`; `test/hijri.test.ts` → `refuses day 30 of a 29-day month when converting`, `rejects invalid civil dates` |
 | H9 | No React, no DOM, no network — runs on web and mobile | **manual check** (package has no React dependency) |
+| H10 | A month-day is only a day every year has (no 02-29, no 04-31), as the server accepts | `test/monthDay.test.ts` → `parses MM-DD only for days every year has (as the server)` |
 
 ## 4. How to change things safely
 - **Change a display format:** edit `src/format.ts`; update the `test/format.test.ts` expectations in both languages,

@@ -1,5 +1,7 @@
+import { formatMonthDay, parseMonthDay } from '@datropix/date-utils';
 import type { TFunction } from 'i18next';
 import { type ReactNode, Suspense, lazy, useId } from 'react';
+import { MonthDayPicker, monthDayWords } from '@/components/common/MonthDayPicker';
 import { Button } from '@/components/ui/button';
 import { Input, Select } from '@/components/ui/field';
 import { cn } from '@/lib/utils';
@@ -10,6 +12,7 @@ import {
   CHOICES,
   DATE_KEYS,
   ATTENDANCE_SOURCE_KEY,
+  MONTH_DAY_KEYS,
   OVERTIME_DAY_KEY,
   RAMADAN_KEY,
   SHORT_ABSENCE_LIMIT_KEY,
@@ -46,6 +49,10 @@ export function formatSettingValue(t: Translate, key: string, value: unknown): s
     return t('settings.value.short_absence_limit.minutes', { minutes: value, hours });
   }
   if (key === 'work.week_start' && typeof value === 'number') return t(`settings.weekday.${value}`);
+  if (MONTH_DAY_KEYS.has(key) && typeof value === 'string') {
+    const day = parseMonthDay(value);
+    return day ? monthDayWords(t, day) : value;
+  }
   if (key === 'work.weekend_days' && Array.isArray(value)) {
     if (value.length === 0) return t('settings.value.none');
     return value.map((day) => t(`settings.weekday.${String(day)}`)).join(t('settings.list_separator', { defaultValue: ', ' }));
@@ -124,7 +131,7 @@ export function SettingControl({
   const invalid = errorCode ? true : undefined;
   const common = { id, 'aria-describedby': describedBy, 'aria-invalid': invalid, disabled: busy };
   const radioLike = (CHOICES[setting.key]?.values.length ?? 0) > 1 && !CHOICES[setting.key]?.list;
-  const groupLike = radioLike || setting.key === 'work.weekend_days' || setting.key === RAMADAN_KEY;
+  const groupLike = radioLike || setting.key === 'work.weekend_days' || setting.key === RAMADAN_KEY || MONTH_DAY_KEYS.has(setting.key);
 
   const control = renderControl();
 
@@ -298,6 +305,19 @@ export function SettingControl({
             );
           })}
         </Select>
+      );
+    }
+    if (MONTH_DAY_KEYS.has(setting.key)) {
+      // A stored value the screen cannot read starts the lists at 1 January (the server's default).
+      return (
+        <MonthDayPicker
+          value={(typeof value === 'string' ? parseMonthDay(value) : null) ?? { month: 1, day: 1 }}
+          onChange={(day) => onChange(formatMonthDay(day))}
+          disabled={busy}
+          describedBy={describedBy}
+          invalid={!!errorCode}
+          name={setting.key}
+        />
       );
     }
     if (setting.key === 'work.week_start') {

@@ -31,3 +31,4 @@ export {
   formatInstant,
   formatRecordedDate,
 } from './format.ts';
+export { type MonthDay, formatMonthDay, isMonthDay, lastDayEveryYear, parseMonthDay, withMonth } from './monthDay.ts';

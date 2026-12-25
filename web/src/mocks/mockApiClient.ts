@@ -18,6 +18,7 @@ import { createDisciplineDb, createDisciplineHandlers } from './disciplineHandle
 import { createEosDb, createEosHandlers } from './eosHandlers';
 import { createFilesDb, createFilesHandlers } from './filesHandlers';
 import { linkGroupsToApprovals } from './groupsHandlers';
+import { createBalanceYearDb, createBalanceYearHandlers, yearEndLine } from './leaveBalanceYearHandlers';
 import { createEntitlementDb, createEntitlementHandlers } from './leaveEntitlementHandlers';
 import { createLeaveDb, createLeaveHandlers } from './leaveHandlers';
 import { createLettersDb, createLettersHandlers } from './lettersHandlers';
@@ -124,6 +125,9 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     overtime: new Map(people.employees.slice(1, 4).map(({ id }) => [id, 120])),
     sourceBefore: 'LIVE',
   });
+  // Leave years (T-0252 S3): one written year end on the first employee's file, as the daily job writes it.
+  const balanceYears = createBalanceYearDb({ employees: people.employees });
+  if (people.employees[0]) balanceYears.lines.set(people.employees[0].id, [yearEndLine('2026-03-01', 34, 'CARRY_UP_TO', 30)]);
   const handlers: RequestHandler[] = [
     http.get('*/health', () => HttpResponse.json({ status: 'OK', version: 'mock' })),
     http.get('*/v1/auth/session', () =>
@@ -150,6 +154,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     ...createLeaveHandlers(leave),
     // Annual entitlements per company and per employee (T-0252 S1).
     ...createEntitlementHandlers(createEntitlementDb({ employees: people.employees })),
+    ...createBalanceYearHandlers(balanceYears),
     ...createScheduleHandlers(createScheduleDb({ people })),
     // Fences, location groups and own location policies (T-0242 S1).
     ...createPunchPlacesHandlers({ db: createPunchPlacesDb(), job: people.job, policies: time.policies, employees: () => people.employees }),

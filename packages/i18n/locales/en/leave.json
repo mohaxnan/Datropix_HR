@@ -67,8 +67,12 @@
     },
     "chooseType": "Choose a leave type",
     "maxDays": "at most {{n}} days",
-    "available": "{{n}} days available from leave earned to date",
-    "availableByLastDay": "Available from leave earned by the request's last day ({{date}}): {{n}} days",
+    "available": "{{days}} available from leave earned to date",
+    "availableFor": {
+      "ACCRUED": "Available for this request: {{days}}, earned by its last day ({{date}}), pending requests taken off.",
+      "FULL_YEAR": "Available for this request: {{days}}, the whole balance year of its last day ({{date}}), pending requests taken off."
+    },
+    "balanceUnread": "The balance for these dates could not be read; it will be checked when the request is sent.",
     "calendar": {
       "GREGORIAN": "Gregorian",
       "HIJRI": "Hijri (Umm al-Qura)"
@@ -80,8 +84,14 @@
     "countedMine": "Days counted from your balance: {{n}}",
     "countedOf": "Days counted from the balance of {{name}}: {{n}}",
     "countBreakdown": "Working days: {{working}} · Calendar days: {{calendar}}",
-    "overBalance": "That is more than your balance earned by the last day of the request; the request may be refused, unless your company makes the whole service year's balance available.",
-    "overBalanceOf": "That is more than the balance of {{name}} earned by the last day of the request; the request may be refused, unless the company makes the whole service year's balance available.",
+    "over": {
+      "ACCRUED": "That is more than your balance earned by the last day of the request, so the request will not be accepted with these dates.",
+      "FULL_YEAR": "That is more than your balance for the whole balance year, so the request will not be accepted with these dates."
+    },
+    "overOf": {
+      "ACCRUED": "That is more than the balance of {{name}} earned by the last day of the request, so the request will not be accepted with these dates.",
+      "FULL_YEAR": "That is more than the balance of {{name}} for the whole balance year, so the request will not be accepted with these dates."
+    },
     "noteHint": "Optional, up to {{max}} characters.",
     "submitted": "Your leave request was sent for approval.",
     "submittedFor": "The leave request for {{name}} was sent for approval.",
@@ -537,6 +547,56 @@
       "ALWAYS": "From today every sick leave request needs a paper.",
       "AFTER": "From today a paper is needed above {{n}} days.",
       "LESS": "The answer is saved; requests still need no paper."
+    }
+  },
+  "year": {
+    "title": "Leave balance year",
+    "company": "The company's year: {{rule}}.",
+    "own": "This employee's own year: {{rule}}.",
+    "kind": {
+      "JOINING_DATE": "from the hire date",
+      "CALENDAR": "calendar year (from 1 January)",
+      "CUSTOM": "from {{date}} each year"
+    },
+    "current": "Current year: {{from}} to {{to}}",
+    "next": "The next year starts on {{date}}; the year-end rule applies to the balance then.",
+    "edit": "Change the balance year",
+    "denied": "You don't have access to this employee's balance year.",
+    "notAvailable": "The balance year is not available for this employee.",
+    "saved": "Balance year saved: {{rule}}. Year ends already recorded stay as they are.",
+    "lines": "Year-end history",
+    "noLines": "No year end recorded yet. One is recorded automatically on the first day of each new balance year.",
+    "noneLapsed": "None",
+    "col": {
+      "end": "New year from",
+      "type": "Leave type",
+      "held": "Balance at year end",
+      "kept": "Carried",
+      "lapsed": "Lapsed",
+      "rule": "Rule applied",
+      "written": "Recorded on"
+    },
+    "rule": {
+      "CARRY_UP_TO": "Carry up to {{days}}",
+      "CARRY_UP_TO_CAP": "Carry up to the cap",
+      "CARRY_ALL": "Carry the whole balance",
+      "RESET": "Reset the balance"
+    },
+    "form": {
+      "title": "Balance year of {{name}}",
+      "description": "The day this employee's annual leave balance year starts. Year ends already recorded stay as they are; the new year counts after the last of them.",
+      "legend": "Balance year",
+      "COMPANY": "The company's year ({{rule}})",
+      "JOINING_DATE": "From the hire date",
+      "CALENDAR": "Calendar year (from 1 January)",
+      "CUSTOM": "From a set day each year",
+      "start": "First day of the balance year",
+      "submit": "Save the balance year"
+    },
+    "refusal": {
+      "OWN_BALANCE_YEAR": "You can't change your own balance year; another HR colleague does it.",
+      "INVALID_DAY": "Choose a day every year has (February up to 28).",
+      "EMPLOYEE_NOT_FOUND": "We couldn't find this employee."
     }
   },
   "ent": {

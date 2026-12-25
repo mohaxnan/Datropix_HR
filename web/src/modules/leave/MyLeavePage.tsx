@@ -128,7 +128,6 @@ function MyLeaveBody({ employeeId, requestable }: { employeeId: string; requesta
         <RequestLeaveDialog
           types={offered}
           balances={balanceItems}
-          ownEmployeeId={employeeId}
           onClose={() => setRequesting(false)}
           onSubmitted={submitted}
         />

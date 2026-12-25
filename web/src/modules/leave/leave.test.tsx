@@ -108,10 +108,10 @@ describe('My leave', () => {
     });
   });
 
-  describe('the balance on the last day (T-0252 S2)', () => {
+  describe('the balance for the request dates (T-0252 S2/S3, u666-6)', () => {
     // Hired 1 Dec 2026: by Thu 7 Jan 2027 about 2.12 days of annual leave are earned; Sun 3 → Thu 7 counts 5.
-    async function askFiveDays(availability?: 'ACCRUED' | 'FULL_YEAR') {
-      const api = mockApi([], { withRequests: false });
+    async function askFiveDays(availability?: 'ACCRUED' | 'FULL_YEAR', extra: RequestHandler[] = []) {
+      const api = mockApi(extra, { withRequests: false });
       api.db.employees.find((e) => e.id === api.db.me)!.hire_date = '2026-12-01';
       api.db.annualAvailability = availability;
       const { user } = renderScreen(<MyLeavePage />, { client: api.client, locale: 'en' });
@@ -124,39 +124,35 @@ describe('My leave', () => {
       return { ...api, user, dialog };
     }
 
-    it('shows what is available by the last day and warns against that figure, not today\'s', async () => {
+    it('ACCRUED: shows the day count\'s figure earned by the last day and warns against it; the server refuses', async () => {
       const { db, user, dialog } = await askFiveDays();
-      expect(await within(dialog).findByText(/^Available from leave earned by the request's last day \(.+\): 2\.12 days$/, {}, { timeout: DAY_COUNT_DELAY_MS + 2000 })).toBeInTheDocument();
-      expect(within(dialog).getByText(/^That is more than your balance earned by the last day of the request/)).toBeInTheDocument();
+      expect(within(dialog).getByText(/^Available for this request: 2\.12 days, earned by its last day \(.+\), pending requests taken off\.$/)).toBeInTheDocument();
+      expect(within(dialog).getByText(/^That is more than your balance earned by the last day of the request, so the request will not be accepted/)).toBeInTheDocument();
       expect(within(dialog).getByText(/days available from leave earned to date$/)).toBeInTheDocument();
+      // The old hedge about the company's rule is gone: the figure is the one the server checks.
+      expect(within(dialog).queryByText(/unless/)).toBeNull();
       const before = db.requests.length;
       await user.click(within(dialog).getByRole('button', { name: 'Send request' }));
-      // ACCRUED (the default): the server refuses what will not be earned by the last day.
       expect(await within(dialog).findByText('The available balance is not enough.')).toBeInTheDocument();
       expect(db.requests).toHaveLength(before);
     });
 
-    it('lets the server accept it when the company gives the whole service year', async () => {
+    it('FULL_YEAR: shows the whole year\'s figure, no warning, and the server accepts', async () => {
       const { db, user, dialog } = await askFiveDays('FULL_YEAR');
+      expect(within(dialog).getByText(/^Available for this request: 21 days, the whole balance year of its last day \(.+\), pending requests taken off\.$/)).toBeInTheDocument();
+      expect(within(dialog).queryByText(/^That is more than/)).toBeNull();
       await user.click(within(dialog).getByRole('button', { name: 'Send request' }));
       expect(await screen.findByText('Your leave request was sent for approval.')).toBeInTheDocument();
       expect(db.requests.at(-1)).toMatchObject({ leave_type_code: 'ANNUAL', start_date: '2027-01-03', end_date: '2027-01-07', days: 5 });
     });
 
-    it('shows no last-day line when that balance cannot be read', async () => {
-      const api = mockApi(
-        [http.get('*/v1/leave/employees/:id/balances', ({ request }) => (new URL(request.url).searchParams.get('as_of') ? HttpResponse.error() : undefined))],
-        { withRequests: false },
+    it('says the balance could not be read when the day count gives none (u666-5), and warns about nothing', async () => {
+      const bare = http.get('*/v1/leave/day-count', () =>
+        HttpResponse.json({ leave_type_code: 'ANNUAL', day_count: 'WORKING', days: 5, working_days: 5, calendar_days: 5, paper_required: false }),
       );
-      const { user } = renderScreen(<MyLeavePage />, { client: api.client, locale: 'en' });
-      await user.click(await screen.findByRole('button', { name: 'Request leave' }));
-      const dialog = await screen.findByRole('dialog', { name: 'Request leave' });
-      await user.selectOptions(within(dialog).getByLabelText(/^Leave type/), 'ANNUAL');
-      await user.type(within(dialog).getByLabelText(/^From/), '2027-01-03');
-      await user.type(within(dialog).getByLabelText(/^To/), '2027-01-07');
-      expect(await within(dialog).findByText('Days counted from your balance: 5', {}, { timeout: DAY_COUNT_DELAY_MS + 2000 })).toBeInTheDocument();
-      await new Promise((resolve) => setTimeout(resolve, DAY_COUNT_DELAY_MS + 200));
-      expect(within(dialog).queryByText(/^Available from leave earned by/)).toBeNull();
+      const { dialog } = await askFiveDays(undefined, [bare]);
+      expect(within(dialog).getByText('The balance for these dates could not be read; it will be checked when the request is sent.')).toBeInTheDocument();
+      expect(within(dialog).queryByText(/^Available for this request/)).toBeNull();
       expect(within(dialog).queryByText(/^That is more than/)).toBeNull();
     });
   });
@@ -199,7 +195,12 @@ describe('HR leave balances', () => {
   });
 
   it('lists balances, adjusts one and requests on behalf', async () => {
-    const { client, db } = mockApi();
+    const counts: URL[] = [];
+    const { client, db } = mockApi([
+      http.get('*/v1/leave/day-count', ({ request }) => {
+        counts.push(new URL(request.url));
+      }),
+    ]);
     const { user } = renderScreen(<LeaveBalancesPage />, {
       client,
       locale: 'en',
@@ -228,6 +229,9 @@ describe('HR leave balances', () => {
     await user.type(form.getByLabelText(/^To/), '2027-03-08');
     const wait = { timeout: DAY_COUNT_DELAY_MS + 2000 };
     expect(await form.findByText(`Days counted from the balance of ${first.full_name_en}: 2`, {}, wait)).toBeInTheDocument();
+    // His balance for these dates, asked for him by id (T-0252, u666-6).
+    expect(form.getByText(/^Available for this request: .+, earned by its last day/)).toBeInTheDocument();
+    expect(counts.some((url) => url.searchParams.get('employee_id') === first.id)).toBe(true);
     await user.selectOptions(form.getByLabelText(/^Leave type/), 'UNPAID');
     expect(await form.findByText('Days counted: 2', {}, wait)).toBeInTheDocument();
   });

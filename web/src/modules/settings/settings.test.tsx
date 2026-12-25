@@ -243,6 +243,58 @@ describe('section page (spec 08 §2.2)', () => {
     );
   });
 
+  it('the balance year: the first day shows only for a company day, the cap only for "carry up to" (T-0252 S3)', async () => {
+    const { client, requests } = api();
+    const { user } = renderScreen(<SettingsSectionPage def={def('leave')} />, { client, locale: 'en' });
+    const year = await screen.findByRole('group', { name: 'Annual leave balance year' });
+    expect(within(year).getByRole('radio', { name: "From each employee's hire date" })).toBeChecked();
+    expect(screen.queryByRole('group', { name: 'First day of the balance year' })).toBeNull();
+    // The cap follows the year-end rule it belongs to.
+    const yearEnd = screen.getByRole('group', { name: 'The balance at the end of the balance year' });
+    expect(within(yearEnd).getByRole('radio', { name: 'Carry up to the cap, the rest lapses' })).toBeChecked();
+    expect(screen.getByRole('textbox', { name: 'Annual leave carried over (max days)' })).toBeInTheDocument();
+
+    await user.click(within(year).getByRole('radio', { name: 'From a day the company sets' }));
+    const start = screen.getByRole('group', { name: 'First day of the balance year' });
+    expect(within(start).getByRole('combobox', { name: 'Month' })).toHaveValue('1');
+    await user.selectOptions(within(start).getByRole('combobox', { name: 'Day' }), '31');
+    // February stops at 28 so the day exists every year: the day is brought within the month.
+    await user.selectOptions(within(start).getByRole('combobox', { name: 'Month' }), 'February');
+    expect(within(start).getByRole('combobox', { name: 'Day' })).toHaveValue('28');
+    expect(within(start).getAllByRole('option').filter((option) => /^\d+$/.test(option.textContent ?? ''))).toHaveLength(28);
+    await user.selectOptions(within(start).getByRole('combobox', { name: 'Month' }), 'July');
+    await user.selectOptions(within(start).getByRole('combobox', { name: 'Day' }), '1');
+    await user.click(within(yearEnd).getByRole('radio', { name: 'Carry the whole balance' }));
+    expect(screen.queryByRole('textbox', { name: 'Annual leave carried over (max days)' })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Review changes' });
+    expect(within(dialog).getByText('First day of the balance year: 1 January (default) → 1 July')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Save 3 changes' }));
+    await waitFor(() => expect(requests.some((request) => request.method === 'PATCH')).toBe(true));
+    const { changes } = requests.find((request) => request.method === 'PATCH')!.body as { changes: Array<{ key: string; value: unknown }> };
+    expect(Object.fromEntries(changes.map((change) => [change.key, change.value]))).toEqual({
+      'leave.balance_year': 'CUSTOM',
+      'leave.balance_year_start': '07-01',
+      'leave.annual_year_end': 'CARRY_ALL',
+    });
+  });
+
+  it('a first day typed for a company day is not sent once the company day is given up (T-0252 S3)', async () => {
+    const { client, requests } = api();
+    const { user } = renderScreen(<SettingsSectionPage def={def('leave')} />, { client, locale: 'en' });
+    const year = await screen.findByRole('group', { name: 'Annual leave balance year' });
+    await user.click(within(year).getByRole('radio', { name: 'From a day the company sets' }));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Month' }), 'July');
+    await user.click(within(year).getByRole('radio', { name: 'Calendar year (from 1 January)' }));
+    expect(screen.queryByRole('group', { name: 'First day of the balance year' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Save 1 change' }));
+    await waitFor(() =>
+      expect(requests.find((request) => request.method === 'PATCH')?.body).toEqual({ changes: [{ key: 'leave.balance_year', value: 'CALENDAR' }] }),
+    );
+  });
+
   it('the short absence limit says what each choice does, and 0 is no limit (T-0207)', async () => {
     const { client, requests } = api();
     const { user } = renderScreen(<SettingsSectionPage def={def('attendance')} />, { client, locale: 'en' });
