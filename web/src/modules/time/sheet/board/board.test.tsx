@@ -179,7 +179,8 @@ describe('ready for payroll', () => {
     const { user } = await openBoard(setup);
     const section = screen.getByRole('region', { name: 'Ready for payroll' });
     expect(within(section).getByText('Ready days: 0 · Days with open rows: 2')).toBeInTheDocument();
-    await user.click(within(section).getByRole('button', { name: 'Mark the days shown ready' }));
+    // The mark shows once the sheet said the reader reaches everyone.
+    await user.click(await within(section).findByRole('button', { name: 'Mark the days shown ready' }));
     expect(await within(section).findByText('Days left unmarked: 2')).toBeInTheDocument();
     expect(within(section).getByText(/^They still hold open rows on the monthly sheet\..*overtime to decide/)).toBeInTheDocument();
     expect(within(section).getByText(/^Days marked ready: \d+\./)).toBeInTheDocument();
