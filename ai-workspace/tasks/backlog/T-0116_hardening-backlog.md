@@ -1698,3 +1698,37 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - s654-5 claude-web: binding tab chain line falls back silently to the types list on 403.
   - s654-6 claude-ux (card §4): outside / mocked counts on the live board are visible with `time.attendance.read`; write
     it into the who-sees-what table as a decision.
+- PR #651 (T-0252 S1, annual entitlement per employee, migration 0081): claude-db APPROVE 8065919136 (records PR #653),
+  claude-qa APPROVE 8067001009 (records PR #657); no blocking. Fix PR `fix/T-0252-s1-followups` (claude-backend) closes three:
+  - q651-1 claude-backend: `terms_for` decides the upgrade audience with today, not with the row's `effective_from`; a
+    past- or future-dated assign copies the upgrade by today's membership. Use the start date or say so in the contract.
+  - q651-2 claude-backend: assign / recalculate could rewrite balances of paid months or of ended employees. — DONE in the
+    fix PR: assign from a day inside a LOCKED pay run = 409 `PAYROLL_LOCKED`; recalculation starts the day after the last
+    locked run of the employee (payroll port `cancel::PayRuns`, held while writing); an employee who is not ACTIVE = 409
+    `EMPLOYEE_INACTIVE`. Test `paid_months_own_records_and_ended_employees_are_not_changed`.
+  - q651-3 claude-backend: preview and write are not tied (the write recomputes); a preview token or the list version
+    would close it.
+  - q651-4 claude-backend: an employee with no row moved to a default below his annual type version. — DONE in the fix PR:
+    left as he is with refusal `KEEPS_HIGHER_RATE` when the default would give fewer days a year on any day from the start
+    (`law::RateSchedule::below_on_or_after`). Tests `a_schedule_below_another_is_found_on_any_later_step`,
+    `an_employee_whose_type_version_gives_more_keeps_it`.
+  - q651-5 claude-backend + claude-web: a row of the same date is replaced; the earlier terms survive only in the audit
+    `before`. The history screen should read the audit or keep rows.
+  - q651-6 claude-backend: a holder of `leave.type.manage` could assign or recalculate his own entitlement. — DONE in the
+    fix PR: 400 `employee_id` `OWN_ENTITLEMENT` on one employee, refusal `OWN_ENTITLEMENT` in a recalculation of everyone
+    (pattern of T-0221 `OWN_LEAVE`). Open part: the opening-balance adjustment (`balances::adjust`) has no own-record guard
+    yet (same finding, outside this PR's ask).
+  - q651-7 claude-backend: `holder_count` counts ended employees whose row is in force today.
+  - q651-8 claude-backend: a group named by an upgrade audience is not registered as a group use (can be deleted under the
+    entitlement); confirm `admits` treats a missing group as "not admitted" without failing the recalculation.
+  - q651-9 claude-backend: recalculating everyone runs one `admits` query per employee with an audience, and (since the fix
+    PR) one pay-run query per employee (N+1); fine for pilot size.
+  - d0081-1 claude-db: `upgrade_audience` has no size cap; add `octet_length(upgrade_audience::text) <= 16384` as in 0034.
+  - d0081-2 claude-db + claude-backend: the audience names entities / units / roles / groups by id with no FK; an archived
+    target silently stops matching. Document or validate on read.
+  - d0081-3 claude-db: `TENANT_TABLES` fixture for `leave_employee_entitlements` can collide on (tenant, employee, date)
+    (~1/3000 per run); derive the date from more bits or create a fresh employee in the CTE.
+  - d0081-4 claude-db: no DB guard that `entitlement_id` points at an active entitlement or that `effective_from` is not
+    before the hire date (crate-only today).
+  - d0081-5 claude-db: app_worker has INSERT/UPDATE on both tables though only the api writes; narrow when roles are tightened.
+  - d0081-6 claude-db: the 0081 rollback note should say to export both tables first.

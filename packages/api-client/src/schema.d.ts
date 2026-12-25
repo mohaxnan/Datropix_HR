@@ -9615,7 +9615,9 @@ export interface components {
         };
         /**
          * @description Give an employee an entitlement from a date on. 400 `entitlement_id` NOT_FOUND, INACTIVE or BELOW_STATUTORY_MINIMUM
-         *     (fewer days than the law gives for his service on that date); `effective_from` BEFORE_HIRE_DATE.
+         *     (fewer days than the law gives for his service on that date); `effective_from` BEFORE_HIRE_DATE; `employee_id`
+         *     OWN_ENTITLEMENT (nobody assigns his own). 409 `effective_from` PAYROLL_LOCKED (a day from that date on is in a
+         *     locked pay run) or PAYROLL_BUSY; `employee_id` EMPLOYEE_INACTIVE (no longer active).
          */
         EmployeeEntitlementInput: {
             effective_from: components["schemas"]["CivilDate"];
@@ -11597,7 +11599,7 @@ export interface components {
         LeaveEntitlementRecalculationInput: {
             /** @description The day the balances before and after are compared on; default the later of today and `effective_from`. */
             as_of?: null | components["schemas"]["CivilDate"];
-            /** @description The day the new terms start (for an employee hired later: his hire date); default today (Saudi time). */
+            /** @description The day the new terms start (for an employee hired later: his hire date; for one with a locked pay run on or after it: the day after that run); default today (Saudi time). */
             effective_from?: null | components["schemas"]["CivilDate"];
             /**
              * Format: uuid
@@ -11607,7 +11609,7 @@ export interface components {
         };
         /** @description One employee left as he is. */
         LeaveEntitlementRefusal: {
-            /** @description `BELOW_STATUTORY_MINIMUM`: the terms give fewer days than the law on the start day. */
+            /** @description `BELOW_STATUTORY_MINIMUM`: the terms give fewer days than the law on the start day. `OWN_ENTITLEMENT`: the caller's own. `KEEPS_HIGHER_RATE`: no entitlement, and the annual type version gives more than the default. */
             code: string;
             /** Format: uuid */
             employee_id: string;

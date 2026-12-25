@@ -1171,6 +1171,20 @@ impl RateSchedule {
             .map_or(0, |(_, rate)| *rate)
     }
 
+    /// Does this schedule earn fewer days a year than `other` on any day from `from` on? Both are steps, so the start
+    /// of every piece of either (and `from`) is checked (T-0252 q651-4).
+    pub fn below_on_or_after(&self, other: &RateSchedule, from: NaiveDate) -> bool {
+        std::iter::once(from)
+            .chain(
+                self.pieces
+                    .iter()
+                    .chain(&other.pieces)
+                    .map(|(day, _)| *day)
+                    .filter(|day| *day > from),
+            )
+            .any(|day| self.rate_on(day) < other.rate_on(day))
+    }
+
     /// Days earned (hundredths) from `hire_date` up to `as_of`, exclusive, as [`accrued_x100`] counts them: every
     /// day of service at its rate / 365, one integer floor at the end. For [`RateSchedule::of_accrual`] the result
     /// equals [`accrued_x100`].
@@ -1221,6 +1235,68 @@ mod tests {
         }
         // Without entitlements, the employee schedule is the type's.
         assert_eq!(RateSchedule::of_entitlements(hire, accrual, &[]), schedule);
+    }
+
+    #[test]
+    fn a_schedule_below_another_is_found_on_any_later_step() {
+        let hire = date(2019, 3, 17);
+        let from = date(2026, 1, 1);
+        let generous_type = RateSchedule::of_accrual(
+            hire,
+            Accrual {
+                per_year: 30,
+                per_year_after: 30,
+                threshold_years: 5,
+            },
+        );
+        let law_type = RateSchedule::of_accrual(hire, annual_floor());
+        let held = |days, upgrade| {
+            RateSchedule::of_entitlements(
+                hire,
+                annual_floor(),
+                &[HeldEntitlement {
+                    from,
+                    days_per_year: days,
+                    upgrade,
+                }],
+            )
+        };
+        // 21 days (raised to the law's 30 after five years) is not below a type of 30 from day one: equal from `from`.
+        assert!(!held(21, None).below_on_or_after(&generous_type, from));
+        // A newcomer: 21 days until his fifth year is below a type of 30 from day one.
+        let newcomer = date(2025, 6, 1);
+        let generous_for_newcomer = RateSchedule::of_accrual(
+            newcomer,
+            Accrual {
+                per_year: 30,
+                per_year_after: 30,
+                threshold_years: 5,
+            },
+        );
+        let default_for_newcomer = RateSchedule::of_entitlements(
+            newcomer,
+            annual_floor(),
+            &[HeldEntitlement {
+                from,
+                days_per_year: 21,
+                upgrade: None,
+            }],
+        );
+        assert!(default_for_newcomer.below_on_or_after(&generous_for_newcomer, from));
+        // 26 days (raised to the law's 30 after five years) is never below the law's type.
+        assert!(!held(26, None).below_on_or_after(&law_type, from));
+        // Before `from` does not count: the type's earlier days are not compared.
+        assert!(!held(35, None).below_on_or_after(&generous_type, from));
+        // A later step of the other is found: 40 a year against a type that rises to 45 after ten years.
+        let rising_type = RateSchedule::of_accrual(
+            hire,
+            Accrual {
+                per_year: 30,
+                per_year_after: 45,
+                threshold_years: 10,
+            },
+        );
+        assert!(held(40, None).below_on_or_after(&rising_type, from));
     }
 
     #[test]
