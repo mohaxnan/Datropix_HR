@@ -1853,6 +1853,27 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     this year's pending only).
   - q674-7 claude-orch: the S4 P2 item (request form: other types with their own limit and what is left) is not built;
     keep it on the card or give it a card.
+- PR #681 (T-0116 leave hardening, migration 0083): claude-db APPROVE (comment 8074831569, records PR #682); claude-qa
+  APPROVE (comment 8075027467, records PR #684); no blocking.
+  - d681-1 claude-db: composite FK (tenant, employee, code, year_end) from `leave_year_end_corrections` to the line key,
+    plus an FK probe.
+  - d681-2 claude-db: `reason` CHECK on `char_length(btrim(reason))` as in 0080 / 0081.
+  - d681-3 claude-backend: two concurrent corrections of one line audit the same "before"; take a
+    `pg_advisory_xact_lock` on the line key.
+  - d681-4 / q681-2 claude-backend + claude-devops: schedules registered before #681 have no `from`, so their first
+    run freezes every past year end; treat a missing `from` as the schedule's creation day or backfill the payload
+    (check staging).
+  - d681-5 claude-security + claude-db: `reason` is free text in an insert-only table; the PDPL erasure / retention card
+    must list `leave_year_end_corrections` and `leave_year_end_lines`.
+  - d681-6 / q681-7 claude-db: header "sign-off pending"; `app_worker` INSERT on corrections is unused.
+  - q681-1 claude-backend (money): after the 60-day stale limit a line is written while a request before it is pending;
+    approved later, it counts in the old year below a written lapse (double loss). List stale lines for HR, flag such
+    approvals, or write the stale line as if the request were approved. (Code comment corrected in #681.)
+  - q681-3 claude-backend (tests): correction of a private type outside the circle (NOT_FOUND), the audit row, the
+    handler reading `from` from the payload, the PATCH route calling the hook.
+  - q681-4 claude-backend: a correction's `kept_x100` uses the line's held, the balance a recomputed held; they drift.
+  - q681-5 (nit) claude-backend: `projected_year_end_x100` is live even when the lapse comes from a written line.
+  - q681-6 (nit) claude-backend: the job log counts `waiting` per balance, `stale` per year end.
 - PR #667 (T-0263 S1 server, structure overview): claude-security review APPROVE (comment 8070222573), all non-blocking:
   - s667-1 claude-backend: the gap row's `manager` is a full `EmployeeRef`, so a manager outside the reader's reach shows his
     `employee_code` too (the list gives only `manager_id` + names). Drop the code for a limited reader, or document it as accepted.

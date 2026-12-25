@@ -707,7 +707,8 @@ pub(crate) async fn year_ends_due(
                     continue;
                 }
                 // Waits for a PENDING request that starts before it (q669-1), at most STALE_PENDING_DAYS after it
-                // (q669-8): then the line is written without it, and the request counts in its own year if approved.
+                // (q669-8): then the line is written without it. If the request is approved later it still counts in the
+                // year it starts in, below a lapse already written: HR corrects that line (d669-1; open: q681-1).
                 let waits = first_pending
                     .get(&key)
                     .is_some_and(|first| *first < end.date);
