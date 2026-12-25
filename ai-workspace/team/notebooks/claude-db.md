@@ -403,3 +403,6 @@
   Lesson: a FK ON DELETE CASCADE runs as the table owner, so revoking DELETE on a child only protects it if no role can delete the parent: check the parent's grants too.
 - 2026-12-25: signed off 0079 (self-punch: shift place FK, punch idempotency key per employee, 2 permissions; PR #636, head 3423665e), hash c60d758a6fc35954. Hardening d0079-1..4. CI isolation/rust red on Docker pull (infra) at review time.
   Lesson: an idempotency unique index must carry the actor (employee), not just the tenant, or one user's key answers another's request.
+- 2026-12-25: signed off 0080 (time_devices + punch device FK, PR #639, head c443b550), hash 3cf6a1424a3e9f17. Hardening d0080-1..6.
+  Lesson: when a gate runs in its own transaction before the write, an FK that only proves ownership (not status) leaves a
+  TOCTOU window; ask for a status re-check `FOR SHARE` inside the writing transaction.
