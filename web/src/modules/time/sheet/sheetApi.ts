@@ -1,5 +1,8 @@
 import type { ApiClient, Schemas } from '@datropix/api-client';
 import type {
+  SheetBoardActionInput,
+  SheetBoardKind,
+  SheetBoardState,
   SheetConfirmInput,
   SheetDecisionInput,
   SheetDifferenceInput,
@@ -42,6 +45,19 @@ export interface DifferenceQuery {
   status?: SheetDifferenceStatus;
   /** Days of this month only. */
   month?: string;
+  limit?: number;
+  cursor?: string;
+}
+
+/** The board's window and filters (T-0256); `from` = `to` for one day. */
+export interface BoardQuery {
+  from?: string;
+  to?: string;
+  kind?: SheetBoardKind;
+  state?: SheetBoardState;
+  org_unit_id?: string;
+  employee_id?: string;
+  q?: string;
   limit?: number;
   cursor?: string;
 }
@@ -112,6 +128,21 @@ export const sheetApi = {
   /** An ADDED difference to another salary, or settled outside payroll (T-0231 slice 2); `expected_month` = the `added_to_month` shown. */
   moveDifference: (client: ApiClient, id: string, body: Schemas['SheetDifferenceMoveInput']) =>
     client.POST('/v1/time/sheet-differences/{difference_id}/move', { params: { path: { difference_id: id } }, body }),
+  /** The daily issues board (T-0256): the issues of a day or a range, the counts per kind and state. */
+  board: (client: ApiClient, key: SheetKey, query: BoardQuery = {}) =>
+    client.GET('/v1/time/sheets/{legal_entity_id}/{month}/board', {
+      params: { path: path(key), query: compact({ limit: SHEET_PAGE_SIZE, ...query }) },
+    }),
+  /** APPLY / WAIVE / UNDO on 1–200 issues: always 200 with a result per issue (409 on a confirmed sheet). */
+  boardAct: (client: ApiClient, key: SheetKey, body: SheetBoardActionInput) =>
+    client.POST('/v1/time/sheets/{legal_entity_id}/{month}/board/actions', { params: { path: path(key) }, body }),
+  readyDays: (client: ApiClient, key: SheetKey) =>
+    client.GET('/v1/time/sheets/{legal_entity_id}/{month}/ready-days', { params: { path: path(key) } }),
+  /** Marks the days of the range that hold no open row; the others come back in `skipped`. */
+  markReady: (client: ApiClient, key: SheetKey, from: string, to: string) =>
+    client.POST('/v1/time/sheets/{legal_entity_id}/{month}/ready-days', { params: { path: path(key) }, body: { from, to } }),
+  clearReady: (client: ApiClient, key: SheetKey, from: string, to: string) =>
+    client.DELETE('/v1/time/sheets/{legal_entity_id}/{month}/ready-days', { params: { path: path(key), query: { from, to } } }),
   /** The caller's own month: the person comes from the session. */
   myMonth: (client: ApiClient, month: string) => client.GET('/v1/me/attendance-months/{month}', { params: { path: { month } } }),
 };

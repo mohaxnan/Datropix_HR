@@ -36,7 +36,7 @@ import { type TimeDb, computeDay, notChecked } from './timeHandlers';
  */
 
 type Ref = SheetItem['employee'];
-type DecidableType = Exclude<SheetItemType, 'CORRECTION_PENDING' | 'LEAVE_PENDING'>;
+export type DecidableType = Exclude<SheetItemType, 'CORRECTION_PENDING' | 'LEAVE_PENDING'>;
 
 interface StoredDecision {
   id: string;
@@ -98,6 +98,10 @@ export interface SheetDb {
   /** An ADDED difference a payslip holds, by id: what a move answers (T-0231 slice 2). */
   heldDifferences?: Map<string, 'IN_RUN' | 'ALREADY_PAID'>;
   tooManyRows: boolean;
+  /** Days marked ready for payroll (T-0256), by `entity|month`: date → when. */
+  readyMarks: Map<string, Map<string, string>>;
+  /** The caller has no `time.sheet.manage` over the people (T-0256 board): rows carry no actions, actions are OUT_OF_REACH. */
+  boardViewOnly: boolean;
   now: () => string;
   seq: number;
 }
@@ -133,6 +137,8 @@ export function createSheetDb(time: TimeDb, { owner = false, seed = false }: { o
     narrowReach: false,
     payrollBusy: false,
     tooManyRows: false,
+    readyMarks: new Map(),
+    boardViewOnly: false,
     now: () => new Date().toISOString(),
     seq: 0,
   };
@@ -227,7 +233,7 @@ function seedCases(db: SheetDb) {
 const isWorkday = (date: string) => [1, 2, 3, 4, 7].includes(isoWeekday(date));
 const uuid = (prefix: string, n: number) => `${prefix}-0000-4000-8000-${n.toString(16).padStart(12, '0')}`;
 
-const refOf = (employee: Employee): Ref => ({
+export const refOf = (employee: Employee): Ref => ({
   id: employee.id,
   employee_code: employee.employee_code,
   full_name_ar: employee.full_name_ar,
@@ -236,7 +242,7 @@ const refOf = (employee: Employee): Ref => ({
 
 // --- errors --------------------------------------------------------------------------------------
 
-class Refused extends Error {
+export class Refused extends Error {
   readonly status: number;
   readonly code: string;
   readonly details: Array<{ field: string; code: string }>;
@@ -248,7 +254,7 @@ class Refused extends Error {
   }
 }
 
-async function guard(run: () => Response | Promise<Response>): Promise<Response> {
+export async function guard(run: () => Response | Promise<Response>): Promise<Response> {
   try {
     return await run();
   } catch (error) {
@@ -281,7 +287,7 @@ function errorOf(code: SheetRefusalCode): Refused {
 
 // --- the sheet -----------------------------------------------------------------------------------
 
-interface Scope {
+export interface Scope {
   key: string;
   entity: string;
   month: string;
@@ -291,7 +297,7 @@ interface Scope {
   people: Employee[];
 }
 
-function scopeOf(db: SheetDb, entity: string, month: string): Scope {
+export function scopeOf(db: SheetDb, entity: string, month: string): Scope {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new Refused(400, 'VALIDATION_FAILED', [{ field: 'month', code: 'INVALID_FORMAT' }]);
   if (month > db.time.today.slice(0, 7)) throw new Refused(400, 'VALIDATION_FAILED', [{ field: 'month', code: 'IN_THE_FUTURE' }]);
   if (!db.time.employees.some((employee) => employee.legal_entity_id === entity)) throw new Refused(404, 'NOT_FOUND');
@@ -310,7 +316,7 @@ function scopeOf(db: SheetDb, entity: string, month: string): Scope {
   return { key: `${entity}|${month}`, entity, month, from, to, computedTo: last < from ? null : last, people };
 }
 
-interface Day {
+export interface Day {
   date: string;
   status: SheetItem['day_status'];
   scheduled: boolean;
@@ -335,7 +341,7 @@ const DAY_END = 17 * 60;
 /** Minutes after the end of the day that count as overtime in the mock. */
 const OVERTIME_FROM = 30;
 
-function dayOf(db: SheetDb, employee: Employee, date: string): Day {
+export function dayOf(db: SheetDb, employee: Employee, date: string): Day {
   const noPattern = db.noPattern.has(`${employee.id}|${date}`);
   const day = computeDay(db.time, employee, date);
   const out = day.check_out ? saudiTimeOf(day.check_out).split(':').map(Number) : null;
@@ -379,7 +385,7 @@ function dayOf(db: SheetDb, employee: Employee, date: string): Day {
 }
 
 // An approved or withdrawn overtime request changes the facts: the earlier answer no longer counts (T-0207).
-const factsOf = (day: Day, type: DecidableType) =>
+export const factsOf = (day: Day, type: DecidableType) =>
   [type, day.status, day.checkIn, day.checkOut, day.late, day.early, day.short, day.overtime, day.requested ?? '-'].join('/');
 
 function daysOf(db: SheetDb, scope: Scope, employee: Employee): Day[] {
@@ -388,7 +394,7 @@ function daysOf(db: SheetDb, scope: Scope, employee: Employee): Day[] {
 }
 
 /** The kinds of rows a day has (a leave or correction that waits is not decided on its own). */
-function typesOf(day: Day): DecidableType[] {
+export function typesOf(day: Day): DecidableType[] {
   const types: DecidableType[] = [];
   if (day.noPattern) types.push('NO_PATTERN');
   if (day.status === 'ABSENT') types.push('ABSENCE');
@@ -399,7 +405,7 @@ function typesOf(day: Day): DecidableType[] {
   return types;
 }
 
-function decisionOf(db: SheetDb, scope: Scope, employee: string, date: string, item: DecidableType) {
+export function decisionOf(db: SheetDb, scope: Scope, employee: string, date: string, item: DecidableType) {
   return db.decisions.find(
     (row) => row.sheet === scope.key && row.employee === employee && row.date === date && row.item === item && !row.ended,
   );
@@ -632,7 +638,7 @@ function keyOf(facts: unknown): string {
   return `facts-${hash.toString(16)}`;
 }
 
-const versionOf = (db: SheetDb, scope: Scope) => db.records.get(scope.key)?.confirmed ?? null;
+export const versionOf = (db: SheetDb, scope: Scope) => db.records.get(scope.key)?.confirmed ?? null;
 
 /** What the page reads: the stored version of a confirmed sheet, the live one otherwise. */
 function sheetOf(db: SheetDb, scope: Scope): TimeSheet {
@@ -643,7 +649,7 @@ function sheetOf(db: SheetDb, scope: Scope): TimeSheet {
 }
 
 const peopleOf = (db: SheetDb, scope: Scope) => versionOf(db, scope)?.people ?? scope.people.map((employee) => personOf(db, scope, employee));
-const rowsOf = (db: SheetDb, scope: Scope) => versionOf(db, scope)?.items ?? scope.people.flatMap((employee) => itemsOf(db, scope, employee));
+export const rowsOf = (db: SheetDb, scope: Scope) => versionOf(db, scope)?.items ?? scope.people.flatMap((employee) => itemsOf(db, scope, employee));
 
 function mustBeOpen(db: SheetDb, scope: Scope) {
   if (versionOf(db, scope)) throw new Refused(409, 'CONFLICT', [{ field: 'month', code: 'SHEET_CONFIRMED' }]);
@@ -968,7 +974,7 @@ const ITEM_OF: Record<SheetDecisionCode, DecidableType> = {
   WAIVED: 'POLICY',
 };
 
-function check(db: SheetDb, scope: Scope, input: SheetDecisionInput, seen: Set<string>): SheetRefusalCode | null {
+export function check(db: SheetDb, scope: Scope, input: SheetDecisionInput, seen: Set<string>): SheetRefusalCode | null {
   const type = ITEM_OF[input.decision];
   const employee = scope.people.find((row) => row.id === input.employee_id);
   if (!employee) return 'NOT_FOUND';
@@ -992,7 +998,7 @@ function check(db: SheetDb, scope: Scope, input: SheetDecisionInput, seen: Set<s
   return reason !== '' && (reason.length < 3 || reason.length > 300) ? 'INVALID_REASON' : null;
 }
 
-function store(db: SheetDb, scope: Scope, input: SheetDecisionInput): string {
+export function store(db: SheetDb, scope: Scope, input: SheetDecisionInput): string {
   const item = ITEM_OF[input.decision];
   const earlier = decisionOf(db, scope, input.employee_id, input.work_date, item);
   if (earlier) earlier.ended = true;
@@ -1016,7 +1022,7 @@ function store(db: SheetDb, scope: Scope, input: SheetDecisionInput): string {
 
 // --- handlers ------------------------------------------------------------------------------------
 
-function paged<T>(items: T[], url: URL) {
+export function paged<T>(items: T[], url: URL) {
   const limit = Math.min(Number(url.searchParams.get('limit') ?? 50) || 50, 200);
   const offset = Number(url.searchParams.get('cursor') ?? 0) || 0;
   const has_more = offset + limit < items.length;
