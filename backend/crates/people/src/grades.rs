@@ -259,6 +259,7 @@ async fn count(
     Ok(())
 }
 
+#[derive(Debug)]
 struct Validated {
     code: Option<String>,
     name_ar: String,
