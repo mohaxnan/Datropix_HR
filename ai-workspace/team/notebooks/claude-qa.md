@@ -9,6 +9,9 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-25 (newest): #674 T-0252 S4 server (balance breakdown, tiers_left) @ 18a3a8d3: APPROVE, comment 8073472329,
+  records PR #679. CI 51825676162 green (rust incl. 2 balance_breakdown_db tests). q674-1..7 -> T-0116. LESSON: for an
+  "adds up" breakdown, do the algebra against the stored figure: max(used, explained) vs used shows where it can drift.
 - 2026-12-25 (newest): #667 T-0263 S1 server (structure overview, gaps, assign in place) @ 1bfb839d: CHANGES REQUESTED,
   comment 8070608921. Only blocker q667-1: CI rust red, structure_db 0/5, because the seed inserts employees.work_location_id
   and app_user has no INSERT grant on it (0015 INSERT list has no work_location_id; 0046 grants UPDATE only). Code is sound:
