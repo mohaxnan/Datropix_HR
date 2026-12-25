@@ -97,11 +97,13 @@ export function createJobDb(employees: readonly Employee[], today: string): JobD
 let sequence = 0;
 const newId = (group: string) => `${group}-0000-4000-8000-${String(++sequence).padStart(12, '0')}`;
 
-export function createJobHandlers(people: PeopleDb): RequestHandler[] {
+/**
+ * The rules of one dated change (`people::employment_changes::create`): why it is refused, and making it.
+ * Shared by the file's own change and the structure assignment (T-0263), as on the server.
+ */
+export function createJobEngine(people: PeopleDb) {
   const db = people.job;
   const find = (id: unknown) => people.employees.find((e) => e.id === id);
-  const counted = (change: EmploymentChange): EmploymentChange => ({ ...change, ...fileCounts(people.files, 'employment_change_paper', change.id) });
-  const notFound = () => errorBody(404, 'NOT_FOUND');
   const conflict = (field: string, code: string) => errorBody(409, 'CONFLICT', [{ field, code }]);
   const valueOf = (employee: Employee, field: EmploymentField) =>
     field === 'WORK_LOCATION' ? (db.places.get(employee.id) ?? null) : employee[KEY[field] as 'org_unit_id' | 'position_id' | 'manager_id'];
@@ -168,6 +170,41 @@ export function createJobHandlers(people: PeopleDb): RequestHandler[] {
     return null;
   }
 
+  /** Makes a change that passed `refusal`: done at once up to today, else it waits. */
+  function create(employee: Employee, input: EmploymentChangeInput): EmploymentChange {
+    const now = new Date().toISOString();
+    const atOnce = input.effective_date <= people.today;
+    const change: EmploymentChange = {
+      id: newId('0e500000'),
+      employee: ref(employee),
+      effective_date: input.effective_date,
+      reason: input.reason,
+      requested_by: people.employees[0] ? ref(people.employees[0]) : null,
+      created_at: now,
+      applied_at: atOnce ? now : null,
+      cancelled_at: null,
+      failure_code: null,
+      status: atOnce ? 'APPLIED' : 'SCHEDULED',
+      changes: input.changes.map(({ field, value }) => {
+        const before = valueOf(employee, field);
+        return { field, before, before_name: nameOf(field, before), after: value, after_name: nameOf(field, value) };
+      }),
+    };
+    db.changes.push(change);
+    if (atOnce) apply(employee, change);
+    return change;
+  }
+
+  return { find, valueOf, refusal, create };
+}
+
+export function createJobHandlers(people: PeopleDb): RequestHandler[] {
+  const db = people.job;
+  const { find, valueOf, refusal, create } = createJobEngine(people);
+  const counted = (change: EmploymentChange): EmploymentChange => ({ ...change, ...fileCounts(people.files, 'employment_change_paper', change.id) });
+  const notFound = () => errorBody(404, 'NOT_FOUND');
+  const conflict = (field: string, code: string) => errorBody(409, 'CONFLICT', [{ field, code }]);
+
   return [
     http.get('*/v1/people/employment-changes', ({ request }) => {
       const url = new URL(request.url);
@@ -200,27 +237,7 @@ export function createJobHandlers(people: PeopleDb): RequestHandler[] {
       const input = (await request.json()) as EmploymentChangeInput;
       const refused = refusal(employee, input);
       if (refused) return refused;
-      const now = new Date().toISOString();
-      const atOnce = input.effective_date <= people.today;
-      const change: EmploymentChange = {
-        id: newId('0e500000'),
-        employee: ref(employee),
-        effective_date: input.effective_date,
-        reason: input.reason,
-        requested_by: people.employees[0] ? ref(people.employees[0]) : null,
-        created_at: now,
-        applied_at: atOnce ? now : null,
-        cancelled_at: null,
-        failure_code: null,
-        status: atOnce ? 'APPLIED' : 'SCHEDULED',
-        changes: input.changes.map(({ field, value }) => {
-          const before = valueOf(employee, field);
-          return { field, before, before_name: nameOf(field, before), after: value, after_name: nameOf(field, value) };
-        }),
-      };
-      db.changes.push(change);
-      if (atOnce) apply(employee, change);
-      return HttpResponse.json(change, { status: 201 });
+      return HttpResponse.json(create(employee, input), { status: 201 });
     }),
     http.post('*/v1/people/employees/:id/employment-changes/:change/cancel', ({ params }) => {
       const change = db.changes.find((c) => c.id === params.change && c.employee.id === params.id);

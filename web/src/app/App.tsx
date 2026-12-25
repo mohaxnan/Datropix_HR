@@ -40,6 +40,12 @@ const DraftRoutePage = lazy(() =>
 const OrgChartPage = lazy(() =>
   import('@/modules/people/OrgChartPage').then((module) => ({ default: module.OrgChartPage })),
 );
+const StructurePage = lazy(() =>
+  import('@/modules/people/structure/StructurePage').then((module) => ({ default: module.StructurePage })),
+);
+const StructureGapPage = lazy(() =>
+  import('@/modules/people/structure/StructureGapPage').then((module) => ({ default: module.StructureGapPage })),
+);
 const PositionsPage = lazy(() =>
   import('@/modules/people/PositionsPage').then((module) => ({ default: module.PositionsPage })),
 );
@@ -259,6 +265,8 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/people/employees': EmployeesPage,
   '/people/employee-drafts': DraftListPage,
   '/people/org': OrgChartPage,
+  '/people/structure': StructurePage,
+  '/people/structure/gaps': StructureGapPage,
   '/people/positions': PositionsPage,
   '/people/job-changes': JobChangesPage,
   '/people/work-locations': WorkLocationsPage,
