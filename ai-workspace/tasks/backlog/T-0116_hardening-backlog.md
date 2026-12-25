@@ -1565,7 +1565,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     first bind on the logout route, consider "first bind only within N hours of the mode turned on / a release".
   - s639-5 claude-backend + claude-web: S3-10 not built: no limit on binding requests (unlimited create / withdraw) and no
     warning when the `time.device_binding` chain auto-approves; 3 requests a day per employee (409 / 429), the W1 chain
-    editor warns on AUTO_APPROVE for this type (or the engine refuses it).
+    editor warns on AUTO_APPROVE for this type (or the engine refuses it). — web part DONE in #664 (chain editor, paths tab
+    and binding tab warn; `approvesWithoutPerson`); the 3-a-day request limit stays open for claude-backend.
   - s639-6 claude-backend + claude-orch: the release reason is kept on the frozen row only, the release audit carries ids
     only; audit `reason_given: true` (never the text). Card S3-7 wording updated in #646.
   - s639-7 claude-backend: every `MOBILE_APP` request opens a tenant transaction and loads the settings even with mode OFF;
@@ -1637,7 +1638,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     self case.
   - u645-11 claude-web: empty `requestable_types` hides the request button with no explanation.
   - u645-12 claude-web: time-sheet `RecordLeave` calls `requestableTypes(list)` without the employee's gender
-    (maternity / Iddah offered for a man; the server refuses NOT_ELIGIBLE).
+    (maternity / Iddah offered for a man; the server refuses NOT_ELIGIBLE). — DONE in #664 (`typesForEmployee`, gender from
+    the employee record).
   - u645-13 claude-web: `privateDenied` only when the current version is private (server: any version); unused key
     `approval.eventDate`.
 - PR #648 (T-0242 W2, employee punch card web, merged c4bbaa2d): claude-security review 6507066023 APPROVE, claude-ux
@@ -1659,7 +1661,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     W2 is not "done" in the card Evidence until it lands.
   - u648-9 claude-devops: = s648-1 (`Permissions-Policy: geolocation=(self)`).
   - u648-10 claude-backend + claude-web (A3): `privacy.contact` empty → `contactFallback`; require a privacy contact
-    before self-punch can be switched on (IR 4(1)(a)), or warn in the settings (spec ux/18 §5.2).
+    before self-punch can be switched on (IR 4(1)(a)), or warn in the settings (spec ux/18 §5.2). — web warning DONE in #664
+    (`privacyContactMissing`); a server-side requirement stays open for claude-backend if wanted.
   - u648-11 claude-web: after a 429 nothing is announced when the 60 s pause ends; announce «تقدر تحاول الآن» or show the
     seconds left.
   - s648-1 claude-devops (W2-3, H): no `Permissions-Policy: geolocation=(self)` header anywhere (web server / reverse
@@ -1677,8 +1680,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     answers STALE_POSITION and the retry reads a fresh one. Copy could say "we read your location again".
 - PR #654 (T-0242 W3, HR punch views + phones web): claude-security review 6507626288 APPROVE (records PR #655),
   claude-ux review 6507639309 APPROVE (records PR #656); no blocking. u654-1 (label in name) fixed in the PR. Open:
-  - u654-2 claude-web: S3-10 `chainAuto` warning on the binding tab; must land before the phone app goes live.
-  - u654-3 claude-web: warn when `privacy.contact` is empty while self-punch is on (= u648-10).
+  - u654-2 claude-web: S3-10 `chainAuto` warning on the binding tab; must land before the phone app goes live. — DONE in #664.
+  - u654-3 claude-web: warn when `privacy.contact` is empty while self-punch is on (= u648-10). — DONE in #664.
   - u654-4 / u654-5 claude-web: board tiles for outside / mocked borrow the late / absent icons and count punches while
     the other tiles count employees; own icons, and say "punches".
   - u654-6 claude-web + claude-ux: «{{date}}: العدد {{n}}» → Arabic plural forms; English needs a noun.
@@ -1698,3 +1701,24 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - s654-5 claude-web: binding tab chain line falls back silently to the types list on 403.
   - s654-6 claude-ux (card §4): outside / mocked counts on the live board are visible with `time.attendance.read`; write
     it into the who-sees-what table as a decision.
+- PR #659 (T-0252 S1, annual entitlements web): claude-ux review APPROVE (`reports/reviews/2026-12-25_1647_claude-ux_T-0252-s1-web.md`);
+  u659-3 and u659-8 fixed in #659. Rows copied here by claude-web with the fix PR:
+  - u659-1 claude-web: `lawRaisesAtFive` missed an upgrade before 5 years below 30. — DONE in #664.
+  - u659-2 claude-web: «بعد {{years}} سنوات» wrong for 1, 2, 11+; plural keys (`upgradeLine.*`, `termsUpgrade`). — DONE in #664.
+  - u659-4 claude-web: 403 on the employee entitlement tab showed an empty panel; one "no right" line. — DONE in #664.
+  - u659-5 claude-web: «منح» ran the check before the list loaded; no submit until the list is read. — DONE in #664.
+  - u659-6 claude-web: «(مع حد نظام العمل)» → «(بعد تطبيق الحد الأدنى في نظام العمل)»; «الساري اليوم». — DONE in #664.
+  - u659-7 claude-web: `termsUpgrade` unit after the second number; `after` renamed `upgradeDays`. — DONE in #664.
+  - u659-9 claude-web: «100 موظف لن يتغيروا» → «لن يتغير استحقاقهم» (many / other). — DONE in #664.
+  - u659-10 claude-web: BELOW_STATUTORY_MINIMUM numbers from `LAW_VALUES`. — DONE in #664.
+- PR #664 (T-0116 web batch 2026-12-26): claude-ux review APPROVE (comment 8069147603, records PR #665), no blocking. Open:
+  - u664-1 claude-web + claude-backend: sheet "Record leave" without `people.employee.read` (or a failed read) hides the
+    one-gender types with no hint, and a null gender offers all; add a hint, treat null as unknown; better: claude-backend
+    returns the employee's requestable types with the balances answer.
+  - u664-2 claude-web: `chains.bindingAuto` should quote the on-screen choice labels like `moneyNote`.
+  - u664-3 claude-web: binding warnings say "at least one published path"; name the paths (as `DepartmentHeadNotice`).
+  - u664-4 claude-web: `settings.privacy_contact_missing.text` contradicts itself and is long (rewrite in the record).
+  - u664-5 claude-web: the settings page warning has no live region (review dialog repeats it; accepted).
+  - u664-6 claude-web: `refusedTitle_*` style drift (one pattern for all forms).
+  - u664-7 claude-web: `BELOW_STATUTORY_MINIMUM` years not pluralised (fine for 5).
+  - u664-8 (note): `_zero` year forms can never show. No action.
