@@ -1376,3 +1376,10 @@
   have its DB tests seed it (`ensure_setup`) — two tests failed on that. A "start date" for a schedule fits in its
   payload; no jobs API change needed. A cross-module "after settings change" hook can live in the api route (bins
   compose modules), never in tenancy.
+- 2026-12-25 T-0256 S1 (PR #687, migration 0084): the daily issues board is a *view* over the T-0149 month sheet
+  (same `records_of`, same `time_sheet_decisions`, same SHEET_DECIDE/SHEET_UNDO audit) — no second store. Sibling
+  modules in `sheet/` need `pub(super)` on read/write helpers (Line fields, check_decision, store, end_decision).
+  Bulk actions return per-row outcomes (Done/Refused + code) instead of failing the whole batch; the permission
+  matrix wants a 2xx for allowed roles, so "mark ready" skips days with open rows instead of refusing. Client
+  generation without npm install: a temporary junction to another worktree's node_modules, removed right after.
+  A migration number ahead of an open PR keeps the db gapless test red until that PR merges.

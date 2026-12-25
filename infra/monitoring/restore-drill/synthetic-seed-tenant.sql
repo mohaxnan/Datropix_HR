@@ -570,6 +570,12 @@ FROM time_sheet_decisions AS d WHERE d.tenant_id = :'tenant'::uuid;
 INSERT INTO time_sheet_exclusions (tenant_id, sheet_id, employee_id, reason, excluded_by_membership_id)
 SELECT tenant_id, sheet_id, employee_id, 'Synthetic reason', decided_by_membership_id
 FROM time_sheet_decisions WHERE tenant_id = :'tenant'::uuid ORDER BY employee_id LIMIT 1;
+-- T-0256 S1 (migration 0084): the first week of March marked ready for payroll while the sheet is open.
+INSERT INTO time_sheet_ready_days (tenant_id, sheet_id, work_date, marked_by_membership_id)
+SELECT s.tenant_id, s.id, day::date,
+       (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = s.tenant_id ORDER BY m.id LIMIT 1)
+FROM time_sheets AS s, generate_series(DATE '2026-03-01', DATE '2026-03-07', interval '1 day') AS day
+WHERE s.tenant_id = :'tenant'::uuid;
 INSERT INTO time_sheet_versions (tenant_id, sheet_id, version_no, closed_through, policy, confirmed_by_membership_id)
 SELECT s.tenant_id, s.id, 1, DATE '2026-03-31', '{"time.sheet_close_day": "MONTH_END"}',
        (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = s.tenant_id ORDER BY m.id LIMIT 1)

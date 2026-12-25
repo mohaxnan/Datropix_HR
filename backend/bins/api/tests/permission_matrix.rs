@@ -1420,6 +1420,51 @@ fn sheet_cases(fixture: &Fixture) -> Vec<Case> {
             None,
             HR,
         ),
+        // T-0256 S1: the daily board (read like the sheet; act: time.sheet.manage, row by row, so two unknown
+        // people answer 200 and store nothing) and the ready marks (time.sheet.manage covering everybody; a day
+        // with open rows is skipped, so marking answers 200 too).
+        case(
+            "GET",
+            "/v1/time/sheets/{legal_entity_id}/{month}/board",
+            "/board?from=2026-11-01&to=2026-11-07",
+            None,
+            SHEET_READERS,
+        ),
+        case(
+            "POST",
+            "/v1/time/sheets/{legal_entity_id}/{month}/board/actions",
+            "/board/actions",
+            Some(
+                json!({"action": "WAIVE", "reason": "Matrix waiver", "rows": [
+                    {"employee_id": Uuid::now_v7(), "work_date": "2026-11-01", "kind": "ABSENCE",
+                     "facts_key": "Absent.x.x.0.0.0.0"},
+                    {"employee_id": Uuid::now_v7(), "work_date": "2026-11-02", "kind": "LATE",
+                     "facts_key": "Present.x.x.0.0.0.0"}
+                ]}),
+            ),
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/time/sheets/{legal_entity_id}/{month}/ready-days",
+            "/ready-days",
+            None,
+            SHEET_READERS,
+        ),
+        case(
+            "POST",
+            "/v1/time/sheets/{legal_entity_id}/{month}/ready-days",
+            "/ready-days",
+            Some(json!({"from": "2026-11-01", "to": "2026-11-07"})),
+            HR,
+        ),
+        case(
+            "DELETE",
+            "/v1/time/sheets/{legal_entity_id}/{month}/ready-days",
+            "/ready-days?from=2026-11-01&to=2026-11-07",
+            None,
+            HR,
+        ),
     ]
 }
 
