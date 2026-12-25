@@ -1620,7 +1620,7 @@
         "emptyTitle": "Every employee has a manager",
         "top": "The person at the top of the company (such as the general manager) always shows here, because nobody manages him. That is expected and needs no fix.",
         "onlyTop": "Complete: only the top of the company is left ({{n}}), who needs no manager.",
-        "topCount": "{{n}} of them are at the top of the company and need no manager. Still to fix: {{left}}."
+        "topCount": "{{n}} of them are at the top of the company and need no manager. Still to fix: {{toFix}}."
       },
       "WITHOUT_ORG_UNIT": {
         "title": "Employees without a department",

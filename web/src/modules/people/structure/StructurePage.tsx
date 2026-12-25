@@ -116,15 +116,15 @@ function NumberTile({ label, value, href }: { label: string; value: number; href
 function ManagerGapTile({ overview }: { overview: StructureOverview }) {
   const { t } = usePeopleTranslation();
   const top = overview.without_manager_top;
-  const left = managerGapLeft(overview);
+  const toFix = managerGapLeft(overview);
   return (
     <GapTile
       count={overview.without_manager}
       label={t('structure.gap.WITHOUT_MANAGER.title')}
       href={PEOPLE_PATHS.structureGap('WITHOUT_MANAGER')}
-      clear={left === 0}
+      clear={toFix === 0}
       clearText={overview.without_manager > 0 ? t('structure.gap.WITHOUT_MANAGER.onlyTop', { n: overview.without_manager }) : undefined}
-      hint={top === undefined ? t('structure.gap.WITHOUT_MANAGER.top') : top > 0 ? t('structure.gap.WITHOUT_MANAGER.topCount', { n: top, left }) : undefined}
+      hint={top === undefined ? t('structure.gap.WITHOUT_MANAGER.top') : top > 0 ? t('structure.gap.WITHOUT_MANAGER.topCount', { n: top, toFix }) : undefined}
     />
   );
 }
