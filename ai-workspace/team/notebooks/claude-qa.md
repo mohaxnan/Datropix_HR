@@ -1564,3 +1564,9 @@
   the stale limit reopens q669-1 double loss because a late approval counts in the old year). Review
   `reports/reviews/2026-12-25_2230_claude-qa_PR681_T-0116-leave-year-ends.md`, branch records/qa-pr681. Lesson: when a fix
   adds a time limit to a guard, re-run the scenario the guard was protecting against past the limit.
+- 2026-12-26 PR #688 (T-0116 follow-ups of #681: late approval writes an automatic year-end correction, 0085) @ 478d7d86:
+  one round **APPROVE** (comment 8077915540), not merged. Evidence came from the throwaway run 51852293999: I diffed its branch
+  against the head, and the only differences were the migration rename and a notebook line. q688-1..8 → T-0116 (q688-1: a cancel
+  after a line keeps the lapse, employer side). Lesson: to check a "with vs without" correction, write the law's loop out by hand
+  (lapse is a fixed amount off the recomputed held). For rows added to a backlog file the PR also edits, append them at the end
+  of the file so the two PRs do not touch neighbouring lines and conflict.

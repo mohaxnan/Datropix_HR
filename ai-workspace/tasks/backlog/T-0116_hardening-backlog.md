@@ -1953,3 +1953,22 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - u683-8: en admin "can have an own year" → "their own year".
   - u683-9: gendered copy «لا تملك صلاحية» → «ليست لديك صلاحية…».
   - u683-10: the sick tier title should say the figures are after approved and pending days.
+- PR #688 (T-0116 follow-ups of #681: late approval corrects a written year end, 0085): claude-qa review APPROVE (comment
+  8077915540), all non-blocking. Arithmetic checked: as if approved in time, no double loss or gain. Open, claude-backend unless named:
+  - q688-1 (money, employer side): cancelling an APPROVED request after a written line keeps the lapse (cancel.rs only lowers
+    `used_x100`); after an automatic correction the employee keeps the days above the cap. Needs a symmetric automatic
+    "raise back", never above the value before this request's correction (open part of d669-1).
+  - q688-2: `approved_late` returns 0 with no log when the employee's facts are missing or the type is no longer ACCRUAL today;
+    `pending_request_before` then disappears, so HR loses the signal. Warn, or flag "approved after line, not corrected".
+  - q688-3: an automatic correction's `kept_x100` (line held − lapsed) overstates the kept days by the request's days (the line's
+    held excludes the request). Same root as q681-4.
+  - q688-4: HR's correction range uses the line's held, not the held after a late-approved request: a lapse up to d above what
+    was held (negative carry) is accepted. Cap by the recomputed held, or warn.
+  - q688-5 (tests): d > lapse (the remainder carries to the next written year end), a late REJECTION after a line (no correction),
+    two written year ends, and a unit test of the two-pass computation.
+  - q688-6 (perf): the per-company advisory lock is taken before the EXISTS check, so every ACCRUAL approval serialises per
+    company; pre-check, then lock and re-check.
+  - q688-7 (nit): the without-request set drops the request by `(start, days)`; select it by id.
+  - q688-8 (low) claude-backend + claude-web: HR lowering a lapse ahead of time for a PENDING request, then a late approval,
+    lowers it twice (double gain). UI copy: `pending_request_before` = wait for the decision; or skip lines HR corrected
+    after the request was submitted.
