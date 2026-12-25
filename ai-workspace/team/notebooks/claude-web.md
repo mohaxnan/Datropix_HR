@@ -1437,3 +1437,4 @@
 - Mock `mocks/sheetBoardHandlers.ts` on the sheet mock internals (now exported: `scopeOf`, `rowsOf`, `check`, `store`,
   `decisionOf`, `Refused`, `guard`, `paged`…); new db fields `readyMarks`, `boardViewOnly`. Wired in mockApiClient + sheetTestKit.
 - No location filter in the contract → issue `reports/issues/2026-12-26_T-0256-s2_board-location-filter.md`.
+- Review claude-ux APPROVE 8079403419 (records #698); u695-1 (`batchOf`: notApplicable vs later) and u695-5 (clear asks first) fixed; rest → T-0116.

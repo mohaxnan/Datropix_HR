@@ -7,7 +7,7 @@ import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
-import { Badge } from '@/modules/approvals/approvalsUi';
+import { Badge, FormDialog } from '@/modules/approvals/approvalsUi';
 import { TIME_PATHS } from '../../paths';
 import { sheetApi } from '../sheetApi';
 import type { SheetKey, SheetReadyChange, SheetReadyDays } from '../sheetTypes';
@@ -64,6 +64,8 @@ export function ReadyDays({
   const [current, setCurrent] = useState<SheetReadyDays | null>(null);
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [busy, setBusy] = useState(false);
+  /** u695-5: clearing asks first, naming how many marks it ends. */
+  const [asking, setAsking] = useState(false);
   const { reload } = ready;
 
   useEffect(() => {
@@ -139,6 +141,7 @@ export function ReadyDays({
   }
 
   const skipped = answer?.kind === 'marked' ? skippedDays(answer.change) : [];
+  const markedInView = shown ? shown.days.filter((day) => day.marked && day.date >= period.from && day.date <= period.to).length : 0;
 
   return (
     <section aria-labelledby="board-ready" className="mt-8 flex flex-col gap-3">
@@ -154,7 +157,7 @@ export function ReadyDays({
             <Button type="button" size="sm" className="max-sm:h-11" disabled={busy || !markable} onClick={() => void change('mark')}>
               {t('board.ready.mark')}
             </Button>
-            <Button type="button" size="sm" variant="outline" className="max-sm:h-11" disabled={busy} onClick={() => void change('clear')}>
+            <Button type="button" size="sm" variant="outline" className="max-sm:h-11" disabled={busy || markedInView === 0} onClick={() => setAsking(true)}>
               {t('board.ready.clear')}
             </Button>
           </div>
@@ -197,6 +200,23 @@ export function ReadyDays({
         </InlineMessage>
       ) : null}
       {body}
+      {asking ? (
+        <FormDialog
+          title={t('board.ready.clearTitle')}
+          description={t('board.ready.clearBody', { n: markedInView, from: dates.civil(period.from), to: dates.civil(period.to) })}
+          saving={busy}
+          failure={null}
+          hasErrors={false}
+          onClose={() => setAsking(false)}
+          onSubmit={async () => {
+            await change('clear');
+            setAsking(false);
+            return false;
+          }}
+          submitLabel={t('board.ready.clearConfirm')}
+          submitVariant="destructive"
+        />
+      ) : null}
     </section>
   );
 }

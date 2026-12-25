@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { SheetBoardIssue, SheetBoardRowResult } from '../sheetTypes';
 import {
   allowing,
+  batchOf,
   countOf,
   defaultPeriod,
   lastJudgedDay,
@@ -45,6 +46,16 @@ describe('actions', () => {
     expect(offeredActions([absence, late, decided])).toEqual(['APPLY', 'WAIVE', 'UNDO']);
     expect(allowing([absence, late, decided], 'APPLY')).toEqual([absence]);
     expect(offeredActions([issue({ actions: [] })])).toEqual([]);
+  });
+
+  it('u695-1: counts the issues an action does not apply to apart from those over the 200 of one call', () => {
+    const absences = Array.from({ length: 205 }, (_, n) => issue({ employee: { ...issue().employee, id: `e${n}` } }));
+    const late = issue({ kind: 'LATE', state: 'APPLIED', actions: ['WAIVE'] });
+    const apply = batchOf([...absences, late], 'APPLY');
+    expect(apply.sent).toHaveLength(200);
+    expect(apply.sent[0]).toBe(absences[0]);
+    expect(apply).toMatchObject({ notApplicable: 1, later: 5 });
+    expect(batchOf([late], 'WAIVE')).toMatchObject({ sent: [late], notApplicable: 0, later: 0 });
   });
 
   it('checks the reason as the server does', () => {

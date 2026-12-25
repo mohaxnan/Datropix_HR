@@ -98,6 +98,21 @@ describe('the board', () => {
     expect(await screen.findByText('Nothing waits for a decision in these days')).toBeInTheDocument();
   });
 
+  it('u695-1: says how many chosen issues an action leaves as they are', async () => {
+    const setup = setUp();
+    setup.drop(1, DAYS[2]!);
+    lateDay(setup, 2, DAYS[3]!);
+    const { user } = await openBoard(setup);
+    await user.selectOptions(screen.getByLabelText('State'), '');
+    await waitFor(() => expect(within(list()).getAllByRole('listitem')).toHaveLength(2));
+    await user.click(screen.getByRole('checkbox', { name: 'Select all rows shown' }));
+    const bar = screen.getByRole('group', { name: 'Actions on the selected rows' });
+    await user.click(within(bar).getByRole('button', { name: 'Count the absence (1)' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('«Count the absence» does not apply to 1, so they stay as they are.')).toBeInTheDocument();
+    expect(within(dialog).queryByText(/next batch/)).not.toBeInTheDocument();
+  });
+
   it('shows a decision taken on the monthly sheet, and undo there opens it again', async () => {
     const setup = setUp();
     setup.drop(1, DAYS[2]!);
@@ -193,6 +208,27 @@ describe('ready for payroll', () => {
     await user.click(show[1]!);
     expect(await screen.findByText('Nothing waits for a decision in these days')).toBeInTheDocument();
     expect(within(section).getByRole('link', { name: 'Open the monthly sheet' })).toHaveAttribute('href', TIME_PATHS.sheet(ENTITY, MONTH));
+  });
+
+  it('u695-5: removing the ready mark asks first and names how many days it clears', async () => {
+    const setup = setUp();
+    const { user } = await openBoard(setup);
+    const section = screen.getByRole('region', { name: 'Ready for payroll' });
+    const clear = await within(section).findByRole('button', { name: 'Remove the ready mark from the days shown' });
+    expect(clear).toBeDisabled();
+    await user.click(within(section).getByRole('button', { name: 'Mark the days shown ready' }));
+    const marked = setup.sheet.readyMarks.get(`${ENTITY}|${MONTH}`)!.size;
+    expect(marked).toBeGreaterThan(0);
+    await waitFor(() => expect(clear).toBeEnabled());
+    await user.click(clear);
+    const dialog = await screen.findByRole('dialog', { name: 'Remove the ready mark?' });
+    expect(within(dialog).getByText(new RegExp(`^The ready mark is removed from days: ${marked} `))).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(setup.sheet.readyMarks.get(`${ENTITY}|${MONTH}`)!.size).toBe(marked);
+    await user.click(clear);
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Remove the mark' }));
+    expect(await within(section).findByText(`Ready marks removed: ${marked}.`)).toBeInTheDocument();
+    expect(setup.sheet.readyMarks.get(`${ENTITY}|${MONTH}`)!.size).toBe(0);
   });
 
   it('a reader without reach over everyone sees a notice and no mark', async () => {

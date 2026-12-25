@@ -49,6 +49,17 @@ export function toRow(issue: SheetBoardIssue, action: SheetBoardAction): SheetBo
 /** The chosen issues that allow `action` (the server's own flags: rights, own record, confirmed sheet). */
 export const allowing = (chosen: readonly SheetBoardIssue[], action: SheetBoardAction) => chosen.filter((issue) => issue.actions.includes(action));
 
+/**
+ * What one action sends from the chosen issues (u695-1): the first 200 that allow it; `notApplicable` = chosen issues
+ * it does not apply to (they stay as they are), `later` = issues that allow it beyond the 200 of one call (they stay
+ * chosen for the next batch).
+ */
+export function batchOf(chosen: readonly SheetBoardIssue[], action: SheetBoardAction) {
+  const all = allowing(chosen, action);
+  const sent = all.slice(0, BOARD_MAX);
+  return { sent, notApplicable: chosen.length - all.length, later: all.length - sent.length };
+}
+
 /** The actions at least one chosen issue allows, in button order. */
 export const offeredActions = (chosen: readonly SheetBoardIssue[]) => BOARD_ACTIONS.filter((action) => allowing(chosen, action).length > 0);
 

@@ -671,7 +671,8 @@
       "MISSING_PUNCH": "Keep the day as present"
     },
     "bulk": {
-      "only": "«{{action}}» covers {{n}} of the chosen issues. The others do not allow it and stay as they are."
+      "notApplicable": "«{{action}}» does not apply to {{n}}, so they stay as they are.",
+      "later": "{{n}} stay selected for a next batch: 200 at a time at most."
     },
     "dialog": {
       "title": "{{action}} · chosen: {{n}}",
@@ -745,7 +746,10 @@
         "OUT_OF_REACH": "Marking days needs access to everyone on the sheet.",
         "NOT_JUDGED": "Some of these days are not over yet. Choose days that ended.",
         "SHEET_CONFIRMED": "The sheet was confirmed meanwhile, so nothing changed."
-      }
+      },
+      "clearTitle": "Remove the ready mark?",
+      "clearBody": "The ready mark is removed from days: {{n}} (from {{from}} to {{to}}). They can be marked again.",
+      "clearConfirm": "Remove the mark"
     }
   }
 }

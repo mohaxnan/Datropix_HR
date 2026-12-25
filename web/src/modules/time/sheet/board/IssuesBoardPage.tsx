@@ -30,6 +30,7 @@ import {
   type Period,
   type Refusal,
   allowing,
+  batchOf,
   countOf,
   defaultPeriod,
   isSelectable,
@@ -155,7 +156,7 @@ function Board({
   const [unit, setUnit] = useState('');
   const search = useTyped();
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
-  const [dialog, setDialog] = useState<{ action: SheetBoardAction; sent: SheetBoardIssue[]; chosen: number } | null>(null);
+  const [dialog, setDialog] = useState<{ action: SheetBoardAction; sent: SheetBoardIssue[]; notApplicable: number; later: number } | null>(null);
   const [outcome, setOutcome] = useState<LastOutcome | null>(null);
   const [confirmedNow, setConfirmedNow] = useState(false);
   const [version, setVersion] = useState(0);
@@ -216,8 +217,8 @@ function Board({
   }
 
   function open(action: SheetBoardAction, issues: readonly SheetBoardIssue[]) {
-    const sent = allowing(issues, action).slice(0, BOARD_MAX);
-    if (sent.length > 0) setDialog({ action, sent, chosen: issues.length });
+    const batch = batchOf(issues, action);
+    if (batch.sent.length > 0) setDialog({ action, ...batch });
   }
 
   function done(result: SheetBoardActionResult) {
@@ -414,7 +415,7 @@ function Board({
                 variant={index === 0 && action !== 'UNDO' ? 'default' : 'outline'}
                 onClick={() => open(action, chosen)}
               >
-                {t('chip', { label: label(action), n: allowing(chosen, action).length })}
+                {t('chip', { label: label(action), n: Math.min(allowing(chosen, action).length, BOARD_MAX) })}
               </Button>
             ))}
             <Button type="button" size="sm" variant="ghost" className="max-sm:h-11" onClick={() => setPicked(new Set())}>
@@ -428,7 +429,8 @@ function Board({
           sheetKey={sheetKey}
           action={dialog.action}
           sent={dialog.sent}
-          chosen={dialog.chosen}
+          notApplicable={dialog.notApplicable}
+          later={dialog.later}
           onClose={() => setDialog(null)}
           onDone={done}
           onConfirmed={sheetConfirmed}

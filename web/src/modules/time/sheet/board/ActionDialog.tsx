@@ -22,7 +22,8 @@ export function ActionDialog({
   sheetKey,
   action,
   sent,
-  chosen,
+  notApplicable,
+  later,
   onClose,
   onDone,
   onConfirmed,
@@ -31,8 +32,10 @@ export function ActionDialog({
   action: SheetBoardAction;
   /** The issues that allow the action (at most 200). */
   sent: readonly SheetBoardIssue[];
-  /** How many issues were chosen: more than `sent` when some do not allow the action. */
-  chosen: number;
+  /** Chosen issues the action does not apply to: they stay as they are. */
+  notApplicable: number;
+  /** Issues that allow it beyond the 200 of one call: they stay chosen for the next batch. */
+  later: number;
   onClose: () => void;
   onDone: (result: SheetBoardActionResult) => void;
   /** The sheet was confirmed meanwhile (409 SHEET_CONFIRMED). */
@@ -92,7 +95,8 @@ export function ActionDialog({
       submitLabel={name}
     >
       {one ? null : <p className="text-sm">{t('board.dialog.summary', { days, people })}</p>}
-      {sent.length < chosen ? <p className="text-sm text-muted-foreground">{t('board.bulk.only', { action: name, n: sent.length })}</p> : null}
+      {notApplicable > 0 ? <p className="text-sm text-muted-foreground">{t('board.bulk.notApplicable', { action: name, n: notApplicable })}</p> : null}
+      {later > 0 ? <p className="text-sm text-muted-foreground">{t('board.bulk.later', { n: later })}</p> : null}
       {waived.length > 0 ? (
         <InlineMessage tone="warning">
           <p>{t('board.dialog.wholeDay')}</p>
