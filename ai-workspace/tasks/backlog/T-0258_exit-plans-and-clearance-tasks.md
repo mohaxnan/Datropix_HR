@@ -47,11 +47,11 @@ the company sets and are assigned by role in the org structure, with a warning w
 - Typed payment tasks (settlement, expense, trip, ticket) that carry the amount and close with a payment reference.
 
 ### S4 — guided clearance page per leaver (added 2026-12-26; P1)
-- One page per leaver that walks HR through the clearance in steps: company assets (return each with its condition and
-  a cost, and choose to deduct that cost from the settlement), open requests, his team and place in the structure
-  (move direct reports), responsibilities he holds (reassign), open discipline cases, a bank-related authorisation step
-  shown only to the holder of that right, and a summary.
-- The summary counts what still blocks the exit and names each reason. Each step has its own right.
+- One page per leaver where HR sees everything still tied to the person and settles it before the exit: for example
+  company assets to take back (a damaged or missing asset can carry a cost that is deducted from the settlement), and
+  open items in other modules that must be closed or handed to someone else. The exact sections and their order are
+  for the card spec (claude-ux).
+- The page ends with what still blocks the exit and why. Access to each part follows the reader's rights.
 - The page is read-only once the exit case is closed or cancelled; the server refuses changes, not only the screen.
 
 ## Scope
@@ -73,7 +73,7 @@ the company sets and are assigned by role in the org structure, with a warning w
 - [ ] S2: a role that resolves to nobody (or to the leaver) is listed as a warning and the task goes to the fallback pool.
 - [ ] S2: an open additional task does not hold the settlement, an open system or own clearance task does; the same plan on two cases resolves "head of his unit" to two different people.
 - [ ] S3: "settlement paid" starts its tasks once; a payment task cannot close without a reference.
-- [ ] S4: an asset returned damaged with a cost and "deduct" set shows as a deduction line on the settlement; a closed case refuses every step change (server test); a reader without a step's right does not see that step.
+- [ ] S4: an asset returned damaged with a cost marked for deduction shows as a deduction line on the settlement; a closed case refuses every change (server test); a reader without the right for a part does not see it.
 - [ ] The existing seeded plan keeps working for companies that change nothing; isolation test and RLS for each new table.
 - [ ] Contract first, client regenerated, ar / en in step, mocks answer like the server.
 

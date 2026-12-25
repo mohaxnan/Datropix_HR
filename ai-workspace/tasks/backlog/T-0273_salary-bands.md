@@ -32,9 +32,9 @@ ranges are the company's own (outside benchmarking is an Owner decision row in S
 
 ### S2 — placing employees
 - The employee file holds a band level (dated, like the other job fields). Bulk placement from a list.
-- Four ways to start: build by hand; from a template the product ships (empty ranges); import from a spreadsheet with a
-  row-by-row error report; propose from today's payroll (groups current salaries by job and grade and suggests ranges
-  for HR to edit; nothing is saved without confirmation).
+- A company must not have to type the whole structure by hand: at least a spreadsheet import with a row-by-row error
+  report, and a proposal built from today's salaries that HR edits (nothing is saved without confirmation). Other
+  starting points are for the card spec.
 
 ### S3 — in-range view
 - Dashboard: count and list of employees below / inside / above range, by family, band, department; position in range

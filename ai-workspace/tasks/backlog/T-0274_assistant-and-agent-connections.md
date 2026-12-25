@@ -36,16 +36,16 @@ only with the employee's rights and only within the scopes he granted.
 - Threats to cover: consent phishing, redirect to a local address, acting as another user, a company mismatch, token
   theft, data volume. Rate limits and audit of every call made through a connection.
 
-### S1 — company switches and consent screen
-- Company settings: allow connections (master switch), allow read, allow write. Turning a switch off ends the matching
-  grants at once (with a confirmation).
-- Consent screen: app name, where it returns to, signed-in user, requested scopes as toggles (scopes the company does not
-  allow are shown as not available), privacy notice, deny / approve. Error states: connections off, company mismatch,
-  request expired, acting-as-someone-else refused.
+### S1 — company control and consent
+- The company decides whether outside apps may connect and what they may do (the controls follow the S0 design).
+  Narrowing that choice ends the grants it no longer allows, at once.
+- Consent: before any grant the employee sees clearly which app asks, for which account, for what access, and can refuse
+  or grant less than asked; access the company does not allow cannot be granted. Every refusal reason the S0 threat list
+  names is a clear error (layout for the card spec).
 
 ### S2 — connections list and revoke
-- Employee: his connections (app, connected at, last used, state) with disconnect.
-- Company admin: all connections with filters (current, ended), search, revoke per connection; every revoke audited.
+- Employee: sees his own connections and can disconnect any of them.
+- Company admin: sees every connection in the company and can revoke any of them; every revoke is audited.
 
 ### S3 — tool catalogue
 - A read-only page listing the tools an app may call, grouped, with a mark on write tools, and setup steps.
@@ -64,9 +64,9 @@ only with the employee's rights and only within the scopes he granted.
 
 ## Acceptance criteria
 - [ ] The Owner decision and the accepted S0 design are recorded before S1 starts.
-- [ ] S1: with "allow write" off, a write scope cannot be granted (server test, not only the screen).
+- [ ] S1: when the company does not allow write access, a write grant cannot be made (server test, not only the screen).
 - [ ] S1: an app token never does more than the employee could do himself (role × action matrix test through the connection).
-- [ ] S2: a revoked connection is refused on its next call; turning the master switch off ends every connection.
+- [ ] S2: a revoked connection is refused on its next call; switching connections off for the company ends every connection.
 - [ ] Every call made through a connection is audited with the connection id; no token value appears in logs.
 - [ ] RLS and isolation test for each new table; another company's ids give 404.
 - [ ] Contract first, client regenerated, ar / en in step, phone width, mocks answer like the server.

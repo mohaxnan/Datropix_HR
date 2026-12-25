@@ -41,7 +41,7 @@ is shared; each request kind only tells it which facts it offers.
 
 ### S2 — settings screens
 - List by request kind and state, with duplicate, switch off, switch on and delete (draft only).
-- Editor in steps: basics → who it covers → conditions → action → summary. Warn when two rows contradict each other
+- An editor that lets HR set every part of a policy and review it before saving (layout for the card spec). Warn when two rows contradict each other
   (for example amount above 500 and below 100 in one group) and when an active policy with the same scope and
   conditions already exists.
 

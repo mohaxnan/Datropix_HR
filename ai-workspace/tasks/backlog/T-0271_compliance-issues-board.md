@@ -32,8 +32,8 @@ dismisses them with a stated reason. A score per establishment shows how clean t
 
 ### S1 — issues from difference lines
 - Each difference line of T-0174 / T-0212 becomes an issue with: establishment, employee (if any), source file, issue
-  kind, severity (blocker / warning / info, from a kind catalogue the company can tune), state (open / in progress /
-  resolved / dismissed), first seen, last seen.
+  kind, a seriousness level and a lifecycle state (both defined in the card spec by claude-ux; the seriousness comes from
+  a kind catalogue the company can tune), first seen, last seen.
 - Kind catalogue as data: each kind names the recommended action (for example "correct the insured wage on the contract")
   and whether that action can be done inside our product (link to the right screen) or only at the official site (text
   only: we never act on a government site).
@@ -42,8 +42,8 @@ dismisses them with a stated reason. A score per establishment shows how clean t
 
 ### S2 — the board
 - Filters: establishment, source, kind, severity, state, department; counters per severity and state.
-- Dismiss one or many issues with one of a short fixed list of reasons (for example "not applicable", "known and accepted",
-  "already fixed at the source") plus a note; undo a dismissal. Every decision is audited.
+- Dismiss one or many issues; a dismissal always needs a reason the company can report on (reason list designed in the
+  card spec) and may carry a note; undo a dismissal. Every decision is audited.
 - Identity numbers are masked unless the reader has the right to see them (same rule as T-0174).
 
 ### S3 — follow-up
