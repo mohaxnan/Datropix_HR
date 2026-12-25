@@ -936,3 +936,8 @@
 - APPROVED @ 43d1aee0 (comment 8050451420). Audience checked on self + on-behalf after scope + s592-6 gate; cross-tenant group id = NOT_FOUND; group uses tenant-filtered; 0077 INSERT-only grant.
 - Backlog T-0116: s631-1 on-behalf NOT_ELIGIBLE membership oracle (require_group_reader first); s631-2 audience in GET types to all employees; s631-3 tests; s631-4 create race; s631-5 registry guard; s631-6 backdated version audience.
 - Lesson: an eligibility verdict is itself data — when the verdict depends on a protected attribute, the caller must hold the right to read that attribute or get one uniform answer.
+
+## 7i. 2026-12-25 — PR #636 T-0242 S2 self-punch (0079)
+- APPROVED @ 3423665e (comment 8060717791). F1 channel from session row (401 without session), F3 key per employee, bounds before DB, uniform 404 position read after the grant check, SHIFT_MANAGER_KEYS beat settings admin, d0078-1 + s632-4 done.
+- Backlog s636-1..10: distance/accuracy to Team managers (S2-14), cross-tenant position test, fuller log test, post-purge_after window, shift place without location reach, TOO_SOON, plausibility, s632-1 needs an operator kill switch, own-position route, refusal-before-403 nit.
+- Lesson: a "keep less" privacy rule is only as strong as every derived field you still publish — distance-to-office twice a day rebuilds part of the track the coordinates rule removed.
