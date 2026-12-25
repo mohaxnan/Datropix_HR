@@ -8,6 +8,7 @@ import type { FilesDb } from './filesHandlers';
 import { type GroupsDb, createGroupsDb } from './groupsHandlers';
 import { type JobDb, createJobDb } from './jobChangeHandlers';
 import { type ListMockDb, createListMockDb } from './employeeListMock';
+import type { StructureMock } from './structureHandlers';
 import { syntheticIban } from './synthetic';
 
 /**
@@ -93,6 +94,8 @@ export interface PeopleDb {
   groups: GroupsDb;
   /** The employee list's reader and saved views (T-0239). */
   list: ListMockDb;
+  /** The structure overview's reader and the assignments received (T-0263); made on first use. */
+  structure?: StructureMock;
   today: string;
 }
 

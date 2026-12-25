@@ -4552,6 +4552,92 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/structure:
+    get:
+      tags:
+        - people
+      operationId: getStructureOverview
+      responses:
+        "200":
+          description: "The structure in numbers and its gaps. Needs people.employee.read at any scope: the employee numbers count ACTIVE employees within the reader's reach (`limited`); units, work locations, positions and units without a head only for a company-wide reader (null otherwise)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StructureOverview"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/structure/gaps:
+    get:
+      tags:
+        - people
+      operationId: listStructureGap
+      parameters:
+        - name: gap
+          in: query
+          description: The gap to list.
+          required: true
+          schema:
+            type: string
+            enum:
+              - WITHOUT_MANAGER
+              - WITHOUT_ORG_UNIT
+              - WITHOUT_WORK_LOCATION
+        - name: limit
+          in: query
+          description: Page size, 1–200 (default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The ACTIVE employees of one gap within the reader's reach, by employee code. Needs people.employee.read at any scope.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StructureGapPage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/structure/assign:
+    post:
+      tags:
+        - people
+      operationId: assignStructure
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StructureAssignInput"
+        required: true
+      responses:
+        "200":
+          description: "Each employee's own dated change, as on the employee file (applied up to today, else waiting; audited), or why it was refused. Needs people.employee.write for the whole company. 400 for the whole request: `employee_ids` REQUIRED / TOO_MANY / DUPLICATE, `reason`, `effective_date` TOO_FAR_AHEAD, `value` INVALID_REFERENCE."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StructureAssignResult"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/people/team:
     get:
       tags:
@@ -21774,6 +21860,202 @@ components:
           type: string
         name_en:
           type: string
+    StructureOverview:
+      type: object
+      description: The structure in numbers. The employee numbers count ACTIVE employees within the reader's reach.
+      required:
+        - employees
+        - without_manager
+        - without_org_unit
+        - without_work_location
+        - org_units
+        - org_units_without_head
+        - work_locations
+        - positions
+        - limited
+      properties:
+        employees:
+          type: integer
+          format: int64
+          description: ACTIVE employees.
+        without_manager:
+          type: integer
+          format: int64
+          description: Without a manager, or whose manager is no longer active (as the file's own gap list).
+        without_org_unit:
+          type: integer
+          format: int64
+        without_work_location:
+          type: integer
+          format: int64
+          description: Without a work location; 0 while the company has no active work location.
+        org_units:
+          type:
+            - integer
+            - "null"
+          format: int64
+          description: Every unit; null unless the reader reads employees company-wide.
+        org_units_without_head:
+          type:
+            - integer
+            - "null"
+          format: int64
+          description: |-
+            Units whose own head cannot approve (`GET /v1/people/org-units/without-head`); null unless
+            the reader reads employees company-wide.
+        work_locations:
+          type:
+            - integer
+            - "null"
+          format: int64
+          description: ACTIVE work locations; null unless the reader reads employees company-wide.
+        positions:
+          type:
+            - integer
+            - "null"
+          format: int64
+          description: Every position; null unless the reader reads employees company-wide.
+        limited:
+          type: boolean
+          description: "True when the reader may read only some employees: the others are left out."
+    StructureGapRow:
+      type: object
+      description: An ACTIVE employee of a gap and where he is placed today.
+      required:
+        - employee
+        - hire_date
+        - org_unit
+        - position
+        - work_location
+        - manager
+      properties:
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        hire_date:
+          $ref: "#/components/schemas/CivilDate"
+        org_unit:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/OverviewName"
+        position:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/OverviewName"
+        work_location:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/OverviewName"
+        manager:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmployeeRef"
+          description: The recorded manager; in the WITHOUT_MANAGER gap he is one who is no longer active.
+    StructureGapPage:
+      type: object
+      description: A page of one gap, by employee code.
+      required:
+        - items
+        - page
+        - limited
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/StructureGapRow"
+        page:
+          $ref: "#/components/schemas/PageInfo"
+        limited:
+          type: boolean
+          description: "True when the reader may read only some employees: the others are left out."
+    StructureAssignInput:
+      type: object
+      description: The same new value for chosen employees, from a date, with a reason.
+      required:
+        - field
+        - value
+        - effective_date
+        - reason
+        - employee_ids
+      properties:
+        field:
+          $ref: "#/components/schemas/EmploymentField"
+        value:
+          type: string
+          format: uuid
+          description: The id of the unit, position, manager (employee) or work location.
+        effective_date:
+          $ref: "#/components/schemas/CivilDate"
+          description: From each employee's hire date to 366 days ahead. Up to today = done at once.
+        reason:
+          type: string
+          description: 3–500 characters; shown in each employee's history.
+        employee_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: 1–100 different employees.
+      additionalProperties: false
+    StructureAssignOutcome:
+      type: string
+      description: What became of one employee of an assignment.
+      enum:
+        - DONE
+        - REFUSED
+    StructureAssignRow:
+      type: object
+      description: One employee of an assignment.
+      required:
+        - employee_id
+        - outcome
+        - change_id
+        - change_status
+        - error_code
+        - error_field
+      properties:
+        employee_id:
+          type: string
+          format: uuid
+        outcome:
+          $ref: "#/components/schemas/StructureAssignOutcome"
+        change_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+        change_status:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmploymentChangeStatus"
+        error_code:
+          type:
+            - string
+            - "null"
+          description: |-
+            E.g. NOT_FOUND, INACTIVE, OWN_RECORD, NO_CHANGE, BEFORE_HIRE_DATE, MANAGER_CYCLE,
+            MANAGER_INACTIVE, WORK_LOCATION_ARCHIVED.
+        error_field:
+          type:
+            - string
+            - "null"
+    StructureAssignResult:
+      type: object
+      description: Every employee of an assignment, in the order asked.
+      required:
+        - items
+        - done
+        - refused
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/StructureAssignRow"
+        done:
+          type: integer
+          format: int64
+        refused:
+          type: integer
+          format: int64
     OverviewContract:
       type: object
       description: "The latest contract, without pay."

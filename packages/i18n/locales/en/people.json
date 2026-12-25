@@ -1592,5 +1592,115 @@
       "notAllowed": "This value is not accepted here.",
       "invalid": "The value is not valid."
     }
+  },
+  "structure": {
+    "title": "Structure overview",
+    "subtitle": "The organisation structure in numbers and what it is missing. Open a gap to fix it in place.",
+    "loading": "Counting the structure…",
+    "emptyTitle": "No active employees",
+    "empty": "Add employees first, then come back to see what the structure is missing.",
+    "emptyLimited": "No active employees among the people you follow.",
+    "limited": "You see the numbers of the employees you follow only. Departments, positions and work locations are counted for readers of the whole company.",
+    "limitedList": "You see the people you follow only. Assigning from here needs the right to change every employee of the company.",
+    "numbers": "The structure in numbers",
+    "number": {
+      "employees": "Active employees",
+      "org_units": "Departments",
+      "positions": "Job titles",
+      "work_locations": "Open work locations"
+    },
+    "gaps": "What the structure is missing",
+    "gapsHelp": "Each card opens what it is about: from an employee list, assign what is missing to one employee or to several at once; the departments card opens the organization chart.",
+    "clear": "Complete, nobody is missing.",
+    "toFix": "Open the list to fix it",
+    "gap": {
+      "WITHOUT_MANAGER": {
+        "title": "Employees without a manager",
+        "help": "Employees with no manager, or whose recorded manager is no longer active.",
+        "emptyTitle": "Every employee has a manager",
+        "top": "The person at the top of the company (such as the general manager) always shows here, because nobody manages him. That is expected and needs no fix."
+      },
+      "WITHOUT_ORG_UNIT": {
+        "title": "Employees without a department",
+        "help": "Employees not placed in a department yet.",
+        "emptyTitle": "Every employee is in a department"
+      },
+      "WITHOUT_WORK_LOCATION": {
+        "title": "Employees without a work location",
+        "help": "Employees with no branch or site recorded as where they work.",
+        "emptyTitle": "Every employee has a work location"
+      },
+      "UNITS_WITHOUT_HEAD": {
+        "title": "Departments without a head who can approve",
+        "hint": "Department heads are set on the organisation chart page."
+      }
+    },
+    "unknownGap": "This list is not known.",
+    "back": "Back to the structure overview",
+    "emptyGap": "Nothing to complete here now.",
+    "emptyGapLimited": "Nothing to complete among the people you follow.",
+    "caption": "Employees of this gap",
+    "col": {
+      "employee": "Employee",
+      "action": "Action"
+    },
+    "managerLeft": "{{name}} (no longer active)",
+    "choose": "Choose {{name}}",
+    "chooseAll": "Choose everyone on this page",
+    "chosenGroup": "Chosen",
+    "chosenCount": "Chosen: {{n}}",
+    "chosenFull": "At most {{max}} employees at a time.",
+    "assignChosen": "Assign {{field}} to the chosen",
+    "clearChosen": "Clear the choice",
+    "assignOne": "Assign",
+    "assignOneOf": "Assign {{field}} to {{name}}",
+    "waits": "Done on {{date}}",
+    "assign": {
+      "title": "Assign {{field}} to the chosen",
+      "titleOne": "Assign {{field}}: {{name}}",
+      "description": "Each employee gets a dated change on his file, with the same reason, as if you changed it on the file.",
+      "chosenList": "Names of the chosen",
+      "more": "and more: {{n}}",
+      "choose": "Choose…",
+      "save": "Assign",
+      "notes": "Anyone refused stays on the list with the reason; that does not stop the others.",
+      "locationsFailed": "The work locations could not be loaded. Close and try again.",
+      "error": {
+        "value": "Choose the value to assign.",
+        "INVALID_REFERENCE": "This value no longer exists. Choose another.",
+        "employees": {
+          "REQUIRED": "Choose at least one employee.",
+          "TOO_MANY": "At most 100 employees at a time.",
+          "DUPLICATE": "An employee is chosen twice. Refresh the page and choose again."
+        }
+      }
+    },
+    "refusal": {
+      "NOT_FOUND": "This employee no longer exists.",
+      "INACTIVE": "This employee's service has ended, so nothing is assigned to him.",
+      "EMPLOYEE_INACTIVE": "This employee's service had ended on that day.",
+      "OWN_RECORD": "This is your own file, and you do not change it yourself. Ask a colleague in HR.",
+      "NO_CHANGE": "That is already his value on that day, so nothing changed.",
+      "BEFORE_HIRE_DATE": "The chosen day is before his start date. Choose a day after it.",
+      "LATER_CHANGE": "His file has a later change of the same field. Choose a day after it.",
+      "ALREADY_WAITING": "He has a coming change of the same field on that day. Cancel it on his file or choose another day.",
+      "SELF": "An employee cannot be his own manager.",
+      "MANAGER_CYCLE": "The chosen manager reports to this employee, directly or through others, so he cannot manage him.",
+      "MANAGER_INACTIVE": "The chosen manager is no longer active.",
+      "WORK_LOCATION_ARCHIVED": "The chosen work location is closed.",
+      "other": "This employee could not be assigned. Open his file and change it there."
+    },
+    "outcome": {
+      "allDone": "Assigned to everyone: {{n}}.",
+      "allWaiting": "Saved for everyone ({{n}}); done on {{date}}.",
+      "noneDone": "Nobody was assigned. Refused: {{n}}.",
+      "some": "Assigned to {{done}}, refused for {{refused}}.",
+      "refusedHelp": "The refused stay on the list and chosen, so you can give them another value or fix the reason first.",
+      "refusedList": "The refused and why",
+      "doneList": "Done for",
+      "rowDone": "{{name}}: done.",
+      "rowWaits": "{{name}}: done on {{date}}.",
+      "dismiss": "Hide the result"
+    }
   }
 }

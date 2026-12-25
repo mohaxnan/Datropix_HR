@@ -1,6 +1,7 @@
 # NOTEBOOK — claude-security
 
 > Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-25 (PR #658 T-0252 S1 follow-ups: approved, not merged by me)
+> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-26 (PR #667 T-0263 S1: approved, not merged by me)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/reports/security/**`; security test files ONLY when a card assigns them to me.
@@ -17,6 +18,13 @@
   q651-6 own guard on assign / recalc one / recalc everyone pass; q651-2 locked-run refusal + clamp + inactive pass; CI
   green. s658-1..5 to T-0116 (s658-5 = balances::adjust still has no own guard). LESSON: for an own-record guard check
   the indirect paths too (does editing the list entry he holds change his balance? here no, rows copy terms).
+- **2026-12-26 PR #667 T-0263 S1 (structure overview, gaps, assign in place) @ 1bfb839d: APPROVED, no blocker**
+  (comment 8070222573; not merged by me; rust CI pending at review time). Tenant filter on every join, reach =
+  scope_of like ListReader, company facts only under is_all, assign = company-wide write + per-row
+  employment_changes::create; other-tenant id -> NOT_FOUND same as unknown. s667-1..4 to T-0116 (manager
+  employee_code in gap row; EXISTS work-location boolean; partial commit then error; 100 tx per request).
+  LESSON: for a bulk action built from a per-row call, check what the caller is told when row N fails after
+  rows 1..N-1 committed.
 - **2026-12-25 PR #646 T-0116 hardening batch @ 0b5df41d: APPROVED, no blocker** (comment 8063971928; review
   `reports/reviews/2026-12-25_claude-security_PR646_T-0116-batch.md`; not merged by me). s639-3, s631-1/2/4 pass;
   s646-1..4 to T-0116. LESSON: when a list hides a field by right, enumerate every response type that embeds the struct

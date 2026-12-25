@@ -265,3 +265,8 @@
   comment 8067887980; records PR #660. 10 non-blocking → T-0116 u659-1..10 (law-at-five hint misses early upgrade <30,
   «سنوات» plurals again, focus stays on submit after preview → double-press confirms, blank tab on 403, employee-level codes
   read as entitlement sentences in preview). Lesson: a two-step dialog that relabels the same button needs focus moved.
+- 2026-12-25 one-round review of PR #677 (T-0263 S1 web structure overview, claude-web) @ 17dc45c1 → **APPROVE (UX)**, review
+  6509486211 (--comment). 11 non-blocking → T-0116 u677-1..11 (chosen ids outlive the visible page after refresh, top-person
+  tile says "fix it" while the hint says "no fix", silent empty lookup select, no reason for readers without write, status role +
+  focus = read twice). File reports/reviews/2026-12-25_2050_claude-ux_T-0263.md. Lesson: when a list refreshes to page 1, check
+  that a "kept chosen" set is still a subset of what is on screen.

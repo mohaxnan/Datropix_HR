@@ -19,6 +19,9 @@ export const PEOPLE_PATHS = {
   /** `field` = the field that gets the focus. */
   editEmployee: (id: string, field?: 'iban' | 'id_number') => `/people/employees/${encodeURIComponent(id)}/edit${field ? `?field=${field}` : ''}`,
   org: '/people/org',
+  /** The structure in numbers and its gaps (T-0263 S1); one gap's list with `?gap=`. */
+  structure: '/people/structure',
+  structureGap: (gap: 'WITHOUT_MANAGER' | 'WITHOUT_ORG_UNIT' | 'WITHOUT_WORK_LOCATION') => `/people/structure/gaps?gap=${gap}`,
   positions: '/people/positions',
   expiring: '/people/expiring-documents',
   /** Dated changes of everybody: what is coming, what could not be done (T-0200). */

@@ -11,6 +11,8 @@
 - Work happens in a git worktree per card (`C:\dev\Datropix_HR-wt\T-XXXX`), never in `C:\dev\Datropix_HR`.
 
 ## 2. Current state of my area (true today)
+- 2026-12-25: SQL sign-off of 0082 (#669, T-0252 S3, stripped hash 6e5d7725), APPROVE, no blocker; d669-1..7; record PR #672 (`records/db-pr669`).
+  Lesson: an insert-only history table needs a planned correction path (reversal line) before go-live, or a past mistake can never be fixed by any role.
 - 2026-12-17: SQL sign-off of custody damage (#530, lands as 0059, SQL hash c602b1a4); joining work J1 to J3 with #528 in the record, branch `records/db-0059`.
   Lesson: a new payslip line must be known in four places: the half-wage room, the input check, the payslip correction and the deletion of a run.
 - 2026-12-17: SQL sign-off of #484 (0050), #496 (0051), #499 (0052), #500 (0055), no blocker; record branch `records/db-0050-0055`.
