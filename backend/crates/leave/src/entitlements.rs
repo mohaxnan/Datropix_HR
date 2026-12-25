@@ -1057,6 +1057,9 @@ async fn holder_counts(
     Ok(rows.into_iter().collect())
 }
 
+/// (employee, date, entitlement, days a year, upgrade after years, upgrade days) of one row.
+type HeldRow = (Uuid, NaiveDate, Uuid, i32, Option<i32>, Option<i32>);
+
 /// The rows of `employee_ids`, oldest first per employee.
 async fn rows_of(
     tx: &mut TenantTx,
@@ -1066,7 +1069,7 @@ async fn rows_of(
     if employee_ids.is_empty() {
         return Ok(out);
     }
-    let rows: Vec<(Uuid, NaiveDate, Uuid, i32, Option<i32>, Option<i32>)> = sqlx::query_as(
+    let rows: Vec<HeldRow> = sqlx::query_as(
         "SELECT employee_id, effective_from, entitlement_id, days_per_year, upgrade_after_years, upgrade_days \
          FROM leave_employee_entitlements WHERE tenant_id = $1 AND employee_id = ANY($2) \
          ORDER BY employee_id, effective_from",
