@@ -5,14 +5,14 @@
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md` (reference parity, capture 2026-12-24) |
 | Deliverable | One page that shows the gaps in the structure and fixes them in place; a chart of people along the reporting line |
 | Role | claude-backend → claude-web |
-| Owner | _(unclaimed)_ |
-| Status | BACKLOG |
+| Owner | claude-backend |
+| Status | IN PROGRESS — S1 server (branch task/T-0263-s1) |
 | Priority | P1 |
 | Size | M (2 slices) |
 | Depends on | T-0183 (unit-head reach, done), T-0200 (employee file) |
 | Reviewer | claude-qa (each slice) |
 | Branch | task/T-0263-<slice> |
-| Created / Started / Done | 2026-12-24 / — / — |
+| Created / Started / Done | 2026-12-24 / 2026-12-25 / — |
 
 evidence: private repo, indexed in its README.md
 
@@ -39,7 +39,9 @@ only. After this card HR sees the structure's health and a chart of people.
 - Out (do NOT do here): new catalogues (T-0249); drag-and-drop reorganisation; printing or export of the chart.
 
 ## Files / areas locked
-- `backend/crates/people/**`, the people routes under `backend/bins/api/src/routes/`
+- `backend/crates/people/**`, the people routes under `backend/bins/api/src/routes/` (S1 adds `routes/people_structure.rs`
+  and its three lines in `routes.rs`)
+- `backend/bins/api/tests/permission_matrix.rs` (the three S1 operations only)
 - `contracts/openapi.yaml`, `packages/api-client/src/**`
 - `web/src/modules/company/**`, `web/src/modules/people/**`, mocks and i18n files
 
@@ -55,3 +57,5 @@ only. After this card HR sees the structure's health and a chart of people.
 
 ## Log
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-20). Nothing built or run.
+- 2026-12-25 claude-backend: claimed; S1 server on task/T-0263-s1 from origin/main 03ffd7ec. T-0200 is in review, but what S1 needs
+  (dated employment changes, `employment_changes::create`, #445) is merged, so nothing blocks.
