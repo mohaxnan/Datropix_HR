@@ -32,6 +32,11 @@ import { type PoliciesDb, correctionPolicyCheck, createPoliciesDb, createTimePol
  */
 
 const T0 = '2026-12-01T07:00:00Z';
+
+/** The fence fields of a punch nobody checked (HR entry, file import): T-0242 S2 always sends them. */
+export function notChecked(): Pick<PunchRecord, 'verdict' | 'location' | 'distance_m' | 'accuracy_m' | 'flags'> {
+  return { verdict: 'NOT_CHECKED', location: null, distance_m: null, accuracy_m: null, flags: [] };
+}
 const pad = (n: number) => n.toString(16).padStart(12, '0');
 const uuid = (prefix: string, n: number) => `${prefix}-0000-4000-8000-${pad(n)}`;
 
@@ -170,6 +175,7 @@ function record(db: TimeDb, employee: string, at: string, direction: PunchDirect
     source,
     recorded_by_membership_id: source === 'MANUAL' ? MOCK_ME : null,
     created_at: T0,
+    ...notChecked(),
   };
   db.punches.push(punch);
   return punch;

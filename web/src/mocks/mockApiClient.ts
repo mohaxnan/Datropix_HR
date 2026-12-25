@@ -22,6 +22,7 @@ import { createLeaveDb, createLeaveHandlers } from './leaveHandlers';
 import { createLettersDb, createLettersHandlers } from './lettersHandlers';
 import { createLoansDb, createLoansHandlers, linkLoanPapers, loanGuard, seedConsents } from './loansHandlers';
 import { createMeDb, createMeHandlers } from './meHandlers';
+import { createMePunchDb, createMePunchHandlers } from './mePunchHandlers';
 import { consentNotifications, createNotificationsDb, createNotificationsHandlers, sampleNotifications } from './notificationsHandlers';
 import { createPeopleDb } from './peopleData';
 import { createPayrollDb, createPayrollHandlers, linkPayrollApprovals } from './payrollHandlers';
@@ -160,6 +161,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     ...createDisciplineHandlers(discipline),
     ...createLettersHandlers(letters),
     ...createMeHandlers(createMeDb({ people, custody, letters, discipline })),
+    ...createMePunchHandlers(createMePunchDb()),
     ...createNotificationsHandlers(createNotificationsDb([...consentNotifications(consents, people.employees[4]!), ...sampleNotifications()])),
     ...createTaskRulesHandlers(taskRules),
     ...createTasksHandlers(tasks),

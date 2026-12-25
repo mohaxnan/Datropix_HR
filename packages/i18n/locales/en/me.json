@@ -189,5 +189,114 @@
   "loans": {
     "unknown": "We could not check whether a loan of yours waits for your answer.",
     "check": "Check again"
+  },
+  "punch": {
+    "title": "Check in / out",
+    "policyLine": "Your rule: {{policy}} · {{mode}}",
+    "policyLineNoName": "Your rule: {{mode}}",
+    "modeShort": {
+      "SCHEDULE": "from today's place of work",
+      "ANY_COMPANY_LOCATION": "from inside any company location",
+      "LOCATION_GROUP": "from the places set for you",
+      "ANYWHERE": "from anywhere",
+      "BLOCKED": "self check-in not available"
+    },
+    "in": "Check in",
+    "out": "Check out",
+    "otherIn": "Forgot to check in? Check in instead",
+    "otherOut": "Forgot to check out? Check out instead",
+    "permissionHint": "Your browser will ask to read your location once, when you tap.",
+    "howWeUse": "How we use your location",
+    "places": "Places allowed for you: {{list}}",
+    "placesCount": "Places allowed for you ({{n}})",
+    "locating": "Finding your location…",
+    "sending": "Recording…",
+    "done": {
+      "IN": "Checked in at {{time}}.",
+      "OUT": "Checked out at {{time}}."
+    },
+    "verdict": {
+      "INSIDE": "Inside {{place}}",
+      "OUTSIDE": "Outside the fence",
+      "OUTSIDE_NEAR": "Outside the fence · {{distance}} from {{place}}",
+      "NOT_CHECKED": "No location"
+    },
+    "outsideNote": "Your punch counts; HR sees it as outside the fence.",
+    "flag": {
+      "OUTSIDE_FENCE": "Outside the fence",
+      "LOW_ACCURACY": "Low location accuracy",
+      "MOCKED_POSITION": "The device reported a simulated location"
+    },
+    "source": {
+      "SELF_WEB": "from the browser",
+      "SELF_MOBILE": "from the phone",
+      "MANUAL": "entered by HR",
+      "IMPORT": "from the punch-machine file"
+    },
+    "direction": {
+      "IN": "In",
+      "OUT": "Out"
+    },
+    "today": "Today's punches",
+    "todayNone": "No punches today yet.",
+    "blocked": "Self check-in is not available to you. HR records your attendance in the other ways.",
+    "webNotAllowed": "Your rule allows check-in from the phone app only, not from the browser.",
+    "loadError": "Couldn't load your check-in status.",
+    "retry": "Try again",
+    "correction": "Request a punch correction",
+    "unit": {
+      "metres_one": "{{n}} m",
+      "metres_other": "{{n}} m",
+      "km": "{{n}} km"
+    },
+    "refused": {
+      "OUTSIDE_FENCE": "You are outside the places allowed for you.",
+      "OUTSIDE_FENCE_NEAR": "You are outside the places allowed for you. Nearest: {{place}}, {{distance}} away.",
+      "NO_PLACE_TODAY": "You have no place of work today: no shift with a place and no work location on your file. Contact HR.",
+      "NO_FENCED_LOCATION": "The company has not set a fence on any location yet, so check-in is refused. Contact HR.",
+      "SELF_PUNCH_BLOCKED": "Self check-in is not available to you. HR records your attendance in the other ways.",
+      "SELF_PUNCH_OFF": "Self check-in is switched off in your company now.",
+      "CHANNEL_NOT_ALLOWED": "Your rule allows check-in from the phone app only, not from the browser.",
+      "PRIVACY_NOTICE_REQUIRED": "You need to read the privacy notice before checking in.",
+      "POSITION_REQUIRED": "We didn't get your location. Your location is required to check in yourself.",
+      "INVALID_POSITION": "The browser sent an invalid location. Try again.",
+      "LOW_ACCURACY": "Your location is not precise enough. Move near a window or outdoors, turn on Wi-Fi if you can, then try again.",
+      "STALE_POSITION": "The location reading is old or your device clock is off. Set the time to automatic, then try again.",
+      "MOCKED_POSITION": "Your device reported a simulated location (a location-changing app). Turn it off and try again.",
+      "DEVICE_NOT_BOUND": "This phone is not linked to your account. Ask to link it from the app.",
+      "DEVICE_BOUND_TO_OTHER": "This phone is linked to another account in the company. Use your own phone.",
+      "IDEMPOTENCY_KEY_REUSED": "Something clashed while sending. Try again.",
+      "rateLimited": "Too many tries in a minute. Wait a minute and try again.",
+      "network": "Check-in didn't finish because of a connection problem. Try again — it won't be recorded twice.",
+      "unknown": "Couldn't check in now. Try again; if it keeps happening, contact HR."
+    },
+    "geo": {
+      "PERMISSION_DENIED": "Your browser did not allow your location, so nothing was sent. To allow it: click the lock next to the address → \"Location\" → \"Allow\", then \"Try again\". On iPhone: Settings → Privacy → Location Services → Safari → \"While Using\".",
+      "POSITION_UNAVAILABLE": "Your device couldn't find your location now. Check that location services are on, then try again.",
+      "TIMEOUT": "Finding your location took more than 15 seconds. Move somewhere clearer and try again.",
+      "UNSUPPORTED": "Your browser can't read location. Use a recent browser (Chrome, Safari or Edge)."
+    },
+    "notice": {
+      "title": "Before your first check-in: how we use your location",
+      "updated": "The notice about your location was updated",
+      "controller": "Responsible for your data: {{company}}",
+      "what": "We read your location once, only when you tap \"Check in\" or \"Check out\". We never track it in the background.",
+      "why": "Purpose: checking your attendance at the place of work under your employment contract. If a punch is outside the work locations, we keep its coordinates to check it and prevent misuse (the employer's legitimate interest).",
+      "kept_one": "Inside a location: we keep only the location name, no coordinates. Outside: we keep the coordinates (to about 11 m) for 1 day, then delete them, unless they are tied to an open case or grievance.",
+      "kept_other": "Inside a location: we keep only the location name, no coordinates. Outside: we keep the coordinates (to about 11 m) for {{n}} days, then delete them, unless they are tied to an open case or grievance.",
+      "keptNone": "Inside a location: we keep only its name. Outside: we keep only that it was outside and the distance to the nearest location. We never keep coordinates.",
+      "who": "Only authorised HR staff of {{company}} can see them; they are stored in Saudi Arabia, protected by a dedicated permission and a log of every view.",
+      "required": "Your location is required to check in yourself. If you don't allow it you can't punch here, and HR records your attendance in the other ways.",
+      "rights": "You may see your data, get a copy, correct it and ask for its destruction. Contact: {{contact}}",
+      "contactFallback": "HR at {{company}}",
+      "dpo": "Data protection officer: {{dpo}}",
+      "ack": "I have read this",
+      "acking": "Saving…",
+      "later": "Not now",
+      "laterLine": "You need to read the privacy notice before your first check-in.",
+      "versionChanged": "The notice changed a moment ago. Please read it again.",
+      "ackError": "Your acknowledgement wasn't saved because of a connection problem. Try again.",
+      "close": "Close"
+    }
   }
 }

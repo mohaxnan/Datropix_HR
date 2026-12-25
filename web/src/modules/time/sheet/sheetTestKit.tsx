@@ -7,7 +7,7 @@ import { createMockApiClient } from '@/mocks/mockApiClient';
 import { MOCK_LEGAL_ENTITIES, createPeopleDb } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
 import { createSheetDb, createSheetHandlers } from '@/mocks/sheetHandlers';
-import { createTimeDb, createTimeHandlers } from '@/mocks/timeHandlers';
+import { createTimeDb, createTimeHandlers, notChecked } from '@/mocks/timeHandlers';
 import { SessionProvider } from '@/modules/auth/session';
 import { monthDays, monthOf, shiftMonth } from '@/modules/leave/leaveModel';
 import { testSession } from '@/test/apiStub';
@@ -51,6 +51,7 @@ export function setUp({ count = 5, punches = true, owner = false, extra = [] }: 
       recorded_by_membership_id: null,
       note: null,
       created_at: '2026-12-01T07:00:00Z',
+      ...notChecked(),
     });
   };
   if (punches) {

@@ -10,7 +10,7 @@ import { storeOvertimeRequest } from '@/mocks/overtimeRequestHandlers';
 import { DEFAULT_OVERTIME, addPolicy } from '@/mocks/timePoliciesHandlers';
 import { createPeopleDb } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
-import { createTimeDb, createTimeHandlers } from '@/mocks/timeHandlers';
+import { createTimeDb, createTimeHandlers, notChecked } from '@/mocks/timeHandlers';
 import { RequestDetailPage } from '@/modules/approvals/RequestDetailPage';
 import { SessionProvider } from '@/modules/auth/session';
 import { testSession } from '@/test/apiStub';
@@ -58,6 +58,7 @@ function setup(extra: RequestHandler[] = []) {
         source: 'MANUAL',
         recorded_by_membership_id: MOCK_ME,
         created_at: '2026-12-01T07:00:00Z',
+        ...notChecked(),
       });
     }
   };
