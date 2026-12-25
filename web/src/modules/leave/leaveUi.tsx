@@ -3,6 +3,8 @@ import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
 import { Badge, useMemberLabel, usePick } from '@/modules/approvals/approvalsUi';
+import { BalanceBreakdownRows, SickTiersLeft } from './BalanceBreakdown';
+import { breakdownOf, tiersLeftOf } from './balanceBreakdownModel';
 import { dayWords, formatDaysX100, leaveTypeLabel } from './leaveModel';
 import { leaveApi } from './leaveApi';
 import type { LeaveBalance, LeaveCancellation, LeaveStatus, LeaveType } from './leaveTypes';
@@ -68,13 +70,17 @@ export function Days({ x100, value }: { x100?: number; value?: number }) {
   return <>{t('common.days', { ...dayWords(shown) })}</>;
 }
 
-/** One card per balance: available big, then entitled / adjustments / used / pending. */
+/**
+ * One card per balance: available big, then the leave-year breakdown when the server sends one (annual, T-0252 S4) or
+ * entitled / adjustments / used / pending; a sick card also lists what is left of each pay tier.
+ */
 export function BalanceCards({ items, typeName }: { items: readonly LeaveBalance[]; typeName: (code: string) => string }) {
   const { t } = useLeaveTranslation();
   const dates = useDateFormatters();
   return (
     <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
       {items.map((balance) => {
+        const breakdown = breakdownOf(balance);
         const rows: Array<[string, number]> = [
           [balance.balance_rule === 'SICK_TIERS' ? t('balance.sickTotal') : t('balance.entitled'), balance.entitled_x100],
           [t('balance.adjustment'), balance.adjustment_x100],
@@ -90,16 +96,21 @@ export function BalanceCards({ items, typeName }: { items: readonly LeaveBalance
               <Days x100={balance.available_x100} />
             </p>
             <p className="text-xs text-muted-foreground">
-              {balance.balance_rule === 'SICK_TIERS' ? t('balance.sickAvailableHint') : t('balance.availableHint')}
+              {balance.balance_rule === 'SICK_TIERS' ? t('balance.sickAvailableHint') : breakdown ? t('breakdown.availableHint') : t('balance.availableHint')}
             </p>
-            <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
-              {rows.map(([label, value]) => (
-                <div key={label} className="contents">
-                  <dt className="text-muted-foreground">{label}</dt>
-                  <dd className="text-end tabular-nums">{formatDaysX100(value)}</dd>
-                </div>
-              ))}
-            </dl>
+            {breakdown ? (
+              <BalanceBreakdownRows breakdown={breakdown} pendingX100={balance.pending_x100} availableX100={balance.available_x100} />
+            ) : (
+              <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
+                {rows.map(([label, value]) => (
+                  <div key={label} className="contents">
+                    <dt className="text-muted-foreground">{label}</dt>
+                    <dd className="text-end tabular-nums">{formatDaysX100(value)}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+            <SickTiersLeft tiers={tiersLeftOf(balance)} />
             {balance.balance_rule === 'SICK_TIERS' ? (
               <p className="mt-2 text-xs text-muted-foreground">
                 {balance.sick_year
@@ -107,7 +118,7 @@ export function BalanceCards({ items, typeName }: { items: readonly LeaveBalance
                   : t('balance.noSickYear')}
               </p>
             ) : null}
-            {balance.not_counted ? (
+            {balance.not_counted && !breakdown ? (
               <p className="mt-2 text-xs text-muted-foreground">
                 {t('balance.notCountedWhy', { max: balance.not_counted.carry_over_max_days })}
               </p>

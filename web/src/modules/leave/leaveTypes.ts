@@ -64,3 +64,6 @@ export const LEAVE_APPROVAL_TYPE_CODE = 'leave';
  * T-0247, backend `leave::codes::PRIVATE`). Shown as «إجازة» / "Leave", never as a code.
  */
 export const PRIVATE_LEAVE_CODE = 'private';
+// T-0252 S4: the balance breakdown of an ACCRUAL balance and the pay tiers left of a sick one.
+export type LeaveBalanceBreakdown = Schemas['LeaveBalanceBreakdown'];
+export type LeaveTierLeft = Schemas['LeaveTierLeft'];

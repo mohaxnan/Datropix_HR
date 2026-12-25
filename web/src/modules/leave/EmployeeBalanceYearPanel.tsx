@@ -1,5 +1,7 @@
+import type { Schemas } from '@datropix/api-client';
 import { CalendarDaysIcon } from 'lucide-react';
 import { useId, useState } from 'react';
+import { Link } from '@/app/router';
 import { MonthDayPicker, monthDayWords } from '@/components/common/MonthDayPicker';
 import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
@@ -22,11 +24,16 @@ import {
 } from './balanceYearModel';
 import type { EntitlementEmployee } from './EmployeeEntitlementPanel';
 import { leaveApi } from './leaveApi';
-import type { BalanceYear, EmployeeBalanceYear, LeaveYearEndLine } from './leaveTypes';
+import { type YearEndRuleSetting, yearEndRuleOf } from './balanceBreakdownModel';
+import type { BalanceYear, EmployeeBalanceYear, LeaveYearEndLine, LeaveYearEndRule } from './leaveTypes';
 import { Days, leaveTdClasses, leaveThClasses, useLeaveTypes } from './leaveUi';
 import { useLeaveTranslation } from './useLeaveTranslation';
 
 const CHOICES: readonly YearChoice[] = ['COMPANY', 'JOINING_DATE', 'CALENDAR', 'CUSTOM'];
+type CompanySettings = Schemas['CompanySettingsResponse'];
+const NO_SETTINGS: CompanySettings = { settings: [] };
+/** The settings row of the year-end rule (section «الإجازات»). */
+const YEAR_END_SETTING_HREF = '/admin/settings/leave?focus=leave.annual_year_end';
 
 /** "From the hire date" / "Calendar year" / "From 1 July each year". */
 function useYearWords() {
@@ -103,7 +110,7 @@ export function EmployeeBalanceYearPanel({ employee }: { employee: EntitlementEm
       <Notice text={notice} />
       <div className="rounded-card border border-border p-4 text-sm">
         <p className="font-medium">{t('year.current', { from: dates.civil(view.year_start), to: dates.civil(yearLastDay(view)) })}</p>
-        <p className="text-muted-foreground">{t('year.next', { date: dates.civil(view.next_year_start) })}</p>
+        <YearEndRuleLine nextYearStart={view.next_year_start} />
       </div>
       <YearEndLines lines={view.lines} />
       {editing ? (
@@ -122,16 +129,56 @@ export function EmployeeBalanceYearPanel({ employee }: { employee: EntitlementEm
   );
 }
 
+/** The company's year-end rule, read from the settings when the reader may read them (else null: the line stays general). */
+function useYearEndRule(): YearEndRuleSetting | null {
+  const client = useApiClient();
+  const mayRead = usePermissions().can(PERMISSION.settingsRead);
+  const { state } = useApiLoad<CompanySettings>(
+    () => (mayRead ? client.GET('/v1/tenancy/settings') : Promise.resolve({ data: NO_SETTINGS, response: new Response() })),
+    [client, mayRead],
+  );
+  if (state.status !== 'ready') return null;
+  return yearEndRuleOf(state.data.settings);
+}
+
+/**
+ * When the next year starts and which year-end rule applies to the balance then (u675-3): named from the settings when
+ * the reader may read them, with a link to change it there; otherwise a general sentence.
+ */
+function YearEndRuleLine({ nextYearStart }: { nextYearStart: string }) {
+  const { t } = useLeaveTranslation();
+  const dates = useDateFormatters();
+  const mayRead = usePermissions().can(PERMISSION.settingsRead);
+  const setting = useYearEndRule();
+  const date = dates.civil(nextYearStart);
+  return (
+    <>
+      <p className="text-muted-foreground">
+        {setting ? t('year.nextRule', { date, rule: yearEndRuleWords(t, setting.rule, setting.capDays) }) : t('year.next', { date })}
+      </p>
+      {mayRead ? (
+        <Link href={YEAR_END_SETTING_HREF} className="mt-1 inline-flex min-h-11 items-center font-medium text-primary underline-offset-4 hover:underline sm:min-h-0">
+          {t('year.ruleLink')}
+        </Link>
+      ) : null}
+    </>
+  );
+}
+
+/** "Carry up to 30 days" / "Carry up to the cap" / "Carry the whole balance" / "Reset the balance". */
+function yearEndRuleWords(t: ReturnType<typeof useLeaveTranslation>['t'], rule: LeaveYearEndRule, capDays: number | null): string {
+  return rule === 'CARRY_UP_TO' && capDays !== null
+    ? t('year.rule.CARRY_UP_TO', { days: t('common.days', { n: capDays, count: capDays }) })
+    : t(`year.rule.${rule === 'CARRY_UP_TO' ? 'CARRY_UP_TO_CAP' : rule}`);
+}
+
 /** The written year ends, newest first: the balance history of each year end. */
 function YearEndLines({ lines }: { lines: readonly LeaveYearEndLine[] }) {
   const { t } = useLeaveTranslation();
   const dates = useDateFormatters();
   const leaveTypes = useLeaveTypes();
   if (lines.length === 0) return <p className="text-sm text-muted-foreground">{t('year.noLines')}</p>;
-  const ruleText = (line: LeaveYearEndLine) =>
-    line.rule === 'CARRY_UP_TO' && line.cap_days !== null
-      ? t('year.rule.CARRY_UP_TO', { days: t('common.days', { n: line.cap_days, count: line.cap_days }) })
-      : t(`year.rule.${line.rule === 'CARRY_UP_TO' ? 'CARRY_UP_TO_CAP' : line.rule}`);
+  const ruleText = (line: LeaveYearEndLine) => yearEndRuleWords(t, line.rule, line.cap_days);
   return (
     <TableRegion label={t('year.lines')}>
       <table className="w-full text-sm">
