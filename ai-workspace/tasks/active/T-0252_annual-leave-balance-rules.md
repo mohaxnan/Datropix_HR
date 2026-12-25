@@ -87,6 +87,10 @@ The legal minimum (21 / 30 days) can never be undercut. This card takes over T-0
   `packages/date-utils/src/monthDay.ts` + test + README/AREA rows (new), `packages/i18n/locales/{ar,en}/{common,admin,leave}.json`,
   `web/src/mocks/{leaveBalanceYearHandlers.ts (new),leaveHandlers.ts,settingsHandlers.ts,mockApiClient.ts}`,
   `web/src/test/adminFixtures.ts`; on claude-orch's dispatch `reports/issues/2026-12-17_questions-for-the-lawyer.md` (item 34).
+- S4 screen (claude-web, 2026-12-25, branch `task/T-0252-s4-web` from 6c8a342e): `web/src/modules/leave/**` (breakdown cards,
+  file balances, u675-1..3), `web/src/mocks/leaveHandlers.ts` (breakdown + tiers on the balance list),
+  `packages/i18n/locales/{ar,en}/{leave,admin}.json`; on claude-orch's dispatch `tasks/backlog/T-0116_hardening-backlog.md`
+  (rows u675-4..11, append-only).
 
 ## Acceptance criteria
 - [ ] With default settings every existing leave test is green without change.
@@ -172,3 +176,8 @@ The legal minimum (21 / 30 days) can never be undercut. This card takes over T-0
   (the carry cap shown only for CARRY_UP_TO); employee file «الإجازات» tab gains the leave year panel (view, HR edit,
   never one's own, year-end history); request dialog reads `available_x100` + `availability` from the day count (u666-6,
   also u666-5 unreadable line and u666-7 plurals); refusals OWN_BALANCE_YEAR / own INVALID_VALUE in words; lawyer item 34.
+- 2026-12-25 claude-web: S4 screen (branch `task/T-0252-s4-web` from 6c8a342e): the balance cards (own page, HR drawer, team
+  view, and new on the file «الإجازات» tab: annual + sick) show the leave-year breakdown — year, opening with its date, earned,
+  taken, booked, pending, available, the part booked in the next year, expected at year end, and the lapse line only above
+  zero — and the sick pay tiers left. u675-1 (lapse hint covers CARRY_UP_TO, no internal review wording), u675-2 (a company
+  year change moves every next year end), u675-3 (the leave year names the year-end rule, link to settings). u675-4..11 → T-0116.

@@ -28,6 +28,34 @@
     "sickYear": "Sick leave year: {{from}} to {{to}}. It began with the first sick day.",
     "noSickYear": "No sick leave year is running today. A new one starts with the next sick day."
   },
+  "breakdown": {
+    "year": "Balance year: {{from}} to {{to}}",
+    "opening": "Balance at the year start ({{date}})",
+    "earned": "Earned since the year start",
+    "taken": "Taken this year",
+    "booked": "Booked for approved leave ahead",
+    "pending": "Waiting for approval",
+    "available": "Available now",
+    "availableHint": "Available balance today",
+    "bookedNextYear": "Of the booked days, {{days}} fall in the next balance year (from {{date}}).",
+    "projected": "Expected at the year end ({{date}})",
+    "projectedHint": "Everything earned by the year end, less the approved and pending leave that starts this year, before the year-end rule applies.",
+    "lapse": "{{days}} may lapse at the year end under the company's year-end rule, unless used in leave that starts by {{date}}."
+  },
+  "tiers": {
+    "title": "Left in each pay tier",
+    "full": "Full pay",
+    "part": "{{percent}}% of pay",
+    "none": "Unpaid",
+    "left": "{{left}} of {{total}}"
+  },
+  "fileBalances": {
+    "title": "Leave balances",
+    "denied": "You don't have access to this employee's leave balances.",
+    "emptyTitle": "No balances",
+    "empty": "No annual or sick leave balance has been calculated for this employee yet.",
+    "otherTypes": "Every other leave type has its own limit; what is left of it shows in the leave request form."
+  },
   "my": {
     "title": "My leave",
     "subtitle": "Your balance of each type, and your requests with their status.",
@@ -559,7 +587,9 @@
       "CUSTOM": "from {{date}} each year"
     },
     "current": "Current year: {{from}} to {{to}}",
-    "next": "The next year starts on {{date}}; the year-end rule applies to the balance then.",
+    "next": "The next year starts on {{date}}; the year-end rule set in the company settings then applies to the balance.",
+    "nextRule": "The next year starts on {{date}}; the year-end rule then applies to the balance: {{rule}}.",
+    "ruleLink": "Change the year-end rule in settings",
     "edit": "Change the balance year",
     "denied": "You don't have access to this employee's balance year.",
     "notAvailable": "The balance year is not available for this employee.",
@@ -584,7 +614,7 @@
     },
     "form": {
       "title": "Balance year of {{name}}",
-      "description": "The day this employee's annual leave balance year starts. Year ends already recorded stay as they are; the new year counts after the last of them.",
+      "description": "The day this employee's annual leave balance year starts. Year ends already recorded stay as they are. After the change, the employee's current year ends on the first day of the new year, and the year-end rule applies then.",
       "legend": "Balance year",
       "COMPANY": "The company's year ({{rule}})",
       "JOINING_DATE": "From the hire date",

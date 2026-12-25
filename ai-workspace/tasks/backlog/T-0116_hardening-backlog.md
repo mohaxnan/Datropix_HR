@@ -1875,3 +1875,17 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - u677-8: the gap list's loading state has no label; the reload after assigning drops pages already loaded.
   - u677-10: phone width: 6–7 columns, the row's assign button only by sideways scroll; 16 px checkboxes pass 2.5.8 only by spacing.
   - u677-11: English terms drift ("Job titles" vs "Positions", "organisation" vs "Organization").
+- PR #675 (T-0252 S3 web, balance year): claude-ux review APPROVE (comment 8072532366, records #676), all non-blocking.
+  u675-1..3 fixed in the S4 screen PR (branch `task/T-0252-s4-web`); u675-2's "show the resulting next start date in the dialog
+  before saving" is not done (needs the server's year cut or a client copy of it). Open, claude-web:
+  - u675-4: on an inactive file the «تغيير سنة الرصيد» button disappears with no reason; add «لا تتغير سنة الرصيد لموظف ليس على رأس العمل.»
+  - u675-5: `year.refusal.OWN_BALANCE_YEAR` assumes another HR colleague exists; use «… يغيّرها مستخدم آخر لديه صلاحية إدارة الإجازات.»
+  - u675-6: MonthDayPicker's February line is a plain `<p>`; give it an id and add it to the day select's `aria-describedby`.
+  - u675-7: the hints of the two dependent setting rows say «يظهر عند اختيار …» (seen only when already shown); use «يُستخدم مع «…»» or drop it.
+  - u675-8: the request dialog shows two balance figures (earned today under the type, for this request under the dates); once the
+    dates line shows, hide the top one or make it quieter.
+  - u675-9: the year-end history's first column «بداية السنة الجديدة» sits under «سجل نهايات السنة»; rename the column
+    («نهاية السنة (بداية الجديدة)») or explain under the caption.
+  - u675-10: the leave-year not-found state repeats the heading as its title; use the description alone or another title.
+  - u675-11: gendered copy: `year.form.JOINING_DATE` «من تاريخ تعيينه» → «من تاريخ التعيين»; en "his" in `year.form.description`
+    (done in S4) and in the JSDoc-facing strings → "the employee's".
