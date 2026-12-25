@@ -5,6 +5,14 @@
 //! Adding a use = one [`GroupUseKind`] value + one block in [`uses_of`] that reads that module's
 //! public interface. The module that stores the setting also locks the group while it saves it
 //! (`approvals::org::OrgDirectory::lock_groups`), so a delete never races a new use.
+//!
+//! A module that depends on `people` (so `people` cannot call it) brings its uses through the port
+//! [`GroupUseSource`], registered once at start-up by the composition root ([`register`]; leave
+//! types, T-0248).
+
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::{Arc, PoisonError, RwLock};
 
 use db::TenantTx;
 use kernel::AppError;
@@ -21,6 +29,30 @@ use crate::common::{conflict, query_failed};
 pub enum GroupUseKind {
     /// Who may submit a request type (`/v1/approvals/request-types/{id}/audience`).
     RequestTypeAudience,
+    /// Who may ask for a company leave type (`/v1/leave/types`, T-0248).
+    LeaveTypeAudience,
+}
+
+pub type GroupUseFuture<'a> =
+    Pin<Box<dyn Future<Output = Result<Vec<GroupUse>, AppError>> + Send + 'a>>;
+
+/// The uses of a group that a module depending on `people` keeps (the port of [`uses_of`]).
+pub trait GroupUseSource: Send + Sync {
+    /// The kind of every use it lists (one source per kind).
+    fn kind(&self) -> GroupUseKind;
+    /// Its uses of `group_id`, in the caller's transaction. No permission check.
+    fn uses_of<'a>(&'a self, tx: &'a mut TenantTx, group_id: Uuid) -> GroupUseFuture<'a>;
+}
+
+static SOURCES: RwLock<Vec<Arc<dyn GroupUseSource>>> = RwLock::new(Vec::new());
+
+/// Adds a source of uses (the composition root, once at start-up; a second source of the same
+/// kind is ignored, so registering again is harmless).
+pub fn register(source: Arc<dyn GroupUseSource>) {
+    let mut sources = SOURCES.write().unwrap_or_else(PoisonError::into_inner);
+    if !sources.iter().any(|one| one.kind() == source.kind()) {
+        sources.push(source);
+    }
 }
 
 /// One setting that names the group.
@@ -48,6 +80,13 @@ pub async fn uses_of(tx: &mut TenantTx, group_id: Uuid) -> Result<Vec<GroupUse>,
             name_ar: request_type.name_ar,
             name_en: request_type.name_en,
         });
+    }
+    let sources: Vec<Arc<dyn GroupUseSource>> = SOURCES
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    for source in sources {
+        uses.extend(source.uses_of(tx, group_id).await?);
     }
     Ok(uses)
 }
