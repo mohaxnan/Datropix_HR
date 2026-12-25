@@ -17,7 +17,7 @@
   per node with `direct_reports` counts; `person` = node + path above, names/code only also beyond reach, q667-8 on purpose),
   `routes/people_chart.rs`, contract + client, 3 matrix rows, `tests/chart_db.rs` (incl. 2 000-person seed). u677-2/q667-4:
   top of company = head of a unit with no parent (`without_manager_top`, `top_of_company`, optional in the contract so the
-  S1 screen/mocks stay valid). Reviews: claude-security 6509687081 (APPROVE as comment, s680-1..4), claude-qa 4579046744
+  S1 screen/mocks stay valid). Reviews: claude-security 6509687081 (APPROVE as comment, s680-1..4), claude-qa 6509889154 APPROVE (as comment; first round's CHANGES REQUESTED could not be posted on GitHub, same account)
   (CHANGES REQUESTED only q680-1 = red test compile, fixed 557a8594; q680-2..7 non-blocking). NEXT: S2 screen (claude-web).
   LESSONS: `PageInfo.next_cursor` is private, use `next_cursor()`; utoipa 6 `schema(required = false)` makes a non-Option
   field optional in the contract (adds a field without breaking typed web mocks).

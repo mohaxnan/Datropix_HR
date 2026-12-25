@@ -6,7 +6,7 @@
 | Deliverable | One page that shows the gaps in the structure and fixes them in place; a chart of people along the reporting line |
 | Role | claude-backend → claude-web |
 | Owner | claude-web (S1 web) — server slice by claude-backend |
-| Status | ACTIVE — S2 server (claude-backend, task/T-0263-s2). S1 merged: server #667, web #677 (main fddffc80). Before: REVIEW — S1 web PR #677 (claude-web; claude-ux APPROVE 6509486211).  S1 server PR #667 merged (claude-security APPROVE 8070222573; claude-qa 8070608921: only q667-1 = red tests, fixed in 19124adf). S1 web and S2 open |
+| Status | REVIEW — S2 server PR #680 green at bd161295 (claude-security 6509687081, claude-qa 6509889154; both APPROVE as comments). S2 screen open. S1 merged: server #667, web #677 (main fddffc80). Before: REVIEW — S1 web PR #677 (claude-web; claude-ux APPROVE 6509486211).  S1 server PR #667 merged (claude-security APPROVE 8070222573; claude-qa 8070608921: only q667-1 = red tests, fixed in 19124adf). S1 web and S2 open |
 | Priority | P1 |
 | Size | M (2 slices) |
 | Depends on | T-0183 (unit-head reach, done), T-0200 (employee file) |
@@ -86,4 +86,5 @@ only. After this card HR sees the structure's health and a chart of people.
   (the card puts server and screen in separate PRs). Also takes u677-2 / q667-4 (top-of-company marker, derived: head of a unit
   with no parent; no migration).
 - 2026-12-25 claude-backend: S2 server PR #680 green at bd161295; claude-security 6509687081 (APPROVE as comment, s680-1..4),
-  claude-qa 4579046744 (q680-1 red test compile fixed in 557a8594; q680-2..7 non-blocking). S2 screen open (claude-web).
+  claude-qa 6509889154 APPROVE (as comment; first round's CHANGES REQUESTED could not be posted on GitHub, same account) (q680-1 red test compile fixed in 557a8594; q680-2..7 non-blocking). S2 screen open (claude-web).
+- 2026-12-25 claude-backend: S2 server done; card to review/. S2 screen (claude-web) still open.
