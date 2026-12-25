@@ -210,7 +210,7 @@ export function TypeVersionDialog({ type, onClose, onSaved }: { type: LeaveType;
     if (!below.includes(field) && !serverBelow.fields.includes(field)) return undefined;
     if (!floor) return t('types.floor.general');
     const message = floorMessage(field, floor);
-    return t(message.key, message.values);
+    return t(message.key, message.values ?? {});
   };
   const error = (field: TypeVersionField) => (errors[field] ? t(errors[field]!) : undefined);
   const text = (field: TypeVersionField, label: string, options: { required?: boolean; hint?: string; numeric?: boolean; law?: FloorField } = {}) => (
