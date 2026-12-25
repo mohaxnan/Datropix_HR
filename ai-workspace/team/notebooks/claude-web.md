@@ -1282,3 +1282,17 @@
 - Trap: a local branch `task/T-0247-s2-web` was held by an abandoned worktree `C:/dev/wt-T-0247-s2-web` (uncommitted
   start of 2026-12-23); I ported its diff onto a new local branch and pushed to the remote name. That worktree is now
   stale — ask the orch before deleting it.
+
+## 2026-12-25 — T-0248 S4 request dialog by type (IN REVIEW, PR #645, branch `task/T-0248-s4-web` from 48634d95)
+- Employee list = `GET /v1/leave/me` `requestable_types` via `myOfferedTypes(requestable, list)` (joined with the listing,
+  which an employee may not read; undefined → old `requestableTypes`). Dialog prop type is `OfferedType` (code, names,
+  day_count sure; rest Partial). HR on behalf still passes `requestableTypes(list, gender)`.
+- Event date: `eventKind(code)` (lower-cased, so mock UPPER codes work) → `request.event.<kind>`; `eventRuleHints` mirrors
+  `events.rs` (maternity TOO_EARLY 28, iddah on the day, extensions follow, window). Form `event_date` in the form's
+  calendar; `validateLeaveForm(values, rule)`, `toLeaveRequestInput(..., rule)`.
+- Refusals: `refusalMessage(field, key, type, mine)` adds numbers (`_n` keys). 403 + on behalf + `selected.private` →
+  `request.privateDenied` alert (s592-6), no generic failure.
+- `law_ref` "Art. N" → «المادة N» via `articleNumber` (u635-2 fixed for the dialog only).
+- Mock: `admits()` (include/exclude/min_service_months), `requestableOf`, `checkEvent`, `checkYearlyLimit`; MATERNITY id
+  …901, IDDAH id …902 (the `type()` id formula collides: PATERNITY = BEREAVEMENT).
+- «خاص» means company AND private (u635-10): new private strings avoid the word.
