@@ -401,3 +401,5 @@
 - 2026-12-25: signed off 0077 (leave_type_audience, PR #631, head 43d1aee0), hash 29ac7b089727efcc. Hardening d0077-1..5 (audience size CHECK, rolling-deploy audience widening, create_type code race, DB-clock today in group uses, optional GIN index).
 - 2026-12-25: signed off 0078 (privacy notice acks + legal holds + position retention, PR #632, head 76ae53b1), hash aa40b0b78a469036. Hardening d0078-1..6 (purge_max CHECK vs punch-day writer, lifted_at forced by trigger, worker grants, rollback data loss note, lock-heavy UNIQUE adds, purge index use).
   Lesson: a FK ON DELETE CASCADE runs as the table owner, so revoking DELETE on a child only protects it if no role can delete the parent: check the parent's grants too.
+- 2026-12-25: signed off 0079 (self-punch: shift place FK, punch idempotency key per employee, 2 permissions; PR #636, head 3423665e), hash c60d758a6fc35954. Hardening d0079-1..4. CI isolation/rust red on Docker pull (infra) at review time.
+  Lesson: an idempotency unique index must carry the actor (employee), not just the tenant, or one user's key answers another's request.

@@ -1892,6 +1892,15 @@ pub const FK_PROBES: &[FkProbe] = &[
         statement: "INSERT INTO time_shift_assignments (tenant_id, shift_id, employee_id, effective_from) \
                     SELECT $2, $1::uuid, e.id, DATE '2026-01-01' FROM employees e WHERE e.tenant_id = $2 LIMIT 1",
     },
+    // T-0242 S2 (0079): the place of a shift is another tenant's work location.
+    FkProbe {
+        constraint: "public.time_shift_assignments.time_shift_assignments_work_location_fk",
+        target: FkTarget::WorkLocation,
+        statement: "INSERT INTO time_shift_assignments (tenant_id, shift_id, employee_id, effective_from, \
+                    work_location_id) SELECT $2, s.id, e.id, DATE '2026-01-01', $1::uuid \
+                    FROM time_shifts s, employees e WHERE s.tenant_id = $2 AND e.tenant_id = $2 \
+                    ORDER BY s.id, e.id LIMIT 1",
+    },
     // T-0144: a period of B's pattern, a special case of B's employee.
     FkProbe {
         constraint: "public.time_shift_periods.time_shift_periods_shift_fk",

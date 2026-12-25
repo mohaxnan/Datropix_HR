@@ -94,6 +94,14 @@ pub const METADATA: &[PermissionMeta] = &[
     m("time.sheet.review", true, false, &["time.attendance.read"]),
     m("time.sheet.manage", true, true, &["time.attendance.read"]),
     m("time.sheet.confirm", false, true, &["time.sheet.manage"]),
+    // T-0242 slice 2: one's own punch only (no reach); the kept coordinates of a punch are read per person.
+    m("time.punch.self", false, false, &[]),
+    m(
+        "time.punch_position.read",
+        true,
+        true,
+        &["time.attendance.read"],
+    ),
     m("leave.request.read", true, false, &[]),
     m("leave.request.submit", false, false, &[]),
     m(
@@ -376,9 +384,11 @@ impl RoleTemplate {
     fn includes(self, code: &str) -> bool {
         match self {
             // Private data of employees and their families is given by hand (T-0200).
+            // The kept coordinates of punches too (T-0242): HR admin only, given by hand.
             RoleTemplate::ReadOnly => {
                 (code.ends_with(".read") || code.starts_with("reports."))
                     && code != "people.personal.read"
+                    && code != "time.punch_position.read"
             }
             RoleTemplate::BranchSupervisor => matches!(
                 code,
@@ -393,7 +403,8 @@ impl RoleTemplate {
             RoleTemplate::AttendanceOfficer => {
                 (code.starts_with("time.")
                     && code != "time.shift.manage"
-                    && code != "time.sheet.confirm")
+                    && code != "time.sheet.confirm"
+                    && code != "time.punch_position.read")
                     || code == "reports.attendance.read"
             }
             RoleTemplate::PayrollMaker => matches!(

@@ -57,6 +57,8 @@
     "time_roster_publish": "Publish and unpublish the roster",
     "time_roster_change_past": "Change the schedule of past days",
     "time_exemption_manage": "Manage punch exemptions and Ramadan reduced hours",
+    "time_punch_self": "Check in and out oneself where the location policy allows",
+    "time_punch_position_read": "View the kept coordinates of punches",
     "leave_request_read": "View leave, balances and holidays",
     "leave_request_submit": "Request leave for oneself",
     "leave_request_submit_on_behalf": "Request leave for an employee",

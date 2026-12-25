@@ -33,7 +33,8 @@
 //! for before or after the work (`overtime_request`); approved, the sheet offers HR its minutes.
 //!
 //! Card T-0242: [`punch_location`], location policies of the employee's own check-in / check-out (the PUNCH_LOCATION
-//! kind of [`policies`]), location groups, per-employee overrides and the place decision.
+//! kind of [`policies`]), location groups, per-employee overrides and the place decision; [`self_punch`], the punch
+//! itself (slice 2), its status, the privacy notice acknowledgement and HR's read of a kept position.
 
 pub mod book;
 pub mod compute;
@@ -52,6 +53,7 @@ pub mod report;
 pub mod retention;
 pub mod roster;
 pub mod rules;
+pub mod self_punch;
 pub mod sheet;
 pub mod shifts;
 pub mod short_absence;
@@ -98,6 +100,10 @@ pub const SHEET_REVIEW: Permission = Permission::new("time.sheet.review");
 pub const SHEET_MANAGE: Permission = Permission::new("time.sheet.manage");
 /// Confirm and reopen the monthly sheet.
 pub const SHEET_CONFIRM: Permission = Permission::new("time.sheet.confirm");
+/// Check in and out oneself where the location policy allows (T-0242 slice 2).
+pub const PUNCH_SELF: Permission = Permission::new("time.punch.self");
+/// Read the kept coordinates of a punch of people in scope (T-0242 slice 2; HR admin only, every read audited).
+pub const POSITION_READ: Permission = Permission::new("time.punch_position.read");
 
 const EVERYONE: &[DefaultRole] = &[
     DefaultRole::HrAdmin,
@@ -177,6 +183,17 @@ pub const PERMISSIONS: &[PermissionDef] = &[
     PermissionDef {
         permission: SHEET_CONFIRM,
         description: "Confirm and reopen the monthly attendance sheet",
+        roles: &[DefaultRole::HrAdmin],
+    },
+    // T-0242 slice 2 (migration 0079). Every role may punch himself: his location policy decides where and how.
+    PermissionDef {
+        permission: PUNCH_SELF,
+        description: "Check in and out oneself where the location policy allows",
+        roles: EVERYONE,
+    },
+    PermissionDef {
+        permission: POSITION_READ,
+        description: "View the kept coordinates of punches of people in scope",
         roles: &[DefaultRole::HrAdmin],
     },
 ];

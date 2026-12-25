@@ -1527,6 +1527,16 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - d0078-4 claude-db: rollback note: dropping the tables loses every hold and acknowledgement.
   - d0078-5 claude-db: UNIQUE adds + CHECK validate take full table locks (fine at today's sizes).
   - d0078-6 claude-db: the lowered-retention branch of the purge uses only the tenant part of the index.
+  - d0079-1 claude-db: 0079 builds two indexes with plain CREATE INDEX inside the migration transaction (writes to
+    `time_punches` / `time_shift_assignments` wait for the scan); NOT VALID + VALIDATE in the same transaction gives no
+    lock relief. Fine at today's sizes; at scale move index builds to CONCURRENTLY in a non-transactional step.
+  - d0079-2 claude-backend: the self-punch re-read after `ON CONFLICT DO NOTHING` (self_punch.rs `earlier`) sees the
+    winner only under READ COMMITTED; add a test comment / guard so a later move of TenantTx to REPEATABLE READ is caught.
+  - d0079-3 claude-db: no DB guard for the place of a shift beyond the FK: an ARCHIVED location and a rest-day row
+    (`rest_day = true`) with a place are refused by the API only; optional CHECK `NOT rest_day OR work_location_id IS NULL`.
+  - d0079-4 claude-db (docs): idempotency keys stay on `time_punches` forever (no expiry); reuse of a key months later
+    answers IDEMPOTENCY_KEY_REUSED. Document in the contract; rollback of 0079 drops the keys (replays then double-punch
+    until the code is rolled back too).
 - PR #635 (T-0248 S3, leave types settings web): claude-ux review 6505724832 (u635-1 BLOCKING fixed in the PR: four floor
   refusals no longer claim the law requires product rules; u635-7 / u635-8 code hint and taken-code text also applied).
   Open, non-blocking:

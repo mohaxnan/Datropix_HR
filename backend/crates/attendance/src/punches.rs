@@ -17,6 +17,7 @@ use uuid::Uuid;
 
 use crate::compute::{Punch, PunchDirection, local_instant};
 use crate::csv_import::{self, LineError};
+use crate::punch_location::{LocationVerdict, PunchFlag};
 use crate::sheet::{FactDays, SheetDifferenceCause, fact_changed};
 use crate::{
     ATTENDANCE_READ, Attendance, PUNCH_MANAGE, field_error, invalid, query_failed,
@@ -32,12 +33,26 @@ pub const MAX_FILE_CHARS: usize = 1_500_000;
 /// Longest range of a punch list.
 pub const MAX_RANGE_DAYS: i64 = 62;
 
+/// The columns [`to_punch`] reads, from `time_punches p LEFT JOIN work_locations l`.
+macro_rules! punch_columns {
+    () => {
+        "p.id, p.employee_id, p.punched_at, p.direction, p.source, p.recorded_by_membership_id, p.created_at, \
+         p.note, p.location_verdict, p.work_location_id, p.distance_m, p.accuracy_m, p.flags, \
+         l.name_ar AS location_name_ar, l.name_en AS location_name_en"
+    };
+}
+pub(crate) use punch_columns;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum PunchSource {
     Manual,
     Import,
+    /// The employee himself, in the browser (T-0242 slice 2).
+    SelfWeb,
+    /// The employee himself, in the phone app (Phase 5).
+    SelfMobile,
 }
 
 impl PunchSource {
@@ -45,8 +60,30 @@ impl PunchSource {
         match self {
             PunchSource::Manual => "MANUAL",
             PunchSource::Import => "IMPORT",
+            PunchSource::SelfWeb => "SELF_WEB",
+            PunchSource::SelfMobile => "SELF_MOBILE",
         }
     }
+
+    pub fn from_db(value: &str) -> Option<Self> {
+        [
+            PunchSource::Manual,
+            PunchSource::Import,
+            PunchSource::SelfWeb,
+            PunchSource::SelfMobile,
+        ]
+        .into_iter()
+        .find(|source| source.db_value() == value)
+    }
+}
+
+/// A work location as a punch names it (company data, never a coordinate).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PunchPlace {
+    pub id: Uuid,
+    pub name_ar: String,
+    pub name_en: String,
 }
 
 /// A punch entered by hand.
@@ -75,6 +112,21 @@ pub struct PunchRecord {
     pub created_at: Timestamp,
     /// The note of a punch entered by hand (T-0149). Always sent.
     pub note: Option<String>,
+    // T-0242 S2: the five fields below are always sent but not `required` in the contract yet, like `note`, so
+    // the web mocks written before them still compile; slice W2 marks them required.
+    /// Inside / outside a fence for a self-punch; NOT_CHECKED for HR entry and imports (T-0242).
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub verdict: LocationVerdict,
+    /// The fenced location a self-punch was inside; null otherwise.
+    pub location: Option<PunchPlace>,
+    /// Metres to the matched fence, or to the nearest one when outside; null when not checked or no fence exists.
+    pub distance_m: Option<i32>,
+    /// The accuracy the device reported, metres (self-punches only).
+    pub accuracy_m: Option<i32>,
+    /// OUTSIDE_FENCE / LOW_ACCURACY / MOCKED_POSITION of an accepted self-punch; empty otherwise. A punch never carries
+    /// coordinates here (they are read one by one with time.punch_position.read).
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub flags: Vec<PunchFlag>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -132,7 +184,9 @@ pub async fn create(
     let row = sqlx::query(
         "INSERT INTO time_punches (tenant_id, employee_id, punched_at, direction, source, recorded_by_membership_id, note) \
          VALUES ($1, $2, $3, $4, 'MANUAL', $5, $6) ON CONFLICT DO NOTHING \
-         RETURNING id, employee_id, punched_at, direction, source, recorded_by_membership_id, created_at, note",
+         RETURNING id, employee_id, punched_at, direction, source, recorded_by_membership_id, created_at, note, \
+           location_verdict, work_location_id, distance_m, accuracy_m, flags, \
+           NULL::text AS location_name_ar, NULL::text AS location_name_en",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(input.employee_id)
@@ -351,12 +405,15 @@ pub async fn list(
     require_on_employee(&mut tx, caller, ATTENDANCE_READ, employee_id).await?;
     let (start, end) = local_range(from, to);
     let (after_at, after_id) = after.unzip();
-    let rows = sqlx::query(
-        "SELECT id, employee_id, punched_at, direction, source, recorded_by_membership_id, created_at, note \
-         FROM time_punches WHERE tenant_id = $1 AND employee_id = $2 AND punched_at >= $3 AND punched_at < $4 \
-           AND ($5::timestamptz IS NULL OR (punched_at, id) > ($5, $6)) \
-         ORDER BY punched_at, id LIMIT $7",
-    )
+    let rows = sqlx::query(concat!(
+        "SELECT ",
+        punch_columns!(),
+        " FROM time_punches p LEFT JOIN work_locations l \
+           ON l.tenant_id = p.tenant_id AND l.id = p.work_location_id \
+         WHERE p.tenant_id = $1 AND p.employee_id = $2 AND p.punched_at >= $3 AND p.punched_at < $4 \
+           AND ($5::timestamptz IS NULL OR (p.punched_at, p.id) > ($5, $6)) \
+         ORDER BY p.punched_at, p.id LIMIT $7"
+    ))
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employee_id)
     .bind(start)
@@ -476,24 +533,44 @@ pub(crate) async fn punches_between(
     Ok(map)
 }
 
-fn to_punch(row: &sqlx::postgres::PgRow) -> Result<PunchRecord, sqlx::Error> {
+pub(crate) fn to_punch(row: &sqlx::postgres::PgRow) -> Result<PunchRecord, sqlx::Error> {
     let decode = |what: &str| sqlx::Error::Decode(format!("unknown {what}").into());
     let direction: String = row.try_get("direction")?;
     let source: String = row.try_get("source")?;
     let punched_at: DateTime<Utc> = row.try_get("punched_at")?;
     let created_at: DateTime<Utc> = row.try_get("created_at")?;
+    let verdict: Option<String> = row.try_get("location_verdict")?;
+    let location_id: Option<Uuid> = row.try_get("work_location_id")?;
+    let name_ar: Option<String> = row.try_get("location_name_ar")?;
+    let name_en: Option<String> = row.try_get("location_name_en")?;
+    let flags: Option<Vec<String>> = row.try_get("flags")?;
+    let mut flags: Vec<PunchFlag> = flags
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|flag| PunchFlag::from_db(flag.as_str()))
+        .collect();
+    flags.sort_unstable();
+    flags.dedup();
     Ok(PunchRecord {
         id: row.try_get("id")?,
         employee_id: row.try_get("employee_id")?,
         punched_at: Timestamp::from_datetime(punched_at),
         direction: PunchDirection::from_db(&direction).ok_or_else(|| decode("direction"))?,
-        source: match source.as_str() {
-            "MANUAL" => PunchSource::Manual,
-            "IMPORT" => PunchSource::Import,
-            _ => return Err(decode("source")),
-        },
+        source: PunchSource::from_db(&source).ok_or_else(|| decode("source"))?,
         recorded_by_membership_id: row.try_get("recorded_by_membership_id")?,
         created_at: Timestamp::from_datetime(created_at),
         note: row.try_get("note")?,
+        verdict: LocationVerdict::from_db(verdict.as_deref()),
+        location: match (location_id, name_ar, name_en) {
+            (Some(id), Some(name_ar), Some(name_en)) => Some(PunchPlace {
+                id,
+                name_ar,
+                name_en,
+            }),
+            _ => None,
+        },
+        distance_m: row.try_get("distance_m")?,
+        accuracy_m: row.try_get("accuracy_m")?,
+        flags,
     })
 }
