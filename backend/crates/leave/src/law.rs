@@ -1420,6 +1420,7 @@ mod tests {
     fn year_ends_carry_up_to_a_cap_reset_or_carry_all_and_keep_what_was_written() {
         let hire = date(2024, 1, 1);
         let schedule = RateSchedule::of_accrual(hire, annual_floor());
+        let approved = [(date(2024, 3, 1), 5)];
         let input = |year, cap_x100| YearEndInput {
             hire_date: hire,
             until: date(2026, 6, 30),
@@ -1427,7 +1428,7 @@ mod tests {
             year,
             cap_x100,
             opening_x100: 0,
-            approved: &[(date(2024, 3, 1), 5)],
+            approved: &approved,
         };
         let none = BTreeMap::new();
         // Calendar years from a 1 January hire: 2025-01-01 and 2026-01-01. 2024 has 366 days: 21 × 366 / 365.

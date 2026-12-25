@@ -261,10 +261,10 @@ pub async fn set_own(
     input: &EmployeeBalanceYearInput,
 ) -> Result<EmployeeBalanceYear, AppError> {
     let today = leave.today();
-    if let Some(BalanceYear::Custom { month, day }) = input.own {
-        if BalanceYear::custom(month, day).is_none() {
-            return Err(crate::invalid("own", "INVALID_VALUE"));
-        }
+    if let Some(BalanceYear::Custom { month, day }) = input.own
+        && BalanceYear::custom(month, day).is_none()
+    {
+        return Err(crate::invalid("own", "INVALID_VALUE"));
     }
     let mut tx = leave
         .database
