@@ -35,7 +35,7 @@ jobs:
     name: mirror
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       contents: read
       packages: write
@@ -56,9 +56,17 @@ jobs:
           # digest_of <ref>: sha256 of the raw manifest (index or single) the registry serves for <ref>.
           # A missing copy prints nothing → the hash of nothing, which never equals a pinned digest.
           digest_of() { { docker buildx imagetools inspect --raw "$1" 2>/dev/null || true; } | sha256sum | cut -d' ' -f1; }
-          retry() {
-            local w=15 i
-            for i in 1 2 3 4 5; do "$@" && return 0; [ "$i" -lt 5 ] && { echo "::warning::attempt $i failed: $*; next in ${w}s"; sleep "$w"; w=$((w * 2)); }; done
+          # copy <dst> <source>...: up to 4 rounds over every source (waits 30/60/120 s between rounds). Registries
+          # answer 429 for a while on the shared runner addresses; an index copy reads every platform's manifest.
+          copy() {
+            local dst=$1 w=30 r c; shift
+            for r in 1 2 3 4; do
+              for c in "$@"; do
+                echo "round $r: $c"
+                docker buildx imagetools create --tag "$dst" "$c" </dev/null && return 0
+              done
+              [ "$r" -lt 4 ] && { echo "::warning::round $r failed for $dst; next in ${w}s"; sleep "$w"; w=$((w * 2)); }
+            done
             return 1
           }
 
@@ -71,7 +79,13 @@ jobs:
             dst="$DEST/$name:$tag"; n=$((n + 1))
             if [ "$(digest_of "$dst")" = "$want" ]; then echo "up to date: $dst@sha256:$want"; continue; fi
             echo "--- copy $src -> $dst"
-            if ! retry docker buildx imagetools create --tag "$dst" "$src"; then
+            # Docker official images: the same digests are also served by Google's Docker Hub mirror and Docker Hub
+            # itself (fallbacks; the digest check below accepts only the pinned bytes, whichever source served them).
+            srcs=("$src")
+            case "$src" in public.ecr.aws/docker/library/*)
+              srcs+=("mirror.gcr.io/library/$name:$tag@sha256:$want" "docker.io/library/$name:$tag@sha256:$want") ;;
+            esac
+            if ! copy "$dst" "${srcs[@]}"; then
               echo "::error::copy failed: $src"; fail=1; continue
             fi
             got=$(digest_of "$dst")
