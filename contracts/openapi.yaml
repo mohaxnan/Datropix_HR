@@ -587,6 +587,28 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags: [ leave ]
+      operationId: createLeaveType
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LeaveTypeCreateInput"
+        required: true
+      responses:
+        "201":
+          description: The company's own leave type, version 1 (T-0248).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LeaveType"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/leave/types/{leave_type_code}/versions:
     post:
       tags: [ leave ]
@@ -17196,7 +17218,8 @@ components:
             (`self_service` false) sent by the employee herself; `start_date` NOTICE_TOO_SHORT for a self-sent request
             inside the type's notice. T-0248: `end_date` ABOVE_YEARLY_LIMIT above the type's `max_days_per_year` (the
             message tells the days left in that year); 403 for a private type sent on behalf of an employee by a caller
-            without `leave.paper.open` on her.
+            without `leave.paper.open` on her; `leave_type_code` NOT_ELIGIBLE when the type's `audience` does not admit
+            the employee (self and on behalf alike).
         leave_type_code:
           type: string
         note:
@@ -17334,6 +17357,13 @@ components:
             At most this many counted days of the type per calendar year, PENDING and APPROVED requests together; a request
             that crosses 31 December counts its days in each year. Null = no yearly limit. Of the statutory types only
             `unpaid` may have one (T-0248). Always sent.
+        audience:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Audience"
+          description: |-
+            Who may ask for a company type (R11): null = every active employee. Always null for a statutory type (the law
+            says who may take it). Always sent.
         floor:
           oneOf:
             - type: "null"
@@ -17492,6 +17522,67 @@ components:
           description: |-
             1–366 counted days per calendar year; null = no yearly limit. Omit = as the version before. A statutory type
             other than `unpaid`: 400 `BELOW_STATUTORY_MINIMUM` (T-0248).
+        audience:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Audience"
+          description: |-
+            Who may ask for a company type; null = every active employee. Omit = as the version before. A statutory type:
+            400 `audience` NOT_ALLOWED. 400 `audience.<field>` for a bad rule, NOT_FOUND for an unknown role or group (T-0248).
+      additionalProperties: false
+    LeaveTypeCreateInput:
+      type: object
+      description: |-
+        A company's own leave type (T-0248 R10): version 1 from `effective_from`, origin COMPANY, no balance (per request
+        and per year limits only). Later changes are new versions (`POST /v1/leave/types/{code}/versions`); a type stops
+        with `enabled` false and is never deleted.
+      required: [ code, name_ar, name_en, effective_from, day_count, pay_bp, once_per_employment, min_service_days, event_rule, private, self_service ]
+      properties:
+        code:
+          type: string
+          description: "`co_` and then 1–27 of `a-z`, `0-9`, `_`. 409 DUPLICATE when the company has the code already."
+        name_ar:
+          type: string
+        name_en:
+          type: string
+        effective_from:
+          $ref: "#/components/schemas/CivilDate"
+        day_count:
+          $ref: "#/components/schemas/DayCount"
+        pay_bp:
+          type: integer
+          format: int32
+          description: 10000 = full pay, 0 = unpaid (no partial pay).
+        max_days:
+          type: [ integer, "null" ]
+          format: int32
+          description: 1–366 counted days per request; null = no limit.
+        max_days_per_year:
+          type: [ integer, "null" ]
+          format: int32
+          description: 1–366 counted days per calendar year; null = no limit.
+        once_per_employment:
+          type: boolean
+        min_service_days:
+          type: integer
+          format: int32
+          description: 0–36600.
+        event_rule:
+          $ref: "#/components/schemas/EventRule"
+        paper_after_days:
+          type: [ integer, "null" ]
+          format: int32
+          description: "0–366: a paper must come with a request of more counted days than this (0 = always); null = never."
+        private:
+          type: boolean
+        self_service:
+          type: boolean
+          description: false = only HR records it, on behalf of the employee.
+        audience:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Audience"
+          description: Who may ask for it; null = every active employee.
       additionalProperties: false
     Money:
       type: integer
@@ -20539,6 +20630,7 @@ components:
       description: What kind of setting names the group.
       enum:
         - REQUEST_TYPE_AUDIENCE
+        - LEAVE_TYPE_AUDIENCE
     GroupUse:
       type: object
       description: One setting that names the group.

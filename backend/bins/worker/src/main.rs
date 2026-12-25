@@ -24,6 +24,8 @@ async fn main() -> ExitCode {
     // Connections open on first use: the worker starts (and logs) even while the database is
     // still coming up; claims fail and are retried every poll interval until it is reachable.
     let database = db::Database::connect_lazy(&config.database);
+    // The group uses that live in modules people cannot call (T-0248: leave type audiences).
+    people::groups::uses::register(Arc::new(leave::audience::LeaveTypeGroupUses));
     let mut worker_config = WorkerConfig::new(format!("worker-{}", Uuid::now_v7()));
     worker_config.shutdown_grace = config.runtime.shutdown_timeout;
     let files = match files_handlers(&config) {

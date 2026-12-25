@@ -266,6 +266,7 @@ async fn version(w: &World, code: &str, from: CivilDate, private: bool) {
         min_notice_days: None,
         law_ref: None,
         max_days_per_year: None,
+        audience: None,
     };
     leave::types::create_version(
         &w.leave,

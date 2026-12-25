@@ -4,6 +4,7 @@
 //!
 //! - [`law`] — the Saudi defaults, the statutory floor and the pure arithmetic (accrual, day count, sick tiers);
 //! - [`events`] — the event a leave belongs to (death, birth, marriage, exam) and its rules (T-0178);
+//! - [`audience`] — who may ask for a company type (T-0248), and the port that lists its groups as group uses;
 //! - [`types`] / [`holidays`] — the company's data (seeded from [`law`] on first use, see
 //!   [`ensure_setup`]);
 //! - [`balances`] — per employee: accrued / adjustments / used / pending / available;
@@ -22,6 +23,7 @@
 //! transaction. People data comes only through `people::directory`.
 
 pub mod absences;
+pub mod audience;
 pub mod balances;
 pub mod calendar;
 pub mod cancel;

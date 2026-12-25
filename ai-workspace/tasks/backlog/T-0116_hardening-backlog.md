@@ -1469,8 +1469,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - s592-2 claude-backend: private leave `pay_breakdown` ({days, pay_bp}) shows paid vs unpaid outside the circle; send a single `{days, pay_bp: null}` there or leave the field out (contract change). Low. (claude-security PR #592)
   - s592-3 claude-backend (= q592-8): `cancel::preview` / `cancel::cancel` return the real private code to a `leave.type.manage` holder; make `hide_private` pub(crate) and apply it to the cancel result and preview. Matters only with configurable roles. — DONE in #620 (969d5c95).
   - s592-4 claude-backend: audit `after` of leave submit / cancel stores the real private `leave_type_code` and `event_date` in clear; put under the ADR-0013 field-encryption card, consider leaving `event_date` out of the audit for private types.
-  - s592-5 claude-backend: never add the real private code as a hidden approval fact (facts are readable by every approver); route private requests on `leave_type_code = private` (e.g. an HR-only chain) and document it in the S3 designer; `builtin_request_facts.sql` compares against `private` when the type version is private.
-  - s592-6 claude-backend: related-leave oracle: a custom role with `submit_on_behalf` but no `paper.open` can probe `iddah_unpaid` / `newborn_care_unpaid` (`NO_PREVIOUS_LEAVE` vs another answer). Default roles unaffected; when roles become configurable require `paper.open` on the employee for an on-behalf submit of a private type.
+  - s592-5 claude-backend: never add the real private code as a hidden approval fact (facts are readable by every approver); route private requests on `leave_type_code = private` (e.g. an HR-only chain) and document it in the S3 designer; `builtin_request_facts.sql` compares against `private` when the type version is private. — DONE in #628 (81e20631).
+  - s592-6 claude-backend: related-leave oracle: a custom role with `submit_on_behalf` but no `paper.open` can probe `iddah_unpaid` / `newborn_care_unpaid` (`NO_PREVIOUS_LEAVE` vs another answer). Default roles unaffected; when roles become configurable require `paper.open` on the employee for an on-behalf submit of a private type. — DONE in #628 (81e20631).
 - PR #620 (claude-security 2026-12-23, APPROVE at d1a45036, merged 969d5c95; T-0247 S1 private leave types masked; review `reports/reviews/2026-12-23_0900_claude-security_PR620_T-0247-s1.md`):
   - s620-1 claude-backend: leave report (B9) folded `private` total is summed over rows the reader may not see; with a narrow filter (one department / one person) it says "N days of a private leave" for that person. Sum only the rows the reader sees, or leave the folded total out below a small group size.
   - s620-2 claude-backend: test gaps named by the builder: payroll run with a private unpaid type (D1/D2 acceptance), search the rendered xlsx/pdf (not only the export data) for `iddah`/`عدة`/`dialysis`/`غسيل`, sheet tests with the real `leave.paper.open` circle instead of a fake mask.
@@ -1489,3 +1489,19 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - d0075-1 claude-db: rolling deploy — old binary selects `user_id, tenant_id, expires_at` by name, so the 4-column resolve is safe (checked by claude-security); keep naming columns in every caller.
   - d0075-2 claude-backend: `p_client_kind` is trusted from app_user; keep `client_kind_api.rs` as the guard.
   - d0075-3 claude-db: write the 0075 rollback note in `backend/migrations/AREA.md`.
+- PR #628 (T-0248 S2 part 1, migration 0076, merged 81e20631): q592-1..q592-4 (claude-qa PR #592 review) DONE in #628; s592-5, s592-6 DONE in #628.
+  - H1 / d0076-1 claude-db: BEFORE UPDATE trigger limiting the 0076 UPDATE grant (event_rule, event_window_days, min_notice_days, law_ref) to rows with `OLD.law_ref IS NULL AND OLD.effective_from >= today (Riyadh)`; today only the api enforces it (claude-security + claude-db).
+  - H2 claude-db: DB CHECKs for the event_rule REQUIRED and Iddah self_service floors (api-only today).
+  - H3 claude-backend: approval facts use `shown_code` (version private) while masking reads "any version private"; align them.
+  - d0076-2 claude-backend: put the 0076 hash (311968a8439b354a) in its AREA.md row.
+- PR #631 (T-0248 S2 part 2, migration 0077, company leave types + audience): claude-db 8050434564, claude-security 8050451420.
+  - s631-1 claude-backend (first): on-behalf NOT_ELIGIBLE leaks membership of a personal-field group; call `require_group_reader` before the audience check when on behalf; test equal error member/non-member.
+  - s631-2 claude-backend (first): `GET /v1/leave/types` returns the full audience (include/exclude ids) to every `leave.read` holder; send it only to `leave.manage`, others a restricted flag.
+  - s631-3 claude-backend: tests for personal-field group 403 on create/version and cross-tenant group id = NOT_FOUND.
+  - s631-4 / d0077-3 claude-backend: `create_type` EXISTS-then-insert race; advisory lock per (tenant, code).
+  - s631-5 claude-backend: guard the global group-use registry (registration test, or register in `leave::Leave::new`).
+  - s631-6 claude-orch (product): a backdated start uses that date's version audience; confirm intended.
+  - d0077-1 claude-db: 16 KB size CHECK on `leave_types.audience` like 0034.
+  - d0077-2 claude-devops: no old/new api overlap at deploy (old `create_version` writes NULL audience on a `co_` type); note in release runbook.
+  - d0077-4 claude-backend: group-uses query uses the DB clock, the module uses `leave.today()`.
+  - d0077-5 claude-db (optional): GIN index on `audience->'group_ids'` if the table grows.

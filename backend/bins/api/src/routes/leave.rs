@@ -17,7 +17,7 @@ use leave::requests::{
     DayCountResult, LeaveRequest, LeaveRequestInput, LeaveRequestPage, LeaveStatus, MyLeave,
     RequestFilter,
 };
-use leave::types::{LeaveType, LeaveTypeList, LeaveTypeVersionInput};
+use leave::types::{LeaveType, LeaveTypeCreateInput, LeaveTypeList, LeaveTypeVersionInput};
 use serde::Deserialize;
 use utoipa::IntoParams;
 use uuid::Uuid;
@@ -129,6 +129,28 @@ pub async fn list_leave_types(
 ) -> Result<ApiJson<LeaveTypeList>, ApiError> {
     let caller = caller(&state, principal);
     Ok(ApiJson(leave::types::list(&module(&state), &caller).await?))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/leave/types",
+    tag = "leave",
+    operation_id = "createLeaveType",
+    request_body = LeaveTypeCreateInput,
+    responses(
+        (status = 201, description = "The company's own leave type, version 1 (T-0248).", body = LeaveType),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn create_leave_type(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiJson(input): ApiJson<LeaveTypeCreateInput>,
+) -> Result<(StatusCode, ApiJson<LeaveType>), ApiError> {
+    let caller = caller(&state, principal);
+    let created = leave::types::create_type(&module(&state), &caller, &meta, &input).await?;
+    Ok((StatusCode::CREATED, ApiJson(created)))
 }
 
 #[utoipa::path(

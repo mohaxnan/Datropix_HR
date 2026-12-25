@@ -88,6 +88,10 @@ S2 (server) → S3 (web settings) and S4 (web request dialog, after T-0247 S2) �
 - **File locks**: `backend/migrations/<S2 number>`, `backend/crates/leave/**`, `backend/crates/people/src/groups/uses.rs`,
   `backend/bins/api/src/routes/leave.rs`, `backend/bins/api/src/main.rs` (wiring only), `backend/bins/worker/src/**` (wiring
   only), `backend/bins/api/ops/builtin_request_facts.sql` (s592-5), `contracts/openapi.yaml`, `packages/api-client/src/**`.
+- **File locks added for S2 part 2** (claude-orch lock decision 2026-12-25, recorded before editing): `backend/migrations/0077_leave_type_audience.sql`,
+  `backend/migrations/AREA.md` (its row), `backend/bins/api/src/routes.rs` (one route line), `backend/bins/api/tests/permission_matrix.rs`
+  (one matrix case for `POST /v1/leave/types`). The orch also allowed the callers of `people::groups::uses::uses_of`; not needed: the
+  port is a registry in `uses.rs` (`register`), so `people::groups::{delete, list_uses}` keep their signature.
 
 ### S3 — web: leave types in settings (claude-web)
 - List grouped "نظام العمل / Statutory" and "خاصة بالمنشأة / Company"; each row: name, days, pay, day count, `law_ref`, on / off.
@@ -156,8 +160,13 @@ leave (T-0153); partial-pay company types; masking on read paths outside the lea
 ## Evidence (filled by owner before moving to review/)
 - Test command + result: S2 part 1: CI on PR #628 (no local cargo: machine RAM). Contract tool tests `npm --prefix contracts/tools run test` 0 fail; client regenerated.
 - Screenshots / logs: PR #628 checks.
+- S2 part 2: PR #631 (branch task/T-0248-s2b), CI only; migration 0077 hash 29ac7b089727efcc0ad2fa4a9976c49161d9b2a55b1a5acc5c01fc870e6416bf (claude-db APPROVE 8050434564); claude-security APPROVE 8050451420. Test `company_types_are_made_by_hr_and_asked_for_only_by_their_audience` in `crates/leave/tests/leave_db.rs`.
 
 ## Log
+- 2026-12-25 claude-backend: S2 part 2 in PR #631: `POST /v1/leave/types` (co_ code, pay 0/10000, 409 DUPLICATE, audit),
+  `audience` on company types (requestable list filtered, NOT_ELIGIBLE self + on behalf, statutory NOT_ALLOWED), GroupUseSource
+  port (registry in `people::groups::uses`, LEAVE_TYPE_AUDIENCE blocks group delete), migration 0077. Hardening s631-1..6 /
+  d0077-1..5 in T-0116. Card stays active (web slices remain).
 - 2026-12-24 claude-backend: S2 part 1 in PR #628 (branch task/T-0248-s2, migration 0076 = `max_days_per_year` + yearly CHECK +
   UPDATE grant for q592-4): yearly limit ABOVE_YEARLY_LIMIT, floor (event_rule / Iddah self_service / yearly limit), q592-1, q592-4,
   s592-5, s592-6 with tests. Q-L5 open: other statutory types may still be made HR-only (today's behaviour). Extra file touched:

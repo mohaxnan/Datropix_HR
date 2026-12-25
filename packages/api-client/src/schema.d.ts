@@ -2083,7 +2083,7 @@ export interface paths {
         };
         get: operations["listLeaveTypes"];
         put?: never;
-        post?: never;
+        post: operations["createLeaveType"];
         delete?: never;
         options?: never;
         head?: never;
@@ -10756,7 +10756,7 @@ export interface components {
          * @description What kind of setting names the group.
          * @enum {string}
          */
-        GroupUseKind: "REQUEST_TYPE_AUDIENCE";
+        GroupUseKind: "REQUEST_TYPE_AUDIENCE" | "LEAVE_TYPE_AUDIENCE";
         /** @description Where a group is used. */
         GroupUses: {
             items: components["schemas"]["GroupUse"][];
@@ -11237,7 +11237,8 @@ export interface components {
              *     (`self_service` false) sent by the employee herself; `start_date` NOTICE_TOO_SHORT for a self-sent request
              *     inside the type's notice. T-0248: `end_date` ABOVE_YEARLY_LIMIT above the type's `max_days_per_year` (the
              *     message tells the days left in that year); 403 for a private type sent on behalf of an employee by a caller
-             *     without `leave.paper.open` on her.
+             *     without `leave.paper.open` on her; `leave_type_code` NOT_ELIGIBLE when the type's `audience` does not admit
+             *     the employee (self and on behalf alike).
              */
             event_date?: null | components["schemas"]["CivilDate"];
             leave_type_code: string;
@@ -11307,6 +11308,11 @@ export interface components {
              * @description ACCRUAL: days per year from `threshold_years` of service on.
              */
             annual_days_after: number | null;
+            /**
+             * @description Who may ask for a company type (R11): null = every active employee. Always null for a statutory type (the law
+             *     says who may take it). Always sent.
+             */
+            audience?: null | components["schemas"]["Audience"];
             balance_rule: components["schemas"]["BalanceRule"];
             code: string;
             day_count: components["schemas"]["DayCount"];
@@ -11374,6 +11380,51 @@ export interface components {
             self_service?: boolean;
             /** Format: int32 */
             threshold_years: number | null;
+        };
+        /**
+         * @description A company's own leave type (T-0248 R10): version 1 from `effective_from`, origin COMPANY, no balance (per request
+         *     and per year limits only). Later changes are new versions (`POST /v1/leave/types/{code}/versions`); a type stops
+         *     with `enabled` false and is never deleted.
+         */
+        LeaveTypeCreateInput: {
+            /** @description Who may ask for it; null = every active employee. */
+            audience?: null | components["schemas"]["Audience"];
+            /** @description `co_` and then 1–27 of `a-z`, `0-9`, `_`. 409 DUPLICATE when the company has the code already. */
+            code: string;
+            day_count: components["schemas"]["DayCount"];
+            effective_from: components["schemas"]["CivilDate"];
+            event_rule: components["schemas"]["EventRule"];
+            /**
+             * Format: int32
+             * @description 1–366 counted days per request; null = no limit.
+             */
+            max_days?: number | null;
+            /**
+             * Format: int32
+             * @description 1–366 counted days per calendar year; null = no limit.
+             */
+            max_days_per_year?: number | null;
+            /**
+             * Format: int32
+             * @description 0–36600.
+             */
+            min_service_days: number;
+            name_ar: string;
+            name_en: string;
+            once_per_employment: boolean;
+            /**
+             * Format: int32
+             * @description 0–366: a paper must come with a request of more counted days than this (0 = always); null = never.
+             */
+            paper_after_days?: number | null;
+            /**
+             * Format: int32
+             * @description 10000 = full pay, 0 = unpaid (no partial pay).
+             */
+            pay_bp: number;
+            private: boolean;
+            /** @description false = only HR records it, on behalf of the employee. */
+            self_service: boolean;
         };
         /**
          * @description What the labour law gives for a statutory type (T-0178 R9). A version may give more, never less: more days, more
@@ -11462,6 +11513,11 @@ export interface components {
             annual_days?: number | null;
             /** Format: int32 */
             annual_days_after?: number | null;
+            /**
+             * @description Who may ask for a company type; null = every active employee. Omit = as the version before. A statutory type:
+             *     400 `audience` NOT_ALLOWED. 400 `audience.<field>` for a bad rule, NOT_FOUND for an unknown role or group (T-0248).
+             */
+            audience?: null | components["schemas"]["Audience"];
             balance_rule: components["schemas"]["BalanceRule"];
             day_count: components["schemas"]["DayCount"];
             effective_from: components["schemas"]["CivilDate"];
@@ -23962,6 +24018,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LeaveTypeList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createLeaveType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LeaveTypeCreateInput"];
+            };
+        };
+        responses: {
+            /** @description The company's own leave type, version 1 (T-0248). */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeaveType"];
                 };
             };
             /** @description Any error, in the standard error format. */

@@ -36,6 +36,8 @@ async fn main() -> ExitCode {
 
     // Lazy: the api starts even while the database is down; `/health` reports it (503).
     let database = db::Database::connect_lazy(&config.database);
+    // The group uses that live in modules people cannot call (T-0248: leave type audiences).
+    people::groups::uses::register(Arc::new(leave::audience::LeaveTypeGroupUses));
     let identity = match config.identity.clone() {
         Some(identity_config) => {
             let clock: Arc<dyn kernel::Clock> = Arc::new(kernel::SystemClock);
