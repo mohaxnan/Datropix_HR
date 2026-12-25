@@ -52,6 +52,7 @@ export function yearEndLine(yearEnd: string, held: number, rule: LeaveYearEndLin
     rule,
     cap_days: rule === 'CARRY_UP_TO' ? cap : null,
     written_at: `${yearEnd}T00:05:00Z`,
+    corrections: [],
   };
 }
 

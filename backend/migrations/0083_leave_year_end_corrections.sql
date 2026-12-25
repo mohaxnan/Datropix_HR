@@ -13,7 +13,7 @@
 -- delete a correction.
 --
 -- Written by claude-backend (T-0116 leave batch; 0083 = the next free number on main, checked before writing);
--- claude-db sign-off pending.
+-- claude-db APPROVE on PR #681 (comment 8074831569, records PR #682).
 
 CREATE TABLE leave_year_end_corrections (
     id                          uuid        PRIMARY KEY DEFAULT gen_random_uuid(),

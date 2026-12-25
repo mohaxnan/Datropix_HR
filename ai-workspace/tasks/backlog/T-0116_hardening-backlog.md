@@ -1865,7 +1865,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     (check staging).
   - d681-5 claude-security + claude-db: `reason` is free text in an insert-only table; the PDPL erasure / retention card
     must list `leave_year_end_corrections` and `leave_year_end_lines`.
-  - d681-6 / q681-7 claude-db: header "sign-off pending"; `app_worker` INSERT on corrections is unused.
+  - d681-6 / q681-7 claude-db: header "sign-off pending" (DONE in #681: header names the APPROVE); `app_worker` INSERT on corrections is unused.
   - q681-1 claude-backend (money): after the 60-day stale limit a line is written while a request before it is pending;
     approved later, it counts in the old year below a written lapse (double loss). List stale lines for HR, flag such
     approvals, or write the stale line as if the request were approved. (Code comment corrected in #681.)
