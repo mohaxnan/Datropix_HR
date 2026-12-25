@@ -229,6 +229,18 @@ fn registry(
         people::drafts::CleanHandler,
         JobOptions::default(),
     )?;
+    // Kept punch positions (T-0242 S4): deleted after `purge_after` unless held (daily per company, idempotent), as
+    // app_worker, every deleted id to the deletion ledger. The ledger bucket (ADR-0013 A1.8) is not built yet: until it
+    // is, the entries go to the log.
+    registry.register_job(
+        attendance::retention::PURGE_JOB,
+        attendance::retention::PurgeHandler {
+            clock: Arc::new(kernel::SystemClock),
+            cases: Arc::new(discipline::open_cases::DisciplineOpenCases),
+            ledger: Arc::new(privacy::ledger::LogLedger),
+        },
+        JobOptions::default(),
+    )?;
     Ok(registry)
 }
 

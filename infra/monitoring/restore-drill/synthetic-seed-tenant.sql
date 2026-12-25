@@ -312,6 +312,14 @@ FROM employees WHERE tenant_id = :'tenant'::uuid;
 INSERT INTO time_punch_positions (tenant_id, punch_id, latitude, longitude, purge_after)
 SELECT tenant_id, id, 24.7424, 46.6753, DATE '2026-09-02' FROM time_punches
 WHERE tenant_id = :'tenant'::uuid AND source = 'SELF_WEB';
+-- T-0242 S4 (0078): every synthetic employee acknowledged the self-punch notice; a manual legal hold on one of them.
+INSERT INTO privacy_notice_acks (tenant_id, employee_id, notice_key, text_version, channel, shown_at)
+SELECT tenant_id, id, 'time.self_punch', '0123456789abcdef0123456789abcdef', 'WEB', TIMESTAMPTZ '2026-03-06 04:59Z'
+FROM employees WHERE tenant_id = :'tenant'::uuid;
+INSERT INTO privacy_legal_holds (tenant_id, employee_id, source, reason, placed_by_membership_id)
+SELECT e.tenant_id, e.id, 'MANUAL', 'Synthetic case', m.id FROM employees e
+JOIN LATERAL (SELECT id FROM user_memberships WHERE tenant_id = e.tenant_id ORDER BY id LIMIT 1) m ON true
+WHERE e.tenant_id = :'tenant'::uuid ORDER BY e.id LIMIT 1;
 -- T-0172: a dynamic group (rule sets) and a static one naming every synthetic employee.
 INSERT INTO employee_groups (tenant_id, name_ar, name_en, kind, rules)
 VALUES (:'tenant'::uuid, 'مجموعة اصطناعية', 'Synthetic group', 'DYNAMIC',

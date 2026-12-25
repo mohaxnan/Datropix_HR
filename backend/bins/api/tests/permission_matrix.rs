@@ -500,6 +500,8 @@ struct FileIds {
     group: Uuid,
     /// T-0238: a JOB text field of the company, version 1.
     custom_field: Uuid,
+    /// T-0242 S4: an open MANUAL legal hold on the fixture employee (read, lifted once).
+    legal_hold: Uuid,
 }
 
 #[derive(Clone, Copy)]
@@ -789,6 +791,7 @@ fn cases(fixture: &Fixture) -> Vec<Case> {
     cases.extend(eos_loans_cases(fixture));
     cases.extend(letters_cases(fixture));
     cases.extend(custody_discipline_cases(fixture));
+    cases.extend(privacy_cases(fixture));
     cases.extend(today_cases(fixture));
     cases.extend(me_cases());
     cases.extend(alerts_cases());
@@ -3289,6 +3292,50 @@ fn custody_discipline_cases(fixture: &Fixture) -> Vec<Case> {
     ]
 }
 
+/// T-0242 S4: legal holds need `privacy.hold.manage` for the whole company (owner, hr_admin). Each allowed role runs
+/// in its own tenant, so the fixture hold is lifted once per tenant; the rules are in crates/privacy tests/privacy_db.rs.
+fn privacy_cases(fixture: &Fixture) -> Vec<Case> {
+    let employee = fixture.employee_id;
+    let hold = fixture.file.legal_hold;
+    let case = |method, template, uri: String, body, allowed| Case {
+        method,
+        template,
+        uri,
+        body,
+        allowed,
+    };
+    vec![
+        case(
+            "GET",
+            "/v1/privacy/legal-holds",
+            format!("/v1/privacy/legal-holds?employee_id={employee}"),
+            None,
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/privacy/legal-holds",
+            "/v1/privacy/legal-holds".into(),
+            Some(json!({"employee_id": employee, "source": "MANUAL", "reason": "Matrix case"})),
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/privacy/legal-holds/{hold_id}",
+            format!("/v1/privacy/legal-holds/{hold}"),
+            None,
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/privacy/legal-holds/{hold_id}/lift",
+            format!("/v1/privacy/legal-holds/{hold}/lift"),
+            Some(json!({"reason": "Case closed"})),
+            ADMINS,
+        ),
+    ]
+}
+
 /// Two AVAILABLE assets, a third one with an OPEN assignment of the fixture employee, and a
 /// violation recorded for him through the discipline service by a separate owner.
 async fn custody_ids(db: &TestDb, tenant: TenantContext, employee_id: Uuid) -> CustodyIds {
@@ -4649,6 +4696,16 @@ async fn file_ids(
          VALUES ($1, 'مجموعة', 'Matrix group', 'STATIC') RETURNING id",
     )
     .bind(tenant.tenant_id.as_uuid())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    ids.legal_hold = sqlx::query_scalar(
+        "INSERT INTO privacy_legal_holds (tenant_id, employee_id, source, reason, placed_by_membership_id) \
+         VALUES ($1, $2, 'MANUAL', 'Matrix case', $3) RETURNING id",
+    )
+    .bind(tenant.tenant_id.as_uuid())
+    .bind(employee_id)
+    .bind(membership_id)
     .fetch_one(&mut *tx)
     .await
     .unwrap();

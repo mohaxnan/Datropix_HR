@@ -4622,6 +4622,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/privacy/legal-holds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listLegalHolds"];
+        put?: never;
+        post: operations["placeLegalHold"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/privacy/legal-holds/{hold_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getLegalHold"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/privacy/legal-holds/{hold_id}/lift": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["liftLegalHold"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/reports": {
         parameters: {
             query?: never;
@@ -11660,6 +11708,60 @@ export interface components {
          * @enum {string}
          */
         LegalGap: "BASIS_MISSING" | "CONSENT_FILE_MISSING" | "LOAN_ABOVE_TENTH" | "COURT_DEBT_ABOVE_QUARTER" | "DAMAGE_ABOVE_FIVE_DAYS";
+        /** @description A legal hold on an employee's kept personal data. */
+        LegalHold: {
+            /** @description Not lifted and not past `until`: the employee's kept positions are not deleted. */
+            active: boolean;
+            /** Format: uuid */
+            employee_id: string;
+            /** Format: uuid */
+            id: string;
+            lift_reason: string | null;
+            lifted_at: components["schemas"]["Timestamp"] | null;
+            /** Format: uuid */
+            lifted_by_membership_id: string | null;
+            placed_at: components["schemas"]["Timestamp"];
+            /** Format: uuid */
+            placed_by_membership_id: string;
+            reason: string;
+            source: components["schemas"]["LegalHoldSource"];
+            /**
+             * Format: uuid
+             * @description The violation or objection it was placed from; null for MANUAL.
+             */
+            source_id: string | null;
+            /** @description The hold ends by itself after this day; null = until lifted. */
+            until: components["schemas"]["CivilDate"] | null;
+        };
+        /** @description A new hold. */
+        LegalHoldInput: {
+            /** Format: uuid */
+            employee_id: string;
+            /** @description 1–500 characters. */
+            reason: string;
+            source: components["schemas"]["LegalHoldSource"];
+            /**
+             * Format: uuid
+             * @description Required for DISCIPLINE_VIOLATION / DISCIPLINE_OBJECTION (a case of the same employee); absent for MANUAL.
+             */
+            source_id?: string | null;
+            /** @description Optional last day of the hold, today or later. */
+            until?: components["schemas"]["CivilDate"] | null;
+        };
+        /** @description Lifting a hold when its case ended. */
+        LegalHoldLiftInput: {
+            /** @description 1–500 characters. */
+            reason: string;
+        };
+        LegalHoldList: {
+            /** @description Newest first. */
+            items: components["schemas"]["LegalHold"][];
+        };
+        /**
+         * @description Where a hold comes from.
+         * @enum {string}
+         */
+        LegalHoldSource: "MANUAL" | "DISCIPLINE_VIOLATION" | "DISCIPLINE_OBJECTION";
         /** @description An HR letter (the PDF itself: `GET /v1/letters/{id}/pdf`). */
         Letter: {
             addressee: string | null;
@@ -30756,6 +30858,137 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WorkLocation"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listLegalHolds: {
+        parameters: {
+            query?: {
+                /** @description One employee's holds; omit for the whole company. */
+                employee_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The legal holds of the company or of one employee, lifted ones too, newest first (at most 500). Needs privacy.hold.manage (whole company). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegalHoldList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    placeLegalHold: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LegalHoldInput"];
+            };
+        };
+        responses: {
+            /** @description The placed hold. While it is active the retention job deletes none of the employee's kept punch positions. Needs privacy.hold.manage (whole company). 400 `reason` INVALID_LENGTH, `source_id` REQUIRED / NOT_ALLOWED / UNKNOWN_ID (not a case of this employee), `employee_id` UNKNOWN_ID, `until` IN_PAST. Audited (ids only, never the reason). */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegalHold"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getLegalHold: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hold_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One legal hold. Needs privacy.hold.manage (whole company). 404 unknown. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegalHold"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    liftLegalHold: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hold_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LegalHoldLiftInput"];
+            };
+        };
+        responses: {
+            /** @description The lifted hold (it stays in the list; never deleted). The next retention run may delete what it kept. Needs privacy.hold.manage (whole company). 404 unknown; 409 `id` ALREADY_LIFTED; 400 `reason` INVALID_LENGTH. Audited (ids only, never the reason). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegalHold"];
                 };
             };
             /** @description Any error, in the standard error format. */

@@ -62,7 +62,8 @@ use crate::routes::health::{HealthResponse, HealthStatus};
         (name = "me", description = "Employee self-service: the employee home summary, own payslips of locked runs (JSON + PDF) and own violations. Only ever the caller's own employee record."),
         (name = "reports", description = "Reports for the people in your scope, each as JSON and as an Excel workbook (Arabic, right-to-left, audited export): headcount, attendance summary, leave balances and usage, payroll summary per run, expiring documents and contracts, end-of-service liability, outstanding loans, discipline summary. Never identity numbers or IBAN."),
         (name = "tasks", description = "Tasks (T-0148): manual and automatic follow-up tasks, record-proven close (Rule P), role pools, checklists, comments, timeline, repeating tasks, templates, rules and the tasks report."),
-        (name = "files", description = "Uploaded files (T-0111): declare, send the bytes, safety check, open through a short link. The module that owns the record decides who may attach, open and remove.")
+        (name = "files", description = "Uploaded files (T-0111): declare, send the bytes, safety check, open through a short link. The module that owns the record decides who may attach, open and remove."),
+        (name = "privacy", description = "Privacy (PDPL, T-0242): legal holds that keep an employee's personal data from the retention job while a case is open.")
     ),
     modifiers(&SecuritySchemes)
 )]

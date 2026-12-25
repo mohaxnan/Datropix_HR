@@ -148,6 +148,10 @@ tags:
       templates, rules and the tasks report. Four people are kept apart: subject, requester, creator, assignee.
       Comments and details never enter logs, audit values, notifications or exports. No task action ever changes
       payroll, loans or end of service.
+  - name: privacy
+    description: >-
+      Privacy (PDPL, T-0242): legal holds that keep an employee's personal data from the retention job while a case is
+      open.
   - name: files
     description: >-
       Uploaded files (T-0111): declare a file for a record, send its bytes, wait for the safety check, open it through a
@@ -13401,6 +13405,111 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Objection"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/privacy/legal-holds:
+    get:
+      tags:
+        - privacy
+      operationId: listLegalHolds
+      parameters:
+        - name: employee_id
+          in: query
+          description: One employee's holds; omit for the whole company.
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "The legal holds of the company or of one employee, lifted ones too, newest first (at most 500). Needs privacy.hold.manage (whole company)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LegalHoldList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - privacy
+      operationId: placeLegalHold
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LegalHoldInput"
+        required: true
+      responses:
+        "201":
+          description: "The placed hold. While it is active the retention job deletes none of the employee's kept punch positions. Needs privacy.hold.manage (whole company). 400 `reason` INVALID_LENGTH, `source_id` REQUIRED / NOT_ALLOWED / UNKNOWN_ID (not a case of this employee), `employee_id` UNKNOWN_ID, `until` IN_PAST. Audited (ids only, never the reason)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LegalHold"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/privacy/legal-holds/{hold_id}:
+    get:
+      tags:
+        - privacy
+      operationId: getLegalHold
+      parameters:
+        - name: hold_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "One legal hold. Needs privacy.hold.manage (whole company). 404 unknown."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LegalHold"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/privacy/legal-holds/{hold_id}/lift:
+    post:
+      tags:
+        - privacy
+      operationId: liftLegalHold
+      parameters:
+        - name: hold_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LegalHoldLiftInput"
+        required: true
+      responses:
+        "200":
+          description: "The lifted hold (it stays in the list; never deleted). The next retention run may delete what it kept. Needs privacy.hold.manage (whole company). 404 unknown; 409 `id` ALREADY_LIFTED; 400 `reason` INVALID_LENGTH. Audited (ids only, never the reason)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LegalHold"
         default:
           description: Any error, in the standard error format.
           content:
@@ -36136,6 +36245,120 @@ components:
         reason:
           type: string
           description: The written answer, 1–2000 characters.
+      additionalProperties: false
+    LegalHoldSource:
+      type: string
+      description: Where a hold comes from.
+      enum:
+        - MANUAL
+        - DISCIPLINE_VIOLATION
+        - DISCIPLINE_OBJECTION
+    LegalHold:
+      type: object
+      description: A legal hold on an employee's kept personal data.
+      required:
+        - id
+        - employee_id
+        - source
+        - source_id
+        - reason
+        - placed_by_membership_id
+        - placed_at
+        - until
+        - active
+        - lifted_by_membership_id
+        - lifted_at
+        - lift_reason
+      properties:
+        active:
+          type: boolean
+          description: "Not lifted and not past `until`: the employee's kept positions are not deleted."
+        employee_id:
+          type: string
+          format: uuid
+        id:
+          type: string
+          format: uuid
+        lift_reason:
+          type:
+            - string
+            - "null"
+        lifted_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        lifted_by_membership_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+        placed_at:
+          $ref: "#/components/schemas/Timestamp"
+        placed_by_membership_id:
+          type: string
+          format: uuid
+        reason:
+          type: string
+        source:
+          $ref: "#/components/schemas/LegalHoldSource"
+        source_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: The violation or objection it was placed from; null for MANUAL.
+        until:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+          description: The hold ends by itself after this day; null = until lifted.
+    LegalHoldList:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/LegalHold"
+          description: Newest first.
+    LegalHoldInput:
+      type: object
+      description: A new hold.
+      required:
+        - employee_id
+        - source
+        - reason
+      properties:
+        employee_id:
+          type: string
+          format: uuid
+        reason:
+          type: string
+          description: 1–500 characters.
+        source:
+          $ref: "#/components/schemas/LegalHoldSource"
+        source_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: Required for DISCIPLINE_VIOLATION / DISCIPLINE_OBJECTION (a case of the same employee); absent for MANUAL.
+        until:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+          description: Optional last day of the hold, today or later.
+      additionalProperties: false
+    LegalHoldLiftInput:
+      type: object
+      description: Lifting a hold when its case ended.
+      required:
+        - reason
+      properties:
+        reason:
+          type: string
+          description: 1–500 characters.
       additionalProperties: false
     StatementInput:
       type: object

@@ -228,6 +228,17 @@ pub const RAMADAN_RANGES: &str = "work.ramadan_ranges";
 pub const RAMADAN_RANGES_MAX_COUNT: usize = 20;
 /// Notify the affected employees when a roster is published (T-0144).
 pub const NOTIFY_ON_PUBLISH: &str = "time.notify_on_publish";
+/// Days the coordinates of a self-punch outside every fence are kept (T-0242, PDPL note §5, decision O3): 30–180,
+/// default 180. A company may keep less, never more; a lowered value also shortens the rows already kept (next run of
+/// the retention job). Part of the self-punch privacy notice: a change makes the notice show again.
+pub const PUNCH_POSITION_RETENTION_DAYS: &str = "time.punch.position.retention_days";
+pub const PUNCH_POSITION_RETENTION_DAYS_RANGE: (i64, i64) = (30, 180);
+/// Where employees ask about their personal data (T-0242 §4: the privacy notice). Empty = not set.
+pub const PRIVACY_CONTACT: &str = "privacy.contact";
+/// The data protection officer's contact, if the company has one; empty hides the notice line.
+pub const PRIVACY_DPO_CONTACT: &str = "privacy.dpo_contact";
+/// Privacy contacts: at most this many characters.
+pub const PRIVACY_CONTACT_MAX: usize = 200;
 /// The setup checklist of the settings hub is hidden (card T-0146, spec 08 §3). Default false.
 pub const SETUP_CHECKLIST_HIDDEN: &str = "setup.checklist_hidden";
 pub const COMPANY_DISPLAY_NAME_AR: &str = "company.display_name_ar";
@@ -306,7 +317,7 @@ pub const TASKS_ESCALATE_AFTER_DAYS_RANGE: (i64, i64) = (0, 30);
 pub const TASKS_REPEAT_LEAD_DAYS: &str = "tasks.repeat_lead_days";
 pub const TASKS_REPEAT_LEAD_DAYS_RANGE: (i64, i64) = (0, 30);
 
-pub const SETTINGS: [SettingDef; 58] = [
+pub const SETTINGS: [SettingDef; 61] = [
     SettingDef {
         key: TIMEZONE,
         group: SettingGroup::General,
@@ -696,6 +707,32 @@ pub const SETTINGS: [SettingDef; 58] = [
         },
     },
     SettingDef {
+        key: PUNCH_POSITION_RETENTION_DAYS,
+        // Attendance rules: changed with the shift manager's right (card T-0242 §6).
+        group: SettingGroup::Attendance,
+        value_type: ValueType::Integer,
+        default: || json!(180),
+        check: |v| {
+            let (min, max) = PUNCH_POSITION_RETENTION_DAYS_RANGE;
+            int_in(v, min, max)
+        },
+    },
+    SettingDef {
+        key: PRIVACY_CONTACT,
+        // The company-settings right (card T-0242 §6).
+        group: SettingGroup::General,
+        value_type: ValueType::String,
+        default: || json!(""),
+        check: check_privacy_contact,
+    },
+    SettingDef {
+        key: PRIVACY_DPO_CONTACT,
+        group: SettingGroup::General,
+        value_type: ValueType::String,
+        default: || json!(""),
+        check: check_privacy_contact,
+    },
+    SettingDef {
         key: SETUP_CHECKLIST_HIDDEN,
         group: SettingGroup::Setup,
         value_type: ValueType::Boolean,
@@ -984,6 +1021,43 @@ pub async fn pays_wages_in_cash(tx: &mut TenantTx) -> Result<bool, AppError> {
             .is_some_and(|text| !text.is_empty())
     };
     Ok(recorded(CASH_EXEMPTION_REFERENCE) && recorded(CASH_EXEMPTION_DATE))
+}
+
+/// [`PUNCH_POSITION_RETENTION_DAYS`] of the transaction's company, default filled in (always 30–180).
+pub async fn punch_position_retention_days(tx: &mut TenantTx) -> Result<u16, AppError> {
+    let stored = load_stored(tx).await?;
+    Ok(retention_days_of(&effective(
+        &stored,
+        PUNCH_POSITION_RETENTION_DAYS,
+    )))
+}
+
+fn retention_days_of(value: &Value) -> u16 {
+    let (min, max) = PUNCH_POSITION_RETENTION_DAYS_RANGE;
+    let days = value.as_i64().unwrap_or(max).clamp(min, max);
+    u16::try_from(days).unwrap_or(180)
+}
+
+/// The company's privacy contacts ([`PRIVACY_CONTACT`], [`PRIVACY_DPO_CONTACT`]); `None` when not set.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct PrivacyContacts {
+    pub contact: Option<String>,
+    pub dpo_contact: Option<String>,
+}
+
+pub async fn privacy_contacts(tx: &mut TenantTx) -> Result<PrivacyContacts, AppError> {
+    let stored = load_stored(tx).await?;
+    let text = |key: &str| {
+        effective(&stored, key)
+            .as_str()
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+            .map(str::to_owned)
+    };
+    Ok(PrivacyContacts {
+        contact: text(PRIVACY_CONTACT),
+        dpo_contact: text(PRIVACY_DPO_CONTACT),
+    })
 }
 
 /// See [`SICK_PAPER_LESS_CHOSEN`].
@@ -1886,6 +1960,20 @@ fn lead_days(value: &Value) -> Vec<u16> {
     days
 }
 
+/// Empty (not set), or up to [`PRIVACY_CONTACT_MAX`] characters without control characters.
+fn check_privacy_contact(value: &Value) -> Result<(), &'static str> {
+    let Some(text) = value.as_str() else {
+        return Err("INVALID_VALUE");
+    };
+    if text.chars().any(char::is_control) {
+        Err("INVALID_VALUE")
+    } else if text.chars().count() > PRIVACY_CONTACT_MAX {
+        Err("OUT_OF_RANGE")
+    } else {
+        Ok(())
+    }
+}
+
 /// 1 to 200 characters, not only spaces, no control characters (same bounds as `tenants.name_*`).
 pub(crate) fn check_display_name(value: &Value) -> Result<(), &'static str> {
     let Some(name) = value.as_str() else {
@@ -1904,6 +1992,51 @@ pub(crate) fn check_display_name(value: &Value) -> Result<(), &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn punch_position_retention_and_privacy_contacts() {
+        let retention =
+            definition(PUNCH_POSITION_RETENTION_DAYS).map(|def| (def.group, def.default_value()));
+        assert_eq!(retention, Some((SettingGroup::Attendance, json!(180))));
+        let check = |key: &str, value: Value| definition(key).map(|def| def.check(&value));
+        assert_eq!(
+            check(PUNCH_POSITION_RETENTION_DAYS, json!(29)),
+            Some(Err("OUT_OF_RANGE"))
+        );
+        assert_eq!(
+            check(PUNCH_POSITION_RETENTION_DAYS, json!(30)),
+            Some(Ok(()))
+        );
+        assert_eq!(
+            check(PUNCH_POSITION_RETENTION_DAYS, json!(180)),
+            Some(Ok(()))
+        );
+        assert_eq!(
+            check(PUNCH_POSITION_RETENTION_DAYS, json!(181)),
+            Some(Err("OUT_OF_RANGE"))
+        );
+        assert_eq!(
+            check(PUNCH_POSITION_RETENTION_DAYS, json!("90")),
+            Some(Err("INVALID_VALUE"))
+        );
+        assert_eq!(retention_days_of(&json!(90)), 90);
+        assert_eq!(retention_days_of(&json!(500)), 180);
+        assert_eq!(retention_days_of(&Value::Null), 180);
+        for key in [PRIVACY_CONTACT, PRIVACY_DPO_CONTACT] {
+            assert_eq!(
+                definition(key).map(|def| def.group),
+                Some(SettingGroup::General)
+            );
+            assert_eq!(check(key, json!("")), Some(Ok(())));
+            assert_eq!(check(key, json!("privacy@example.test")), Some(Ok(())));
+            assert_eq!(
+                check(key, json!("x".repeat(201))),
+                Some(Err("OUT_OF_RANGE"))
+            );
+            assert_eq!(check(key, json!("a\u{7}b")), Some(Err("INVALID_VALUE")));
+            assert_eq!(check(key, json!(5)), Some(Err("INVALID_VALUE")));
+        }
+    }
 
     #[test]
     fn alert_lead_days_are_checked_and_sorted() {

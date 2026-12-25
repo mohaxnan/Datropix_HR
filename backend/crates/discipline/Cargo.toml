@@ -23,6 +23,8 @@ kernel = { workspace = true }
 # Official holidays for the Art. 72 objection deadline (T-0142).
 leave = { workspace = true }
 people = { workspace = true }
+# The days an open case keeps punch positions (T-0242 S4: `privacy::OpenCases`).
+privacy = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sqlx = { workspace = true }
