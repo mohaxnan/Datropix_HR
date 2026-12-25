@@ -38,7 +38,7 @@ const PUBLIC: [(&str, &str); 8] = [
 /// payslip of a locked run (the matrix members are linked to no employee, so these answer 404
 /// here). Their every-role × endpoint table, with the callers refused everywhere, is
 /// `tests/me_api.rs`.
-const SELF_LINKED: [(&str, &str); 21] = [
+const SELF_LINKED: [(&str, &str); 24] = [
     // T-0154 B3: one's OWN objection to a charge (404 for anyone else's), and its answer by another
     // person than the one who decided; tested in crates/payroll tests/custody_damage_db.rs.
     ("POST", "/v1/custody/damage-cases/{case_id}/seen"),
@@ -89,7 +89,21 @@ const SELF_LINKED: [(&str, &str); 21] = [
         "/v1/me/violations/{violation_id}/objection/withdraw",
     ),
     ("GET", "/v1/me/violations/{violation_id}/timeline"),
+    // T-0242 S2: one's OWN check-in / check-out (404 when not linked), which also reads the session's client kind (the
+    // matrix injects a principal without a session); tested with linked employees and real sessions in
+    // crates/attendance tests/self_punch_db.rs and tests/self_punch_api.rs.
+    ("GET", "/v1/me/punch-status"),
+    ("POST", "/v1/me/punches"),
+    (
+        "POST",
+        "/v1/me/privacy-notices/{notice_key}/acknowledgements",
+    ),
 ];
+
+/// T-0242 S2: the kept coordinates of ONE punch outside every fence (HR admin with `time.punch_position.read` and a
+/// reach on the employee; a manager without the right: 403; out of reach, other company, none kept: 404). The matrix
+/// fixture keeps no position; every role is tested in crates/attendance tests/self_punch_db.rs.
+const PUNCH_POSITION_KEPT: [(&str, &str); 1] = [("GET", "/v1/time/punches/{punch_id}/position")];
 
 /// T-0142: operations on an objection, which needs an APPROVED violation of a LINKED employee who
 /// objected (the matrix fixture has none). Permission, scope, self-decision and recorder refusals
@@ -4872,6 +4886,7 @@ async fn time_ids(
             note: None,
             replace_overlaps: None,
             change_reason: None,
+            work_location_id: None,
         },
     )
     .await
@@ -5359,6 +5374,7 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(ENTRY_FILE_OWNED.iter())
         .chain(DRAFT_OWNED.iter())
         .chain(VIEW_OWNED.iter())
+        .chain(PUNCH_POSITION_KEPT.iter())
         .copied()
         .collect();
     assert_covers_every_operation(&cases(&fixture), &elsewhere);

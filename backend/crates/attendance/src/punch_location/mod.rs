@@ -23,15 +23,17 @@ pub mod overrides;
 
 use std::collections::HashSet;
 
+use chrono::NaiveDate;
 use db::TenantTx;
 use geo::{Distance, Haversine, Point};
 use kernel::{AppError, FieldError};
+use people::directory::EmployeeFacts;
 use people::fences::{FencedLocation, GeoPoint};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::compute::PunchDirection;
-use crate::field_error;
+use crate::{field_error, query_failed};
 
 /// The accuracy gate when the company did not set one (`time.self_punch.max_accuracy_m`, slice 2), metres.
 pub const DEFAULT_MAX_ACCURACY_M: i32 = 100;
@@ -79,6 +81,14 @@ pub struct PunchLocationRules {
     #[cfg_attr(feature = "openapi", schema(required = true))]
     #[serde(default)]
     pub location_group_id: Option<Uuid>,
+    /// Keep the coordinates of a punch that is not inside a fence (slice 2). False: such a punch keeps its verdict,
+    /// flags, distance and nearest place, but no coordinates. Absent (rules stored before slice 2) = true.
+    #[serde(default = "keeps")]
+    pub keep_outside_position: bool,
+}
+
+const fn keeps() -> bool {
+    true
 }
 
 impl PunchLocationRules {
@@ -88,6 +98,7 @@ impl PunchLocationRules {
             mode: PunchLocationMode::Blocked,
             channels: vec![PunchChannel::Mobile],
             location_group_id: None,
+            keep_outside_position: true,
         }
     }
 }
@@ -164,12 +175,37 @@ pub struct Places {
     pub all: Vec<FencedLocation>,
 }
 
-/// The places of `rules` for one employee. SCHEDULE reads the work location on his record; slice 2 puts the place of
-/// the day's published shift first.
+/// The place of `employee`'s own published shift assignment that applies on `day` (slice 2, row A7), if it names one.
+/// Drafts never count; an org-unit assignment has no place.
+pub(crate) async fn shift_place(
+    tx: &mut TenantTx,
+    employee: &EmployeeFacts,
+    day: NaiveDate,
+) -> Result<Option<Uuid>, AppError> {
+    let book = crate::book::load_book(tx).await?;
+    let chains = crate::book::unit_chains(tx, std::slice::from_ref(employee)).await?;
+    let chain = chains.get(&employee.id).map_or(&[][..], Vec::as_slice);
+    let Some(assignment) = book.resolve(employee.id, chain, day, false).assignment else {
+        return Ok(None);
+    };
+    let place: Option<Option<Uuid>> = sqlx::query_scalar(
+        "SELECT work_location_id FROM time_shift_assignments WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(assignment.id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("read the place of a shift"))?;
+    Ok(place.flatten())
+}
+
+/// The places of `rules` for one employee. SCHEDULE: `shift_place` (the place of the day's published shift, see
+/// [`shift_place`]) first, else the work location on his record.
 pub(crate) async fn places_for(
     tx: &mut TenantTx,
     rules: &PunchLocationRules,
     employee_id: Uuid,
+    shift_place: Option<Uuid>,
 ) -> Result<Places, AppError> {
     let both = |fences: Vec<FencedLocation>| -> Vec<(FencedLocation, PunchSide)> {
         fences
@@ -186,7 +222,11 @@ pub(crate) async fn places_for(
             no_place_today: false,
         },
         PunchLocationMode::Schedule => {
-            match people::fences::employee_work_location(tx, employee_id).await? {
+            let place = match shift_place {
+                Some(place) => Some(place),
+                None => people::fences::employee_work_location(tx, employee_id).await?,
+            };
+            match place {
                 None => Places {
                     no_place_today: true,
                     allowed: Vec::new(),
@@ -250,6 +290,25 @@ pub enum LocationVerdict {
     NotChecked,
 }
 
+impl LocationVerdict {
+    pub const fn db_value(self) -> &'static str {
+        match self {
+            LocationVerdict::Inside => "INSIDE",
+            LocationVerdict::Outside => "OUTSIDE",
+            LocationVerdict::NotChecked => "NOT_CHECKED",
+        }
+    }
+
+    /// NULL (rows before T-0242) and unknown values read as NOT_CHECKED.
+    pub fn from_db(value: Option<&str>) -> Self {
+        match value {
+            Some("INSIDE") => LocationVerdict::Inside,
+            Some("OUTSIDE") => LocationVerdict::Outside,
+            _ => LocationVerdict::NotChecked,
+        }
+    }
+}
+
 /// A fact of an accepted punch worth a second look.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -258,6 +317,26 @@ pub enum PunchFlag {
     OutsideFence,
     LowAccuracy,
     MockedPosition,
+}
+
+impl PunchFlag {
+    pub const fn db_value(self) -> &'static str {
+        match self {
+            PunchFlag::OutsideFence => "OUTSIDE_FENCE",
+            PunchFlag::LowAccuracy => "LOW_ACCURACY",
+            PunchFlag::MockedPosition => "MOCKED_POSITION",
+        }
+    }
+
+    pub fn from_db(value: &str) -> Option<Self> {
+        [
+            PunchFlag::OutsideFence,
+            PunchFlag::LowAccuracy,
+            PunchFlag::MockedPosition,
+        ]
+        .into_iter()
+        .find(|flag| flag.db_value() == value)
+    }
 }
 
 /// Why a self-punch is refused (the 422 `code` of slice 2).

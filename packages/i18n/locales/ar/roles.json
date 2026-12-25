@@ -57,6 +57,8 @@
     "time_roster_publish": "نشر جدول الدوام وإلغاء نشره",
     "time_roster_change_past": "تعديل دوام أيام مضت",
     "time_exemption_manage": "إدارة حالات الإعفاء من البصمة وتخفيض رمضان",
+    "time_punch_self": "تسجيل الحضور والانصراف بنفسه حيث تسمح سياسة الموقع",
+    "time_punch_position_read": "عرض إحداثيات البصمات المحفوظة",
     "leave_request_read": "عرض الإجازات والأرصدة والعطل",
     "leave_request_submit": "طلب إجازة لنفسه",
     "leave_request_submit_on_behalf": "طلب إجازة نيابةً عن موظف",

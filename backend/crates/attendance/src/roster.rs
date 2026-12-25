@@ -176,6 +176,10 @@ pub struct RosterChangeInput {
     pub replace_overlaps: Option<bool>,
     /// Required when `from` is before today (1–300 characters).
     pub change_reason: Option<String>,
+    /// The place of the shift (employees only, not an org unit): an ACTIVE work location of the company. A SCHEDULE
+    /// location policy checks its fence for the employee's own check-in (T-0242 slice 2, row A7).
+    #[serde(default)]
+    pub work_location_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -208,6 +212,9 @@ pub struct RosterAssignment {
     pub published_at: Option<Timestamp>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub publish_batch_id: Option<Uuid>,
+    /// The place of the shift (T-0242 slice 2); null = the employee's own work location. Always sent; not
+    /// `required` in the contract yet so older web mocks compile.
+    pub work_location_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -901,6 +908,7 @@ fn to_wire(t: RosterTuple) -> Result<RosterAssignment, AppError> {
         published_by_membership_id: published_by,
         published_at: published_at.map(Timestamp::from_datetime),
         publish_batch_id: batch,
+        work_location_id: None,
     })
 }
 
@@ -915,7 +923,25 @@ async fn wire_rows(tx: &mut TenantTx, ids: &[Uuid]) -> Result<Vec<RosterAssignme
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("read roster changes"))?;
-    rows.into_iter().map(to_wire).collect()
+    // The place of each row: a second read, the row tuple is at sqlx's 16-column limit.
+    let places: HashMap<Uuid, Uuid> = sqlx::query_as::<_, (Uuid, Uuid)>(
+        "SELECT id, work_location_id FROM time_shift_assignments \
+         WHERE tenant_id = $1 AND id = ANY($2) AND work_location_id IS NOT NULL",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(ids)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the places of roster changes"))?
+    .into_iter()
+    .collect();
+    rows.into_iter()
+        .map(|row| {
+            let mut wired = to_wire(row)?;
+            wired.work_location_id = places.get(&wired.id).copied();
+            Ok(wired)
+        })
+        .collect()
 }
 
 fn trimmed(value: Option<&str>) -> Option<String> {
@@ -952,6 +978,9 @@ fn check_change(input: &RosterChangeInput) -> Result<Checked, AppError> {
     let temporary = input.kind == AssignmentKind::Temporary;
     if input.org_unit_id.is_some() && temporary {
         problems.push(field_error("kind", "UNIT_STANDING_ONLY"));
+    }
+    if input.org_unit_id.is_some() && input.work_location_id.is_some() {
+        problems.push(field_error("work_location_id", "NOT_FOR_ORG_UNIT"));
     }
     let rest_day = input.rest_day == Some(true);
     let sources = usize::from(input.shift_id.is_some())
@@ -1125,6 +1154,19 @@ pub async fn create_changes(
     {
         return Err(invalid("shift_id", "NOT_FOUND"));
     }
+    if let Some(place) = input.work_location_id {
+        let active: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM work_locations WHERE tenant_id = $1 AND id = $2 AND status = 'ACTIVE')",
+        )
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(place)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(query_failed("check the place of a shift"))?;
+        if !active {
+            return Err(invalid("work_location_id", "UNKNOWN_ID"));
+        }
+    }
     let shift_id = match &input.custom_periods {
         Some(periods) => {
             caller.require(&mut tx, SHIFT_MANAGE).await?;
@@ -1182,7 +1224,8 @@ pub async fn create_changes(
         let id: Uuid = sqlx::query_scalar(
             "INSERT INTO time_shift_assignments (tenant_id, shift_id, employee_id, org_unit_id, effective_from, \
              effective_to, kind, status, weekdays, note, rest_day, drafted_by_membership_id, published_at, \
-             change_reason) VALUES ($1, $2, $3, $4, $5, $6, $7, 'DRAFT', $8, $9, $10, $11, NULL, $12) RETURNING id",
+             change_reason, work_location_id) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, 'DRAFT', $8, $9, $10, $11, NULL, $12, $13) RETURNING id",
         )
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(shift_id)
@@ -1196,6 +1239,7 @@ pub async fn create_changes(
         .bind(checked.rest_day)
         .bind(caller.principal.membership_id)
         .bind(&checked.reason)
+        .bind(input.work_location_id)
         .fetch_one(&mut *tx)
         .await
         .map_err(query_failed("insert roster change"))?;
@@ -1214,6 +1258,7 @@ pub async fn create_changes(
                 "assignment_ids": ids, "kind": input.kind, "shift_id": shift_id, "rest_day": checked.rest_day,
                 "org_unit_id": input.org_unit_id, "employees": employees.len(),
                 "from": checked.from, "to": checked.to, "past": checked.from < today,
+                "work_location_id": input.work_location_id,
             })),
         },
     )
@@ -1684,6 +1729,7 @@ mod tests {
             note: None,
             replace_overlaps: None,
             change_reason: None,
+            work_location_id: None,
         }
     }
 

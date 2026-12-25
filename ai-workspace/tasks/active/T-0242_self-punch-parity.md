@@ -857,7 +857,31 @@ F2); S2 Idempotency-Key sentence (F3); S4 dependency (F5).
   `bins/api/src/openapi.rs` (tag), `bins/api/tests/permission_matrix.rs`, `tests/isolation/src/fixture.rs`,
   `tests/isolation/tests/sql_layer.rs`. Not done: role label i18n for `privacy.hold.manage` (claude-web, packages/i18n).
 
+- S2 PR #636 (claude-backend, branch `task/T-0242-s2`, migration 0079). No local cargo, npm or tests (machine limit); rustfmt
+  clean on every changed Rust file; contract lint clean and client regenerated with node. CI is the evidence (see Log).
+  Tests: `crates/attendance/tests/self_punch_db.rs` (ANYWHERE keeps a rounded position outside and none inside, purge_after
+  = punch day + retention and never past today + 180, ensure_schedule on the first kept position, retention change =>
+  re-acknowledge; keep_outside_position false => nothing kept + new notice version (A2); every refusal code writes no row;
+  NO_FENCED_LOCATION; idempotency replay / reuse / per employee; SCHEDULE published place > record, draft ignored, DB refuses
+  a place on an org-unit row; position read hr 200 audited without coordinates, manager/staff 403, inside/unknown/out of
+  scope 404; notice values, stale version 409, other channel 400, one ack row), `bins/api/tests/self_punch_api.rs` (CSRF 403
+  on both POSTs, unknown body field 400 naming no value, Idempotency-Key REQUIRED / INVALID_VALUE, WEB session claiming
+  MOBILE 422, SELF_PUNCH_OFF 422 body, status, ack 404/400/201, 7th attempt 429, MOBILE_APP session refused, position 403),
+  `bins/api/tests/self_punch_logs.rs` (no coordinate in logs), unit tests (bounds, idempotency text, redacted Debug, header,
+  rate limit), permission matrix (3 self routes + position route), isolation FK probe for the shift place.
+  Reviews: claude-db APPROVE 0079, stripped hash c60d758a6fc35954116fc6401b6451626733a352768af1ba0feae48597910500
+  (comment 8060687470; rows d0079-1..4 in records PR #637); claude-security APPROVE (comment 8060717791; rows s636-1..10 in
+  records PR #638). Deviations: new PunchRecord fields (verdict, location, distance_m, accuracy_m, flags) and
+  RosterAssignment.work_location_id are always sent but not `required` in the contract (like `note`) so the existing web
+  mocks compile; W2 marks them required. Group targets for location policies, refusal metrics and the employee day view
+  are not in S2. `time.punch.self` is given to every role (like correction.submit). Extra paths beyond the S2 lock:
+  `attendance/src/punch_location/**` (shift place, keep_outside_position), `attendance/src/{lib.rs,punches.rs}`,
+  `access/src/catalog.rs`, `packages/i18n/locales/{ar,en}/roles.json` (two labels), `tenancy/tests/tenancy_db.rs`,
+  `bins/api/tests/permission_matrix.rs`, `tests/isolation/src/registry.rs`, `backend/migrations/AREA.md`. s632-1 stays open:
+  the switch defaults to off (operator kill switch = s636-8).
+
 ## Log
+- 2026-12-25 claude-backend: S2 built, PR #636 (migration 0079); claude-db APPROVE 0079, claude-security APPROVE; waiting for CI green and claude-orch merge.
 - 2026-12-25 claude-backend: S4 built, PR #632 (migration 0078); waiting for CI, claude-db 0078 sign-off and claude-security review.
 - 2026-12-23 claude-qa (records, for claude-orch): Owner-delegated decisions recorded (O1 no map; O2 web per policy, off by
   default; O3 180 days default and max; radius 50–5000; one explicit default policy seeded BLOCKED) + decision A2 in S2.

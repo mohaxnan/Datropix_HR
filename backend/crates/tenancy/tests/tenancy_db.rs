@@ -951,6 +951,9 @@ async fn setting_rights_follow_the_key_group_and_meta_comes_from_audit() {
             (settings::NOTIFY_ON_PUBLISH, true),
             // Not a pay rule (T-0242 S4).
             (settings::PUNCH_POSITION_RETENTION_DAYS, true),
+            // The self-punch switches (T-0242 S2): the shift manager's own keys.
+            (settings::SELF_PUNCH_ENABLED, true),
+            (settings::SELF_PUNCH_MAX_ACCURACY_M, true),
         ]
     );
     let error = settings::update_settings(
@@ -1002,6 +1005,8 @@ async fn setting_rights_follow_the_key_group_and_meta_comes_from_audit() {
             settings::OVERTIME_TIME_OFF_VALID_DAYS,
             settings::NOTIFY_ON_PUBLISH,
             settings::PUNCH_POSITION_RETENTION_DAYS,
+            settings::SELF_PUNCH_ENABLED,
+            settings::SELF_PUNCH_MAX_ACCURACY_M,
         ]
     );
     assert!(

@@ -21,6 +21,7 @@ pub mod leave;
 pub mod letters;
 pub mod loans;
 pub mod me;
+pub mod me_punch;
 pub mod payroll;
 pub mod payroll_corrections;
 pub mod payroll_limits;
@@ -687,6 +688,11 @@ fn privacy_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         ))
         .routes(routes!(privacy::get_legal_hold))
         .routes(routes!(privacy::lift_legal_hold))
+        // T-0242 slice 2: the employee's own check-in / check-out and HR's read of a kept position.
+        .routes(routes!(me_punch::get_my_punch_status))
+        .routes(routes!(me_punch::create_my_punch))
+        .routes(routes!(me_punch::acknowledge_my_privacy_notice))
+        .routes(routes!(me_punch::get_punch_position))
 }
 
 fn workplace_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {

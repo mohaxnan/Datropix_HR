@@ -7,6 +7,7 @@ use std::collections::HashMap;
 
 use access::Caller;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
+use chrono::NaiveDate;
 use db::TenantTx;
 use kernel::{AppError, ErrorCode};
 use people::directory::EmployeeFacts;
@@ -14,7 +15,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
-use super::{PunchChannel, PunchLocationMode, PunchLocationRules, PunchSide, places_for};
+use super::{
+    PunchChannel, PunchLocationMode, PunchLocationRules, PunchSide, places_for, shift_place,
+};
 use crate::policies::manage::lock_kind;
 use crate::policies::{PolicyRow, TimePolicyKind, load_kind, winner};
 use crate::{
@@ -90,8 +93,8 @@ pub struct EffectivePunchPolicy {
     /// LOCATION_GROUP only.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub location_group_id: Option<Uuid>,
-    /// The fenced places he may punch at (ANYWHERE: every fence, used to flag punches outside them). SCHEDULE: the work
-    /// location on his record (the place of a published shift comes with the self-punch slice). Empty for BLOCKED.
+    /// The fenced places he may punch at (ANYWHERE: every fence, used to flag punches outside them). SCHEDULE: the place
+    /// of today's published shift assignment, else the work location on his record. Empty for BLOCKED.
     pub locations: Vec<AllowedPunchLocation>,
     /// True for SCHEDULE without any place for him.
     pub no_place_today: bool,
@@ -206,9 +209,11 @@ pub(crate) async fn resolve_for(
 async fn effective_in(
     tx: &mut TenantTx,
     employee: &EmployeeFacts,
+    today: NaiveDate,
 ) -> Result<EffectivePunchPolicy, AppError> {
     let resolved = resolve_for(tx, employee).await?;
-    let places = places_for(tx, &resolved.rules, employee.id).await?;
+    let place = shift_place(tx, employee, today).await?;
+    let places = places_for(tx, &resolved.rules, employee.id, place).await?;
     let locations = places
         .allowed
         .into_iter()
@@ -257,7 +262,7 @@ pub async fn effective(
     if !grants.covers(&caller.principal, &target) {
         return Err(AppError::not_found());
     }
-    let effective = effective_in(&mut tx, &employee).await?;
+    let effective = effective_in(&mut tx, &employee, module.today()).await?;
     tx.commit().await?;
     Ok(effective)
 }
@@ -360,7 +365,7 @@ pub async fn set(
         let change = (current.as_ref(), after.as_ref());
         record(&mut tx, caller, meta, (OVERRIDE_SET, employee_id), change).await?;
     }
-    let effective = effective_in(&mut tx, &employee).await?;
+    let effective = effective_in(&mut tx, &employee, module.today()).await?;
     tx.commit().await?;
     Ok(effective)
 }
@@ -391,7 +396,7 @@ pub async fn clear(
     .map_err(query_failed("delete punch policy override"))?;
     let change = (Some(&current), None);
     record(&mut tx, caller, meta, (OVERRIDE_CLEAR, employee_id), change).await?;
-    let effective = effective_in(&mut tx, &employee).await?;
+    let effective = effective_in(&mut tx, &employee, module.today()).await?;
     tx.commit().await?;
     Ok(effective)
 }
@@ -419,6 +424,7 @@ mod tests {
             mode,
             channels: vec![PunchChannel::Web],
             location_group_id: None,
+            keep_outside_position: true,
         };
         PolicyRow {
             id: Uuid::from_u128(u128::try_from(position).unwrap()),
