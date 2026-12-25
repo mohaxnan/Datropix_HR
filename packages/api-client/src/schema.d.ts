@@ -2677,6 +2677,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/privacy-notices/{notice_key}/acknowledgements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["acknowledgeMyPrivacyNotice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/punch-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getMyPunchStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/punches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["createMyPunch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/schedule": {
         parameters: {
             query?: never;
@@ -6079,6 +6127,22 @@ export interface paths {
         get: operations["listPunches"];
         put?: never;
         post: operations["createPunch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/punches/{punch_id}/position": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getPunchPosition"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -12285,6 +12349,11 @@ export interface components {
             to_month: string | null;
         };
         /**
+         * @description Inside or outside a fence; NOT_CHECKED for HR entry and imports.
+         * @enum {string}
+         */
+        LocationVerdict: "INSIDE" | "OUTSIDE" | "NOT_CHECKED";
+        /**
          * @description Why the browser starts a round trip to Keycloak.
          * @enum {string}
          */
@@ -12596,6 +12665,15 @@ export interface components {
             short_address?: string | null;
             /** @description 1–200 characters. */
             street?: string | null;
+        };
+        /** @description The nearest place the policy allows, by name and distance; never coordinates. */
+        NearestPunchPlace: {
+            /** Format: int32 */
+            distance_m: number;
+            /** Format: uuid */
+            id: string;
+            name_ar: string;
+            name_en: string;
         };
         NewFileInput: {
             /** @description `application/pdf`, `image/jpeg` or `image/png`. */
@@ -14710,6 +14788,11 @@ export interface components {
         };
         /** @enum {string} */
         PunchDirection: "IN" | "OUT";
+        /**
+         * @description A fact of an accepted self-punch worth a second look.
+         * @enum {string}
+         */
+        PunchFlag: "OUTSIDE_FENCE" | "LOW_ACCURACY" | "MOCKED_POSITION";
         /** @description The biometric export file as text (see the import operation for the format). */
         PunchImportInput: {
             /** @description The file content: `employee code, timestamp, in/out` per line (at most 20 000 lines). */
@@ -14802,6 +14885,8 @@ export interface components {
         PunchLocationRules: {
             /** @description At least one, each once, unless the mode is BLOCKED. A new policy on the screen starts with MOBILE only. */
             channels: components["schemas"]["PunchChannel"][];
+            /** @description Keep the coordinates of a punch that is not inside a fence (slice 2). Absent = true. */
+            keep_outside_position?: boolean;
             /**
              * Format: uuid
              * @description The location group: only and always with LOCATION_GROUP.
@@ -14809,9 +14894,33 @@ export interface components {
             location_group_id: string | null;
             mode: components["schemas"]["PunchLocationMode"];
         };
+        /** @description The self-punch privacy notice with the company's values. */
+        PunchNotice: {
+            acknowledged: boolean;
+            company_name_ar: string;
+            company_name_en: string;
+            dpo_contact: string | null;
+            keeps_outside_position: boolean;
+            privacy_contact: string | null;
+            /** Format: int32 */
+            retention_days: number;
+            version: string;
+        };
+        /** @description An "I have read this" for the self-punch notice. Not consent. */
+        PunchNoticeAckInput: {
+            channel: components["schemas"]["PunchChannel"];
+            version: string;
+        };
         PunchPage: {
             items: components["schemas"]["PunchRecord"][];
             page: components["schemas"]["PageInfo"];
+        };
+        /** @description A work location as a punch names it (company data, never a coordinate). */
+        PunchPlace: {
+            /** Format: uuid */
+            id: string;
+            name_ar: string;
+            name_en: string;
         };
         /** @description Pin one PUNCH_LOCATION policy on one employee, whatever the order. */
         PunchPolicyOverrideInput: {
@@ -14836,19 +14945,43 @@ export interface components {
          * @enum {string}
          */
         PunchPolicySource: "OVERRIDE" | "ORDER" | "DEFAULT" | "BUILT_IN";
+        /** @description The kept coordinates of one punch (4 decimals). */
+        PunchPosition: {
+            /** Format: int32 */
+            accuracy_m: number | null;
+            latitude: string;
+            longitude: string;
+            /** Format: uuid */
+            punch_id: string;
+        };
         PunchRecord: {
+            /**
+             * Format: int32
+             * @description The accuracy the device reported, metres (self-punches only).
+             */
+            accuracy_m: number | null;
             created_at: components["schemas"]["Timestamp"];
             direction: components["schemas"]["PunchDirection"];
+            /**
+             * Format: int32
+             * @description Metres to the matched fence, or to the nearest one when outside.
+             */
+            distance_m: number | null;
             /** Format: uuid */
             employee_id: string;
+            /** @description Flags of an accepted self-punch; never coordinates. */
+            flags: components["schemas"]["PunchFlag"][];
             /** Format: uuid */
             id: string;
+            /** @description The fenced location a self-punch was inside; null otherwise. */
+            location: null | components["schemas"]["PunchPlace"];
             /** @description The note of a punch entered by hand (T-0149). Always sent. */
             note?: string | null;
             punched_at: components["schemas"]["Timestamp"];
             /** Format: uuid */
             recorded_by_membership_id: string | null;
             source: components["schemas"]["PunchSource"];
+            verdict: components["schemas"]["LocationVerdict"];
         };
         /**
          * @description For which direction a place counts: IN = check-in only, OUT = check-out only, BOTH.
@@ -14856,7 +14989,22 @@ export interface components {
          */
         PunchSide: "IN" | "OUT" | "BOTH";
         /** @enum {string} */
-        PunchSource: "MANUAL" | "IMPORT";
+        PunchSource: "MANUAL" | "IMPORT" | "SELF_WEB" | "SELF_MOBILE";
+        /** @description Everything the punch screen needs. */
+        PunchStatus: {
+            allowed_locations: components["schemas"]["AllowedPunchLocation"][];
+            enabled: boolean;
+            next_direction: components["schemas"]["PunchDirection"];
+            notice: components["schemas"]["PunchNotice"];
+            policy: components["schemas"]["PunchStatusPolicy"];
+            session_channel: components["schemas"]["PunchChannel"];
+            today: components["schemas"]["SelfPunch"][];
+        };
+        PunchStatusPolicy: {
+            channels: components["schemas"]["PunchChannel"][];
+            mode: components["schemas"]["PunchLocationMode"];
+            name: string | null;
+        };
         /** @description A qualification of an employee. */
         Qualification: {
             country: string | null;
@@ -15399,6 +15547,11 @@ export interface components {
             shift_id: string | null;
             status: components["schemas"]["ShiftAssignmentStatus"];
             weekdays: number[] | null;
+            /**
+             * Format: uuid
+             * @description The place of the shift (T-0242 S2); null = the employee's own work location.
+             */
+            work_location_id: string | null;
         };
         /** @description A schedule change for some employees or one org unit (with sub-units), as a DRAFT. */
         RosterChangeInput: {
@@ -15427,6 +15580,11 @@ export interface components {
             to?: null | components["schemas"]["CivilDate"];
             /** @description TEMPORARY only - ISO weekdays the change applies on (default all). */
             weekdays?: number[] | null;
+            /**
+             * Format: uuid
+             * @description The place of the shift (employees only, not an org unit); an ACTIVE work location (T-0242 S2).
+             */
+            work_location_id?: string | null;
         };
         RosterChangeResult: {
             items: components["schemas"]["RosterAssignment"][];
@@ -16374,6 +16532,55 @@ export interface components {
          * @enum {string}
          */
         ScopeKind: "ALL" | "LEGAL_ENTITY" | "ORG_UNIT" | "TEAM" | "SELF";
+        /** @description One punch as the employee sees it. */
+        SelfPunch: {
+            direction: components["schemas"]["PunchDirection"];
+            /** Format: int32 */
+            distance_m: number | null;
+            flags: components["schemas"]["PunchFlag"][];
+            /** Format: uuid */
+            id: string;
+            location: null | components["schemas"]["PunchPlace"];
+            punched_at: components["schemas"]["Timestamp"];
+            source: components["schemas"]["PunchSource"];
+            verdict: components["schemas"]["LocationVerdict"];
+        };
+        SelfPunchCreated: {
+            punch: components["schemas"]["SelfPunch"];
+        };
+        /** @description One check-in or check-out of the caller himself. */
+        SelfPunchInput: {
+            channel: components["schemas"]["PunchChannel"];
+            direction: components["schemas"]["PunchDirection"];
+            /** @description Required: without it the punch is refused POSITION_REQUIRED. */
+            position?: null | components["schemas"]["SelfPunchPositionInput"];
+        };
+        /** @description The position the device read at the tap. Its coordinates are never logged. */
+        SelfPunchPositionInput: {
+            /**
+             * Format: int32
+             * @description Whole metres rounded up, 1–10 000.
+             */
+            accuracy_m: number;
+            captured_at: components["schemas"]["Timestamp"];
+            /** @description WGS84 degrees as text (-90..90). */
+            latitude: string;
+            /** @description WGS84 degrees as text (-180..180). */
+            longitude: string;
+            /** @description Android only. */
+            mocked?: boolean | null;
+        };
+        /**
+         * @description Why a self-punch was refused.
+         * @enum {string}
+         */
+        SelfPunchRefusalCode: "SELF_PUNCH_OFF" | "SELF_PUNCH_BLOCKED" | "CHANNEL_NOT_ALLOWED" | "PRIVACY_NOTICE_REQUIRED" | "POSITION_REQUIRED" | "INVALID_POSITION" | "LOW_ACCURACY" | "STALE_POSITION" | "MOCKED_POSITION" | "OUTSIDE_FENCE" | "NO_PLACE_TODAY" | "NO_FENCED_LOCATION" | "DEVICE_NOT_BOUND" | "DEVICE_BOUND_TO_OTHER" | "IDEMPOTENCY_KEY_REUSED";
+        /** @description The 422 answer of a refused self-punch. Nothing was stored. */
+        SelfPunchRefused: {
+            code: components["schemas"]["SelfPunchRefusalCode"];
+            message: string;
+            nearest: null | components["schemas"]["NearestPunchPlace"];
+        };
         /** @description Completed service, calendar years / months / days (hire date … last working day). */
         ServicePeriod: {
             /** Format: int32 */
@@ -25504,6 +25711,116 @@ export interface operations {
             };
         };
     };
+    acknowledgeMyPrivacyNotice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The notice: `time.self_punch` (any other key: 404). */
+                notice_key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PunchNoticeAckInput"];
+            };
+        };
+        responses: {
+            /** @description "I have read this" for the shown version of the self-punch notice. Not consent: never withdrawn, nothing in the consent ledger. 409 `version` NOTICE_VERSION_CHANGED; 400 `channel` NOT_SESSION_CHANNEL. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PunchNotice"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getMyPunchStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the caller's punch screen needs (T-0242 S2). Needs time.punch.self; a member with no employee: 404. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PunchStatus"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createMyPunch: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new uuid per tap, reused only for an automatic retry of the same tap. Missing or not a uuid: 400. */
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SelfPunchInput"];
+            };
+        };
+        responses: {
+            /** @description The punch, at the server's clock, on the caller's own employee (T-0242 S2). Needs time.punch.self; at most 6 attempts per minute (429). Audited (ids, verdict, flags). */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SelfPunchCreated"];
+                };
+            };
+            /** @description Refused; nothing was stored. `nearest` (OUTSIDE_FENCE only) names the nearest allowed place, never coordinates. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SelfPunchRefused"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     getMySchedule: {
         parameters: {
             query: {
@@ -34398,6 +34715,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PunchRecord"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getPunchPosition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                punch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The kept coordinates of one punch, 4 decimals. Needs time.punch_position.read (403) and a reach covering the punch's employee; out of reach, other company, none kept or deleted: 404. Every answer audited (never the coordinates). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PunchPosition"];
                 };
             };
             /** @description Any error, in the standard error format. */

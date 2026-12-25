@@ -233,6 +233,13 @@ pub const NOTIFY_ON_PUBLISH: &str = "time.notify_on_publish";
 /// the retention job). Part of the self-punch privacy notice: a change makes the notice show again.
 pub const PUNCH_POSITION_RETENTION_DAYS: &str = "time.punch.position.retention_days";
 pub const PUNCH_POSITION_RETENTION_DAYS_RANGE: (i64, i64) = (30, 180);
+/// The employee's own check-in / check-out (T-0242 slice 2): off (default) refuses every self-punch SELF_PUNCH_OFF, so
+/// nothing changes for a company on upgrade. Changed only with the shift manager's right ([`SHIFT_MANAGER_KEYS`]).
+pub const SELF_PUNCH_ENABLED: &str = "time.self_punch.enabled";
+/// The worst position accuracy a self-punch accepts, metres (T-0242 §3): 20–500, default 100. Worse is refused in the
+/// restricted location modes and flagged in ANYWHERE.
+pub const SELF_PUNCH_MAX_ACCURACY_M: &str = "time.self_punch.max_accuracy_m";
+pub const SELF_PUNCH_MAX_ACCURACY_M_RANGE: (i64, i64) = (20, 500);
 /// Where employees ask about their personal data (T-0242 §4: the privacy notice). Empty = not set.
 pub const PRIVACY_CONTACT: &str = "privacy.contact";
 /// The data protection officer's contact, if the company has one; empty hides the notice line.
@@ -718,6 +725,24 @@ pub const SETTINGS: [SettingDef; 61] = [
         },
     },
     SettingDef {
+        key: SELF_PUNCH_ENABLED,
+        // Attendance rules; only with the shift manager's right (card T-0242 §6).
+        group: SettingGroup::Attendance,
+        value_type: ValueType::Boolean,
+        default: || json!(false),
+        check: boolean,
+    },
+    SettingDef {
+        key: SELF_PUNCH_MAX_ACCURACY_M,
+        group: SettingGroup::Attendance,
+        value_type: ValueType::Integer,
+        default: || json!(100),
+        check: |v| {
+            let (min, max) = SELF_PUNCH_MAX_ACCURACY_M_RANGE;
+            int_in(v, min, max)
+        },
+    },
+    SettingDef {
         key: PRIVACY_CONTACT,
         // The company-settings right (card T-0242 §6).
         group: SettingGroup::General,
@@ -1038,6 +1063,42 @@ fn retention_days_of(value: &Value) -> u16 {
     u16::try_from(days).unwrap_or(180)
 }
 
+/// The self-punch switches of the transaction's company (T-0242 slice 2), defaults filled in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SelfPunchSettings {
+    /// [`SELF_PUNCH_ENABLED`].
+    pub enabled: bool,
+    /// [`SELF_PUNCH_MAX_ACCURACY_M`], always 20–500.
+    pub max_accuracy_m: i32,
+}
+
+pub async fn self_punch_settings(tx: &mut TenantTx) -> Result<SelfPunchSettings, AppError> {
+    let stored = load_stored(tx).await?;
+    let (min, max) = SELF_PUNCH_MAX_ACCURACY_M_RANGE;
+    let accuracy = effective(&stored, SELF_PUNCH_MAX_ACCURACY_M)
+        .as_i64()
+        .unwrap_or(100)
+        .clamp(min, max);
+    Ok(SelfPunchSettings {
+        enabled: effective(&stored, SELF_PUNCH_ENABLED).as_bool() == Some(true),
+        max_accuracy_m: i32::try_from(accuracy).unwrap_or(100),
+    })
+}
+
+/// The company's display names (`company.display_name_ar` / `_en`), empty when not set: the privacy notice names the
+/// company with them (T-0242 §4).
+pub async fn company_display_names(tx: &mut TenantTx) -> Result<(String, String), AppError> {
+    let stored = load_stored(tx).await?;
+    let name = |key: &str| {
+        effective(&stored, key)
+            .as_str()
+            .map(str::trim)
+            .unwrap_or_default()
+            .to_owned()
+    };
+    Ok((name(COMPANY_DISPLAY_NAME_AR), name(COMPANY_DISPLAY_NAME_EN)))
+}
+
 /// The company's privacy contacts ([`PRIVACY_CONTACT`], [`PRIVACY_DPO_CONTACT`]); `None` when not set.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct PrivacyContacts {
@@ -1346,6 +1407,14 @@ pub const PAY_AFFECTING_KEYS: [&str; 9] = [
     LATE_ROUNDING_MINUTES,
 ];
 
+/// Attendance keys of the self-punch that ONLY the shift manager's right changes, even for a holder of
+/// `platform.settings.update` (card T-0242 §6: "a generic settings writer without it → 403").
+pub const SHIFT_MANAGER_KEYS: [&str; 3] = [
+    SELF_PUNCH_ENABLED,
+    SELF_PUNCH_MAX_ACCURACY_M,
+    PUNCH_POSITION_RETENTION_DAYS,
+];
+
 /// The module permission that also changes the keys of `group` (no new codes, spec 08 D2). Groups
 /// without one are changed with `platform.settings.update` only — SECURITY among them.
 pub fn change_permission(group: SettingGroup) -> Permission {
@@ -1431,9 +1500,11 @@ impl SettingRights {
     /// `key` may be changed: the right of its group, and for a key that changes pay
     /// ([`PAY_AFFECTING_KEYS`]) also the payroll-component right unless the caller holds
     /// `platform.settings.update` (card T-0158, s379-1).
+    /// A self-punch key ([`SHIFT_MANAGER_KEYS`]) needs the shift manager's right in every case (T-0242).
     pub fn can_change_key(&self, def: &SettingDef) -> bool {
         self.can_change(def.group)
             && (self.settings_update || self.payroll || !PAY_AFFECTING_KEYS.contains(&def.key))
+            && (self.attendance || !SHIFT_MANAGER_KEYS.contains(&def.key))
     }
 
     /// The keys of `group` may be read: `platform.settings.read`, or a change right on the group.
@@ -2512,6 +2583,35 @@ mod tests {
             ..SettingRights::default()
         };
         assert!(!payroll.can_change_key(&def(LATE_DEDUCTION)));
+    }
+
+    #[test]
+    fn self_punch_keys_need_the_shift_manager_right_even_for_a_settings_admin() {
+        let def = |key: &str| *definition(key).unwrap();
+        let settings_admin = SettingRights {
+            settings_update: true,
+            ..SettingRights::default()
+        };
+        let shift_manager = SettingRights {
+            attendance: true,
+            ..SettingRights::default()
+        };
+        for key in SHIFT_MANAGER_KEYS {
+            assert_eq!(def(key).group, SettingGroup::Attendance, "{key}");
+            assert!(!settings_admin.can_change_key(&def(key)), "{key}");
+            assert!(shift_manager.can_change_key(&def(key)), "{key}");
+        }
+        assert!(settings_admin.can_change_key(&def(NOTIFY_ON_PUBLISH)));
+        assert_eq!(def(SELF_PUNCH_ENABLED).default_value(), json!(false));
+        assert_eq!(def(SELF_PUNCH_MAX_ACCURACY_M).default_value(), json!(100));
+        for (value, ok) in [(19, false), (20, true), (500, true), (501, false)] {
+            assert_eq!(
+                def(SELF_PUNCH_MAX_ACCURACY_M).check(&json!(value)).is_ok(),
+                ok,
+                "{value}"
+            );
+        }
+        assert!(def(SELF_PUNCH_ENABLED).check(&json!("yes")).is_err());
     }
 
     #[test]

@@ -78,6 +78,7 @@ fn rules(mode: PunchLocationMode, group: Option<Uuid>) -> PunchLocationRules {
         mode,
         channels: vec![PunchChannel::Web],
         location_group_id: group,
+        keep_outside_position: true,
     }
 }
 

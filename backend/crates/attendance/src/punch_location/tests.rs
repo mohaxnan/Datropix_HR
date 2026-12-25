@@ -47,6 +47,7 @@ fn rules(mode: PunchLocationMode) -> PunchLocationRules {
         mode,
         channels: vec![PunchChannel::Mobile, PunchChannel::Web],
         location_group_id: (mode == PunchLocationMode::LocationGroup).then(|| Uuid::from_u128(7)),
+        keep_outside_position: true,
     }
 }
 
