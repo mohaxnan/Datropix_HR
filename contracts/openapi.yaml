@@ -13639,7 +13639,7 @@ paths:
           description: "This phone's key (base64url, 32 bytes): marks its row in `this_device_id`. Never stored, logged or answered."
           required: false
           schema:
-            type: string
+            type: [string, "null"]
       responses:
         "200":
           description: "The caller's phones, newest first (the bound one, a waiting binding request, ended rows) and the company's binding mode. Needs time.punch.self; a member with no employee: 404. Allowed for an unbound phone."

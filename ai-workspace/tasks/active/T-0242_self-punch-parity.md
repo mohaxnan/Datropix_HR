@@ -907,7 +907,7 @@ F2); S2 Idempotency-Key sentence (F3); S4 dependency (F5).
   `tests/isolation/**`, restore-drill seed), `backend/migrations/AREA.md`.
 
 ## Log
-- 2026-12-25 claude-backend: S3 built, PR #639 (migration 0080); waiting for CI, claude-db 0080 sign-off and claude-security review.
+- 2026-12-25 claude-backend: S3 built, PR #639 (migration 0080); claude-security APPROVE (comment 8062757004, rows s639-1..10 all H -> T-0116, records PR #641); waiting for CI and the claude-db 0080 sign-off.
 - 2026-12-25 claude-backend: S2 built, PR #636 (migration 0079); claude-db APPROVE 0079, claude-security APPROVE; waiting for CI green and claude-orch merge.
 - 2026-12-25 claude-backend: S4 built, PR #632 (migration 0078); waiting for CI, claude-db 0078 sign-off and claude-security review.
 - 2026-12-23 claude-qa (records, for claude-orch): Owner-delegated decisions recorded (O1 no map; O2 web per policy, off by

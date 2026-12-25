@@ -25620,7 +25620,7 @@ export interface operations {
             query?: never;
             header?: {
                 /** @description This phone's key (base64url, 32 bytes): marks its row in `this_device_id`. Never stored, logged or answered. */
-                "X-Device-Key"?: string;
+                "X-Device-Key"?: string | null;
             };
             path?: never;
             cookie?: never;
