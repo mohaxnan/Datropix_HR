@@ -1358,3 +1358,8 @@
 - 2026-12-26 T-0252 S4 (PR #674): list-only fields on a shared struct break any test that compares the list with the
   batched path; strip them in the test (or keep the batch untouched). A breakdown that must "add up" should be derived
   from the same `year_ends_of` call as the available figure, then the identity is algebra, not luck.
+- 2026-12-26 T-0116 leave batch (PR #681, migration 0083): corrections of an insert-only history are new insert-only
+  rows (newest wins via LATERAL ... ORDER BY created_at DESC with clock_timestamp()). A job that never seeds data must
+  have its DB tests seed it (`ensure_setup`) — two tests failed on that. A "start date" for a schedule fits in its
+  payload; no jobs API change needed. A cross-module "after settings change" hook can live in the api route (bins
+  compose modules), never in tenancy.

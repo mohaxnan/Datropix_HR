@@ -295,3 +295,55 @@ async fn the_breakdown_adds_up_under_every_year_and_rule() {
         }
     }
 }
+
+#[tokio::test]
+async fn the_breakdown_adds_up_with_uncounted_days_a_request_before_hire_and_a_written_year_end() {
+    let w = world().await;
+    set(&w, "leave.balance_year", "string", json!("CALENDAR")).await;
+    set(&w, "leave.annual_carry_over_max_days", "integer", json!(5)).await;
+    seed_file(&w, w.joiner).await;
+    // q674-1: 4 approved days the stored total never counted; q674-2: an approved request before the hire date.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let t = *w.tenant.tenant_id.as_uuid();
+    sqlx::query(
+        "INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_code, start_date, end_date, \
+         days, pay_breakdown, status, decided_at) \
+         SELECT $1, $2, id, 'annual', DATE '2024-02-10', DATE '2024-02-11', 2, '[]', 'APPROVED', now() \
+         FROM leave_types WHERE tenant_id = $1 AND code = 'annual' ORDER BY effective_from DESC LIMIT 1",
+    )
+    .bind(t)
+    .bind(w.joiner)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE leave_balances SET used_x100 = used_x100 - 400 WHERE tenant_id = $1 AND employee_id = $2")
+        .bind(t)
+        .bind(w.joiner)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    for as_of in [today(), day(2026, 6, 9), day(2027, 2, 1), day(2024, 1, 1)] {
+        assert_adds_up(annual(&balances(&w, w.joiner, as_of).await));
+    }
+
+    // q674-3: once the 2027-01-01 year end is written, a past day's projection shows its written lapse.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    leave::years::record_year_ends(&mut tx, day(2027, 3, 10), None)
+        .await
+        .unwrap();
+    let written: i64 = sqlx::query_scalar(
+        "SELECT lapsed_x100 FROM leave_year_end_lines WHERE tenant_id = $1 AND employee_id = $2 \
+         AND leave_type_code = 'annual' AND year_end = DATE '2027-01-01'",
+    )
+    .bind(t)
+    .bind(w.joiner)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let balance = balances(&w, w.joiner, today()).await;
+    let b = annual(&balance).breakdown.unwrap();
+    assert_eq!(b.projected_lapse_x100, written);
+    assert_adds_up(annual(&balance));
+}

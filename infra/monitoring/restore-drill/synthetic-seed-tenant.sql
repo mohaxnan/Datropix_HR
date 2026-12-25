@@ -265,6 +265,13 @@ INSERT INTO leave_year_end_lines (tenant_id, employee_id, leave_type_code, year_
                                   rule, cap_days)
 SELECT e.tenant_id, e.id, 'annual', DATE '2026-01-01', 3500, 3000, 500, 'CARRY_UP_TO', 30
 FROM employees AS e WHERE e.tenant_id = :'tenant'::uuid;
+-- T-0116 d669-1 (migration 0083): one HR correction of that year end per synthetic employee.
+INSERT INTO leave_year_end_corrections (tenant_id, employee_id, leave_type_code, year_end, lapsed_x100, reason,
+                                        corrected_by_membership_id)
+SELECT e.tenant_id, e.id, 'annual', DATE '2026-01-01', 0, 'Synthetic correction', m.id
+FROM employees AS e
+JOIN LATERAL (SELECT id FROM user_memberships WHERE tenant_id = e.tenant_id ORDER BY id LIMIT 1) AS m ON true
+WHERE e.tenant_id = :'tenant'::uuid;
 -- T-0120 attendance (migration 0019): a default shift, an assignment, two punches and a correction per employee.
 INSERT INTO time_shifts (tenant_id, code, name_ar, name_en, start_time, end_time, grace_minutes, work_days, is_default)
 VALUES (:'tenant'::uuid, 'DEFAULT', 'الدوام الرسمي', 'Standard shift', TIME '08:00', TIME '17:00', 15, '{7,1,2,3,4}', true);

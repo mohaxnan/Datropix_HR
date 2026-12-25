@@ -49,7 +49,7 @@ macro_rules! sheet_version_cte {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 124] = [
+pub const TENANT_TABLES: [TenantTable; 125] = [
     // T-0113 approvals: parents (type, request) are created in the same statement; codes derive
     // from the user id so the fixture can run once per runtime role in the same tenant.
     TenantTable {
@@ -256,6 +256,18 @@ pub const TENANT_TABLES: [TenantTable; 124] = [
         name: "leave_types",
         insert: "INSERT INTO leave_types (tenant_id, code, effective_from, name_ar, name_en, balance_rule, day_count) \
                  VALUES ($1, 'fx_' || left(md5($2::text), 12), DATE '2026-01-01', 'نوع', 'Fixture type', 'NONE', 'CALENDAR')",
+    },
+    // T-0116 d669-1: one correction of a year end (a fresh employee; any membership of the tenant).
+    TenantTable {
+        name: "leave_year_end_corrections",
+        insert: "WITH e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+                 family_name_en, nationality, gender, hire_date, legal_entity_id) \
+                 SELECT $1, 'FC' || left(md5(random()::text), 20), 'أ', 'ب', 'A', 'B', 'SAU', 'MALE', DATE '2026-01-01', id \
+                 FROM legal_entities LIMIT 1 RETURNING tenant_id, id) \
+                 INSERT INTO leave_year_end_corrections (tenant_id, employee_id, leave_type_code, year_end, lapsed_x100, \
+                 reason, corrected_by_membership_id) \
+                 SELECT e.tenant_id, e.id, 'annual', DATE '2027-01-01', 0, 'Fixture correction', m.id \
+                 FROM e, user_memberships m WHERE m.tenant_id = $1 LIMIT 1",
     },
     // T-0252 S3: one year-end line (a fresh employee, so the key never repeats).
     TenantTable {
@@ -1196,6 +1208,10 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
         "INSERT INTO leave_year_end_lines (tenant_id, employee_id, leave_type_code, year_end, held_x100, kept_x100, \
            lapsed_x100, rule, cap_days) \
          SELECT $1, id, 'annual', DATE '2026-01-01', 3500, 3000, 500, 'CARRY_UP_TO', 30 FROM employees WHERE tenant_id = $1",
+        // T-0116 d669-1: HR's correction of that year end.
+        "INSERT INTO leave_year_end_corrections (tenant_id, employee_id, leave_type_code, year_end, lapsed_x100, reason, \
+           corrected_by_membership_id) \
+         SELECT $1, id, 'annual', DATE '2026-01-01', 0, 'Seed correction', $3 FROM employees WHERE tenant_id = $1",
         "INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_code, start_date, end_date, \
            days, pay_breakdown, requested_by_membership_id) \
          SELECT $1, e.id, t.id, t.code, DATE '2026-03-01', DATE '2026-03-02', 2, '[]', $3 \

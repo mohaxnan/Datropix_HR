@@ -461,6 +461,40 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/leave/employees/{employee_id}/year-end-corrections:
+    post:
+      tags: [ leave ]
+      operationId: correctEmployeeLeaveYearEnd
+      description: |-
+        Correct a written year end of the employee's balance with a correction line, never an edit: the line and every
+        correction stay, the newest correction is what the balance reads (T-0116 d669-1). Needs `leave.type.manage` on
+        him; never one's own (400 `employee_id` OWN_BALANCE_YEAR). Audited.
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LeaveYearEndCorrectionInput"
+        required: true
+      responses:
+        "200":
+          description: The employee's leave year after the correction; the line and every correction stay.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmployeeBalanceYear"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/leave/entitlements:
     get:
       tags: [ leave ]
@@ -17922,7 +17956,7 @@ components:
     LeaveYearEndLine:
       type: object
       description: One written year end of a balance.
-      required: [ leave_type_code, year_end, held_x100, kept_x100, lapsed_x100, rule, cap_days, written_at ]
+      required: [ leave_type_code, year_end, held_x100, kept_x100, lapsed_x100, rule, cap_days, written_at, corrections ]
       properties:
         leave_type_code:
           type: string
@@ -17946,6 +17980,49 @@ components:
           description: The carry-over cap, for `CARRY_UP_TO`.
         written_at:
           $ref: "#/components/schemas/Timestamp"
+        corrections:
+          type: array
+          items:
+            $ref: "#/components/schemas/LeaveYearEndCorrection"
+          description: HR's corrections, newest first; the newest is what the balance reads (the line itself never changes).
+    LeaveYearEndCorrection:
+      type: object
+      description: One correction of a written year end (T-0116 d669-1).
+      required: [ lapsed_x100, kept_x100, reason, corrected_by_membership_id, corrected_at ]
+      properties:
+        lapsed_x100:
+          type: integer
+          format: int64
+          description: The lapsed days that stand from this correction on.
+        kept_x100:
+          type: integer
+          format: int64
+          description: The line's held days less `lapsed_x100`.
+        reason:
+          type: string
+        corrected_by_membership_id:
+          type: string
+          format: uuid
+        corrected_at:
+          $ref: "#/components/schemas/Timestamp"
+    LeaveYearEndCorrectionInput:
+      type: object
+      description: |-
+        Correct a written year end. 400 `year_end` NOT_FOUND (no line for this type and date, or a private type outside
+        the reader's circle), `lapsed_x100` OUT_OF_RANGE (below 0 or above what the line held), `reason` INVALID_VALUE
+        (3–300 characters), `employee_id` OWN_BALANCE_YEAR (never one's own).
+      required: [ leave_type_code, year_end, lapsed_x100, reason ]
+      properties:
+        leave_type_code:
+          type: string
+        year_end:
+          $ref: "#/components/schemas/CivilDate"
+        lapsed_x100:
+          type: integer
+          format: int64
+        reason:
+          type: string
+      additionalProperties: false
     EmployeeBalanceYear:
       type: object
       description: An employee's leave year and the year ends written for him.

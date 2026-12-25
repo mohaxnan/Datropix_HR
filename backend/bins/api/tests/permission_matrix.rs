@@ -4282,6 +4282,15 @@ fn leave_cases(fixture: &Fixture) -> Vec<Case> {
         ),
         case(
             "POST",
+            "/v1/leave/employees/{employee_id}/year-end-corrections",
+            format!("/v1/leave/employees/{employee}/year-end-corrections"),
+            Some(
+                json!({"leave_type_code": "annual", "year_end": "2026-01-01", "lapsed_x100": 0, "reason": "Matrix"}),
+            ),
+            ADMINS,
+        ),
+        case(
+            "POST",
             "/v1/leave/entitlement-recalculations/preview",
             "/v1/leave/entitlement-recalculations/preview".into(),
             Some(json!({"employee_id": employee})),
@@ -5248,6 +5257,16 @@ async fn leave_ids(db: &TestDb, tenant: TenantContext, employee_id: Uuid) -> Lea
     .bind(tenant.tenant_id.as_uuid())
     .bind(employee_id)
     .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    // T-0116 d669-1: a written year end of the employee's annual balance, for the correction case.
+    sqlx::query(
+        "INSERT INTO leave_year_end_lines (tenant_id, employee_id, leave_type_code, year_end, held_x100, kept_x100, \
+         lapsed_x100, rule) VALUES ($1, $2, 'annual', DATE '2026-01-01', 500, 0, 500, 'RESET')",
+    )
+    .bind(tenant.tenant_id.as_uuid())
+    .bind(employee_id)
+    .execute(&mut *tx)
     .await
     .unwrap();
     tx.commit().await.unwrap();

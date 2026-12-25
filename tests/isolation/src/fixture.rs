@@ -935,6 +935,16 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .execute(&mut *tx)
     .await
     .expect("leave year-end line");
+    sqlx::query(
+        "INSERT INTO leave_year_end_corrections (tenant_id, employee_id, leave_type_code, year_end, lapsed_x100, \
+         reason, corrected_by_membership_id) VALUES ($1, $2, 'annual', DATE '2026-01-01', 0, 'Fixture correction', $3)",
+    )
+    .bind(id)
+    .bind(tenant.employee)
+    .bind(tenant.owner_membership)
+    .execute(&mut *tx)
+    .await
+    .expect("leave year-end correction");
     tenant.punch_location_group = sqlx::query_scalar(
         "INSERT INTO time_punch_location_groups (tenant_id, name_ar, name_en) VALUES ($1, 'مجموعة مواقع', $2) \
          RETURNING id",

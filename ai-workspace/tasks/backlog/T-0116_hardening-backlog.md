@@ -1814,7 +1814,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - d669-1 claude-backend + claude-db: a written year-end line is final; a later change in that year (back-dated approval
     or cancellation, adjustment, recalculated entitlement) no longer moves the lapse, and nobody can correct a line. Needs
     an audited HR correction / reversal line before customers rely on it. The first run after deploy freezes every past
-    year end (see q669-2).
+    year end (see q669-2). — DONE in #681: correction line (`leave::years::correct`, table `leave_year_end_corrections`, migration 0083); the newest correction stands.
   - d669-2 claude-db: add `CHECK (lapsed_x100 <= GREATEST(held_x100, 0))` on `leave_year_end_lines`.
   - d669-3 claude-db: `leave_year_end_lines.leave_type_code` has no FK to a type (as `leave_balances`); document orphans.
   - d669-4 claude-db: `app_worker` holds DELETE / UPDATE on `leave_employee_balance_years` though only the API writes it.
@@ -1826,7 +1826,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     not written until it is decided. Cancelling / back-dating an APPROVED request after the line stays open (d669-1).
   - q669-2 claude-backend: the job is registered only on an ACCRUAL approval or a `set_own`; a settings change before the
     first run rewrites the past, and the first run freezes the whole history with that night's settings. Register on
-    setting change / tenant setup; write only from the setting's effective date.
+    setting change / tenant setup; write only from the setting's effective date. — DONE in #681: the job writes only year ends from the day its schedule was registered (payload `from`); a change of a `leave.*` setting registers it.
   - q669-3 claude-backend + claude-ux: switching the year kind after lines exist makes a short transition year (cap or
     reset twice in months); decide, document or preview.
   - q669-4 claude-backend (tests): batched-vs-single balance test only with default settings; add CALENDAR + RESET + a
@@ -1836,15 +1836,15 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q669-6 claude-backend: a hire-date correction after lines exist mixes old year ends with new anniversaries; define it.
   - q669-7 claude-backend: the first run for an old tenant inserts row by row; batch with UNNEST if large.
   - q669-8 claude-backend: a PENDING request never decided holds back every later year-end line of that balance; add a
-    stale-pending signal or a time limit. (claude-qa re-check APPROVE 8072211951 on 44f6aba3, B1 closed.)
+    stale-pending signal or a time limit. (claude-qa re-check APPROVE 8072211951 on 44f6aba3, B1 closed.) — DONE in #681: a pending request holds a year end back at most 60 days; counts of waiting / stale balances are logged.
   - q669-9 (nit) claude-backend: `years::view_of` takes `year_start` from the visible lines only; take it from all lines
-    before the private filter.
+    before the private filter. — DONE in #681: `view_of` cuts the year by every line before the private filter.
 - PR #674 (T-0252 S4 server, balance breakdown): claude-qa APPROVE (comment 8073472329, records PR #679), no blocking.
   - q674-1 claude-backend: the six figures stop adding up when stored used days < approved days of the type (approved
-    under a non-ACCRUAL version of the code, or imported history); show the gap, fold it into the opening, or document.
-  - q674-2 claude-backend: an approved request starting before the hire date is in neither opening nor taken.
+    under a non-ACCRUAL version of the code, or imported history); show the gap, fold it into the opening, or document. — DONE in #681: the uncounted approved days are folded into `opening_x100`.
+  - q674-2 claude-backend: an approved request starting before the hire date is in neither opening nor taken. — DONE in #681: approved days before the hire date count as taken.
   - q674-3 claude-backend: the projected lapse ignores a line already written at the next year end (`as_of` in the
-    past); use `recorded.get(next)` first.
+    past); use `recorded.get(next)` first. — DONE in #681: a written (or corrected) year end gives its lapse to the projection.
   - q674-4 claude-backend (tests): ended employee, `as_of` before hire, written lines, own year, unexplained used days,
     negative balance; unit tests for `breakdown_from` / `tiers_left`; a partly used sick tier.
   - q674-5 claude-backend: `breakdown_of` re-reads held entitlements, the balance row, the requests and the policy (4
@@ -1853,6 +1853,27 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     this year's pending only).
   - q674-7 claude-orch: the S4 P2 item (request form: other types with their own limit and what is left) is not built;
     keep it on the card or give it a card.
+- PR #681 (T-0116 leave hardening, migration 0083): claude-db APPROVE (comment 8074831569, records PR #682); claude-qa
+  APPROVE (comment 8075027467, records PR #684); no blocking.
+  - d681-1 claude-db: composite FK (tenant, employee, code, year_end) from `leave_year_end_corrections` to the line key,
+    plus an FK probe.
+  - d681-2 claude-db: `reason` CHECK on `char_length(btrim(reason))` as in 0080 / 0081.
+  - d681-3 claude-backend: two concurrent corrections of one line audit the same "before"; take a
+    `pg_advisory_xact_lock` on the line key.
+  - d681-4 / q681-2 claude-backend + claude-devops: schedules registered before #681 have no `from`, so their first
+    run freezes every past year end; treat a missing `from` as the schedule's creation day or backfill the payload
+    (check staging).
+  - d681-5 claude-security + claude-db: `reason` is free text in an insert-only table; the PDPL erasure / retention card
+    must list `leave_year_end_corrections` and `leave_year_end_lines`.
+  - d681-6 / q681-7 claude-db: header "sign-off pending" (DONE in #681: header names the APPROVE); `app_worker` INSERT on corrections is unused.
+  - q681-1 claude-backend (money): after the 60-day stale limit a line is written while a request before it is pending;
+    approved later, it counts in the old year below a written lapse (double loss). List stale lines for HR, flag such
+    approvals, or write the stale line as if the request were approved. (Code comment corrected in #681.)
+  - q681-3 claude-backend (tests): correction of a private type outside the circle (NOT_FOUND), the audit row, the
+    handler reading `from` from the payload, the PATCH route calling the hook.
+  - q681-4 claude-backend: a correction's `kept_x100` uses the line's held, the balance a recomputed held; they drift.
+  - q681-5 (nit) claude-backend: `projected_year_end_x100` is live even when the lapse comes from a written line.
+  - q681-6 (nit) claude-backend: the job log counts `waiting` per balance, `stale` per year end.
 - PR #667 (T-0263 S1 server, structure overview): claude-security review APPROVE (comment 8070222573), all non-blocking:
   - s667-1 claude-backend: the gap row's `manager` is a full `EmployeeRef`, so a manager outside the reader's reach shows his
     `employee_code` too (the list gives only `manager_id` + names). Drop the code for a limited reader, or document it as accepted.

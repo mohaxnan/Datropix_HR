@@ -22,7 +22,7 @@ use leave::requests::{
     RequestFilter,
 };
 use leave::types::{LeaveType, LeaveTypeCreateInput, LeaveTypeList, LeaveTypeVersionInput};
-use leave::years::{EmployeeBalanceYear, EmployeeBalanceYearInput};
+use leave::years::{EmployeeBalanceYear, EmployeeBalanceYearInput, LeaveYearEndCorrectionInput};
 use serde::Deserialize;
 use utoipa::IntoParams;
 use uuid::Uuid;
@@ -524,6 +524,31 @@ pub async fn set_employee_leave_balance_year(
     let caller = caller(&state, principal);
     Ok(ApiJson(
         leave::years::set_own(&module(&state), &caller, &meta, path.employee_id, &input).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/leave/employees/{employee_id}/year-end-corrections",
+    tag = "leave",
+    operation_id = "correctEmployeeLeaveYearEnd",
+    params(LeaveEmployeePath),
+    request_body = LeaveYearEndCorrectionInput,
+    responses(
+        (status = 200, description = "The employee's leave year after the correction; the line and every correction stay.", body = EmployeeBalanceYear),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn correct_employee_leave_year_end(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<LeaveEmployeePath>,
+    ApiJson(input): ApiJson<LeaveYearEndCorrectionInput>,
+) -> Result<ApiJson<EmployeeBalanceYear>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        leave::years::correct(&module(&state), &caller, &meta, path.employee_id, &input).await?,
     ))
 }
 
