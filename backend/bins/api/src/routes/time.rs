@@ -24,12 +24,14 @@ use attendance::roster::{
 };
 use attendance::rules::{EmployeeRule, EmployeeRuleDetails, EmployeeRuleInput, EmployeeRuleList};
 use attendance::sheet::{
-    self, DifferenceFilter, ItemFilter, PeopleFilter, SheetChange, SheetConfirmInput,
-    SheetDecisionsInput, SheetDecisionsResult, SheetDifference, SheetDifferenceInput,
-    SheetDifferenceMoveInput, SheetDifferencePage, SheetDifferenceStatus, SheetEmployeePage,
-    SheetEmployeeState, SheetExclusion, SheetExclusionInput, SheetHistory, SheetItemGroup,
-    SheetItemPage, SheetItemSort, SheetItemState, SheetItemType, SheetOpinion, SheetOpinionCode,
-    SheetOpinionInput, SheetReopenInput, SheetTeamReviewResult, TimeSheet, TimeSheetList,
+    self, BoardFilter, DifferenceFilter, ItemFilter, PeopleFilter, SheetBoard,
+    SheetBoardActionInput, SheetBoardActionResult, SheetBoardKind, SheetBoardState, SheetChange,
+    SheetConfirmInput, SheetDecisionsInput, SheetDecisionsResult, SheetDifference,
+    SheetDifferenceInput, SheetDifferenceMoveInput, SheetDifferencePage, SheetDifferenceStatus,
+    SheetEmployeePage, SheetEmployeeState, SheetExclusion, SheetExclusionInput, SheetHistory,
+    SheetItemGroup, SheetItemPage, SheetItemSort, SheetItemState, SheetItemType, SheetOpinion,
+    SheetOpinionCode, SheetOpinionInput, SheetReadyChange, SheetReadyDays, SheetReadyInput,
+    SheetReopenInput, SheetTeamReviewResult, TimeSheet, TimeSheetList,
 };
 use attendance::shifts::{
     AssignmentFilter, Shift, ShiftAssignment, ShiftAssignmentInput, ShiftAssignmentList,
@@ -1611,6 +1613,219 @@ pub async fn review_time_sheet_team(
             &meta,
             path.legal_entity_id,
             &path.month,
+        )
+        .await?,
+    ))
+}
+
+// --- the daily issues board and the "ready for payroll" marks (T-0256 S1) ----------------------------
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct SheetBoardQuery {
+    /// First day (`YYYY-MM-DD`) inside the month; default its first day.
+    #[param(value_type = Option<String>, format = Date)]
+    pub from: Option<CivilDate>,
+    /// Last day, inclusive, inside the month; default its last day. Send `from` = `to` for one day.
+    #[param(value_type = Option<String>, format = Date)]
+    pub to: Option<CivilDate>,
+    /// One kind only.
+    #[param(inline)]
+    pub kind: Option<SheetBoardKind>,
+    /// One state only.
+    #[param(inline)]
+    pub state: Option<SheetBoardState>,
+    /// People of this org unit and the units below it.
+    pub org_unit_id: Option<Uuid>,
+    /// One person.
+    pub employee_id: Option<Uuid>,
+    /// Employee code or name, 1–100 characters.
+    pub q: Option<String>,
+    /// Page size, 1–200 (default 50).
+    #[param(minimum = 1, maximum = 200)]
+    pub limit: Option<u32>,
+    /// `page.next_cursor` of the previous page; omit for the first page.
+    pub cursor: Option<String>,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct SheetReadyQuery {
+    /// First day (`YYYY-MM-DD`) inside the month.
+    #[param(value_type = String, format = Date)]
+    pub from: CivilDate,
+    /// Last day, inclusive, inside the month.
+    #[param(value_type = String, format = Date)]
+    pub to: CivilDate,
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/time/sheets/{legal_entity_id}/{month}/board",
+    tag = "time",
+    operation_id = "listTimeSheetBoard",
+    params(SheetPath, SheetBoardQuery),
+    responses(
+        (status = 200, description = "The issues of a day or a range of days, oldest day first, then by kind and person, with the counts per kind and state. Same access as getTimeSheet. 400 `from` / `to` OUT_OF_MONTH, `to` BEFORE_FROM.", body = SheetBoard),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_time_sheet_board(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<SheetPath>,
+    ApiQuery(query): ApiQuery<SheetBoardQuery>,
+) -> Result<ApiJson<SheetBoard>, ApiError> {
+    let page = PageRequest::new(query.limit, query.cursor)?;
+    let caller = caller(&state, principal);
+    let filter = BoardFilter {
+        from: query.from,
+        to: query.to,
+        kind: query.kind,
+        state: query.state,
+        org_unit_id: query.org_unit_id,
+        employee_id: query.employee_id,
+        q: query.q,
+    };
+    Ok(ApiJson(
+        sheet::board(
+            &time_module(&state),
+            &caller,
+            path.legal_entity_id,
+            &path.month,
+            &filter,
+            &page,
+        )
+        .await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/time/sheets/{legal_entity_id}/{month}/board/actions",
+    tag = "time",
+    operation_id = "actOnTimeSheetBoard",
+    params(SheetPath),
+    request_body = SheetBoardActionInput,
+    responses(
+        (status = 200, description = "The result of each issue, in the order sent; each done issue wrote or ended one decision of the month sheet (audited like it). Needs time.sheet.manage covering each person. 400 `rows` REQUIRED / TOO_MANY, `reason` REQUIRED / INVALID_LENGTH / NOT_ALLOWED, `rows[n].facts_key` REQUIRED; 409 `month` SHEET_CONFIRMED.", body = SheetBoardActionResult),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn act_on_time_sheet_board(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<SheetPath>,
+    ApiJson(input): ApiJson<SheetBoardActionInput>,
+) -> Result<ApiJson<SheetBoardActionResult>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        sheet::act_on_board(
+            &time_module(&state),
+            &caller,
+            &meta,
+            path.legal_entity_id,
+            &path.month,
+            &input,
+        )
+        .await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/time/sheets/{legal_entity_id}/{month}/ready-days",
+    tag = "time",
+    operation_id = "getTimeSheetReadyDays",
+    params(SheetPath),
+    responses(
+        (status = 200, description = "The judged days of the sheet: which are ready for payroll and which still hold open rows (people in reach). Same access as getTimeSheet.", body = SheetReadyDays),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_time_sheet_ready_days(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<SheetPath>,
+) -> Result<ApiJson<SheetReadyDays>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        sheet::ready_days(
+            &time_module(&state),
+            &caller,
+            path.legal_entity_id,
+            &path.month,
+        )
+        .await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/time/sheets/{legal_entity_id}/{month}/ready-days",
+    tag = "time",
+    operation_id = "markTimeSheetReadyDays",
+    params(SheetPath),
+    request_body = SheetReadyInput,
+    responses(
+        (status = 200, description = "The days without open rows are marked ready; days with open rows are skipped, days already marked stay. Needs time.sheet.manage covering everybody on the sheet (403 `employees` OUT_OF_REACH). 400 `from` / `to` OUT_OF_MONTH, `to` BEFORE_FROM; 409 `to` NOT_JUDGED (a day not over yet), 409 `month` SHEET_CONFIRMED. Audited.", body = SheetReadyChange),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn mark_time_sheet_ready_days(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<SheetPath>,
+    ApiJson(input): ApiJson<SheetReadyInput>,
+) -> Result<ApiJson<SheetReadyChange>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        sheet::mark_ready(
+            &time_module(&state),
+            &caller,
+            &meta,
+            path.legal_entity_id,
+            &path.month,
+            &input,
+        )
+        .await?,
+    ))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/v1/time/sheets/{legal_entity_id}/{month}/ready-days",
+    tag = "time",
+    operation_id = "clearTimeSheetReadyDays",
+    params(SheetPath, SheetReadyQuery),
+    responses(
+        (status = 200, description = "The marks of the days are ended. Same rights and refusals as markTimeSheetReadyDays, without NOT_JUDGED. Audited.", body = SheetReadyChange),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn clear_time_sheet_ready_days(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<SheetPath>,
+    ApiQuery(query): ApiQuery<SheetReadyQuery>,
+) -> Result<ApiJson<SheetReadyChange>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        sheet::clear_ready(
+            &time_module(&state),
+            &caller,
+            &meta,
+            path.legal_entity_id,
+            &path.month,
+            &SheetReadyInput {
+                from: query.from,
+                to: query.to,
+            },
         )
         .await?,
     ))

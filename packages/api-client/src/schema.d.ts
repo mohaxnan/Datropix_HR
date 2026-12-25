@@ -6730,6 +6730,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/time/sheets/{legal_entity_id}/{month}/board": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description The daily issues board (T-0256): the issues of a day or a range of days of the sheet, oldest day first, then by
+         *     kind and person. An issue is a row of the month sheet: an ABSENCE (not one a waiting leave request covers), the
+         *     late / early-leave / short minutes of a day (one issue, of the first kind that has minutes), a MISSING_PUNCH.
+         *     `counts` has one entry per kind for the window and the filters other than `kind` and `state`. Each issue says
+         *     what the caller may do on it now (`actions`). Same access as `getTimeSheet`. 400 `from` / `to` OUT_OF_MONTH,
+         *     `to` BEFORE_FROM.
+         */
+        get: operations["listTimeSheetBoard"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/sheets/{legal_entity_id}/{month}/board/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description APPLY, WAIVE or UNDO on 1–200 issues of the board. Each done issue writes or ends ONE decision of the month sheet
+         *     (the same row `listTimeSheetItems` shows, audited like `decideTimeSheetItems` / `undoTimeSheetDecision`): APPLY on
+         *     an ABSENCE = CONFIRMED; WAIVE = EXCUSED (absence), WAIVED (late / early / short minutes, all of the day),
+         *     KEPT (missing punch); UNDO ends the decision in force (an absence or a missing punch is open again, waived minutes
+         *     count again). Needs `time.sheet.manage` covering each person; nobody acts on his own record (the account owner
+         *     may). Always 200 with the result of each issue: NOT_FOUND (not on the sheet, for a caller who reaches the whole
+         *     company), OUT_OF_REACH, OWN_RECORD, DAY_CHANGED (read the board again), ALREADY_DECIDED, NOT_APPLICABLE (APPLY on
+         *     minutes or a missing punch, or the day has no such issue), DUPLICATE, NOTHING_TO_UNDO; the good ones are kept.
+         *     400 `rows` REQUIRED / TOO_MANY, `reason` REQUIRED (WAIVE) / INVALID_LENGTH / NOT_ALLOWED (UNDO),
+         *     `rows[n].facts_key` REQUIRED (APPLY, WAIVE). 409 `month` SHEET_CONFIRMED on a confirmed sheet.
+         */
+        post: operations["actOnTimeSheetBoard"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/time/sheets/{legal_entity_id}/{month}/confirm": {
         parameters: {
             query?: never;
@@ -6918,6 +6970,37 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/sheets/{legal_entity_id}/{month}/ready-days": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description "Ready for payroll" (T-0256): the judged days of the sheet, oldest first. A day is READY while HR marked it and
+         *     it holds no open row of the month sheet (of any type, people in reach); a row that opens again later makes it not
+         *     ready, the mark stays. Same access as `getTimeSheet`.
+         */
+        get: operations["getTimeSheetReadyDays"];
+        put?: never;
+        /**
+         * @description Marks the days of the range that hold no open row as ready for payroll; days with open rows are skipped
+         *     (`skipped`), days already marked stay as they are. Needs `time.sheet.manage` covering everybody on the sheet
+         *     (403 `employees` OUT_OF_REACH). 400 `from` / `to` OUT_OF_MONTH, `to` BEFORE_FROM; 409 `to` NOT_JUDGED (a day that
+         *     is not over yet); 409 `month` SHEET_CONFIRMED. Audited (dates only).
+         */
+        post: operations["markTimeSheetReadyDays"];
+        /**
+         * @description Ends the ready marks of the days of the range. Same rights and refusals as `markTimeSheetReadyDays`, without
+         *     NOT_JUDGED. Audited (dates only).
+         */
+        delete: operations["clearTimeSheetReadyDays"];
         options?: never;
         head?: never;
         patch?: never;
@@ -17549,6 +17632,131 @@ export interface components {
          * @enum {string}
          */
         SheetAttendanceSource: "CONFIRMED_SHEET" | "LIVE" | "NONE";
+        /** @description The board of one legal entity for a day or a range of days of one month. */
+        SheetBoard: {
+            /** @description The sheet is confirmed: nothing can be done on it. */
+            confirmed: boolean;
+            /** @description One entry per kind, in the order of the kinds. */
+            counts: components["schemas"]["SheetBoardCount"][];
+            from: components["schemas"]["CivilDate"];
+            items: components["schemas"]["SheetBoardIssue"][];
+            /** Format: uuid */
+            legal_entity_id: string;
+            /** @description `YYYY-MM`. */
+            month: string;
+            page: components["schemas"]["PageInfo"];
+            to: components["schemas"]["CivilDate"];
+            /**
+             * Format: int64
+             * @description Issues that match every filter, on every page.
+             */
+            total: number;
+        };
+        /**
+         * @description APPLY = count the absence (absences only); WAIVE = with a reason: excuse the absence, waive the minutes, keep the day of a missing punch as present; UNDO = end the decision in force.
+         * @enum {string}
+         */
+        SheetBoardAction: "APPLY" | "WAIVE" | "UNDO";
+        /** @description One action on 1–200 issues. */
+        SheetBoardActionInput: {
+            action: components["schemas"]["SheetBoardAction"];
+            /** @description 3–300 characters: required with WAIVE, allowed with APPLY, not allowed with UNDO. The employee sees it. */
+            reason?: string | null;
+            /** @description 1–200. */
+            rows: components["schemas"]["SheetBoardRowInput"][];
+        };
+        /** @description The result of each issue, in the order sent. */
+        SheetBoardActionResult: {
+            /** Format: int64 */
+            done: number;
+            /** Format: int64 */
+            refused: number;
+            results: components["schemas"]["SheetBoardRowResult"][];
+        };
+        /** @description The issues of one kind in the window and in reach, by state. */
+        SheetBoardCount: {
+            /** Format: int64 */
+            applied: number;
+            kind: components["schemas"]["SheetBoardKind"];
+            /** Format: int64 */
+            open: number;
+            /** Format: int64 */
+            waived: number;
+        };
+        /** @description One issue: one day of one person. */
+        SheetBoardIssue: {
+            /** @description What the caller may do on this issue now; empty on a confirmed sheet. */
+            actions: components["schemas"]["SheetBoardAction"][];
+            check_in: components["schemas"]["Timestamp"] | null;
+            check_out: components["schemas"]["Timestamp"] | null;
+            /** @description An earlier decision ended because the day changed after it. */
+            day_changed: boolean;
+            day_status: components["schemas"]["DayStatus"];
+            /** @description The month sheet decision in force; the same one the month sheet shows. */
+            decision: components["schemas"]["SheetDecision"] | null;
+            /**
+             * Format: int64
+             * @description Minutes company policy deducts for this day (late / early / short issues); 0 once waived and on other kinds.
+             */
+            deducted_minutes: number;
+            /** Format: int64 */
+            early_leave_minutes: number;
+            employee: components["schemas"]["EmployeeRef"];
+            /** @description The facts the issue shows; send it back with APPLY and WAIVE. Opaque. */
+            facts_key: string;
+            kind: components["schemas"]["SheetBoardKind"];
+            /** Format: int64 */
+            late_minutes: number;
+            /** Format: uuid */
+            org_unit_id: string | null;
+            /** @description The caller's own day: he cannot decide it (the account owner may). */
+            own_record: boolean;
+            /** Format: int64 */
+            short_minutes: number;
+            state: components["schemas"]["SheetBoardState"];
+            work_date: components["schemas"]["CivilDate"];
+        };
+        /**
+         * @description The kind of an issue. LATE, EARLY_LEAVE and SHORT_HOURS are one row of the month sheet (POLICY); a day with several is one issue, of the first kind in this order, and a waiver waives all its minutes.
+         * @enum {string}
+         */
+        SheetBoardKind: "ABSENCE" | "LATE" | "EARLY_LEAVE" | "SHORT_HOURS" | "MISSING_PUNCH";
+        /** @enum {string} */
+        SheetBoardOutcome: "DONE" | "REFUSED";
+        /**
+         * @description Why the action was refused on one issue. NOT_FOUND = not on this sheet; NOT_APPLICABLE = the day has no such issue or the action does not apply to it; DUPLICATE = the same issue twice in one call; NOTHING_TO_UNDO = no decision in force.
+         * @enum {string}
+         */
+        SheetBoardRefusalCode: "NOT_FOUND" | "OUT_OF_REACH" | "OWN_RECORD" | "DAY_CHANGED" | "ALREADY_DECIDED" | "NOT_APPLICABLE" | "DUPLICATE" | "NOTHING_TO_UNDO";
+        /** @description One issue an action names. */
+        SheetBoardRowInput: {
+            /** Format: uuid */
+            employee_id: string;
+            /** @description The `facts_key` of the issue; required with APPLY and WAIVE. */
+            facts_key?: string | null;
+            kind: components["schemas"]["SheetBoardKind"];
+            work_date: components["schemas"]["CivilDate"];
+        };
+        /** @description The result of one issue. */
+        SheetBoardRowResult: {
+            /** @description REFUSED only. */
+            code: components["schemas"]["SheetBoardRefusalCode"] | null;
+            /**
+             * Format: uuid
+             * @description DONE with APPLY or WAIVE: the month sheet decision written; DONE with UNDO: the one ended.
+             */
+            decision_id: string | null;
+            /** Format: uuid */
+            employee_id: string;
+            kind: components["schemas"]["SheetBoardKind"];
+            outcome: components["schemas"]["SheetBoardOutcome"];
+            work_date: components["schemas"]["CivilDate"];
+        };
+        /**
+         * @description OPEN = nobody decided it yet; APPLIED = what it costs counts (an absence HR confirmed, or minutes company policy deducts by itself); WAIVED = it costs nothing (an excused absence, waived minutes, a missing punch kept as present).
+         * @enum {string}
+         */
+        SheetBoardState: "OPEN" | "APPLIED" | "WAIVED";
         /** @description The sheet after it was confirmed or reopened. */
         SheetChange: {
             at: components["schemas"]["Timestamp"];
@@ -18090,6 +18298,56 @@ export interface components {
             missing_punch_deduction: components["schemas"]["SheetDeductionRule"];
             open_exceptions: components["schemas"]["SheetOpenExceptionsRule"];
             short_hours_deduction: components["schemas"]["SheetDeductionRule"];
+        };
+        /** @description What a mark or a clear changed, and the days after it. */
+        SheetReadyChange: {
+            /**
+             * Format: int64
+             * @description Days marked (or cleared) by this call.
+             */
+            changed: number;
+            readiness: components["schemas"]["SheetReadyDays"];
+            /** @description Days left unmarked because they still hold open rows; always empty when clearing. */
+            skipped: components["schemas"]["CivilDate"][];
+        };
+        /** @description One judged day of the sheet and whether it is ready for payroll. */
+        SheetReadyDay: {
+            date: components["schemas"]["CivilDate"];
+            /** @description HR marked the day as reviewed. */
+            marked: boolean;
+            marked_at: components["schemas"]["Timestamp"] | null;
+            /** @description Null when the day is not marked, or when the user has no employee record. */
+            marked_by: components["schemas"]["EmployeeRef"] | null;
+            /**
+             * Format: int64
+             * @description Open rows of the month sheet on this day (every type), in reach.
+             */
+            open_items: number;
+            /** @description Marked and no open row on the day. */
+            ready: boolean;
+        };
+        /** @description The judged days of the sheet, oldest first. */
+        SheetReadyDays: {
+            days: components["schemas"]["SheetReadyDay"][];
+            /** Format: uuid */
+            legal_entity_id: string;
+            /** @description `YYYY-MM`. */
+            month: string;
+            /**
+             * Format: int64
+             * @description Days with at least one open row.
+             */
+            open_days: number;
+            /**
+             * Format: int64
+             * @description Days that are ready.
+             */
+            ready_days: number;
+        };
+        /** @description A day or a range of days of the sheet's month. */
+        SheetReadyInput: {
+            from: components["schemas"]["CivilDate"];
+            to: components["schemas"]["CivilDate"];
         };
         /**
          * @description NOT_FOUND = not on this sheet; NOT_APPLICABLE = the day has no such row; DUPLICATE = the same row twice in one call.
@@ -36780,6 +37038,95 @@ export interface operations {
             };
         };
     };
+    listTimeSheetBoard: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description One person. */
+                employee_id?: string;
+                /** @description First day (`YYYY-MM-DD`) inside the month; default its first day. */
+                from?: string;
+                /** @description One kind only. */
+                kind?: "ABSENCE" | "LATE" | "EARLY_LEAVE" | "SHORT_HOURS" | "MISSING_PUNCH";
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                /** @description People of this org unit and the units below it. */
+                org_unit_id?: string;
+                /** @description Employee code or name, 1–100 characters. */
+                q?: string;
+                /** @description One state only. */
+                state?: "OPEN" | "APPLIED" | "WAIVED";
+                /** @description Last day, inclusive, inside the month; default its last day. Send `from` = `to` for one day. */
+                to?: string;
+            };
+            header?: never;
+            path: {
+                legal_entity_id: string;
+                /** @description `YYYY-MM`, at most the current month. */
+                month: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of issues, the counts per kind and state, and the number of issues that match. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SheetBoard"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    actOnTimeSheetBoard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                legal_entity_id: string;
+                /** @description `YYYY-MM`, at most the current month. */
+                month: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SheetBoardActionInput"];
+            };
+        };
+        responses: {
+            /** @description The result of each issue, in the order sent. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SheetBoardActionResult"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     confirmTimeSheet: {
         parameters: {
             query?: never;
@@ -37149,6 +37496,114 @@ export interface operations {
                 };
                 content: {
                     "application/pdf": components["schemas"]["PdfDocument"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getTimeSheetReadyDays: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                legal_entity_id: string;
+                /** @description `YYYY-MM`, at most the current month. */
+                month: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The days, which are ready and which still hold open rows. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SheetReadyDays"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    markTimeSheetReadyDays: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                legal_entity_id: string;
+                /** @description `YYYY-MM`, at most the current month. */
+                month: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SheetReadyInput"];
+            };
+        };
+        responses: {
+            /** @description What was marked, what was skipped, and the days after it. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SheetReadyChange"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    clearTimeSheetReadyDays: {
+        parameters: {
+            query: {
+                /** @description First day (`YYYY-MM-DD`) inside the month. */
+                from: string;
+                /** @description Last day, inclusive, inside the month. */
+                to: string;
+            };
+            header?: never;
+            path: {
+                legal_entity_id: string;
+                /** @description `YYYY-MM`, at most the current month. */
+                month: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What was cleared, and the days after it. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SheetReadyChange"];
                 };
             };
             /** @description Any error, in the standard error format. */

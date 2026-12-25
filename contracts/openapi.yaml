@@ -6663,6 +6663,278 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/time/sheets/{legal_entity_id}/{month}/board:
+    get:
+      tags: [time]
+      operationId: listTimeSheetBoard
+      description: |-
+        The daily issues board (T-0256): the issues of a day or a range of days of the sheet, oldest day first, then by
+        kind and person. An issue is a row of the month sheet: an ABSENCE (not one a waiting leave request covers), the
+        late / early-leave / short minutes of a day (one issue, of the first kind that has minutes), a MISSING_PUNCH.
+        `counts` has one entry per kind for the window and the filters other than `kind` and `state`. Each issue says
+        what the caller may do on it now (`actions`). Same access as `getTimeSheet`. 400 `from` / `to` OUT_OF_MONTH,
+        `to` BEFORE_FROM.
+      parameters:
+        - name: legal_entity_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: month
+          in: path
+          description: "`YYYY-MM`, at most the current month."
+          required: true
+          schema:
+            type: string
+            pattern: "^\\d{4}-\\d{2}$"
+        - name: from
+          in: query
+          description: First day (`YYYY-MM-DD`) inside the month; default its first day.
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          description: Last day, inclusive, inside the month; default its last day. Send `from` = `to` for one day.
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: kind
+          in: query
+          description: One kind only.
+          required: false
+          schema:
+            type: string
+            enum: [ABSENCE, LATE, EARLY_LEAVE, SHORT_HOURS, MISSING_PUNCH]
+        - name: state
+          in: query
+          description: One state only.
+          required: false
+          schema:
+            type: string
+            enum: [OPEN, APPLIED, WAIVED]
+        - name: org_unit_id
+          in: query
+          description: People of this org unit and the units below it.
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: employee_id
+          in: query
+          description: One person.
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: q
+          in: query
+          description: Employee code or name, 1–100 characters.
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          description: Page size, 1–200 (default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: A page of issues, the counts per kind and state, and the number of issues that match.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SheetBoard"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/time/sheets/{legal_entity_id}/{month}/board/actions:
+    post:
+      tags: [time]
+      operationId: actOnTimeSheetBoard
+      description: |-
+        APPLY, WAIVE or UNDO on 1–200 issues of the board. Each done issue writes or ends ONE decision of the month sheet
+        (the same row `listTimeSheetItems` shows, audited like `decideTimeSheetItems` / `undoTimeSheetDecision`): APPLY on
+        an ABSENCE = CONFIRMED; WAIVE = EXCUSED (absence), WAIVED (late / early / short minutes, all of the day),
+        KEPT (missing punch); UNDO ends the decision in force (an absence or a missing punch is open again, waived minutes
+        count again). Needs `time.sheet.manage` covering each person; nobody acts on his own record (the account owner
+        may). Always 200 with the result of each issue: NOT_FOUND (not on the sheet, for a caller who reaches the whole
+        company), OUT_OF_REACH, OWN_RECORD, DAY_CHANGED (read the board again), ALREADY_DECIDED, NOT_APPLICABLE (APPLY on
+        minutes or a missing punch, or the day has no such issue), DUPLICATE, NOTHING_TO_UNDO; the good ones are kept.
+        400 `rows` REQUIRED / TOO_MANY, `reason` REQUIRED (WAIVE) / INVALID_LENGTH / NOT_ALLOWED (UNDO),
+        `rows[n].facts_key` REQUIRED (APPLY, WAIVE). 409 `month` SHEET_CONFIRMED on a confirmed sheet.
+      parameters:
+        - name: legal_entity_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: month
+          in: path
+          description: "`YYYY-MM`, at most the current month."
+          required: true
+          schema:
+            type: string
+            pattern: "^\\d{4}-\\d{2}$"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SheetBoardActionInput"
+      responses:
+        "200":
+          description: The result of each issue, in the order sent.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SheetBoardActionResult"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/time/sheets/{legal_entity_id}/{month}/ready-days:
+    get:
+      tags: [time]
+      operationId: getTimeSheetReadyDays
+      description: |-
+        "Ready for payroll" (T-0256): the judged days of the sheet, oldest first. A day is READY while HR marked it and
+        it holds no open row of the month sheet (of any type, people in reach); a row that opens again later makes it not
+        ready, the mark stays. Same access as `getTimeSheet`.
+      parameters:
+        - name: legal_entity_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: month
+          in: path
+          description: "`YYYY-MM`, at most the current month."
+          required: true
+          schema:
+            type: string
+            pattern: "^\\d{4}-\\d{2}$"
+      responses:
+        "200":
+          description: The days, which are ready and which still hold open rows.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SheetReadyDays"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags: [time]
+      operationId: markTimeSheetReadyDays
+      description: |-
+        Marks the days of the range that hold no open row as ready for payroll; days with open rows are skipped
+        (`skipped`), days already marked stay as they are. Needs `time.sheet.manage` covering everybody on the sheet
+        (403 `employees` OUT_OF_REACH). 400 `from` / `to` OUT_OF_MONTH, `to` BEFORE_FROM; 409 `to` NOT_JUDGED (a day that
+        is not over yet); 409 `month` SHEET_CONFIRMED. Audited (dates only).
+      parameters:
+        - name: legal_entity_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: month
+          in: path
+          description: "`YYYY-MM`, at most the current month."
+          required: true
+          schema:
+            type: string
+            pattern: "^\\d{4}-\\d{2}$"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SheetReadyInput"
+      responses:
+        "200":
+          description: What was marked, what was skipped, and the days after it.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SheetReadyChange"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags: [time]
+      operationId: clearTimeSheetReadyDays
+      description: |-
+        Ends the ready marks of the days of the range. Same rights and refusals as `markTimeSheetReadyDays`, without
+        NOT_JUDGED. Audited (dates only).
+      parameters:
+        - name: legal_entity_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: month
+          in: path
+          description: "`YYYY-MM`, at most the current month."
+          required: true
+          schema:
+            type: string
+            pattern: "^\\d{4}-\\d{2}$"
+        - name: from
+          in: query
+          description: First day (`YYYY-MM-DD`) inside the month.
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          description: Last day, inclusive, inside the month.
+          required: true
+          schema:
+            type: string
+            format: date
+      responses:
+        "200":
+          description: What was cleared, and the days after it.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SheetReadyChange"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/time/sheets/{legal_entity_id}/{month}/confirm:
     post:
       tags: [time]
@@ -25664,6 +25936,278 @@ components:
           oneOf:
             - $ref: "#/components/schemas/Timestamp"
             - type: "null"
+    SheetBoardKind:
+      type: string
+      description: The kind of an issue. LATE, EARLY_LEAVE and SHORT_HOURS are one row of the month sheet (POLICY); a day with several is one issue, of the first kind in this order, and a waiver waives all its minutes.
+      enum: [ABSENCE, LATE, EARLY_LEAVE, SHORT_HOURS, MISSING_PUNCH]
+    SheetBoardState:
+      type: string
+      description: "OPEN = nobody decided it yet; APPLIED = what it costs counts (an absence HR confirmed, or minutes company policy deducts by itself); WAIVED = it costs nothing (an excused absence, waived minutes, a missing punch kept as present)."
+      enum: [OPEN, APPLIED, WAIVED]
+    SheetBoardAction:
+      type: string
+      description: "APPLY = count the absence (absences only); WAIVE = with a reason: excuse the absence, waive the minutes, keep the day of a missing punch as present; UNDO = end the decision in force."
+      enum: [APPLY, WAIVE, UNDO]
+    SheetBoardCount:
+      type: object
+      description: The issues of one kind in the window and in reach, by state.
+      required: [kind, open, applied, waived]
+      properties:
+        kind:
+          $ref: "#/components/schemas/SheetBoardKind"
+        open:
+          type: integer
+          format: int64
+        applied:
+          type: integer
+          format: int64
+        waived:
+          type: integer
+          format: int64
+    SheetBoardIssue:
+      type: object
+      description: "One issue: one day of one person."
+      required: [kind, state, employee, org_unit_id, work_date, own_record, facts_key, day_status, check_in, check_out,
+        late_minutes, early_leave_minutes, short_minutes, deducted_minutes, decision, day_changed, actions]
+      properties:
+        kind:
+          $ref: "#/components/schemas/SheetBoardKind"
+        state:
+          $ref: "#/components/schemas/SheetBoardState"
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        org_unit_id:
+          type: [string, "null"]
+          format: uuid
+        work_date:
+          $ref: "#/components/schemas/CivilDate"
+        own_record:
+          type: boolean
+          description: "The caller's own day: he cannot decide it (the account owner may)."
+        facts_key:
+          type: string
+          description: The facts the issue shows; send it back with APPLY and WAIVE. Opaque.
+        day_status:
+          $ref: "#/components/schemas/DayStatus"
+        check_in:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        check_out:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        late_minutes:
+          type: integer
+          format: int64
+        early_leave_minutes:
+          type: integer
+          format: int64
+        short_minutes:
+          type: integer
+          format: int64
+        deducted_minutes:
+          type: integer
+          format: int64
+          description: Minutes company policy deducts for this day (late / early / short issues); 0 once waived and on other kinds.
+        decision:
+          oneOf:
+            - $ref: "#/components/schemas/SheetDecision"
+            - type: "null"
+          description: The month sheet decision in force; the same one the month sheet shows.
+        day_changed:
+          type: boolean
+          description: An earlier decision ended because the day changed after it.
+        actions:
+          type: array
+          items:
+            $ref: "#/components/schemas/SheetBoardAction"
+          description: What the caller may do on this issue now; empty on a confirmed sheet.
+    SheetBoard:
+      type: object
+      description: The board of one legal entity for a day or a range of days of one month.
+      required: [legal_entity_id, month, from, to, confirmed, counts, items, total, page]
+      properties:
+        legal_entity_id:
+          type: string
+          format: uuid
+        month:
+          type: string
+          description: "`YYYY-MM`."
+        from:
+          $ref: "#/components/schemas/CivilDate"
+        to:
+          $ref: "#/components/schemas/CivilDate"
+        confirmed:
+          type: boolean
+          description: "The sheet is confirmed: nothing can be done on it."
+        counts:
+          type: array
+          items:
+            $ref: "#/components/schemas/SheetBoardCount"
+          description: One entry per kind, in the order of the kinds.
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SheetBoardIssue"
+        total:
+          type: integer
+          format: int64
+          description: Issues that match every filter, on every page.
+        page:
+          $ref: "#/components/schemas/PageInfo"
+    SheetBoardRowInput:
+      type: object
+      description: One issue an action names.
+      required: [employee_id, work_date, kind]
+      properties:
+        employee_id:
+          type: string
+          format: uuid
+        work_date:
+          $ref: "#/components/schemas/CivilDate"
+        kind:
+          $ref: "#/components/schemas/SheetBoardKind"
+        facts_key:
+          type: [string, "null"]
+          description: The `facts_key` of the issue; required with APPLY and WAIVE.
+      additionalProperties: false
+    SheetBoardActionInput:
+      type: object
+      description: One action on 1–200 issues.
+      required: [action, rows]
+      properties:
+        action:
+          $ref: "#/components/schemas/SheetBoardAction"
+        reason:
+          type: [string, "null"]
+          description: "3–300 characters: required with WAIVE, allowed with APPLY, not allowed with UNDO. The employee sees it."
+        rows:
+          type: array
+          items:
+            $ref: "#/components/schemas/SheetBoardRowInput"
+          description: 1–200.
+      additionalProperties: false
+    SheetBoardOutcome:
+      type: string
+      enum: [DONE, REFUSED]
+    SheetBoardRefusalCode:
+      type: string
+      description: "Why the action was refused on one issue. NOT_FOUND = not on this sheet; NOT_APPLICABLE = the day has no such issue or the action does not apply to it; DUPLICATE = the same issue twice in one call; NOTHING_TO_UNDO = no decision in force."
+      enum: [NOT_FOUND, OUT_OF_REACH, OWN_RECORD, DAY_CHANGED, ALREADY_DECIDED, NOT_APPLICABLE, DUPLICATE, NOTHING_TO_UNDO]
+    SheetBoardRowResult:
+      type: object
+      description: The result of one issue.
+      required: [employee_id, work_date, kind, outcome, decision_id, code]
+      properties:
+        employee_id:
+          type: string
+          format: uuid
+        work_date:
+          $ref: "#/components/schemas/CivilDate"
+        kind:
+          $ref: "#/components/schemas/SheetBoardKind"
+        outcome:
+          $ref: "#/components/schemas/SheetBoardOutcome"
+        decision_id:
+          type: [string, "null"]
+          format: uuid
+          description: "DONE with APPLY or WAIVE: the month sheet decision written; DONE with UNDO: the one ended."
+        code:
+          oneOf:
+            - $ref: "#/components/schemas/SheetBoardRefusalCode"
+            - type: "null"
+          description: REFUSED only.
+    SheetBoardActionResult:
+      type: object
+      description: The result of each issue, in the order sent.
+      required: [done, refused, results]
+      properties:
+        done:
+          type: integer
+          format: int64
+        refused:
+          type: integer
+          format: int64
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/SheetBoardRowResult"
+    SheetReadyDay:
+      type: object
+      description: One judged day of the sheet and whether it is ready for payroll.
+      required: [date, marked, ready, open_items, marked_by, marked_at]
+      properties:
+        date:
+          $ref: "#/components/schemas/CivilDate"
+        marked:
+          type: boolean
+          description: HR marked the day as reviewed.
+        ready:
+          type: boolean
+          description: Marked and no open row on the day.
+        open_items:
+          type: integer
+          format: int64
+          description: Open rows of the month sheet on this day (every type), in reach.
+        marked_by:
+          oneOf:
+            - $ref: "#/components/schemas/EmployeeRef"
+            - type: "null"
+          description: Null when the day is not marked, or when the user has no employee record.
+        marked_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+    SheetReadyDays:
+      type: object
+      description: The judged days of the sheet, oldest first.
+      required: [legal_entity_id, month, ready_days, open_days, days]
+      properties:
+        legal_entity_id:
+          type: string
+          format: uuid
+        month:
+          type: string
+          description: "`YYYY-MM`."
+        ready_days:
+          type: integer
+          format: int64
+          description: Days that are ready.
+        open_days:
+          type: integer
+          format: int64
+          description: Days with at least one open row.
+        days:
+          type: array
+          items:
+            $ref: "#/components/schemas/SheetReadyDay"
+    SheetReadyInput:
+      type: object
+      description: A day or a range of days of the sheet's month.
+      required: [from, to]
+      properties:
+        from:
+          $ref: "#/components/schemas/CivilDate"
+        to:
+          $ref: "#/components/schemas/CivilDate"
+      additionalProperties: false
+    SheetReadyChange:
+      type: object
+      description: What a mark or a clear changed, and the days after it.
+      required: [changed, skipped, readiness]
+      properties:
+        changed:
+          type: integer
+          format: int64
+          description: Days marked (or cleared) by this call.
+        skipped:
+          type: array
+          items:
+            $ref: "#/components/schemas/CivilDate"
+          description: Days left unmarked because they still hold open rows; always empty when clearing.
+        readiness:
+          $ref: "#/components/schemas/SheetReadyDays"
     SheetTeamReviewResult:
       type: object
       description: The recorded review.

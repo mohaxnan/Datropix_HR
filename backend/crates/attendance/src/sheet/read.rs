@@ -50,11 +50,11 @@ pub struct ItemFilter {
 /// One row before it goes on the wire.
 #[derive(Clone, Copy)]
 pub(super) struct Line<'a> {
-    person: &'a Person,
+    pub(super) person: &'a Person,
     pub(super) day: &'a SheetDay,
     pub(super) item_type: SheetItemType,
     pub(super) state: SheetItemState,
-    day_changed: bool,
+    pub(super) day_changed: bool,
 }
 
 impl Line<'_> {
@@ -494,7 +494,7 @@ pub async fn employees(
     Ok(SheetEmployeePage { items, page })
 }
 
-fn position(people: &[Person], employee: Uuid) -> Result<usize, AppError> {
+pub(super) fn position(people: &[Person], employee: Uuid) -> Result<usize, AppError> {
     people
         .iter()
         .position(|p| p.facts.id == employee)
