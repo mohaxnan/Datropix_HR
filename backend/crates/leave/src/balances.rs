@@ -246,10 +246,10 @@ pub(crate) async fn balance_of(
     balance_projected(tx, employee, leave_type, as_of, as_of).await
 }
 
-/// [`balance_of`] on `as_of`, with the days of an ACCRUAL type earned up to `accrue_to` (exclusive, never past the end
-/// of employment) instead of `as_of`: the balance expected at the end of a leave year is `as_of` = its last day,
-/// `accrue_to` = the next day, so the whole year is earned and the carry-over cap of that year end not yet applied
-/// (T-0252 S2 `FULL_YEAR`). Other rules read `as_of` only.
+/// [`balance_of`] on `as_of` (pending, used and the carry-over cap of the service-year ends up to it), with the days of
+/// an ACCRUAL type earned up to `accrue_to` (exclusive, never past the end of employment) instead: a request is checked
+/// with `as_of` = its start and `accrue_to` = its last day, or the next service year's start for `FULL_YEAR` (T-0252
+/// S2). Other rules read `as_of` only.
 pub(crate) async fn balance_projected(
     tx: &mut TenantTx,
     employee: &EmployeeFacts,

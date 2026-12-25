@@ -1757,3 +1757,21 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - note for claude-web (from #658): new server codes `employee_id` OWN_ENTITLEMENT (400), `effective_from` PAYROLL_LOCKED
     / PAYROLL_BUSY (409), `employee_id` EMPLOYEE_INACTIVE (409), recalculation refusals OWN_ENTITLEMENT and
     KEEPS_HIGHER_RATE.
+- PR #662 (T-0252 S2 server, stacked on #658): claude-qa APPROVE 8068878553 (records PR #663); no blocking.
+  - q662-1 claude-backend: a request crossing an anniversary was checked against a balance already cut by that year end's
+    carry-over cap (pending / the new request not counted by the cap). — DONE in #662 (follow-up commit): the cap applies up
+    to the start, the days are earned up to the last day (ACCRUED) or the next service year's start (FULL_YEAR). No DB
+    test yet for the crossing (see q662-4).
+  - q662-2 claude-backend: `leave.annual_availability` applies to every ACCRUAL type, company types included; limit to
+    annual or rename / document.
+  - q662-3 claude-web (S2 screen): balance screens show today's balance while requests are checked on the last day / full
+    year; the settings screen lacks the new key (mocks, ar/en labels).
+  - q662-4 claude-backend (tests): FULL_YEAR with an end date inside the service year; last day in the next service year;
+    FULL_YEAR with a cap and earlier years; a request crossing an anniversary (q662-1); ACCRUED with the last day on an
+    anniversary.
+  - q662-5 claude-backend: pending requests are not re-checked when the setting moves FULL_YEAR → ACCRUED (S3).
+  - q662-6 claude-research + claude-backend: FULL_YEAR lets someone take the year early and leave; the final settlement must
+    recover unearned days; confirm the legal basis.
+  - q662-7 claude-orch: card S2 text says "accrued so far (today)"; the code and AC mean "by the request's last day".
+  - q662-8 (nit) claude-backend: `current_settings` read twice in one transaction (`pay_of`, `forfeited_of`).
+  - q662-9 (nit) claude-backend: the DB test writes the setting with raw SQL, not through the settings service.

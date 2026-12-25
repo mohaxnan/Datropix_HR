@@ -15,9 +15,9 @@
 //! `private` to every reader outside the employee and the holders of `leave.paper.open` (the circle of the paper),
 //! also in the facts of its approval request.
 //!
-//! T-0252 S2: an ACCRUAL balance is checked on the request's last day, not its start: with `leave.annual_availability`
-//! `ACCRUED` (default) against what is accrued by then, with `FULL_YEAR` against what is expected at the end of the
-//! service year of the last day (the whole year earned, its carry-over cap not yet applied).
+//! T-0252 S2: an ACCRUAL balance counts the days earned up to the request's last day, not its start: with
+//! `leave.annual_availability` `ACCRUED` (default) what is accrued by then, with `FULL_YEAR` the whole service year of
+//! the last day. The carry-over cap applies up to the start (a request counts in the service year it starts in).
 //!
 //! T-0248: a type with `max_days_per_year` refuses a request above it (`end_date` ABOVE_YEARLY_LIMIT, per calendar year);
 //! a private type on behalf of an employee needs the circle of her paper (403 before any rule that reads her leaves).
@@ -35,7 +35,7 @@ use sqlx::Row;
 use tenancy::settings::AnnualAvailability;
 use uuid::Uuid;
 
-use crate::balances::{balance_of, balance_projected};
+use crate::balances::balance_projected;
 use crate::cancel::LeaveCancellation;
 use crate::events;
 use crate::law::{self, BalanceRule, DayCount, EventRule, PayTier, TierDay, TieredLeave, codes};
@@ -639,14 +639,15 @@ async fn pay_of(
     let insufficient = || invalid("leave_type_code", "INSUFFICIENT_BALANCE");
     match leave_type.balance_rule {
         BalanceRule::Accrual => {
-            let balance = match tenancy::current_settings(tx).await?.annual_availability {
-                AnnualAvailability::Accrued => balance_of(tx, employee, leave_type, end).await?,
+            // Earned up to the last day (or the end of its service year); the carry-over cap only up to the start, as
+            // the cap counts a request in the service year it starts in (hardening q662-1).
+            let accrue_to = match tenancy::current_settings(tx).await?.annual_availability {
+                AnnualAvailability::Accrued => end,
                 AnnualAvailability::FullYear => {
-                    let next_year = law::next_service_year_start(employee.hire_date, end);
-                    let year_end = next_year.pred_opt().unwrap_or(end);
-                    balance_projected(tx, employee, leave_type, year_end, next_year).await?
+                    law::next_service_year_start(employee.hire_date, end)
                 }
             };
+            let balance = balance_projected(tx, employee, leave_type, start, accrue_to).await?;
             if balance.available_x100 < days * 100 {
                 return Err(insufficient());
             }
