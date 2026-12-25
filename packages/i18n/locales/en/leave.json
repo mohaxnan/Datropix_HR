@@ -47,7 +47,7 @@
     "full": "Full pay",
     "part": "{{percent}}% of pay",
     "none": "Unpaid",
-    "left": "{{left}} of {{total}}"
+    "left": "{{remaining}} of {{total}}"
   },
   "fileBalances": {
     "title": "Leave balances",

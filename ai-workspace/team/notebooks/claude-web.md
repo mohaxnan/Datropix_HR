@@ -1396,3 +1396,15 @@
   `createJobEngine(people)` extracted from `jobChangeHandlers.ts` (refusal + create).
 - Avoided plural keys entirely (Arabic needs six forms): counts after a colon («المختارون: 3»).
 - Review claude-ux APPROVE 6509486211 (u677-1..11; u677-1 and u677-9 fixed; rest → T-0116). q667-4 still open for the server.
+
+## 2026-12-25 — T-0252 S4 screen: balance breakdown (IN REVIEW, PR #683, branch `task/T-0252-s4-web` from 6c8a342e)
+- `leave/balanceBreakdownModel.ts` (`breakdownLines` signed so they add up, `linesTotal`, `lapseShown` > 0, `bookedNextYearShown`,
+  `breakdownOf` / `tiersLeftOf`, `tierPay`, `yearEndRuleOf(settings)`); `leave/BalanceBreakdown.tsx` (`BalanceBreakdownRows`,
+  `SickTiersLeft`). `BalanceCards` (leaveUi) switches to the breakdown when the balance has one; old lines stay otherwise.
+- File tab «الإجازات» = `EmployeeLeaveBalances` (annual + sick only) + entitlement + leave year. Strings `breakdown.*`, `tiers.*`,
+  `fileBalances.*` in leave.json.
+- u675-3: `EmployeeBalanceYearPanel` reads `/v1/tenancy/settings` only with `platform.settings.read` (`YearEndRuleLine`,
+  `year.nextRule` / general `year.next`, link `year.ruleLink`); `yearEndRuleWords` shared with the history table.
+- Mock: `withBalanceDetail(db, employee, items, asOf)` on the list route only (service year, cap `MOCK_CARRY_CAP_DAYS` 30);
+  `seed` is exported from leaveHandlers for tests.
+- `breakdown.availableHint` is «الرصيد المتاح اليوم» on purpose: "Available balance now" is the take-back dialog's label.

@@ -51,7 +51,7 @@
     "full": "بأجر كامل",
     "part": "بـ{{percent}}٪ من الأجر",
     "none": "بدون أجر",
-    "left": "{{left}} من {{total}}"
+    "left": "{{remaining}} من {{total}}"
   },
   "fileBalances": {
     "title": "أرصدة الإجازات",

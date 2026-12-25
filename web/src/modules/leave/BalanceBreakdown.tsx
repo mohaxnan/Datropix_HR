@@ -55,7 +55,7 @@ export function BalanceBreakdownRows({
       <p className="mt-2 text-xs text-muted-foreground">
         {t('breakdown.year', { from: dates.civil(breakdown.year_start), to: dates.civil(breakdown.year_last_day) })}
       </p>
-      <dl className="mt-3 grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-xs">
+      <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
         {lines.map((line) => (
           <div key={line.key} className="contents">
             <dt className="text-muted-foreground">{label(line)}</dt>
@@ -79,7 +79,7 @@ export function BalanceBreakdownRows({
           })}
         </p>
       ) : null}
-      <dl className="mt-3 grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 border-t border-border pt-2 text-xs">
+      <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 border-t border-border pt-2 text-xs">
         <dt className="text-muted-foreground">{t('breakdown.projected', { date: dates.civil(breakdown.year_last_day) })}</dt>
         <dd className="text-end tabular-nums">
           <bdi dir="ltr">{formatDaysX100(breakdown.projected_year_end_x100)}</bdi>
@@ -107,13 +107,13 @@ export function SickTiersLeft({ tiers }: { tiers: readonly LeaveTierLeft[] }) {
   return (
     <div className="mt-3 border-t border-border pt-2">
       <p className="text-xs font-medium">{t('tiers.title')}</p>
-      <dl className="mt-1 grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-xs">
+      <dl className="mt-1 grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
         {tiers.map((tier, index) => (
           // Two tiers may share a pay rate; their order is their identity.
           <div key={`${index}-${tier.pay_bp}`} className="contents">
             <dt className="text-muted-foreground">{payLabel(tier.pay_bp)}</dt>
             <dd className="text-end">
-              {t('tiers.left', { left: formatDaysX100(tier.left_x100), total: daysText(tier.days * 100) })}
+              {t('tiers.left', { remaining: formatDaysX100(tier.left_x100), total: daysText(tier.days * 100) })}
             </dd>
           </div>
         ))}
