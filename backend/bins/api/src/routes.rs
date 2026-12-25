@@ -421,6 +421,13 @@ fn time_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         ))
         .routes(routes!(time::give_time_sheet_opinion))
         .routes(routes!(time::review_time_sheet_team))
+        .routes(routes!(time::list_time_sheet_board))
+        .routes(routes!(time::act_on_time_sheet_board))
+        .routes(routes!(
+            time::get_time_sheet_ready_days,
+            time::mark_time_sheet_ready_days,
+            time::clear_time_sheet_ready_days
+        ))
         .routes(routes!(time::confirm_time_sheet))
         .routes(routes!(time::reopen_time_sheet))
         .routes(routes!(time::get_time_sheet_history))

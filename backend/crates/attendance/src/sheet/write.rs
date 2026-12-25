@@ -181,9 +181,9 @@ impl SheetRefusalCode {
 
 /// What to store for an accepted decision.
 #[derive(Debug, PartialEq, Eq)]
-struct Checked<'a> {
+pub(super) struct Checked<'a> {
     reason: Option<&'a str>,
-    accepted_minutes: Option<i64>,
+    pub(super) accepted_minutes: Option<i64>,
 }
 
 /// The fields of a decision on a row with `computed` overtime minutes, of which HR was offered `offered`. Any
@@ -306,7 +306,7 @@ pub async fn decide(
 }
 
 /// The day against the facts the decision was based on, then the row, then the fields.
-fn check_decision<'a>(
+pub(super) fn check_decision<'a>(
     records: &Records,
     input: &'a SheetDecisionInput,
 ) -> Result<Checked<'a>, SheetRefusalCode> {
@@ -329,7 +329,7 @@ fn check_decision<'a>(
     check_fields(input, day.overtime_minutes, day.offered_minutes())
 }
 
-async fn store(
+pub(super) async fn store(
     tx: &mut TenantTx,
     caller: &Caller<'_>,
     sheet: Uuid,
@@ -373,7 +373,7 @@ async fn store(
     .map_err(query_failed("store sheet decision"))
 }
 
-async fn end_decision(
+pub(super) async fn end_decision(
     tx: &mut TenantTx,
     caller: &Caller<'_>,
     decision: Uuid,

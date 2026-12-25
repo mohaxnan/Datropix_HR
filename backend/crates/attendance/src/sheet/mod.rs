@@ -26,7 +26,14 @@
 //!   its own days, whichever is confirmed first.
 //!
 //! Part 3: [`pay_month`] gives payroll the month, [`added_differences`] what HR added to a salary.
+//!
+//! T-0256 S1: [`board()`] lists the issues of a day or a range of days by kind, and
+//! [`act_on_board`] applies, waives or undoes them in bulk as decisions of this sheet (no second
+//! store); [`mark_ready`] / [`clear_ready`] mark days as ready for payroll (migration 0084) and
+//! [`ready_days`] shows which days are ready and which still hold open rows.
 
+mod board;
+mod board_shapes;
 mod closed_shapes;
 mod confirm;
 mod dates;
@@ -38,6 +45,7 @@ mod me;
 mod month_end;
 mod pay;
 mod read;
+mod ready;
 mod reconcile;
 mod shapes;
 mod value;
@@ -55,6 +63,8 @@ use sqlx::Row;
 use tenancy::settings::SheetPolicy;
 use uuid::Uuid;
 
+pub use board::{BoardFilter, act as act_on_board, board};
+pub use board_shapes::*;
 pub use closed_shapes::*;
 pub use confirm::{confirm, history, reopen};
 pub use dates::SheetDates;
@@ -73,6 +83,7 @@ pub use pay::{
     versions_in_force,
 };
 pub use read::{ItemFilter, PeopleFilter, employees, items, sheet};
+pub use ready::{clear_ready, mark_ready, ready_days};
 pub(crate) use reconcile::{Affected, any_confirmed, refuse_confirmed_days};
 pub use reconcile::{FactDays, fact_changed, holiday_changed};
 pub use shapes::*;
