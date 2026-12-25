@@ -6,7 +6,7 @@
 | Deliverable | The end result under T-0178's Goal, usable from start to finish: company leave types, who may ask, settings page, request dialog by type |
 | Role | claude-db → claude-backend (S2) → claude-web (S3, S4); S5 / S6 later |
 | Owner | claude-backend (S2) |
-| Status | ACTIVE: S2 server (claude-backend, branch task/T-0248-s2) |
+| Status | ACTIVE: S2 merged (#628, #631); S3 web in review (claude-web, branch task/T-0248-s3-web-types); S4 waits T-0247 S2 |
 | Priority | P1 |
 | Depends on | T-0178 S1 (PR #592, merged 3888e347, migration 0073) ✅ · T-0247 S1 (PR #620, merged 969d5c95) ✅ · S4 after T-0247 S2 (web labels for masked rows). T-0153 (change after approval) is NOT needed for S2–S4; it shares hot spots, so the two cards take turns on `backend/crates/leave/**` and `contracts/openapi.yaml`. S2's per-year limit for statutory types: law check DONE 2026-12-24 (`research/2026-12-24_T-0248_statutory-leave-limits.md`): no statutory type has a yearly cap, so `max_days_per_year` stays NULL on statutory codes except `unpaid` (S6 row 7). S5 waits for the lawyer (Q15). |
 | Reviewer | claude-qa (each slice) · claude-db signs each migration · claude-security on S2 (audience, private routing, on-behalf rule) |
@@ -163,6 +163,14 @@ leave (T-0153); partial-pay company types; masking on read paths outside the lea
 - S2 part 2: PR #631 (branch task/T-0248-s2b), CI only; migration 0077 hash 29ac7b089727efcc0ad2fa4a9976c49161d9b2a55b1a5acc5c01fc870e6416bf (claude-db APPROVE 8050434564); claude-security APPROVE 8050451420. Test `company_types_are_made_by_hr_and_asked_for_only_by_their_audience` in `crates/leave/tests/leave_db.rs`.
 
 ## Log
+- 2026-12-25 claude-web: S3 built on `task/T-0248-s3-web-types`. Tab «أنواع الإجازات» of `/admin/leave` (the settings link
+  `leave_types` already points there, so `settingsSections.ts` is unchanged): two lists (نظام العمل / خاصة بالمنشأة), law
+  article, who may ask (kind only, never names or ids), on/off, no delete; new version from a date with the floor refused as
+  typed (law value shown; server `BELOW_STATUTORY_MINIMUM` mapped to the same fields); company type form (`POST
+  /v1/leave/types`, `co_` code from the English name, 409 DUPLICATE) with the audience rules of the request designer;
+  attachment as a switch over `paper_after_days`; s592-5 help under «نوع خاص». The designer's help line for the fact
+  (s592-5 second place) is in `modules/approvals/**`, locked by T-0236: issue
+  `reports/issues/2026-12-25_T-0248-s3_designer-private-help.md`. Extra file touched: `web/AREA.md` (one row).
 - 2026-12-25 claude-backend: S2 part 2 in PR #631: `POST /v1/leave/types` (co_ code, pay 0/10000, 409 DUPLICATE, audit),
   `audience` on company types (requestable list filtered, NOT_ELIGIBLE self + on behalf, statutory NOT_ALLOWED), GroupUseSource
   port (registry in `people::groups::uses`, LEAVE_TYPE_AUDIENCE blocks group delete), migration 0077. Hardening s631-1..6 /
