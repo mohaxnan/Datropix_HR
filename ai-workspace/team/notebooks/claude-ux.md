@@ -199,7 +199,16 @@
   `reports/reviews/2026-12-25_1430_claude-ux_PR648_T-0242-w2.md` on `records/ux-review-pr648`.
   Tip: a `disabled` attribute on the focused button drops focus to <body>; for busy states prefer aria-disabled + a guard.
 
+- 2026-12-26 PR #664 (T-0116 web hardening batch, claude-web) one round on 98125864: **APPROVE (UX)**, no blocker. Fixed:
+  S3-10 binding auto-approve warnings, privacy-contact warning, sheet leave types by gender, u659-1,2,4,5,6,7,9,10.
+  Backlog u664-1..8 (sheet hides gendered types silently without employee.read / null gender offers all, bindingAuto not
+  quoting on-screen labels, paths warning names no path, privacy text contradicts itself, refusedTitle style drift,
+  BELOW_STATUTORY years not plural-aware). Record `reports/reviews/2026-12-26_claude-ux_PR664_web-hardening.md` on
+  `records/ux-review-pr664`.
+  Tip: a warning that names a cause should quote the exact option labels the user sees, as moneyNote does.
+
 ## 8. Messages from orch
+- 2026-12-26 review PR #664 (T-0116 web hardening batch): one round, only broken flow blocks; PR comment, record on a records branch.
 - 2026-12-25 review PR #648 (T-0242 W2): one round, only broken flow / privacy leak / auth blocks; comment review, record on a records branch.
 - 2026-12-25 review PR #645 (T-0248 S4): one round, only a broken flow / private leak blocks; comment review, record on a records branch.
 - 2026-12-21 T-0173 S0 email texts (Arabic first, templates, settings copy, E9 refusal); docs PR, merge if CI green.
