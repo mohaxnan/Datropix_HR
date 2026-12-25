@@ -941,3 +941,9 @@
 - APPROVED @ 3423665e (comment 8060717791). F1 channel from session row (401 without session), F3 key per employee, bounds before DB, uniform 404 position read after the grant check, SHIFT_MANAGER_KEYS beat settings admin, d0078-1 + s632-4 done.
 - Backlog s636-1..10: distance/accuracy to Team managers (S2-14), cross-tenant position test, fuller log test, post-purge_after window, shift place without location reach, TOO_SOON, plausibility, s632-1 needs an operator kill switch, own-position route, refusal-before-403 nit.
 - Lesson: a "keep less" privacy rule is only as strong as every derived field you still publish — distance-to-office twice a day rebuilds part of the track the coordinates rule removed.
+
+## 7j. 2026-12-25 — PR #639 T-0242 S3 device binding (0080)
+- APPROVED @ 35983287 (comment 8062757004). Gate inside session layer, keyed on client_kind; no/malformed key = NotBound; allow-list on method + MatchedPath; router walk test; per-tenant SHA-256; approve re-check under FOR UPDATE; HR reach 404; mode in DEVICE_MANAGER_KEYS.
+- Backlog s639-1..10: S3-6 test never makes the requester the actor; WEB can create binding requests; gate/punch two-tx race (released phone on a punch); silent first bind (S3-9); S3-10 limits + AUTO_APPROVE; release reason audit hint; per-request settings load; BLOCK_APP locks out members without employee; two-tenant test; worker log capture.
+- Lesson: a "self-decision refused" test only proves something when the requester IS the step actor; otherwise it proves "not an actor". Check who the actor is in the test chain.
+- Lesson: when a check (gate) and the write (punch) run in separate transactions, ask what changes in between can make the written reference stale.
