@@ -182,7 +182,16 @@
   Rust crate: auto-escape follows the `.html.j2` name, `/` is escaped as `&#x2f;`. Scratchpad is wiped on restart.
   Tip: Arabic CLDR plural in a template = `n % 100` ranges (3–10 few, 11–99 many); 101/102 are `other`.
 
+- 2026-12-25 PR #645 (T-0248 S4 leave request dialog by type, claude-web) review, one round, code reading on 35f541aa:
+  no blocker; no private-type leak (server 403 comes before every rule that reads other leaves; web turns it into one fixed
+  sentence; approval details hide the event date of a masked row). Backlog u645-1..13 (plural `{{n}} أيام`, gendered
+  imperatives again, «بمستنداته», Annex law_ref in English, aria-describedby for the law line, yearly limit "days left",
+  Iddah success-path test, mocks follows rules, time-sheet gender filter). GitHub review 6506776540 (COMMENTED). node/rust
+  CI pending at review time. Record `reports/reviews/2026-12-25_1343_claude-ux_PR645_T-0248-s4.md` on `records/ux-review-pr645`.
+  Tip: for a private-leak check read the server submit ORDER (`requests.rs`), not only the web condition.
+
 ## 8. Messages from orch
+- 2026-12-25 review PR #645 (T-0248 S4): one round, only a broken flow / private leak blocks; comment review, record on a records branch.
 - 2026-12-21 T-0173 S0 email texts (Arabic first, templates, settings copy, E9 refusal); docs PR, merge if CI green.
 - 2026-12-21 fold the PDPL + security reviews into T-0242 slices, new card T-0245, O4; docs PR, merge if CI green.
 - 2026-12-21 T-0243 card (list + groups web) on main 130619ce: docs only, own worktree, PR, merge if CI green.
