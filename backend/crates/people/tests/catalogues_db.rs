@@ -20,8 +20,8 @@ use people::business_units::{self, BusinessUnit, BusinessUnitInput};
 use people::employee_list::{EmployeeColumn, EmployeeSort};
 use people::employees::{self, EmployeeFilter, EmployeeInput, Gender};
 use people::employment_changes::{
-    self, EmploymentChangeFailure, EmploymentChangeInput, EmploymentChangeStatus,
-    EmploymentField, EmploymentFieldRequest,
+    self, EmploymentChangeFailure, EmploymentChangeInput, EmploymentChangeStatus, EmploymentField,
+    EmploymentFieldRequest,
 };
 use people::events::{self, EmploymentEventType};
 use people::grades::{self, Grade, GradeInput};
@@ -62,7 +62,11 @@ impl World {
         }
     }
 
-    async fn unit(&self, by: Principal, input: &BusinessUnitInput) -> Result<BusinessUnit, AppError> {
+    async fn unit(
+        &self,
+        by: Principal,
+        input: &BusinessUnitInput,
+    ) -> Result<BusinessUnit, AppError> {
         let caller = caller(by);
         business_units::create(&ctx(&self.db, &caller), &meta(), input).await
     }
@@ -114,13 +118,14 @@ impl World {
 
     async fn audits(&self, action: &str) -> i64 {
         let mut tx = self.db.app_user().begin_tenant(&self.tenant).await.unwrap();
-        let count: i64 =
-            sqlx::query_scalar("SELECT count(*) FROM audit_events WHERE tenant_id = $1 AND action = $2")
-                .bind(self.tenant.tenant_id.as_uuid())
-                .bind(action)
-                .fetch_one(&mut *tx)
-                .await
-                .unwrap();
+        let count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM audit_events WHERE tenant_id = $1 AND action = $2",
+        )
+        .bind(self.tenant.tenant_id.as_uuid())
+        .bind(action)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
         tx.commit().await.unwrap();
         count
     }
@@ -344,7 +349,10 @@ async fn hr_defines_units_and_grades_puts_them_on_employees_and_finds_them_in_th
         .collect();
     assert_eq!(
         names,
-        [Some("Unit RETAIL".to_owned()), Some("Grade G-JR".to_owned())]
+        [
+            Some("Unit RETAIL".to_owned()),
+            Some("Grade G-JR".to_owned())
+        ]
     );
     w.change(w.hr, w.a2, past(), &[(EmploymentField::Grade, senior.id)])
         .await
@@ -415,7 +423,10 @@ async fn hr_defines_units_and_grades_puts_them_on_employees_and_finds_them_in_th
 #[tokio::test]
 async fn a_value_in_use_is_switched_off_never_deleted_and_not_offered_again() {
     let w = World::new().await;
-    let retail = w.unit(w.hr, &unit_input("RETAIL", None, true)).await.unwrap();
+    let retail = w
+        .unit(w.hr, &unit_input("RETAIL", None, true))
+        .await
+        .unwrap();
     let senior = w.grade(w.hr, &grade_input("G-SR", 1, true)).await.unwrap();
     w.change(
         w.hr,
@@ -429,12 +440,14 @@ async fn a_value_in_use_is_switched_off_never_deleted_and_not_offered_again() {
     .await
     .unwrap();
     // A waiting change of A2 to the unit, due in ten days.
-    let soon = today(&w.db)
-        .await
-        .checked_add_days(Days::new(10))
-        .unwrap();
+    let soon = today(&w.db).await.checked_add_days(Days::new(10)).unwrap();
     let waiting = w
-        .change(w.hr, w.a2, soon, &[(EmploymentField::BusinessUnit, retail.id)])
+        .change(
+            w.hr,
+            w.a2,
+            soon,
+            &[(EmploymentField::BusinessUnit, retail.id)],
+        )
         .await
         .unwrap();
     assert_eq!(waiting.status, EmploymentChangeStatus::Scheduled);
@@ -443,11 +456,17 @@ async fn a_value_in_use_is_switched_off_never_deleted_and_not_offered_again() {
     let in_use = business_units::delete(&ctx(&w.db, &hr), &meta(), retail.id)
         .await
         .unwrap_err();
-    assert_eq!(first_problem(&in_use), (ErrorCode::Conflict, "id", "IN_USE"));
+    assert_eq!(
+        first_problem(&in_use),
+        (ErrorCode::Conflict, "id", "IN_USE")
+    );
     let in_use = grades::delete(&ctx(&w.db, &hr), &meta(), senior.id)
         .await
         .unwrap_err();
-    assert_eq!(first_problem(&in_use), (ErrorCode::Conflict, "id", "IN_USE"));
+    assert_eq!(
+        first_problem(&in_use),
+        (ErrorCode::Conflict, "id", "IN_USE")
+    );
 
     // Switched off: the file keeps it, a new move or a new file is refused.
     let off = business_units::update(
@@ -489,14 +508,19 @@ async fn a_value_in_use_is_switched_off_never_deleted_and_not_offered_again() {
         .iter()
         .map(|d| (d.field.as_str(), d.code.as_str()))
         .collect();
-    assert_eq!(fields, [("business_unit_id", "INACTIVE"), ("grade_id", "INACTIVE")]);
+    assert_eq!(
+        fields,
+        [("business_unit_id", "INACTIVE"), ("grade_id", "INACTIVE")]
+    );
 
     // The waiting change fails on its day with its cause; nothing is half done.
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     let ran = employment_changes::apply_due(&mut tx, soon).await.unwrap();
     tx.commit().await.unwrap();
     assert_eq!((ran.applied, ran.failed), (0, 1));
-    let a2 = employment_changes::list(&ctx(&w.db, &hr), w.a2).await.unwrap();
+    let a2 = employment_changes::list(&ctx(&w.db, &hr), w.a2)
+        .await
+        .unwrap();
     assert_eq!(a2.current.business_unit_id, None);
     assert_eq!(
         a2.items[0].failure_code,
@@ -528,18 +552,26 @@ async fn a_value_in_use_is_switched_off_never_deleted_and_not_offered_again() {
 #[tokio::test]
 async fn codes_are_unique_and_a_manager_is_an_active_employee_of_the_company() {
     let w = World::new().await;
-    w.unit(w.hr, &unit_input("RETAIL", None, true)).await.unwrap();
+    w.unit(w.hr, &unit_input("RETAIL", None, true))
+        .await
+        .unwrap();
     let twice = w
         .unit(w.hr, &unit_input("RETAIL", None, true))
         .await
         .unwrap_err();
-    assert_eq!(first_problem(&twice), (ErrorCode::Conflict, "code", "DUPLICATE"));
+    assert_eq!(
+        first_problem(&twice),
+        (ErrorCode::Conflict, "code", "DUPLICATE")
+    );
     w.grade(w.hr, &grade_input("G1", 1, true)).await.unwrap();
     let twice = w
         .grade(w.hr, &grade_input("G1", 2, true))
         .await
         .unwrap_err();
-    assert_eq!(first_problem(&twice), (ErrorCode::Conflict, "code", "DUPLICATE"));
+    assert_eq!(
+        first_problem(&twice),
+        (ErrorCode::Conflict, "code", "DUPLICATE")
+    );
 
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     sqlx::query(
@@ -557,7 +589,11 @@ async fn codes_are_unique_and_a_manager_is_an_active_employee_of_the_company() {
         .unwrap_err();
     assert_eq!(
         first_problem(&gone),
-        (ErrorCode::ValidationFailed, "manager_employee_id", "INACTIVE")
+        (
+            ErrorCode::ValidationFailed,
+            "manager_employee_id",
+            "INACTIVE"
+        )
     );
     let nobody = w
         .unit(w.hr, &unit_input("WHOLESALE", Some(Uuid::now_v7()), true))
@@ -565,7 +601,11 @@ async fn codes_are_unique_and_a_manager_is_an_active_employee_of_the_company() {
         .unwrap_err();
     assert_eq!(
         first_problem(&nobody),
-        (ErrorCode::ValidationFailed, "manager_employee_id", "INVALID_REFERENCE")
+        (
+            ErrorCode::ValidationFailed,
+            "manager_employee_id",
+            "INVALID_REFERENCE"
+        )
     );
     w.db.drop_database().await;
 }
@@ -609,9 +649,13 @@ async fn a_narrow_reader_sees_managers_and_counts_only_within_his_reach() {
         .await;
     let as_writer = caller(writer);
     let refusals = [
-        business_units::create(&ctx(&w.db, &as_writer), &meta(), &unit_input("X", None, true))
-            .await
-            .err(),
+        business_units::create(
+            &ctx(&w.db, &as_writer),
+            &meta(),
+            &unit_input("X", None, true),
+        )
+        .await
+        .err(),
         business_units::update(
             &ctx(&w.db, &as_writer),
             &meta(),
@@ -699,7 +743,11 @@ async fn another_company_sees_and_changes_nothing() {
         .unwrap_err();
     assert_eq!(
         first_problem(&refused),
-        (ErrorCode::ValidationFailed, "manager_employee_id", "INVALID_REFERENCE")
+        (
+            ErrorCode::ValidationFailed,
+            "manager_employee_id",
+            "INVALID_REFERENCE"
+        )
     );
     let refused = employees::create(
         &their_ctx,
@@ -710,7 +758,11 @@ async fn another_company_sees_and_changes_nothing() {
     .unwrap_err();
     assert_eq!(
         first_problem(&refused),
-        (ErrorCode::ValidationFailed, "business_unit_id", "INVALID_REFERENCE")
+        (
+            ErrorCode::ValidationFailed,
+            "business_unit_id",
+            "INVALID_REFERENCE"
+        )
     );
     // Nothing of ours moved.
     let hr = caller(w.hr);

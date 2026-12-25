@@ -144,7 +144,16 @@ pub async fn create(
     .await
     .map_err(write_failed("create business unit", FIELDS))?;
     let after = find(&mut tx, id).await?.ok_or_else(AppError::internal)?;
-    record(&mut tx, ctx, meta, BUSINESS_UNIT_CREATE, id, None, Some(&after)).await?;
+    record(
+        &mut tx,
+        ctx,
+        meta,
+        BUSINESS_UNIT_CREATE,
+        id,
+        None,
+        Some(&after),
+    )
+    .await?;
     let unit = present(&mut tx, vec![after], &EmployeeScope::All)
         .await?
         .pop()
@@ -232,7 +241,16 @@ pub async fn delete(ctx: &Ctx<'_>, meta: &RequestMeta, id: Uuid) -> Result<(), A
         .execute(&mut *tx)
         .await
         .map_err(write_failed("delete business unit", &[]))?;
-    record(&mut tx, ctx, meta, BUSINESS_UNIT_DELETE, id, Some(&before), None).await?;
+    record(
+        &mut tx,
+        ctx,
+        meta,
+        BUSINESS_UNIT_DELETE,
+        id,
+        Some(&before),
+        None,
+    )
+    .await?;
     tx.commit().await?;
     Ok(())
 }
