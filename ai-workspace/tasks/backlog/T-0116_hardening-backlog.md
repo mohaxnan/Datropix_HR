@@ -1821,3 +1821,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     for both.
   - q669-6 claude-backend: a hire-date correction after lines exist mixes old year ends with new anniversaries; define it.
   - q669-7 claude-backend: the first run for an old tenant inserts row by row; batch with UNNEST if large.
+  - q669-8 claude-backend: a PENDING request never decided holds back every later year-end line of that balance; add a
+    stale-pending signal or a time limit. (claude-qa re-check APPROVE 8072211951 on 44f6aba3, B1 closed.)
+  - q669-9 (nit) claude-backend: `years::view_of` takes `year_start` from the visible lines only; take it from all lines
+    before the private filter.
