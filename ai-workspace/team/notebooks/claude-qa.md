@@ -1549,3 +1549,4 @@
   Review `reports/reviews/2026-12-25_1945_claude-qa_PR669_T-0252-s3.md`, branch records/qa-pr669. Lesson: every new read edge
   that lists per-type figures needs the private-type filter; and "history stands" lines must not freeze figures that later
   decisions on that period still change (pending requests).
+  Re-check @ 44f6aba3: B1 closed -> APPROVE (comment 8072211951); q669-8 (stale pending blocks lines), q669-9 (year_start from filtered lines).
