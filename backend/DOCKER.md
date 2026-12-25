@@ -21,11 +21,15 @@ ask for SCRAM-SHA-256. Output = step lines only. Full proof against a TLS Postgr
 `cargo run -p db --bin migrate` as before.
 
 ## Design rules
-- **Pinned bases, by digest.** Builder `public.ecr.aws/docker/library/rust:1.100.1-slim-trixie@sha256:…` (= `rust-toolchain.toml`);
-  runtime `gcr.io/distroless/cc-debian13:nonroot@sha256:…` (glibc + libgcc + CA certs; no shell, no package
+- **Pinned bases, by digest.** Builder `rust:1.100.1-slim-trixie@sha256:…` (= `rust-toolchain.toml`);
+  runtime `distroless/cc-debian13:nonroot@sha256:…` (glibc + libgcc + CA certs; no shell, no package
   manager). Both are Debian 13, so the glibc the binary links against is the one it runs with.
-  Bump: change tag AND digest in the same commit; resolve the digest with
-  `docker buildx imagetools inspect <image>:<tag>`; rebuild and re-run the check below.
+  The Dockerfile pulls this repo's GHCR copies (`ghcr.io/mohaxnan/ci-mirror/…`, same digests, T-0275); the
+  public sources are listed in `.github/image-mirror.txt`. While those packages are private, a local build needs
+  `docker login ghcr.io` first.
+  Bump: change the line in `.github/image-mirror.txt` first (resolve the digest with
+  `docker buildx imagetools inspect <source>:<tag>`; the mirror workflow copies it on the PR), then tag AND digest
+  in the Dockerfile in the same commit; rebuild and re-run the check below.
 - **Non-root.** `USER 65532:65532` (numeric, so `runAsNonRoot` checks work). Binaries are owned by root and
   mode 0555: the process cannot rewrite them.
 - **No secrets in layers.** No `ARG`/`ENV` carries a credential; `APP_ENV`, `LOG_LEVEL`, `DATABASE_URL` are set

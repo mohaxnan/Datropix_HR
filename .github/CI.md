@@ -184,7 +184,7 @@ It turns on by itself when the owning card lands the file below. **Owning cards:
 
 Notes for the owning cards:
 - **Database (T-0009, wired by T-0030):** the `rust` job has a throwaway PostgreSQL service,
-  `public.ecr.aws/docker/library/postgres:17.6-alpine` pinned by digest — the same version as `infra/docker/docker-compose.yml`. Job env:
+  the GHCR copy of `public.ecr.aws/docker/library/postgres:17.6-alpine` (T-0275, "Images" below) pinned by digest — the same version as `infra/docker/docker-compose.yml`. Job env:
   - `TEST_DATABASE_ADMIN_URL=postgres://postgres:ci-throwaway@localhost:5432/postgres` — superuser of that
     throwaway instance (CI only, not a secret). The db harness (`backend/crates/db/src/testing.rs`) runs
     `bootstrap/roles.sql` with it and creates one migrated database per test.
@@ -192,27 +192,48 @@ Notes for the owning cards:
   - The first `rust` step checks the server answers as superuser and is exactly `17.6`; it fails otherwise.
   - Without a reachable Postgres the db tests **fail** (by design, they never skip).
   - **Changing the Postgres version** = one PR that changes the compose image, the CI `image:` (tag + digest; get the
-    digest with `docker buildx imagetools inspect public.ecr.aws/docker/library/postgres:<tag>`) and `EXPECTED_POSTGRES_VERSION` together.
+    digest with `docker buildx imagetools inspect public.ecr.aws/docker/library/postgres:<tag>`), the `.github/image-mirror.txt` line, run.sh of the restore drill and `EXPECTED_POSTGRES_VERSION` together.
   The catalog test also runs inside `cargo test --workspace`; the named step exists so the gate shows it explicitly.
 - **Contract (T-0010):** `contract:check` must exit non-zero on drift and must work on a clean checkout after `npm ci`
   (it may call `cargo`). It must not need secrets or network services.
 - **Web (T-0011):** nothing to wire — `@datropix/web`'s `lint`, `test` and `build` scripts are picked up automatically.
 
-## Images: no pull from Docker Hub (T-0224)
+## Images: GHCR copies, no anonymous pull (T-0224, T-0275)
 
-On 2026-12-16 Docker Hub refused the login that GitHub's hosted runners use by themselves, and every job with a
-Postgres service failed. Nothing CI needs comes from Docker Hub any more; no source below needs a login or a secret,
-and every image keeps the same sha256 digest it has on Docker Hub:
+On 2026-12-16 Docker Hub refused the login that GitHub's hosted runners use by themselves (T-0224 moved every image to
+public sources without login). On 2026-12-26 those anonymous sources failed several times an hour with
+`toomanyrequests: Data limit exceeded` (public.ecr.aws, shared runner addresses). Now:
+
+| Where | Source |
+|-------|--------|
+| ci.yml service containers (`rust`, `isolation`), restore-drill, the Alpine image of `iac`; `backend/Dockerfile` (`# syntax=` frontend, rust builder, distroless runtime) and the bootstrap acceptance Dockerfile (deploy-staging `build`) | this repo's GHCR copies `ghcr.io/mohaxnan/ci-mirror/<name>:<tag>@sha256:<digest>`, pulled with the job's own `GITHUB_TOKEN` (`packages: read`) |
+| keycloak-live (compose stacks that are also the local dev / demo stacks), perf.yml | public sources as before (T-0224 table below), pre-pulled with retries in keycloak-live |
+
+- **List**: `.github/image-mirror.txt`, one `<source>/<name>:<tag>@sha256:<digest>` per line. Workflow
+  `mirror-images.yml` copies each line (push to main / PR touching the list, weekly, by hand) and fails unless the copy
+  answers with the same digest (sha256 of the raw manifest). Same digest = same bytes, so every digest pin is unchanged.
+- **Guard** (repo-guards, `.github/scripts/image-mirror.test.mjs`): every reference to a copy is pinned and equals its
+  list line; every `image:` of ci.yml / deploy-staging.yml and every FROM / `# syntax=` of the CI-built Dockerfiles
+  uses a copy.
+- **Token**: a service container gets `credentials:`; a `docker pull` goes through `.github/scripts/pull-images.sh`
+  (throwaway docker config, removed at the end, 5 attempts with waits 15/30/60/120 s); the deploy `build` job logs in
+  for the image builds and logs out before `npm ci`.
+- **New or bumped image**: change the list line first (the mirror workflow runs on that PR and makes the copy), then
+  the references, in the same PR. Check the source first: `docker buildx imagetools inspect <source>:<tag>`.
+- **Visibility**: new GHCR packages are private; the packages are linked to this repo, so only its workflows (same-repo
+  branches) can pull them. A fork PR cannot. Making the packages public (Owner decision) would allow anonymous
+  pulls, fork PRs, local builds without `docker login ghcr.io`, and perf.yml without a token.
+
+Public sources (T-0224) — still used by the local files and as the copies' sources; no source needs a login:
 
 | Image | Source |
 |-------|--------|
 | `postgres`, `alpine`, `rust` (Docker official images) | `public.ecr.aws/docker/library/…` |
 | `mailpit`, `seaweedfs` | `ghcr.io/axllent/mailpit`, `ghcr.io/chrislusf/seaweedfs` (the publishers' own copies) |
-| BuildKit Dockerfile frontend (`# syntax=` in `backend/Dockerfile`) | `mirror.gcr.io/docker/dockerfile`, now pinned by digest |
-| Keycloak, distroless | `quay.io`, `gcr.io` (unchanged) |
+| BuildKit Dockerfile frontend | `mirror.gcr.io/docker/dockerfile`, pinned by digest |
+| Keycloak, distroless | `quay.io`, `gcr.io` |
 
-A new image: same rule, tag **and** digest; check that the source serves the digest
-(`docker buildx imagetools inspect <source>:<tag>`). `infra/docker/docker-compose.yml` (local dev only) still names Docker Hub.
+`infra/docker/docker-compose.yml` (local dev only) still names Docker Hub.
 
 ## Time budget
 

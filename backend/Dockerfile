@@ -1,4 +1,4 @@
-# syntax=mirror.gcr.io/docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
+# syntax=ghcr.io/mohaxnan/ci-mirror/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 #
 # Container images for the backend (T-0052, T-0072). One file, three final targets:
 #
@@ -12,6 +12,9 @@
 # Rules this file keeps (backend/DOCKER.md explains each):
 # - Base images pinned by digest. Builder = the exact toolchain of rust-toolchain.toml (1.100.1).
 #   Bump = new tag AND new digest in the same commit (resolve with `docker buildx imagetools inspect`).
+# - Every image here (and the # syntax= frontend) is this repo's GHCR copy of a public image, same digest
+#   (T-0275, list + sources: .github/image-mirror.txt). While those packages are private, a local build needs
+#   `docker login ghcr.io` first.
 # - No secrets in any layer: no ARG/ENV carries a credential; config arrives at `docker run` time.
 # - Runtime = distroless (glibc + libgcc, no shell, no package manager), user 65532 (nonroot).
 # - `--locked`: the image builds exactly Cargo.lock.
@@ -19,7 +22,7 @@
 # ---------------------------------------------------------------------------------------------
 # Builder: compiles api + worker + bootstrap-migrate in release mode.
 # ---------------------------------------------------------------------------------------------
-FROM public.ecr.aws/docker/library/rust:1.100.1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS builder
+FROM ghcr.io/mohaxnan/ci-mirror/rust:1.100.1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS builder
 
 WORKDIR /build
 
@@ -49,7 +52,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
 # ---------------------------------------------------------------------------------------------
 # Runtime base shared by all targets.
 # ---------------------------------------------------------------------------------------------
-FROM gcr.io/distroless/cc-debian13:nonroot@sha256:46bae1955087b0be4992274c775bbc94896c664fad4a45c0ab0cbbb6d4cf47ea AS runtime-base
+FROM ghcr.io/mohaxnan/ci-mirror/cc-debian13:nonroot@sha256:46bae1955087b0be4992274c775bbc94896c664fad4a45c0ab0cbbb6d4cf47ea AS runtime-base
 
 # Non-root numerically, so a platform `runAsNonRoot` check can verify it without /etc/passwd.
 USER 65532:65532

@@ -64,7 +64,7 @@ scripts `lint` / `typecheck` / `test` / `build` · `ai-workspace/team/OWNERSHIP.
 - **Bump an action:** replace the SHA and the tag comment in every place it is used (`git grep -n '<action>@' .github`),
   in its own commit; read the action's release notes for permission or input changes.
 - **Change the Postgres version:** one PR changes the compose image, the CI `image:` (tag + index digest from
-  `docker buildx imagetools inspect public.ecr.aws/docker/library/postgres:<tag>`) and `EXPECTED_POSTGRES_VERSION` together (CI.md, Database notes).
+  `docker buildx imagetools inspect public.ecr.aws/docker/library/postgres:<tag>`), the `.github/image-mirror.txt` line and `EXPECTED_POSTGRES_VERSION` together (CI.md, Database notes and "Images").
 - **Change OWNERSHIP.md matching rules** (glob syntax, columns): change `scripts/touched-areas.mjs` and its tests in the
   same PR; run `node --test .github/scripts/touched-areas.test.mjs`. Keep the header text, or update `HEADER` in the parser.
 - **Make a docs path "heavy" again** (e.g. a crate starts using `include_str!("README.md")`): nothing to do since T-0106

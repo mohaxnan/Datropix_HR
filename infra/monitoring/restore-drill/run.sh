@@ -15,6 +15,11 @@ if (cd "$root" && pwd -W) >/dev/null 2>&1; then
 fi
 
 image=public.ecr.aws/docker/library/postgres:17.6-alpine@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94
+# CI (T-0275) passes the GHCR copy of the SAME image: DRILL_IMAGE must end in the same <name>:<tag>@sha256:<digest>.
+if [ -n "${DRILL_IMAGE:-}" ]; then
+  [ "${DRILL_IMAGE##*/}" = "${image##*/}" ] || { echo "DRILL_IMAGE must be a copy of ${image##*/}, got $DRILL_IMAGE" >&2; exit 2; }
+  image=$DRILL_IMAGE
+fi
 
 # DRILL_TAMPER_SQL / DRILL_TAMPER_AT are passed through only if set (negative controls, see drill.sh).
 # T-0082 (claude-security #103 note): the drill only runs initdb/pg_ctl/psql as the postgres user in its own
