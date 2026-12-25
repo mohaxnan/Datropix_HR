@@ -102,6 +102,29 @@ const SEEN_TODAY: &str = "UPDATE time_devices SET last_seen_on = (now() AT TIME 
      WHERE tenant_id = $1 AND id = $2 AND status = 'ACTIVE' \
        AND last_seen_on IS DISTINCT FROM (now() AT TIME ZONE 'Asia/Riyadh')::date";
 
+/// The gate's phone, re-read inside the transaction that writes it (hardening s639-3 / d0080-1). `FOR SHARE` waits for
+/// a release or a replace that holds the row (`FOR UPDATE` in `manage` and the binding decision) and then sees
+/// its new status; once taken, no such move can commit before this transaction ends.
+const STILL_ACTIVE: &str = "SELECT id FROM time_devices \
+     WHERE tenant_id = $1 AND id = $2 AND employee_id = $3 AND status = 'ACTIVE' FOR SHARE";
+
+/// Is `device_id` still the ACTIVE phone of `employee`? Locks the row (`FOR SHARE`) until `tx` ends, so the phone the
+/// gate found cannot be released or replaced between this check and the write that names it.
+pub(crate) async fn still_active(
+    tx: &mut TenantTx,
+    device_id: Uuid,
+    employee: Uuid,
+) -> Result<bool, AppError> {
+    let found: Option<Uuid> = sqlx::query_scalar(STILL_ACTIVE)
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(device_id)
+        .bind(employee)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(query_failed("re-check the bound phone"))?;
+    Ok(found.is_some())
+}
+
 /// Checks (and on the first phone request, binds) the phone of one `MOBILE_APP` request. `key` = the raw
 /// [`super::DEVICE_KEY_HEADER`] value, if any. Runs in its own tenant transaction.
 pub async fn check_phone(

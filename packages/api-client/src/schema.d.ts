@@ -11573,6 +11573,12 @@ export interface components {
              *     says who may take it). Always sent.
              */
             audience?: null | components["schemas"]["Audience"];
+            /**
+             * @description true = the type has an audience this reader may not see: only a holder of `leave.type.manage` (whole company)
+             *     gets it, the others read `audience` null with this flag (hardening s631-2). An employee finds the types she may
+             *     ask for in `GET /v1/leave/me`. Always sent.
+             */
+            audience_hidden?: boolean;
             balance_rule: components["schemas"]["BalanceRule"];
             code: string;
             day_count: components["schemas"]["DayCount"];

@@ -666,6 +666,31 @@ async fn a_phone_punch_needs_the_bound_phone_and_names_it() {
             .unwrap();
     tx.commit().await.unwrap();
     assert_eq!(device, bound.device_id());
+    // Hardening s639-3 / d0080-1: HR releases the phone after the gate said Bound and before the punch is written.
+    // The punch re-reads the phone in its own transaction: refused, and nothing names the released phone.
+    manage::release(
+        &w.module,
+        &caller(&w.hr),
+        &RequestMeta::default(),
+        (w.staff_employee, bound.device_id().unwrap()),
+        &DeviceReleaseInput {
+            reason: "Synthetic lost phone".into(),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        code(punch(bound).await),
+        SelfPunchRefusalCode::DeviceNotBound
+    );
+    assert_eq!(
+        count(
+            &w,
+            "SELECT count(*) FROM time_punches WHERE tenant_id = $1 AND source = 'SELF_MOBILE'"
+        )
+        .await,
+        1
+    );
     // Mode OFF: a phone punch passes without a bound phone and names none.
     set(&w, DEVICE_BINDING_MODE, json!("OFF")).await;
     assert!(matches!(

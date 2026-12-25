@@ -12,6 +12,10 @@
 - Never review my own work.
 
 ## 2. Current state of my area (true today)
+- **2026-12-25 PR #646 T-0116 hardening batch @ 0b5df41d: APPROVED, no blocker** (comment 8063971928; review
+  `reports/reviews/2026-12-25_claude-security_PR646_T-0116-batch.md`; not merged by me). s639-3, s631-1/2/4 pass;
+  s646-1..4 to T-0116. LESSON: when a list hides a field by right, enumerate every response type that embeds the struct
+  (create/version 201 bodies, audit after_data) and compare their gate with the hiding rule.
 - **2026-12-25 PR #632 T-0242 S4 (acks, legal holds, position retention) @ 76ae53b1: APPROVED, no blocker** (comment
   8054056255; review `reports/reviews/2026-12-25_claude-security_PR632_T-0242-s4.md`; not merged by me). S4-1..4 pass;
   deviations a-d accepted. s632-1..8 to T-0116; s632-1 is a GATE: no production positions (S2 go-live) before the ledger

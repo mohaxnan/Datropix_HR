@@ -17724,6 +17724,12 @@ components:
           description: |-
             Who may ask for a company type (R11): null = every active employee. Always null for a statutory type (the law
             says who may take it). Always sent.
+        audience_hidden:
+          type: boolean
+          description: |-
+            true = the type has an audience this reader may not see: only a holder of `leave.type.manage` (whole company)
+            gets it, the others read `audience` null with this flag (hardening s631-2). An employee finds the types she may
+            ask for in `GET /v1/leave/me`. Always sent.
         floor:
           oneOf:
             - type: "null"

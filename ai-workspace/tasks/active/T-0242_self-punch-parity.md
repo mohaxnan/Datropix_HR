@@ -406,8 +406,9 @@ Acceptance (security S3-1..7 are blockers):
       decide it; key bound elsewhere between create and approval → fails closed, nothing changes.
 - [ ] Key format (32 bytes base64url) else 400; only the hash stored (DB test reads the row); key and hash never in logs,
       audit, approval payloads or answers (log capture test).
-- [ ] HR list / release: right + scope, out of scope → 404; release reason required, audited; the next app request binds
-      again; mode writable only with `time.device.manage`.
+- [ ] HR list / release: right + scope, out of scope → 404; release reason required and kept on the released row (frozen
+      by the 0080 trigger); the release itself audited, ids only, never the reason text (hardening s639-6); the next app
+      request binds again; mode writable only with `time.device.manage`.
 
 ### S4 — server: privacy parts — notice acks, retention, legal holds, data map (claude-backend; claude-security reviews)
 Built **right after S1, before S2** (security F5: none of these exists in code today; only `files.legal_hold`, 0040).
@@ -782,7 +783,7 @@ the notice must carry the full IR 4(1) list. The other points below are recommen
 | S3-4 | Lookup by key only inside the caller's tenant under RLS; no API takes a key / hash / device id and returns its owner; `DEVICE_BOUND_TO_OTHER` body has no name, employee id or device id. | B |
 | S3-5 | Binding request: the hash comes from the request's own `X-Device-Key`, never from the body; refused at creation when that key is ACTIVE for someone else; re-checked at approval under row lock (bound elsewhere meanwhile → request fails closed, nothing changes). | B |
 | S3-6 | The requester never decides his own binding request (engine rule, spec §6) — test with a chain where he is his own manager. | B |
-| S3-7 | HR list / release: `time.device.manage` + data scope; out of scope → 404; release reason required, audited; `time.device_binding.mode` writable only with `time.device.manage`. | B |
+| S3-7 | HR list / release: `time.device.manage` + data scope; out of scope → 404; release reason required and kept on the frozen row; the release audited (ids only, never the reason text: s639-6); `time.device_binding.mode` writable only with `time.device.manage`. | B |
 | S3-8 | Store `SHA-256(tenant_id ‖ key)` (or HMAC with a per-tenant key) so the same phone in two companies is not linkable in a DB dump. | H |
 | S3-9 | First bind and every rebind: audit + a notice to the employee ("a phone was linked to your account"), so a colleague who signs in first with his password is seen. `DEVICE_BOUND_TO_OTHER` attempts counted per employee and shown to HR. | H |
 | S3-10 | W1 warns when the `time.device_binding` chain has an `AUTO_APPROVE` step (binding then means nothing). Binding requests limited (one open + 3 per day). | H |

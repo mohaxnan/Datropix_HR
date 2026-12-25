@@ -605,7 +605,14 @@ pub async fn punch(
     // header). A browser is never bound.
     let device_id = match (session, device.verdict) {
         (PunchChannel::Web, _) | (PunchChannel::Mobile, DeviceVerdict::NotApplicable) => None,
-        (PunchChannel::Mobile, DeviceVerdict::Bound { device_id }) => Some(device_id),
+        // The gate decided in its own transaction: re-read the phone here, under a row lock, so a phone released or
+        // replaced since then is never written on the punch (hardening s639-3 / d0080-1).
+        (PunchChannel::Mobile, DeviceVerdict::Bound { device_id }) => {
+            if !crate::devices::gate::still_active(&mut tx, device_id, employee.id).await? {
+                return Ok(refused(SelfPunchRefusalCode::DeviceNotBound));
+            }
+            Some(device_id)
+        }
         (PunchChannel::Mobile, DeviceVerdict::NotBound) => {
             return Ok(refused(SelfPunchRefusalCode::DeviceNotBound));
         }

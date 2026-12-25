@@ -2533,7 +2533,35 @@ async fn company_types_are_made_by_hr_and_asked_for_only_by_their_audience() {
             true
         )
     );
-    assert_eq!(created.audience, Some(warehouse));
+    assert_eq!(created.audience, Some(warehouse.clone()));
+    // Hardening s631-2: the type list shows the audience (its units, roles, groups and named employees) only to a
+    // holder of `leave.type.manage` over the whole company; the others read null and the hidden flag.
+    let listed_for = |who: Principal| {
+        let leave = w.leave.clone();
+        async move {
+            leave::types::list(&leave, &caller(&who))
+                .await
+                .unwrap()
+                .items
+                .into_iter()
+                .find(|one| one.code == "co_unit_day")
+                .unwrap()
+        }
+    };
+    let for_hr = listed_for(w.hr).await;
+    assert_eq!(
+        (for_hr.audience, for_hr.audience_hidden),
+        (Some(warehouse.clone()), false)
+    );
+    for who in [w.staff, w.manager] {
+        let seen = listed_for(who).await;
+        assert_eq!((seen.audience, seen.audience_hidden), (None, true));
+    }
+    let statutory = listed_for_code(&w, w.staff, "annual").await;
+    assert_eq!(
+        (statutory.audience, statutory.audience_hidden),
+        (None, false)
+    );
     let error = leave::types::create_type(&w.leave, &hr, &meta, &company_type("co_unit_day", None))
         .await
         .unwrap_err();
@@ -2724,4 +2752,212 @@ async fn company_types_are_made_by_hr_and_asked_for_only_by_their_audience() {
             .await
             .unwrap_err();
     assert_eq!(error.code, ErrorCode::NotFound);
+}
+
+async fn listed_for_code(w: &World, who: Principal, code: &str) -> leave::types::LeaveType {
+    leave::types::list(&w.leave, &caller(&who))
+        .await
+        .unwrap()
+        .items
+        .into_iter()
+        .find(|one| one.code == code)
+        .unwrap()
+}
+
+/// Hardening s631-4 / d0077-3: two creates of one company code at once (different start dates, so the row key alone
+/// would let both in) end with one type and one DUPLICATE.
+#[tokio::test]
+async fn two_parallel_creates_of_one_code_make_one_type() {
+    let w = world().await;
+    let meta = RequestMeta::default();
+    let hr = caller(&w.hr);
+    let first = company_type("co_race", None);
+    let mut second = company_type("co_race", None);
+    second.effective_from = date(2026, 2, 1);
+    let (a, b) = tokio::join!(
+        leave::types::create_type(&w.leave, &hr, &meta, &first),
+        leave::types::create_type(&w.leave, &hr, &meta, &second),
+    );
+    let failed: Vec<AppError> = [a, b].into_iter().filter_map(Result::err).collect();
+    assert_eq!(failed.len(), 1, "{failed:?}");
+    assert_eq!(
+        (failed[0].code, field_codes(&failed[0])),
+        (
+            ErrorCode::Conflict,
+            vec![("code".to_owned(), "DUPLICATE".to_owned())]
+        )
+    );
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let rows: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM leave_types WHERE tenant_id = $1 AND code = 'co_race'",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(rows, 1);
+    w.db.drop_database().await;
+}
+
+/// Every right of the role, except the personal-data ones (an HR clerk who sends leave on behalf of others but may not
+/// read personal data).
+struct NoPersonal;
+
+impl access::AccessControl for NoPersonal {
+    fn grants<'a>(
+        &'a self,
+        tx: &'a mut db::TenantTx,
+        principal: &'a Principal,
+        permission: access::Permission,
+    ) -> access::GrantsFuture<'a> {
+        if permission == people::PERSONAL_READ || permission == people::PERSONAL_WRITE {
+            return Box::pin(async { Ok(access::Grants::none()) });
+        }
+        ACCESS.grants(tx, principal, permission)
+    }
+}
+static NO_PERSONAL: NoPersonal = NoPersonal;
+
+/// Hardening s631-1: on someone's behalf, NOT_ELIGIBLE would tell whether she is in a group built on a personal field.
+/// A sender without the personal-data right gets one 403 for a member and a non-member alike; a sender with it gets
+/// the verdict.
+#[tokio::test]
+async fn on_behalf_eligibility_tells_no_personal_group_membership() {
+    use approvals::audience::Audience;
+    use people::custom_fields::{
+        self, CustomFieldCategory, CustomFieldInput, CustomFieldOptionInput, CustomFieldType,
+        CustomFieldValue, CustomFieldValueInput, CustomFieldValuesInput,
+    };
+    use people::groups::rules::{GroupCondition, GroupConditionField, GroupRuleSet, GroupRules};
+    let w = world().await;
+    let meta = RequestMeta::default();
+    let hr = caller(&w.hr);
+    let ctx = people::Ctx {
+        database: &w.leave.database,
+        keyring: None,
+        caller: &hr,
+    };
+    // A PERSONAL choice field; the new hire holds "North".
+    let region = custom_fields::create(
+        &ctx,
+        &meta,
+        &CustomFieldInput {
+            field_type: CustomFieldType::MultiChoice,
+            category: CustomFieldCategory::Personal,
+            label_ar: "المنطقة".into(),
+            label_en: "Home region".into(),
+            required: false,
+            position: None,
+            options: vec![
+                CustomFieldOptionInput {
+                    id: None,
+                    label_ar: "الشمال".into(),
+                    label_en: "North".into(),
+                },
+                CustomFieldOptionInput {
+                    id: None,
+                    label_ar: "الجنوب".into(),
+                    label_en: "South".into(),
+                },
+            ],
+        },
+    )
+    .await
+    .unwrap();
+    let north = region
+        .options
+        .iter()
+        .find(|option| option.label_en == "North")
+        .unwrap()
+        .id
+        .clone();
+    custom_fields::update_values(
+        &ctx,
+        &meta,
+        w.newbie_employee,
+        &CustomFieldValuesInput {
+            values: vec![CustomFieldValueInput {
+                field_id: region.id,
+                value: Some(CustomFieldValue {
+                    option_ids: Some(vec![north.clone()]),
+                    ..CustomFieldValue::default()
+                }),
+                expected_version: None,
+            }],
+        },
+    )
+    .await
+    .unwrap();
+    let group = people::groups::create(
+        &ctx,
+        &meta,
+        &people::groups::GroupInput {
+            name_ar: "الشمال".into(),
+            name_en: "North".into(),
+            description: None,
+            kind: people::groups::GroupKind::Dynamic,
+            rules: GroupRules {
+                include: vec![GroupRuleSet {
+                    conditions: vec![GroupCondition {
+                        field: GroupConditionField::CustomField,
+                        ids: Vec::new(),
+                        values: vec![north],
+                        min: None,
+                        max: None,
+                        in_probation: None,
+                        field_id: Some(region.id),
+                    }],
+                }],
+                exclude: Vec::new(),
+            },
+            people: Vec::new(),
+            manager_employee_id: None,
+            extra_manager_ids: Vec::new(),
+        },
+    )
+    .await
+    .unwrap();
+    leave::types::create_type(
+        &w.leave,
+        &hr,
+        &meta,
+        &company_type(
+            "co_north_day",
+            Some(Audience {
+                group_ids: vec![group.id],
+                ..Audience::default()
+            }),
+        ),
+    )
+    .await
+    .unwrap();
+
+    let clerk = Caller {
+        principal: w.hr,
+        access: &NO_PERSONAL,
+    };
+    let day = |employee: Uuid| {
+        input(
+            Some(employee),
+            "co_north_day",
+            date(2026, 12, 22),
+            date(2026, 12, 22),
+        )
+    };
+    for employee in [w.newbie_employee, w.staff_employee] {
+        let error = leave::requests::submit(&w.leave, &clerk, &meta, &day(employee))
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, ErrorCode::Forbidden, "{error:?}");
+    }
+    // With the personal-data right the verdict is given.
+    let error = leave::requests::submit(&w.leave, &hr, &meta, &day(w.staff_employee))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        field_codes(&error),
+        [("leave_type_code".to_owned(), "NOT_ELIGIBLE".to_owned())]
+    );
+    w.db.drop_database().await;
 }
