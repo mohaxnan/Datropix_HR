@@ -294,10 +294,10 @@ async fn the_board_lists_the_issues_by_kind_within_reach() {
                 .iter()
                 .map(|i| (i.work_date, i.kind, i.employee.id)),
         );
-        if !page.page.has_more {
+        if !page.page.has_more() {
             break;
         }
-        cursor = page.page.next_cursor;
+        cursor = page.page.next_cursor().map(str::to_owned);
     }
     let expected: Vec<_> = all
         .items

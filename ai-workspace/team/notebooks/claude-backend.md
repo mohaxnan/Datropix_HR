@@ -1358,3 +1358,10 @@
 - 2026-12-26 T-0252 S4 (PR #674): list-only fields on a shared struct break any test that compares the list with the
   batched path; strip them in the test (or keep the batch untouched). A breakdown that must "add up" should be derived
   from the same `year_ends_of` call as the available figure, then the identity is algebra, not luck.
+- 2026-12-25 T-0256 S1 (PR #687, migration 0084): the daily issues board is a *view* over the T-0149 month sheet
+  (same `records_of`, same `time_sheet_decisions`, same SHEET_DECIDE/SHEET_UNDO audit) — no second store. Sibling
+  modules in `sheet/` need `pub(super)` on read/write helpers (Line fields, check_decision, store, end_decision).
+  Bulk actions return per-row outcomes (Done/Refused + code) instead of failing the whole batch; the permission
+  matrix wants a 2xx for allowed roles, so "mark ready" skips days with open rows instead of refusing. Client
+  generation without npm install: a temporary junction to another worktree's node_modules, removed right after.
+  A migration number ahead of an open PR keeps the db gapless test red until that PR merges.
