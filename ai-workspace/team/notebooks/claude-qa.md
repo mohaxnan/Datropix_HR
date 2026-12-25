@@ -9,6 +9,10 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-26 (newest): #689 T-0249 S1 server (business units, grades, 0086) @ 692f2f8d: APPROVE, comment 8078510339,
+  records PR #696. Proof = throwaway run 51856127223 (rust green, catalogues_db 5/5 by name). Gate: #688 (0085) first, then
+  rust + node + ci-gate green on the head. q689-1..6 -> T-0116. LESSON: for catalogue writes, check the scope used to build the
+  answer (All vs the writer's read reach) and that every answer path fills computed counts.
 - 2026-12-25 (newest): #674 T-0252 S4 server (balance breakdown, tiers_left) @ 18a3a8d3: APPROVE, comment 8073472329,
   records PR #679. CI 51825676162 green (rust incl. 2 balance_breakdown_db tests). q674-1..7 -> T-0116. LESSON: for an
   "adds up" breakdown, do the algebra against the stored figure: max(used, explained) vs used shows where it can drift.
