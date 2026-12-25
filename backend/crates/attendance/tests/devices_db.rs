@@ -427,7 +427,8 @@ async fn a_new_phone_is_bound_through_the_company_chain() {
     assert_eq!(status_of(&w, third.id).await, DeviceStatus::Failed);
     assert_eq!(status_of(&w, asked.id).await, DeviceStatus::Active);
 
-    // Withdrawn by its requester: CANCELLED; someone else's: 404.
+    // Withdrawn by its requester: CANCELLED. Anyone else is refused before the request is read (403 without his own
+    // self-punch reach, 404 otherwise): never a hint that it exists.
     let fourth = ask(&w, &w.staff, &key(26)).await.unwrap();
     let foreign = binding::withdraw(
         &w.module,
@@ -437,7 +438,10 @@ async fn a_new_phone_is_bound_through_the_company_chain() {
     )
     .await
     .unwrap_err();
-    assert_eq!(foreign.code, ErrorCode::NotFound);
+    assert!(
+        matches!(foreign.code, ErrorCode::NotFound | ErrorCode::Forbidden),
+        "{foreign:?}"
+    );
     binding::withdraw(
         &w.module,
         &caller(&w.staff),
