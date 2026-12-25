@@ -89,8 +89,22 @@ only); `contracts/openapi.yaml`, `packages/api-client/src/**`.
 
 ## Evidence (filled by owner before moving to review/)
 - Test command + result:
-- Screenshots / logs:
+  - S1 server: CI on PR #689 (task/T-0249-s1).
+  - Passing: isolation, contract, restore-drill, guards.
+  - Rust: `cargo test --workspace` stops at the db guard `versions_are_a_gapless_sequence_from_one` (0084 and 0085 are still open in #687 and #688).
+  - Full suite on the throwaway branch verify/T-0249-s1-gapless (migration as 0084, workflow_dispatch run 51856127223): `rust` green, all 195 test binaries OK (incl. catalogues_db and permission_matrix).
+  - `keycloak-live` on that run failed on a Keycloak blacklisted password (KC-7). That is unrelated to this card and green on main.
+  - `node` typecheck: red because of the web mock. See issue 2026-12-26_T-0249-s1_web-mock-employment-fields.md.
+- Screenshots / logs: none (server only).
 
 ## Log
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-09). Nothing built or run.
 - 2026-12-25 claude-research (for claude-orch): S6 (probation policies; cost types as P2) added from the deep read of 2026-12-25. Docs only; nothing built or run.
+- 2026-12-26 claude-backend: S1 server built in PR #689, migration 0086.
+  - Tables: `business_units` and `grades`.
+  - Employee fields: `business_unit_id` and `grade_id`.
+  - Employment change fields: BUSINESS_UNIT and GRADE.
+  - Routes: `/v1/people/business-units` and `/v1/people/grades`.
+  - Reads follow the reader's reach; writes are company-wide and audited.
+  - Merge order: 0086 merges after 0084 (#687) and 0085 (#688), because the db gapless guard requires it.
+  - The web mock fix is still open (issue filed). The S1 screen is the next dispatch.
