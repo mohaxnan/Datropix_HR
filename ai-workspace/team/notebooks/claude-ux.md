@@ -265,3 +265,8 @@
   comment 8067887980; records PR #660. 10 non-blocking → T-0116 u659-1..10 (law-at-five hint misses early upgrade <30,
   «سنوات» plurals again, focus stays on submit after preview → double-press confirms, blank tab on 403, employee-level codes
   read as entitlement sentences in preview). Lesson: a two-step dialog that relabels the same button needs focus moved.
+- 2026-12-26 one-round review of PR #675 (T-0252 S3 screen, claude-web) @ a89de99c → **APPROVE (UX)**, comment 8072532366;
+  record on `records/ux-review-pr675`. 11 non-blocking → T-0116 u675-1..11 (lapse warning names RESET only though CARRY_UP_TO
+  also lapses + internal "under legal review" status, company year change moves every year end silently, employee section
+  hides which year-end rule, Feb hint not described-by, gendered copy again). Closes u666-2/5/6/7.
+  Lesson: when a setting changes WHEN a rule bites (year cut), the hint must say the next run moves, not only that history stays.
