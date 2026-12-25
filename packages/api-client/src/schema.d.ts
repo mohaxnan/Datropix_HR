@@ -18249,11 +18249,6 @@ export interface components {
             error_field: string | null;
             outcome: components["schemas"]["StructureAssignOutcome"];
         };
-        /**
-         * @description One gap of employees.
-         * @enum {string}
-         */
-        StructureGap: "WITHOUT_MANAGER" | "WITHOUT_ORG_UNIT" | "WITHOUT_WORK_LOCATION";
         /** @description A page of one gap, by employee code. */
         StructureGapPage: {
             items: components["schemas"]["StructureGapRow"][];

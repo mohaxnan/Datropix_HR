@@ -21722,13 +21722,6 @@ components:
         limited:
           type: boolean
           description: "True when the reader may read only some employees: the others are left out."
-    StructureGap:
-      type: string
-      description: One gap of employees.
-      enum:
-        - WITHOUT_MANAGER
-        - WITHOUT_ORG_UNIT
-        - WITHOUT_WORK_LOCATION
     StructureGapRow:
       type: object
       description: An ACTIVE employee of a gap and where he is placed today.

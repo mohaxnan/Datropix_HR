@@ -12,6 +12,12 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-25 IN REVIEW T-0263 S1 PR #667 (branch task/T-0263-s1, agent worktree, NO migration): `people::structure`
+  (overview numbers + gaps within reach via `insights::scope_of`; company facts only for a company-wide reader; gap pages
+  by employee code; `assign` = one `employment_changes::create` per chosen employee, per-row outcome, 403/400 before any
+  row), `routes/people_structure.rs`, contract + client, permission matrix rows, `tests/structure_db.rs`. Reviews: claude-qa
+  + claude-security. NEXT: S2 people chart (load per level, reach 404, path above as names only). LESSONS: `uuid` has only
+  v7 (`Uuid::now_v7()`, no `new_v4`); role_permissions.reach is SELF/TEAM/ASSIGNED only (company-wide = ASSIGNED + DataScope::All).
 - 2026-12-26 IN REVIEW T-0116 hardening batch PR #646 (branch hardening/T-0116-batch-2026-12-26, agent worktree, no
   migration; claude-security APPROVE 8063971928, records PR #647). Fixed s639-3/d0080-1 (`devices::gate::still_active`,
   FOR SHARE in the punch tx), s631-1 (`leave::audience::require_reader` before the on-behalf verdict), s631-2 (type list:

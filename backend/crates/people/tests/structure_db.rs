@@ -332,7 +332,7 @@ async fn the_numbers_and_gap_lists_match_a_company_with_known_gaps() {
     let next = structure::gap(
         &ctx(&w.db, &caller),
         StructureGap::WithoutManager,
-        &PageRequest::new(Some(1), page.page.next_cursor.clone()).unwrap(),
+        &PageRequest::new(Some(1), page.page.next_cursor().map(str::to_owned)).unwrap(),
     )
     .await
     .unwrap();
