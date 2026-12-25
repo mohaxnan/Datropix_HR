@@ -35,6 +35,7 @@
     "today": "Today board and alerts",
     "selfservice": "Self-service",
     "tasks": "Tasks",
+    "privacy": "Privacy",
     "platform": "Company settings and security",
     "other": "Other permissions"
   },
@@ -128,7 +129,8 @@
     "tasks_task_manage": "Manage tasks (reassign, cancel)",
     "tasks_task_close_unproven": "Close tasks without proof",
     "tasks_template_manage": "Manage task templates",
-    "tasks_rule_manage": "Manage automatic tasks"
+    "tasks_rule_manage": "Manage automatic tasks",
+    "privacy_hold_manage": "Place and lift legal holds on personal data"
   },
   "type": {
     "label": "Type",
