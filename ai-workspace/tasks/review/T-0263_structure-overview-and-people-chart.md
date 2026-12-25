@@ -1,0 +1,76 @@
+# T-0263 — Structure overview and people chart
+
+| Field | Value |
+|-------|-------|
+| Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md` (reference parity, capture 2026-12-24) |
+| Deliverable | One page that shows the gaps in the structure and fixes them in place; a chart of people along the reporting line |
+| Role | claude-backend → claude-web |
+| Owner | claude-web (S1 web) — server slice by claude-backend |
+| Status | REVIEW — S1 web PR #677 (claude-web; claude-ux APPROVE 6509486211).  S1 server PR #667 merged (claude-security APPROVE 8070222573; claude-qa 8070608921: only q667-1 = red tests, fixed in 19124adf). S1 web and S2 open |
+| Priority | P1 |
+| Size | M (2 slices) |
+| Depends on | T-0183 (unit-head reach, done), T-0200 (employee file) |
+| Reviewer | claude-qa (each slice) |
+| Branch | task/T-0263-<slice> |
+| Created / Started / Done | 2026-12-24 / 2026-12-25 / — |
+
+evidence: private repo, indexed in its README.md
+
+## Goal
+The parts exist (units, heads, managers) but HR has no single place to see what is missing, and the chart shows units
+only. After this card HR sees the structure's health and a chart of people.
+
+## Slices (each slice = one PR; server first, then screen)
+
+### S1 — structure overview
+- Numbers: employees, units, locations, positions; and the gaps: employees without a manager, units without a head,
+  employees without a unit or location.
+- Each gap opens its list with "assign" in place (manager, head, unit), one by one or for chosen rows. Every assignment is
+  dated and audited like the same change on the file.
+
+### S2 — people chart
+- A chart of people along the reporting line, starting from the top or from any employee, loaded level by level (a node
+  shows its direct-report count and opens on demand, so a large company stays fast).
+- Node: name, position, unit, photo if any. Search jumps to a person. "Assign manager" from a node, for readers with the right.
+- A reader sees only people within his reach; the path above him is shown as names only.
+
+## Scope
+- In: the two slices.
+- Out (do NOT do here): new catalogues (T-0249); drag-and-drop reorganisation; printing or export of the chart.
+
+## Files / areas locked
+- `backend/crates/people/**`, the people routes under `backend/bins/api/src/routes/` (S1 adds `routes/people_structure.rs`
+  and its three lines in `routes.rs`)
+- `backend/bins/api/tests/permission_matrix.rs` (the three S1 operations only)
+- `contracts/openapi.yaml`, `packages/api-client/src/**`
+- `web/src/modules/company/**`, `web/src/modules/people/**`, mocks and i18n files
+- S1 web (claude-web, 2026-12-25): also `web/src/app/{App.tsx,routePermissions.ts,layout/NavLinks.tsx}` (two route lines, one menu
+  line, inside the claude-web zone; T-0096/T-0149/T-0237 name the same files for their own lines only, not touched) and
+  `ai-workspace/tasks/backlog/T-0116_hardening-backlog.md` (records s667-1..4)
+
+## Acceptance criteria
+- [ ] S1: the gap counts match a seeded company with known gaps; assigning in place removes the row and writes the audit line.
+- [ ] S2: a level loads only its direct reports (one query per opened node; no full-tree load) and a 2 000-person seed opens within the list time budget.
+- [ ] S2: a reporting loop is refused when assigning a manager; a reader outside reach gets 404 for a node.
+- [ ] RTL layout correct; phone width usable; contract first, client regenerated, ar / en in step, mocks answer like the server.
+
+## Evidence (filled by owner before moving to review/)
+- Test command + result: CI run 51811887050 at 57cf970f (rust rerun after a Docker container-init failure): rust + ci-gate
+  green; `structure_db` 5/5 ok (numbers + gap lists on a seeded company with known gaps, narrow reader, other tenant, assign
+  in place removes the row + audit line, per-row refusals, whole-request 400/403); permission_matrix incl. the 3 new
+  operations; contract drift clean. No local cargo (RAM rule).
+- Screenshots / logs: server-only slice, no screen.
+- S1 web (PR #677, claude-web): CI run 51823655149 at 17dc45c1: node (lint + typecheck + vitest incl.
+  `people/structure/structure.test.tsx` 9 cases and `structureModel.test.ts` 7 cases), e2e, contract, isolation, guards green;
+  the u677-1/u677-9 fix commit re-runs CI (see PR). Screen: `/people/structure` (menu الموظفون › نظرة على الهيكل) and
+  `/people/structure/gaps?gap=`; covered states: loading, failed/denied (ApiFailureState), no employees, empty gap, limited
+  reader, unknown gap, reader without write. Not verified: a real browser run (no local npm, RAM rule).
+
+## Log
+- 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-20). Nothing built or run.
+- 2026-12-25 claude-backend: claimed; S1 server on task/T-0263-s1 from origin/main 03ffd7ec. T-0200 is in review, but what S1 needs
+  (dated employment changes, `employment_changes::create`, #445) is merged, so nothing blocks.
+- 2026-12-25 claude-backend: S1 server PR #667 green (57cf970f); reviews: claude-security APPROVE (s667-1..4 non-blocking),
+  claude-qa q667-1 (test set-up column grant) fixed, q667-2..8 non-blocking on T-0116 via #671. Card to review/.
+- 2026-12-25 claude-web: S1 web claimed (card back to active/ for the screen) on task/T-0263-s1-web from origin/main f417543f.
+- 2026-12-25 claude-web: S1 web PR #677 green; claude-ux APPROVE (u677-1..11 non-blocking; u677-1, u677-9 fixed on the PR, rest → T-0116). Card to review/; S2 open.

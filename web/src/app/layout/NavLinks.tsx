@@ -38,6 +38,7 @@ import {
   CalendarRangeIcon,
   ListChecksIcon,
   ListTodoIcon,
+  ListTreeIcon,
   TagsIcon,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -146,6 +147,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { href: '/people/employees', labelKey: 'nav.people.employees', icon: UsersIcon },
       { href: '/people/org', labelKey: 'nav.people.org', icon: NetworkIcon },
+      { href: '/people/structure', labelKey: 'nav.people.structure', icon: ListTreeIcon },
       { href: '/people/positions', labelKey: 'nav.people.positions', icon: BriefcaseIcon },
       { href: '/people/job-changes', labelKey: 'nav.people.jobChanges', icon: ArrowLeftRightIcon },
       { href: '/people/expiring-documents', labelKey: 'nav.people.expiring', icon: CalendarClockIcon },

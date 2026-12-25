@@ -592,7 +592,10 @@ async fn run_today(tx: &mut TenantTx) -> Result<Ran, AppError> {
 // --- checks -----------------------------------------------------------------------------------------
 
 /// The trimmed reason; 400 for a bad reason, date or list of fields.
-fn validate(input: &EmploymentChangeInput, today: NaiveDate) -> Result<String, AppError> {
+pub(crate) fn validate(
+    input: &EmploymentChangeInput,
+    today: NaiveDate,
+) -> Result<String, AppError> {
     let mut check = Check::default();
     let reason = check.text("reason", &input.reason, 500);
     if !reason.is_empty() && reason.chars().count() < 3 {
@@ -640,7 +643,7 @@ pub(crate) async fn refuse_own_record(
 }
 
 /// 400 INVALID_REFERENCE for an id that is not one of this company's records.
-async fn check_references(
+pub(crate) async fn check_references(
     tx: &mut TenantTx,
     changes: &[EmploymentFieldRequest],
 ) -> Result<(), AppError> {

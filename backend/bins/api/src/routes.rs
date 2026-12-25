@@ -33,6 +33,7 @@ pub mod people;
 pub mod people_fields;
 pub mod people_file;
 pub mod people_groups;
+pub mod people_structure;
 pub mod people_views;
 pub mod privacy;
 pub mod punch_places;
@@ -345,6 +346,10 @@ fn people_file_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState
             people_file::set_work_location_fence,
             people_file::clear_work_location_fence
         ))
+        // T-0263: the structure overview, its gaps and assigning in place.
+        .routes(routes!(people_structure::get_structure_overview))
+        .routes(routes!(people_structure::list_structure_gap))
+        .routes(routes!(people_structure::assign_structure))
         // T-0239: saved views of the employee list.
         .routes(routes!(
             people_views::list_employee_views,

@@ -12,6 +12,14 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-25 IN REVIEW T-0263 S1 PR #667 (branch task/T-0263-s1, agent worktree, NO migration): `people::structure`
+  (overview numbers + gaps within reach via `insights::scope_of`; company facts only for a company-wide reader; gap pages
+  by employee code; `assign` = one `employment_changes::create` per chosen employee, per-row outcome, 403/400 before any
+  row), `routes/people_structure.rs`, contract + client, permission matrix rows, `tests/structure_db.rs`. Green at 57cf970f;
+  security APPROVE 8070222573, qa 8070608921 (q667-1 test fix done). LESSON: app_user may not INSERT employees.work_location_id (UPDATE only).
+  Reviews: claude-qa
+  + claude-security. NEXT: S2 people chart (load per level, reach 404, path above as names only). LESSONS: `uuid` has only
+  v7 (`Uuid::now_v7()`, no `new_v4`); role_permissions.reach is SELF/TEAM/ASSIGNED only (company-wide = ASSIGNED + DataScope::All).
 - 2026-12-25 IN REVIEW T-0252: PR #658 (fix/T-0252-s1-followups, no migration; claude-security APPROVE 8068200324,
   records #661) = q651-2 (assign inside a LOCKED pay run 409 PAYROLL_LOCKED via `cancel::PayRuns`, recalculation clamped to
   the day after the last locked run, non-ACTIVE 409 EMPLOYEE_INACTIVE), q651-6 (OWN_ENTITLEMENT), q651-4 (KEEPS_HIGHER_RATE,

@@ -9,6 +9,12 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-25 (newest): #667 T-0263 S1 server (structure overview, gaps, assign in place) @ 1bfb839d: CHANGES REQUESTED,
+  comment 8070608921. Only blocker q667-1: CI rust red, structure_db 0/5, because the seed inserts employees.work_location_id
+  and app_user has no INSERT grant on it (0015 INSERT list has no work_location_id; 0046 grants UPDATE only). Code is sound:
+  scope + RLS, company-wide write first, per row via employment_changes::create (audited). q667-2..8 -> T-0116.
+  Re-check = green rust + ci-gate with the 5 structure_db tests ok. LESSON: check new DB-test seeds against the migration
+  column GRANT lists; a red seed hides every acceptance test in that file.
 - 2026-12-25 (newest): T-0242 W2 Playwright spec `tests/e2e/specs/self-punch.spec.ts` (12 tests), branch
   `tests/T-0242-w2-e2e` from main 3d57e3f1, PR #652 (test-only, orch merges). CI e2e run 51783786341: 92 passed incl. the 12.
   Card W2 acceptance + Evidence lines updated. LESSON: the MOCK client (MSW as the generated client's fetch) answers inside
@@ -1542,3 +1548,11 @@
   `reports/reviews/2026-12-25_2330_claude-qa_PR662_T-0252-s2.md`. Lesson: when a check date moves later (start → end), run
   every rule that is evaluated "up to as_of" (here the year-end cap) across the new window; the extra window can cross a
   boundary the old one never reached.
+- 2026-12-25 PR #669 (T-0252 S3 server: balance year + year-end rule, 0082; countLeaveDays balance) @ de263a10: one round
+  **CHANGES REQUESTED** (comment 8071423327), not merged. B1: balance-year lines (GET/PUT) list private ACCRUAL types
+  (code + held) with no `PrivateLeave.shows` check, unlike the balance list (B10). CI run 51811040325 green. q669-1..7 → T-0116
+  (q669-1: a line written while a request of that year is still pending freezes lapsed days → double loss after approval).
+  Review `reports/reviews/2026-12-25_1945_claude-qa_PR669_T-0252-s3.md`, branch records/qa-pr669. Lesson: every new read edge
+  that lists per-type figures needs the private-type filter; and "history stands" lines must not freeze figures that later
+  decisions on that period still change (pending requests).
+  Re-check @ 44f6aba3: B1 closed -> APPROVE (comment 8072211951); q669-8 (stale pending blocks lines), q669-9 (year_start from filtered lines).
