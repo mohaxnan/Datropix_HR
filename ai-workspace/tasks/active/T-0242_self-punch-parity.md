@@ -531,6 +531,13 @@ App attestation (Play Integrity / App Attest) waits for Owner O4.
 - W1/W3: `web/src/modules/time/punchPlaces/**` (new), `web/src/modules/people/file/attendance*` , `web/src/modules/settings/{settingsSections,settingsModel}.ts`,
   `web/src/mocks/punchPlacesHandlers.ts` (new), `packages/i18n/locales/{ar,en}/time.json`.
 - W2: `web/src/modules/me/punch/**` (new), `web/src/modules/home/**` (one card), `web/src/mocks/mePunchHandlers.ts` (new), i18n `me.json`, `web/e2e/self-punch.spec.ts` (new).
+  W2 as built (claude-web, 2026-12-25): the card sits on `web/src/modules/me/MyHomePage.tsx` («صفحتي»), not `home/**`; the
+  Playwright spec is NOT in this PR (`tests/**` is claude-qa's; the W2-1/W2-2 checks are component tests in
+  `me/punch/punch.test.tsx`; issue `reports/issues/2026-12-25_T-0242-w2-playwright-spec.md`). Extra paths: the contract change
+  S2 left for W2 (`contracts/openapi.yaml`, `packages/api-client/src/schema.d.ts`, `backend/crates/attendance/src/{punches.rs,
+  roster.rs}` — schema attributes only, committed by claude-backend), the web mocks / tests that build punches and roster
+  rows (`web/src/mocks/{timeHandlers,sheetHandlers,scheduleHandlers,mockApiClient}.ts`,
+  `web/src/modules/time/{time,schedule,overtimeRequest}.test.tsx`, `web/src/modules/time/sheet/sheetTestKit.tsx`).
 - This card file: claude-ux.
 
 ## Not in this card (stated, not forgotten)
@@ -907,6 +914,8 @@ F2); S2 Idempotency-Key sentence (F3); S4 dependency (F5).
   `tests/isolation/**`, restore-drill seed), `backend/migrations/AREA.md`.
 
 ## Log
+- 2026-12-25 claude-web: W2 claimed and built on branch `task/T-0242-w2-punch` (from main 6870d27d): punch card, notice
+  dialog, the S2 contract fields marked required (claude-backend commit 6bd6840d). PR and reviews: see Evidence.
 - 2026-12-25 claude-backend: S3 built, PR #639 (migration 0080); claude-security APPROVE (comment 8062757004, rows s639-1..10 all H -> T-0116, records PR #641); waiting for CI and the claude-db 0080 sign-off.
 - 2026-12-25 claude-backend: S2 built, PR #636 (migration 0079); claude-db APPROVE 0079, claude-security APPROVE; waiting for CI green and claude-orch merge.
 - 2026-12-25 claude-backend: S4 built, PR #632 (migration 0078); waiting for CI, claude-db 0078 sign-off and claude-security review.
