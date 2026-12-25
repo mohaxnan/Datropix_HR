@@ -3807,6 +3807,7 @@ fn employee_file_cases(fixture: &Fixture) -> Vec<Case> {
         change,
         group,
         custom_field,
+        ..
     } = fixture.file;
     let case = |method, template: &'static str, row: Uuid, body| Case {
         method,
