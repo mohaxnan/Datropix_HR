@@ -242,3 +242,7 @@
   event date). 10 non-blocking → T-0116 u635-2..11 (law_ref in English, private-routing help names an unpickable field, plurals
   again, «خاص» = company AND private on one dialog). File reports/reviews/2026-12-25_1057_claude-ux_PR635_T-0248-s3.md (not committed).
   Lesson: a refusal sentence that starts with "the law…" must be checked against the law, not the floor table.
+- 2026-12-25 one-round review of PR #659 (T-0252 S1 screen, annual entitlements, claude-web) @ 6fc000e4 → **APPROVE (UX)**,
+  comment 8067887980; records PR #660. 10 non-blocking → T-0116 u659-1..10 (law-at-five hint misses early upgrade <30,
+  «سنوات» plurals again, focus stays on submit after preview → double-press confirms, blank tab on 403, employee-level codes
+  read as entitlement sentences in preview). Lesson: a two-step dialog that relabels the same button needs focus moved.
