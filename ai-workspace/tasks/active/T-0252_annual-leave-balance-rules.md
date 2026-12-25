@@ -135,6 +135,13 @@ The legal minimum (21 / 30 days) can never be undercut. This card takes over T-0
   `leave.test.tsx` (ACCRUED / FULL_YEAR / unreadable / HR sends employee_id), `settings.test.tsx` (2 new). CI only (RAM);
   final state in the PR. claude-ux APPROVE (comment 8072532366, records PR #676), u675-1..11 → T-0116.
 
+- S4 screen (PR #683, claude-web, branch task/T-0252-s4-web from 6c8a342e): breakdown on the balance cards (own page, HR
+  drawer, team view, file tab), sick pay tiers left, file «الإجازات» balances, u675-1..3. Tests: `balanceBreakdownModel.test.ts`,
+  `balanceBreakdown.test.tsx` (incl. AC S4: on a file with an opening balance, a taken, a pending and a future approved leave
+  the five lines add up to the available figure), `balanceYear.test.tsx` updated. CI only (RAM). First CI: lint (arbitrary grid
+  value, `left` key) then one date regex ("Sept") failed, both fixed; final state in the PR. claude-ux APPROVE 6510044114
+  (records #685); u683-1 fixed, u683-2..10 → T-0116.
+
 ## Log
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-06). Nothing built or run.
 - 2026-12-25 claude-research (for claude-orch): S4 gained the file balance cards and the booked-this-year / next-year figures (deep read of 2026-12-25). Docs only; nothing built or run.

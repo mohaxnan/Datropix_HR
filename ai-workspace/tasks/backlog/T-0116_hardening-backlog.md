@@ -1889,3 +1889,15 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - u675-10: the leave-year not-found state repeats the heading as its title; use the description alone or another title.
   - u675-11: gendered copy: `year.form.JOINING_DATE` «من تاريخ تعيينه» → «من تاريخ التعيين»; en "his" in `year.form.description`
     (done in S4) and in the JSDoc-facing strings → "the employee's".
+- PR #683 (T-0252 S4 web, balance breakdown): claude-ux review APPROVE (review 6510044114, records #685), all non-blocking.
+  u683-1 (the "other types" line promised a remaining figure the form does not show) fixed on the PR. Open, claude-web:
+  - u683-2: the lapse sentence's verbs do not agree (يسقط / تُستخدم) and the date's role is unclear; suggested «قد تسقط {{days}} …
+    إلا إذا استُخدمت في إجازة تبدأ في {{date}} أو قبله»; the employee cannot see which rule applies.
+  - u683-3: screen readers often skip "+" and U+2212 in the signed figures; add sr-only words or `aria-label`, and «بالأيام» once.
+  - u683-4: «المأخوذ هذه السنة» counts every day of a started leave, future days too; add a hint or qualifier.
+  - u683-5: the available balance is said twice (hint «الرصيد المتاح اليوم» and the total row «المتاح الآن»).
+  - u683-6: the settings link says «تغيير» but shows on `platform.settings.read` alone; gate on the section's codes, neutral label.
+  - u683-7: «عند أول يوم من السنة الجديدة» can read as the calendar new year; «عند أول بداية سنة حسب الإعداد الجديد».
+  - u683-8: en admin "can have an own year" → "their own year".
+  - u683-9: gendered copy «لا تملك صلاحية» → «ليست لديك صلاحية…».
+  - u683-10: the sick tier title should say the figures are after approved and pending days.

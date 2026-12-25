@@ -54,7 +54,7 @@
     "denied": "You don't have access to this employee's leave balances.",
     "emptyTitle": "No balances",
     "empty": "No annual or sick leave balance has been calculated for this employee yet.",
-    "otherTypes": "Every other leave type has its own limit; what is left of it shows in the leave request form."
+    "otherTypes": "Every other leave type has its own limits; they show in the leave request form when the type is chosen."
   },
   "my": {
     "title": "My leave",

@@ -100,16 +100,16 @@ describe('the annual balance breakdown (T-0252 S4)', () => {
     const { client } = mockApi();
     renderScreen(<BalanceCards typeName={typeName} items={[ANNUAL]} />, { client, locale: 'en' });
     const annual = await card('Annual leave');
-    expect(within(annual).getByText(/^Balance year: .*15 Sep 2026 to .*14 Sep 2027$/)).toBeInTheDocument();
-    expect(figure(annual, /^Balance at the year start \(.*15 Sep 2026\)$/)).toBe(34);
+    expect(within(annual).getByText(/^Balance year: .*15 Sept? 2026 to .*14 Sept? 2027$/)).toBeInTheDocument();
+    expect(figure(annual, /^Balance at the year start \(.*15 Sept? 2026\)$/)).toBe(34);
     expect(figure(annual, 'Earned since the year start')).toBe(13.68);
     expect(figure(annual, 'Taken this year')).toBe(-3);
     expect(figure(annual, 'Booked for approved leave ahead')).toBe(-4);
     expect(figure(annual, 'Waiting for approval')).toBe(-2);
     expect(figure(annual, 'Available now')).toBe(38.68);
-    expect(within(annual).getByText(/^Of the booked days, 2 days fall in the next balance year \(from .*15 Sep 2027\)\.$/)).toBeInTheDocument();
+    expect(within(annual).getByText(/^Of the booked days, 2 days fall in the next balance year \(from .*15 Sept? 2027\)\.$/)).toBeInTheDocument();
     expect(figure(annual, /^Expected at the year end/)).toBe(43);
-    expect(within(annual).getByText(/^13 days may lapse at the year end under the company's year-end rule, unless used in leave that starts by .*14 Sep 2027\.$/)).toBeInTheDocument();
+    expect(within(annual).getByText(/^13 days may lapse at the year end under the company's year-end rule, unless used in leave that starts by .*14 Sept? 2027\.$/)).toBeInTheDocument();
     // The old entitled / adjustment lines give way to the breakdown.
     expect(within(annual).queryByText('Earned to date')).toBeNull();
   });
@@ -183,7 +183,7 @@ describe('the employee file balances (T-0252 S4)', () => {
     expect(within(annual).getByText(/fall in the next balance year/)).toBeInTheDocument();
     const sick = await card('Sick leave');
     expect(within(sick).getByText('Left in each pay tier')).toBeInTheDocument();
-    expect(screen.getByText(/Every other leave type has its own limit/)).toBeInTheDocument();
+    expect(screen.getByText(/Every other leave type has its own limits/)).toBeInTheDocument();
   });
 
   it('says in one line that the reader may not see the balances (403); the other parts stay', async () => {
