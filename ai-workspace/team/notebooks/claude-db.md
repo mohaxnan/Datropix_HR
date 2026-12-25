@@ -11,6 +11,8 @@
 - Work happens in a git worktree per card (`C:\dev\Datropix_HR-wt\T-XXXX`), never in `C:\dev\Datropix_HR`.
 
 ## 2. Current state of my area (true today)
+- 2026-12-26: SQL sign-off of 0086 (#689, T-0249 S1 business units + grades, stripped hash fe291881), APPROVE, no blocker; d689-1..5; record PR on `records/db-pr689`.
+  Lesson: check the branch against main with `git merge-tree --write-tree` - a TENANT_TABLES count written before a sibling merged is wrong after it (here 127 -> 128).
 - 2026-12-26: SQL sign-off of 0084 (#687, T-0256 S1 attendance ready days, stripped hash 96ce70f9), APPROVE, no blocker; d687-1..5; record PR on `records/db-pr687`.
   Lesson: a BEFORE trigger that refuses a row raises before the AFTER FK check, so an FK probe on a guarded table only works if its target row passes the trigger (here: an open sheet).
 - 2026-12-25: SQL sign-off of 0083 (#681, T-0116 leave year-end corrections, stripped hash 8fbe8539), APPROVE, no blocker; d681-1..6; record PR #682 (`records/db-pr681`).

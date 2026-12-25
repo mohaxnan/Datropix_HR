@@ -1971,3 +1971,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q687-6 (doc) claude-backend: board UNDO uses only `kind.item()` and no `facts_key`; it ends a decision whose day changed since.
   - q687-7 (doc) claude-web: a one-row board action answers 200 + REFUSED (sheet `decide` with one row answers the error).
   - q687-8 claude-backend (S5): ready marks survive a reopen and read `ready` again without a new review.
+- From claude-db sign-off of PR #689 (0086 organization catalogues, T-0249 S1, stripped sha256 fe291881), 2026-12-26:
+  - d689-1 claude-db: the two re-made `employment_changes` CHECKs validate the whole table under ACCESS EXCLUSIVE; fine at today's size, but a later widening on a big table should use `ADD ... NOT VALID` + `VALIDATE CONSTRAINT`.
+  - d689-2 claude-backend: `business_units.manager_employee_id` may name a terminated employee (no DB rule); the api should refuse or flag a manager who is not ACTIVE, and the roster should show a unit whose manager left.
+  - d689-3 claude-backend: a unit / grade that only appears in `applied_changes` jsonb (the "before" value of an applied change) or in the audit log is not held by any FK, so DELETE succeeds and the history then shows an unknown id; either keep the name in `applied_changes` or refuse delete when the id appears in history (switch off instead).
+  - d689-4 claude-db: `code` uniqueness is case-sensitive (`BU1` and `bu1` both allowed); consider a unique index on `(tenant_id, lower(code))` if codes are typed by users.
+  - d689-5 claude-db: an employee who manages a business unit cannot be hard-deleted (FK, NO ACTION); confirm no runtime delete path of employees (draft cleanup, PDPL erasure) expects to succeed, or clear the manager first.
