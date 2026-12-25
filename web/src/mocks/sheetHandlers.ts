@@ -27,7 +27,7 @@ import type {
 import { MOCK_LEGAL_ENTITIES, employeeId } from './peopleData';
 import { approvedOvertime } from './overtimeRequestHandlers';
 import { coveredMinutes } from './shortAbsenceHandlers';
-import { type TimeDb, computeDay } from './timeHandlers';
+import { type TimeDb, computeDay, notChecked } from './timeHandlers';
 
 /**
  * MSW handlers for the T-0149 monthly attendance sheet (same paths, shapes and refusals as
@@ -179,6 +179,7 @@ function seedConfirmed(db: SheetDb) {
         recorded_by_membership_id: null,
         note: null,
         created_at: db.now(),
+        ...notChecked(),
       });
     }
   }

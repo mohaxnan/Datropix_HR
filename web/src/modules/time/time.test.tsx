@@ -11,7 +11,7 @@ import { createLeaveDb, createLeaveHandlers } from '@/mocks/leaveHandlers';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { createPeopleDb } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
-import { type TimeDb, computeDay, createTimeDb, createTimeHandlers } from '@/mocks/timeHandlers';
+import { type TimeDb, computeDay, createTimeDb, createTimeHandlers, notChecked } from '@/mocks/timeHandlers';
 import { addPolicy } from '@/mocks/timePoliciesHandlers';
 import { InboxPage } from '@/modules/approvals/InboxPage';
 import { RequestDetailPage } from '@/modules/approvals/RequestDetailPage';
@@ -195,6 +195,7 @@ describe('Daily attendance', () => {
       source: 'IMPORT',
       recorded_by_membership_id: null,
       created_at: '2026-12-01T07:00:00Z',
+      ...notChecked(),
     });
     const { user } = renderScreen(<DailyBoardPage />, { client, locale: 'en' });
     await user.click(await screen.findByRole('button', { name: 'Today' }));

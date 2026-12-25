@@ -33,6 +33,7 @@ import { CardEmpty, CountChip, MeCard, PayslipDownloadButton, usePayslipDownload
 import type { AttendanceToday, BalanceList, Letter, MyPayslipItem, MySummary } from './meTypes';
 import { MyLoanQuestions } from './MyLoanQuestions';
 import { MyScheduleCard } from './MySchedulePage';
+import { PunchCard } from './punch/PunchCard';
 import { SalaryAnswer } from './SalaryAnswer';
 import { ME_PATHS } from './paths';
 import { useMeTranslation } from './useMeTranslation';
@@ -96,6 +97,8 @@ export function MyHomePage() {
       ) : null}
       <MyLoanQuestions employeeId={data.employee_id} />
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+        {/* T-0242 W2: first, the only time-bound action here; it hides itself when self-punch is off for him. */}
+        <PunchCard />
         {data.attendance_today ? <MyScheduleCard /> : null}
         {data.attendance_today ? <AttendanceCard today={data.attendance_today} /> : null}
         {data.leave_balances ? <LeaveCard balances={data.leave_balances} /> : null}

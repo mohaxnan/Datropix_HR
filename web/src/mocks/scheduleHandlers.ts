@@ -100,6 +100,7 @@ export function createScheduleDb({ people, today = todayCivilDate() }: { people:
     published_by_membership_id: null,
     published_at: null,
     publish_batch_id: null,
+    work_location_id: null,
   }));
   assignments.push({
     ...assignments[0]!,
@@ -309,6 +310,7 @@ export function createScheduleHandlers(db: ScheduleDb): RequestHandler[] {
           published_by_membership_id: null,
           published_at: null,
           publish_batch_id: null,
+          work_location_id: body.work_location_id ?? null,
         };
         return assignment;
       });

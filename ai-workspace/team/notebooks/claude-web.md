@@ -1296,3 +1296,19 @@
 - Mock: `admits()` (include/exclude/min_service_months), `requestableOf`, `checkEvent`, `checkYearlyLimit`; MATERNITY id
   …901, IDDAH id …902 (the `type()` id formula collides: PATERNITY = BEREAVEMENT).
 - «خاص» means company AND private (u635-10): new private strings avoid the word.
+
+## 2026-12-25 — T-0242 W2 employee punch (IN REVIEW, PR #648, branch `task/T-0242-w2-punch` from 6870d27d)
+- `me/punch/PunchCard.tsx` first in the «صفحتي» grid (spans the row); hides itself on enabled=false, 403, 404.
+  `punchModel.ts`: `cardView`, `hidesCard`, `toPositionInput` (6-decimal text, accuracy ceil ≥1, no `mocked`),
+  `punchFailureOf` (422 body is FLAT `{code,message,nearest}`, not ErrorResponse; status 0 / 5xx = network),
+  `offersCorrection` / `stopsPunching` / `offersRetry`, `distanceWords`.
+- Geolocation only inside `readPosition()` after the tap / after «اطلعت»; `lostTap` ref = same key + same body for the
+  resend after a lost answer, nothing else keeps the position. `latest` ref = newest status for answers after an await
+  (`useApiLoad.setData` is not functional).
+- Notice dialog: focus on the title (`onOpenAutoFocus` preventDefault), «اطلعت» continues the same tap; 409 → reload text.
+- Mock: `mePunchHandlers.ts` (`db.next` forces a refusal / 429 / 500 / 'drop'; `db.seen` records key + body + url).
+- Contract fields now required: any new mock punch spreads `notChecked()` from `mocks/timeHandlers.ts`; roster rows need
+  `work_location_id`.
+- Lesson: contracts/** and backend are claude-backend's even for "required" flags: a claude-backend subagent made that
+  commit on my branch (it pushed with `HEAD:<branch>` because my worktree held the branch name).
+- e2e lives in `tests/e2e/specs` (claude-qa), not `web/e2e`: write an issue instead.

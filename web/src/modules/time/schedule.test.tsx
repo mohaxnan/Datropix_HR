@@ -175,6 +175,7 @@ const DRAFT_CHANGE: RosterAssignment = {
   published_by_membership_id: null,
   published_at: null,
   publish_batch_id: null,
+  work_location_id: null,
 };
 
 const originalMatchMedia = window.matchMedia;
