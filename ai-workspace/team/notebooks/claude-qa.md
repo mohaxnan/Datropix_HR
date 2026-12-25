@@ -1542,3 +1542,10 @@
   `reports/reviews/2026-12-25_2330_claude-qa_PR662_T-0252-s2.md`. Lesson: when a check date moves later (start → end), run
   every rule that is evaluated "up to as_of" (here the year-end cap) across the new window; the extra window can cross a
   boundary the old one never reached.
+- 2026-12-25 PR #669 (T-0252 S3 server: balance year + year-end rule, 0082; countLeaveDays balance) @ de263a10: one round
+  **CHANGES REQUESTED** (comment 8071423327), not merged. B1: balance-year lines (GET/PUT) list private ACCRUAL types
+  (code + held) with no `PrivateLeave.shows` check, unlike the balance list (B10). CI run 51811040325 green. q669-1..7 → T-0116
+  (q669-1: a line written while a request of that year is still pending freezes lapsed days → double loss after approval).
+  Review `reports/reviews/2026-12-25_1945_claude-qa_PR669_T-0252-s3.md`, branch records/qa-pr669. Lesson: every new read edge
+  that lists per-type figures needs the private-type filter; and "history stands" lines must not freeze figures that later
+  decisions on that period still change (pending requests).
