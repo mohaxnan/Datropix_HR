@@ -137,6 +137,25 @@ export function defaultLeaveTypes(): LeaveType[] {
     type('HAJJ', 'إجازة حج', 'Hajj leave', { day_count: 'CALENDAR', min_days: 10, max_days: 15, once_per_employment: true, min_service_days: 730, law_ref: 'Art. 114' }),
     type('EXAM', 'إجازة امتحان', 'Exam leave', { event_rule: 'OPTIONAL', law_ref: 'Art. 115' }),
     type('UNPAID', 'إجازة بدون أجر', 'Unpaid leave', { day_count: 'CALENDAR', pay_bp: 0, law_ref: 'Art. 116' }),
+    // T-0248 S4: an event counted from the expected birth, and a private type only HR records (Art. 160).
+    type('MATERNITY', 'إجازة وضع', 'Maternity leave', {
+      id: uuid('50000000', 901),
+      day_count: 'CALENDAR',
+      max_days: 84,
+      gender: 'FEMALE',
+      event_rule: 'REQUIRED',
+      law_ref: 'Art. 151(1)',
+    }),
+    type('IDDAH', 'إجازة عدة', 'Iddah leave (4 months and 10 days)', {
+      id: uuid('50000000', 902),
+      day_count: 'CALENDAR',
+      max_days: 130,
+      gender: 'FEMALE',
+      event_rule: 'REQUIRED',
+      self_service: false,
+      private: true,
+      law_ref: 'Art. 160',
+    }),
   ];
 }
 
@@ -430,6 +449,77 @@ function linkPapers(db: LeaveDb, files: FilesDb) {
   };
 }
 
+/** Months of service on `day` (whole months from the hire date). */
+function serviceMonths(hire: string, day: string): number {
+  const [hy, hm, hd] = hire.split('-').map(Number) as [number, number, number];
+  const [y, m, d] = day.split('-').map(Number) as [number, number, number];
+  return (y - hy) * 12 + (m - hm) - (d < hd ? 1 : 0);
+}
+
+/** Who may ask for a company type (R11). The mock reads `include`, `exclude` and `min_service_months` only. */
+function admits(db: LeaveDb, leaveType: LeaveType, person: Employee): boolean {
+  const audience = leaveType.audience;
+  if (!audience) return true;
+  if (audience.exclude?.includes(person.id)) return false;
+  if (audience.include?.includes(person.id)) return true;
+  return !audience.min_service_months || serviceMonths(person.hire_date, db.today) >= audience.min_service_months;
+}
+
+/** The types the signed-in employee may ask for himself (`GET /v1/leave/me` `requestable_types`). */
+function requestableOf(db: LeaveDb) {
+  const person = db.employees.find((e) => e.id === db.me);
+  if (!person) return [];
+  return [...new Set(db.types.map((t) => t.code))]
+    .map((code) => findType(db, code))
+    .filter(
+      (t) =>
+        t.effective_from <= db.today &&
+        t.enabled &&
+        t.self_service !== false &&
+        (!t.gender || t.gender === person.gender) &&
+        daysBetween(person.hire_date, db.today) >= t.min_service_days &&
+        admits(db, t, person),
+    )
+    .map((t) => ({ code: t.code, name_ar: t.name_ar, name_en: t.name_en, event_rule: t.event_rule ?? 'NONE', day_count: t.day_count, law_ref: t.law_ref ?? null }));
+}
+
+/** The event date rules (backend `events::check_dates`). */
+function checkEvent(leaveType: LeaveType, event: string | null | undefined, start: string, end: string) {
+  const rule = leaveType.event_rule ?? 'NONE';
+  if (!event) {
+    if (rule === 'REQUIRED') throw invalid('event_date', 'REQUIRED');
+    return;
+  }
+  if (daysBetween(start, event) > 366) throw invalid('event_date', 'OUT_OF_RANGE');
+  const code = leaveType.code.toLowerCase();
+  if (rule === 'REQUIRED') {
+    if (code === 'maternity') {
+      if (daysBetween(start, event) > 28) throw invalid('start_date', 'TOO_EARLY');
+    } else if (code === 'iddah' || code === 'iddah_short') {
+      if (start !== event) throw invalid('start_date', 'NOT_EVENT_DATE');
+    } else if (start < event) throw invalid('start_date', 'BEFORE_EVENT');
+  }
+  const window = leaveType.event_window_days;
+  if (typeof window === 'number' && daysBetween(event, end) >= window) throw invalid('end_date', 'OUTSIDE_EVENT_WINDOW');
+}
+
+/** R10: at most `max_days_per_year` counted days of the code per calendar year, PENDING and APPROVED together. */
+function checkYearlyLimit(db: LeaveDb, employee: string, leaveType: LeaveType, start: string, end: string) {
+  const limit = leaveType.max_days_per_year;
+  if (typeof limit !== 'number') return;
+  const held = db.requests.filter(
+    (r) => r.employee_id === employee && r.leave_type_code === leaveType.code && (r.status === 'PENDING' || r.status === 'APPROVED'),
+  );
+  for (let year = Number(start.slice(0, 4)); year <= Number(end.slice(0, 4)); year += 1) {
+    const first = `${year}-01-01`;
+    const last = `${year}-12-31`;
+    const inYear = (from: string, to: string) =>
+      from > last || to < first ? 0 : countDays(db, leaveType, from < first ? first : from, to > last ? last : to).days;
+    const taken = held.reduce((n, r) => n + inYear(r.start_date, r.end_date), 0);
+    if (taken + inYear(start, end) > limit) throw invalid('end_date', 'ABOVE_YEARLY_LIMIT');
+  }
+}
+
 function create(db: LeaveDb, employee: string, input: LeaveRequestInput, requester: string, check = true): LeaveRequest {
   const person = db.employees.find((e) => e.id === employee);
   if (!person) throw new MockError(404, 'NOT_FOUND');
@@ -437,12 +527,22 @@ function create(db: LeaveDb, employee: string, input: LeaveRequestInput, request
   if (input.end_date < input.start_date) throw invalid('end_date', 'BEFORE_START_DATE');
   const count = countDays(db, leaveType, input.start_date, input.end_date);
   if (check) {
+    const onBehalf = !!input.employee_id && input.employee_id !== db.me;
+    // s592-6: a private type on behalf of an employee outside the caller's paper circle: one 403, before every rule.
+    if (onBehalf && leaveType.private && !db.opensPapers) throw new MockError(403, 'FORBIDDEN');
+    if (!admits(db, leaveType, person)) throw invalid('leave_type_code', 'NOT_ELIGIBLE');
     if (person.status !== 'ACTIVE') throw invalid('employee_id', 'INACTIVE');
     if (input.start_date < person.hire_date) throw invalid('start_date', 'BEFORE_HIRE_DATE');
     if (leaveType.gender && leaveType.gender !== person.gender) throw invalid('leave_type_code', 'NOT_ELIGIBLE');
+    if (!onBehalf && leaveType.self_service === false) throw invalid('leave_type_code', 'HR_ONLY');
+    if (!onBehalf && leaveType.min_notice_days && input.start_date < addDays(db.today, leaveType.min_notice_days)) {
+      throw invalid('start_date', 'NOTICE_TOO_SHORT');
+    }
+    checkEvent(leaveType, input.event_date, input.start_date, input.end_date);
     if (count.days === 0) throw invalid('end_date', 'NO_LEAVE_DAYS');
     if (leaveType.min_days && count.days < leaveType.min_days) throw invalid('end_date', 'BELOW_MIN_DAYS');
     if (leaveType.max_days && count.days > leaveType.max_days) throw invalid('end_date', 'ABOVE_MAX_DAYS');
+    checkYearlyLimit(db, employee, leaveType, input.start_date, input.end_date);
     const mine = db.requests.filter((r) => r.employee_id === employee && (r.status === 'PENDING' || r.status === 'APPROVED'));
     if (mine.some((r) => r.start_date <= input.end_date && r.end_date >= input.start_date)) throw invalid('start_date', 'OVERLAPS');
     if (leaveType.once_per_employment && mine.some((r) => r.leave_type_code === leaveType.code)) {
@@ -493,6 +593,7 @@ function create(db: LeaveDb, employee: string, input: LeaveRequestInput, request
     approval_request_id: approvalId,
     requested_by_membership_id: requester,
     note: input.note ?? null,
+    event_date: input.event_date ?? null,
     decided_at: null,
     created_at: `${db.today}T08:00:00.000Z`,
   };
@@ -535,7 +636,7 @@ export function createLeaveHandlers(db: LeaveDb = createLeaveDb()): RequestHandl
     return found;
   };
   return [
-    http.get('*/v1/leave/me', () => HttpResponse.json({ employee_id: db.me })),
+    http.get('*/v1/leave/me', () => HttpResponse.json({ employee_id: db.me, requestable_types: requestableOf(db) })),
     http.get('*/v1/leave/types', () => {
       const codes = [...new Set(db.types.map((t) => t.code))];
       return HttpResponse.json({ items: codes.map((code) => ({ ...findType(db, code), paper_choice_open: !!db.asksPaper && code === 'SICK' && typeof findType(db, code).paper_after_days !== 'number' })) });

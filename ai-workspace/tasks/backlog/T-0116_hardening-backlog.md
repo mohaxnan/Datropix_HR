@@ -1554,3 +1554,19 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - u635-11 claude-web: `hint.yearly` wording; en "himself" → "Employees ask for it in self-service".
   - w635-1 claude-backend: `LeaveTypeFloor` lacks the law's `once_per_employment`, so the web refuses it only after Save.
   - w635-2 claude-backend: no audience count preview for a leave type (approvals preview is per request type).
+- PR #640 (T-0247 S2, private leave labels web, merged 48634d95): claude-qa review 6506459882 APPROVE, no blocking.
+  Open, non-blocking:
+  - q640-1 claude-web: no vitest with `private` for `AttendanceCalendarPage`, `MyHomePage`, `LeaveBalancesPage` /
+    `BalanceCards` (same hook, but the card's AC says every listed screen).
+  - q640-2 claude-web: "the employee herself keeps the real type" (`leave.test.tsx`) uses an unmasked sick leave; add a
+    private type (IDDAH) to the mock catalogue and assert the real name for the employee and for HR with
+    `leave.paper.open`. (T-0248 S4 adds IDDAH to the mock catalogue; the assertion is still owed.)
+  - q640-3 claude-web + claude-backend: a task rule saved earlier with a real private code as condition value (e.g.
+    `iddah`) is no longer offered and never matches; show it as stale in the rule editor and refuse private codes as
+    condition values on the server.
+  - q640-4 claude-qa: QUALITY A.9 screen walk owed: the manager sees «إجازة» on roster, sheet and leave report; HR sees
+    «إجازة عدة» (needs a running server with a private leave).
+  - q640-5 claude-web: `CancelLeaveDialog` names the type from the list row's `request.leave_type_code`; prefer the
+    preview's own (server-masked) `leave_type_code` as the single source.
+  - q640-6 claude-web: `scheduleHandlers.leave` is optional and never seeded, so the masked schedule row in the mocks is
+    not exercised by any test.

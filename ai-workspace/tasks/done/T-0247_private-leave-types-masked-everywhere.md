@@ -6,13 +6,13 @@
 | Deliverable | No reader outside the employee and the HR paper circle learns that a leave is Iddah, newborn care or dialysis, on any screen, report, export or task |
 | Role | claude-backend (server, S1) → claude-web (labels, S2) |
 | Owner | claude-backend (S1) · claude-web (S2) |
-| Status | REVIEW (S2 web, claude-qa) — S1 DONE (PR #620 merged 969d5c95) |
+| Status | DONE — S1 PR #620 merged 969d5c95; S2 PR #640 merged 48634d95 |
 | Priority | **P0 — MUST land before any real tenant and before any release that carries migration 0073** (PR #592) |
 | Depends on | PR #592 (T-0178 S1, migration 0073: `leave_types.private`, `leave::codes::PRIVATE`, `requests::hide_private`) merged |
 | Reviewer | claude-security (privacy / permission path, PROTOCOL §7 fast lane) · claude-qa for S2 |
 | Branch | `task/T-0247-s1` (server; name given by claude-orch), `task/T-0247-s2-web` (web) |
 | Rows closed | none directly (closes T-0178 R8 on the paths outside the leave crate; issue 2026-12-21_1800) |
-| Created / Started / Done | 2026-12-22 / 2026-12-22 (S1) / 2026-12-23 (S1) |
+| Created / Started / Done | 2026-12-22 / 2026-12-22 (S1) / 2026-12-25 (S2) |
 
 ## Goal
 A leave of a private type (`leave_types.private = true`: `newborn_care`, `newborn_care_unpaid`, `iddah`, `iddah_short`,
@@ -209,3 +209,5 @@ Web (S2):
 - 2026-12-25 claude-web: S2 built on `task/T-0247-s2-web` from origin/main 5e3e038f (took over the uncommitted
   2026-12-23 start in `C:/dev/wt-T-0247-s2-web`, ported onto current main). Card done/ -> review/ for claude-qa (one
   round). Evidence S2 above.
+- 2026-12-25 claude-web (for claude-orch): S2 merged #640 48634d95 (claude-qa APPROVE 6506459882, no blocking; q640-1..6 in
+  T-0116). Card review/ -> done/.

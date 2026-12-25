@@ -11,9 +11,9 @@ import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { FilterTabs, LoadMore, Notice, NotSet, TableRegion } from '@/modules/approvals/approvalsUi';
 import { APPROVALS_PATHS } from '@/modules/approvals/paths';
 import { usePaged } from '@/modules/approvals/usePaged';
-import { requestableTypes } from './leaveModel';
+import { myOfferedTypes } from './leaveModel';
 import { leaveApi } from './leaveApi';
-import type { LeaveRequest, LeaveStatus } from './leaveTypes';
+import type { LeaveRequest, LeaveStatus, RequestableLeaveType } from './leaveTypes';
 import { BalanceCards, CancellationNote, LeaveStatusBadge, leaveTdClasses, leaveThClasses, useLeaveTypes } from './leaveUi';
 import { LeavePaperCell } from './LeavePapers';
 import { RequestLeaveDialog } from './RequestLeaveDialog';
@@ -41,7 +41,7 @@ export function MyLeavePage() {
       ) : me.state.status === 'failed' ? (
         <ApiFailureState failure={me.state.failure} onRetry={me.reload} />
       ) : me.state.data.employee_id ? (
-        <MyLeaveBody employeeId={me.state.data.employee_id} />
+        <MyLeaveBody employeeId={me.state.data.employee_id} requestable={me.state.data.requestable_types} />
       ) : (
         <EmptyState icon={UserRoundXIcon} title={t('my.notLinkedTitle')} description={t('my.notLinked')} />
       )}
@@ -49,7 +49,7 @@ export function MyLeavePage() {
   );
 }
 
-function MyLeaveBody({ employeeId }: { employeeId: string }) {
+function MyLeaveBody({ employeeId, requestable }: { employeeId: string; requestable: readonly RequestableLeaveType[] | undefined }) {
   const { t } = useLeaveTranslation();
   const client = useApiClient();
   const permissions = usePermissions();
@@ -61,7 +61,8 @@ function MyLeaveBody({ employeeId }: { employeeId: string }) {
   const [notice, setNotice] = useState<string | null>(null);
 
   const balanceItems = balances.state.status === 'ready' ? balances.state.data.items : [];
-  const offered = requestableTypes(leaveTypes.list);
+  // T-0248 S4: only what the server says I may ask for myself (audience, HR-only and gender applied there).
+  const offered = myOfferedTypes(requestable, leaveTypes.list);
   const canRequest = permissions.can(PERMISSION.leaveSubmit) && offered.length > 0;
 
   function submitted(request: LeaveRequest) {

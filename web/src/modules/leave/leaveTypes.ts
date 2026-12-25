@@ -9,6 +9,9 @@ export type LeaveTypeFloor = Schemas['LeaveTypeFloor'];
 export type LeaveOrigin = Schemas['LeaveOrigin'];
 export type EventRule = Schemas['EventRule'];
 export type LeaveAudience = Schemas['Audience'];
+/** T-0248 S4: `GET /v1/leave/me` — the caller's employee and the types he may ask for himself. */
+export type MyLeave = Schemas['MyLeave'];
+export type RequestableLeaveType = Schemas['RequestableLeaveType'];
 export type LeaveBalance = Schemas['LeaveBalance'];
 export type BalanceList = Schemas['BalanceList'];
 export type BalanceAdjustmentInput = Schemas['BalanceAdjustmentInput'];
