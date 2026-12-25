@@ -400,7 +400,9 @@ const runsWith = (db: LeaveDb, request: LeaveRequest) =>
   db.payRuns.filter((run) => run.period_start <= request.end_date && run.period_end >= request.start_date);
 
 function mustBeCounted(db: LeaveDb, request: LeaveRequest) {
-  if (findType(db, request.leave_type_code).balance_rule === 'ACCRUAL' && db.uncounted.has(request.id)) throw conflict('balance', 'DAYS_NOT_COUNTED');
+  // A masked request (`private`, T-0247) names no type of the list.
+  const rule = db.types.find((t) => t.code === request.leave_type_code)?.balance_rule;
+  if (rule === 'ACCRUAL' && db.uncounted.has(request.id)) throw conflict('balance', 'DAYS_NOT_COUNTED');
 }
 
 const PAPER_OWNER = 'leave_request_paper';
@@ -495,6 +497,19 @@ function create(db: LeaveDb, employee: string, input: LeaveRequestInput, request
     created_at: `${db.today}T08:00:00.000Z`,
   };
   db.requests.push(request);
+  return request;
+}
+
+/**
+ * T-0247: request `id` as a reader outside its circle sees a private type (Iddah, dialysis…): code `private`, the nil
+ * type id, no note, no event date; its approval facts say `private` as the server writes them at submit.
+ */
+export function maskLeave(db: LeaveDb, id: string): LeaveRequest {
+  const request = db.requests.find((r) => r.id === id);
+  if (!request) throw new Error(`no leave request ${id}`);
+  Object.assign(request, { leave_type_code: 'private', leave_type_id: '00000000-0000-0000-0000-000000000000', note: null, event_date: null });
+  const approval = db.approvals?.requests.find((r) => r.id === request.approval_request_id);
+  if (approval) approval.facts = asApiObject({ leave_type_code: 'private', days: request.days });
   return request;
 }
 

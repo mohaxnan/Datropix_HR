@@ -21,6 +21,8 @@ export interface ScheduleDb {
   employees: PeopleDb['employees'];
   /** The employee the demo user is linked to. */
   me: string | null;
+  /** Approved leave by `employee_id|date` → the type code as the reader sees it (`private`: T-0247). */
+  leave?: Map<string, string>;
 }
 
 const WEEK = [1, 2, 3, 4, 7];
@@ -171,8 +173,8 @@ function resolve(db: ScheduleDb, employeeId: string, date: string, withDraft: bo
     late_grace_minutes: pattern?.late_grace_minutes ?? null,
     check_in_opens_before: pattern?.check_in_opens_before ?? null,
     holiday: false,
-    leave: false,
-    leave_type_code: null,
+    leave: db.leave?.has(`${employeeId}|${date}`) ?? false,
+    leave_type_code: db.leave?.get(`${employeeId}|${date}`) ?? null,
     exempt: Boolean(rule?.punch_exempt),
     ramadan: false,
     note: chosen?.note ?? null,

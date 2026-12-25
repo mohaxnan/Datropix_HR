@@ -35,3 +35,10 @@ export const EVENT_RULES: readonly EventRule[] = ['NONE', 'OPTIONAL', 'REQUIRED'
 
 /** The approvals request type every leave request runs through (backend `leave::APPROVAL_TYPE_CODE`). */
 export const LEAVE_APPROVAL_TYPE_CODE = 'leave';
+
+/**
+ * The code the server shows instead of a private type (Iddah, newborn care, dialysis, a company private type) to a
+ * reader outside the employee and the `leave.paper.open` circle; its `leave_type_id` is then the nil uuid (T-0178 R8,
+ * T-0247, backend `leave::codes::PRIVATE`). Shown as «إجازة» / "Leave", never as a code.
+ */
+export const PRIVATE_LEAVE_CODE = 'private';

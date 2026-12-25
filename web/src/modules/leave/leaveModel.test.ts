@@ -3,6 +3,8 @@ import {
   EMPTY_LEAVE_FORM,
   convertTyped,
   formatDaysX100,
+  leaveTypeChoices,
+  leaveTypeLabel,
   monthDays,
   monthRange,
   parseDaysX100,
@@ -171,5 +173,41 @@ describe('leave types and holidays', () => {
       name_ar: 'leave:form.required',
     });
     expect(validateHoliday({ holiday_date: '2027-03-10', code: 'EID_AL_FITR', name_ar: 'عيد الفطر', name_en: 'Eid' })).toEqual({});
+  });
+});
+
+describe('private leave types (T-0247)', () => {
+  const types = [
+    { code: 'ANNUAL', name_ar: 'إجازة سنوية', name_en: 'Annual leave', private: false },
+    { code: 'IDDAH', name_ar: 'إجازة عدة', name_en: 'Iddah leave', private: true },
+    { code: 'DIALYSIS', name_ar: 'إجازة غسيل كلوي', name_en: 'Dialysis leave', private: true },
+  ];
+  const pickAr = (ar: string) => ar;
+  const pickEn = (_ar: string, en: string) => en;
+
+  it('reads the masked code as the plain word, loaded types or not', () => {
+    expect(leaveTypeLabel('private', types, pickAr, 'إجازة')).toBe('إجازة');
+    expect(leaveTypeLabel('private', [], pickEn, 'Leave')).toBe('Leave');
+  });
+
+  it('keeps the real name for the circle (and for any type it is shown)', () => {
+    expect(leaveTypeLabel('IDDAH', types, pickAr, 'إجازة')).toBe('إجازة عدة');
+    expect(leaveTypeLabel('ANNUAL', types, pickEn, 'Leave')).toBe('Annual leave');
+  });
+
+  it('leaves an unknown code as it is and gives nothing for no code', () => {
+    expect(leaveTypeLabel('OTHER', types, pickEn, 'Leave')).toBe('OTHER');
+    expect(leaveTypeLabel(null, types, pickEn, 'Leave')).toBe('');
+    expect(leaveTypeLabel(undefined, types, pickEn, 'Leave')).toBe('');
+  });
+
+  it('folds the private types into one condition choice, as the facts carry them', () => {
+    expect(leaveTypeChoices(types, { ar: 'إجازة', en: 'Leave' })).toEqual([
+      { code: 'ANNUAL', label_ar: 'إجازة سنوية', label_en: 'Annual leave' },
+      { code: 'private', label_ar: 'إجازة', label_en: 'Leave' },
+    ]);
+    expect(leaveTypeChoices(types.slice(0, 1), { ar: 'إجازة', en: 'Leave' })).toEqual([
+      { code: 'ANNUAL', label_ar: 'إجازة سنوية', label_en: 'Annual leave' },
+    ]);
   });
 });

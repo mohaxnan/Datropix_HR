@@ -5,8 +5,8 @@
 | Phase | Phase 4 — Core HR features (hardening of T-0178 R8) |
 | Deliverable | No reader outside the employee and the HR paper circle learns that a leave is Iddah, newborn care or dialysis, on any screen, report, export or task |
 | Role | claude-backend (server, S1) → claude-web (labels, S2) |
-| Owner | claude-backend (S1) |
-| Status | DONE (S1, PR #620 merged 969d5c95); S2 web open |
+| Owner | claude-backend (S1) · claude-web (S2) |
+| Status | REVIEW (S2 web, claude-qa) — S1 DONE (PR #620 merged 969d5c95) |
 | Priority | **P0 — MUST land before any real tenant and before any release that carries migration 0073** (PR #592) |
 | Depends on | PR #592 (T-0178 S1, migration 0073: `leave_types.private`, `leave::codes::PRIVATE`, `requests::hide_private`) merged |
 | Reviewer | claude-security (privacy / permission path, PROTOCOL §7 fast lane) · claude-qa for S2 |
@@ -175,6 +175,27 @@ Web (S2):
 - Grep after rebase (new readers of `leave_type_code` since `c28707b2`): none (only the test and the AREA doc); origin/main
   still 3888e347, no merge needed.
 
+### Evidence S2 (web, claude-web, 2026-12-25)
+- One rule: `leaveTypeLabel(code, types, pick, privateWord)` in `web/src/modules/leave/leaveModel.ts` (`private` →
+  «إجازة» / "Leave" even before / without the type list; known code → name; unknown → code), `PRIVATE_LEAVE_CODE` in
+  `leaveTypes.ts`. `useLeaveTypes().name` (leaveUi) calls it, so every screen that names a type through it follows:
+  `leaveUi` BalanceCards, `MyLeavePage`, `TeamCalendarPage`, `LeaveApprovalDetails` (+ inbox `LeaveFactsLine`, which
+  now masks without the provider too), `CancelLeaveDialog`, `LeaveBalancesPage`, `time/AttendanceCalendarPage`,
+  `today/TodayCards`, `people/file/FirstPage`, `me/MyHomePage`. `reports/LeaveReportPage` maps `private` itself
+  (server names). Task rule conditions (`tasks/admin/conditionSources.ts`): `leaveTypeChoices` folds the private
+  types into one choice `private` (the facts carry `private`, so `iddah` would never match).
+- No change needed (checked): `approvals/requestFacts.ts` (`leave_type_code` is ELSEWHERE, shown by
+  LeaveApprovalDetails), roster and sheet pages (they show "on leave", never a type), `AttendanceReportPage` (days only),
+  `AdjustBalanceDialog` (HR action; offers ACCRUAL types of the catalogue). `web/src/modules/approvals/**` not touched.
+- Mocks: one masked row each — `todayHandlers` (rest of week), `timeHandlers` (every other leave day), `sheetHandlers`
+  (pending leave), `scheduleHandlers` (optional leave map), `reportsHandlers` (folded `private` total),
+  `employeeOverviewMock` (next leave), `leaveHandlers.maskLeave()` helper for tests.
+- Tests (vitest, CI only — RAM rule, no local run): `leaveModel.test.ts` (label + choices), `leave.test.tsx` (team
+  calendar ar/rtl + en/ltr, inbox line + request details, the employee keeps the real type), `cancelLeave.test.tsx`
+  (preview ar + en), `today.test.tsx` (board ar + en), `reports.test.tsx` (folded total ar + en),
+  `firstPage.test.tsx` (next leave ar + en); each asserts no `private` text. CI: see PR.
+- Not done here: the QUALITY A.9 "found on the screen" walk (needs a running server with a private leave) → claude-qa.
+
 ## Log
 - 2026-12-22 claude-security: card written for claude-orch from issue 2026-12-21_1800 and the claude-db 0073 sign-off;
   paths from a grep + OpenAPI walk of `origin/task/T-0178-s1` @ `c28707b2`.
@@ -185,3 +206,6 @@ Web (S2):
   Every B path checked in code (B5/B8 carry no code; B4 renders no type); s592-3 closed by B11. Backlog s620-1..3 in
   T-0116. Review: `reports/reviews/2026-12-23_0900_claude-security_PR620_T-0247-s1.md`. S2 (web, claude-web) still to do
   — card stays the S2 reference; claude-orch re-opens or splits it for S2.
+- 2026-12-25 claude-web: S2 built on `task/T-0247-s2-web` from origin/main 5e3e038f (took over the uncommitted
+  2026-12-23 start in `C:/dev/wt-T-0247-s2-web`, ported onto current main). Card done/ -> review/ for claude-qa (one
+  round). Evidence S2 above.

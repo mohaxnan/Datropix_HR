@@ -6,7 +6,8 @@
     "days_few": "{{n}} أيام",
     "days_many": "{{n}} يومًا",
     "days_other": "{{n}} يوم",
-    "close": "إغلاق"
+    "close": "إغلاق",
+    "privateType": "إجازة"
   },
   "status": {
     "PENDING": "بانتظار الموافقة",

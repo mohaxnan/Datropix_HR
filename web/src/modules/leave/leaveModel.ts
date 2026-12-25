@@ -10,16 +10,17 @@ import {
 } from '@datropix/date-utils';
 import { type HeldFile, unsentIds, unsentProblem } from '@/components/attachments';
 import { toLatinDigits } from '@/lib/digits';
-import type {
-  BalanceRule,
-  DayCount,
-  EventRule,
-  HolidayInput,
-  LeaveRequest,
-  LeaveRequestInput,
-  LeaveType,
-  LeaveTypeVersionInput,
-  PayTier,
+import {
+  type BalanceRule,
+  type DayCount,
+  type EventRule,
+  type HolidayInput,
+  type LeaveRequest,
+  type LeaveRequestInput,
+  type LeaveType,
+  type LeaveTypeVersionInput,
+  type PayTier,
+  PRIVATE_LEAVE_CODE,
 } from './leaveTypes';
 
 /** Form errors: field → i18n key (`leave:…`). */
@@ -27,6 +28,40 @@ export type Errors<F extends string> = Partial<Record<F, string>>;
 
 const REQUIRED = 'leave:form.required';
 const INVALID = 'leave:form.invalid';
+
+// --- type names ----------------------------------------------------------------------------------
+
+/**
+ * The words for a leave type code, the one rule every screen uses (T-0247): the masked code `private` is
+ * `privateWord` («إجازة» / "Leave") whether or not the types loaded; a known code is its name; an unknown code
+ * (types not loaded or failed) stays the code. Empty for no code.
+ */
+export function leaveTypeLabel(
+  code: string | null | undefined,
+  types: readonly Pick<LeaveType, 'code' | 'name_ar' | 'name_en'>[],
+  pick: (ar: string, en: string) => string,
+  privateWord: string,
+): string {
+  if (!code) return '';
+  if (code === PRIVATE_LEAVE_CODE) return privateWord;
+  const type = types.find((candidate) => candidate.code === code);
+  return type ? pick(type.name_ar, type.name_en) : code;
+}
+
+/**
+ * The leave types a condition on the request's `leave_type_code` fact can name. A private type is written into the
+ * facts as `private` for everyone (backend `requests::shown_code`), so its own code would never match: the private
+ * types fold into one choice `private`, offered only when the company has one.
+ */
+export function leaveTypeChoices(
+  types: readonly Pick<LeaveType, 'code' | 'name_ar' | 'name_en' | 'private'>[],
+  privateWords: { ar: string; en: string },
+): Array<{ code: string; label_ar: string; label_en: string }> {
+  const open = types.filter((type) => !type.private).map((type) => ({ code: type.code, label_ar: type.name_ar, label_en: type.name_en }));
+  return types.some((type) => type.private)
+    ? [...open, { code: PRIVATE_LEAVE_CODE, label_ar: privateWords.ar, label_en: privateWords.en }]
+    : open;
+}
 
 // --- numbers -------------------------------------------------------------------------------------
 

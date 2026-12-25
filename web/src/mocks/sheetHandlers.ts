@@ -200,7 +200,8 @@ function seedCases(db: SheetDb) {
     if (employee.status !== 'ACTIVE' || !isWorkday(date)) return;
     if (index === 0) {
       time.punches = time.punches.filter((punch) => punch.employee_id !== employee.id || !punch.punched_at.startsWith(date));
-      db.pendingLeave.set(`${employee.id}|${date}`, 'ANNUAL');
+      // A private type as a reader outside its circle sees it (T-0178 R8, T-0247).
+      db.pendingLeave.set(`${employee.id}|${date}`, 'private');
     } else if (index === 1) {
       db.noPattern.add(`${employee.id}|${date}`);
     } else if (index === 2) {

@@ -194,6 +194,20 @@ describe('Today board', () => {
   });
 });
 
+describe('a private leave on the board (T-0247)', () => {
+  it.each([
+    ['ar', /^إجازة من /, 'rtl'],
+    ['en', /^Leave: /, 'ltr'],
+  ] as const)('reads as the plain word, never the code (%s)', async (locale, line, dir) => {
+    const { client } = mockApi();
+    renderScreen(<TodayPage />, { client, locale });
+    const leave = card('leave');
+    expect(await within(leave).findByText(line)).toBeInTheDocument();
+    expect(leave.textContent).not.toMatch(/private/i);
+    expect(document.documentElement).toHaveAttribute('dir', dir);
+  });
+});
+
 describe('isStale', () => {
   it('is false on the same civil day, true on another, false for a bad value', () => {
     expect(isStale('2026-12-11', '2026-12-11')).toBe(false);

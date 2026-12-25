@@ -204,3 +204,15 @@ describe('the parts of the page', () => {
     expect(splitGaps(['MANAGER_INACTIVE'])).toEqual({ gaps: ['MANAGER_INACTIVE'], noManager: false });
   });
 });
+
+describe('a private leave on the first page (T-0247)', () => {
+  it.each([
+    ['ar', 'أين هو اليوم؟', 'إجازته القادمة: إجازة'],
+    ['en', 'Where is this person today?', 'Next leave: Leave'],
+  ] as const)('the next leave reads as the plain word, never the code (%s)', async (locale, title, line) => {
+    open(PERSON, { locale });
+    const today = await loaded(title);
+    await waitFor(() => expect(today.textContent).toContain(line));
+    expect(today.textContent).not.toMatch(/private/i);
+  });
+});

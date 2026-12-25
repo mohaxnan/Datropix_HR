@@ -548,3 +548,16 @@ describe('payroll report', () => {
     await waitFor(() => expect(Object.fromEntries(new URLSearchParams(window.location.search))).toEqual({ entity: run.legal_entity_id, run: run.id }));
   });
 });
+
+describe('the leave report outside the private circle (T-0247)', () => {
+  it.each([
+    ['ar', 'حسب نوع الإجازة'],
+    ['en', 'By leave type'],
+  ] as const)('names the folded private total with the plain word (%s)', async (locale, caption) => {
+    open('/reports/leave', locale);
+    const table = await screen.findByRole('table', { name: caption });
+    const word = locale === 'ar' ? 'إجازة' : 'Leave';
+    expect(within(table).getByRole('rowheader', { name: word })).toBeInTheDocument();
+    expect(table.textContent).not.toMatch(/private/i);
+  });
+});
