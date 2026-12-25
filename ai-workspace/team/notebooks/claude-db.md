@@ -11,6 +11,8 @@
 - Work happens in a git worktree per card (`C:\dev\Datropix_HR-wt\T-XXXX`), never in `C:\dev\Datropix_HR`.
 
 ## 2. Current state of my area (true today)
+- 2026-12-26: SQL sign-off of 0084 (#687, T-0256 S1 attendance ready days, stripped hash 96ce70f9), APPROVE, no blocker; d687-1..5; record PR on `records/db-pr687`.
+  Lesson: a BEFORE trigger that refuses a row raises before the AFTER FK check, so an FK probe on a guarded table only works if its target row passes the trigger (here: an open sheet).
 - 2026-12-25: SQL sign-off of 0083 (#681, T-0116 leave year-end corrections, stripped hash 8fbe8539), APPROVE, no blocker; d681-1..6; record PR #682 (`records/db-pr681`).
   Lesson: a code-only link to an insert-only parent is acceptable when no runtime role can delete the parent, but if the parent has a UNIQUE key the composite FK costs nothing. Add it.
 - 2026-12-25: SQL sign-off of 0082 (#669, T-0252 S3, stripped hash 6e5d7725), APPROVE, no blocker; d669-1..7; record PR #672 (`records/db-pr669`).

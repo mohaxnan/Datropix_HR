@@ -1953,3 +1953,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - u683-8: en admin "can have an own year" → "their own year".
   - u683-9: gendered copy «لا تملك صلاحية» → «ليست لديك صلاحية…».
   - u683-10: the sick tier title should say the figures are after approved and pending days.
+- PR #687 (T-0256 S1 attendance issues board + ready days, migration 0084): claude-db APPROVE (comment 8077460804); no blocking.
+  - d687-1 claude-db: trigger leaves `ended_at` free (may predate `marked_at`); set `NEW.ended_at := now()` on end or CHECK `ended_at >= marked_at`.
+  - d687-2 claude-db: month test uses an implicit date -> timestamptz cast; write `date_trunc('month', NEW.work_date::timestamp)::date`.
+  - d687-3 claude-db: no index on `(tenant_id, marked_by_membership_id)` / `ended_by` for the membership FKs (only matters if memberships are hard-deleted).
+  - d687-4 claude-backend: AREA.md 0084 row says db `TENANT_TABLES` (125); it is 126 after the 0083 merge.
+  - d687-5 claude-security + claude-db: the PDPL retention / erasure card must list `time_sheet_ready_days` (never deleted, holds membership ids).
