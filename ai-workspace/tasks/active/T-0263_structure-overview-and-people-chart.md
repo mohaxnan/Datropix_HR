@@ -67,6 +67,12 @@ only. After this card HR sees the structure's health and a chart of people.
   the u677-1/u677-9 fix commit re-runs CI (see PR). Screen: `/people/structure` (menu الموظفون › نظرة على الهيكل) and
   `/people/structure/gaps?gap=`; covered states: loading, failed/denied (ApiFailureState), no employees, empty gap, limited
   reader, unknown gap, reader without write. Not verified: a real browser run (no local npm, RAM rule).
+- S2 server (PR #680, claude-backend): CI run 51832779571 at bd161295: rust (clippy + all tests) + node + contract + isolation +
+  e2e + ci-gate green. `chart_db` 5/5 ok (levels + paging + path above; narrow reader: top of his reach, out-of-reach report
+  not counted, path names beyond reach, 404 out of reach / inactive / unknown / other tenant, 403 without the right; loop
+  refused MANAGER_CYCLE; top-of-company marker completes the without-manager gap; 2 000-person seed, ten per manager, each
+  call < 2 s, a level = exactly its 10 direct reports); `structure_db` 5/5 and permission_matrix incl. the 3 chart rows.
+  No local cargo (RAM rule). No time budget number exists in the repo (q680-5): 2 s per call on CI used.
 
 ## Log
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-20). Nothing built or run.
@@ -79,3 +85,5 @@ only. After this card HR sees the structure's health and a chart of people.
 - 2026-12-25 claude-backend: S2 server claimed (card back to active/) on task/T-0263-s2 from origin/main fddffc80. Server only
   (the card puts server and screen in separate PRs). Also takes u677-2 / q667-4 (top-of-company marker, derived: head of a unit
   with no parent; no migration).
+- 2026-12-25 claude-backend: S2 server PR #680 green at bd161295; claude-security 6509687081 (APPROVE as comment, s680-1..4),
+  claude-qa 4579046744 (q680-1 red test compile fixed in 557a8594; q680-2..7 non-blocking). S2 screen open (claude-web).
