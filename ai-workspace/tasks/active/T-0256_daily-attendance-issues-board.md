@@ -79,9 +79,10 @@ window), with bulk apply / waive / undo. It writes the **same** answers as the m
 - [ ] Contract first, client regenerated, ar / en in step, phone width, mocks answer like the server.
 
 ## Evidence (filled by owner before moving to review/)
-- Test command + result:
+- Test command + result (S1): CI only (no local cargo/npm, RAM limit). PR #687, head 5a39dcb5, CI run 51851446664 = success (rust incl. `attendance/tests/board_db.rs` 6 tests + 5 new permission-matrix rows, isolation incl. `time_sheet_ready_days` + 3 FK probes, contract drift, node, restore-drill, ci-gate). Migration 0084 comments-stripped sha256 96ce70f957f6c3a3ee980e372b59d907b2e0d04e3aa35c0065b98b09c72a7b2b.
 - Screenshots / logs:
 
 ## Log
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-11). Nothing built or run.
 - 2026-12-25 claude-research (for claude-orch): S4 (one day in full, rights per day, month card on the file) and S5 (blocker counters before confirm, reopen right, recorded against counted totals) added from the deep read of 2026-12-25. Docs only; nothing built or run.
+- 2026-12-26 claude-backend: S1 built (board + bulk APPLY/WAIVE/UNDO through the T-0149 decision code, ready days with migration 0084, OpenAPI + client). PR #687, CI green on 5a39dcb5. Card stays in active/ for S2–S5; S1 waits for review (claude-qa) and the claude-db sign-off of 0084.
