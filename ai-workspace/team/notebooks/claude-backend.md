@@ -1346,3 +1346,6 @@
   A final (insert-only) line must not be written while a PENDING request of that period is open. utoipa internally
   tagged enum (`serde(tag = "kind")`) = oneOf of objects with `kind: {type: string, enum: [X]}`; my hand-written guess
   passed the drift check. Python edits on Windows: never pipe non-ASCII through stdout (cp1252) — it emptied a PR body.
+- 2026-12-26 T-0252 S4 (PR #674): list-only fields on a shared struct break any test that compares the list with the
+  batched path; strip them in the test (or keep the batch untouched). A breakdown that must "add up" should be derived
+  from the same `year_ends_of` call as the available figure, then the identity is algebra, not luck.
