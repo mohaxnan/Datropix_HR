@@ -39,6 +39,7 @@ function defaults(): SettingView[] {
     row('payroll.cash_exemption_reference', 'PAYROLL', 'STRING', ''),
     row('payroll.cash_exemption_date', 'PAYROLL', 'STRING', ''),
     row('leave.sick_paper_less_chosen', 'LEAVE', 'BOOLEAN', false),
+    row('leave.annual_availability', 'LEAVE', 'STRING', 'ACCRUED'),
     row('today.show_birthdays', 'TODAY', 'BOOLEAN', false),
     row('payroll.late_deduction', 'ATTENDANCE', 'STRING', 'MINUTE_RATE', 'NONE'),
     row('payroll.late_allowance_minutes', 'ATTENDANCE', 'INTEGER', 0),

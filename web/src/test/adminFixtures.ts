@@ -76,6 +76,7 @@ export function allSettings(): Schemas['SettingView'][] {
     setting('payroll.cash_exemption_reference', 'PAYROLL', 'STRING', ''),
     setting('payroll.cash_exemption_date', 'PAYROLL', 'STRING', ''),
     setting('leave.sick_paper_less_chosen', 'LEAVE', 'BOOLEAN', false),
+    setting('leave.annual_availability', 'LEAVE', 'STRING', 'ACCRUED'),
     setting('today.show_birthdays', 'TODAY', 'BOOLEAN', false),
     setting('payroll.late_deduction', 'ATTENDANCE', 'STRING', 'NONE'),
     setting('payroll.late_allowance_minutes', 'ATTENDANCE', 'INTEGER', 0),

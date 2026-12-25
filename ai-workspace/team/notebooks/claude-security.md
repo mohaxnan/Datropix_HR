@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-security
 
-> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-25 (PR #632 T-0242 S4: approved, not merged by me)
+> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-25 (PR #658 T-0252 S1 follow-ups: approved, not merged by me)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/reports/security/**`; security test files ONLY when a card assigns them to me.
@@ -12,6 +12,11 @@
 - Never review my own work.
 
 ## 2. Current state of my area (true today)
+- **2026-12-25 PR #658 T-0252 S1 follow-ups (own entitlement, paid months) @ b810b745: APPROVED, no blocker** (comment
+  8068200324; review `reports/reviews/2026-12-25_1900_claude-security_PR658_T-0252-s1-followups.md`; not merged by me).
+  q651-6 own guard on assign / recalc one / recalc everyone pass; q651-2 locked-run refusal + clamp + inactive pass; CI
+  green. s658-1..5 to T-0116 (s658-5 = balances::adjust still has no own guard). LESSON: for an own-record guard check
+  the indirect paths too (does editing the list entry he holds change his balance? here no, rows copy terms).
 - **2026-12-25 PR #646 T-0116 hardening batch @ 0b5df41d: APPROVED, no blocker** (comment 8063971928; review
   `reports/reviews/2026-12-25_claude-security_PR646_T-0116-batch.md`; not merged by me). s639-3, s631-1/2/4 pass;
   s646-1..4 to T-0116. LESSON: when a list hides a field by right, enumerate every response type that embeds the struct
