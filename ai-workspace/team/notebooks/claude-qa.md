@@ -1559,3 +1559,8 @@
   that lists per-type figures needs the private-type filter; and "history stands" lines must not freeze figures that later
   decisions on that period still change (pending requests).
   Re-check @ 44f6aba3: B1 closed -> APPROVE (comment 8072211951); q669-8 (stale pending blocks lines), q669-9 (year_start from filtered lines).
+- 2026-12-25 PR #681 (T-0116 leave hardening: year-end corrections 0083, job `from`, 60-day stale pending, q674 figures) @
+  03727d39: one round **APPROVE** (comment 8075027467), not merged. CI run 51836526094 green. q681-1..7 → T-0116 (q681-1 money:
+  the stale limit reopens q669-1 double loss because a late approval counts in the old year). Review
+  `reports/reviews/2026-12-25_2230_claude-qa_PR681_T-0116-leave-year-ends.md`, branch records/qa-pr681. Lesson: when a fix
+  adds a time limit to a guard, re-run the scenario the guard was protecting against past the limit.
