@@ -141,7 +141,8 @@ describe('punch card — the privacy notice (a notice, not consent)', () => {
     const { user, db } = setup();
     await user.click(await screen.findByRole('button', { name: 'سجّل حضورك' }));
     const dialog = await screen.findByRole('dialog');
-    await user.click(within(dialog).getByRole('button', { name: 'ليس الآن' }));
+    // The footer button (the × carries the same name: Esc and × = «ليس الآن»).
+    await user.click(within(dialog).getAllByRole('button', { name: 'ليس الآن' })[0]!);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(screen.getByText('لازم تطّلع على إشعار الخصوصية قبل أول تسجيل.')).toBeInTheDocument();
     expect(geo.getCurrentPosition).not.toHaveBeenCalled();
@@ -288,7 +289,7 @@ describe('punch card — the punch', () => {
     db.status.notice = { ...db.status.notice, acknowledged: false, version: 'v-mock-2' };
     await user.click(screen.getByRole('button', { name: 'سجّل حضورك' }));
     expect(await screen.findByRole('dialog', { name: 'تحدّث إشعار استخدام موقعك' })).toBeInTheDocument();
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'ليس الآن' }));
+    await user.click(within(screen.getByRole('dialog')).getAllByRole('button', { name: 'ليس الآن' })[0]!);
 
     db.next = 'SELF_PUNCH_BLOCKED';
     db.status.notice = { ...db.status.notice, acknowledged: true };
@@ -307,7 +308,7 @@ describe('punch card — the punch', () => {
     const { user } = setup(db);
     await user.click(await screen.findByRole('button', { name: 'سجّل حضورك' }));
     expect(await screen.findByText('حاولت كثيراً خلال دقيقة. انتظر دقيقة ثم حاول.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'سجّل حضورك' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'سجّل حضورك' })).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('reads in English too', async () => {

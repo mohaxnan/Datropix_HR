@@ -60,8 +60,9 @@ type NoticeState = { mode: 'acknowledge'; direction: PunchDirection; updated: bo
  * «تسجيل الحضور» — the employee checks in or out from the browser (T-0242 W2, spec ux/18 §2). First on «صفحتي».
  * No card when the company has self-punch off, without the right, or with no employee behind the account.
  * One tap = one fresh Idempotency-Key; the position is read only after the tap (and after «اطلعت» when the
- * notice is due), goes into the POST body and nowhere else — not into state that outlives the request,
- * storage, a URL or a log (security W2-1 / W2-2). Coordinates are never shown: places by name only (O1).
+ * notice is due) and goes into the POST body and nowhere else — not storage, a URL or a log (security W2-1 /
+ * W2-2). Only a tap whose answer was lost keeps its body in memory (`lostTap`) for the same-key resend; any real
+ * answer or a new tap drops it. Coordinates are never shown: places by name only (O1).
  */
 export function PunchCard() {
   const { t } = useMeTranslation();
@@ -114,6 +115,7 @@ export function PunchCard() {
   latest.current = data;
   const view = cardView(data);
   if (view === 'hidden') return null;
+  const busy = phase !== 'idle' || pausedUntil !== null;
 
   /** Re-reads the status without the loading skeleton (after a punch, a new notice version…). */
   async function refresh(): Promise<PunchStatus | null> {
@@ -153,7 +155,12 @@ export function PunchCard() {
     if (failure.kind === 'refused' && stopsPunching(failure.code)) setStopped(true);
     if (failure.kind === 'refused' && failure.code === 'PRIVACY_NOTICE_REQUIRED') {
       const fresh = await refresh();
-      if (fresh) setNotice({ mode: 'acknowledge', direction: body.direction, updated: true });
+      if (fresh) {
+        // The notice itself is the way out: no stale refusal box or old warning behind it.
+        setResult(null);
+        setAckProblem(null);
+        setNotice({ mode: 'acknowledge', direction: body.direction, updated: true });
+      }
     }
   }
 
@@ -172,6 +179,8 @@ export function PunchCard() {
   }
 
   function tap(direction: PunchDirection) {
+    // aria-disabled (not disabled) while busy keeps the focus on the button (spec D4, WCAG 2.4.3).
+    if (busy) return;
     setResult(null);
     lostTap.current = null;
     lastDirection.current = direction;
@@ -212,7 +221,6 @@ export function PunchCard() {
     setAckProblem('ackError');
   }
 
-  const busy = phase !== 'idle' || pausedUntil !== null;
   const direction = data.next_direction;
   const policyMode = t(`punch.modeShort.${data.policy.mode}`);
   const policyLine = data.policy.name
@@ -230,14 +238,14 @@ export function PunchCard() {
             type="button"
             size="lg"
             className="h-12 w-full text-base sm:w-auto sm:min-w-64"
-            disabled={busy}
+            aria-disabled={busy || undefined}
             aria-busy={phase !== 'idle' || undefined}
             onClick={() => tap(direction)}
           >
             <FingerprintIcon aria-hidden="true" />
             {phase === 'locating' ? t('punch.locating') : phase === 'sending' ? t('punch.sending') : t(direction === 'IN' ? 'punch.in' : 'punch.out')}
           </Button>
-          <Button type="button" variant="link" className="h-auto px-0 py-1 whitespace-normal text-start" disabled={busy} onClick={() => tap(otherDirection(direction))}>
+          <Button type="button" variant="link" className="h-auto px-0 py-1 whitespace-normal text-start" aria-disabled={busy || undefined} onClick={() => tap(otherDirection(direction))}>
             {t(direction === 'IN' ? 'punch.otherOut' : 'punch.otherIn')}
           </Button>
           <p className="text-xs text-muted-foreground">{t('punch.permissionHint')}</p>

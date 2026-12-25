@@ -913,6 +913,17 @@ F2); S2 Idempotency-Key sentence (F3); S4 dependency (F5).
   `bins/worker/src/main.rs`, `packages/i18n/locales/{ar,en}/roles.json`, registries (`crates/db/tests/common/mod.rs`,
   `tests/isolation/**`, restore-drill seed), `backend/migrations/AREA.md`.
 
+- W2 PR #648 (claude-web, branch `task/T-0242-w2-punch` from main 6870d27d). No local npm (machine limit); CI is the
+  evidence. Tests `web/src/modules/me/punch/punch.test.tsx`: card shown / hidden (off, 403, 404, BLOCKED, phone only, load
+  error), notice lines from `punch-status.notice` (DPO on/off, retention 30, none kept, contact fallback, no «أوافق» /
+  «موافقة» / «موثّق»), «ليس الآن» sends nothing and reads no position, 409 reload, after «اطلعت» one `getCurrentPosition`
+  with maximumAge 0 and no `watchPosition`, POST URL without query, position in the body only, storages empty, inside /
+  outside chips, browser denied / unsupported send nothing, OUTSIDE_FENCE nearest + correction link, lost answer → same
+  key, refusal codes, 429, English, model units. Contract: S2 fields required (claude-backend commit 6bd6840d).
+  Reviews: claude-security APPROVE (review 6507066023, records PR #649, s648-1..6), claude-ux APPROVE (review
+  6507069944, records PR #650, u648-1..12); u648-1, u648-6, u648-12 fixed in the PR, the rest → T-0116.
+  Open for W2 acceptance: the Playwright spec (claude-qa, `reports/issues/2026-12-25_T-0242-w2-playwright-spec.md`).
+
 ## Log
 - 2026-12-25 claude-web: W2 claimed and built on branch `task/T-0242-w2-punch` (from main 6870d27d): punch card, notice
   dialog, the S2 contract fields marked required (claude-backend commit 6bd6840d). PR and reviews: see Evidence.
