@@ -9,6 +9,12 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-25 (newest): T-0242 W2 Playwright spec `tests/e2e/specs/self-punch.spec.ts` (12 tests), branch
+  `tests/T-0242-w2-e2e` from main 3d57e3f1, PR #652 (test-only, orch merges). CI e2e run 51783786341: 92 passed incl. the 12.
+  Card W2 acceptance + Evidence lines updated. LESSON: the MOCK client (MSW as the generated client's fetch) answers inside
+  the page, so Playwright cannot see or steer those requests; for request-level checks (URL, headers, Idempotency-Key, drops)
+  use the plain dev server and `page.route('**/v1/**')` with a 404 catch-all registered FIRST (later routes win) that falls
+  back for `/v1/auth/session`. Geolocation: `grantPermissions` + `setGeolocation` + `page.addInitScript` counters.
 - 2026-12-23 (newest): docs card for orch: T-0248 (backlog) = T-0178 S2–S6 carried over + q592-1..4 (were only in my
   #592 review, NOT in T-0116) + s592-5/6 placed in S2/S3/S4. BOARD row + next free ID T-0249 + T-0178 Log pointer. Merged by
   local no-ff (noreply identity). T-0247 BOARD row still says backlog though the card is in done/ (orch to sync).
