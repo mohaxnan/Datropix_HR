@@ -46,7 +46,7 @@ describe('Leave types settings (T-0248 S3)', () => {
     expect(within(dialog).getByText('Source: the labour law, Art. 113')).toBeInTheDocument();
 
     await user.selectOptions(within(dialog).getByLabelText(/^Event date/), 'NONE');
-    expect(within(dialog).getByText('The law requires the event date for this type.')).toBeInTheDocument();
+    expect(within(dialog).getByText('This type is counted from the event, so the event date stays required.')).toBeInTheDocument();
     const max = within(dialog).getByLabelText(/^Maximum per request/);
     await user.clear(max);
     await user.type(max, '3');
@@ -59,7 +59,7 @@ describe('Leave types settings (T-0248 S3)', () => {
     await user.selectOptions(within(dialog).getByLabelText(/^Event date/), 'REQUIRED');
     await user.clear(max);
     await user.type(max, '7');
-    expect(within(dialog).queryByText(/^The law/)).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(/^The law|^This type is counted/)).not.toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
     expect(await screen.findByText(/^A new version of Bereavement leave was saved/)).toBeInTheDocument();
     expect(db.types.at(-1)).toMatchObject({ code: 'BEREAVEMENT', max_days: 7, event_rule: 'REQUIRED' });
@@ -108,7 +108,7 @@ describe('Leave types settings (T-0248 S3)', () => {
     await user.type(code, 'co_training');
     const before = db.types.length;
     await user.click(within(dialog).getByRole('button', { name: 'Add type' }));
-    expect(await within(dialog).findByText('The company has a type with this code; choose another.')).toBeInTheDocument();
+    expect(await within(dialog).findByText('The company has a type with this code (even a stopped one); choose another.')).toBeInTheDocument();
     expect(db.types).toHaveLength(before);
   });
 
