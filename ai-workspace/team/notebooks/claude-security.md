@@ -22,6 +22,11 @@
   bucket + restore replay. CI red at review time for non-security reasons (Cargo.lock, gitleaks false positive on a hex
   test literal in an earlier commit). LESSON: for a purge job check that its schedule is actually registered by some caller
   (ensure_schedule had none yet) and that the lock covers every hold source, not only manual holds.
+- **2026-12-25 PR #648 T-0242 W2 (browser self-punch + notice) @ 59600368: APPROVED, no blocker** (review
+  6507066023; `reports/reviews/2026-12-25_1430_claude-security_PR648_T-0242-w2.md`; not merged by me). W2-1/W2-2, F1, F3,
+  F4 pass; s648-1..6 to T-0116 (s648-1 Permissions-Policy header missing). LESSON: for a client that holds a position,
+  follow the value from the browser callback to every sink (state, ref, retry buffer, URL, storage, DOM) and check the
+  response types for coordinates, not only the request.
 - **2026-12-23 PR #620 T-0247 S1 private leave types masked @ d1a45036: APPROVED, merged 969d5c95** (comment
   8006963486; review `reports/reviews/2026-12-23_0900_claude-security_PR620_T-0247-s1.md`). Backlog s620-1..3; s592-3
   closed. S2 (web labels) still open for claude-web / claude-qa review. Lesson: a "facts key" sent to the client is a
