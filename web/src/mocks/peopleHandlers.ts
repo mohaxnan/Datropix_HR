@@ -24,6 +24,7 @@ import { createGroupsHandlers } from './groupsHandlers';
 import { type FileDecision, type FilesDb, fileCounts } from './filesHandlers';
 import { overviewHandlers } from './employeeOverviewMock';
 import { createJobHandlers } from './jobChangeHandlers';
+import { createChartHandlers } from './chartHandlers';
 import { createStructureHandlers } from './structureHandlers';
 import { countsFor, employeeViewsHandlers, listCells, listProblem, meetsListFilters, sorted } from './employeeListMock';
 import { MOCK_LEGAL_ENTITIES, type PeopleDb, createPeopleDb, employeeId } from './peopleData';
@@ -286,6 +287,7 @@ export function createPeopleHandlers(db: PeopleDb = createPeopleDb()): RequestHa
     ...createEmployeeFileHandlers(db),
     ...createJobHandlers(db),
     ...createStructureHandlers(db),
+    ...createChartHandlers(db),
     ...createGroupsHandlers(db),
     ...createDraftHandlers(db, (input, contract) => {
       const created = applyInput(db, input, null, employeeId(db.employees.length + 1000));

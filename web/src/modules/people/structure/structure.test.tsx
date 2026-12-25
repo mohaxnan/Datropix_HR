@@ -20,12 +20,18 @@ function open(page: 'overview' | 'gap', { gap = '', permissions = HR, setUp }: {
   return { db, ...renderScreen(page === 'overview' ? <StructurePage /> : <StructureGapPage />, { client, permissions, locale: 'en' }) };
 }
 
+/** Employee 0 heads the unit without a parent: the top of the company. */
+function headsTheCompany(db: PeopleDb) {
+  const root = db.orgUnits.find((unit) => unit.parent_id === null)!;
+  db.heads.set(root.id, { employee_id: employeeId(0), since: db.employees[0]!.hire_date });
+}
+
 beforeEach(() => {
   window.history.replaceState(null, '', '/');
 });
 
 describe('structure overview', () => {
-  it('shows the numbers and every gap, with the hint about the top of the company', async () => {
+  it('shows the numbers and every gap, and links the people chart', async () => {
     open('overview');
     expect(await screen.findByRole('link', { name: /Active employees\s*10/ })).toHaveAttribute('href', '/people/employees');
     expect(screen.getByRole('link', { name: /Departments\s*6/ })).toHaveAttribute('href', '/people/org');
@@ -33,10 +39,32 @@ describe('structure overview', () => {
     expect(screen.getByRole('link', { name: /Open work locations\s*2/ })).toBeInTheDocument();
     const manager = screen.getByRole('link', { name: /Employees without a manager/ });
     expect(manager).toHaveAttribute('href', '/people/structure/gaps?gap=WITHOUT_MANAGER');
-    expect(within(manager).getByText(/always shows here, because nobody manages him/)).toBeInTheDocument();
+    // Employee 0 has no manager and heads no top unit: still to fix.
+    expect(within(manager).getByText('Open the list to fix it')).toBeInTheDocument();
+    expect(within(manager).queryByText(/top of the company/)).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'People chart' })).toHaveAttribute('href', '/people/chart');
     expect(within(screen.getByRole('link', { name: /Employees without a department/ })).getByText('Complete, nobody is missing.')).toBeInTheDocument();
     expect(within(screen.getByRole('link', { name: /Employees without a work location/ })).getByText('2')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Departments without a head/ })).toHaveAttribute('href', '/people/org');
+  });
+
+  it('shows the without-manager gap as complete when only the top of the company is left (u677-2)', async () => {
+    open('overview', { setUp: headsTheCompany });
+    const manager = await screen.findByRole('link', { name: /Employees without a manager/ });
+    expect(within(manager).getByText('Complete: only the top of the company is left (1), who needs no manager.')).toBeInTheDocument();
+    expect(within(manager).queryByText('Open the list to fix it')).not.toBeInTheDocument();
+  });
+
+  it('counts the top of the company apart while others still lack a manager', async () => {
+    open('overview', {
+      setUp: (db) => {
+        headsTheCompany(db);
+        db.employees[3] = { ...db.employees[3]!, manager_id: null };
+      },
+    });
+    const manager = await screen.findByRole('link', { name: /Employees without a manager/ });
+    expect(within(manager).getByText('1 of them are at the top of the company and need no manager. Still to fix: 1.')).toBeInTheDocument();
+    expect(within(manager).getByText('Open the list to fix it')).toBeInTheDocument();
   });
 
   it('hides the company-wide numbers from a reader of only some employees', async () => {
@@ -123,6 +151,12 @@ describe('a gap list', () => {
     expect(within(outcome).getByText(/This is your own file/)).toBeInTheDocument();
     expect(screen.getByText('Chosen: 2')).toBeInTheDocument();
   }, 40_000);
+
+  it('marks the top of the company on the without-manager list', async () => {
+    open('gap', { gap: 'WITHOUT_MANAGER', setUp: headsTheCompany });
+    const top = (await screen.findByRole('link', { name: 'Khalid Altajribi' })).closest('th')!;
+    expect(within(top).getByText('Top of the company: no manager needed')).toBeInTheDocument();
+  });
 
   it('lets a reader see the list without choosing or assigning', async () => {
     open('gap', { gap: 'WITHOUT_WORK_LOCATION', permissions: READER });
