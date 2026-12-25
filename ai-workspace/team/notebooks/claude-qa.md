@@ -9,6 +9,12 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-25 (newest): #667 T-0263 S1 server (structure overview, gaps, assign in place) @ 1bfb839d: CHANGES REQUESTED,
+  comment 8070608921. Only blocker q667-1: CI rust red, structure_db 0/5, because the seed inserts employees.work_location_id
+  and app_user has no INSERT grant on it (0015 INSERT list has no work_location_id; 0046 grants UPDATE only). Code is sound:
+  scope + RLS, company-wide write first, per row via employment_changes::create (audited). q667-2..8 -> T-0116.
+  Re-check = green rust + ci-gate with the 5 structure_db tests ok. LESSON: check new DB-test seeds against the migration
+  column GRANT lists; a red seed hides every acceptance test in that file.
 - 2026-12-25 (newest): T-0242 W2 Playwright spec `tests/e2e/specs/self-punch.spec.ts` (12 tests), branch
   `tests/T-0242-w2-e2e` from main 3d57e3f1, PR #652 (test-only, orch merges). CI e2e run 51783786341: 92 passed incl. the 12.
   Card W2 acceptance + Evidence lines updated. LESSON: the MOCK client (MSW as the generated client's fetch) answers inside
