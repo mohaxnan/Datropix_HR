@@ -829,12 +829,16 @@ async fn refusal(
             }
             EmploymentField::BusinessUnit | EmploymentField::Grade => {
                 let query = if field == EmploymentField::BusinessUnit {
-                    "SELECT EXISTS (SELECT 1 FROM business_units \
-                     WHERE tenant_id = $1 AND id = $2 AND active)"
+                    sqlx::query_scalar(
+                        "SELECT EXISTS (SELECT 1 FROM business_units \
+                         WHERE tenant_id = $1 AND id = $2 AND active)",
+                    )
                 } else {
-                    "SELECT EXISTS (SELECT 1 FROM grades WHERE tenant_id = $1 AND id = $2 AND active)"
+                    sqlx::query_scalar(
+                        "SELECT EXISTS (SELECT 1 FROM grades WHERE tenant_id = $1 AND id = $2 AND active)",
+                    )
                 };
-                let active: bool = sqlx::query_scalar(query)
+                let active: bool = query
                     .bind(tenant)
                     .bind(value)
                     .fetch_one(&mut **tx)
