@@ -208,9 +208,20 @@ async fn batched_balances_equal_the_per_employee_balance() {
                     leave::balances::get(&leave, &caller, *id, Some(CivilDate::from_naive(as_of)))
                         .await
                         .unwrap();
+                // The list adds the leave-year breakdown and the tiers left (T-0252 S4); the batch does not.
+                let old_items: Vec<_> = old
+                    .items
+                    .iter()
+                    .cloned()
+                    .map(|mut one| {
+                        one.breakdown = None;
+                        one.tiers_left = None;
+                        one
+                    })
+                    .collect();
                 assert_eq!(
                     batched.get(id),
-                    Some(&old.items),
+                    Some(&old_items),
                     "employee {index}, as of {as_of}, cap {cap:?}"
                 );
                 forfeits += old.items.iter().filter(|b| b.forfeited_x100 > 0).count();
