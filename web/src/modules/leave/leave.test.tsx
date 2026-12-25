@@ -216,7 +216,7 @@ describe('Leave types and holidays', () => {
   it('shows the law parameters and saves a new type version', async () => {
     const { client, db } = mockApi();
     const { user } = renderScreen(<LeaveAdminPage />, { client, locale: 'en' });
-    const table = await screen.findByRole('table', { name: 'Leave types' });
+    const table = await screen.findByRole('table', { name: 'Labour law types' });
     expect(within(table).getByText('21 days a year, then 30 after 5 years')).toBeInTheDocument();
     expect(within(table).getByText('30 days at 100% pay · 60 days at 75% pay · 30 days at 0% pay')).toBeInTheDocument();
     await user.click(within(table).getByRole('button', { name: 'New version: Annual leave' }));

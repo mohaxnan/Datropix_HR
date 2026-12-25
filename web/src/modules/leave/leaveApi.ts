@@ -4,6 +4,7 @@ import type {
   HolidayInput,
   LeaveRequestInput,
   LeaveStatus,
+  LeaveTypeCreateInput,
   LeaveTypeVersionInput,
 } from './leaveTypes';
 
@@ -19,6 +20,8 @@ export const LEAVE_PAGE_SIZE = 50;
 export const leaveApi = {
   me: (client: ApiClient) => client.GET('/v1/leave/me'),
   listTypes: (client: ApiClient) => client.GET('/v1/leave/types'),
+  /** T-0248: the company's own leave type (needs `leave.manage`); 409 `code` DUPLICATE. */
+  createType: (client: ApiClient, body: LeaveTypeCreateInput) => client.POST('/v1/leave/types', { body }),
   createTypeVersion: (client: ApiClient, code: string, body: LeaveTypeVersionInput) =>
     client.POST('/v1/leave/types/{leave_type_code}/versions', { params: { path: { leave_type_code: code } }, body }),
   balances: (client: ApiClient, employeeId: string, asOf?: string) =>

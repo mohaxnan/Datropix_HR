@@ -11,6 +11,8 @@ import type {
   LeaveRequest,
   LeaveRequestInput,
   LeaveType,
+  LeaveTypeCreateInput,
+  LeaveTypeFloor,
   LeaveTypeVersionInput,
 } from '@/modules/leave/leaveTypes';
 import { LEAVE_APPROVAL_TYPE_CODE } from '@/modules/leave/leaveTypes';
@@ -56,8 +58,33 @@ export interface LeaveDb {
   seq: number;
 }
 
-function type(code: string, name_ar: string, name_en: string, extra: Partial<LeaveType>): LeaveType {
+/** The law's minimum of a statutory type (T-0178 R9): in this mock, the seeded version is the law. */
+function floorOf(leaveType: LeaveType): LeaveTypeFloor {
   return {
+    balance_rule: leaveType.balance_rule,
+    day_count: leaveType.day_count,
+    annual_days: leaveType.annual_days,
+    annual_days_after: leaveType.annual_days_after,
+    threshold_years: leaveType.threshold_years,
+    pay_tiers: leaveType.pay_tiers,
+    pay_bp: leaveType.pay_bp,
+    min_days: leaveType.min_days,
+    max_days: leaveType.max_days,
+    min_service_days: leaveType.min_service_days,
+    gender: leaveType.gender,
+    // Art. 117: a sick leave may ask for a paper from the first day.
+    paper_after_days: leaveType.code === 'SICK' ? 0 : null,
+    event_window_days: leaveType.event_window_days ?? null,
+    min_notice_days: leaveType.min_notice_days ?? 0,
+    private: leaveType.private ?? false,
+    event_rule: leaveType.event_rule ?? 'NONE',
+    self_service: leaveType.self_service ?? true,
+    max_days_per_year_allowed: leaveType.code === 'UNPAID',
+  };
+}
+
+function type(code: string, name_ar: string, name_en: string, extra: Partial<LeaveType>): LeaveType {
+  const made: LeaveType = {
     id: uuid('50000000', code.length * 7 + code.charCodeAt(0)),
     code,
     effective_from: '2020-01-01',
@@ -76,14 +103,25 @@ function type(code: string, name_ar: string, name_en: string, extra: Partial<Lea
     once_per_employment: false,
     min_service_days: 0,
     gender: null,
+    origin: 'STATUTORY',
+    event_rule: 'NONE',
+    event_window_days: null,
+    self_service: true,
+    private: false,
+    min_notice_days: 0,
+    law_ref: null,
+    max_days_per_year: null,
+    audience: null,
     ...extra,
   };
+  return made.origin === 'COMPANY' ? { ...made, floor: null } : { ...made, floor: extra.floor ?? floorOf(made) };
 }
 
 export function defaultLeaveTypes(): LeaveType[] {
   return [
-    type('ANNUAL', 'إجازة سنوية', 'Annual leave', { balance_rule: 'ACCRUAL', annual_days: 21, annual_days_after: 30, threshold_years: 5 }),
+    type('ANNUAL', 'إجازة سنوية', 'Annual leave', { balance_rule: 'ACCRUAL', annual_days: 21, annual_days_after: 30, threshold_years: 5, law_ref: 'Art. 109' }),
     type('SICK', 'إجازة مرضية', 'Sick leave', {
+      law_ref: 'Art. 117',
       balance_rule: 'SICK_TIERS',
       day_count: 'CALENDAR',
       pay_tiers: [
@@ -93,13 +131,54 @@ export function defaultLeaveTypes(): LeaveType[] {
       ],
       max_days: 120,
     }),
-    type('MARRIAGE', 'إجازة زواج', 'Marriage leave', { max_days: 5, once_per_employment: true }),
-    type('BEREAVEMENT', 'إجازة وفاة', 'Bereavement leave', { max_days: 5 }),
-    type('PATERNITY', 'إجازة مولود', 'Paternity leave', { max_days: 3, gender: 'MALE' }),
-    type('HAJJ', 'إجازة حج', 'Hajj leave', { day_count: 'CALENDAR', min_days: 10, max_days: 15, once_per_employment: true, min_service_days: 730 }),
-    type('EXAM', 'إجازة امتحان', 'Exam leave', {}),
-    type('UNPAID', 'إجازة بدون أجر', 'Unpaid leave', { day_count: 'CALENDAR', pay_bp: 0 }),
+    type('MARRIAGE', 'إجازة زواج', 'Marriage leave', { max_days: 5, once_per_employment: true, event_rule: 'OPTIONAL', law_ref: 'Art. 113' }),
+    type('BEREAVEMENT', 'إجازة وفاة', 'Bereavement leave', { max_days: 5, event_rule: 'REQUIRED', law_ref: 'Art. 113' }),
+    type('PATERNITY', 'إجازة مولود', 'Paternity leave', { max_days: 3, gender: 'MALE', event_rule: 'REQUIRED', law_ref: 'Art. 113' }),
+    type('HAJJ', 'إجازة حج', 'Hajj leave', { day_count: 'CALENDAR', min_days: 10, max_days: 15, once_per_employment: true, min_service_days: 730, law_ref: 'Art. 114' }),
+    type('EXAM', 'إجازة امتحان', 'Exam leave', { event_rule: 'OPTIONAL', law_ref: 'Art. 115' }),
+    type('UNPAID', 'إجازة بدون أجر', 'Unpaid leave', { day_count: 'CALENDAR', pay_bp: 0, law_ref: 'Art. 116' }),
   ];
+}
+
+/** A company's own type (T-0248): asked for by employees with 6 months of service, at most 10 days a request, 15 a year. */
+export function companyLeaveType(): LeaveType {
+  return type('co_training', 'إجازة تدريب', 'Training leave', {
+    origin: 'COMPANY',
+    effective_from: '2026-01-01',
+    max_days: 10,
+    max_days_per_year: 15,
+    audience: { min_service_months: 6 },
+  });
+}
+
+/** Where a statutory version gives less than its law (backend `law::below_floor`), by contract field. */
+function belowFloor(floor: LeaveTypeFloor, version: LeaveType): string[] {
+  const atLeast = (own: number | null | undefined, law: number | null) => own === null || own === undefined || (law !== null && own >= law);
+  const fields: string[] = [];
+  if (!version.enabled) fields.push('enabled');
+  if (version.balance_rule !== floor.balance_rule) fields.push('balance_rule');
+  if (floor.day_count === 'WORKING' && version.day_count === 'CALENDAR') fields.push('day_count');
+  if (floor.annual_days !== null && version.annual_days !== null && version.annual_days < floor.annual_days) fields.push('annual_days');
+  if (floor.annual_days_after !== null && version.annual_days_after !== null && version.annual_days_after < floor.annual_days_after) fields.push('annual_days_after');
+  if (floor.threshold_years !== null && version.threshold_years !== null && version.threshold_years > floor.threshold_years) fields.push('threshold_years');
+  if (version.pay_bp < floor.pay_bp) fields.push('pay_bp');
+  if ((version.min_days ?? 1) > (floor.min_days ?? 1)) fields.push('min_days');
+  if (!atLeast(version.max_days, floor.max_days)) fields.push('max_days');
+  if (version.min_service_days > floor.min_service_days) fields.push('min_service_days');
+  if (version.gender && version.gender !== floor.gender) fields.push('gender');
+  if (!atLeast(version.paper_after_days, floor.paper_after_days)) fields.push('paper_after_days');
+  if (floor.private && !version.private) fields.push('private');
+  if (floor.event_rule === 'REQUIRED' && version.event_rule !== 'REQUIRED') fields.push('event_rule');
+  if (!floor.self_service && version.self_service) fields.push('self_service');
+  if (version.max_days_per_year !== null && version.max_days_per_year !== undefined && !floor.max_days_per_year_allowed) fields.push('max_days_per_year');
+  return fields;
+}
+
+/** An audience that names nobody and no rule is "every active employee": stored as null, like the server. */
+function narrowAudience(audience: LeaveType['audience']): LeaveType['audience'] {
+  if (!audience) return null;
+  const lists = [audience.legal_entity_ids, audience.org_unit_ids, audience.role_codes, audience.group_ids, audience.include, audience.exclude];
+  return lists.some((list) => (list?.length ?? 0) > 0) || audience.min_service_months ? audience : null;
 }
 
 function holiday(n: number, date: string, code: string, ar: string, en: string): Holiday {
@@ -114,6 +193,7 @@ export function createLeaveDb({
   opensPapers = false,
   today = todayCivilDate(),
   withRequests = true,
+  withCompanyType = false,
 }: {
   employees?: Employee[];
   me?: string | null;
@@ -122,11 +202,13 @@ export function createLeaveDb({
   opensPapers?: boolean;
   today?: string;
   withRequests?: boolean;
+  /** Seeds the company's own type `co_training` (T-0248). */
+  withCompanyType?: boolean;
 } = {}): LeaveDb {
   const db: LeaveDb = {
     employees,
     me,
-    types: defaultLeaveTypes(),
+    types: withCompanyType ? [...defaultLeaveTypes(), companyLeaveType()] : defaultLeaveTypes(),
     holidays: [
       holiday(1, '2026-02-22', 'FOUNDING_DAY', 'يوم التأسيس', 'Founding Day'),
       holiday(2, '2026-03-20', 'EID_AL_FITR', 'عيد الفطر', 'Eid al-Fitr'),
@@ -443,11 +525,42 @@ export function createLeaveHandlers(db: LeaveDb = createLeaveDb()): RequestHandl
       const codes = [...new Set(db.types.map((t) => t.code))];
       return HttpResponse.json({ items: codes.map((code) => ({ ...findType(db, code), paper_choice_open: !!db.asksPaper && code === 'SICK' && typeof findType(db, code).paper_after_days !== 'number' })) });
     }),
+    http.post('*/v1/leave/types', ({ request }) =>
+      guard(async () => {
+        const body = (await request.json()) as LeaveTypeCreateInput;
+        const problems = [
+          ...(/^co_[a-z0-9_]{1,27}$/.test(body.code) ? [] : [{ field: 'code', code: 'INVALID_VALUE' }]),
+          ...(body.pay_bp === 0 || body.pay_bp === 10000 ? [] : [{ field: 'pay_bp', code: 'INVALID_VALUE' }]),
+        ];
+        if (problems.length > 0) throw new MockError(400, 'VALIDATION_FAILED', problems);
+        if (db.types.some((t) => t.code === body.code)) throw conflict('code', 'DUPLICATE');
+        db.seq += 1;
+        const created = type(body.code, body.name_ar, body.name_en, {
+          id: uuid('50000000', 2000 + db.seq),
+          origin: 'COMPANY',
+          effective_from: body.effective_from,
+          day_count: body.day_count,
+          pay_bp: body.pay_bp,
+          max_days: body.max_days ?? null,
+          max_days_per_year: body.max_days_per_year ?? null,
+          once_per_employment: body.once_per_employment,
+          min_service_days: body.min_service_days,
+          event_rule: body.event_rule,
+          paper_after_days: body.paper_after_days ?? null,
+          private: body.private,
+          self_service: body.self_service,
+          audience: narrowAudience(body.audience),
+        });
+        db.types.push(created);
+        return HttpResponse.json(created, { status: 201 });
+      }),
+    ),
     http.post('*/v1/leave/types/:code/versions', ({ request, params }) =>
       guard(async () => {
         const current = findType(db, String(params.code));
         const body = (await request.json()) as LeaveTypeVersionInput;
         if (body.effective_from <= current.effective_from) throw invalid('effective_from', 'OUT_OF_RANGE');
+        if (current.origin !== 'COMPANY' && body.audience) throw invalid('audience', 'NOT_ALLOWED');
         db.seq += 1;
         const created: LeaveType = {
           ...current,
@@ -462,7 +575,10 @@ export function createLeaveHandlers(db: LeaveDb = createLeaveDb()): RequestHandl
           max_days: body.max_days ?? null,
           gender: body.gender ?? null,
           paper_after_days: body.paper_after_days ?? null,
+          audience: body.audience === undefined ? (current.audience ?? null) : narrowAudience(body.audience),
         };
+        const below = current.floor ? belowFloor(current.floor, created) : [];
+        if (below.length > 0) throw new MockError(400, 'VALIDATION_FAILED', below.map((field) => ({ field, code: 'BELOW_STATUTORY_MINIMUM' })));
         db.types.push(created);
         return HttpResponse.json(created, { status: 201 });
       }),

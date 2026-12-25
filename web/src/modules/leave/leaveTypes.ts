@@ -3,6 +3,12 @@ import type { Schemas } from '@datropix/api-client';
 /** Leave shapes — the T-0118 contract (`contracts/openapi.yaml`, generated client). */
 export type LeaveType = Schemas['LeaveType'];
 export type LeaveTypeVersionInput = Schemas['LeaveTypeVersionInput'];
+/** T-0248: the company's own type (version 1), the law's minimum of a statutory one, who may ask. */
+export type LeaveTypeCreateInput = Schemas['LeaveTypeCreateInput'];
+export type LeaveTypeFloor = Schemas['LeaveTypeFloor'];
+export type LeaveOrigin = Schemas['LeaveOrigin'];
+export type EventRule = Schemas['EventRule'];
+export type LeaveAudience = Schemas['Audience'];
 export type LeaveBalance = Schemas['LeaveBalance'];
 export type BalanceList = Schemas['BalanceList'];
 export type BalanceAdjustmentInput = Schemas['BalanceAdjustmentInput'];
@@ -25,6 +31,7 @@ export type PayTier = Schemas['PayTier'];
 export const LEAVE_STATUSES: readonly LeaveStatus[] = ['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'];
 export const BALANCE_RULES: readonly BalanceRule[] = ['ACCRUAL', 'SICK_TIERS', 'NONE'];
 export const DAY_COUNTS: readonly DayCount[] = ['WORKING', 'CALENDAR'];
+export const EVENT_RULES: readonly EventRule[] = ['NONE', 'OPTIONAL', 'REQUIRED'];
 
 /** The approvals request type every leave request runs through (backend `leave::APPROVAL_TYPE_CODE`). */
 export const LEAVE_APPROVAL_TYPE_CODE = 'leave';
