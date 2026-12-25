@@ -341,6 +341,174 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/leave/employees/{employee_id}/entitlements:
+    get:
+      tags: [ leave ]
+      operationId: listEmployeeLeaveEntitlements
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "The employee's annual entitlement: today's and its dated history."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmployeeEntitlementList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags: [ leave ]
+      operationId: assignEmployeeLeaveEntitlement
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmployeeEntitlementInput"
+        required: true
+      responses:
+        "200":
+          description: The employee's annual entitlement after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmployeeEntitlementList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/leave/entitlements:
+    get:
+      tags: [ leave ]
+      operationId: listLeaveEntitlements
+      responses:
+        "200":
+          description: The company's annual leave entitlements.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LeaveEntitlementList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags: [ leave ]
+      operationId: createLeaveEntitlement
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LeaveEntitlementInput"
+        required: true
+      responses:
+        "201":
+          description: The new entitlement.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LeaveEntitlement"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/leave/entitlements/{entitlement_id}:
+    put:
+      tags: [ leave ]
+      operationId: updateLeaveEntitlement
+      parameters:
+        - name: entitlement_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LeaveEntitlementInput"
+        required: true
+      responses:
+        "200":
+          description: The entitlement as changed (no employee changes until assigned or recalculated).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LeaveEntitlement"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/leave/entitlement-recalculations/preview:
+    post:
+      tags: [ leave ]
+      operationId: previewLeaveEntitlementRecalculation
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LeaveEntitlementRecalculationInput"
+        required: true
+      responses:
+        "200":
+          description: What a recalculation would change; nothing stored.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LeaveEntitlementRecalculation"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/leave/entitlement-recalculations:
+    post:
+      tags: [ leave ]
+      operationId: recalculateLeaveEntitlements
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LeaveEntitlementRecalculationInput"
+        required: true
+      responses:
+        "200":
+          description: The changes written, one audit line each.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LeaveEntitlementRecalculation"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/leave/holidays:
     get:
       tags: [ leave ]
@@ -17364,6 +17532,272 @@ components:
           description: |-
             The company's carry-over cap (setting `leave.annual_carry_over_max_days`): at the end of every
             service year whatever is held above it is lost.
+    LeaveEntitlementUpgrade:
+      type: object
+      description: "An upgrade by service: from the `after_years` anniversary of the hire date on, `days_per_year`."
+      required: [ after_years, days_per_year ]
+      properties:
+        after_years:
+          type: integer
+          format: int32
+          description: 1–50 years of service.
+        days_per_year:
+          type: integer
+          format: int32
+          description: |-
+            Days a year from then on: more than the entitlement's own, at most 366, and at least 30 when `after_years` is
+            5 or more (Art. 109).
+        audience:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Audience"
+          description: |-
+            Who of the holders gets it (ids and codes only); null = every holder. Read when an employee's entitlement is
+            written (assign, recalculate).
+      additionalProperties: false
+    LeaveEntitlement:
+      type: object
+      description: One entitlement of the company's list.
+      required: [ id, name_ar, name_en, days_per_year, upgrade, is_default, active, holder_count ]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name_ar:
+          type: string
+        name_en:
+          type: string
+        days_per_year:
+          type: integer
+          format: int32
+          description: 21–366.
+        upgrade:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/LeaveEntitlementUpgrade"
+        is_default:
+          type: boolean
+          description: The entitlement a recalculation gives an employee who has none.
+        active:
+          type: boolean
+          description: "false = no longer offered: not assigned any more, and a recalculation moves its holders to the default."
+        holder_count:
+          type: integer
+          format: int64
+          description: Employees who hold it today.
+    LeaveEntitlementList:
+      type: object
+      required: [ items ]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/LeaveEntitlement"
+          description: By days a year, then by English name.
+    LeaveEntitlementInput:
+      type: object
+      description: |-
+        A new entitlement, or every field of one being changed. 400 `days_per_year` BELOW_STATUTORY_MINIMUM (fewer than 21)
+        or OUT_OF_RANGE; `upgrade.after_years` OUT_OF_RANGE; `upgrade.days_per_year` OUT_OF_RANGE,
+        BELOW_STATUTORY_MINIMUM (fewer than 30 from 5 years on) or NOT_MORE_THAN_DAYS_PER_YEAR; `upgrade.audience.<field>`
+        for a bad rule, NOT_FOUND for an unknown role or group; `is_default` INACTIVE; `name_ar` / `name_en` INVALID_VALUE.
+      required: [ name_ar, name_en, days_per_year ]
+      properties:
+        name_ar:
+          type: string
+          description: 1–100 characters (trimmed).
+        name_en:
+          type: string
+          description: 1–100 characters (trimmed).
+        days_per_year:
+          type: integer
+          format: int32
+          description: "21–366 (fewer than 21: `BELOW_STATUTORY_MINIMUM`)."
+        upgrade:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/LeaveEntitlementUpgrade"
+        is_default:
+          type: boolean
+          description: true makes it the default (the previous default stops being one). Needs `active`.
+        active:
+          type: boolean
+          description: Default true.
+      additionalProperties: false
+    EntitlementSource:
+      type: string
+      description: How an employee's entitlement row was written.
+      enum:
+        - ASSIGNED
+        - RECALCULATED
+    EmployeeEntitlement:
+      type: object
+      description: The entitlement an employee holds from `effective_from` on, with the terms copied when it was written.
+      required: [ id, entitlement_id, name_ar, name_en, effective_from, days_per_year, upgrade_after_years, upgrade_days, source, written_at ]
+      properties:
+        id:
+          type: string
+          format: uuid
+        entitlement_id:
+          type: string
+          format: uuid
+        name_ar:
+          type: string
+          description: The entitlement's name today.
+        name_en:
+          type: string
+        effective_from:
+          $ref: "#/components/schemas/CivilDate"
+        days_per_year:
+          type: integer
+          format: int32
+        upgrade_after_years:
+          type: [ integer, "null" ]
+          format: int32
+          description: The upgrade by service, when it applied to the employee as written.
+        upgrade_days:
+          type: [ integer, "null" ]
+          format: int32
+        source:
+          $ref: "#/components/schemas/EntitlementSource"
+        written_at:
+          $ref: "#/components/schemas/Timestamp"
+    EmployeeEntitlementList:
+      type: object
+      required: [ employee_id, days_per_year_today, current, items ]
+      properties:
+        employee_id:
+          type: string
+          format: uuid
+        days_per_year_today:
+          type: [ integer, "null" ]
+          format: int32
+          description: |-
+            The annual days a year the employee earns today, the legal floor included; null without an annual leave type
+            in force.
+        current:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmployeeEntitlement"
+          description: The row in force today; null when none is (he earns by the annual type version).
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/EmployeeEntitlement"
+          description: "Every row, newest date first: the history."
+    EmployeeEntitlementInput:
+      type: object
+      description: |-
+        Give an employee an entitlement from a date on. 400 `entitlement_id` NOT_FOUND, INACTIVE or BELOW_STATUTORY_MINIMUM
+        (fewer days than the law gives for his service on that date); `effective_from` BEFORE_HIRE_DATE.
+      required: [ entitlement_id, effective_from ]
+      properties:
+        entitlement_id:
+          type: string
+          format: uuid
+          description: An active entitlement of the list.
+        effective_from:
+          $ref: "#/components/schemas/CivilDate"
+      additionalProperties: false
+    LeaveEntitlementRecalculationInput:
+      type: object
+      description: What to recalculate.
+      properties:
+        employee_id:
+          type: [ string, "null" ]
+          format: uuid
+          description: One employee; omit for every active employee of the company.
+        effective_from:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+          description: "The day the new terms start (for an employee hired later: his hire date); default today (Saudi time)."
+        as_of:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+          description: The day the balances before and after are compared on; default the later of today and `effective_from`.
+      additionalProperties: false
+    EntitlementTerms:
+      type: object
+      description: The terms of an entitlement as an employee holds them.
+      required: [ entitlement_id, days_per_year, upgrade_after_years, upgrade_days ]
+      properties:
+        entitlement_id:
+          type: string
+          format: uuid
+        days_per_year:
+          type: integer
+          format: int32
+        upgrade_after_years:
+          type: [ integer, "null" ]
+          format: int32
+        upgrade_days:
+          type: [ integer, "null" ]
+          format: int32
+    LeaveEntitlementChange:
+      type: object
+      description: One employee whose terms change.
+      required: [ employee_id, before, after, name_ar, name_en, effective_from, available_before_x100, available_after_x100 ]
+      properties:
+        employee_id:
+          type: string
+          format: uuid
+        before:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EntitlementTerms"
+          description: The terms in force on the start day; null = none (the annual type version).
+        after:
+          $ref: "#/components/schemas/EntitlementTerms"
+        name_ar:
+          type: string
+          description: The entitlement's names (of `after`).
+        name_en:
+          type: string
+        effective_from:
+          $ref: "#/components/schemas/CivilDate"
+        available_before_x100:
+          type: integer
+          format: int64
+          description: The available annual balance on `as_of`, hundredths of a day.
+        available_after_x100:
+          type: integer
+          format: int64
+    LeaveEntitlementRefusal:
+      type: object
+      description: One employee left as he is.
+      required: [ employee_id, code ]
+      properties:
+        employee_id:
+          type: string
+          format: uuid
+        code:
+          type: string
+          description: "`BELOW_STATUTORY_MINIMUM`: the terms give fewer days than the law on the start day."
+    LeaveEntitlementRecalculation:
+      type: object
+      required: [ written, effective_from, as_of, changes, refused, unchanged_count ]
+      properties:
+        written:
+          type: boolean
+          description: false = a preview, nothing stored.
+        effective_from:
+          $ref: "#/components/schemas/CivilDate"
+        as_of:
+          $ref: "#/components/schemas/CivilDate"
+        changes:
+          type: array
+          items:
+            $ref: "#/components/schemas/LeaveEntitlementChange"
+        refused:
+          type: array
+          items:
+            $ref: "#/components/schemas/LeaveEntitlementRefusal"
+        unchanged_count:
+          type: integer
+          format: int64
+          description: Employees whose terms are already current, or who have no entitlement and the company no default.
     LeaveNotCountedReason:
       type: string
       description: CARRY_OVER_CAP = lost at past service-year ends above the company's carry-over cap.

@@ -12,6 +12,10 @@ use kernel::{CivilDate, PageRequest, SystemClock};
 use leave::Leave;
 use leave::balances::{BalanceAdjustmentInput, BalanceList, LeaveBalance};
 use leave::cancel::{CancelLeaveInput, LeaveCancellationPreview};
+use leave::entitlements::{
+    EmployeeEntitlementInput, EmployeeEntitlementList, LeaveEntitlement, LeaveEntitlementInput,
+    LeaveEntitlementList, LeaveEntitlementRecalculation, LeaveEntitlementRecalculationInput,
+};
 use leave::holidays::{Holiday, HolidayInput, HolidayList};
 use leave::requests::{
     DayCountResult, LeaveRequest, LeaveRequestInput, LeaveRequestPage, LeaveStatus, MyLeave,
@@ -55,6 +59,12 @@ pub struct HolidayPath {
 #[into_params(parameter_in = Path)]
 pub struct LeaveEmployeePath {
     pub employee_id: Uuid,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct LeaveEntitlementPath {
+    pub entitlement_id: Uuid,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -299,6 +309,169 @@ pub async fn adjust_leave_balance(
     let caller = caller(&state, principal);
     Ok(ApiJson(
         leave::balances::adjust(&module(&state), &caller, &meta, path.employee_id, &input).await?,
+    ))
+}
+
+// --- entitlements (T-0252 S1) ---------------------------------------------------------------------
+
+#[utoipa::path(
+    get,
+    path = "/v1/leave/entitlements",
+    tag = "leave",
+    operation_id = "listLeaveEntitlements",
+    responses(
+        (status = 200, description = "The company's annual leave entitlements.", body = LeaveEntitlementList),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_leave_entitlements(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+) -> Result<ApiJson<LeaveEntitlementList>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        leave::entitlements::list(&module(&state), &caller).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/leave/entitlements",
+    tag = "leave",
+    operation_id = "createLeaveEntitlement",
+    request_body = LeaveEntitlementInput,
+    responses(
+        (status = 201, description = "The new entitlement.", body = LeaveEntitlement),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn create_leave_entitlement(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiJson(input): ApiJson<LeaveEntitlementInput>,
+) -> Result<(StatusCode, ApiJson<LeaveEntitlement>), ApiError> {
+    let caller = caller(&state, principal);
+    let created = leave::entitlements::create(&module(&state), &caller, &meta, &input).await?;
+    Ok((StatusCode::CREATED, ApiJson(created)))
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/leave/entitlements/{entitlement_id}",
+    tag = "leave",
+    operation_id = "updateLeaveEntitlement",
+    params(LeaveEntitlementPath),
+    request_body = LeaveEntitlementInput,
+    responses(
+        (status = 200, description = "The entitlement as changed (no employee changes until assigned or recalculated).", body = LeaveEntitlement),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn update_leave_entitlement(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<LeaveEntitlementPath>,
+    ApiJson(input): ApiJson<LeaveEntitlementInput>,
+) -> Result<ApiJson<LeaveEntitlement>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        leave::entitlements::update(&module(&state), &caller, &meta, path.entitlement_id, &input)
+            .await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/leave/employees/{employee_id}/entitlements",
+    tag = "leave",
+    operation_id = "listEmployeeLeaveEntitlements",
+    params(LeaveEmployeePath),
+    responses(
+        (status = 200, description = "The employee's annual entitlement: today's and its dated history.", body = EmployeeEntitlementList),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_employee_leave_entitlements(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<LeaveEmployeePath>,
+) -> Result<ApiJson<EmployeeEntitlementList>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        leave::entitlements::of_employee(&module(&state), &caller, path.employee_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/leave/employees/{employee_id}/entitlements",
+    tag = "leave",
+    operation_id = "assignEmployeeLeaveEntitlement",
+    params(LeaveEmployeePath),
+    request_body = EmployeeEntitlementInput,
+    responses(
+        (status = 200, description = "The employee's annual entitlement after the change.", body = EmployeeEntitlementList),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn assign_employee_leave_entitlement(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<LeaveEmployeePath>,
+    ApiJson(input): ApiJson<EmployeeEntitlementInput>,
+) -> Result<ApiJson<EmployeeEntitlementList>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        leave::entitlements::assign(&module(&state), &caller, &meta, path.employee_id, &input)
+            .await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/leave/entitlement-recalculations/preview",
+    tag = "leave",
+    operation_id = "previewLeaveEntitlementRecalculation",
+    request_body = LeaveEntitlementRecalculationInput,
+    responses(
+        (status = 200, description = "What a recalculation would change; nothing stored.", body = LeaveEntitlementRecalculation),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn preview_leave_entitlement_recalculation(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiJson(input): ApiJson<LeaveEntitlementRecalculationInput>,
+) -> Result<ApiJson<LeaveEntitlementRecalculation>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        leave::entitlements::preview(&module(&state), &caller, &input).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/leave/entitlement-recalculations",
+    tag = "leave",
+    operation_id = "recalculateLeaveEntitlements",
+    request_body = LeaveEntitlementRecalculationInput,
+    responses(
+        (status = 200, description = "The changes written, one audit line each.", body = LeaveEntitlementRecalculation),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn recalculate_leave_entitlements(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiJson(input): ApiJson<LeaveEntitlementRecalculationInput>,
+) -> Result<ApiJson<LeaveEntitlementRecalculation>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        leave::entitlements::recalculate(&module(&state), &caller, &meta, &input).await?,
     ))
 }
 

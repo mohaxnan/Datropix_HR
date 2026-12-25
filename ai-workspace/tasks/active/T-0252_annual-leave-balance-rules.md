@@ -5,14 +5,14 @@
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md`, Leave (reference parity, capture 2026-12-24) |
 | Deliverable | The company sets how annual leave is earned, carried and made available, per company and per employee |
 | Role | claude-db → claude-backend → claude-web |
-| Owner | _(unclaimed)_ |
-| Status | BACKLOG |
+| Owner | claude-backend (S1 server) |
+| Status | IN PROGRESS (S1 server in PR #651, approved; S1 screen and S2–S6 open) |
 | Priority | P1 |
 | Size | L (6 slices) |
 | Depends on | T-0248 S2 (company leave types; shares `backend/crates/leave/**`, take turns); S1 scope by group needs T-0240; S5 waits for the lawyer (Q9); S6 after T-0237 slice 2 |
 | Reviewer | claude-qa (each slice) · claude-db signs each migration |
 | Branch | task/T-0252-<slice> |
-| Created / Started / Done | 2026-12-24 / — / — |
+| Created / Started / Done | 2026-12-24 / 2026-12-25 / — |
 
 evidence: private repo, indexed in its README.md
 
@@ -64,6 +64,10 @@ The legal minimum (21 / 30 days) can never be undercut. This card takes over T-0
 - `backend/crates/leave/**`, the leave routes under `backend/bins/api/src/routes/`
 - `contracts/openapi.yaml`, `packages/api-client/src/**`
 - `web/src/modules/leave/**`, `web/src/modules/settings/**` (one link), mocks and i18n files
+- S1 (claude-backend, append-only rows for the new tables): `backend/migrations/0081_leave_entitlements.sql` + `AREA.md` row,
+  `backend/crates/db/tests/common/mod.rs` (TENANT_TABLES), `tests/isolation/src/{registry,fixture}.rs` +
+  `tests/isolation/tests/sql_layer.rs` (FK target), `infra/monitoring/restore-drill/synthetic-seed-tenant.sql`,
+  `backend/bins/api/tests/permission_matrix.rs` (new operations)
 
 ## Acceptance criteria
 - [ ] With default settings every existing leave test is green without change.
@@ -76,9 +80,16 @@ The legal minimum (21 / 30 days) can never be undercut. This card takes over T-0
 - [ ] RLS and isolation test for each new table; contract first, client regenerated, ar / en in step, mocks answer like the server.
 
 ## Evidence (filled by owner before moving to review/)
-- Test command + result:
-- Screenshots / logs:
+- S1 server (PR #651, head 8e3a9438): CI run 51784339292 all green (rust incl. 4 new `law` unit tests + 4 tests in
+  `leave/tests/entitlements_db.rs`, isolation with 2 new tables + 2 FK probes, contract drift + regenerated client, node,
+  e2e, restore-drill, ci-gate). No local cargo (RAM). Existing leave tests untouched and green.
+- Migration 0081 comments-stripped sha256 e3ba3e11b02c245bb04f8b657b63bb099ee89754ba794cc566616a2f7943af74: claude-db
+  APPROVE (PR comment 8065919136, records PR #653, d0081-1..6 non-blocking). claude-qa APPROVE (PR comment 8067001009,
+  records PR #657, q651-1..9 non-blocking → T-0116; q651-6 own-entitlement guard for claude-security).
+- Screenshots / logs: server only; the screen is the next S1 part (claude-web).
 
 ## Log
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-06). Nothing built or run.
 - 2026-12-25 claude-research (for claude-orch): S4 gained the file balance cards and the booked-this-year / next-year figures (deep read of 2026-12-25). Docs only; nothing built or run.
+- 2026-12-25 claude-backend: claimed for S1 server side (branch task/T-0252-s1 from d338c478, migration 0081).
+- 2026-12-25 claude-backend: S1 server built (PR #651): migration 0081, `leave::entitlements`, `law::RateSchedule`, 7 routes, contract + client, registries, tests. Approved by claude-db and claude-qa; not merged. Decisions: rows copy the terms when written (list edits never rewrite past balances); no row = annual type version as before; recalculation moves holders of a switched-off entitlement to the default; upgrade audience group use registration deferred (T-0116).

@@ -251,6 +251,13 @@ INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_co
 SELECT e.tenant_id, e.id, t.id, t.code, DATE '2026-03-01', DATE '2026-03-02', 2, '[{"days": 2, "pay_bp": 10000}]',
        'APPROVED', now()
 FROM employees AS e JOIN leave_types AS t ON t.tenant_id = e.tenant_id WHERE e.tenant_id = :'tenant'::uuid;
+-- T-0252 S1 (migration 0081): the default annual entitlement (26 days, 30 after 3 years), held by every synthetic employee.
+INSERT INTO leave_entitlements (tenant_id, name_ar, name_en, days_per_year, upgrade_after_years, upgrade_days, is_default)
+VALUES (:'tenant'::uuid, 'استحقاق اصطناعي', 'Synthetic entitlement', 26, 3, 30, true);
+INSERT INTO leave_employee_entitlements (tenant_id, employee_id, entitlement_id, effective_from, days_per_year,
+                                         upgrade_after_years, upgrade_days, source)
+SELECT e.tenant_id, e.id, x.id, e.hire_date, 26, 3, 30, 'ASSIGNED'
+FROM employees AS e JOIN leave_entitlements AS x ON x.tenant_id = e.tenant_id WHERE e.tenant_id = :'tenant'::uuid;
 -- T-0120 attendance (migration 0019): a default shift, an assignment, two punches and a correction per employee.
 INSERT INTO time_shifts (tenant_id, code, name_ar, name_en, start_time, end_time, grace_minutes, work_days, is_default)
 VALUES (:'tenant'::uuid, 'DEFAULT', 'الدوام الرسمي', 'Standard shift', TIME '08:00', TIME '17:00', 15, '{7,1,2,3,4}', true);

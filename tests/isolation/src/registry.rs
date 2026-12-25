@@ -376,6 +376,24 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT tenant_id, id, 'annual', 100 FROM e"
         ),
     },
+    // T-0252 S1 (0081): an entitlement, and a new employee holding it (both in the same statement).
+    TenantTable {
+        name: "public.leave_entitlements",
+        insert: with_params!(
+            "INSERT INTO leave_entitlements (tenant_id, name_ar, name_en, days_per_year) \
+             SELECT tenant_id, 'استحقاق', left(marker || ' ' || tag, 100), 21 FROM p"
+        ),
+    },
+    TenantTable {
+        name: "public.leave_employee_entitlements",
+        insert: with_params!(
+            employee_cte!(),
+            ", x AS (INSERT INTO leave_entitlements (tenant_id, name_ar, name_en, days_per_year) \
+                 SELECT tenant_id, 'استحقاق', left(marker || ' ' || tag, 100), 21 FROM p RETURNING tenant_id, id) \
+             INSERT INTO leave_employee_entitlements (tenant_id, employee_id, entitlement_id, effective_from, \
+             days_per_year, source) SELECT e.tenant_id, e.id, x.id, DATE '2026-01-01', 21, 'ASSIGNED' FROM e, x"
+        ),
+    },
     TenantTable {
         name: "public.leave_holidays",
         insert: with_params!(
@@ -1443,6 +1461,8 @@ pub enum FkTarget {
     Objection,
     /// T-0242 S3: a bound phone of B's employee.
     TimeDevice,
+    /// T-0252 S1: an annual leave entitlement of B.
+    LeaveEntitlement,
 }
 
 /// I-SQL-7: one probe per foreign key between two tenant tables. Run as a runtime role inside tenant
@@ -1593,6 +1613,23 @@ pub const FK_PROBES: &[FkProbe] = &[
                     family_name_en, nationality, gender, hire_date, legal_entity_id, membership_id) \
                     SELECT $2, 'probe', 'أ', 'ب', 'A', 'B', 'SAU', 'MALE', DATE '2026-01-01', id, $1::uuid \
                     FROM legal_entities WHERE tenant_id = $2 LIMIT 1",
+    },
+    // T-0252 S1 (0081): an employee's entitlement names an employee and an entitlement of the same company.
+    FkProbe {
+        constraint: "public.leave_employee_entitlements.leave_employee_entitlements_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO leave_employee_entitlements (tenant_id, employee_id, entitlement_id, effective_from, \
+                    days_per_year, source) \
+                    SELECT $2, $1::uuid, x.id, DATE '2026-02-01', 21, 'ASSIGNED' FROM leave_entitlements x \
+                    WHERE x.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.leave_employee_entitlements.leave_employee_entitlements_entitlement_fk",
+        target: FkTarget::LeaveEntitlement,
+        statement: "INSERT INTO leave_employee_entitlements (tenant_id, employee_id, entitlement_id, effective_from, \
+                    days_per_year, source) \
+                    SELECT $2, e.id, $1::uuid, DATE '2026-02-01', 21, 'ASSIGNED' FROM employees e \
+                    WHERE e.tenant_id = $2 LIMIT 1",
     },
     FkProbe {
         constraint: "public.leave_balances.leave_balances_employee_fk",

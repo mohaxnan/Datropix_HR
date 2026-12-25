@@ -1322,3 +1322,4 @@
 - 2026-12-25 T-0248 S2b (PR #631): a cross-crate "who uses this group" port can be a process registry (`people::groups::uses::register`)
   wired in api + worker main.rs, so the ~15 `people::Ctx` literals stay untouched; reviewers asked for a registration guard (s631-5).
   An eligibility verdict on behalf of someone leaks group membership: check read rights before the verdict (s631-1).
+- 2026-12-25 T-0252 S1 (PR #651): a dated per-employee rate is a `law::RateSchedule` (pieces of days-a-year); copy terms into the dated row at write time so list edits never rewrite history. sqlx 0.9 needs SqlSafeStr: build column lists with a `macro_rules!` + `concat!`, never `format!`. clippy type_complexity hits 6-tuples in `query_as`: alias them. Grant app_worker the same column rights as app_user on leave tables, else the isolation FK probes get 42501 instead of 23503.

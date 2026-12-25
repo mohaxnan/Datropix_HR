@@ -257,6 +257,17 @@ fn people_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(leave::delete_holiday))
         .routes(routes!(leave::list_leave_balances))
         .routes(routes!(leave::adjust_leave_balance))
+        .routes(routes!(
+            leave::list_leave_entitlements,
+            leave::create_leave_entitlement
+        ))
+        .routes(routes!(leave::update_leave_entitlement))
+        .routes(routes!(
+            leave::list_employee_leave_entitlements,
+            leave::assign_employee_leave_entitlement
+        ))
+        .routes(routes!(leave::preview_leave_entitlement_recalculation))
+        .routes(routes!(leave::recalculate_leave_entitlements))
         .routes(routes!(leave::get_my_leave))
         .routes(routes!(leave::count_leave_days))
         .routes(routes!(

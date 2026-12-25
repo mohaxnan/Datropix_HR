@@ -10,6 +10,7 @@ requests that run through the `approvals` engine. Migration `0017_leave.sql`.
 | `types` | the company's leave types; a law change = a new version row (`effective_from`) |
 | `holidays` | public holidays (seeded; add / delete) |
 | `balances` | accrued / adjustments / used / pending / available, hundredths of a day; opening-balance adjustments |
+| `entitlements` | the company's annual entitlements (days a year, upgrade by service for all or an audience, one default) and the one each employee holds from a date on; recalculate with a preview (T-0252 S1, migration 0081) |
 | `requests` | submit (leave row + approvals request in ONE transaction), get, list, day count, `me` |
 | `tiers` | the leaves with pay tiers as stored, and the sick year of a day; the only reader of them (T-0228) |
 | `decision` | worker job `leave.request.decided`, subscribed to `request.approved/rejected/cancelled`: status + `used` (idempotent) |
@@ -41,6 +42,17 @@ requests that run through the `approvals` engine. Migration `0017_leave.sql`.
 - Taking back (T-0221, `leave.type.manage`, never one's own): APPROVED → CANCELLED with who, when and why (migration 0048);
   `used_x100` gets its days back, all else is computed from APPROVED requests. Refused when a day is in a LOCKED pay run:
   the port `cancel::PayRuns`, implemented by payroll; a composition root that forgets it gets an error, never a cancel.
+- Annual entitlement per employee (T-0252 S1, migration 0081): the company's list `leave_entitlements` (21–366 days a year,
+  optional upgrade by service from the N-th anniversary of the hire date, for every holder or for an `approvals` audience;
+  at most one default; never below Art. 109: 21 days, and 30 from an upgrade at 5 years or later) and the dated rows
+  `leave_employee_entitlements` with the terms COPIED when written (the upgrade only when its audience admitted him then),
+  so a change of the list never rewrites a past balance. The annual balance earns, from each row's date on, its days a year
+  raised to the law's 21 / 30 for the service on that day (`law::RateSchedule`); before the first row, or without one, by the
+  type version as before. Assign (`leave.type.manage` on the employee; `BELOW_STATUTORY_MINIMUM` when the terms are below the
+  law on the date) and recalculate (one employee, or everyone with company-wide `leave.type.manage`): every employee moves to
+  the current terms of his entitlement, or of the default when he has none or his is switched off; the preview lists every
+  change with the available annual balance before and after; recalculating computes the same again and stores it, one audit line each.
+  Not yet: a group an upgrade audience names is not registered as a group use (T-0116).
 - Sick year (T-0228, Art. 117): 12 months from the first sick day; the next starts with the first sick day after it. `law::tier_days` gives every
   sick day its year and place, out of ALL leaves since the first one: never read them with a date limit. Balance, request and payroll use it.
 - Weekend = company setting `work.weekend_days` (tenancy); WORKING types skip weekend days and holidays.

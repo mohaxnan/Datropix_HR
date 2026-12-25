@@ -6,6 +6,9 @@
 //!
 //! `used` of ACCRUAL types is the stored total of APPROVED requests (written by the decision job),
 //! `pending` is computed from PENDING requests.
+//!
+//! The annual type earns by the employee's entitlement rows from their dates on (T-0252 S1, [`crate::entitlements`]),
+//! never below the law; before the first row, or without one, by the type version as before.
 
 use access::Caller;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
@@ -17,7 +20,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::law::{self, BalanceRule};
+use crate::law::{self, BalanceRule, HeldEntitlement, RateSchedule};
+use crate::payroll::ANNUAL_TYPE_CODE;
 use crate::privacy::PrivateLeave;
 use crate::tiers::{self, DaysOff, StoredLeave, YearUse};
 use crate::types::{LeaveType, current_versions};
@@ -245,18 +249,16 @@ pub(crate) async fn balance_of(
     let (entitled, adjustment, used, pending, forfeited) = match leave_type.balance_rule {
         BalanceRule::Accrual => {
             let until = employee.end_date.map_or(as_of, |end| end.min(as_of));
-            let accrual = law::Accrual {
-                per_year: leave_type.annual_days.unwrap_or_default(),
-                per_year_after: leave_type.annual_days_after.unwrap_or_default(),
-                threshold_years: leave_type.threshold_years.unwrap_or(1),
+            let held = if leave_type.code == ANNUAL_TYPE_CODE {
+                crate::entitlements::held_of(tx, &[employee.id])
+                    .await?
+                    .remove(&employee.id)
+                    .unwrap_or_default()
+            } else {
+                Vec::new()
             };
-            let accrued = law::accrued_x100(
-                employee.hire_date,
-                until,
-                accrual.per_year,
-                accrual.per_year_after,
-                accrual.threshold_years,
-            );
+            let schedule = schedule_of(employee, leave_type, &held);
+            let accrued = schedule.accrued_x100(employee.hire_date, until);
             let stored: Option<(i64, i64)> = sqlx::query_as(
                 "SELECT adjustment_x100, used_x100 FROM leave_balances \
                  WHERE tenant_id = $1 AND employee_id = $2 AND leave_type_code = $3",
@@ -270,7 +272,7 @@ pub(crate) async fn balance_of(
             let (adjustment, used) = stored.unwrap_or_default();
             let pending = pending_days(tx, employee.id, &leave_type.code).await?;
             let (forfeited, cap) =
-                forfeited_of(tx, employee, &leave_type.code, until, accrual).await?;
+                forfeited_of(tx, employee, &leave_type.code, until, &schedule).await?;
             cap_days = cap;
             (accrued, adjustment, used, pending * 100, forfeited)
         }
@@ -315,7 +317,7 @@ async fn forfeited_of(
     employee: &EmployeeFacts,
     code: &str,
     until: NaiveDate,
-    accrual: law::Accrual,
+    schedule: &RateSchedule,
 ) -> Result<(i64, i32), AppError> {
     let settings = tenancy::current_settings(tx).await?;
     let cap_days = i32::try_from(settings.annual_carry_over_max_days).unwrap_or(i32::MAX);
@@ -347,10 +349,10 @@ async fn forfeited_of(
     let (adjustment, used) = stored.unwrap_or_default();
     let explained: i64 = approved.iter().map(|(_, days)| days * 100).sum();
     let opening = adjustment - (used - explained).max(0);
-    let forfeited = law::forfeited_x100(
+    let forfeited = law::forfeited_by_schedule_x100(
         employee.hire_date,
         until,
-        accrual,
+        schedule,
         i64::from(settings.annual_carry_over_max_days) * 100,
         opening,
         &approved,
@@ -374,6 +376,24 @@ pub(crate) async fn balances_of(
     employees: &[EmployeeFacts],
     types: &[LeaveType],
     as_of: NaiveDate,
+) -> Result<std::collections::HashMap<Uuid, Vec<LeaveBalance>>, AppError> {
+    let held = if types.iter().any(|t| t.code == ANNUAL_TYPE_CODE) {
+        let ids: Vec<Uuid> = employees.iter().map(|e| e.id).collect();
+        crate::entitlements::held_of(tx, &ids).await?
+    } else {
+        std::collections::HashMap::new()
+    };
+    balances_with(tx, employees, types, as_of, &held).await
+}
+
+/// [`balances_of`] with the annual entitlement rows given (`held`, per employee; none = the type version): the
+/// recalculation compares the balances before and after its changes with it (T-0252 S1).
+pub(crate) async fn balances_with(
+    tx: &mut TenantTx,
+    employees: &[EmployeeFacts],
+    types: &[LeaveType],
+    as_of: NaiveDate,
+    held: &std::collections::HashMap<Uuid, Vec<HeldEntitlement>>,
 ) -> Result<std::collections::HashMap<Uuid, Vec<LeaveBalance>>, AppError> {
     use std::collections::HashMap;
 
@@ -445,7 +465,9 @@ pub(crate) async fn balances_of(
         tiered.entry(key).or_default().push(one);
     }
     let none: Vec<DayRow<'_>> = Vec::new();
+    let no_rows: Vec<HeldEntitlement> = Vec::new();
     for employee in employees {
+        let rows_held = held.get(&employee.id).unwrap_or(&no_rows);
         let mut items = Vec::with_capacity(types.len());
         for leave_type in types {
             let rows = by_key
@@ -465,6 +487,7 @@ pub(crate) async fn balances_of(
                 rows,
                 year,
                 carry_over_max_days,
+                rows_held,
             ));
         }
         out.insert(employee.id, items);
@@ -474,7 +497,8 @@ pub(crate) async fn balances_of(
 
 /// [`balance_of`] over rows already read: `stored` = (adjustment, used) of `leave_balances`,
 /// `rows` = (status, start, days) of the employee's PENDING / APPROVED requests of the type, `year` = his
-/// sick year when the type has tiers.
+/// sick year when the type has tiers, `held` = his annual entitlement rows (read for the annual type only).
+#[allow(clippy::too_many_arguments)]
 fn balance_from_rows(
     employee: &EmployeeFacts,
     leave_type: &LeaveType,
@@ -483,24 +507,20 @@ fn balance_from_rows(
     rows: &[(&str, NaiveDate, i64)],
     year: YearUse,
     carry_over_max_days: Option<u32>,
+    held: &[HeldEntitlement],
 ) -> LeaveBalance {
     let mut cap_days = 0;
     let mut sick_year = None;
     let (entitled, adjustment, used, pending, forfeited) = match leave_type.balance_rule {
         BalanceRule::Accrual => {
             let until = employee.end_date.map_or(as_of, |end| end.min(as_of));
-            let accrual = law::Accrual {
-                per_year: leave_type.annual_days.unwrap_or_default(),
-                per_year_after: leave_type.annual_days_after.unwrap_or_default(),
-                threshold_years: leave_type.threshold_years.unwrap_or(1),
+            let held: &[HeldEntitlement] = if leave_type.code == ANNUAL_TYPE_CODE {
+                held
+            } else {
+                &[]
             };
-            let accrued = law::accrued_x100(
-                employee.hire_date,
-                until,
-                accrual.per_year,
-                accrual.per_year_after,
-                accrual.threshold_years,
-            );
+            let schedule = schedule_of(employee, leave_type, held);
+            let accrued = schedule.accrued_x100(employee.hire_date, until);
             let (adjustment, used) = stored.unwrap_or_default();
             let pending: i64 = rows
                 .iter()
@@ -517,10 +537,10 @@ fn balance_from_rows(
                 .collect();
             let explained: i64 = approved.iter().map(|(_, days)| days * 100).sum();
             let opening = adjustment - (used - explained).max(0);
-            let forfeited = law::forfeited_x100(
+            let forfeited = law::forfeited_by_schedule_x100(
                 employee.hire_date,
                 until,
-                accrual,
+                &schedule,
                 i64::from(max_days) * 100,
                 opening,
                 &approved,
@@ -564,4 +584,23 @@ async fn pending_days(tx: &mut TenantTx, employee_id: Uuid, code: &str) -> Resul
     .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("sum pending leave days"))
+}
+
+/// The accrual terms of an ACCRUAL type version.
+pub(crate) fn accrual_of(leave_type: &LeaveType) -> law::Accrual {
+    law::Accrual {
+        per_year: leave_type.annual_days.unwrap_or_default(),
+        per_year_after: leave_type.annual_days_after.unwrap_or_default(),
+        threshold_years: leave_type.threshold_years.unwrap_or(1),
+    }
+}
+
+/// The days a year the employee earns on every day of his service: his entitlement rows (`held`, the annual type
+/// only), else the type version.
+fn schedule_of(
+    employee: &EmployeeFacts,
+    leave_type: &LeaveType,
+    held: &[HeldEntitlement],
+) -> RateSchedule {
+    RateSchedule::of_entitlements(employee.hire_date, accrual_of(leave_type), held)
 }

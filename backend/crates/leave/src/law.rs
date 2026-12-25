@@ -978,15 +978,26 @@ pub fn forfeited_x100(
     opening_x100: i64,
     approved: &[(NaiveDate, i64)],
 ) -> i64 {
-    let accrued_to = |date: NaiveDate| {
-        accrued_x100(
-            hire_date,
-            date,
-            accrual.per_year,
-            accrual.per_year_after,
-            accrual.threshold_years,
-        )
-    };
+    forfeited_by_schedule_x100(
+        hire_date,
+        until,
+        &RateSchedule::of_accrual(hire_date, accrual),
+        cap_x100,
+        opening_x100,
+        approved,
+    )
+}
+
+/// [`forfeited_x100`] with the days earned read from a [`RateSchedule`] (T-0252 S1: the entitlement per employee).
+pub fn forfeited_by_schedule_x100(
+    hire_date: NaiveDate,
+    until: NaiveDate,
+    schedule: &RateSchedule,
+    cap_x100: i64,
+    opening_x100: i64,
+    approved: &[(NaiveDate, i64)],
+) -> i64 {
+    let accrued_to = |date: NaiveDate| schedule.accrued_x100(hire_date, date);
     let mut held = opening_x100;
     let mut forfeited = 0;
     let mut year_start = hire_date;
@@ -1013,12 +1024,293 @@ pub fn forfeited_x100(
     forfeited
 }
 
+/// The anniversary `years` after `hire_date` (`NaiveDate::MAX` when out of range or negative).
+fn anniversary(hire_date: NaiveDate, years: i32) -> NaiveDate {
+    u32::try_from(years)
+        .ok()
+        .and_then(|years| hire_date.checked_add_months(Months::new(years.saturating_mul(12))))
+        .unwrap_or(NaiveDate::MAX)
+}
+
+/// The annual leave the law gives (Art. 109): 21 days a year, 30 from the fifth anniversary of the hire date on. Read
+/// from the statutory default of `annual`, so the floor and the seeded type can never disagree.
+pub fn annual_floor() -> Accrual {
+    let (per_year, per_year_after, threshold_years) = statutory("annual")
+        .and_then(|annual| annual.accrual)
+        .unwrap_or((21, 30, 5));
+    Accrual {
+        per_year,
+        per_year_after,
+        threshold_years,
+    }
+}
+
+/// The days a year an accrual gives on `day` of the service that started on `hire_date`.
+pub fn accrual_rate_on(hire_date: NaiveDate, accrual: Accrual, day: NaiveDate) -> i32 {
+    if day >= anniversary(hire_date, accrual.threshold_years) {
+        accrual.per_year_after
+    } else {
+        accrual.per_year
+    }
+}
+
+/// The annual entitlement an employee holds from `from` on (T-0252 S1): a number of days a year, raised to
+/// `upgrade_days` from the `upgrade_after_years` anniversary of the hire date on, when the company's upgrade by service
+/// applies to him.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HeldEntitlement {
+    pub from: NaiveDate,
+    pub days_per_year: i32,
+    /// (after years, days a year).
+    pub upgrade: Option<(i32, i32)>,
+}
+
+impl HeldEntitlement {
+    /// The days a year this entitlement gives on `day`, before the legal floor.
+    pub fn days_on(&self, hire_date: NaiveDate, day: NaiveDate) -> i32 {
+        match self.upgrade {
+            Some((years, days)) if day >= anniversary(hire_date, years) => days,
+            _ => self.days_per_year,
+        }
+    }
+
+    /// Below the law on `day` (Art. 109): fewer days a year than the floor gives for the service on that day.
+    pub fn below_floor_on(&self, hire_date: NaiveDate, day: NaiveDate) -> bool {
+        self.days_on(hire_date, day) < accrual_rate_on(hire_date, annual_floor(), day)
+    }
+}
+
+/// The days a year earned on every day of a service (T-0252 S1): `pieces[i].1` from `pieces[i].0` up to the next piece,
+/// the first piece starting on the hire date. Sorted by date, one piece per date.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RateSchedule {
+    pieces: Vec<(NaiveDate, i32)>,
+}
+
+impl RateSchedule {
+    /// One accrual of a type version: `per_year` until the threshold anniversary, `per_year_after` from it on.
+    pub fn of_accrual(hire_date: NaiveDate, accrual: Accrual) -> Self {
+        let mut pieces = vec![(hire_date, accrual.per_year)];
+        let from = anniversary(hire_date, accrual.threshold_years);
+        if from != NaiveDate::MAX {
+            pieces.push((from.max(hire_date), accrual.per_year_after));
+        }
+        RateSchedule::normalized(pieces)
+    }
+
+    /// The annual leave of an employee with his entitlements (`held`, any order): before the first one (or with none)
+    /// the type version (`type_accrual`), as before T-0252; from an entitlement on its days a year, never fewer than the
+    /// law gives for the service on that day ([`annual_floor`]). An entitlement dated before the hire date counts from
+    /// the hire date; of two on the same day the later in `held` wins.
+    pub fn of_entitlements(
+        hire_date: NaiveDate,
+        type_accrual: Accrual,
+        held: &[HeldEntitlement],
+    ) -> Self {
+        if held.is_empty() {
+            return RateSchedule::of_accrual(hire_date, type_accrual);
+        }
+        let floor = annual_floor();
+        let mut held: Vec<HeldEntitlement> = held
+            .iter()
+            .map(|one| HeldEntitlement {
+                from: one.from.max(hire_date),
+                ..*one
+            })
+            .collect();
+        held.sort_by_key(|one| one.from);
+        let mut breaks = vec![
+            hire_date,
+            anniversary(hire_date, type_accrual.threshold_years),
+            anniversary(hire_date, floor.threshold_years),
+        ];
+        for one in &held {
+            breaks.push(one.from);
+            if let Some((years, _)) = one.upgrade {
+                breaks.push(anniversary(hire_date, years));
+            }
+        }
+        breaks.retain(|day| *day != NaiveDate::MAX && *day >= hire_date);
+        breaks.sort_unstable();
+        breaks.dedup();
+        let pieces = breaks
+            .into_iter()
+            .map(|day| {
+                let rate = match held.iter().rev().find(|one| one.from <= day) {
+                    None => accrual_rate_on(hire_date, type_accrual, day),
+                    Some(one) => one
+                        .days_on(hire_date, day)
+                        .max(accrual_rate_on(hire_date, floor, day)),
+                };
+                (day, rate)
+            })
+            .collect();
+        RateSchedule::normalized(pieces)
+    }
+
+    /// Sorted, one piece per date (the last one given wins), neighbours with the same rate merged.
+    fn normalized(mut pieces: Vec<(NaiveDate, i32)>) -> Self {
+        pieces.sort_by_key(|(day, _)| *day);
+        let mut out: Vec<(NaiveDate, i32)> = Vec::with_capacity(pieces.len());
+        for (day, rate) in pieces {
+            match out.last_mut() {
+                Some(last) if last.0 == day => last.1 = rate,
+                _ => out.push((day, rate)),
+            }
+        }
+        out.dedup_by(|next, previous| next.1 == previous.1);
+        RateSchedule { pieces: out }
+    }
+
+    /// The days a year earned on `day` (0 before the first piece).
+    pub fn rate_on(&self, day: NaiveDate) -> i32 {
+        self.pieces
+            .iter()
+            .rev()
+            .find(|(from, _)| *from <= day)
+            .map_or(0, |(_, rate)| *rate)
+    }
+
+    /// Days earned (hundredths) from `hire_date` up to `as_of`, exclusive, as [`accrued_x100`] counts them: every
+    /// day of service at its rate / 365, one integer floor at the end. For [`RateSchedule::of_accrual`] the result
+    /// equals [`accrued_x100`].
+    pub fn accrued_x100(&self, hire_date: NaiveDate, as_of: NaiveDate) -> i64 {
+        let mut numerator = 0i64;
+        for (i, (from, rate)) in self.pieces.iter().enumerate() {
+            let to = self.pieces.get(i + 1).map_or(as_of, |(next, _)| *next);
+            let start = (*from).max(hire_date);
+            let end = to.min(as_of);
+            let days = (end - start).num_days().max(0);
+            numerator += days * i64::from(*rate) * 100;
+        }
+        numerator / DAYS_PER_YEAR
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn date(y: i32, m: u32, d: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(y, m, d).unwrap()
+    }
+
+    #[test]
+    fn a_schedule_of_one_accrual_counts_as_before() {
+        let hire = date(2019, 3, 17);
+        let accrual = Accrual {
+            per_year: 21,
+            per_year_after: 30,
+            threshold_years: 5,
+        };
+        let schedule = RateSchedule::of_accrual(hire, accrual);
+        for as_of in [
+            date(2019, 3, 17),
+            date(2019, 1, 1),
+            date(2020, 3, 17),
+            date(2024, 3, 16),
+            date(2024, 3, 17),
+            date(2024, 3, 18),
+            date(2031, 7, 1),
+        ] {
+            assert_eq!(
+                schedule.accrued_x100(hire, as_of),
+                accrued_x100(hire, as_of, 21, 30, 5),
+                "{as_of}"
+            );
+        }
+        // Without entitlements, the employee schedule is the type's.
+        assert_eq!(RateSchedule::of_entitlements(hire, accrual, &[]), schedule);
+    }
+
+    #[test]
+    fn an_entitlement_counts_from_its_date_and_never_below_the_law() {
+        let hire = date(2020, 1, 1);
+        let law = annual_floor();
+        assert_eq!(
+            (law.per_year, law.per_year_after, law.threshold_years),
+            (21, 30, 5)
+        );
+        // 26 days from 2022-01-01; the law's 30 from the fifth anniversary (2025-01-01) on.
+        let held = [HeldEntitlement {
+            from: date(2022, 1, 1),
+            days_per_year: 26,
+            upgrade: None,
+        }];
+        let schedule = RateSchedule::of_entitlements(hire, law, &held);
+        assert_eq!(schedule.rate_on(date(2021, 6, 1)), 21);
+        assert_eq!(schedule.rate_on(date(2022, 1, 1)), 26);
+        assert_eq!(schedule.rate_on(date(2024, 12, 31)), 26);
+        assert_eq!(schedule.rate_on(date(2025, 1, 1)), 30);
+        let first = (date(2022, 1, 1) - hire).num_days();
+        let second = (date(2023, 1, 1) - date(2022, 1, 1)).num_days();
+        assert_eq!(
+            schedule.accrued_x100(hire, date(2023, 1, 1)),
+            (first * 2100 + second * 2600) / 365
+        );
+        // Dated before the hire date: from the hire date.
+        let early = [HeldEntitlement {
+            from: date(2010, 1, 1),
+            days_per_year: 26,
+            upgrade: None,
+        }];
+        assert_eq!(
+            RateSchedule::of_entitlements(hire, law, &early).rate_on(hire),
+            26
+        );
+    }
+
+    #[test]
+    fn the_upgrade_by_service_starts_on_its_anniversary() {
+        let hire = date(2020, 1, 1);
+        let held = [HeldEntitlement {
+            from: hire,
+            days_per_year: 21,
+            upgrade: Some((3, 30)),
+        }];
+        let schedule = RateSchedule::of_entitlements(hire, annual_floor(), &held);
+        assert_eq!(schedule.rate_on(date(2022, 12, 31)), 21);
+        assert_eq!(schedule.rate_on(date(2023, 1, 1)), 30);
+        assert!(!held[0].below_floor_on(hire, date(2026, 1, 1)));
+        // 26 without an upgrade is below the law after five years.
+        let plain = HeldEntitlement {
+            from: hire,
+            days_per_year: 26,
+            upgrade: None,
+        };
+        assert!(!plain.below_floor_on(hire, date(2024, 12, 31)));
+        assert!(plain.below_floor_on(hire, date(2025, 1, 1)));
+        // A later entitlement replaces an earlier one; same day: the last one given.
+        let two = [
+            plain,
+            HeldEntitlement {
+                from: date(2021, 1, 1),
+                days_per_year: 35,
+                upgrade: None,
+            },
+        ];
+        let schedule = RateSchedule::of_entitlements(hire, annual_floor(), &two);
+        assert_eq!(schedule.rate_on(date(2020, 6, 1)), 26);
+        assert_eq!(schedule.rate_on(date(2021, 6, 1)), 35);
+        assert_eq!(schedule.rate_on(date(2030, 6, 1)), 35);
+    }
+
+    #[test]
+    fn forfeiture_by_schedule_equals_the_type_accrual() {
+        let hire = date(2018, 5, 2);
+        let accrual = annual_floor();
+        let approved = [(date(2019, 7, 1), 10), (date(2023, 2, 1), 5)];
+        assert_eq!(
+            forfeited_by_schedule_x100(
+                hire,
+                date(2026, 12, 1),
+                &RateSchedule::of_accrual(hire, accrual),
+                1000,
+                500,
+                &approved
+            ),
+            forfeited_x100(hire, date(2026, 12, 1), accrual, 1000, 500, &approved)
+        );
     }
 
     #[test]

@@ -1978,6 +1978,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/leave/employees/{employee_id}/entitlements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listEmployeeLeaveEntitlements"];
+        put?: never;
+        post: operations["assignEmployeeLeaveEntitlement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/leave/entitlement-recalculations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["recalculateLeaveEntitlements"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/leave/entitlement-recalculations/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["previewLeaveEntitlementRecalculation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/leave/entitlements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listLeaveEntitlements"];
+        put?: never;
+        post: operations["createLeaveEntitlement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/leave/entitlements/{entitlement_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["updateLeaveEntitlement"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/leave/holidays": {
         parameters: {
             query?: never;
@@ -9511,6 +9591,54 @@ export interface components {
              */
             version: number;
         };
+        /** @description The entitlement an employee holds from `effective_from` on, with the terms copied when it was written. */
+        EmployeeEntitlement: {
+            /** Format: int32 */
+            days_per_year: number;
+            effective_from: components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            entitlement_id: string;
+            /** Format: uuid */
+            id: string;
+            /** @description The entitlement's name today. */
+            name_ar: string;
+            name_en: string;
+            source: components["schemas"]["EntitlementSource"];
+            /**
+             * Format: int32
+             * @description The upgrade by service, when it applied to the employee as written.
+             */
+            upgrade_after_years: number | null;
+            /** Format: int32 */
+            upgrade_days: number | null;
+            written_at: components["schemas"]["Timestamp"];
+        };
+        /**
+         * @description Give an employee an entitlement from a date on. 400 `entitlement_id` NOT_FOUND, INACTIVE or BELOW_STATUTORY_MINIMUM
+         *     (fewer days than the law gives for his service on that date); `effective_from` BEFORE_HIRE_DATE.
+         */
+        EmployeeEntitlementInput: {
+            effective_from: components["schemas"]["CivilDate"];
+            /**
+             * Format: uuid
+             * @description An active entitlement of the list.
+             */
+            entitlement_id: string;
+        };
+        EmployeeEntitlementList: {
+            /** @description The row in force today; null when none is (he earns by the annual type version). */
+            current: null | components["schemas"]["EmployeeEntitlement"];
+            /**
+             * Format: int32
+             * @description The annual days a year the employee earns today, the legal floor included; null without an annual leave type
+             *     in force.
+             */
+            days_per_year_today: number | null;
+            /** Format: uuid */
+            employee_id: string;
+            /** @description Every row, newest date first: the history. */
+            items: components["schemas"]["EmployeeEntitlement"][];
+        };
         /** @description Home data of an employee; every part may be unknown (null). */
         EmployeeHome: {
             home_country_address: null | components["schemas"]["HomeCountryAddress"];
@@ -9993,6 +10121,22 @@ export interface components {
          * @enum {string}
          */
         EndingKind: "IDENTITY_DOCUMENT" | "QUALIFICATION" | "CONTRACT_END" | "PROBATION_END";
+        /**
+         * @description How an employee's entitlement row was written.
+         * @enum {string}
+         */
+        EntitlementSource: "ASSIGNED" | "RECALCULATED";
+        /** @description The terms of an entitlement as an employee holds them. */
+        EntitlementTerms: {
+            /** Format: int32 */
+            days_per_year: number;
+            /** Format: uuid */
+            entitlement_id: string;
+            /** Format: int32 */
+            upgrade_after_years: number | null;
+            /** Format: int32 */
+            upgrade_days: number | null;
+        };
         /** @description What saving this file would do now. */
         EntryFileCheck: {
             /** Format: int64 */
@@ -11369,6 +11513,124 @@ export interface components {
          * @enum {string}
          */
         LeaveCancellationRefusal: "PAYROLL_LOCKED";
+        /** @description One entitlement of the company's list. */
+        LeaveEntitlement: {
+            /** @description false = no longer offered: not assigned any more, and a recalculation moves its holders to the default. */
+            active: boolean;
+            /**
+             * Format: int32
+             * @description 21–366.
+             */
+            days_per_year: number;
+            /**
+             * Format: int64
+             * @description Employees who hold it today.
+             */
+            holder_count: number;
+            /** Format: uuid */
+            id: string;
+            /** @description The entitlement a recalculation gives an employee who has none. */
+            is_default: boolean;
+            name_ar: string;
+            name_en: string;
+            upgrade: null | components["schemas"]["LeaveEntitlementUpgrade"];
+        };
+        /** @description One employee whose terms change. */
+        LeaveEntitlementChange: {
+            after: components["schemas"]["EntitlementTerms"];
+            /** Format: int64 */
+            available_after_x100: number;
+            /**
+             * Format: int64
+             * @description The available annual balance on `as_of`, hundredths of a day.
+             */
+            available_before_x100: number;
+            /** @description The terms in force on the start day; null = none (the annual type version). */
+            before: null | components["schemas"]["EntitlementTerms"];
+            effective_from: components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            employee_id: string;
+            /** @description The entitlement's names (of `after`). */
+            name_ar: string;
+            name_en: string;
+        };
+        /**
+         * @description A new entitlement, or every field of one being changed. 400 `days_per_year` BELOW_STATUTORY_MINIMUM (fewer than 21)
+         *     or OUT_OF_RANGE; `upgrade.after_years` OUT_OF_RANGE; `upgrade.days_per_year` OUT_OF_RANGE,
+         *     BELOW_STATUTORY_MINIMUM (fewer than 30 from 5 years on) or NOT_MORE_THAN_DAYS_PER_YEAR; `upgrade.audience.<field>`
+         *     for a bad rule, NOT_FOUND for an unknown role or group; `is_default` INACTIVE; `name_ar` / `name_en` INVALID_VALUE.
+         */
+        LeaveEntitlementInput: {
+            /** @description Default true. */
+            active?: boolean;
+            /**
+             * Format: int32
+             * @description 21–366 (fewer than 21: `BELOW_STATUTORY_MINIMUM`).
+             */
+            days_per_year: number;
+            /** @description true makes it the default (the previous default stops being one). Needs `active`. */
+            is_default?: boolean;
+            /** @description 1–100 characters (trimmed). */
+            name_ar: string;
+            /** @description 1–100 characters (trimmed). */
+            name_en: string;
+            upgrade?: null | components["schemas"]["LeaveEntitlementUpgrade"];
+        };
+        LeaveEntitlementList: {
+            /** @description By days a year, then by English name. */
+            items: components["schemas"]["LeaveEntitlement"][];
+        };
+        LeaveEntitlementRecalculation: {
+            as_of: components["schemas"]["CivilDate"];
+            changes: components["schemas"]["LeaveEntitlementChange"][];
+            effective_from: components["schemas"]["CivilDate"];
+            refused: components["schemas"]["LeaveEntitlementRefusal"][];
+            /**
+             * Format: int64
+             * @description Employees whose terms are already current, or who have no entitlement and the company no default.
+             */
+            unchanged_count: number;
+            /** @description false = a preview, nothing stored. */
+            written: boolean;
+        };
+        /** @description What to recalculate. */
+        LeaveEntitlementRecalculationInput: {
+            /** @description The day the balances before and after are compared on; default the later of today and `effective_from`. */
+            as_of?: null | components["schemas"]["CivilDate"];
+            /** @description The day the new terms start (for an employee hired later: his hire date); default today (Saudi time). */
+            effective_from?: null | components["schemas"]["CivilDate"];
+            /**
+             * Format: uuid
+             * @description One employee; omit for every active employee of the company.
+             */
+            employee_id?: string | null;
+        };
+        /** @description One employee left as he is. */
+        LeaveEntitlementRefusal: {
+            /** @description `BELOW_STATUTORY_MINIMUM`: the terms give fewer days than the law on the start day. */
+            code: string;
+            /** Format: uuid */
+            employee_id: string;
+        };
+        /** @description An upgrade by service: from the `after_years` anniversary of the hire date on, `days_per_year`. */
+        LeaveEntitlementUpgrade: {
+            /**
+             * Format: int32
+             * @description 1–50 years of service.
+             */
+            after_years: number;
+            /**
+             * @description Who of the holders gets it (ids and codes only); null = every holder. Read when an employee's entitlement is
+             *     written (assign, recalculate).
+             */
+            audience?: null | components["schemas"]["Audience"];
+            /**
+             * Format: int32
+             * @description Days a year from then on: more than the entitlement's own, at most 366, and at least 30 when `after_years` is
+             *     5 or more (Art. 109).
+             */
+            days_per_year: number;
+        };
         /** @description Days of a balance that are not counted, and why. */
         LeaveNotCounted: {
             /**
@@ -24170,6 +24432,235 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BalanceList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listEmployeeLeaveEntitlements: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The employee's annual entitlement: today's and its dated history. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeEntitlementList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    assignEmployeeLeaveEntitlement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmployeeEntitlementInput"];
+            };
+        };
+        responses: {
+            /** @description The employee's annual entitlement after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeEntitlementList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    recalculateLeaveEntitlements: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LeaveEntitlementRecalculationInput"];
+            };
+        };
+        responses: {
+            /** @description The changes written, one audit line each. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeaveEntitlementRecalculation"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    previewLeaveEntitlementRecalculation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LeaveEntitlementRecalculationInput"];
+            };
+        };
+        responses: {
+            /** @description What a recalculation would change; nothing stored. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeaveEntitlementRecalculation"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listLeaveEntitlements: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The company's annual leave entitlements. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeaveEntitlementList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createLeaveEntitlement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LeaveEntitlementInput"];
+            };
+        };
+        responses: {
+            /** @description The new entitlement. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeaveEntitlement"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateLeaveEntitlement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entitlement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LeaveEntitlementInput"];
+            };
+        };
+        responses: {
+            /** @description The entitlement as changed (no employee changes until assigned or recalculated). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeaveEntitlement"];
                 };
             };
             /** @description Any error, in the standard error format. */

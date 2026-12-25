@@ -657,6 +657,8 @@ struct LeaveIds {
     request: Uuid,
     /// T-0221: an approved leave to take back.
     approved: Uuid,
+    /// T-0252 S1: an annual entitlement of the company (the default).
+    entitlement: Uuid,
 }
 
 #[derive(Clone, Copy)]
@@ -4107,6 +4109,7 @@ fn employee_file_cases(fixture: &Fixture) -> Vec<Case> {
 fn leave_cases(fixture: &Fixture) -> Vec<Case> {
     let employee = fixture.employee_id;
     let (holiday, request) = (fixture.leave.holiday, fixture.leave.request);
+    let entitlement = fixture.leave.entitlement;
     let approved = fixture.leave.approved;
     let case = |method, template, uri: String, body, allowed| Case {
         method,
@@ -4183,6 +4186,57 @@ fn leave_cases(fixture: &Fixture) -> Vec<Case> {
             "/v1/leave/employees/{employee_id}/balance-adjustments",
             format!("/v1/leave/employees/{employee}/balance-adjustments"),
             Some(json!({"leave_type_code": "annual", "days_x100": 250})),
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/leave/entitlements",
+            "/v1/leave/entitlements".into(),
+            None,
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/leave/entitlements",
+            "/v1/leave/entitlements".into(),
+            Some(json!({"name_ar": "ثلاثون", "name_en": "Thirty", "days_per_year": 30})),
+            ADMINS,
+        ),
+        case(
+            "PUT",
+            "/v1/leave/entitlements/{entitlement_id}",
+            format!("/v1/leave/entitlements/{entitlement}"),
+            Some(
+                json!({"name_ar": "استحقاق", "name_en": "Matrix entitlement", "days_per_year": 26, "is_default": true}),
+            ),
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/leave/employees/{employee_id}/entitlements",
+            format!("/v1/leave/employees/{employee}/entitlements"),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/leave/employees/{employee_id}/entitlements",
+            format!("/v1/leave/employees/{employee}/entitlements"),
+            Some(json!({"entitlement_id": entitlement, "effective_from": "2027-01-01"})),
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/leave/entitlement-recalculations/preview",
+            "/v1/leave/entitlement-recalculations/preview".into(),
+            Some(json!({"employee_id": employee})),
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/leave/entitlement-recalculations",
+            "/v1/leave/entitlement-recalculations".into(),
+            Some(json!({"employee_id": employee})),
             ADMINS,
         ),
         case("GET", "/v1/leave/me", "/v1/leave/me".into(), None, EVERYONE),
@@ -5142,10 +5196,26 @@ async fn leave_ids(db: &TestDb, tenant: TenantContext, employee_id: Uuid) -> Lea
     .await
     .unwrap();
     tx.commit().await.unwrap();
+    let entitlement = leave::entitlements::create(
+        &module,
+        &as_owner,
+        &meta,
+        &leave::entitlements::LeaveEntitlementInput {
+            name_ar: "استحقاق".into(),
+            name_en: "Matrix entitlement".into(),
+            days_per_year: 26,
+            upgrade: None,
+            is_default: true,
+            active: true,
+        },
+    )
+    .await
+    .unwrap();
     LeaveIds {
         holiday: holiday.id,
         request: request.id,
         approved,
+        entitlement: entitlement.id,
     }
 }
 
@@ -5299,6 +5369,7 @@ fn the_matrix_lists_every_documented_operation() {
             holiday: Uuid::nil(),
             request: Uuid::nil(),
             approved: Uuid::nil(),
+            entitlement: Uuid::nil(),
         },
         time: TimeIds {
             shift: Uuid::nil(),
