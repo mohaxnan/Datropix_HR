@@ -290,10 +290,15 @@ pub async fn submit(
         }
     }
     // R11 (T-0248): who may ask for a company type, for herself and on her behalf alike.
-    if let Some(audience) = &leave_type.audience
-        && !crate::audience::admits(leave, &mut tx, audience, employee.id, leave.today()).await?
-    {
-        return Err(invalid("leave_type_code", "NOT_ELIGIBLE"));
+    if let Some(audience) = &leave_type.audience {
+        // On her behalf, NOT_ELIGIBLE would tell the sender whether she is in a group built on a personal field:
+        // he must be allowed to see who those groups admit first, one 403 for member and non-member alike (s631-1).
+        if on_behalf {
+            crate::audience::require_reader(leave, &mut tx, caller, audience).await?;
+        }
+        if !crate::audience::admits(leave, &mut tx, audience, employee.id, leave.today()).await? {
+            return Err(invalid("leave_type_code", "NOT_ELIGIBLE"));
+        }
     }
     check_employment(&employee, &leave_type, start, end)?;
     if !on_behalf

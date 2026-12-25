@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-backend
 
-> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-25 (T-0242 S3, PR #639)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0116 hardening batch, PR #646)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0130 notifications + alerts)
 
 ## 1. My area (what I own, what I must not touch)
@@ -12,6 +12,14 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-26 IN REVIEW T-0116 hardening batch PR #646 (branch hardening/T-0116-batch-2026-12-26, agent worktree, no
+  migration; claude-security APPROVE 8063971928, records PR #647). Fixed s639-3/d0080-1 (`devices::gate::still_active`,
+  FOR SHARE in the punch tx), s631-1 (`leave::audience::require_reader` before the on-behalf verdict), s631-2 (type list:
+  audience only to `leave.type.manage` company-wide, else null + `audience_hidden`), s631-4/d0077-3 (advisory lock class
+  0x1ea70002 on tenant+code in `create_type`). S3 merged (#639, 65368577), S2 merged (#636). LESSONS: a non-failing right
+  check = `caller.access.grants(tx, &caller.principal, P).await?.covers(&caller.principal, &Target::Tenant)`; FOR SHARE
+  needs UPDATE privilege on a column (app_user has it on time_devices); contract descriptions are ignored by the drift
+  check, `npm --prefix contracts/tools run generate` needs only node.
 - 2026-12-25 IN REVIEW T-0242 S3 PR #639 (branch task/T-0242-s3, agent worktree, migration 0080; claude-db sign-off +
   claude-security review pending). `attendance::devices::{gate,binding,manage}`, `api::middleware::device_gate` (layer
   between session and grant cache, allow-list DEVICE_GATE_ALLOWED), `routes/me_devices.rs`; binding decisions ride the

@@ -2,7 +2,7 @@
 //! change is a NEW version (a new row); a request is counted with the version in force on its
 //! start date and keeps a reference to it.
 
-use access::Caller;
+use access::{Caller, Target};
 use approvals::audience::Audience;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::NaiveDate;
@@ -23,6 +23,8 @@ pub const TYPE_VERSION_CREATE: Action = Action::new("leave.type.version_create")
 pub const TYPE_CREATE: Action = Action::new("leave.type.create");
 /// The detail code of a value below the statutory floor (T-0178 R9).
 pub const BELOW_STATUTORY_MINIMUM: &str = "BELOW_STATUTORY_MINIMUM";
+/// Advisory lock class of creating a company type, keyed by (tenant, code). Beside `requests::SUBMIT_LOCK_CLASS`.
+const CREATE_LOCK_CLASS: i32 = 0x1ea7_0002;
 
 macro_rules! type_columns {
     () => {
@@ -107,6 +109,11 @@ pub struct LeaveType {
     /// says who may take it). Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub audience: Option<Audience>,
+    /// true = the type has an audience this reader may not see: only a holder of `leave.type.manage` (whole company)
+    /// gets it, the others read `audience` null with this flag (hardening s631-2). An employee finds the types she may
+    /// ask for in `GET /v1/leave/me`. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub audience_hidden: bool,
     /// The law's minimum of a statutory type: a new version below it is refused with `BELOW_STATUTORY_MINIMUM` on the
     /// field. Null for a company type.
     #[cfg_attr(feature = "openapi", schema(required = false))]
@@ -336,7 +343,9 @@ impl Kept {
     }
 }
 
-/// Needs `leave.read` (any scope). The version of every type in force today, by code.
+/// Needs `leave.read` (any scope). The version of every type in force today, by code. The audience of a company type
+/// (its org units, roles, groups and named employees) only for a holder of `leave.type.manage` over the whole company;
+/// for any other reader it is null and `audience_hidden` is true (hardening s631-2).
 pub async fn list(leave: &Leave, caller: &Caller<'_>) -> Result<LeaveTypeList, AppError> {
     let mut tx = leave
         .database
@@ -346,8 +355,30 @@ pub async fn list(leave: &Leave, caller: &Caller<'_>) -> Result<LeaveTypeList, A
     ensure_setup(&mut tx).await?;
     let mut items = current_versions(&mut tx, leave.today()).await?;
     ask_for_the_paper_rule(&mut tx, &mut items).await?;
+    if !sees_audiences(&mut tx, caller).await? {
+        hide_audiences(&mut items);
+    }
     tx.commit().await?;
     Ok(LeaveTypeList { items })
+}
+
+/// May `caller` read the audiences of the company's types? Only with `leave.type.manage` over the whole company: the
+/// right that saves them.
+async fn sees_audiences(tx: &mut TenantTx, caller: &Caller<'_>) -> Result<bool, AppError> {
+    let grants = caller
+        .access
+        .grants(tx, &caller.principal, LEAVE_MANAGE)
+        .await?;
+    Ok(grants.covers(&caller.principal, &Target::Tenant))
+}
+
+/// Takes the audience off every type that has one and marks it [`LeaveType::audience_hidden`].
+fn hide_audiences(types: &mut [LeaveType]) {
+    for one in types {
+        if one.audience.take().is_some() {
+            one.audience_hidden = true;
+        }
+    }
 }
 
 /// Fills [`LeaveType::paper_choice_open`]. A company that existed before T-0229 is asked, never switched.
@@ -487,6 +518,15 @@ pub async fn create_type(
     if let Some(audience) = &kept.audience {
         crate::audience::check(leave, &mut tx, caller, audience).await?;
     }
+    // Two creates of one code at once: the second waits here and then finds the first (hardening s631-4 / d0077-3).
+    // A version row per start date leaves no unique key on the code alone, so the lock is the guard.
+    sqlx::query("SELECT pg_advisory_xact_lock($1, hashtext($2::uuid::text || ':' || $3::text))")
+        .bind(CREATE_LOCK_CLASS)
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(&input.code)
+        .execute(&mut *tx)
+        .await
+        .map_err(query_failed("lock leave type code"))?;
     let taken: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM leave_types WHERE tenant_id = $1 AND code = $2)",
     )
@@ -865,6 +905,7 @@ pub(crate) fn to_type(row: &sqlx::postgres::PgRow) -> Result<LeaveType, sqlx::Er
         gender: row.try_get("gender")?,
         paper_after_days: row.try_get("paper_after_days")?,
         paper_choice_open: false,
+        audience_hidden: false,
         origin,
         event_rule: EventRule::from_db(&event_rule).ok_or_else(|| decode("event rule"))?,
         event_window_days: row.try_get("event_window_days")?,
