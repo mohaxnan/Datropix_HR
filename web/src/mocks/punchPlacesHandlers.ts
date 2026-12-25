@@ -11,6 +11,10 @@ type WorkLocationFenceInput = Schemas['WorkLocationFenceInput'];
 type EffectivePunchPolicy = Schemas['EffectivePunchPolicy'];
 type AllowedPunchLocation = Schemas['AllowedPunchLocation'];
 type PunchSide = Schemas['PunchSide'];
+type PunchPosition = Schemas['PunchPosition'];
+type EmployeeDevice = Schemas['EmployeeDevice'];
+type Device = Schemas['Device'];
+type DeviceBindingMode = Schemas['DeviceBindingMode'];
 
 /**
  * The T-0242 S1 punch places API as the server answers it (same paths, shapes and refusals as the contract): fences on
@@ -20,10 +24,47 @@ export interface PunchPlacesDb {
   groups: PunchLocationGroup[];
   /** Employee id → his own location policy. */
   overrides: Map<string, { policy_id: string; version: number }>;
+  /** Punch id → its kept coordinates (T-0242 S2); a punch not here answers 404 (none kept, deleted or out of reach). */
+  positions: Map<string, PunchPosition>;
+  /** Punch ids whose position was read, in order: proves a read happens only on demand. */
+  positionReads: string[];
+  /** Employee id → his phones as HR sees them, newest first (T-0242 S3). */
+  devices: Map<string, EmployeeDevice[]>;
+  /** The company's `time.device_binding.mode` as the devices list reports it. */
+  bindingMode: DeviceBindingMode;
   seq: number;
 }
 
-export const createPunchPlacesDb = (): PunchPlacesDb => ({ groups: [], overrides: new Map(), seq: 0 });
+export const createPunchPlacesDb = (): PunchPlacesDb => ({
+  groups: [],
+  overrides: new Map(),
+  positions: new Map(),
+  positionReads: [],
+  devices: new Map(),
+  bindingMode: 'OFF',
+  seq: 0,
+});
+
+/** A phone row as a test or the demo wants it (no key, no hash: the server never answers them). */
+export function addDevice(db: PunchPlacesDb, employeeId: string, patch: Partial<Device> = {}, releaseReason: string | null = null): EmployeeDevice {
+  db.seq += 1;
+  const device: Device = {
+    id: uuid(0x900 + db.seq),
+    status: 'ACTIVE',
+    origin: 'FIRST_BIND',
+    platform: 'IOS',
+    label: 'iPhone 15',
+    requested_at: AT,
+    bound_at: AT,
+    last_seen_on: '2026-12-20',
+    ended_at: null,
+    approval_request_id: null,
+    ...patch,
+  };
+  const row: EmployeeDevice = { device, release_reason: releaseReason };
+  db.devices.set(employeeId, [row, ...(db.devices.get(employeeId) ?? [])]);
+  return row;
+}
 
 const AT = '2026-12-01T07:00:00Z';
 const uuid = (n: number) => `8d000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`;
@@ -246,6 +287,27 @@ export function createPunchPlacesHandlers({
       if (Number(new URL(request.url).searchParams.get('expected_version')) !== own.version) return conflict('expected_version', 'STALE_VERSION');
       db.overrides.delete(found.id);
       return HttpResponse.json(effective(found));
+    }),
+    http.get('*/v1/time/punches/:id/position', ({ params }) => {
+      db.positionReads.push(String(params.id));
+      const position = db.positions.get(String(params.id));
+      return position ? HttpResponse.json(position) : notFound();
+    }),
+    http.get('*/v1/time/employees/:id/devices', ({ params }) => {
+      const found = employee(params.id);
+      if (!found) return notFound();
+      return HttpResponse.json({ employee_id: found.id, mode: db.bindingMode, items: db.devices.get(found.id) ?? [] });
+    }),
+    http.post('*/v1/time/employees/:id/devices/:device/release', async ({ params, request }) => {
+      const found = employee(params.id);
+      const row = found ? db.devices.get(found.id)?.find((candidate) => candidate.device.id === params.device) : undefined;
+      if (!found || !row) return notFound();
+      const { reason } = (await request.json()) as { reason: string };
+      if (typeof reason !== 'string' || reason.length < 3 || reason.length > 300) return invalid('reason', 'INVALID_LENGTH');
+      if (row.device.status !== 'ACTIVE') return conflict('status', 'NOT_ACTIVE');
+      row.device = { ...row.device, status: 'RELEASED', ended_at: new Date().toISOString() };
+      row.release_reason = reason;
+      return HttpResponse.json(row.device);
     }),
   ];
 }

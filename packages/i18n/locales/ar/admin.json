@@ -315,6 +315,36 @@
       "time_overtime_time_off_valid_days": {
         "label": "صلاحية الإجازة البديلة عن العمل الإضافي بالأيام",
         "desc": "كم يومًا تبقى الإجازة التي تُعطى بدل أجر العمل الإضافي صالحة للاستخدام، من يوم العمل الإضافي. من 1 إلى 365، والافتراضي 90. يُحفظ الآن ولا يُطبَّق بعد: لا يُبنى رصيد هذه الإجازة حتى الآن، ويُصرف العمل الإضافي المعتمد مالًا."
+      },
+      "time_self_punch_enabled": {
+        "label": "تسجيل الموظف حضوره بنفسه",
+        "desc": "عند الإيقاف يُرفض كل تسجيل ذاتي، وتبقى الطرق الأخرى كما هي. التشغيل وحده لا يكفي: سياسة الموظف تحدّد هل يسجّل ومن أين."
+      },
+      "time_self_punch_max_accuracy_m": {
+        "label": "أقصى خطأ مقبول في الموقع (متر)",
+        "desc": "من 20 إلى 500 متر. إذا كانت دقة الجوال أسوأ يُرفض التسجيل في السياسات التي تشترط النطاق، ويُعلَّم «دقة ضعيفة» في «من أي مكان». القيمة الشائعة 100.",
+        "error": {
+          "OUT_OF_RANGE": "من 20 إلى 500 متر."
+        }
+      },
+      "time_punch_position_retention_days": {
+        "label": "مدة حفظ إحداثيات التسجيل خارج النطاق (يوم)",
+        "desc": "تقدر تقلّلها، ما تقدر تزيد عن 180 يوماً. تُحذف بعدها تلقائياً إلا ما ارتبط بقضية أو تظلّم مفتوح. تغييرها يعرض إشعار الخصوصية على الموظفين من جديد.",
+        "error": {
+          "OUT_OF_RANGE": "من 30 إلى 180 يوماً."
+        }
+      },
+      "time_device_binding_mode": {
+        "label": "ربط تسجيل الموظف بجواله",
+        "desc": "هل يُقبل تسجيل الحضور من أي جوال أم من جوال الموظف المربوط فقط. يغيّره من يملك صلاحية إدارة أجهزة الحضور. يعمل بعد إطلاق تطبيق الجوال."
+      },
+      "privacy_contact": {
+        "label": "جهة التواصل للخصوصية",
+        "desc": "تظهر للموظفين في إشعار الخصوصية لطلبات الاطلاع والتصحيح والإتلاف. بريد أو رقم داخلي للموارد البشرية، لا بريد شخص. تغييرها يعرض الإشعار من جديد."
+      },
+      "privacy_dpo_contact": {
+        "label": "مسؤول حماية البيانات (اختياري)",
+        "desc": "إذا عيّنت الشركة مسؤولاً يظهر في الإشعار، وإلا يُخفى السطر."
       }
     },
     "ramadan": {
@@ -415,6 +445,11 @@
       "late": {
         "NONE": "بلا خصم",
         "MINUTE_RATE": "خصم بأجر الدقيقة"
+      },
+      "device_binding": {
+        "OFF": "بدون ربط",
+        "BLOCK_PUNCH": "منع التسجيل من جوال غير مربوط",
+        "BLOCK_APP": "منع التطبيق كله على جوال غير مربوط"
       }
     },
     "weekday": {
@@ -803,7 +838,13 @@
       "payroll_cash_exemption_date": "نقد، كاش، إعفاء، cash, exemption",
       "leave_sick_paper_less_chosen": "تقرير طبي، إجازة مرضية، مستند، sick leave, medical report",
       "payroll_receipt_reminder_days": "استلام الراتب، تأكيد الراتب، لم أستلم، تذكير، salary receipt, reminder, received",
-      "time_overtime_time_off_valid_days": "إجازة بديلة، عمل إضافي، صلاحية، time off, overtime, valid days"
+      "time_overtime_time_off_valid_days": "إجازة بديلة، عمل إضافي، صلاحية، time off, overtime, valid days",
+      "time_self_punch_enabled": "تسجيل ذاتي، بصمة الجوال، بصمة المتصفح، تسجيل الحضور بنفسه، self check-in, self punch",
+      "time_self_punch_max_accuracy_m": "دقة الموقع، خطأ الموقع، accuracy, gps",
+      "time_punch_position_retention_days": "الإحداثيات، مدة الحفظ، الخصوصية، coordinates, retention, privacy",
+      "time_device_binding_mode": "ربط الجوال، جهاز الموظف، device binding, phone",
+      "privacy_contact": "الخصوصية، إشعار الخصوصية، جهة التواصل، privacy, contact",
+      "privacy_dpo_contact": "مسؤول حماية البيانات، الخصوصية، dpo, data protection officer"
     },
     "perm": {
       "platform_company_update": "تعديل ملف الشركة",

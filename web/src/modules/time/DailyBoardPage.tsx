@@ -16,6 +16,7 @@ import { TIME_PATHS } from './paths';
 import { timeApi } from './timeApi';
 import type { AttendanceDay, PunchRecord } from './timeTypes';
 import { BUCKET_LOOK, Clock, DayStatusBadge, Minutes, timeTdClasses, timeThClasses, useEmployeeDirectory } from './timeUi';
+import { isMocked, isOutside } from './punchPlaces/punchFactsModel';
 import { type BatchItem, useBatchLoad } from './useBatchLoad';
 import { useTimeTranslation } from './useTimeTranslation';
 
@@ -253,9 +254,13 @@ function DayBoard({ employees, date }: { employees: readonly DirectoryEmployee[]
   );
 }
 
-type LiveFilter = 'all' | 'in' | 'notYet';
+type LiveFilter = 'all' | 'in' | 'notYet' | 'outside' | 'mocked';
 
-/** Today, live: who has punched in so far (first in / last out). Late and absent are known after the day ends. */
+/**
+ * Today, live: who has punched in so far (first in / last out). Late and absent are known after the day ends.
+ * Self-punches outside the fence and with a mocked position are counted and can be filtered (T-0242 W3); a position
+ * is never shown here (one punch at a time on the punches page, with its own right).
+ */
 function LiveBoard({ employees, date }: { employees: readonly DirectoryEmployee[]; date: string }) {
   const { t } = useTimeTranslation();
   const client = useApiClient();
@@ -275,11 +280,22 @@ function LiveBoard({ employees, date }: { employees: readonly DirectoryEmployee[
     const punches = punchesOf(id);
     return Array.isArray(punches) && punches.length > 0;
   };
+  const has = (id: string, test: (punch: PunchRecord) => boolean) => {
+    const punches = punchesOf(id);
+    return Array.isArray(punches) && punches.some(test);
+  };
   const loaded = employees.filter((employee) => Array.isArray(punchesOf(employee.id)));
   const inCount = loaded.filter((employee) => isIn(employee.id)).length;
-  const rows = employees.filter((employee) =>
-    filter === 'all' ? true : filter === 'in' ? isIn(employee.id) : Array.isArray(punchesOf(employee.id)) && !isIn(employee.id),
-  );
+  const loadedPunches = loaded.flatMap((employee) => punchesOf(employee.id) as PunchRecord[]);
+  const outsideCount = loadedPunches.filter(isOutside).length;
+  const mockedCount = loadedPunches.filter(isMocked).length;
+  const rows = employees.filter((employee) => {
+    if (filter === 'all') return true;
+    if (filter === 'in') return isIn(employee.id);
+    if (filter === 'outside') return has(employee.id, isOutside);
+    if (filter === 'mocked') return has(employee.id, isMocked);
+    return Array.isArray(punchesOf(employee.id)) && !isIn(employee.id);
+  });
 
   return (
     <>
@@ -287,10 +303,12 @@ function LiveBoard({ employees, date }: { employees: readonly DirectoryEmployee[
         {t('board.liveNote')}
       </InlineMessage>
       <Tiles
-        counts={{ in: inCount, notYet: loaded.length - inCount }}
+        counts={{ in: inCount, notYet: loaded.length - inCount, outside: outsideCount, mocked: mockedCount }}
         labels={[
           { key: 'in', label: t('board.live.in'), bucket: 'onTime' },
           { key: 'notYet', label: t('board.live.notYet'), bucket: 'off' },
+          { key: 'outside', label: t('punchView.board.outside'), bucket: 'late' },
+          { key: 'mocked', label: t('punchView.board.mocked'), bucket: 'absent' },
         ]}
       />
       <Progress loaded={batch.results.size} total={employees.length} failed={batch.failed} onRetry={batch.retry} />
@@ -302,6 +320,8 @@ function LiveBoard({ employees, date }: { employees: readonly DirectoryEmployee[
           { key: 'all', label: t('board.all') },
           { key: 'in', label: t('board.live.in') },
           { key: 'notYet', label: t('board.live.notYet') },
+          { key: 'outside', label: t('punchView.filters.outside') },
+          { key: 'mocked', label: t('punchView.filters.mocked') },
         ]}
       />
       <TableRegion label={t('board.liveCaption')}>
@@ -352,6 +372,8 @@ function LiveBoard({ employees, date }: { employees: readonly DirectoryEmployee[
                             {punches.map((punch) => (
                               <li key={punch.id}>
                                 <Ltr>{saudiTimeOf(punch.punched_at)}</Ltr> {t(`direction.${punch.direction}`)}
+                                {isOutside(punch) ? <span className="text-warning-fg"> · {t('punchView.short.outside')}</span> : null}
+                                {isMocked(punch) ? <span className="text-danger-fg"> · {t('punchView.short.mocked')}</span> : null}
                               </li>
                             ))}
                           </ul>

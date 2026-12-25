@@ -4,10 +4,11 @@ import { PageHeader } from '@/components/common/PageHeader';
 import { TIME_PATHS } from '../paths';
 import { PolicyList } from '../policies/PoliciesPage';
 import { useTimeTranslation } from '../useTimeTranslation';
+import { DeviceBindingTab } from './DeviceBindingTab';
 import { GroupsTab } from './GroupsTab';
 import { LocationsTab } from './LocationsTab';
 
-export const PUNCH_PLACES_TABS = ['locations', 'policies', 'groups'] as const;
+export const PUNCH_PLACES_TABS = ['locations', 'policies', 'groups', 'devices'] as const;
 export type PunchPlacesTab = (typeof PUNCH_PLACES_TABS)[number];
 
 /** `?tab=` of the page (anything else is the locations tab). */
@@ -20,7 +21,8 @@ export function readPunchPlacesTab(search: string): PunchPlacesTab {
  * `/admin/time/punch-places` — where employees may check in and out themselves (T-0242 W1): the fence of each work
  * location, the ordered location policies, and the location groups those policies may name. Reading needs a
  * company-wide `time.attendance.read` (and `people.employee.read` for the locations); fences need
- * `people.employee.write`; policies and groups need `time.shift.manage`. The server decides every call again.
+ * `people.employee.write`; policies and groups need `time.shift.manage`; the phone binding mode needs
+ * `time.device.manage` (W3). The server decides every call again.
  * No map (Owner O1): coordinates are typed or read from this browser on request.
  */
 export function PunchPlacesPage() {
@@ -68,6 +70,7 @@ export function PunchPlacesPage() {
         {tab === 'locations' ? <LocationsTab /> : null}
         {tab === 'policies' ? <PolicyList kind="PUNCH_LOCATION" /> : null}
         {tab === 'groups' ? <GroupsTab /> : null}
+        {tab === 'devices' ? <DeviceBindingTab /> : null}
       </div>
     </>
   );

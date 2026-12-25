@@ -373,7 +373,8 @@
     "privateShort": "private (others see “Leave”)",
     "audience": {
       "ALL": "Every active employee",
-      "RULES": "Employees by rules"
+      "RULES": "Employees by rules",
+      "HIDDEN": "Restricted (details for leave type managers)"
     },
     "dialogDescriptionLaw": "The version is in force from its date; earlier requests keep their rules. Nothing below what the labour law gives is accepted.",
     "lawLine": "Source: the labour law, {{ref}}",

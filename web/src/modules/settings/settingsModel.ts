@@ -164,6 +164,8 @@ export const CHOICES: Readonly<Record<string, Choice>> = {
   },
   'time.late_rounding_minutes': { i18n: 'late_rounding', values: [0, 5, 10, 15] },
   'time.short_absence_over_limit': { i18n: 'short_absence_over', values: ['WARN', 'STOP'] },
+  // Phone binding (T-0242 S3): changed only with `time.device.manage` (the server's `can_change` says so).
+  'time.device_binding.mode': { i18n: 'device_binding', values: ['OFF', 'BLOCK_PUNCH', 'BLOCK_APP'] },
 };
 
 /** Minutes of short absence a month (T-0207); 0 = no limit. */
@@ -203,6 +205,9 @@ export const RANGES: Readonly<Record<string, { min: number; max: number }>> = {
   'custody.objection_days': { min: 15, max: 90 },
   // Days before an employee is asked again whether his salary arrived (T-0150).
   'payroll.receipt_reminder_days': { min: 1, max: 30 },
+  // Self check-in (T-0242 S2 / S4): the same bounds as tenancy settings; a company may keep less than 180 days, never more.
+  'time.self_punch.max_accuracy_m': { min: 20, max: 500 },
+  'time.punch.position.retention_days': { min: 30, max: 180 },
 };
 
 /**

@@ -174,7 +174,7 @@ function TypesTable({
                 </td>
                 <td className={leaveTdClasses}>{limits.length ? limits.join(' · ') : <NotSet />}</td>
                 <td className={leaveTdClasses}>
-                  {company ? t(`types.audience.${audienceKind(type.audience)}`) : type.law_ref ? <Ltr>{type.law_ref}</Ltr> : <NotSet />}
+                  {company ? t(`types.audience.${audienceKind(type.audience, type.audience_hidden ?? false)}`) : type.law_ref ? <Ltr>{type.law_ref}</Ltr> : <NotSet />}
                 </td>
                 <td className={leaveTdClasses}>{type.enabled ? t('types.on') : t('types.off')}</td>
                 <td className={leaveTdClasses}>{dates.civil(type.effective_from)}</td>

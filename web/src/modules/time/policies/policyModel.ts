@@ -82,6 +82,8 @@ export interface PolicyForm {
   channels: PunchChannel[];
   /** '' = none chosen. */
   location_group_id: string;
+  /** Keep the coordinates of a punch not inside a fence (S2; absent on the server = true). */
+  keep_outside_position: boolean;
   /** The company's default location policy (new hires and everybody no policy covers). */
   is_default: boolean;
 }
@@ -167,6 +169,7 @@ export function formOf(policy: TimePolicy | null): PolicyForm {
     mode: location?.mode ?? 'BLOCKED',
     channels: [...(location?.channels ?? ['MOBILE'])],
     location_group_id: location?.location_group_id ?? '',
+    keep_outside_position: location?.keep_outside_position ?? true,
     is_default: policy?.is_default ?? false,
   };
 }
@@ -289,6 +292,8 @@ export function toPolicyInput(kind: TimePolicyKind, form: PolicyForm, expectedVe
       mode: form.mode,
       channels: PUNCH_CHANNELS.filter((channel) => form.channels.includes(channel)),
       location_group_id: form.mode === 'LOCATION_GROUP' ? form.location_group_id : null,
+      // Always sent: the rules are replaced whole, and an absent flag would turn keeping back on.
+      keep_outside_position: form.keep_outside_position,
     };
     // Absent = unchanged; false is never sent (the default is moved by marking another one).
     if (form.is_default) input.is_default = true;

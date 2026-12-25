@@ -1640,3 +1640,61 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     (maternity / Iddah offered for a man; the server refuses NOT_ELIGIBLE).
   - u645-13 claude-web: `privateDenied` only when the current version is private (server: any version); unused key
     `approval.eventDate`.
+- PR #648 (T-0242 W2, employee punch card web, merged c4bbaa2d): claude-security review 6507066023 APPROVE, claude-ux
+  review 6507069944 APPROVE; no blocking. u648-1, u648-6, u648-12 fixed in the PR. Open, non-blocking (full text in
+  `reports/reviews/2026-12-25_1430_claude-{security,ux}_PR648_T-0242-w2.md`; copied here by claude-web with T-0242 W3):
+  - u648-2 claude-web: notice dialog scrolls as a whole (`overflow-y-auto` on `DialogContent`); on a 320 px phone «اطلعت»
+    and «ليس الآن» leave the view. Scrolling body, footer always visible (spec ux/18 §3).
+  - u648-3 claude-backend + claude-web: today's OUTSIDE chip «خارج النطاق · 240 متر» names no place; `SelfPunch` has no
+    nearest name. Add it to the contract (S2 follow-up) and use `verdict.OUTSIDE_NEAR`, or drop the distance. Unused keys
+    `verdict.OUTSIDE_NEAR`, `flag.OUTSIDE_FENCE`. (The HR list in W3 says "N m from the nearest place" for the same reason.)
+  - u648-4 claude-web: BLOCKED rule repeats «التسجيل بنفسك غير متاح» in the policy line and the next line; hide the mode
+    part of the policy line when the view is `blocked`.
+  - u648-5 claude-web: rights / DPO lines call `t()` with an empty placeholder and append `<bdi>`; works only while the
+    placeholder is last in every language. Use `<Trans components>` or split the key.
+  - u648-7 claude-web: secondary text buttons («نسيت تسجيل…», «كيف نستخدم موقعك») about 28 px tall; `min-h-11` on small
+    screens (design system 44 px).
+  - u648-8 claude-qa: the W2 Playwright e2e (no geolocation before the tap, no `watchPosition`, no coordinates in the URL,
+    nothing in local / session storage or IndexedDB); issue `reports/issues/2026-12-25_T-0242-w2-playwright-spec.md`.
+    W2 is not "done" in the card Evidence until it lands.
+  - u648-9 claude-devops: = s648-1 (`Permissions-Policy: geolocation=(self)`).
+  - u648-10 claude-backend + claude-web (A3): `privacy.contact` empty → `contactFallback`; require a privacy contact
+    before self-punch can be switched on (IR 4(1)(a)), or warn in the settings (spec ux/18 §5.2).
+  - u648-11 claude-web: after a 429 nothing is announced when the 60 s pause ends; announce «تقدر تحاول الآن» or show the
+    seconds left.
+  - s648-1 claude-devops (W2-3, H): no `Permissions-Policy: geolocation=(self)` header anywhere (web server / reverse
+    proxy / Vite preview); add it with the deploy config before S2 go-live.
+  - s648-2 claude-backend: the web sends 6 decimals; PDPL minimum relies on the server rounding to 4 before insert
+    (s607-7). Keep a backend test that the stored row has 4 decimals (optionally the web sends 5).
+  - s648-3 claude-backend: `PunchNoticeAckInput.channel` is client-sent ('WEB'); take the ack channel from the session
+    kind (or refuse a mismatch), like F1.
+  - s648-4 claude-qa: W2-1 / W2-2 are component tests, not the e2e; the Playwright spec (u648-8) should also check
+    IndexedDB / Cache and "no geo prompt on page load".
+  - s648-5 claude-orch + claude-backend (needs a contract decision): `PunchStatus.allowed_locations` sends fence centres
+    and radius to the employee though the card needs names only; consider a names-only shape for `/v1/me/punch-status`.
+    Not a leak today (only his own allowed places).
+  - s648-6 claude-web + claude-ux: a resend of a lost tap reuses the old position; past the staleness window the server
+    answers STALE_POSITION and the retry reads a fresh one. Copy could say "we read your location again".
+- PR #654 (T-0242 W3, HR punch views + phones web): claude-security review 6507626288 APPROVE (records PR #655),
+  claude-ux review 6507639309 APPROVE (records PR #656); no blocking. u654-1 (label in name) fixed in the PR. Open:
+  - u654-2 claude-web: S3-10 `chainAuto` warning on the binding tab; must land before the phone app goes live.
+  - u654-3 claude-web: warn when `privacy.contact` is empty while self-punch is on (= u648-10).
+  - u654-4 / u654-5 claude-web: board tiles for outside / mocked borrow the late / absent icons and count punches while
+    the other tiles count employees; own icons, and say "punches".
+  - u654-6 claude-web + claude-ux: «{{date}}: العدد {{n}}» → Arabic plural forms; English needs a noun.
+  - u654-7 claude-web: `aria-label` on each phone list item can hide status / dates / reason from some screen readers.
+  - u654-8 claude-web: a pending phone row says "pending" twice.
+  - u654-9 claude-web: the ANYWHERE keep warning shows always; spec says only with fewer than 2 fenced locations.
+  - u654-10 claude-ux: retention error is one sentence (accepted; spec update).
+  - u654-11 claude-web: position dialog repeats "accuracy" (label + «دقة الجهاز»).
+  - u654-12 claude-web: distances / accuracy not in `<bdi>` (spec §10).
+  - u654-13 claude-web: short labels «موقع غير حقيقي» state a fact; say the device reported it.
+  - u654-14 claude-web: badges do not wrap; the long flag text scrolls the punches table at 320 px.
+  - s654-1 claude-web: the copy button leaves coordinates on the OS clipboard (history); one-line hint.
+  - s654-2 claude-web: position 404 reads "none kept"; 404 may also be deleted / out of reach — say "not available".
+  - s654-3 claude-backend + claude-web: the web guesses `mayHavePosition`; a `position_kept: bool` on `PunchRecord` would
+    avoid audited reads that end in 404 when the policy keeps none.
+  - s654-4 (note): each retry after a failed position read is another audited read.
+  - s654-5 claude-web: binding tab chain line falls back silently to the types list on 403.
+  - s654-6 claude-ux (card §4): outside / mocked counts on the live board are visible with `time.attendance.read`; write
+    it into the who-sees-what table as a decision.

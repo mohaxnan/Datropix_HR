@@ -854,7 +854,12 @@
       "default": "Default policy",
       "makeDefault": "Make it the default policy",
       "makeDefaultHint": "Applies to new hires and to everybody no other policy covers; the mark moves from the previous default.",
-      "isDefaultHint": "This is the default. To change it, mark another policy as the default."
+      "isDefaultHint": "This is the default. To change it, mark another policy as the default.",
+      "keepLegend": "Coordinates outside the fence",
+      "keepOutside": "Keep the coordinates of punches outside the fence",
+      "keepOutsideHint": "To review exceptional punches and prevent misuse. Inside the fence only the location name is ever kept. If you untick it we keep only that it was outside and the distance, no coordinates.",
+      "keepOutsideAnywhere": "With \"from anywhere\" and few fenced locations most punches will be outside, so employees' coordinates pile up twice a day. Untick it if nobody will review them.",
+      "keepOutsideNotice": "Changing it shows the privacy notice again to this policy's employees."
     }
   }
 }

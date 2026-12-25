@@ -35,7 +35,9 @@
   },
   "source": {
     "MANUAL": "Entered by hand",
-    "IMPORT": "Device file"
+    "IMPORT": "Device file",
+    "SELF_WEB": "Self check-in, browser",
+    "SELF_MOBILE": "Self check-in, phone"
   },
   "weekday": {
     "1": "Mon",
@@ -562,7 +564,8 @@
     "tab": {
       "locations": "Locations and fences",
       "policies": "Place policies",
-      "groups": "Location groups"
+      "groups": "Location groups",
+      "devices": "Phone binding"
     },
     "close": "Close",
     "cancel": "Cancel",
@@ -707,6 +710,128 @@
       "cleared": "His own policy was removed: the policies apply to him in order.",
       "notFoundTitle": "Not available",
       "notFound": "The punch place of this employee cannot be shown."
+    },
+    "devices": {
+      "legend": "Tie an employee's punches to his phone",
+      "mode": {
+        "OFF": {
+          "title": "No binding",
+          "effect": "The employee can punch from any phone he signs in on."
+        },
+        "BLOCK_PUNCH": {
+          "title": "Block punches from an unlinked phone",
+          "effect": "The first phone he uses after this is turned on is linked automatically. From another phone he can read and send requests but cannot punch until the new phone is approved."
+        },
+        "BLOCK_APP": {
+          "title": "Block the whole app on an unlinked phone",
+          "effect": "As above, but an unlinked phone opens only the phone-link request."
+        }
+      },
+      "webNote": "Binding is for phones only: a browser can't be tied to a device; it is governed by the \"Browser\" box in the place policy.",
+      "appNote": "Works once the phone app is released.",
+      "limit": "Binding stops lending a phone to a colleague; it does not stop someone tampering with his own phone on purpose.",
+      "chainTitle": "Who approves a new phone?",
+      "chain": "The approval chain of the \"Link a new phone\" request decides.",
+      "chainLink": "Open the approval chain",
+      "save": "Save the binding mode",
+      "saved": "Phone binding mode saved.",
+      "readOnly": "Changing it needs the punch devices right.",
+      "unknown": "The company's phone binding mode could not be read. Refresh the page."
+    },
+    "employeeDevices": {
+      "title": "Punch phone",
+      "mode": "The company's phone binding: {{mode}}",
+      "none": "No phone linked yet. The first phone he uses in the app will be linked.",
+      "unnamed": "Unnamed phone (linked on first use)",
+      "platform": {
+        "IOS": "iPhone",
+        "ANDROID": "Android"
+      },
+      "status": {
+        "PENDING": "Link request waiting for approval",
+        "ACTIVE": "Linked",
+        "REPLACED": "Replaced by another phone",
+        "RELEASED": "Released",
+        "REJECTED": "Link request rejected",
+        "CANCELLED": "Link request withdrawn",
+        "FAILED": "Link not completed"
+      },
+      "pending": "He has a new-phone request waiting for approval.",
+      "boundSince": "Linked since {{date}}",
+      "lastSeen": "Last used {{date}}",
+      "endedOn": "Ended on {{date}}",
+      "reasonWas": "Release reason: {{reason}}",
+      "release": "Release",
+      "releaseOf": "Release: {{label}}",
+      "releaseTitle": "Release {{label}}?",
+      "releaseBody": "After release, the first phone he uses in the app is linked automatically. Use it when his phone is lost or changed and he can't send a link request.",
+      "reason": "Reason",
+      "reasonHint": "{{min}} to {{max}} characters. Kept with the phone.",
+      "reasonError": "Write the reason for the release.",
+      "reasonLength": "The reason is {{min}} to {{max}} characters.",
+      "released": "The phone was released.",
+      "notActive": "This phone is no longer linked (released or replaced a moment ago). The list is up to date.",
+      "gone": "This phone is no longer available to you. The list is up to date.",
+      "notFoundTitle": "Not available",
+      "notFound": "This employee's punch phone cannot be shown."
+    }
+  },
+  "punchView": {
+    "filter": "Filter punches by place",
+    "filters": {
+      "all": "All",
+      "outside": "Outside the fence",
+      "mocked": "Mocked position"
+    },
+    "col": {
+      "place": "Place",
+      "actions": "Actions"
+    },
+    "verdict": {
+      "INSIDE": "Inside the fence of {{place}}",
+      "INSIDE_UNNAMED": "Inside the fence",
+      "OUTSIDE": "Outside the fence",
+      "OUTSIDE_DISTANCE": "Outside the fence · {{n}} m from the nearest place",
+      "NOT_CHECKED": "No place check"
+    },
+    "accuracy": "Device accuracy ± {{n}} m",
+    "flag": {
+      "LOW_ACCURACY": "Low location accuracy",
+      "MOCKED_POSITION": "The device reported a mocked position"
+    },
+    "outsideByDay": "Punches outside the fence per day",
+    "outsideOnDay": "{{date}}: {{n}}",
+    "loadedOnly": "The filter covers the loaded punches only. Load more to include the rest.",
+    "noneTitle": "No punches match this filter",
+    "none": {
+      "all": "No punches in the chosen period.",
+      "outside": "No punches outside the fence in the chosen period.",
+      "mocked": "No punches whose device reported a mocked position."
+    },
+    "board": {
+      "outside": "Punches outside the fence",
+      "mocked": "Punches with a mocked position"
+    },
+    "short": {
+      "outside": "outside the fence",
+      "mocked": "mocked position"
+    },
+    "position": {
+      "open": "Show position",
+      "openFor": "Show position: punch on {{date}} at {{time}}",
+      "title": "Punch position",
+      "of": "{{direction}} on {{date}} at {{time}}",
+      "audited": "Every view of the coordinates is recorded.",
+      "show": "Show the coordinates",
+      "latitude": "Latitude",
+      "longitude": "Longitude",
+      "accuracy": "Accuracy",
+      "rounded": "Rounded to 4 decimals (about 11 m).",
+      "copy": "Copy the coordinates",
+      "copied": "Coordinates copied.",
+      "copyFailed": "Could not copy. Copy them by hand.",
+      "none": "No coordinates are kept for this punch: the place policy keeps none, they were deleted after the keeping period, or the employee is no longer in your reach.",
+      "denied": "Showing coordinates needs the punch position read right."
     }
   }
 }

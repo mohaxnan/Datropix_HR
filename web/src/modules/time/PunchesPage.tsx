@@ -26,6 +26,8 @@ import {
 import { timeApi } from './timeApi';
 import type { PunchImportResult, PunchRecord } from './timeTypes';
 import { Clock, EmployeeSelect, timeTdClasses, timeThClasses, useEmployeeDirectory } from './timeUi';
+import { PositionButton, PunchPlaceFacts, PunchPositionDialog } from './punchPlaces/PunchFacts';
+import { PUNCH_FILTERS, type PunchFilter, matchesPunchFilter, outsideByDay } from './punchPlaces/punchFactsModel';
 import { useTimeTranslation } from './useTimeTranslation';
 
 type View = 'list' | 'import';
@@ -164,47 +166,94 @@ function PunchListView() {
   );
 }
 
+/**
+ * An employee's punches with their place facts (T-0242 W3): verdict and place by name, distance, accuracy, flags;
+ * filters "outside the fence" / "mocked position" over the loaded pages; outside-the-fence counts per day. A position
+ * is never in this list: "show position" opens one punch, for `time.punch_position.read` only.
+ */
 function PunchTable({ employee_id, from, to }: { employee_id: string; from: string; to: string }) {
   const { t } = useTimeTranslation();
   const client = useApiClient();
   const dates = useDateFormatters();
   const list = usePaged((cursor) => timeApi.listPunches(client, { employee_id, from, to, cursor }), [client, employee_id, from, to]);
+  const [filter, setFilter] = useState<PunchFilter>('all');
+  const [opened, setOpened] = useState<PunchRecord | null>(null);
 
   if (list.state.status === 'loading') return <LoadingState lines={5} />;
   if (list.state.status === 'failed') return <ApiFailureState failure={list.state.failure} onRetry={list.reload} />;
   if (list.items.length === 0) {
     return <EmptyState icon={FingerprintIcon} title={t('punches.emptyTitle')} description={t('punches.empty')} />;
   }
+  const rows = list.items.filter((punch) => matchesPunchFilter(punch, filter));
+  const outsideDays = outsideByDay(list.items);
   return (
     <>
-      <TableRegion label={t('punches.caption')}>
-        <table className="w-full text-sm">
-          <caption className="sr-only">{t('punches.caption')}</caption>
-          <thead className="bg-muted text-muted-foreground">
-            <tr>
-              <th scope="col" className={timeThClasses}>{t('punches.col.date')}</th>
-              <th scope="col" className={timeThClasses}>{t('punches.col.time')}</th>
-              <th scope="col" className={timeThClasses}>{t('punches.col.direction')}</th>
-              <th scope="col" className={timeThClasses}>{t('punches.col.source')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {list.items.map((punch) => (
-              <tr key={punch.id} className="border-t border-border">
-                <th scope="row" className={timeThClasses}>
-                  {dates.civil(saudiDateOf(punch.punched_at))}
-                </th>
-                <td className={timeTdClasses}>
-                  <Clock instant={punch.punched_at} />
-                </td>
-                <td className={timeTdClasses}>{t(`direction.${punch.direction}`)}</td>
-                <td className={timeTdClasses}>{t(`source.${punch.source}`)}</td>
-              </tr>
+      <FilterTabs
+        label={t('punchView.filter')}
+        value={filter}
+        onChange={setFilter}
+        tabs={PUNCH_FILTERS.map((key) => ({ key, label: t(`punchView.filters.${key}`) }))}
+      />
+      {outsideDays.length > 0 ? (
+        <section aria-labelledby="outside-by-day" className="mb-4 text-sm">
+          <h2 id="outside-by-day" className="mb-1 font-medium">
+            {t('punchView.outsideByDay')}
+          </h2>
+          <ul className="flex flex-wrap gap-x-4 gap-y-1">
+            {outsideDays.map((day) => (
+              <li key={day.date}>
+                {t('punchView.outsideOnDay', { date: dates.civil(day.date), n: day.count })}
+              </li>
             ))}
-          </tbody>
-        </table>
-      </TableRegion>
+          </ul>
+        </section>
+      ) : null}
+      {list.hasMore && filter !== 'all' ? (
+        <p className="mb-2 text-xs text-muted-foreground">{t('punchView.loadedOnly')}</p>
+      ) : null}
+      {rows.length === 0 ? (
+        <EmptyState icon={FingerprintIcon} title={t('punchView.noneTitle')} description={t(`punchView.none.${filter}`)} />
+      ) : (
+        <TableRegion label={t('punches.caption')}>
+          <table className="w-full text-sm">
+            <caption className="sr-only">{t('punches.caption')}</caption>
+            <thead className="bg-muted text-muted-foreground">
+              <tr>
+                <th scope="col" className={timeThClasses}>{t('punches.col.date')}</th>
+                <th scope="col" className={timeThClasses}>{t('punches.col.time')}</th>
+                <th scope="col" className={timeThClasses}>{t('punches.col.direction')}</th>
+                <th scope="col" className={timeThClasses}>{t('punches.col.source')}</th>
+                <th scope="col" className={timeThClasses}>{t('punchView.col.place')}</th>
+                <th scope="col" className={timeThClasses}>
+                  <span className="sr-only">{t('punchView.col.actions')}</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((punch) => (
+                <tr key={punch.id} className="border-t border-border">
+                  <th scope="row" className={timeThClasses}>
+                    {dates.civil(saudiDateOf(punch.punched_at))}
+                  </th>
+                  <td className={timeTdClasses}>
+                    <Clock instant={punch.punched_at} />
+                  </td>
+                  <td className={timeTdClasses}>{t(`direction.${punch.direction}`)}</td>
+                  <td className={timeTdClasses}>{t(`source.${punch.source}`)}</td>
+                  <td className={timeTdClasses}>
+                    <PunchPlaceFacts punch={punch} />
+                  </td>
+                  <td className={timeTdClasses}>
+                    <PositionButton punch={punch} onOpen={setOpened} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableRegion>
+      )}
       <LoadMore hasMore={list.hasMore} loading={list.loadingMore} failure={list.moreFailure} onClick={() => void list.loadMore()} />
+      {opened ? <PunchPositionDialog punch={opened} onClose={() => setOpened(null)} /> : null}
     </>
   );
 }

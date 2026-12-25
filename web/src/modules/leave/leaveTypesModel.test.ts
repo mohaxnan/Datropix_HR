@@ -33,6 +33,9 @@ describe('leave types list', () => {
     expect(audienceKind({})).toBe('ALL');
     expect(audienceKind({ include: ['00000000-0000-4000-8000-000000000001'] })).toBe('RULES');
     expect(audienceKind({ min_service_months: 6 })).toBe('RULES');
+    // w-s631-2: a withheld audience reads "restricted", never "every active employee".
+    expect(audienceKind(null, true)).toBe('HIDDEN');
+    expect(audienceKind(null, false)).toBe('ALL');
   });
 });
 

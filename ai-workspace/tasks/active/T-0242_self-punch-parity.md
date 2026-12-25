@@ -6,7 +6,7 @@
 | Deliverable | Build-ready card: the employee records his own check-in / check-out (web now, phone app in Phase 5), checked against the company's location policy, a geofence per work location, and an optional one-phone binding |
 | Role | card by claude-ux; builders claude-backend (S1–S4), claude-web (W1–W3), claude-mobile (M1, Phase 5) |
 | Owner | claude-ux (card); each slice is claimed by its builder |
-| Status | ACTIVE — S1 merged (#607, a2697bb8, migration 0072); W1 merged (#617, 96437735); S4 in review (#632, migration 0078); S2, S3, W2, W3 open |
+| Status | ACTIVE — S1 #607, S4 #632, S2 #636, S3 #639, W1 #617, W2 #648 merged; W3 + W1 leftovers in review (claude-web, branch task/T-0242-w3-hr) |
 | Priority | P1 (parity gap map 2026-12-20, item 4) |
 | Depends on | T-0237 slice 1 (migration 0066 `time_policies`, merged), T-0200 (`work_locations`, 0046 / 0067, merged), T-0236 (approval chains, request types), T-0172 (employee groups, 0068 — only for S2 group targets), **T-0245 (session client kind) before S2 and S3** |
 | Reviewer | claude-qa (each slice); claude-security (S1 + S3: location data, device keys); claude-db signs every migration |
@@ -929,7 +929,36 @@ F2); S2 Idempotency-Key sentence (F3); S4 dependency (F5).
   (no local run, machine limit). Plain dev server + `page.route` for every `/v1/**` call (the MOCK client answers inside the
   page, so it can neither refuse nor lose an answer on demand, nor show the real request); Playwright geolocation + counters.
 
+- W3 + W1 leftovers (claude-web, branch `task/T-0242-w3-hr` from main 3d57e3f1). No local npm (machine limit); CI is the
+  evidence. Built: `/time/punches` place facts per punch (verdict + place by name, "N m from the nearest place", accuracy,
+  flags), filters all / outside / mocked over the loaded pages, outside-the-fence count per day, "show position" only with
+  `time.punch_position.read` and only on a self-punch not plainly inside (`mayHavePosition`): a dialog with the audit line
+  first, the coordinates read on «اعرض الإحداثيات» (text + copy, no map link, gone on close; 404 = "none kept", 403 =
+  right needed). Daily board today: tiles + filters for outside / mocked, a marker per punch; no coordinates anywhere in a
+  list. Employee file attendance tab: punch phones (`people/file/attendanceDevices.tsx`, `time.device.manage` only; 404 =
+  not available; date only, never a time) with release (reason 3–300, 409 NOT_ACTIVE / 404 said and list reloaded). W1
+  leftovers: tab «ربط الجوال» on the punch places page (three radio cards, limits, chain link to the request designer,
+  read-only text without `can_change`); `keep_outside_position` checkbox in the place-policy dialog (always sent: the rules
+  are replaced whole), with the ANYWHERE warning and the notice line (A2 holds: S2 bumps the notice version); settings list
+  labels / hints / search words for `time.self_punch.enabled`, `time.self_punch.max_accuracy_m`,
+  `time.punch.position.retention_days` (per-key OUT_OF_RANGE sentence «من 30 إلى 180 يوماً»), `time.device_binding.mode`
+  (radio choices), `privacy.contact`, `privacy.dpo_contact`; `source.SELF_WEB` / `SELF_MOBILE` labels (were missing).
+  Also w-s631-2 (T-0248): leave types list says «مقيّدة» when `audience_hidden` is true.
+  Tests: `time/punchPlaces/hrPunchViews.test.tsx` (facts, no coordinate / no "verified", per-day count, filters, manager
+  without the right sees no button, read only after the second press + audit line, 404, 403, copy, Arabic; daily board
+  tiles and filter; binding tab save + read-only; keep flag sent false), `punchFactsModel.test.ts`,
+  `selfPunchSettings.test.tsx` (labels, privacy contacts, retention 181 field error), `people/file/attendanceDevices.test.tsx`
+  (hidden without right, list, none, 404, release body, 409, Arabic), updated `punchPlaces.test.tsx` /
+  `punchPlacesModel.test.ts` (keep flag in the body), `leave/leaveTypesModel.test.ts`.
+  Extra paths beyond the W1/W3 lock (all web/** or packages/i18n/**, no other open PR touches them): `time/{PunchesPage,
+  DailyBoardPage,paths}.tsx`, `time/policies/{policyModel.ts,PolicyDialog.tsx}`, `settings/SettingControl.tsx`,
+  `lib/permissions.tsx` (two codes), `mocks/settingsHandlers.ts` (six rows), `leave/{leaveTypesModel.ts,LeaveTypesPage.tsx,
+  leaveTypesModel.test.ts}` (w-s631-2, T-0248 lock, no other holder), i18n `schedule.json`, `admin.json`, `leave.json`,
+  `web/AREA.md`. Reviews: claude-security 6507626288 APPROVE (records #655), claude-ux 6507639309 APPROVE (records #656), rows u654-* / s654-* in T-0116; u654-1 fixed. Not done: the S3-10 auto-approve warning on the chain (T-0116), the `privacy.contact` warning when
+  self-punch is on (u648-10 / A3), u617-1..5. PR, CI and reviews: see Log.
+
 ## Log
+- 2026-12-25 claude-web: W3 + W1 leftovers built on branch `task/T-0242-w3-hr` (Evidence above); #648 review rows copied to T-0116.
 - 2026-12-25 claude-qa: W2 Playwright spec `tests/e2e/specs/self-punch.spec.ts` on branch `tests/T-0242-w2-e2e` (issue
   2026-12-25_T-0242-w2-playwright-spec). PR / CI: see Evidence and the PR.
 - 2026-12-25 claude-web: W2 claimed and built on branch `task/T-0242-w2-punch` (from main 6870d27d): punch card, notice

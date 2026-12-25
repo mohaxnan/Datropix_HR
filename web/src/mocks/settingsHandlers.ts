@@ -55,6 +55,13 @@ function defaults(): SettingView[] {
     row('time.short_absence_month_minutes', 'ATTENDANCE', 'INTEGER', 0),
     row('time.short_absence_over_limit', 'ATTENDANCE', 'STRING', 'WARN'),
     row('time.overtime_time_off_valid_days', 'ATTENDANCE', 'INTEGER', 90),
+    // Self check-in (T-0242 S2 / S3 / S4).
+    row('time.self_punch.enabled', 'ATTENDANCE', 'BOOLEAN', false),
+    row('time.self_punch.max_accuracy_m', 'ATTENDANCE', 'INTEGER', 100),
+    row('time.punch.position.retention_days', 'ATTENDANCE', 'INTEGER', 180),
+    row('time.device_binding.mode', 'ATTENDANCE', 'STRING', 'OFF'),
+    row('privacy.contact', 'GENERAL', 'STRING', ''),
+    row('privacy.dpo_contact', 'GENERAL', 'STRING', ''),
     row('alerts.lead_days', 'ALERTS', 'INTEGER_LIST', [60, 30, 7]),
     row('alerts.custody_ack_days', 'ALERTS', 'INTEGER', 3),
     row('alerts.approval_pending_days', 'ALERTS', 'INTEGER', 3),

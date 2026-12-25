@@ -231,7 +231,7 @@ describe('punch places — location policies (T-0242 W1)', () => {
       applies_to_all: true,
       org_unit_ids: [],
       employee_ids: [],
-      punch_location: { mode: 'LOCATION_GROUP', channels: ['WEB'], location_group_id: group.id },
+      punch_location: { mode: 'LOCATION_GROUP', channels: ['WEB'], location_group_id: group.id, keep_outside_position: true },
     });
   });
 
