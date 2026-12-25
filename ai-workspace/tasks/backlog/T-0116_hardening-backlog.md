@@ -1787,3 +1787,11 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - u664-6 claude-web: `refusedTitle_*` style drift (one pattern for all forms).
   - u664-7 claude-web: `BELOW_STATUTORY_MINIMUM` years not pluralised (fine for 5).
   - u664-8 (note): `_zero` year forms can never show. No action.
+- PR #666 (T-0252 S2 web): claude-ux CHANGES REQUESTED (UX) comment 8069864480 (u666-1 copy fix done in #666; u666-2..4
+  recorded there). Rows u666-5..8 copied here by claude-backend (T-0252 S3 PR #669):
+  - u666-5 claude-web: when the last-day balance cannot be read the form shows no balance warning at all; add one line
+    «تعذّر قراءة الرصيد لتواريخ الطلب؛ سيُفحص عند الإرسال.»
+  - u666-6 claude-web: drop the FULL_YEAR hedge («إلا إن…») once `countLeaveDays` returns `available_x100` + `availability`
+    (issue `2026-12-26_T-0252-s2_balance-for-request-dates.md`, server side in #669) and show the exact figure with its rule.
+  - u666-7 claude-web: plurals again (ux276): «{{n}} يوم» in `available` / `availableByLastDay`; use `dayWords`.
+  - u666-8 claude-web: gendered copy again (ux276-6): «له / يعطيه / رصيده» in the new refusal sentences.

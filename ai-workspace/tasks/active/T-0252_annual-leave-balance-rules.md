@@ -133,6 +133,11 @@ The legal minimum (21 / 30 days) can never be undercut. This card takes over T-0
   (`leave_year_end_lines`, insert-only) — a written line stands whatever the settings say later. The balance reads the
   same rule (`law::year_ends`). "Never reduces what the law protects" is a lawyer question
   (`reports/issues/2026-12-25_T-0252-s3_year-end-lapse-legal-question.md`); that AC part stays open.
+- 2026-12-26 claude-backend: S3 PR #669 retargeted to main after #662 merged (main fcb4c938 merged in). Added the issue
+  `2026-12-26_T-0252-s2_balance-for-request-dates.md` (server side): `countLeaveDays` takes an optional `employee_id`
+  and returns `available_x100` + `availability` (ACCRUED | FULL_YEAR) for ACCRUAL types — the figure the submit check
+  uses (`requests::request_balance`). FULL_YEAR now reads the employee's leave year (S3), not always the service year.
+  u666-5..8 → T-0116.
 - 2026-12-25 claude-web: claimed the S1 screen (branch task/T-0252-s1-web from e2ba5f84). Tab «استحقاق الإجازة السنوية»
   on `/admin/leave` (list, add / edit, one default, upgrade for all or by rules, recalculate with preview), «الإجازات» tab
   on the employee file (today, history, assign, recalculate one), settings link, refusal sentences incl. q651-2 / q651-6

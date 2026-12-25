@@ -423,3 +423,76 @@ async fn leave_years_stay_inside_their_company() {
     assert_eq!(seen, 0);
     tx.commit().await.unwrap();
 }
+
+#[tokio::test]
+async fn the_day_count_gives_the_balance_the_request_is_checked_against() {
+    let w = world().await;
+    let (start, end) = (day(2026, 12, 20), day(2026, 12, 24));
+    let count = |employee: Option<Uuid>, code: &'static str| {
+        let leave = w.leave.clone();
+        let hr = w.hr;
+        async move {
+            leave::requests::day_count_for(
+                &leave,
+                &caller(&hr),
+                code,
+                CivilDate::from_naive(start),
+                CivilDate::from_naive(end),
+                None,
+                employee,
+            )
+            .await
+            .unwrap()
+        }
+    };
+    // ACCRUED (the default): earned by the last day, as the balance on that day (no year end between).
+    let accrued_by_end = annual(&w, w.joiner, end).await.available_x100;
+    let result = count(Some(w.joiner), "annual").await;
+    assert_eq!(result.available_x100, Some(accrued_by_end));
+    assert_eq!(
+        result.availability,
+        Some(leave::requests::LeaveAvailability::Accrued)
+    );
+    // FULL_YEAR: the whole leave year of the last day (joining date: up to 2027-03-01).
+    set(
+        &w,
+        "leave.annual_availability",
+        "string",
+        json!("FULL_YEAR"),
+    )
+    .await;
+    let result = count(Some(w.joiner), "annual").await;
+    assert_eq!(
+        result.available_x100,
+        Some(accrued_by_end + accrued(day(2027, 3, 1)) - accrued(end))
+    );
+    assert_eq!(
+        result.availability,
+        Some(leave::requests::LeaveAvailability::FullYear)
+    );
+    // No balance for a type with tiers, nor without an employee (HR is linked to none).
+    assert_eq!(count(Some(w.joiner), "sick").await.available_x100, None);
+    let own = count(None, "annual").await;
+    assert_eq!((own.available_x100, own.availability), (None, None));
+    // Another company's employee is not found.
+    let other = tenant_with_roles(w.db.migrator(), w.db.app_user(), &REGISTRY).await;
+    let other_hr = member_with_role(
+        w.db.migrator(),
+        w.db.app_user(),
+        other,
+        DefaultRole::HrAdmin,
+    )
+    .await;
+    let error = leave::requests::day_count_for(
+        &w.leave,
+        &caller(&other_hr),
+        "annual",
+        CivilDate::from_naive(start),
+        CivilDate::from_naive(end),
+        None,
+        Some(w.joiner),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.code, ErrorCode::NotFound);
+}

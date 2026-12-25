@@ -120,6 +120,8 @@ pub struct DayCountQuery {
     /// The date of the event the leave belongs to (T-0178): when sent, the event rules of the type are checked too.
     #[param(value_type = Option<String>, format = Date)]
     pub event_date: Option<CivilDate>,
+    /// Whose balance to give with an ACCRUAL type (`leave.read` on him); omit for your own (T-0252).
+    pub employee_id: Option<Uuid>,
 }
 
 // --- types ----------------------------------------------------------------------------------------
@@ -565,13 +567,14 @@ pub async fn count_leave_days(
 ) -> Result<ApiJson<DayCountResult>, ApiError> {
     let caller = caller(&state, principal);
     Ok(ApiJson(
-        leave::requests::day_count(
+        leave::requests::day_count_for(
             &module(&state),
             &caller,
             &query.leave_type_code,
             query.start_date,
             query.end_date,
             query.event_date,
+            query.employee_id,
         )
         .await?,
     ))

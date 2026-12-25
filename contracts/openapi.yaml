@@ -267,6 +267,13 @@ paths:
           schema:
             type: string
             format: date
+        - name: employee_id
+          in: query
+          description: "Whose balance to give with an ACCRUAL type (`leave.read` on him, as his balances); omit for your own (T-0252)."
+          required: false
+          schema:
+            type: string
+            format: uuid
       responses:
         "200":
           description: How many days a leave of the type counts between the dates.
@@ -17140,6 +17147,24 @@ components:
         working_days:
           type: integer
           format: int64
+        available_x100:
+          type: [ integer, "null" ]
+          format: int64
+          description: |-
+            ACCRUAL types: hundredths of a day of the balance a request for these dates is checked against (the figure of
+            `availability`; pending requests already taken off). Left out for other types, when there is no employee (the
+            caller is linked to none) or when the reader may not see the type (T-0252).
+        availability:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/LeaveAvailability"
+          description: "With `available_x100`: the rule that gave it (setting `leave.annual_availability`)."
+    LeaveAvailability:
+      type: string
+      description: ACCRUED = earned by the request's last day; FULL_YEAR = the whole leave year of the last day (T-0252 S2, S3).
+      enum:
+        - ACCRUED
+        - FULL_YEAR
     DocumentExpiry:
       type: string
       description: How a document-expiry filter compares the expiry with today.

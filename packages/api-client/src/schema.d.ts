@@ -8951,6 +8951,15 @@ export interface components {
         DayCount: "CALENDAR" | "WORKING";
         /** @description How many days a leave of a type counts. */
         DayCountResult: {
+            /** @description With `available_x100`: the rule that gave it (setting `leave.annual_availability`). */
+            availability?: null | components["schemas"]["LeaveAvailability"];
+            /**
+             * Format: int64
+             * @description ACCRUAL types: hundredths of a day of the balance a request for these dates is checked against (the figure of
+             *     `availability`; pending requests already taken off). Left out for other types, when there is no employee (the
+             *     caller is linked to none) or when the reader may not see the type (T-0252).
+             */
+            available_x100?: number | null;
             /** Format: int64 */
             calendar_days: number;
             day_count: components["schemas"]["DayCount"];
@@ -11486,6 +11495,11 @@ export interface components {
             run_id: string;
             status: components["schemas"]["RunStatus"];
         };
+        /**
+         * @description ACCRUED = earned by the request's last day; FULL_YEAR = the whole leave year of the last day (T-0252 S2, S3).
+         * @enum {string}
+         */
+        LeaveAvailability: "ACCRUED" | "FULL_YEAR";
         LeaveBalance: {
             /**
              * Format: int64
@@ -24441,6 +24455,8 @@ export interface operations {
     countLeaveDays: {
         parameters: {
             query: {
+                /** @description Whose balance to give with an ACCRUAL type (`leave.read` on him, as his balances); omit for your own (T-0252). */
+                employee_id?: string;
                 end_date: string;
                 /** @description The date of the event the leave belongs to (T-0178): when sent, the event rules of the type are checked too, with the errors of a submit. */
                 event_date?: string;
