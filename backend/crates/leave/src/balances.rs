@@ -62,6 +62,51 @@ pub struct LeaveBalance {
     /// day starts one, with all days free.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sick_year: Option<LeaveSickYear>,
+    /// ACCRUAL, on the balance list (`GET .../balances`) only: the figures of the leave year `as_of` falls in (T-0252
+    /// S4). Left out elsewhere.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub breakdown: Option<LeaveBalanceBreakdown>,
+    /// SICK_TIERS, on the balance list only: what is left of each pay tier in the sick year, in tier order (T-0252 S4).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tiers_left: Option<Vec<LeaveTierLeft>>,
+}
+
+/// The leave year of an ACCRUAL balance on `as_of` (T-0252 S4), in hundredths of a day. They add up:
+/// `available_x100` = `opening_x100` + `earned_x100` − `taken_x100` − `booked_x100` − `pending_x100` (of the balance).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LeaveBalanceBreakdown {
+    /// The first day of the leave year (the hire date in the first year).
+    pub year_start: CivilDate,
+    /// Its last day (the day before the next year end).
+    pub year_last_day: CivilDate,
+    /// Held when the year started: carried from the year before after the year-end rule, or in the first year the
+    /// opening balance (adjustments, less used days no request explains).
+    pub opening_x100: i64,
+    /// Earned from the year start up to `as_of` (or the end of employment).
+    pub earned_x100: i64,
+    /// APPROVED requests of this year that started by `as_of`.
+    pub taken_x100: i64,
+    /// APPROVED requests that start after `as_of`, this year or later.
+    pub booked_x100: i64,
+    /// The part of `booked_x100` that starts in the next leave year or later.
+    pub booked_next_year_x100: i64,
+    /// What the balance will hold when the year ends, before the year-end rule: everything earned by then, less the
+    /// APPROVED and PENDING requests that start this year (at the end of employment when it comes first).
+    pub projected_year_end_x100: i64,
+    /// What the year-end rule would take of it (`leave.annual_year_end`); 0 when employment ends first.
+    pub projected_lapse_x100: i64,
+}
+
+/// One pay tier of a sick balance and what is left of it (T-0252 S4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LeaveTierLeft {
+    /// Basis points of the wage (10000 = full pay).
+    pub pay_bp: i32,
+    pub days: i32,
+    /// Hundredths of a day left, after the APPROVED and PENDING days of the sick year (filled tier by tier).
+    pub left_x100: i64,
 }
 
 /// A sick year (Art. 117): 12 months from the first sick day.
@@ -147,7 +192,21 @@ pub async fn get(
                 .shows(&mut tx, caller, employee_id, &leave_type.code)
                 .await?
         {
-            items.push(balance_of(&mut tx, &employee, &leave_type, as_of).await?);
+            let mut balance = balance_of(&mut tx, &employee, &leave_type, as_of).await?;
+            match leave_type.balance_rule {
+                BalanceRule::Accrual => {
+                    balance.breakdown =
+                        Some(breakdown_of(&mut tx, &employee, &leave_type, as_of).await?);
+                }
+                BalanceRule::SickTiers => {
+                    balance.tiers_left = Some(tiers_left(
+                        leave_type.pay_tiers.as_deref().unwrap_or_default(),
+                        balance.used_x100 + balance.pending_x100,
+                    ));
+                }
+                BalanceRule::None => {}
+            }
+            items.push(balance);
         }
     }
     tx.commit().await?;
@@ -326,6 +385,8 @@ pub(crate) async fn balance_projected(
             carry_over_max_days: cap_days,
         }),
         sick_year,
+        breakdown: None,
+        tiers_left: None,
     })
 }
 
@@ -370,6 +431,148 @@ async fn forfeited_of(
             .map(|end| end.lapsed_x100)
             .sum(),
     )
+}
+
+/// [`LeaveBalanceBreakdown`] of an ACCRUAL balance on `as_of`: the same rows and rules as [`balance_of`].
+async fn breakdown_of(
+    tx: &mut TenantTx,
+    employee: &EmployeeFacts,
+    leave_type: &LeaveType,
+    as_of: NaiveDate,
+) -> Result<LeaveBalanceBreakdown, AppError> {
+    let held = if leave_type.code == ANNUAL_TYPE_CODE {
+        crate::entitlements::held_of(tx, &[employee.id])
+            .await?
+            .remove(&employee.id)
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let schedule = schedule_of(employee, leave_type, &held);
+    let tenant = *tx.tenant().tenant_id.as_uuid();
+    let stored: Option<(i64, i64)> = sqlx::query_as(
+        "SELECT adjustment_x100, used_x100 FROM leave_balances \
+         WHERE tenant_id = $1 AND employee_id = $2 AND leave_type_code = $3",
+    )
+    .bind(tenant)
+    .bind(employee.id)
+    .bind(&leave_type.code)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("read balance"))?;
+    let rows: Vec<(String, NaiveDate, i32)> = sqlx::query_as(
+        "SELECT status, start_date, days FROM leave_requests \
+         WHERE tenant_id = $1 AND employee_id = $2 AND leave_type_code = $3 AND status IN ('APPROVED', 'PENDING')",
+    )
+    .bind(tenant)
+    .bind(employee.id)
+    .bind(&leave_type.code)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read leave requests"))?;
+    let (mut approved, mut pending) = (Vec::new(), Vec::new());
+    for (status, start, days) in rows {
+        if status == "APPROVED" {
+            approved.push((start, i64::from(days)));
+        } else {
+            pending.push((start, i64::from(days)));
+        }
+    }
+    let policy = years::policy_of(tx, &[employee.id]).await?;
+    Ok(breakdown_from(
+        employee,
+        &leave_type.code,
+        &schedule,
+        as_of,
+        stored,
+        &approved,
+        &pending,
+        &policy,
+    ))
+}
+
+/// [`breakdown_of`] over rows already read (`approved` / `pending` = (start, days) of the employee's requests of the type).
+#[allow(clippy::too_many_arguments)]
+fn breakdown_from(
+    employee: &EmployeeFacts,
+    code: &str,
+    schedule: &RateSchedule,
+    as_of: NaiveDate,
+    stored: Option<(i64, i64)>,
+    approved: &[(NaiveDate, i64)],
+    pending: &[(NaiveDate, i64)],
+    policy: &YearPolicy,
+) -> LeaveBalanceBreakdown {
+    let hire = employee.hire_date;
+    let earn_cap = |day: NaiveDate| employee.end_date.map_or(day, |end| end.min(day));
+    let until = earn_cap(as_of);
+    let ends = year_ends_of(employee, code, schedule, until, stored, approved, policy);
+    let (adjustment, used) = stored.unwrap_or_default();
+    let explained: i64 = approved.iter().map(|(_, days)| days * 100).sum();
+    let (year_start, opening) = ends
+        .last()
+        .map_or((hire, adjustment - (used - explained).max(0)), |end| {
+            (end.date, end.held_x100 - end.lapsed_x100)
+        });
+    // The next year end as `law::year_ends` cuts it: a written line after the start, else the year setting.
+    let next = policy
+        .recorded(employee.id, code)
+        .range((
+            std::ops::Bound::Excluded(year_start),
+            std::ops::Bound::Unbounded,
+        ))
+        .next()
+        .map_or_else(
+            || policy.year_of(employee.id).next_start(hire, year_start),
+            |(date, _)| *date,
+        );
+    let accrued = |day: NaiveDate| schedule.accrued_x100(hire, day);
+    let sum = |rows: &[(NaiveDate, i64)], keep: &dyn Fn(NaiveDate) -> bool| -> i64 {
+        rows.iter()
+            .filter(|(start, _)| keep(*start))
+            .map(|(_, days)| days * 100)
+            .sum()
+    };
+    let this_year = |start: NaiveDate| start >= year_start && start < next;
+    let projected = opening + accrued(earn_cap(next))
+        - accrued(year_start)
+        - sum(approved, &this_year)
+        - sum(pending, &this_year);
+    let ends_first = employee.end_date.is_some_and(|end| end < next);
+    let cap = policy.rule.cap_x100();
+    LeaveBalanceBreakdown {
+        year_start: CivilDate::from_naive(year_start),
+        year_last_day: CivilDate::from_naive(next.pred_opt().unwrap_or(next)),
+        opening_x100: opening,
+        earned_x100: accrued(until) - accrued(year_start),
+        taken_x100: sum(approved, &|start| start >= year_start && start <= as_of),
+        booked_x100: sum(approved, &|start| start > as_of),
+        booked_next_year_x100: sum(approved, &|start| start > as_of && start >= next),
+        projected_year_end_x100: projected,
+        projected_lapse_x100: if ends_first || projected <= cap {
+            0
+        } else {
+            projected - cap
+        },
+    }
+}
+
+/// What is left of each pay tier after `consumed_x100` days, filled tier by tier.
+fn tiers_left(tiers: &[law::PayTier], consumed_x100: i64) -> Vec<LeaveTierLeft> {
+    let mut consumed = consumed_x100.max(0);
+    tiers
+        .iter()
+        .map(|tier| {
+            let size = i64::from(tier.days) * 100;
+            let taken = consumed.min(size);
+            consumed -= taken;
+            LeaveTierLeft {
+                pay_bp: tier.pay_bp,
+                days: tier.days,
+                left_x100: size - taken,
+            }
+        })
+        .collect()
 }
 
 /// Every leave-year end of an ACCRUAL balance up to `until` (T-0252 S3, [`law::year_ends`]): the employee's year (his
@@ -720,6 +923,8 @@ fn balance_from_rows(
             carry_over_max_days: cap_days,
         }),
         sick_year,
+        breakdown: None,
+        tiers_left: None,
     }
 }
 
