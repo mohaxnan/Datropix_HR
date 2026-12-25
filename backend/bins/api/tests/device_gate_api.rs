@@ -144,11 +144,17 @@ impl Env {
         send(self.app.clone(), request).await
     }
 
+    /// Rows of the company (FORCE RLS: counted inside its tenant transaction).
     async fn devices(&self) -> i64 {
-        sqlx::query_scalar("SELECT count(*) FROM time_devices")
-            .fetch_one(self.db.migrator())
+        let mut tx = db::testing::owner_tenant_tx(self.db.migrator(), &self.tenant)
             .await
-            .unwrap()
+            .unwrap();
+        let count = sqlx::query_scalar("SELECT count(*) FROM time_devices")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        count
     }
 }
 
