@@ -142,6 +142,12 @@ The legal minimum (21 / 30 days) can never be undercut. This card takes over T-0
   8071423327 (records #673) B1 — private-type year-end lines were shown outside the circle; fixed (lines filtered by
   `PrivateLeave::shows`, DB test). Also q669-1 partly: a year end waits while a PENDING request of the balance starts
   before it. d669-1..7, q669-1..7 → T-0116.
+- 2026-12-26 claude-backend: S4 server (branch task/T-0252-s4, stacked on #669, no migration): the balance list
+  (`GET /v1/leave/employees/{id}/balances`) gives each ACCRUAL balance a `breakdown` of its leave year — year start and
+  last day, opening, earned, taken, booked (and the part in the next year), projected at year end and what the rule
+  would take; available = opening + earned − taken − booked − pending — and each SICK_TIERS balance `tiers_left` per pay
+  tier. Only on the list (the batched reports keep their shape). The request form's "other types with their own limit"
+  line is not in this slice (no per-type yearly-limit read yet; T-0116 candidate).
 - 2026-12-25 claude-web: claimed the S1 screen (branch task/T-0252-s1-web from e2ba5f84). Tab «استحقاق الإجازة السنوية»
   on `/admin/leave` (list, add / edit, one default, upgrade for all or by rules, recalculate with preview), «الإجازات» tab
   on the employee file (today, history, assign, recalculate one), settings link, refusal sentences incl. q651-2 / q651-6

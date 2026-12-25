@@ -17656,6 +17656,16 @@ components:
             - type: "null"
             - $ref: "#/components/schemas/LeaveSickYear"
           description: "SICK_TIERS only: the sick year the numbers are of. Left out when none runs on that day: the next sick day starts one, with all days free."
+        breakdown:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/LeaveBalanceBreakdown"
+          description: "ACCRUAL, on the balance list (`GET .../balances`) only: the figures of the leave year `as_of` falls in (T-0252 S4). Left out elsewhere."
+        tiers_left:
+          type: [ array, "null" ]
+          items:
+            $ref: "#/components/schemas/LeaveTierLeft"
+          description: "SICK_TIERS, on the balance list only: what is left of each pay tier in the sick year, in tier order (T-0252 S4)."
         not_counted:
           oneOf:
             - type: "null"
@@ -17694,6 +17704,65 @@ components:
           type: integer
           format: int64
           description: APPROVED days.
+    LeaveBalanceBreakdown:
+      type: object
+      description: |-
+        The leave year of an ACCRUAL balance on `as_of` (T-0252 S4), in hundredths of a day. They add up:
+        `available_x100` = `opening_x100` + `earned_x100` − `taken_x100` − `booked_x100` − `pending_x100` (of the balance).
+      required: [ year_start, year_last_day, opening_x100, earned_x100, taken_x100, booked_x100, booked_next_year_x100, projected_year_end_x100, projected_lapse_x100 ]
+      properties:
+        year_start:
+          $ref: "#/components/schemas/CivilDate"
+        year_last_day:
+          $ref: "#/components/schemas/CivilDate"
+        opening_x100:
+          type: integer
+          format: int64
+          description: |-
+            Held when the year started: carried from the year before after the year-end rule, or in the first year the
+            opening balance (adjustments, less used days no request explains).
+        earned_x100:
+          type: integer
+          format: int64
+          description: Earned from the year start up to `as_of` (or the end of employment).
+        taken_x100:
+          type: integer
+          format: int64
+          description: APPROVED requests of this year that started by `as_of`.
+        booked_x100:
+          type: integer
+          format: int64
+          description: APPROVED requests that start after `as_of`, this year or later.
+        booked_next_year_x100:
+          type: integer
+          format: int64
+          description: The part of `booked_x100` that starts in the next leave year or later.
+        projected_year_end_x100:
+          type: integer
+          format: int64
+          description: |-
+            What the balance will hold when the year ends, before the year-end rule: everything earned by then, less the
+            APPROVED and PENDING requests that start this year (at the end of employment when it comes first).
+        projected_lapse_x100:
+          type: integer
+          format: int64
+          description: What the year-end rule would take of it (`leave.annual_year_end`); 0 when employment ends first.
+    LeaveTierLeft:
+      type: object
+      description: One pay tier of a sick balance and what is left of it (T-0252 S4).
+      required: [ pay_bp, days, left_x100 ]
+      properties:
+        pay_bp:
+          type: integer
+          format: int32
+          description: Basis points of the wage (10000 = full pay).
+        days:
+          type: integer
+          format: int32
+        left_x100:
+          type: integer
+          format: int64
+          description: Hundredths of a day left, after the APPROVED and PENDING days of the sick year (filled tier by tier).
     LeaveNotCounted:
       type: object
       description: Days of a balance that are not counted, and why.

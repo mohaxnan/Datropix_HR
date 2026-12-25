@@ -11560,6 +11560,8 @@ export interface components {
              */
             available_x100: number;
             balance_rule: components["schemas"]["BalanceRule"];
+            /** @description ACCRUAL, on the balance list (`GET .../balances`) only: the figures of the leave year `as_of` falls in (T-0252 S4). Left out elsewhere. */
+            breakdown?: null | components["schemas"]["LeaveBalanceBreakdown"];
             /**
              * Format: int64
              * @description Hundredths of a day: accrued (ACCRUAL) or the tier total (SICK_TIERS).
@@ -11585,11 +11587,58 @@ export interface components {
             pending_x100: number;
             /** @description SICK_TIERS only: the sick year the numbers are of. Left out when none runs on that day: the next sick day starts one, with all days free. */
             sick_year?: null | components["schemas"]["LeaveSickYear"];
+            /** @description SICK_TIERS, on the balance list only: what is left of each pay tier in the sick year, in tier order (T-0252 S4). */
+            tiers_left?: components["schemas"]["LeaveTierLeft"][] | null;
             /**
              * Format: int64
              * @description APPROVED days.
              */
             used_x100: number;
+        };
+        /**
+         * @description The leave year of an ACCRUAL balance on `as_of` (T-0252 S4), in hundredths of a day. They add up:
+         *     `available_x100` = `opening_x100` + `earned_x100` − `taken_x100` − `booked_x100` − `pending_x100` (of the balance).
+         */
+        LeaveBalanceBreakdown: {
+            /**
+             * Format: int64
+             * @description The part of `booked_x100` that starts in the next leave year or later.
+             */
+            booked_next_year_x100: number;
+            /**
+             * Format: int64
+             * @description APPROVED requests that start after `as_of`, this year or later.
+             */
+            booked_x100: number;
+            /**
+             * Format: int64
+             * @description Earned from the year start up to `as_of` (or the end of employment).
+             */
+            earned_x100: number;
+            /**
+             * Format: int64
+             * @description Held when the year started: carried from the year before after the year-end rule, or in the first year the
+             *     opening balance (adjustments, less used days no request explains).
+             */
+            opening_x100: number;
+            /**
+             * Format: int64
+             * @description What the year-end rule would take of it (`leave.annual_year_end`); 0 when employment ends first.
+             */
+            projected_lapse_x100: number;
+            /**
+             * Format: int64
+             * @description What the balance will hold when the year ends, before the year-end rule: everything earned by then, less the
+             *     APPROVED and PENDING requests that start this year (at the end of employment when it comes first).
+             */
+            projected_year_end_x100: number;
+            /**
+             * Format: int64
+             * @description APPROVED requests of this year that started by `as_of`.
+             */
+            taken_x100: number;
+            year_last_day: components["schemas"]["CivilDate"];
+            year_start: components["schemas"]["CivilDate"];
         };
         /** @description The balance before and after taking the leave back. */
         LeaveBalanceChange: {
@@ -11948,6 +11997,21 @@ export interface components {
          * @enum {string}
          */
         LeaveStatus: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
+        /** @description One pay tier of a sick balance and what is left of it (T-0252 S4). */
+        LeaveTierLeft: {
+            /** Format: int32 */
+            days: number;
+            /**
+             * Format: int64
+             * @description Hundredths of a day left, after the APPROVED and PENDING days of the sick year (filled tier by tier).
+             */
+            left_x100: number;
+            /**
+             * Format: int32
+             * @description Basis points of the wage (10000 = full pay).
+             */
+            pay_bp: number;
+        };
         /**
          * @description A leave type version. The listing shows the version in force today (or, for a type whose
          *     first version starts later, that one).

@@ -1839,6 +1839,20 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     stale-pending signal or a time limit. (claude-qa re-check APPROVE 8072211951 on 44f6aba3, B1 closed.)
   - q669-9 (nit) claude-backend: `years::view_of` takes `year_start` from the visible lines only; take it from all lines
     before the private filter.
+- PR #674 (T-0252 S4 server, balance breakdown): claude-qa APPROVE (comment 8073472329, records PR #679), no blocking.
+  - q674-1 claude-backend: the six figures stop adding up when stored used days < approved days of the type (approved
+    under a non-ACCRUAL version of the code, or imported history); show the gap, fold it into the opening, or document.
+  - q674-2 claude-backend: an approved request starting before the hire date is in neither opening nor taken.
+  - q674-3 claude-backend: the projected lapse ignores a line already written at the next year end (`as_of` in the
+    past); use `recorded.get(next)` first.
+  - q674-4 claude-backend (tests): ended employee, `as_of` before hire, written lines, own year, unexplained used days,
+    negative balance; unit tests for `breakdown_from` / `tiers_left`; a partly used sick tier.
+  - q674-5 claude-backend: `breakdown_of` re-reads held entitlements, the balance row, the requests and the policy (4
+    statements per ACCRUAL type per list call).
+  - q674-6 claude-backend + claude-web: `pending_next_year_x100` to match `booked_next_year_x100` (the projection uses
+    this year's pending only).
+  - q674-7 claude-orch: the S4 P2 item (request form: other types with their own limit and what is left) is not built;
+    keep it on the card or give it a card.
 - PR #667 (T-0263 S1 server, structure overview): claude-security review APPROVE (comment 8070222573), all non-blocking:
   - s667-1 claude-backend: the gap row's `manager` is a full `EmployeeRef`, so a manager outside the reader's reach shows his
     `employee_code` too (the list gives only `manager_id` + names). Drop the code for a limited reader, or document it as accepted.
