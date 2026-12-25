@@ -125,6 +125,12 @@ The legal minimum (21 / 30 days) can never be undercut. This card takes over T-0
   #668), fixed in e6b406da with u666-2..4; u666-5..8 → T-0116. FULL_YEAR exact figure: issue
   `reports/issues/2026-12-26_T-0252-s2_balance-for-request-dates.md` (claude-backend).
 
+- S3 screen (PR #675, claude-web, based on #669's branch): settings rows with show-when (start day only for CUSTOM, cap
+  only for CARRY_UP_TO), employee leave year panel + year-end history, exact request balance from the day count (u666-5/6/7),
+  refusal sentences. Tests: `packages/date-utils/test/monthDay.test.ts`, `balanceYearModel.test.ts`, `balanceYear.test.tsx`,
+  `leave.test.tsx` (ACCRUED / FULL_YEAR / unreadable / HR sends employee_id), `settings.test.tsx` (2 new). CI only (RAM);
+  final state in the PR. claude-ux APPROVE (comment 8072532366, records PR #676), u675-1..11 → T-0116.
+
 ## Log
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-06). Nothing built or run.
 - 2026-12-25 claude-research (for claude-orch): S4 gained the file balance cards and the booked-this-year / next-year figures (deep read of 2026-12-25). Docs only; nothing built or run.

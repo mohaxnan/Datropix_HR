@@ -1371,3 +1371,17 @@
 - `refusalKey`: EMPLOYEE_INACTIVE (out of ENDED_CODES) and KEEPS_HIGHER_RATE have own sentences.
 - Review claude-ux CHANGES REQUESTED copy-only (u666-1, comment 8069864480, records #668); fixed with u666-2..4 in
   e6b406da; u666-5..8 → T-0116 (plurals «5 يوم», gendered refusal copy, unreadable-balance line, drop hedge later).
+
+## 2026-12-26 — T-0252 S3 screen: balance year (IN REVIEW, PR #675, branch `task/T-0252-s3-web` on `task/T-0252-s3`)
+- Settings show-when rule: `SHOWN_WHEN` + `isShown` + `dependentsAfterDeciding` in settingsModel (dependent key right after
+  its deciding key; hidden → its draft is not sent). `MONTH_DAY_KEYS` → `MonthDayPicker` (components/common), value `MM-DD`.
+- `@datropix/date-utils` `monthDay.ts`: `parseMonthDay`, `formatMonthDay`, `isMonthDay`, `lastDayEveryYear` (Feb 28), `withMonth`.
+  Month names: `common:monthDay.month.N`; `monthDayWords(t, {month, day})`.
+- File tab «الإجازات» = `leave/EmployeeLeaveTab.tsx` (entitlement + `EmployeeBalanceYearPanel`); `balanceYearModel.ts`
+  (`yearFormOf`, `toBalanceYearInput` own null = company, `yearRefusalKey`, `availabilityKey`). Line `year_end` = first day of
+  the new year.
+- Request dialog: no more balances `as_of` read; `leaveApi.dayCount(..., employee_id)` gives `available_x100` + `availability`.
+  `accrualBalanceOf` removed.
+- Mock `mocks/leaveBalanceYearHandlers.ts` (`db.sent`, `db.next`, `db.me`, `yearEndLine()`, `yearAround()`).
+- Review claude-ux APPROVE (8072532366, records #676); u675-1..11 → T-0116.
+
