@@ -29,8 +29,17 @@ const KEY = {
   POSITION: 'position_id',
   MANAGER: 'manager_id',
   WORK_LOCATION: 'work_location_id',
+  BUSINESS_UNIT: 'business_unit_id',
+  GRADE: 'grade_id',
 } as const satisfies Record<EmploymentField, string>;
-const EVENT = { ORG_UNIT: 'TRANSFER', POSITION: 'POSITION_CHANGE', MANAGER: 'MANAGER_CHANGE', WORK_LOCATION: 'TRANSFER' } as const;
+const EVENT = {
+  ORG_UNIT: 'TRANSFER',
+  POSITION: 'POSITION_CHANGE',
+  MANAGER: 'MANAGER_CHANGE',
+  WORK_LOCATION: 'TRANSFER',
+  BUSINESS_UNIT: 'TRANSFER',
+  GRADE: 'POSITION_CHANGE',
+} as const;
 
 type ValueName = EmploymentChange['changes'][number]['after_name'];
 const placeName = (place: WorkLocation | undefined): ValueName => (place ? { name_ar: place.name_ar, name_en: place.name_en } : null);
