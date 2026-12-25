@@ -1,6 +1,6 @@
 import { HistoryIcon } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useState } from 'react';
-import { useLocationSearch } from '@/app/router';
+import { Link, useLocationSearch } from '@/app/router';
 import { ApiFailureState, DeniedState, LoadingState, SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from '@/components/ui/dialog';
@@ -17,16 +17,19 @@ import {
   ATTENDANCE_SOURCE_KEY,
   DEDUCTION_KEYS,
   OVERTIME_DAY_KEY,
+  PRIVACY_CONTACT_KEY,
+  SELF_PUNCH_KEY,
   type Drafts,
   type SettingChange,
   type SettingView,
   changesFor,
   errorsByKey,
   i18nKeyOf,
+  privacyContactMissing,
   shownIsDefault,
   shownValue,
 } from './settingsModel';
-import { AFFECTS, type SectionDef, rememberRecent } from './settingsSections';
+import { AFFECTS, type SectionDef, rememberRecent, sectionDef } from './settingsSections';
 import { SectionHeader, SectionLinks, useChangerName, usePermissionLabel } from './settingsUi';
 
 /** How long a setting stays highlighted after arriving from search (spec 08 §1). */
@@ -190,6 +193,19 @@ export function SettingsSectionPage({ def }: { def: SectionDef }) {
   const source = pending.find((change) => change.key === ATTENDANCE_SOURCE_KEY);
   const overtimeDay = pending.find((change) => change.key === OVERTIME_DAY_KEY);
   const touchesSecurity = pending.some((change) => byKey.get(change.key)?.group === 'SECURITY');
+  // Self-punch on with no privacy contact (u648-10): said on both pages that show one of the two keys, and on review.
+  const contactMissing = (byKey.has(SELF_PUNCH_KEY) || byKey.has(PRIVACY_CONTACT_KEY)) && privacyContactMissing(state.data.settings, drafts);
+  const contactHref = byKey.has(PRIVACY_CONTACT_KEY) ? null : `${sectionDef('GENERAL')?.href ?? ''}?focus=${encodeURIComponent(PRIVACY_CONTACT_KEY)}`;
+  const contactWarning = contactMissing ? (
+    <InlineMessage tone="warning">
+      {t('settings.privacy_contact_missing.text')}{' '}
+      {contactHref ? (
+        <Link href={contactHref} className="font-medium underline underline-offset-4">
+          {t('settings.privacy_contact_missing.link')}
+        </Link>
+      ) : null}
+    </InlineMessage>
+  ) : null;
 
   return (
     <>
@@ -221,6 +237,7 @@ export function SettingsSectionPage({ def }: { def: SectionDef }) {
         <div role="status" aria-live="polite">
           {saved ? <InlineMessage tone="success">{t('settings.saved')}</InlineMessage> : null}
         </div>
+        {contactWarning}
         {groups.map((group) => (
           <Fragment key={group}>
             {groups.length > 1 ? <h3 className="text-lg font-semibold">{t(`settings.group.${group}`)}</h3> : null}
@@ -304,6 +321,9 @@ export function SettingsSectionPage({ def }: { def: SectionDef }) {
           {overtimeDay?.value === 'CONTRACT' ? <OvertimeDayWarning /> : null}
           {overtimeDay ? <OvertimeDayRuns /> : null}
           {touchesSecurity ? <InlineMessage>{t('settings.review.security')}</InlineMessage> : null}
+          {contactMissing && pending.some((change) => change.key === SELF_PUNCH_KEY || change.key === PRIVACY_CONTACT_KEY) ? (
+            <InlineMessage tone="warning">{t('settings.privacy_contact_missing.text')}</InlineMessage>
+          ) : null}
           <DialogFooter>
             <Button variant="outline" onClick={() => setReviewing(false)} autoFocus>
               {t('common.cancel')}

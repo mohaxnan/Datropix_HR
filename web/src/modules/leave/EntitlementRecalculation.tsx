@@ -9,7 +9,7 @@ import { FormDialog, TableRegion, usePick } from '@/modules/approvals/approvalsU
 import { EmployeeSelect, useEmployeeDirectory } from '@/modules/time/timeUi';
 import { dayWords, formatDaysX100 } from './leaveModel';
 import { leaveApi } from './leaveApi';
-import { failureRefusalKey, lowersBalance, lowersRate, refusalKey, termsText } from './leaveEntitlementsModel';
+import { LAW_VALUES, failureRefusalKey, lowersBalance, lowersRate, refusalKey, termsText } from './leaveEntitlementsModel';
 import type { EntitlementTerms, LeaveEntitlementRecalculation, LeaveEntitlementRecalculationInput } from './leaveTypes';
 import { leaveTdClasses, leaveThClasses } from './leaveUi';
 import { useLeaveTranslation } from './useLeaveTranslation';
@@ -50,7 +50,7 @@ export function RecalculationDialog({
 
   function failed(outcome: ApiFailure) {
     const key = failureRefusalKey(outcome);
-    setRefusal(key ? t(key) : null);
+    setRefusal(key ? t(key, LAW_VALUES) : null);
     setFailure(key ? null : outcome);
   }
 
@@ -246,7 +246,7 @@ function PreviewBody({ preview, nameOf, onBack }: { preview: LeaveEntitlementRec
               <li key={refused.employee_id} className="rounded-input border border-danger-border bg-danger-bg px-3 py-2 text-danger-fg">
                 <span className="font-medium">{nameOf(refused.employee_id)}</span>
                 {' — '}
-                {t(refusalKey(refused.code, 'employee_id') ?? 'ent.refusal.other')}
+                {t(refusalKey(refused.code, 'employee_id') ?? 'ent.refusal.other', LAW_VALUES)}
               </li>
             ))}
           </ul>

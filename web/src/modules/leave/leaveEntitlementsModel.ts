@@ -106,7 +106,10 @@ export function lawRaisesAtFive(values: EntitlementValues): boolean {
   if (days === null || days >= LAW_DAYS_AFTER) return false;
   if (!values.has_upgrade) return true;
   const after = whole(values.after_years);
-  return after === null || after > LAW_AFTER_YEARS || values.audience.mode === 'rules';
+  const upgrade = whole(values.upgrade_days);
+  // An upgrade before five years that stays below the law's 30 (u659-1): at five the law still raises it.
+  const earlyBelowLaw = after !== null && after < LAW_AFTER_YEARS && (upgrade === null || upgrade < LAW_DAYS_AFTER);
+  return after === null || after > LAW_AFTER_YEARS || earlyBelowLaw || values.audience.mode === 'rules';
 }
 
 /** The contract body. `audience` is the checked one (null = every holder). */
@@ -146,15 +149,18 @@ export function upgradeAudienceKind(entitlement: LeaveEntitlement): 'ALL' | 'RUL
   return audienceKind(entitlement.upgrade?.audience) === 'RULES' ? 'RULES' : 'ALL';
 }
 
-/** The terms in words: an i18n key of `leave:` and its values. */
+/** The terms in words: an i18n key of `leave:` and its values (`count` = the years, for the Arabic plural forms). */
 export function termsText(terms: Pick<EntitlementTerms, 'days_per_year' | 'upgrade_after_years' | 'upgrade_days'>): {
   key: string;
   values: Record<string, number>;
 } {
   return terms.upgrade_after_years !== null && terms.upgrade_days !== null
-    ? { key: 'ent.termsUpgrade', values: { days: terms.days_per_year, after: terms.upgrade_days, years: terms.upgrade_after_years } }
+    ? { key: 'ent.termsUpgrade', values: { days: terms.days_per_year, upgradeDays: terms.upgrade_days, count: terms.upgrade_after_years } }
     : { key: 'ent.terms', values: { days: terms.days_per_year } };
 }
+
+/** The law's numbers that refusal sentences name (u659-10): changed here only. */
+export const LAW_VALUES = { days: LAW_DAYS, after: LAW_DAYS_AFTER, years: LAW_AFTER_YEARS } as const;
 
 // --- service on a date ------------------------------------------------------------------------------
 

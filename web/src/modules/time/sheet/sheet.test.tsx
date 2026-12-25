@@ -258,6 +258,21 @@ describe('one decision', () => {
     expect(dialog.querySelector('input[name="end_date"]')).toHaveValue(DAYS[2]);
   });
 
+  it.each([
+    // Mock people alternate: employee 2 is a man, employee 1 a woman.
+    { who: 2, offered: /Paternity leave/, hidden: [/Maternity leave/, /Iddah/] },
+    { who: 1, offered: /Maternity leave/, hidden: [/Paternity leave/] },
+  ])('offers only the types employee $who may take (u645-12)', async ({ who, offered, hidden }) => {
+    const setup = setUp();
+    setup.drop(who, DAYS[2]!);
+    const { user } = await open(setup);
+    await user.click(await screen.findByRole('button', { name: /^Other options: / }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Record leave for this person' }));
+    const dialog = await screen.findByRole('dialog', { name: new RegExp(setup.name(who)) });
+    expect(within(dialog).getByRole('option', { name: offered })).toBeInTheDocument();
+    for (const name of hidden) expect(within(dialog).queryByRole('option', { name })).toBeNull();
+  });
+
   it('offers nothing on the own record and says who decides it', async () => {
     const setup = setUp();
     setup.drop(0, DAYS[2]!);

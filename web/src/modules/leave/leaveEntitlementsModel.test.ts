@@ -50,6 +50,9 @@ describe('entitlement form (T-0252 S1)', () => {
     expect(lawRaisesAtFive(base)).toBe(false);
     expect(lawRaisesAtFive({ ...base, has_upgrade: false })).toBe(true);
     expect(lawRaisesAtFive({ ...base, days_per_year: '30', has_upgrade: false })).toBe(false);
+    // An upgrade before five years below 30 (u659-1): the law still raises it at five.
+    expect(lawRaisesAtFive({ ...base, after_years: '3', upgrade_days: '25' })).toBe(true);
+    expect(lawRaisesAtFive({ ...base, after_years: '3', upgrade_days: '30' })).toBe(false);
   });
 
   it('builds the contract body', () => {
@@ -91,7 +94,7 @@ describe('service and the law on assign', () => {
   });
 
   it('says terms in words', () => {
-    expect(termsText({ days_per_year: 21, upgrade_after_years: 5, upgrade_days: 30 })).toEqual({ key: 'ent.termsUpgrade', values: { days: 21, after: 30, years: 5 } });
+    expect(termsText({ days_per_year: 21, upgrade_after_years: 5, upgrade_days: 30 })).toEqual({ key: 'ent.termsUpgrade', values: { days: 21, upgradeDays: 30, count: 5 } });
     expect(termsText({ days_per_year: 26, upgrade_after_years: null, upgrade_days: null })).toEqual({ key: 'ent.terms', values: { days: 26 } });
   });
 });

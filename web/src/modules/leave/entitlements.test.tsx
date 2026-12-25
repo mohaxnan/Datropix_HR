@@ -142,7 +142,7 @@ describe('Entitlement on the employee file (T-0252 S1)', () => {
   it('shows today and the history, and assigns one; what is below the law for his service is not offered', async () => {
     const api = mockApi();
     const { user } = renderScreen(<EmployeeEntitlementPanel employee={fileOf(api, 0)} />, { client: api.client, locale: 'en' });
-    expect(await screen.findByText('Earns 30 days a year today (the labour-law floor included).')).toBeInTheDocument();
+    expect(await screen.findByText('Earns 30 days a year today (after the labour-law minimum is applied).')).toBeInTheDocument();
     expect(screen.getByText(/No entitlement from the list was given/)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Give an entitlement' }));
@@ -193,7 +193,7 @@ describe('Entitlement on the employee file (T-0252 S1)', () => {
     expect(await screen.findByRole('table', { name: 'Entitlement history' })).toHaveTextContent('By recalculation');
   });
 
-  it('hides itself when the reader may not see it (403)', async () => {
+  it('says in one line that the reader may not see it (403, u659-4)', async () => {
     const api = mockApi();
     const client = createMockApiClient([
       http.get('*/v1/leave/employees/:id/entitlements', () =>
@@ -203,5 +203,34 @@ describe('Entitlement on the employee file (T-0252 S1)', () => {
     const { container } = renderScreen(<EmployeeEntitlementPanel employee={fileOf(api, 0)} />, { client });
     await waitFor(() => expect(container.querySelector('[aria-busy]')).toBeNull());
     expect(screen.queryByRole('heading', { name: 'استحقاق الإجازة السنوية' })).not.toBeInTheDocument();
+    expect(screen.getByText('لا تملك صلاحية الاطلاع على استحقاق الإجازة لهذا الموظف.')).toBeInTheDocument();
+  });
+
+  it('offers no «منح» until the list is read (u659-5)', async () => {
+    const api = mockApi();
+    const client = createMockApiClient([
+      http.get('*/v1/leave/entitlements', () => HttpResponse.json({ error: { code: 'INTERNAL', message: 'x', request_id: null, details: [] } }, { status: 500 })),
+      ...createEntitlementHandlers(api.db),
+    ]);
+    const { user } = renderScreen(<EmployeeEntitlementPanel employee={fileOf(api, 0)} />, { client, locale: 'en' });
+    await user.click(await screen.findByRole('button', { name: 'Give an entitlement' }));
+    const dialog = await screen.findByRole('dialog');
+    await within(dialog).findByRole('button', { name: /try again/i });
+    expect(within(dialog).queryByRole('button', { name: 'Give' })).toBeNull();
+  });
+
+  it('names the years in Arabic forms (u659-2): after one year, two years, 3 years, 12 years', async () => {
+    const api = mockApi();
+    const upgrade = (after_years: number) => ({ after_years, days_per_year: 30, audience: null });
+    api.db.entitlements.push(
+      { id: 'e-one', name_ar: 'سنة', name_en: 'One', days_per_year: 21, upgrade: upgrade(1), is_default: false, active: true, holder_count: 0 },
+      { id: 'e-two', name_ar: 'سنتان', name_en: 'Two', days_per_year: 21, upgrade: upgrade(2), is_default: false, active: true, holder_count: 0 },
+      { id: 'e-twelve', name_ar: 'اثنتا عشرة', name_en: 'Twelve', days_per_year: 21, upgrade: upgrade(12), is_default: false, active: true, holder_count: 0 },
+    );
+    renderScreen(<LeaveAdminPage />, { client: api.client });
+    const table = await screen.findByRole('table', { name: 'استحقاق الإجازة السنوية' });
+    expect(within(table).getByRole('row', { name: /^سنة/ })).toHaveTextContent('30 يومًا بعد سنة، لكل من يحمله');
+    expect(within(table).getByRole('row', { name: /^سنتان/ })).toHaveTextContent('30 يومًا بعد سنتين، لكل من يحمله');
+    expect(within(table).getByRole('row', { name: /^اثنتا عشرة/ })).toHaveTextContent('30 يومًا بعد 12 سنة، لكل من يحمله');
   });
 });

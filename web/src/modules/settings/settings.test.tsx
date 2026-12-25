@@ -3,7 +3,7 @@ import { adminResources } from '@datropix/i18n/admin';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ROUTE_PERMISSIONS } from '@/app/routePermissions';
-import { allSettings, auditEvent, fields } from '@/test/adminFixtures';
+import { allSettings, auditEvent, fields, setting } from '@/test/adminFixtures';
 import { grantedPermissions } from '@/lib/permissions';
 import { errorResponse, fakeApi, jsonResponse, renderScreen } from '@/test/fakeApi';
 import { integerInput } from './SettingControl';
@@ -509,6 +509,45 @@ function hubApi(overrides: Parameters<typeof fakeApi>[0] = {}) {
     ...overrides,
   });
 }
+
+describe('privacy contact while self-punch is on (u648-10)', () => {
+  const MISSING = /Employee self-punch is on and the privacy contact is empty/;
+  const rows = (enabled: boolean, contact: string) => [
+    ...allSettings(),
+    setting('time.self_punch.enabled', 'ATTENDANCE', 'BOOLEAN', enabled, false),
+    setting('privacy.contact', 'GENERAL', 'STRING', contact, ''),
+  ];
+
+  it('the attendance page warns and links to the privacy contact', async () => {
+    const { client } = api({}, rows(true, ''));
+    renderScreen(<SettingsSectionPage def={def('attendance')} />, { client, locale: 'en' });
+    expect(await screen.findByText(MISSING)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Enter the privacy contact' })).toHaveAttribute('href', '/admin/settings/general?focus=privacy.contact');
+  });
+
+  it('the general page warns until a contact is typed; nothing when self-punch is off', async () => {
+    const { client } = api({}, rows(true, '  '));
+    const { user, unmount } = renderScreen(<SettingsSectionPage def={def('general')} />, { client, locale: 'en' });
+    expect(await screen.findByText(MISSING)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Enter the privacy contact' })).toBeNull();
+    await user.type(screen.getByLabelText('Privacy contact'), 'privacy@example.test');
+    expect(screen.queryByText(MISSING)).toBeNull();
+    unmount();
+    const off = api({}, rows(false, ''));
+    renderScreen(<SettingsSectionPage def={def('attendance')} />, { client: off.client, locale: 'en' });
+    expect(await screen.findByLabelText('Employees check in themselves')).not.toBeChecked();
+    expect(screen.queryByText(MISSING)).toBeNull();
+  });
+
+  it('turning self-punch on with no contact says so in the review too', async () => {
+    const { client } = api({}, rows(false, ''));
+    const { user } = renderScreen(<SettingsSectionPage def={def('attendance')} />, { client, locale: 'en' });
+    await user.click(await screen.findByLabelText('Employees check in themselves'));
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Review changes' });
+    expect(within(dialog).getByText(MISSING)).toBeInTheDocument();
+  });
+});
 
 describe('settings hub (spec 08 §1)', () => {
   it('shows only the sections the server lists, per cluster, with their status lines', async () => {

@@ -142,6 +142,10 @@
     "unsaved": "You have unsaved changes in this section.",
     "readonly": "You can view settings only. The account owner can change them.",
     "saved": "Settings saved.",
+    "privacy_contact_missing": {
+      "text": "Employee self-punch is on and the privacy contact is empty: the privacy notice names nobody to ask for a copy, a correction or the deletion of their data, and says \"HR at\" and the company name instead. Enter an HR e-mail or internal number.",
+      "link": "Enter the privacy contact"
+    },
     "security_confirm": {
       "title": "Change security settings?",
       "body": "This change applies to new sessions and is recorded in the audit log.",
