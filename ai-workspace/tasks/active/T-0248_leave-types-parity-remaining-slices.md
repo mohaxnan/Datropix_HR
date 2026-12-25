@@ -88,6 +88,10 @@ S2 (server) → S3 (web settings) and S4 (web request dialog, after T-0247 S2) �
 - **File locks**: `backend/migrations/<S2 number>`, `backend/crates/leave/**`, `backend/crates/people/src/groups/uses.rs`,
   `backend/bins/api/src/routes/leave.rs`, `backend/bins/api/src/main.rs` (wiring only), `backend/bins/worker/src/**` (wiring
   only), `backend/bins/api/ops/builtin_request_facts.sql` (s592-5), `contracts/openapi.yaml`, `packages/api-client/src/**`.
+- **File locks added for S2 part 2** (claude-orch lock decision 2026-12-25, recorded before editing): `backend/migrations/0077_leave_type_audience.sql`,
+  `backend/migrations/AREA.md` (its row), `backend/bins/api/src/routes.rs` (one route line), `backend/bins/api/tests/permission_matrix.rs`
+  (one matrix case for `POST /v1/leave/types`). The orch also allowed the callers of `people::groups::uses::uses_of`; not needed: the
+  port is a registry in `uses.rs` (`register`), so `people::groups::{delete, list_uses}` keep their signature.
 
 ### S3 — web: leave types in settings (claude-web)
 - List grouped "نظام العمل / Statutory" and "خاصة بالمنشأة / Company"; each row: name, days, pay, day count, `law_ref`, on / off.
