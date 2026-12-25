@@ -298,6 +298,7 @@ async fn the_numbers_and_gap_lists_match_a_company_with_known_gaps() {
         StructureOverview {
             employees: 4,
             without_manager: 2,
+            without_manager_top: 0,
             without_org_unit: 1,
             without_work_location: 2,
             org_units: Some(2),
@@ -377,6 +378,7 @@ async fn a_reader_sees_only_the_people_in_his_reach_and_no_company_numbers() {
         StructureOverview {
             employees: 2,
             without_manager: 1,
+            without_manager_top: 0,
             without_org_unit: 0,
             without_work_location: 1,
             org_units: None,

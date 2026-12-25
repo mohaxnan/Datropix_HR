@@ -4638,6 +4638,105 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/chart:
+    get:
+      tags:
+        - people
+      operationId: listChartTop
+      parameters:
+        - name: limit
+          in: query
+          description: Page size, 1–200 (default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "The reader's top level of the people chart, by employee code: the ACTIVE employees in his reach whose manager is not in his reach or is no longer active (for a company-wide reader: those without a working manager). Each node counts his direct reports in reach. Needs people.employee.read at any scope."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChartLevel"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/chart/{employee_id}:
+    get:
+      tags:
+        - people
+      operationId: getChartPerson
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "One person of the chart with the path above him (names only, also beyond the reader's reach: q667-8). Needs people.employee.read at any scope; 404 when he is not an ACTIVE employee within the reader's reach."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChartPerson"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/chart/{employee_id}/reports:
+    get:
+      tags:
+        - people
+      operationId: listChartReports
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          description: Page size, 1–200 (default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "The ACTIVE direct reports of one person within the reader's reach, by employee code, each with his own direct-report count. Needs people.employee.read at any scope; 404 when the person is not an ACTIVE employee within the reader's reach."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChartLevel"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/people/team:
     get:
       tags:
@@ -21860,6 +21959,70 @@ components:
           type: string
         name_en:
           type: string
+    ChartNode:
+      type: object
+      description: A person on the chart.
+      required:
+        - employee
+        - position
+        - org_unit
+        - direct_reports
+        - top_of_company
+      properties:
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        position:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/OverviewName"
+        org_unit:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/OverviewName"
+        direct_reports:
+          type: integer
+          format: int64
+          description: His ACTIVE direct reports within the reader's reach (`GET .../reports` lists them).
+        top_of_company:
+          type: boolean
+          description: "He heads a unit that has no parent unit: the top of the company, without a manager by design."
+    ChartLevel:
+      type: object
+      description: One level of the chart, by employee code.
+      required:
+        - items
+        - page
+        - limited
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChartNode"
+        page:
+          $ref: "#/components/schemas/PageInfo"
+        limited:
+          type: boolean
+          description: "True when the reader may read only some employees: the others are left out."
+    ChartPerson:
+      type: object
+      description: One person, to start the chart from him (or to jump to him from a search).
+      required:
+        - node
+        - above
+        - limited
+      properties:
+        node:
+          $ref: "#/components/schemas/ChartNode"
+        above:
+          type: array
+          items:
+            $ref: "#/components/schemas/EmployeeRef"
+          description: |-
+            His ACTIVE managers from the top down to his direct manager, names only, also those out of
+            the reader's reach. Stops at a manager who is no longer active; empty at the top.
+        limited:
+          type: boolean
+          description: "True when the reader may read only some employees: the others are left out."
     StructureOverview:
       type: object
       description: The structure in numbers. The employee numbers count ACTIVE employees within the reader's reach.
@@ -21882,6 +22045,13 @@ components:
           type: integer
           format: int64
           description: Without a manager, or whose manager is no longer active (as the file's own gap list).
+        without_manager_top:
+          type: integer
+          format: int64
+          description: |-
+            Of `without_manager`, the top of the company: heads of a unit that has no parent unit, who
+            have no manager by design (q667-4). The gap is complete when both numbers are equal.
+            Optional in the contract only so that older screens and mocks stay valid; always sent.
         without_org_unit:
           type: integer
           format: int64
@@ -21950,6 +22120,12 @@ components:
             - type: "null"
             - $ref: "#/components/schemas/EmployeeRef"
           description: The recorded manager; in the WITHOUT_MANAGER gap he is one who is no longer active.
+        top_of_company:
+          type: boolean
+          description: |-
+            He heads a unit that has no parent unit: the top of the company, without a manager by
+            design (q667-4). Optional in the contract only so that older screens and mocks stay valid;
+            always sent.
     StructureGapPage:
       type: object
       description: A page of one gap, by employee code.
