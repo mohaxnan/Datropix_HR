@@ -762,7 +762,7 @@
       "endedOn": "Ended on {{date}}",
       "reasonWas": "Release reason: {{reason}}",
       "release": "Release",
-      "releaseOf": "Release {{label}}",
+      "releaseOf": "Release: {{label}}",
       "releaseTitle": "Release {{label}}?",
       "releaseBody": "After release, the first phone he uses in the app is linked automatically. Use it when his phone is lost or changed and he can't send a link request.",
       "reason": "Reason",
@@ -818,7 +818,7 @@
     },
     "position": {
       "open": "Show position",
-      "openFor": "Show the position of the punch on {{date}} at {{time}}",
+      "openFor": "Show position: punch on {{date}} at {{time}}",
       "title": "Punch position",
       "of": "{{direction}} on {{date}} at {{time}}",
       "audited": "Every view of the coordinates is recorded.",

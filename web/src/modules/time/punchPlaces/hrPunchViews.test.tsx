@@ -121,7 +121,7 @@ describe('HR punch list — place facts (T-0242 W3)', () => {
     seedPunches(api);
     const { table } = await showPunches(api, READ);
     expect(within(table).getByText('Outside the fence · 420 m from the nearest place')).toBeInTheDocument();
-    expect(within(table).queryByRole('button', { name: /^Show the position/ })).toBeNull();
+    expect(within(table).queryByRole('button', { name: /^Show position: / })).toBeNull();
   });
 
   it('"show position" only where coordinates may be kept; read only after "show the coordinates", with the audit line', async () => {
@@ -129,10 +129,10 @@ describe('HR punch list — place facts (T-0242 W3)', () => {
     const { outside } = seedPunches(api);
     const { table, user } = await showPunches(api, HR);
     // Outside and mocked: yes. Inside and the import: no.
-    const buttons = within(table).getAllByRole('button', { name: /^Show the position of the punch on / });
+    const buttons = within(table).getAllByRole('button', { name: /^Show position: / });
     expect(buttons).toHaveLength(2);
     const outsideRow = within(table).getByText('Outside the fence · 420 m from the nearest place').closest('tr')!;
-    await user.click(within(outsideRow).getByRole('button', { name: /^Show the position/ }));
+    await user.click(within(outsideRow).getByRole('button', { name: /^Show position: / }));
     const dialog = await screen.findByRole('dialog', { name: 'Punch position' });
     expect(within(dialog).getByText('Every view of the coordinates is recorded.')).toBeInTheDocument();
     expect(api.punch.positionReads).toEqual([]);
@@ -155,14 +155,14 @@ describe('HR punch list — place facts (T-0242 W3)', () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     const mockedRow = within(table).getByText('The device reported a mocked position').closest('tr')!;
-    await user.click(within(mockedRow).getByRole('button', { name: /^Show the position/ }));
+    await user.click(within(mockedRow).getByRole('button', { name: /^Show position: / }));
     let dialog = await screen.findByRole('dialog', { name: 'Punch position' });
     await user.click(within(dialog).getByRole('button', { name: 'Show the coordinates' }));
     expect(await within(dialog).findByText(/No coordinates are kept for this punch/)).toBeInTheDocument();
     await user.click(within(dialog).getAllByRole('button', { name: 'Close' })[0]!);
 
     const outsideRow = within(table).getByText('Outside the fence · 420 m from the nearest place').closest('tr')!;
-    await user.click(within(outsideRow).getByRole('button', { name: /^Show the position/ }));
+    await user.click(within(outsideRow).getByRole('button', { name: /^Show position: / }));
     dialog = await screen.findByRole('dialog', { name: 'Punch position' });
     await user.click(within(dialog).getByRole('button', { name: 'Show the coordinates' }));
     await user.click(await within(dialog).findByRole('button', { name: 'Copy the coordinates' }));
@@ -175,7 +175,7 @@ describe('HR punch list — place facts (T-0242 W3)', () => {
     seedPunches(api);
     const { table, user } = await showPunches(api, HR);
     const outsideRow = within(table).getByText('Outside the fence · 420 m from the nearest place').closest('tr')!;
-    await user.click(within(outsideRow).getByRole('button', { name: /^Show the position/ }));
+    await user.click(within(outsideRow).getByRole('button', { name: /^Show position: / }));
     const dialog = await screen.findByRole('dialog', { name: 'Punch position' });
     await user.click(within(dialog).getByRole('button', { name: 'Show the coordinates' }));
     expect(await within(dialog).findByText('Showing coordinates needs the punch position read right.')).toBeInTheDocument();

@@ -950,7 +950,7 @@ F2); S2 Idempotency-Key sentence (F3); S4 dependency (F5).
   DailyBoardPage,paths}.tsx`, `time/policies/{policyModel.ts,PolicyDialog.tsx}`, `settings/SettingControl.tsx`,
   `lib/permissions.tsx` (two codes), `mocks/settingsHandlers.ts` (six rows), `leave/{leaveTypesModel.ts,LeaveTypesPage.tsx,
   leaveTypesModel.test.ts}` (w-s631-2, T-0248 lock, no other holder), i18n `schedule.json`, `admin.json`, `leave.json`,
-  `web/AREA.md`. Not done: the S3-10 auto-approve warning on the chain (T-0116), the `privacy.contact` warning when
+  `web/AREA.md`. Reviews: claude-security 6507626288 APPROVE (records #655), claude-ux 6507639309 APPROVE (records #656), rows u654-* / s654-* in T-0116; u654-1 fixed. Not done: the S3-10 auto-approve warning on the chain (T-0116), the `privacy.contact` warning when
   self-punch is on (u648-10 / A3), u617-1..5. PR, CI and reviews: see Log.
 
 ## Log

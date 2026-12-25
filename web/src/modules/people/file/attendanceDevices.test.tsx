@@ -65,7 +65,7 @@ describe('employee file — punch phones (T-0242 W3)', () => {
     expect(within(active).getByText('Linked')).toBeInTheDocument();
     expect(within(active).getByText(/^Last used /)).toBeInTheDocument();
     expect(active.textContent).not.toMatch(/\d{2}:\d{2}/);
-    expect(within(active).getByRole('button', { name: 'Release iPhone 15' })).toBeInTheDocument();
+    expect(within(active).getByRole('button', { name: 'Release: iPhone 15' })).toBeInTheDocument();
     const pending = within(list).getByRole('listitem', { name: 'iPhone 16' });
     expect(within(pending).getByText('He has a new-phone request waiting for approval.')).toBeInTheDocument();
     expect(within(pending).queryByRole('button')).toBeNull();
@@ -91,7 +91,7 @@ describe('employee file — punch phones (T-0242 W3)', () => {
     const api = setup();
     const row = addDevice(api.punch, api.employee.id, { label: 'iPhone 15' });
     const { user } = open(api);
-    await user.click(await screen.findByRole('button', { name: 'Release iPhone 15' }));
+    await user.click(await screen.findByRole('button', { name: 'Release: iPhone 15' }));
     const dialog = await screen.findByRole('dialog', { name: 'Release iPhone 15?' });
     expect(within(dialog).getByText(/the first phone he uses in the app is linked automatically/)).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Release' }));
@@ -105,14 +105,14 @@ describe('employee file — punch phones (T-0242 W3)', () => {
     ]);
     const list = await screen.findByRole('list', { name: 'Punch phone' });
     await waitFor(() => expect(within(within(list).getByRole('listitem', { name: 'iPhone 15' })).getByText('Released')).toBeInTheDocument());
-    expect(within(list).queryByRole('button', { name: 'Release iPhone 15' })).toBeNull();
+    expect(within(list).queryByRole('button', { name: 'Release: iPhone 15' })).toBeNull();
   });
 
   it('already released meanwhile (409 NOT_ACTIVE): says so and shows the list as it is', async () => {
     const api = setup();
     const row = addDevice(api.punch, api.employee.id, { label: 'iPhone 15' });
     const { user } = open(api);
-    await user.click(await screen.findByRole('button', { name: 'Release iPhone 15' }));
+    await user.click(await screen.findByRole('button', { name: 'Release: iPhone 15' }));
     const dialog = await screen.findByRole('dialog', { name: 'Release iPhone 15?' });
     row.device = { ...row.device, status: 'REPLACED' };
     await user.type(within(dialog).getByLabelText(/^Reason/), 'New phone');
@@ -127,6 +127,6 @@ describe('employee file — punch phones (T-0242 W3)', () => {
     open(api, DEVICES, api.employee.id, 'ar');
     expect(await screen.findByRole('heading', { name: 'جوال التسجيل' })).toBeInTheDocument();
     expect(await screen.findByText('iPhone 15 · أندرويد')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'فك ربط iPhone 15' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'فك الربط: iPhone 15' })).toBeInTheDocument();
   });
 });

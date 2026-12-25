@@ -1675,3 +1675,26 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     Not a leak today (only his own allowed places).
   - s648-6 claude-web + claude-ux: a resend of a lost tap reuses the old position; past the staleness window the server
     answers STALE_POSITION and the retry reads a fresh one. Copy could say "we read your location again".
+- PR #654 (T-0242 W3, HR punch views + phones web): claude-security review 6507626288 APPROVE (records PR #655),
+  claude-ux review 6507639309 APPROVE (records PR #656); no blocking. u654-1 (label in name) fixed in the PR. Open:
+  - u654-2 claude-web: S3-10 `chainAuto` warning on the binding tab; must land before the phone app goes live.
+  - u654-3 claude-web: warn when `privacy.contact` is empty while self-punch is on (= u648-10).
+  - u654-4 / u654-5 claude-web: board tiles for outside / mocked borrow the late / absent icons and count punches while
+    the other tiles count employees; own icons, and say "punches".
+  - u654-6 claude-web + claude-ux: «{{date}}: العدد {{n}}» → Arabic plural forms; English needs a noun.
+  - u654-7 claude-web: `aria-label` on each phone list item can hide status / dates / reason from some screen readers.
+  - u654-8 claude-web: a pending phone row says "pending" twice.
+  - u654-9 claude-web: the ANYWHERE keep warning shows always; spec says only with fewer than 2 fenced locations.
+  - u654-10 claude-ux: retention error is one sentence (accepted; spec update).
+  - u654-11 claude-web: position dialog repeats "accuracy" (label + «دقة الجهاز»).
+  - u654-12 claude-web: distances / accuracy not in `<bdi>` (spec §10).
+  - u654-13 claude-web: short labels «موقع غير حقيقي» state a fact; say the device reported it.
+  - u654-14 claude-web: badges do not wrap; the long flag text scrolls the punches table at 320 px.
+  - s654-1 claude-web: the copy button leaves coordinates on the OS clipboard (history); one-line hint.
+  - s654-2 claude-web: position 404 reads "none kept"; 404 may also be deleted / out of reach — say "not available".
+  - s654-3 claude-backend + claude-web: the web guesses `mayHavePosition`; a `position_kept: bool` on `PunchRecord` would
+    avoid audited reads that end in 404 when the policy keeps none.
+  - s654-4 (note): each retry after a failed position read is another audited read.
+  - s654-5 claude-web: binding tab chain line falls back silently to the types list on 403.
+  - s654-6 claude-ux (card §4): outside / mocked counts on the live board are visible with `time.attendance.read`; write
+    it into the who-sees-what table as a decision.

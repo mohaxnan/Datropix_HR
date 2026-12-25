@@ -50,7 +50,7 @@ function DevicesSection({ employeeId }: { employeeId: string }) {
       failed.code === 'NOT_FOUND' ? (
         <StatePanel icon={SmartphoneIcon} title={t(`${P}.notFoundTitle`)} description={t(`${P}.notFound`)} />
       ) : (
-        <ApiFailureState failure={failed} onRetry={devices.reload} headingLevel={4} />
+        <ApiFailureState failure={failed} onRetry={devices.reload} headingLevel={3} />
       );
   } else {
     const { items, mode } = devices.state.data;
