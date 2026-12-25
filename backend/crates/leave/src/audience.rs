@@ -4,8 +4,12 @@
 //! the approvals engine (the people directory) and group members through `people::groups::resolve` behind it.
 //!
 //! The audience applies to a request the employee sends herself AND to one HR sends on her behalf (`NOT_ELIGIBLE`),
-//! and to her list of requestable types. A group an audience names is a use of that group ([`LeaveTypeGroupUses`]):
-//! the group is locked while the version is saved and is not deleted while a version in force or to come names it.
+//! and to her list of requestable types. On her behalf the sender must first be allowed to read the audience's groups
+//! (`require_reader`), so the verdict tells no membership of a group on a personal field. Only a reader who may change
+//! the types sees an audience in the type list ([`crate::types::list`]).
+//!
+//! A group an audience names is a use of that group ([`LeaveTypeGroupUses`]): the group is locked while the version is
+//! saved and is not deleted while a version in force or to come names it.
 
 use access::Caller;
 use approvals::audience::Audience;
@@ -52,6 +56,23 @@ pub(crate) async fn admits(
     Ok(audience.admits(employee, candidate, &roles, &groups, today))
 }
 
+/// 403 unless `caller` may see who the groups of `audience` admit (a group on a personal field needs the personal-data
+/// right). Asked before a verdict on someone else, so the verdict never tells a group membership the caller may not
+/// read (hardening s631-1).
+pub(crate) async fn require_reader(
+    leave: &Leave,
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    audience: &Audience,
+) -> Result<(), AppError> {
+    if audience.group_ids.is_empty() {
+        return Ok(());
+    }
+    let org = leave.approvals.org.clone();
+    org.require_group_reader(tx, caller, &audience.group_ids)
+        .await
+}
+
 /// The checks of an audience being saved, every problem at once on `audience.<field>`: its shape, every role exists,
 /// every group exists (and is locked until the commit, so it cannot be deleted while it is put to use), and the
 /// caller may see who the groups admit (a group on a personal field needs the personal-data right: 403).
@@ -85,9 +106,7 @@ pub(crate) async fn check(
     if !problems.is_empty() {
         return Err(AppError::validation(problems));
     }
-    let org = leave.approvals.org.clone();
-    org.require_group_reader(tx, caller, &audience.group_ids)
-        .await
+    require_reader(leave, tx, caller, audience).await
 }
 
 /// The leave types whose audience names a group: the port of `people::groups::uses` (registered by the composition
