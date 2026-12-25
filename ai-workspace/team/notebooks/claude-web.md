@@ -1397,6 +1397,21 @@
 - Avoided plural keys entirely (Arabic needs six forms): counts after a colon («المختارون: 3»).
 - Review claude-ux APPROVE 6509486211 (u677-1..11; u677-1 and u677-9 fixed; rest → T-0116). q667-4 still open for the server.
 
+## 2026-12-25 — T-0263 S2 screen: people chart (IN REVIEW, PR #686, branch `task/T-0263-s2-web` from b8e559d4)
+- `people/chart/`: `PeopleChartPage` (`/people/chart`, `?person=<id>` starts from one person), `ChartParts` (`PathAbove`,
+  `ChartLevelList`, `PersonBranch`, `NodeCard`), `ChartSearch` (listEmployees ACTIVE `q`, limit 8, links to `chartPerson`),
+  `chartApi` (top / reports / person), `chartModel` (`Level`, `readyLevel`, `appendPage` dedupe, `levelsToRefresh`, `TOP` key,
+  `ChartControls`).
+- Levels live in the page: `Map<id|'top', Level>` + `open` set; `asked` ref = read once per node; a branch loads in an effect
+  when open and not loaded. After an assignment `refresh()` re-reads TOP/person + every open level at once (no flash).
+- Pattern: nested `<ul>` + disclosure buttons (as `OrgChartPage`), not `role=tree`; aria-controls only while open.
+- Assign = S1 `AssignDialog field="MANAGER"` + `AssignOutcome`; only `employeeWrite && !limited`.
+- S1 overview: `managerGapLeft(overview)` (without_manager − without_manager_top); `GapTile` takes `clear` / `clearText`;
+  gap rows with `top_of_company` get a badge. `without_manager_top` / `top_of_company` are optional in the contract.
+- Mock: `mocks/chartHandlers.ts` (`topOfCompany(people, e)` = head of a unit with no parent; reader = `people.structure.limited`).
+- Menu: «مخطط الموظفين» `/people/chart` (UsersRoundIcon) after the structure item.
+- Review: claude-ux APPROVE 6510125578 (u686-1 spoken name starts with the visible words, u686-8 bdi: fixed; rest → T-0116).
+- CI green at 02a01f73 (run 51841987379). Trap: the lint rule `logical-properties-only` flags a JS object key named `left` (even an i18n value).
 ## 2026-12-25 — T-0252 S4 screen: balance breakdown (IN REVIEW, PR #683, branch `task/T-0252-s4-web` from 6c8a342e)
 - `leave/balanceBreakdownModel.ts` (`breakdownLines` signed so they add up, `linesTotal`, `lapseShown` > 0, `bookedNextYearShown`,
   `breakdownOf` / `tiersLeftOf`, `tierPay`, `yearEndRuleOf(settings)`); `leave/BalanceBreakdown.tsx` (`BalanceBreakdownRows`,

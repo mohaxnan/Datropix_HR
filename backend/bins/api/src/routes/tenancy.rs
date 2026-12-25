@@ -251,6 +251,13 @@ pub async fn update_settings(
 ) -> Result<ApiJson<CompanySettingsResponse>, ApiError> {
     let caller = caller(&state, principal);
     tenancy::settings::update_settings(&state.database, &caller, &meta, &update.changes).await?;
+    // A leave setting changed: the leave year-end job writes the year ends from now on (T-0116 q669-2).
+    leave::years::settings_changed(
+        &crate::routes::leave::module(&state),
+        &caller.principal.tenant,
+        update.changes.iter().map(|change| change.key.as_str()),
+    )
+    .await;
     // The answer lists only the groups the caller may read, like the GET (T-0146).
     let settings =
         settingshub::settings(&crate::routes::settings::hub_module(&state), &caller).await?;

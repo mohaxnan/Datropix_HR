@@ -404,6 +404,15 @@ pub const TENANT_TABLES: &[TenantTable] = &[
         ),
     },
     TenantTable {
+        name: "public.leave_year_end_corrections",
+        insert: with_params!(
+            employee_cte!(),
+            " INSERT INTO leave_year_end_corrections (tenant_id, employee_id, leave_type_code, year_end, lapsed_x100, \
+             reason, corrected_by_membership_id) \
+             SELECT e.tenant_id, e.id, 'annual', DATE '2027-01-01', 0, marker, p.membership_id FROM e, p"
+        ),
+    },
+    TenantTable {
         name: "public.leave_year_end_lines",
         insert: with_params!(
             employee_cte!(),
@@ -1664,6 +1673,21 @@ pub const FK_PROBES: &[FkProbe] = &[
         target: FkTarget::Employee,
         statement: "INSERT INTO leave_employee_balance_years (tenant_id, employee_id, balance_year) \
                     VALUES ($2, $1::uuid, 'CALENDAR')",
+    },
+    FkProbe {
+        constraint: "public.leave_year_end_corrections.leave_year_end_corrections_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO leave_year_end_corrections (tenant_id, employee_id, leave_type_code, year_end, \
+                    lapsed_x100, reason, corrected_by_membership_id) \
+                    VALUES ($2, $1::uuid, 'annual', DATE '2027-01-01', 0, 'Probe', $3)",
+    },
+    FkProbe {
+        constraint: "public.leave_year_end_corrections.leave_year_end_corrections_corrected_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO leave_year_end_corrections (tenant_id, employee_id, leave_type_code, year_end, \
+                    lapsed_x100, reason, corrected_by_membership_id) \
+                    SELECT $2, e.id, 'annual', DATE '2027-01-01', 0, 'Probe', $1::uuid \
+                    FROM employees e WHERE e.tenant_id = $2 LIMIT 1",
     },
     FkProbe {
         constraint: "public.leave_year_end_lines.leave_year_end_lines_employee_fk",

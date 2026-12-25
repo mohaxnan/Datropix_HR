@@ -30,6 +30,14 @@ export function gapCount(overview: StructureOverview, gap: StructureGap): number
 }
 
 /**
+ * The people without a manager who still need one: the top of the company (heads of a unit with no parent unit)
+ * has none by design (q667-4, u677-2). An older server without `without_manager_top` counts everybody.
+ */
+export function managerGapLeft(overview: StructureOverview): number {
+  return Math.max(0, overview.without_manager - (overview.without_manager_top ?? 0));
+}
+
+/**
  * The gaps worth a tile. The work-location gap only while the company has an active work location: a
  * company-wide reader knows it from `work_locations`; for a narrow one the server answers 0 without one.
  */

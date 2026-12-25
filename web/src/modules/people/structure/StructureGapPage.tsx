@@ -1,4 +1,4 @@
-import { ArrowLeftIcon, ArrowRightIcon, CircleCheckIcon, ClockIcon, InfoIcon } from 'lucide-react';
+import { ArrowLeftIcon, ArrowRightIcon, Building2Icon, CircleCheckIcon, ClockIcon, InfoIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocationSearch } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
@@ -233,6 +233,13 @@ function GapList({ gap }: { gap: StructureGap }) {
                         <span className="block text-xs font-normal text-muted-foreground">
                           <Ltr>{row.employee.employee_code}</Ltr>
                         </span>
+                        {row.top_of_company ? (
+                          <span className="mt-1 block">
+                            <Badge tone="info" icon={Building2Icon}>
+                              {t('structure.topOfCompany')}
+                            </Badge>
+                          </span>
+                        ) : null}
                         {due ? (
                           <span className="mt-1 block">
                             <Badge tone="info" icon={ClockIcon}>

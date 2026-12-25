@@ -20,7 +20,7 @@ use leave::Leave;
 use leave::balances::LeaveBalance;
 use leave::law::{self, Accrual, BalanceYear, RateSchedule};
 use leave::requests::LeaveRequestInput;
-use leave::years::{EmployeeBalanceYearInput, LeaveYearEndRule};
+use leave::years::{EmployeeBalanceYearInput, LeaveYearEndCorrectionInput, LeaveYearEndRule};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -194,7 +194,11 @@ async fn annual(w: &World, employee: Uuid, as_of: NaiveDate) -> LeaveBalance {
 
 async fn record(w: &World, on: NaiveDate) -> usize {
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
-    let written = leave::years::record_year_ends(&mut tx, on).await.unwrap();
+    // The company's leave types exist (any leave read seeds them; the job itself never does).
+    leave::ensure_setup(&mut tx).await.unwrap();
+    let written = leave::years::record_year_ends(&mut tx, on, None)
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
     written
 }
@@ -432,7 +436,7 @@ async fn leave_years_stay_inside_their_company() {
     // Their job writes nothing for our employees, and our rows are not theirs.
     let mut tx = w.db.app_user().begin_tenant(&other).await.unwrap();
     assert_eq!(
-        leave::years::record_year_ends(&mut tx, today())
+        leave::years::record_year_ends(&mut tx, today(), None)
             .await
             .unwrap(),
         0
@@ -562,6 +566,13 @@ async fn a_year_end_waits_for_a_pending_request_and_private_lines_stay_in_their_
         ]
     );
 
+    // 60 days after the year end the line no longer waits (q669-8).
+    record(&w, day(2027, 3, 10)).await;
+    let view = leave::years::of_employee(&w.leave, &caller(&w.hr), w.joiner)
+        .await
+        .unwrap();
+    assert_eq!(annual_lines(&view).len(), 3);
+
     // With annual made private, a reader without `leave.paper.open` sees none of its lines.
     let admin = w.db.admin_pool().await;
     sqlx::query("UPDATE leave_types SET private = true WHERE tenant_id = $1 AND code = 'annual'")
@@ -577,8 +588,213 @@ async fn a_year_end_waits_for_a_pending_request_and_private_lines_stay_in_their_
         .await
         .unwrap();
     assert!(annual_lines(&view).is_empty());
+    let hidden_start = view.year_start;
     let view = leave::years::of_employee(&w.leave, &caller(&w.hr), w.joiner)
         .await
         .unwrap();
-    assert_eq!(annual_lines(&view).len(), 2);
+    assert_eq!(annual_lines(&view).len(), 3);
+    // The year is cut by every line, the hidden ones too (q669-9).
+    assert_eq!(view.year_start, hidden_start);
+}
+
+fn correction(year_end: NaiveDate, lapsed_x100: i64, reason: &str) -> LeaveYearEndCorrectionInput {
+    LeaveYearEndCorrectionInput {
+        leave_type_code: "annual".into(),
+        year_end: CivilDate::from_naive(year_end),
+        lapsed_x100,
+        reason: reason.into(),
+    }
+}
+
+#[tokio::test]
+async fn hr_corrects_a_written_year_end_with_a_new_line_and_the_newest_stands() {
+    let w = world().await;
+    let meta = RequestMeta::default();
+    set(&w, "leave.balance_year", "string", json!("CALENDAR")).await;
+    set(&w, "leave.annual_carry_over_max_days", "integer", json!(5)).await;
+    record(&w, today()).await;
+    let first = day(2025, 1, 1);
+    let before = annual(&w, w.joiner, today()).await;
+    let view = leave::years::of_employee(&w.leave, &caller(&w.hr), w.joiner)
+        .await
+        .unwrap();
+    let line = view
+        .lines
+        .iter()
+        .find(|line| {
+            line.leave_type_code == "annual" && line.year_end == CivilDate::from_naive(first)
+        })
+        .unwrap()
+        .clone();
+    assert!(line.lapsed_x100 > 0);
+    assert!(line.corrections.is_empty());
+
+    // Nothing lapses at 2025-01-01 after all: the balance gets those days back; the line stays as written.
+    let hr = caller(&w.hr);
+    let view = leave::years::correct(
+        &w.leave,
+        &hr,
+        &meta,
+        w.joiner,
+        &correction(first, 0, "Approved carry-over"),
+    )
+    .await
+    .unwrap();
+    let corrected = view
+        .lines
+        .iter()
+        .find(|one| one.leave_type_code == "annual" && one.year_end == CivilDate::from_naive(first))
+        .unwrap();
+    assert_eq!(corrected.lapsed_x100, line.lapsed_x100);
+    assert_eq!(corrected.corrections.len(), 1);
+    assert_eq!(corrected.corrections[0].lapsed_x100, 0);
+    assert_eq!(corrected.corrections[0].kept_x100, line.held_x100);
+    assert_eq!(
+        corrected.corrections[0].corrected_by_membership_id,
+        w.hr.membership_id
+    );
+    let after = annual(&w, w.joiner, today()).await;
+    assert_eq!(
+        after.forfeited_x100,
+        before.forfeited_x100 - line.lapsed_x100
+    );
+    assert_eq!(
+        after.available_x100,
+        before.available_x100 + line.lapsed_x100
+    );
+
+    // A second correction: the newest stands, both stay.
+    let view = leave::years::correct(
+        &w.leave,
+        &hr,
+        &meta,
+        w.joiner,
+        &correction(first, 100, "One day lapses"),
+    )
+    .await
+    .unwrap();
+    let corrected = view
+        .lines
+        .iter()
+        .find(|one| one.leave_type_code == "annual" && one.year_end == CivilDate::from_naive(first))
+        .unwrap();
+    assert_eq!(corrected.corrections.len(), 2);
+    assert_eq!(corrected.corrections[0].lapsed_x100, 100);
+    assert_eq!(
+        annual(&w, w.joiner, today()).await.forfeited_x100,
+        before.forfeited_x100 - line.lapsed_x100 + 100
+    );
+
+    // Refusals: no such line, more than it held, a too short reason, one's own.
+    let codes = |error: AppError| field_codes(&error);
+    let error = leave::years::correct(
+        &w.leave,
+        &hr,
+        &meta,
+        w.joiner,
+        &correction(day(2025, 3, 1), 0, "No line"),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(codes(error), [("year_end".into(), "NOT_FOUND".into())]);
+    let error = leave::years::correct(
+        &w.leave,
+        &hr,
+        &meta,
+        w.joiner,
+        &correction(first, line.held_x100 + 1, "Too many"),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        codes(error),
+        [("lapsed_x100".into(), "OUT_OF_RANGE".into())]
+    );
+    let error = leave::years::correct(
+        &w.leave,
+        &hr,
+        &meta,
+        w.joiner,
+        &correction(first, 0, "  x "),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(codes(error), [("reason".into(), "INVALID_VALUE".into())]);
+    let refused = leave::years::correct(
+        &w.leave,
+        &caller(&w.staff),
+        &meta,
+        w.staff_employee,
+        &correction(first, 0, "Mine"),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Forbidden);
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    people::directory::seed_user_link(&mut tx, w.other_employee, w.hr.membership_id)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let error = leave::years::correct(
+        &w.leave,
+        &hr,
+        &meta,
+        w.other_employee,
+        &correction(first, 0, "Mine"),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        codes(error),
+        [("employee_id".into(), "OWN_BALANCE_YEAR".into())]
+    );
+}
+
+#[tokio::test]
+async fn the_job_writes_from_its_first_day_and_a_leave_setting_registers_it() {
+    let w = world().await;
+    set(&w, "leave.balance_year", "string", json!("CALENDAR")).await;
+    // From 2026-01-01 on: the 2025-01-01 year end stays live, 2026-01-01 is written.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    leave::ensure_setup(&mut tx).await.unwrap();
+    leave::years::record_year_ends(&mut tx, today(), Some(day(2026, 1, 1)))
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let view = leave::years::of_employee(&w.leave, &caller(&w.hr), w.joiner)
+        .await
+        .unwrap();
+    let written: Vec<_> = view
+        .lines
+        .iter()
+        .filter(|line| line.leave_type_code == "annual")
+        .map(|line| line.year_end)
+        .collect();
+    assert_eq!(written, [CivilDate::from_ymd(2026, 1, 1).unwrap()]);
+
+    // Another key: nothing registered; a leave key: the daily schedule, with the day it starts writing.
+    let schedules = || async {
+        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+        let rows: Vec<Value> = sqlx::query_scalar(
+            "SELECT payload FROM job_schedules WHERE tenant_id = $1 AND name = 'leave.year_end'",
+        )
+        .bind(w.tenant.tenant_id.as_uuid())
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        rows
+    };
+    leave::years::settings_changed(&w.leave, &w.tenant, ["general.timezone"]).await;
+    assert!(schedules().await.is_empty());
+    leave::years::settings_changed(&w.leave, &w.tenant, ["leave.annual_year_end"]).await;
+    let rows = schedules().await;
+    assert_eq!(rows.len(), 1);
+    assert!(
+        rows[0]["from"]
+            .as_str()
+            .unwrap()
+            .parse::<NaiveDate>()
+            .is_ok()
+    );
 }

@@ -514,6 +514,9 @@ fn breakdown_from(
         .map_or((hire, adjustment - (used - explained).max(0)), |end| {
             (end.date, end.held_x100 - end.lapsed_x100)
         });
+    // Approved days the stored total never counted (approved under a version of the code without a balance, or
+    // imported history; q674-1): the balance does not take them, so neither does the breakdown.
+    let never_counted = (explained - used).max(0);
     // The next year end as `law::year_ends` cuts it: a written line after the start, else the year setting.
     let next = policy
         .recorded(employee.id, code)
@@ -543,16 +546,20 @@ fn breakdown_from(
     LeaveBalanceBreakdown {
         year_start: CivilDate::from_naive(year_start),
         year_last_day: CivilDate::from_naive(next.pred_opt().unwrap_or(next)),
-        opening_x100: opening,
+        opening_x100: opening + never_counted,
         earned_x100: accrued(until) - accrued(year_start),
-        taken_x100: sum(approved, &|start| start >= year_start && start <= as_of),
+        // Before the hire date (q674-2) no year counts them, so they are taken here.
+        taken_x100: sum(approved, &|start| {
+            start <= as_of && (start >= year_start || start < hire)
+        }),
         booked_x100: sum(approved, &|start| start > as_of),
         booked_next_year_x100: sum(approved, &|start| start > as_of && start >= next),
         projected_year_end_x100: projected,
-        projected_lapse_x100: if ends_first || projected <= cap {
-            0
-        } else {
-            projected - cap
+        // A year end already written (or corrected) keeps its lapse (q674-3).
+        projected_lapse_x100: match policy.recorded(employee.id, code).get(&next) {
+            Some(lapsed) => *lapsed,
+            None if ends_first || projected <= cap => 0,
+            None => projected - cap,
         },
     }
 }
@@ -611,15 +618,17 @@ pub(crate) async fn year_ends_due(
     employees: &[EmployeeFacts],
     types: &[LeaveType],
     today: NaiveDate,
-) -> Result<Vec<DueYearEnd>, AppError> {
+    from: Option<NaiveDate>,
+) -> Result<YearEndsDue, AppError> {
     use std::collections::HashMap;
 
     let types: Vec<&LeaveType> = types
         .iter()
         .filter(|t| t.balance_rule == BalanceRule::Accrual)
         .collect();
+    let mut out = YearEndsDue::default();
     if employees.is_empty() || types.is_empty() {
-        return Ok(Vec::new());
+        return Ok(out);
     }
     let tenant = *tx.tenant().tenant_id.as_uuid();
     let ids: Vec<Uuid> = employees.iter().map(|e| e.id).collect();
@@ -672,7 +681,6 @@ pub(crate) async fn year_ends_due(
     let policy = years::policy_of(tx, &ids).await?;
     let none: Vec<(NaiveDate, i64)> = Vec::new();
     let no_rows: Vec<HeldEntitlement> = Vec::new();
-    let mut due = Vec::new();
     for employee in employees {
         let until = employee.end_date.map_or(today, |end| end.min(today));
         for leave_type in &types {
@@ -693,24 +701,46 @@ pub(crate) async fn year_ends_due(
                 by_key.get(&key).unwrap_or(&none),
                 &policy,
             ) {
+                // Year ends before the job's first day stay live (q669-2): a line is written only for a year end that
+                // passes while the job runs.
+                if from.is_some_and(|from| end.date < from) || recorded.contains_key(&end.date) {
+                    continue;
+                }
+                // Waits for a PENDING request that starts before it (q669-1), at most STALE_PENDING_DAYS after it
+                // (q669-8): then the line is written without it. If the request is approved later it still counts in the
+                // year it starts in, below a lapse already written: HR corrects that line (d669-1; open: q681-1).
                 let waits = first_pending
                     .get(&key)
                     .is_some_and(|first| *first < end.date);
                 if waits {
-                    break;
+                    if (today - end.date).num_days() <= STALE_PENDING_DAYS {
+                        out.waiting += 1;
+                        break;
+                    }
+                    out.stale += 1;
                 }
-                if !recorded.contains_key(&end.date) {
-                    due.push(DueYearEnd {
-                        employee_id: employee.id,
-                        code: leave_type.code.clone(),
-                        year_end: end,
-                        rule: policy.rule,
-                    });
-                }
+                out.due.push(DueYearEnd {
+                    employee_id: employee.id,
+                    code: leave_type.code.clone(),
+                    year_end: end,
+                    rule: policy.rule,
+                });
             }
         }
     }
-    Ok(due)
+    Ok(out)
+}
+
+/// A PENDING request holds back the year ends after its start for at most this many days (q669-8).
+pub(crate) const STALE_PENDING_DAYS: i64 = 60;
+
+/// What [`year_ends_due`] found: the lines to write, the balances waiting for a PENDING request, and the year ends
+/// written although one still waits (older than [`STALE_PENDING_DAYS`]).
+#[derive(Default)]
+pub(crate) struct YearEndsDue {
+    pub(crate) due: Vec<DueYearEnd>,
+    pub(crate) waiting: usize,
+    pub(crate) stale: usize,
 }
 
 /// One leave request as the batched balance reads it: (employee, type code, status, start, days).
