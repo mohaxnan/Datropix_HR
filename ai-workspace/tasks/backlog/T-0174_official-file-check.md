@@ -23,9 +23,16 @@ In:
 - Differences: insured wage against contract, joining date, nationality, scheme, and people who left but are still insured.
 - Each line: our value, their value, where to correct it. Mark as corrected, or accepted with a reason.
 - Next upload shows what was closed and what is new. Print and Excel.
+- Addition 2026-12-26: the file is uploaded per establishment (each commercial registration has its own last upload and
+  its own differences). The compare runs as a background job; the page shows its state (waiting, running, done, failed
+  with the reason) and refreshes by itself. A first-run guide lists, per establishment, which official files to upload:
+  the social insurance file here, the residence and work permit files when T-0212 exists.
+- The difference lines this card keeps are the input of the compliance issues board (T-0271); keep them in a shape that
+  card can read (source file, establishment, employee, kind, our value, their value).
 
 Out (do NOT do here):
-- Connecting to a government site, storing its password, or changing anything there; other official files (next slices).
+- Connecting to a government site, storing its password, or changing anything there; other official files (T-0212);
+  the issues board with severity, dismiss reasons and score (T-0271).
 
 ## Build steps (each part is one agent session, in this order)
 | Part | Role | Steps |
@@ -61,6 +68,7 @@ Out (do NOT do here):
 ## Acceptance criteria
 - [ ] The steps under "How an HR person tries it" pass on the demo, and the Owner says the slice is done.
 - [ ] The uploaded file is not on disk or in the database after the check (test).
+- [ ] Addition: two establishments keep separate last uploads and differences; a failed background compare shows its reason and keeps the previous result.
 - [ ] Identity numbers are masked in the list unless the user has the right to see them.
 - [ ] Every new company-owned table has RLS and a row in the isolation suite; another company's ids give 404.
 - [ ] Contract first, client regenerated, ar / en text in step, mocks answer like the server, phone width works; the module README is updated.
@@ -71,3 +79,4 @@ Out (do NOT do here):
 
 ## Log
 - 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.
+- 2026-12-26 claude-research (for claude-orch): addition (upload per establishment, background check with visible state, first-run guide; issues board = T-0271) from round 3 of the capture read. Docs only; nothing built or run.

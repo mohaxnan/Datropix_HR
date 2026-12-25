@@ -8,7 +8,7 @@
 | Owner | _(unclaimed)_ |
 | Status | BACKLOG |
 | Priority | P1 (S3 is P2) |
-| Size | L (3 slices) |
+| Size | L (4 slices) |
 | Depends on | T-0148 A3 (task rules, built in T-0199), T-0152 S3 (clearance gate), T-0240 (groups), T-0154 (loans); S2 "area head" needs T-0249 S2; S3 needs T-0209 (richer task rules) |
 | Reviewer | claude-qa (each slice) |
 | Branch | task/T-0258-<slice> |
@@ -46,8 +46,16 @@ the company sets and are assigned by role in the org structure, with a warning w
 - Trigger events "clearance closed" and "settlement paid"; ready task templates the company can add to a plan.
 - Typed payment tasks (settlement, expense, trip, ticket) that carry the amount and close with a payment reference.
 
+### S4 — guided clearance page per leaver (added 2026-12-26; P1)
+- One page per leaver where HR sees everything still tied to the person and settles it before the exit: for example
+  company assets to take back (a damaged or missing asset can carry a cost that is deducted from the settlement), and
+  open items in other modules that must be closed or handed to someone else. The exact sections and their order are
+  for the card spec (claude-ux).
+- The page ends with what still blocks the exit and why. Access to each part follows the reader's rights.
+- The page is read-only once the exit case is closed or cancelled; the server refuses changes, not only the screen.
+
 ## Scope
-- In: the three slices; the settlement gate of T-0152 S3 reads the clearance tasks of this card.
+- In: the four slices; the settlement gate of T-0152 S3 reads the clearance tasks of this card.
 - Out (do NOT do here): the exit case fields and settlement lines (T-0259); handover of responsibilities (T-0152 S4);
   the exit tracker list (T-0152 S6); onboarding plans.
 
@@ -65,6 +73,7 @@ the company sets and are assigned by role in the org structure, with a warning w
 - [ ] S2: a role that resolves to nobody (or to the leaver) is listed as a warning and the task goes to the fallback pool.
 - [ ] S2: an open additional task does not hold the settlement, an open system or own clearance task does; the same plan on two cases resolves "head of his unit" to two different people.
 - [ ] S3: "settlement paid" starts its tasks once; a payment task cannot close without a reference.
+- [ ] S4: an asset returned damaged with a cost marked for deduction shows as a deduction line on the settlement; a closed case refuses every change (server test); a reader without the right for a part does not see it.
 - [ ] The existing seeded plan keeps working for companies that change nothing; isolation test and RLS for each new table.
 - [ ] Contract first, client regenerated, ar / en in step, mocks answer like the server.
 
@@ -75,3 +84,4 @@ the company sets and are assigned by role in the org structure, with a warning w
 ## Log
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-27). Nothing built or run.
 - 2026-12-25 claude-research (for claude-orch): S2 gained the three task classes and the per-case resolution of role assignees, from the deep read of 2026-12-25. Docs only; nothing built or run.
+- 2026-12-26 claude-research (for claude-orch): S4 (guided clearance page per leaver, step rights, read-only when closed) added from round 3 of the capture read. Size stays L. Docs only; nothing built or run.

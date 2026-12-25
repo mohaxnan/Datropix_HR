@@ -55,6 +55,14 @@ the law value shown.
   move. Either way no free text is evaluated, and no rule may give less than a legal floor of T-0229.
 - Rules are versioned by month like S1: a closed month keeps the rule it was paid with.
 
+### Addition 2026-12-26 — one settings page per pay group (screen work of S1–S2)
+- Each pay group gets its own settings page with three parts: its calculation basis (the S1 / S2 values for that group,
+  showing which are inherited from the company default), the people responsible for it, and its members.
+- Responsible people: a short list of company-named roles for the group (for example "prepares the run", "reviews it"),
+  each pointing to one employee. They are facts that approval chains and tasks may read; they are not fixed approvers.
+- Members: the member list of T-0250 shown here, with each person's current group and whether he can be moved now (a move
+  is refused while his month is open in another group). The move itself stays in T-0250.
+
 ## Scope
 - In: the five slices; settings page under payroll settings; audit of every setting change with old and new value.
 - Out (do NOT do here): pay groups themselves (T-0250); new pay components; any option below a legal floor; tax.
@@ -74,6 +82,7 @@ the law value shown.
 - [ ] S3: a raise dated two closed months back gives one difference line for both months, separate or merged per the setting.
 - [ ] S4: the list shows exempt employees, filters work, ending an exemption is dated and audited.
 - [ ] S5: with the default rules every existing payroll test is green without change; a rule chosen for one pay group changes that group's run only; every line shows its rule text and the wage base used; a rule under a legal floor is refused; a closed month keeps its rule version.
+- [ ] Addition: the group page marks inherited values; a responsible-person role with no employee is shown as a warning; an employee whose month is open shows "cannot move now".
 - [ ] A value per pay group overrides the company default for that group's run only.
 - [ ] Contract first, client regenerated, ar / en in step, mocks answer like the server; RLS and isolation test for any new table.
 
@@ -84,3 +93,4 @@ the law value shown.
 ## Log
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-02). Nothing built or run.
 - 2026-12-25 claude-research (for claude-orch): S5 (calculation rule per pay item as data, decision A / B first) added from the deep read of 2026-12-25. Docs only; nothing built or run.
+- 2026-12-26 claude-research (for claude-orch): addition (one settings page per pay group: basis, responsible people, members) from round 3 of the capture read. Docs only; nothing built or run.

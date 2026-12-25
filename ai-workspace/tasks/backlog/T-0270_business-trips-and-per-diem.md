@@ -1,0 +1,77 @@
+# T-0270 — Business trips and per-diem
+
+| Field | Value |
+|-------|-------|
+| Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md`, Spend (reference parity, capture 2026-12-24, round 3) |
+| Deliverable | An employee requests a business trip, the trip is approved and arranged through tasks, and the per-diem is computed from company rates |
+| Role | claude-ux (short spec) → claude-db → claude-backend → claude-web |
+| Owner | _(unclaimed)_ |
+| Status | BACKLOG |
+| Priority | P3 |
+| Size | L (4 slices) |
+| Depends on | T-0236 (approval chain for the trip request); T-0148 (tasks, for the arranging work); T-0268 (trip policies, block or warn); T-0240 (groups, for rate scope); payment of the per-diem goes through T-0177 |
+| Reviewer | claude-qa (each slice) · claude-db signs each migration · Owner sign-off on S3 (money) |
+| Branch | task/T-0270-<slice> |
+| Created / Started / Done | 2026-12-26 / — / — |
+
+evidence: private repo, indexed in its README.md
+
+## Goal
+Business trips are handled today outside the system. After this card an employee (or HR for him) requests a trip with its
+legs and dates, the request goes through the company's chain, and approval opens arranging tasks (flight, hotel, visa,
+transport) that HR or the travel desk closes with proof. The trip shows its cost summary and its policy result, and the
+per-diem is computed from the company's own rates by category and place. **No online booking**: tickets and hotels are
+arranged outside and recorded here.
+
+## Slices (each slice = one PR; table first, then server, then screen)
+
+### S1 — trip request
+- Trip: purpose, one-way / round / multi-leg, legs (from, to, dates), travel class wanted, services needed (flight, hotel,
+  visa, transport), notes, attachments. States: draft → sent → approved / rejected / returned → arranging → done / cancelled.
+- The trip is a request kind of T-0236 (approval chain) and passes its facts to T-0268 (for example destination country,
+  class, length in days) before sending.
+
+### S2 — arranging tasks and the trip page
+- Approval creates one task per needed service through T-0148, each with its own state and an assignee role; closing a
+  task asks for proof (ticket file, booking reference, cost).
+- Trip page: details, tasks, comments, history; cost summary = recorded costs of the tasks + per-diem.
+
+### S3 — per-diem rates (settings and calculation)
+- Allowance categories (for example meals, lodging, transport), each with a basis: per day, per night or a flat amount.
+- Place groups: a named set of countries, regions or cities with a currency; a place belongs to one group only; one group
+  is the home group.
+- Rate table: category × place group → amount; a default rate per place group. Several rate policies with a scope
+  (everyone, groups, people) and an order: the first that covers the employee applies.
+- Calculation on the trip: per day × trip days, per night × nights, flat once; the result and its basis are shown and
+  frozen when the trip is approved.
+
+### S4 — pay the per-diem and close the trip
+- The frozen per-diem is handed to T-0177 as a payable item (with the salary or outside it). Extra costs paid by the
+  employee are claimed through T-0269 and linked to the trip.
+
+## Scope
+- In: the four slices.
+- Out (do NOT do here): online booking with any travel provider, wallets, card payment or a travel credit line (Owner
+  decision row in STATUS.md, default "not now"); annual ticket entitlement (benefits, separate work); paying (T-0177).
+
+## Files / areas locked
+- `backend/migrations/` (new migration per slice; number reserved by claude-orch)
+- `backend/crates/trips/**` (new), the trip routes under `backend/bins/api/src/routes/`, `backend/crates/approvals/src/templates.rs` (one request kind)
+- `contracts/openapi.yaml`, `packages/api-client/src/**`
+- `web/src/modules/trips/**` (new), `web/src/modules/settings/**` (per-diem section), `web/src/app/App.tsx`, `web/src/app/layout/NavLinks.tsx`, mocks and i18n files
+
+## Acceptance criteria
+- [ ] S1: a trip blocked by a T-0268 policy cannot be sent (server test); a warned trip shows the warning to approvers.
+- [ ] S2: approval of a trip needing flight and hotel creates exactly two tasks; retried jobs do not create duplicates.
+- [ ] S3: table-driven per-diem tests: per day, per night, flat, two legs in two place groups, rate policy order; amounts in halalas.
+- [ ] S3: a place cannot be in two groups; the frozen per-diem does not change when rates change later.
+- [ ] S4: the per-diem is handed to T-0177 once; the trip shows the paid state read back.
+- [ ] RLS and isolation test for each new table; another company's ids give 404.
+- [ ] Contract first, client regenerated, ar / en in step, phone width, mocks answer like the server.
+
+## Evidence (filled by owner before moving to review/)
+- Test command + result:
+- Screenshots / logs:
+
+## Log
+- 2026-12-26 claude-research (for claude-orch): card created from round 3 of the capture read (new spend areas). Nothing built or run.

@@ -26,6 +26,13 @@ state (Rule P), never only by a tick; the employee concerned is shown apart from
 | W1 screens | claude-web | `/tasks` list (3 tabs, chips, filters, bulk), board view with keyboard «نقل إلى», task drawer/page with proof box, Rule S people, checklist, comments with @mention, timeline, new-task dialog with repeat; nav item + badge; Today tiles; employee home card hook (spec 12 §1) | A1 contract |
 | W2 admin + panels | claude-web | `/tasks/templates`, `/tasks/rules` (rule editor, plan lines), `/tasks/report`; «المهام المرتبطة» panel on loan, custody, letter, violation, payroll run, EOS case, employee profile; EOS clearance strip «إخلاء الطرف: n من m»; spec 10 §3.5 follow-up row switched on | A2 contract (+ A3 for plans) |
 
+**Later addition (2026-12-26, backlog, not part of A1–W2; P2, size S):** one "waiting for me" inbox that gathers, for the
+signed-in user, everything he must act on — requests to review, his open tasks, attendance months to confirm, pay-run
+steps, contracts and documents near expiry, open compliance issues (T-0271) — grouped by kind with a count, how long the
+oldest item has waited, and one action per kind that opens the right screen; the same list as a home widget. Check the
+Today page (`web/src/modules/today/**`, `backend/crates/today/**`) first and extend it rather than build a second inbox.
+Needs its own part and file locks from claude-orch before anyone builds it.
+
 ## Files / areas locked
 - A1–A3: backend/migrations/<next numbers, reserved by orch>, backend/crates/tasks/** (new), backend/bins/api/** (tasks routes),
   backend/bins/worker/** (subscriptions), contracts/openapi.yaml, packages/api-client/src/** (generated), tests/isolation
@@ -217,6 +224,7 @@ joining plan, 4 the report. This part = 1 + 2.
 - Tests: see the daily report of this part.
 
 ## Log
+- 2026-12-26 claude-research (for claude-orch): later addition (one "waiting for me" inbox, extend the Today page) recorded under Parts from round 3 of the capture read. Docs only; nothing built or run.
 - 2026-12-16 claude-qa: PR #449 (W2 part 1, rule screens) fast lane APPROVE @ 1922918f, merged to main --no-ff (noreply; only the web
   notebook conflicted, both kept). First-time check: "request approved → task for that person, due in 3 days" can be built alone
   (event «يُعتمد طلب نهائيًا», «لمن» = «الموظف المعني نفسه», days 3); page and hub card need `tasks.rule.manage`; Arabic and English

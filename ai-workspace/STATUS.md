@@ -65,6 +65,7 @@ Rule: ADR-0007 — quality first. NO code until the BLUEPRINT is approved by the
 | 37 | May HR recover a difference found after payment from a later salary? (recommended: yes, one by one, after telling the employee and a legal check) | T-0149 part 3 | spec of T-0149 |
 | 38 | Who approves payroll; may an HR officer change a salary; one approval for several paydays; who may be paid in cash | T-0181 B2, T-0150 | phases/ROADMAP_CORE_HR.md |
 | 39 | May the employee see the file attached to his own deduction? (today no; recommended: no) | T-0111 F3 text | card T-0111 |
+| 40 | Four capabilities that need an outside provider or move money — build any of them? (a) online travel booking and payment through a travel provider; (b) a travel credit line from a vendor; (c) a government payments hub (government bills and service fees paid from the product); (d) market salary benchmarking from an outside data source. Recommended default for each: **not now** (no card is written; the in-house parts are T-0270 trips without booking and T-0273 salary bands without market data) | nothing today; would open new cards | cards T-0270, T-0273 (Out lines) |
 | ~~34~~ | DECIDED 2026-12-11 (Owner) — fewer review loops: one reviewer, one round; only isolation / auth bypass / data loss / broken build block; the rest goes to the hardening backlog (T-0116); deep security testing at phase end + external pentest (PROTOCOL §7 fast lane) | — | PROTOCOL §7 |
 
 ## Ready to start now (no blockers)
