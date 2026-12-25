@@ -651,6 +651,11 @@ fn builtin_facts(code: &str) -> (&'static str, serde_json::Value, &'static str) 
             json!({"work_date": "2026-12-01", "minutes": 180, "worked_minutes": 120}),
             "minutes",
         ),
+        "time.device_binding" => (
+            "time",
+            json!({"platform": "ANDROID", "label": "Synthetic phone"}),
+            "platform",
+        ),
         "letter" => (
             "letters",
             json!({"letter_type": "SALARY_TRANSFER", "language": "AR"}),

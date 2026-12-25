@@ -5,13 +5,15 @@
 //! nothing:
 //!
 //! 1. the channel is the **session's** client kind (T-0245), never the client's: a body `channel` that differs is
-//!    CHANNEL_NOT_ALLOWED, and every phone (`MOBILE`) punch is refused until device binding exists (slice 3);
+//!    CHANNEL_NOT_ALLOWED;
 //! 2. the position's bounds (degrees as text, accuracy 1–10 000 m), before any database call: INVALID_POSITION;
 //! 3. the punch lands on the caller's own employee (`time.punch.self`; a member with no employee: 404);
 //! 4. the `Idempotency-Key` of this employee: the same key with the same request answers the first punch again, with
 //!    another request IDEMPOTENCY_KEY_REUSED (the key of another employee is simply another key);
 //! 5. the company switch `time.self_punch.enabled` (off by default: SELF_PUNCH_OFF);
-//! 6. his location policy: BLOCKED, then its channels;
+//! 6. his location policy: BLOCKED, then its channels; for a phone (`MOBILE`) punch, when the company's device binding
+//!    mode is not OFF, the phone must be his bound one ([`crate::devices`], slice 3): DEVICE_NOT_BOUND /
+//!    DEVICE_BOUND_TO_OTHER. The bound phone is written on the punch (`device_id`);
 //! 7. the privacy notice in its current version (PRIVACY_NOTICE_REQUIRED; no position is used before it);
 //! 8. a position is required, read at most 120 s before (or 30 s after) the server's clock: STALE_POSITION;
 //! 9. the place decision of [`crate::punch_location::decide`].
@@ -40,6 +42,7 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::compute::{PunchDirection, local_instant};
+use crate::devices::{DeviceCheck, DeviceVerdict};
 use crate::punch_location::overrides::{AllowedPunchLocation, resolve_for};
 use crate::punch_location::{
     Decision, LocationVerdict, Places, PunchChannel, PunchFlag, PunchLocationMode,
@@ -525,8 +528,8 @@ async fn earlier(
 
 const INSERT: &str = "INSERT INTO time_punches (tenant_id, employee_id, punched_at, direction, source, \
      recorded_by_membership_id, work_location_id, location_verdict, distance_m, accuracy_m, flags, idempotency_key, \
-     request_hash) \
-     VALUES ($1, $2, now(), $3, $4, $5, $6, $7, $8, $9, $10, $11, sha256(convert_to($12, 'UTF8'))) \
+     request_hash, device_id) \
+     VALUES ($1, $2, now(), $3, $4, $5, $6, $7, $8, $9, $10, $11, sha256(convert_to($12, 'UTF8')), $13) \
      ON CONFLICT DO NOTHING RETURNING id, punched_at";
 
 /// Rounded to 4 decimals by the database (half away from zero); `purge_after` = the punch's Saudi day + the retention
@@ -548,19 +551,20 @@ struct Accepted {
 
 // --- services -----------------------------------------------------------------------------------------
 
-/// `POST /v1/me/punches`. `session` = the channel of the caller's session (from its client kind); `key` = the
-/// request's `Idempotency-Key`. Needs `time.punch.self` (403); a member with no employee: 404. A refusal answers
-/// [`SelfPunchOutcome::Refused`] and stores nothing; an accepted punch is audited (ids, verdict, flags).
+/// `POST /v1/me/punches`. `session` = the channel of the caller's session (from its client kind); `device` = what the
+/// device gate found for this request ([`DeviceCheck::WEB`] for a browser); `key` = the request's `Idempotency-Key`.
+/// Needs `time.punch.self` (403); a member with no employee: 404. A refusal answers [`SelfPunchOutcome::Refused`] and
+/// stores nothing; an accepted punch is audited (ids, verdict, flags).
 pub async fn punch(
     module: &Attendance,
     caller: &Caller<'_>,
     meta: &RequestMeta,
-    session: PunchChannel,
+    (session, device): (PunchChannel, DeviceCheck),
     key: Uuid,
     input: &SelfPunchInput,
 ) -> Result<SelfPunchOutcome, AppError> {
-    // (1) The session decides the channel (security F1). No phone punch until device binding exists (slice 3).
-    if input.channel != session || session == PunchChannel::Mobile {
+    // (1) The session decides the channel (security F1).
+    if input.channel != session {
         return Ok(refused(SelfPunchRefusalCode::ChannelNotAllowed));
     }
     // (2) Bounds before any database call.
@@ -597,6 +601,18 @@ pub async fn punch(
     if !rules.channels.contains(&session) {
         return Ok(refused(SelfPunchRefusalCode::ChannelNotAllowed));
     }
+    // A phone punch needs his bound phone while the company binds phones (security F2: the session decides, never the
+    // header). A browser is never bound.
+    let device_id = match (session, device.verdict) {
+        (PunchChannel::Web, _) | (PunchChannel::Mobile, DeviceVerdict::NotApplicable) => None,
+        (PunchChannel::Mobile, DeviceVerdict::Bound { device_id }) => Some(device_id),
+        (PunchChannel::Mobile, DeviceVerdict::NotBound) => {
+            return Ok(refused(SelfPunchRefusalCode::DeviceNotBound));
+        }
+        (PunchChannel::Mobile, DeviceVerdict::BoundToOther) => {
+            return Ok(refused(SelfPunchRefusalCode::DeviceBoundToOther));
+        }
+    };
     // (7) The notice before any position is used.
     if !notice_of(&mut tx, employee.id, &rules).await?.acknowledged {
         return Ok(refused(SelfPunchRefusalCode::PrivacyNoticeRequired));
@@ -668,6 +684,7 @@ pub async fn punch(
         .bind(&flags)
         .bind(key)
         .bind(&request)
+        .bind(device_id)
         .fetch_optional(&mut *tx)
         .await
         .map_err(query_failed("insert self-punch"))?;
@@ -721,6 +738,7 @@ pub async fn punch(
                 "work_location_id": accepted.work_location_id,
                 "flags": flags,
                 "position_kept": position_kept,
+                "device_id": device_id,
             })),
         },
     )

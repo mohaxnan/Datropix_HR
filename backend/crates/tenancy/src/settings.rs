@@ -240,6 +240,10 @@ pub const SELF_PUNCH_ENABLED: &str = "time.self_punch.enabled";
 /// restricted location modes and flagged in ANYWHERE.
 pub const SELF_PUNCH_MAX_ACCURACY_M: &str = "time.self_punch.max_accuracy_m";
 pub const SELF_PUNCH_MAX_ACCURACY_M_RANGE: (i64, i64) = (20, 500);
+/// Device binding of the phone channel (T-0242 slice 3, §5): `OFF` (default) · `BLOCK_PUNCH` (an unbound phone may read and
+/// ask, never punch) · `BLOCK_APP` (an unbound phone gets only its devices and the binding request). Web sessions are never
+/// bound. Changed only with `time.device.manage` ([`DEVICE_MANAGER_KEYS`]).
+pub const DEVICE_BINDING_MODE: &str = "time.device_binding.mode";
 /// Where employees ask about their personal data (T-0242 §4: the privacy notice). Empty = not set.
 pub const PRIVACY_CONTACT: &str = "privacy.contact";
 /// The data protection officer's contact, if the company has one; empty hides the notice line.
@@ -324,7 +328,7 @@ pub const TASKS_ESCALATE_AFTER_DAYS_RANGE: (i64, i64) = (0, 30);
 pub const TASKS_REPEAT_LEAD_DAYS: &str = "tasks.repeat_lead_days";
 pub const TASKS_REPEAT_LEAD_DAYS_RANGE: (i64, i64) = (0, 30);
 
-pub const SETTINGS: [SettingDef; 63] = [
+pub const SETTINGS: [SettingDef; 64] = [
     SettingDef {
         key: TIMEZONE,
         group: SettingGroup::General,
@@ -743,6 +747,19 @@ pub const SETTINGS: [SettingDef; 63] = [
         },
     },
     SettingDef {
+        key: DEVICE_BINDING_MODE,
+        // Attendance rules; only with the device manager's right (card T-0242 §6).
+        group: SettingGroup::Attendance,
+        value_type: ValueType::String,
+        default: || json!(DeviceBindingMode::Off.code()),
+        check: |v| {
+            v.as_str()
+                .and_then(DeviceBindingMode::from_code)
+                .map(|_| ())
+                .ok_or("INVALID_VALUE")
+        },
+    },
+    SettingDef {
         key: PRIVACY_CONTACT,
         // The company-settings right (card T-0242 §6).
         group: SettingGroup::General,
@@ -1085,6 +1102,49 @@ pub async fn self_punch_settings(tx: &mut TenantTx) -> Result<SelfPunchSettings,
     })
 }
 
+/// [`DEVICE_BINDING_MODE`]: which phone requests need a phone bound to the employee (T-0242 slice 3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum DeviceBindingMode {
+    /// Nothing is bound or checked (default).
+    Off,
+    /// An unbound phone may read and send requests; its punch is refused.
+    BlockPunch,
+    /// An unbound phone gets only its own devices, the binding request and sign-out.
+    BlockApp,
+}
+
+impl DeviceBindingMode {
+    pub const fn code(self) -> &'static str {
+        match self {
+            DeviceBindingMode::Off => "OFF",
+            DeviceBindingMode::BlockPunch => "BLOCK_PUNCH",
+            DeviceBindingMode::BlockApp => "BLOCK_APP",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Option<Self> {
+        [
+            DeviceBindingMode::Off,
+            DeviceBindingMode::BlockPunch,
+            DeviceBindingMode::BlockApp,
+        ]
+        .into_iter()
+        .find(|mode| mode.code() == code)
+    }
+}
+
+/// [`DEVICE_BINDING_MODE`] of the transaction's company; a stored value it does not know reads as the strictest mode.
+pub async fn device_binding_mode(tx: &mut TenantTx) -> Result<DeviceBindingMode, AppError> {
+    let stored = load_stored(tx).await?;
+    Ok(effective(&stored, DEVICE_BINDING_MODE)
+        .as_str()
+        .map_or(DeviceBindingMode::BlockApp, |code| {
+            DeviceBindingMode::from_code(code).unwrap_or(DeviceBindingMode::BlockApp)
+        }))
+}
+
 /// The company's display names (`company.display_name_ar` / `_en`), empty when not set: the privacy notice names the
 /// company with them (T-0242 §4).
 pub async fn company_display_names(tx: &mut TenantTx) -> Result<(String, String), AppError> {
@@ -1392,6 +1452,8 @@ pub const ATTENDANCE_SETTINGS_CHANGE: Permission = Permission::new("time.shift.m
 pub const DISCIPLINE_SETTINGS_CHANGE: Permission = Permission::new("discipline.rule.manage");
 /// Loan policy keys: the loans manager (card T-0154).
 pub const LOANS_SETTINGS_CHANGE: Permission = Permission::new("loans.loan.manage");
+/// The device binding key: the device manager (card T-0242 slice 3; declared by the attendance crate).
+pub const DEVICE_SETTINGS_CHANGE: Permission = Permission::new("time.device.manage");
 
 /// Attendance-rule keys that change pay (late deduction, monthly sheet): a module right changes them
 /// only with [`PAYROLL_SETTINGS_CHANGE`] as well (card T-0158, s379-1).
@@ -1414,6 +1476,10 @@ pub const SHIFT_MANAGER_KEYS: [&str; 3] = [
     SELF_PUNCH_MAX_ACCURACY_M,
     PUNCH_POSITION_RETENTION_DAYS,
 ];
+
+/// Attendance keys that ONLY a holder of [`DEVICE_SETTINGS_CHANGE`] changes, besides the right of their group (card
+/// T-0242 S3: "`time.device_binding.mode` writable only with `time.device.manage`").
+pub const DEVICE_MANAGER_KEYS: [&str; 1] = [DEVICE_BINDING_MODE];
 
 /// The module permission that also changes the keys of `group` (no new codes, spec 08 D2). Groups
 /// without one are changed with `platform.settings.update` only — SECURITY among them.
@@ -1465,6 +1531,8 @@ pub struct SettingRights {
     pub attendance: bool,
     pub discipline: bool,
     pub loans: bool,
+    /// [`DEVICE_SETTINGS_CHANGE`] (T-0242 slice 3).
+    pub devices: bool,
 }
 
 impl SettingRights {
@@ -1478,6 +1546,7 @@ impl SettingRights {
             attendance: holds(tx, caller, ATTENDANCE_SETTINGS_CHANGE).await?,
             discipline: holds(tx, caller, DISCIPLINE_SETTINGS_CHANGE).await?,
             loans: holds(tx, caller, LOANS_SETTINGS_CHANGE).await?,
+            devices: holds(tx, caller, DEVICE_SETTINGS_CHANGE).await?,
         })
     }
 
@@ -1500,11 +1569,13 @@ impl SettingRights {
     /// `key` may be changed: the right of its group, and for a key that changes pay
     /// ([`PAY_AFFECTING_KEYS`]) also the payroll-component right unless the caller holds
     /// `platform.settings.update` (card T-0158, s379-1).
-    /// A self-punch key ([`SHIFT_MANAGER_KEYS`]) needs the shift manager's right in every case (T-0242).
+    /// A self-punch key ([`SHIFT_MANAGER_KEYS`]) needs the shift manager's right in every case (T-0242), the device
+    /// binding key ([`DEVICE_MANAGER_KEYS`]) the device manager's.
     pub fn can_change_key(&self, def: &SettingDef) -> bool {
         self.can_change(def.group)
             && (self.settings_update || self.payroll || !PAY_AFFECTING_KEYS.contains(&def.key))
             && (self.attendance || !SHIFT_MANAGER_KEYS.contains(&def.key))
+            && (self.devices || !DEVICE_MANAGER_KEYS.contains(&def.key))
     }
 
     /// The keys of `group` may be read: `platform.settings.read`, or a change right on the group.
@@ -2612,6 +2683,45 @@ mod tests {
             );
         }
         assert!(def(SELF_PUNCH_ENABLED).check(&json!("yes")).is_err());
+    }
+
+    #[test]
+    fn the_binding_mode_needs_the_device_right_and_knows_three_values() {
+        let def = *definition(DEVICE_BINDING_MODE).unwrap();
+        assert_eq!(def.group, SettingGroup::Attendance);
+        assert_eq!(def.default_value(), json!("OFF"));
+        for (value, ok) in [
+            (json!("OFF"), true),
+            (json!("BLOCK_PUNCH"), true),
+            (json!("BLOCK_APP"), true),
+            (json!("block_app"), false),
+            (json!(true), false),
+        ] {
+            assert_eq!(def.check(&value).is_ok(), ok, "{value}");
+        }
+        let hr_without_devices = SettingRights {
+            settings_update: true,
+            attendance: true,
+            ..SettingRights::default()
+        };
+        assert!(!hr_without_devices.can_change_key(&def));
+        let device_manager = SettingRights {
+            attendance: true,
+            devices: true,
+            ..SettingRights::default()
+        };
+        assert!(device_manager.can_change_key(&def));
+        // The device right alone opens no attendance key.
+        let devices_only = SettingRights {
+            devices: true,
+            ..SettingRights::default()
+        };
+        assert!(!devices_only.can_change_key(&def));
+        assert_eq!(
+            DeviceBindingMode::from_code("BLOCK_PUNCH"),
+            Some(DeviceBindingMode::BlockPunch)
+        );
+        assert_eq!(DeviceBindingMode::from_code("ON"), None);
     }
 
     #[test]

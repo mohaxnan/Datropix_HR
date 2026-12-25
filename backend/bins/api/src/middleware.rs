@@ -1,6 +1,6 @@
 //! The middleware stack every route gets: request ID + request span + access log, and
-//! panic-to-500 conversion; plus the session layer ([`session`]) that [`crate::routes`] puts on
-//! every documented route.
+//! panic-to-500 conversion; plus the session layer ([`session`]) and the device gate ([`device_gate`]) that
+//! [`crate::routes`] puts on every documented route.
 
 use std::any::Any;
 use std::net::SocketAddr;
@@ -11,7 +11,7 @@ use axum::extract::{ConnectInfo, MatchedPath, Request, State};
 use axum::http::{HeaderMap, HeaderValue, Method, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use kernel::{AppError, ErrorCode, RequestId};
+use kernel::{AppError, ClientKind, ErrorCode, RequestId};
 use tower_http::catch_panic::CatchPanicLayer;
 use tracing::Instrument;
 
@@ -178,6 +178,73 @@ async fn guarded(
             Err(error) => return ApiError(error).into_response(),
         }
     }
+    next.run(request).await
+}
+
+/// The only routes a phone that is not bound reaches while the company's mode is `BLOCK_APP` (card T-0242 S3, security
+/// F2 / S3-1): its own phones, the binding request and its withdrawal, and sign-out. Every other route, including one
+/// added later, is refused; `tests/device_gate_api.rs` walks the whole router to prove it.
+pub const DEVICE_GATE_ALLOWED: [(&str, &str); 4] = [
+    ("GET", "/v1/me/devices"),
+    ("POST", "/v1/me/devices/binding-requests"),
+    ("DELETE", "/v1/me/devices/binding-requests/{request_id}"),
+    ("POST", "/v1/auth/logout"),
+];
+
+/// Device gate (card T-0242 slice 3), inside the session layer on every documented route. Keyed on the session's
+/// client kind, never on a header: no session → nothing (the route answers 401 itself); a `WEB` session → never bound
+/// or checked; a `MOBILE_APP` session → [`attendance::devices::check_phone`] (the company's mode; the `X-Device-Key`
+/// header; the first phone request of an employee with no bound phone binds it). In `BLOCK_APP` a phone that is not
+/// bound gets 403 `x_device_key` DEVICE_NOT_BOUND / DEVICE_BOUND_TO_OTHER on every route outside
+/// [`DEVICE_GATE_ALLOWED`]; in `BLOCK_PUNCH` the punch itself refuses. The verdict travels to the handlers as an
+/// [`attendance::devices::DeviceCheck`] extension. The key is never logged.
+pub async fn device_gate(
+    State(state): State<AppState>,
+    mut request: Request,
+    next: Next,
+) -> Response {
+    let Some(session) = request.extensions().get::<identity::CurrentSession>() else {
+        return next.run(request).await;
+    };
+    if session.client_kind == ClientKind::Web {
+        request
+            .extensions_mut()
+            .insert(attendance::devices::DeviceCheck::WEB);
+        return next.run(request).await;
+    }
+    let principal = session.principal();
+    let route = request
+        .extensions()
+        .get::<MatchedPath>()
+        .map(|path| path.as_str().to_owned())
+        .unwrap_or_default();
+    let key = request
+        .headers()
+        .get(attendance::devices::DEVICE_KEY_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_owned);
+    let meta = audit::RequestMeta {
+        request_id: request
+            .extensions()
+            .get::<RequestId>()
+            .and_then(|id| uuid::Uuid::try_parse(id.as_str()).ok()),
+        ip: None,
+    };
+    let check =
+        match attendance::devices::check_phone(&state.database, &principal, &meta, key.as_deref())
+            .await
+        {
+            Ok(check) => check,
+            Err(error) => return ApiError(error).into_response(),
+        };
+    let allowed = DEVICE_GATE_ALLOWED
+        .iter()
+        .any(|(method, path)| request.method().as_str() == *method && route == *path);
+    if !allowed && let Some(refusal) = check.blocks_app() {
+        tracing::warn!(route = %route, "phone request refused: phone not bound");
+        return ApiError(refusal).into_response();
+    }
+    request.extensions_mut().insert(check);
     next.run(request).await
 }
 

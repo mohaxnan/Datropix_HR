@@ -167,6 +167,18 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         task_event: None,
         decision: decided("time.correction.decided"),
     },
+    // A new phone for self check-in (T-0242 slice 3): approved, it becomes the employee's bound phone. Never the key.
+    RequestKindDescriptor {
+        code: "time.device_binding",
+        module: "time",
+        money: false,
+        pay_facts: None,
+        share_fact: None,
+        condition_facts: &["platform", "label"],
+        record_type: None,
+        task_event: None,
+        decision: decided("time.correction.decided"),
+    },
     RequestKindDescriptor {
         code: "payroll_run",
         module: "payroll",

@@ -17,6 +17,8 @@ fn all_builtin_types() -> Vec<BuiltinType> {
         attendance::approval_type(),
         attendance::short_absence::approval_type(),
         attendance::overtime_request::approval_type(),
+        // T-0242 S3: a new phone for self check-in.
+        attendance::devices::binding_type(),
         discipline::approval_type(),
         custody::approval_type(),
     ]

@@ -13628,6 +13628,145 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/me/devices:
+    get:
+      tags:
+        - me
+      operationId: getMyDevices
+      parameters:
+        - name: X-Device-Key
+          in: header
+          description: "This phone's key (base64url, 32 bytes): marks its row in `this_device_id`. Never stored, logged or answered."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "The caller's phones, newest first (the bound one, a waiting binding request, ended rows) and the company's binding mode. Needs time.punch.self; a member with no employee: 404. Allowed for an unbound phone."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MyDevices"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/me/devices/binding-requests:
+    post:
+      tags:
+        - me
+      operationId: createMyDeviceBindingRequest
+      parameters:
+        - name: X-Device-Key
+          in: header
+          description: "The new phone's key: base64url without padding, exactly 32 bytes (43 characters). The only source of what is bound. Missing: 400 `x_device_key` REQUIRED; malformed: INVALID_VALUE."
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BindingRequestInput"
+        required: true
+      responses:
+        "201":
+          description: "The binding request, PENDING: an approval request of type time.device_binding that the company's chain decides (never the requester himself). Approved: this phone becomes the bound one and the old one REPLACED. Needs time.punch.self; a member with no employee: 404. 409 `x_device_key` ALREADY_BOUND / DEVICE_BOUND_TO_OTHER (nobody named); 409 `status` REQUEST_OPEN. Allowed for an unbound phone. Audited (never the key)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Device"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/me/devices/binding-requests/{request_id}:
+    delete:
+      tags:
+        - me
+      operationId: withdrawMyDeviceBindingRequest
+      parameters:
+        - name: request_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: "Withdrawn: its approval request is cancelled and the row CANCELLED; nothing else changes. Only the requester's own (another's or unknown: 404); 409 `status` NOT_PENDING. Allowed for an unbound phone."
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/time/employees/{employee_id}/devices:
+    get:
+      tags:
+        - time
+      operationId: listEmployeeDevices
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "The employee's phones, newest first (at most 50), with the release reasons. Needs time.device.manage (403 without it) and a reach covering the employee; out of reach, another company's or unknown: 404."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmployeeDevices"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/time/employees/{employee_id}/devices/{device_id}/release:
+    post:
+      tags:
+        - time
+      operationId: releaseEmployeeDevice
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: device_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeviceReleaseInput"
+        required: true
+      responses:
+        "200":
+          description: "The bound phone, RELEASED; the employee's next phone request binds again by itself. Needs time.device.manage and a reach covering the employee (else 403 / 404); another employee's phone: 404; 409 `status` NOT_ACTIVE; 400 `reason` INVALID_LENGTH. Audited (never the reason)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmployeeDevice"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/letters:
     get:
       tags:
@@ -26590,6 +26729,124 @@ components:
         accuracy_m:
           type: [integer, "null"]
           format: int32
+    DeviceBindingMode:
+      type: string
+      description: "`time.device_binding.mode`: which phone requests need a phone bound to the employee (T-0242 slice 3)."
+      enum: ["OFF", BLOCK_PUNCH, BLOCK_APP]
+    DevicePlatform:
+      type: string
+      description: The phone's system, as the app reports it.
+      enum: [IOS, ANDROID]
+    DeviceStatus:
+      type: string
+      description: Where a phone row stands.
+      enum: [PENDING, ACTIVE, REPLACED, RELEASED, REJECTED, CANCELLED, FAILED]
+    DeviceOrigin:
+      type: string
+      description: How a phone row came to be.
+      enum: [FIRST_BIND, REQUEST]
+    Device:
+      type: object
+      description: One phone of an employee (or his binding request). No key, no hash.
+      required: [id, status, origin, platform, label, requested_at, bound_at, last_seen_on, ended_at, approval_request_id]
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/DeviceStatus"
+        origin:
+          $ref: "#/components/schemas/DeviceOrigin"
+        platform:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/DevicePlatform"
+          description: Null for a phone bound on its first request (the app sends no platform then).
+        label:
+          type: [string, "null"]
+          description: The phone's model name as the app reported it; null when bound on its first request.
+        requested_at:
+          $ref: "#/components/schemas/Timestamp"
+        bound_at:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Timestamp"
+          description: When it became the bound phone; null while pending or when never bound.
+        last_seen_on:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+          description: The Saudi date of its last request (a date only, never a time).
+        ended_at:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Timestamp"
+          description: When it stopped being bound or pending.
+        approval_request_id:
+          type: [string, "null"]
+          format: uuid
+          description: The approval request of a binding request.
+    MyDevices:
+      type: object
+      description: The caller's own phones and the company's mode.
+      required: [mode, this_device_id, items]
+      properties:
+        mode:
+          $ref: "#/components/schemas/DeviceBindingMode"
+        this_device_id:
+          type: [string, "null"]
+          format: uuid
+          description: The row of the phone this request came from (its key), when there is one.
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Device"
+          description: "Newest first, at most 50: the bound phone, a waiting request and the ended rows."
+    EmployeeDevice:
+      type: object
+      description: "One phone as HR sees it: the employee's row and the release reason."
+      required: [device, release_reason]
+      properties:
+        device:
+          $ref: "#/components/schemas/Device"
+        release_reason:
+          type: [string, "null"]
+          description: Why HR released it (RELEASED only).
+    EmployeeDevices:
+      type: object
+      description: An employee's phones as HR sees them.
+      required: [employee_id, mode, items]
+      properties:
+        employee_id:
+          type: string
+          format: uuid
+        mode:
+          $ref: "#/components/schemas/DeviceBindingMode"
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/EmployeeDevice"
+          description: Newest first, at most 50.
+    BindingRequestInput:
+      type: object
+      description: A binding request from the new phone. The key is the request's header, never a body field.
+      required: [label, platform]
+      properties:
+        label:
+          type: string
+          description: The phone's model name, e.g. "iPhone 15" (1–60 characters).
+        platform:
+          $ref: "#/components/schemas/DevicePlatform"
+      additionalProperties: false
+    DeviceReleaseInput:
+      type: object
+      description: "HR's release of a bound phone."
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          description: Why (3–300 characters). Kept on the row; never logged or audited.
+      additionalProperties: false
     PatternKind:
       type: string
       description: FIXED = clock-time periods; OPEN = hours only (no lateness, only missing hours).

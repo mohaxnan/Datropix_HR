@@ -17,6 +17,8 @@ access = { workspace = true }
 alerts = { workspace = true }
 approvals = { workspace = true }
 audit = { workspace = true }
+# The phone key of device binding (T-0242 S3): base64url text of 32 bytes. Already in the tree (identity).
+base64 = "0.22.1"
 chrono = { workspace = true }
 # The biometric export file (T-0120): a maintained CSV reader instead of hand-split lines.
 csv = { workspace = true }
@@ -30,6 +32,8 @@ people = { workspace = true }
 privacy = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+# SHA-256 of (tenant id || phone key), the only form of the key that is stored (T-0242 S3). Already in the tree.
+sha2 = "0.10.9"
 sqlx = { workspace = true }
 tenancy = { workspace = true }
 tracing = { workspace = true }

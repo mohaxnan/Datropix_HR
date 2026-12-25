@@ -174,7 +174,7 @@ async fn punch_with(
         &w.module,
         &caller(who),
         &RequestMeta::default(),
-        PunchChannel::Web,
+        (PunchChannel::Web, attendance::devices::DeviceCheck::WEB),
         key,
         input,
     )

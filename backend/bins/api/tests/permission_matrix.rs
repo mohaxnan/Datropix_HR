@@ -105,6 +105,21 @@ const SELF_LINKED: [(&str, &str); 24] = [
 /// fixture keeps no position; every role is tested in crates/attendance tests/self_punch_db.rs.
 const PUNCH_POSITION_KEPT: [(&str, &str); 1] = [("GET", "/v1/time/punches/{punch_id}/position")];
 
+/// T-0242 S3: phone binding. The caller's OWN phones, binding request and its withdrawal (404 when not linked; they
+/// read the session's device check, which the matrix's injected principal has not), and HR's list and release of an
+/// employee's phone (`time.device.manage` with a reach on the employee, who needs a bound phone). Every role is tested
+/// in crates/attendance tests/devices_db.rs; the gate and real sessions in tests/device_gate_api.rs.
+const DEVICES_ELSEWHERE: [(&str, &str); 5] = [
+    ("GET", "/v1/me/devices"),
+    ("POST", "/v1/me/devices/binding-requests"),
+    ("DELETE", "/v1/me/devices/binding-requests/{request_id}"),
+    ("GET", "/v1/time/employees/{employee_id}/devices"),
+    (
+        "POST",
+        "/v1/time/employees/{employee_id}/devices/{device_id}/release",
+    ),
+];
+
 /// T-0142: operations on an objection, which needs an APPROVED violation of a LINKED employee who
 /// objected (the matrix fixture has none). Permission, scope, self-decision and recorder refusals
 /// are tested in crates/discipline tests/employee_side_db.rs.
@@ -5375,6 +5390,7 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(DRAFT_OWNED.iter())
         .chain(VIEW_OWNED.iter())
         .chain(PUNCH_POSITION_KEPT.iter())
+        .chain(DEVICES_ELSEWHERE.iter())
         .copied()
         .collect();
     assert_covers_every_operation(&cases(&fixture), &elsewhere);
@@ -5631,6 +5647,7 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
                 eos::approval_type(),
                 letters::approval_type(),
                 custody::approval_type(),
+                attendance::devices::binding_type(),
             ] {
                 approvals::config::ensure_builtin_type(&mut tx, &builtin)
                     .await
@@ -5681,6 +5698,14 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
         "custody_request",
         custody_record,
         json!({"kind": "ISSUE", "category": "LAPTOP"}),
+    )
+    .await;
+    // T-0242 S3: a phone binding request and its PENDING phone row (synthetic key hash).
+    let device_record = Uuid::now_v7();
+    let device_request = send(
+        "time.device_binding",
+        device_record,
+        json!({"platform": "ANDROID", "label": "Synthetic phone"}),
     )
     .await;
     let mut tx = db::testing::owner_tenant_tx(db.migrator(), &tenant)
@@ -5751,6 +5776,18 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
     .await
     .unwrap();
     sqlx::query(
+        "INSERT INTO time_devices (id, tenant_id, employee_id, key_hash, platform, label, status, origin, \
+           approval_request_id) VALUES ($1, $2, $3, decode(repeat('ab', 32), 'hex'), 'ANDROID', 'Synthetic phone', \
+           'PENDING', 'REQUEST', $4)",
+    )
+    .bind(device_record)
+    .bind(t)
+    .bind(fixture.employee_id)
+    .bind(device_request)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
         "UPDATE eos_settlements SET status = 'PENDING_APPROVAL', approval_request_id = $3, submitted_at = now() \
          WHERE tenant_id = $1 AND id = $2",
     )
@@ -5816,6 +5853,7 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
         ("payroll_run", json!({"net_total": -1})),
         ("short_absence", json!({"to_time": "16:00"})),
         ("overtime_request", json!({"minutes": 600})),
+        ("time.device_binding", json!({"platform": "IOS"})),
     ];
     let mut expected = BTreeMap::new();
     let mut tx = db::testing::owner_tenant_tx(db.migrator(), &tenant)

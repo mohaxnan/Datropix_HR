@@ -5,7 +5,8 @@
 //! confirmed it becomes a difference in the same transaction (T-0149).
 //!
 //! The same job applies the decisions on short absences and on overtime requests (T-0207,
-//! [`crate::short_absence`], [`crate::overtime_request`]).
+//! [`crate::short_absence`], [`crate::overtime_request`]) and on phone binding requests (T-0242 slice 3,
+//! [`crate::devices::binding`]).
 //!
 //! Idempotent: a correction that is no longer PENDING is left alone (the row is locked while the
 //! job decides). Events of other modules, and events whose request is neither a correction nor a short
@@ -19,6 +20,8 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::corrections::CorrectionStatus;
+use crate::devices::DeviceStatus;
+use crate::devices::binding::{self, BindingDecision};
 use crate::overtime_request::{self, OvertimeRequestStatus};
 use crate::sheet::{FactDays, SheetDifferenceCause, fact_changed};
 use crate::short_absence::{self, ShortAbsenceStatus};
@@ -51,6 +54,8 @@ pub enum Applied {
     AbsenceDecided(ShortAbsenceStatus),
     /// An overtime request was decided (T-0207).
     OvertimeDecided(OvertimeRequestStatus),
+    /// A phone binding request was decided (T-0242 slice 3): the status its row ended in.
+    DeviceDecided(DeviceStatus),
     /// Not an attendance event, unknown correction, or already decided.
     Ignored,
 }
@@ -196,11 +201,36 @@ async fn overtime_decided(
             JobFailure::retry("an overtime request was not decided")
         })?;
     if !decided {
-        return Ok(Applied::Ignored);
+        return device_decided(tx, ids, status).await;
     }
     tx.commit().await?;
     tracing::info!(overtime_request_id = %ids.0, status = status.db_value(), "overtime request decided");
     Ok(Applied::OvertimeDecided(status))
+}
+
+async fn device_decided(
+    mut tx: db::TenantTx,
+    ids: (Uuid, Uuid),
+    status: OvertimeRequestStatus,
+) -> Result<Applied, JobFailure> {
+    let decision = match status {
+        OvertimeRequestStatus::Approved => BindingDecision::Approved,
+        OvertimeRequestStatus::Rejected => BindingDecision::Rejected,
+        OvertimeRequestStatus::Cancelled => BindingDecision::Cancelled,
+        _ => return Ok(Applied::Ignored),
+    };
+    let ended = binding::decide(&mut tx, ids, decision)
+        .await
+        .map_err(|error| {
+            tracing::error!(code = ?error.code, "a phone binding request was not decided");
+            JobFailure::retry("a phone binding request was not decided")
+        })?;
+    let Some(ended) = ended else {
+        return Ok(Applied::Ignored);
+    };
+    tx.commit().await?;
+    tracing::info!(device_id = %ids.0, status = ended.db_value(), "phone binding request decided");
+    Ok(Applied::DeviceDecided(ended))
 }
 
 fn failed(error: sqlx::Error) -> JobFailure {

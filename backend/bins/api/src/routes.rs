@@ -21,6 +21,7 @@ pub mod leave;
 pub mod letters;
 pub mod loans;
 pub mod me;
+pub mod me_devices;
 pub mod me_punch;
 pub mod payroll;
 pub mod payroll_corrections;
@@ -693,6 +694,12 @@ fn privacy_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(me_punch::create_my_punch))
         .routes(routes!(me_punch::acknowledge_my_privacy_notice))
         .routes(routes!(me_punch::get_punch_position))
+        // T-0242 slice 3: the employee's own phones and binding requests, HR's list and release.
+        .routes(routes!(me_devices::get_my_devices))
+        .routes(routes!(me_devices::create_my_device_binding_request))
+        .routes(routes!(me_devices::withdraw_my_device_binding_request))
+        .routes(routes!(me_devices::list_employee_devices))
+        .routes(routes!(me_devices::release_employee_device))
 }
 
 fn workplace_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
@@ -915,6 +922,11 @@ pub fn finish_with_files(
         // Innermost (T-0156): every handler runs with its own, empty grant cache that ends with
         // the request (access::request_cache: never shared between requests, users or tenants).
         .route_layer(axum::middleware::from_fn(request_grant_cache))
+        // After the session layer (T-0242 S3): a phone session's device check, keyed on the session's client kind.
+        .route_layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            crate::middleware::device_gate,
+        ))
         // Inner: runs after the documented-route guard, with the matched route known.
         .route_layer(axum::middleware::from_fn_with_state(
             state.clone(),

@@ -954,6 +954,8 @@ async fn setting_rights_follow_the_key_group_and_meta_comes_from_audit() {
             // The self-punch switches (T-0242 S2): the shift manager's own keys.
             (settings::SELF_PUNCH_ENABLED, true),
             (settings::SELF_PUNCH_MAX_ACCURACY_M, true),
+            // Device binding (T-0242 S3): only with time.device.manage as well.
+            (settings::DEVICE_BINDING_MODE, false),
         ]
     );
     let error = settings::update_settings(
@@ -1007,13 +1009,13 @@ async fn setting_rights_follow_the_key_group_and_meta_comes_from_audit() {
             settings::PUNCH_POSITION_RETENTION_DAYS,
             settings::SELF_PUNCH_ENABLED,
             settings::SELF_PUNCH_MAX_ACCURACY_M,
+            settings::DEVICE_BINDING_MODE,
         ]
     );
-    assert!(
-        visible
-            .iter()
-            .all(|v| v.can_change && v.changed_at.is_none())
-    );
+    // Every key but the device binding mode, which needs time.device.manage (T-0242 S3).
+    assert!(visible.iter().all(
+        |v| v.changed_at.is_none() && v.can_change == (v.key != settings::DEVICE_BINDING_MODE)
+    ));
 
     // His own keys change; a work-week key in the same request is refused per key, nothing written.
     let error = settings::update_settings(
