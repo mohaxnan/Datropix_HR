@@ -126,9 +126,9 @@ describe('My leave', () => {
 
     it('shows what is available by the last day and warns against that figure, not today\'s', async () => {
       const { db, user, dialog } = await askFiveDays();
-      expect(await within(dialog).findByText(/^Available by the last day of the request \(.+\): 2\.12 days$/, {}, { timeout: DAY_COUNT_DELAY_MS + 2000 })).toBeInTheDocument();
-      expect(within(dialog).getByText(/^That is more than your balance available by the last day of the request/)).toBeInTheDocument();
-      expect(within(dialog).getByText(/days available today$/)).toBeInTheDocument();
+      expect(await within(dialog).findByText(/^Available from leave earned by the request's last day \(.+\): 2\.12 days$/, {}, { timeout: DAY_COUNT_DELAY_MS + 2000 })).toBeInTheDocument();
+      expect(within(dialog).getByText(/^That is more than your balance earned by the last day of the request/)).toBeInTheDocument();
+      expect(within(dialog).getByText(/days available from leave earned to date$/)).toBeInTheDocument();
       const before = db.requests.length;
       await user.click(within(dialog).getByRole('button', { name: 'Send request' }));
       // ACCRUED (the default): the server refuses what will not be earned by the last day.
@@ -156,7 +156,7 @@ describe('My leave', () => {
       await user.type(within(dialog).getByLabelText(/^To/), '2027-01-07');
       expect(await within(dialog).findByText('Days counted from your balance: 5', {}, { timeout: DAY_COUNT_DELAY_MS + 2000 })).toBeInTheDocument();
       await new Promise((resolve) => setTimeout(resolve, DAY_COUNT_DELAY_MS + 200));
-      expect(within(dialog).queryByText(/^Available by the last day/)).toBeNull();
+      expect(within(dialog).queryByText(/^Available from leave earned by/)).toBeNull();
       expect(within(dialog).queryByText(/^That is more than/)).toBeNull();
     });
   });

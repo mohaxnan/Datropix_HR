@@ -67,8 +67,8 @@
     },
     "chooseType": "Choose a leave type",
     "maxDays": "at most {{n}} days",
-    "available": "{{n}} days available today",
-    "availableByLastDay": "Available by the last day of the request ({{date}}): {{n}} days",
+    "available": "{{n}} days available from leave earned to date",
+    "availableByLastDay": "Available from leave earned by the request's last day ({{date}}): {{n}} days",
     "calendar": {
       "GREGORIAN": "Gregorian",
       "HIJRI": "Hijri (Umm al-Qura)"
@@ -80,8 +80,8 @@
     "countedMine": "Days counted from your balance: {{n}}",
     "countedOf": "Days counted from the balance of {{name}}: {{n}}",
     "countBreakdown": "Working days: {{working}} · Calendar days: {{calendar}}",
-    "overBalance": "That is more than your balance available by the last day of the request; the request may be refused, unless your company makes the full year’s balance available.",
-    "overBalanceOf": "That is more than the balance of {{name}} available by the last day of the request; the request may be refused, unless the company makes the full year’s balance available.",
+    "overBalance": "That is more than your balance earned by the last day of the request; the request may be refused, unless your company makes the whole service year's balance available.",
+    "overBalanceOf": "That is more than the balance of {{name}} earned by the last day of the request; the request may be refused, unless the company makes the whole service year's balance available.",
     "noteHint": "Optional, up to {{max}} characters.",
     "submitted": "Your leave request was sent for approval.",
     "submittedFor": "The leave request for {{name}} was sent for approval.",
@@ -670,8 +670,8 @@
       "INVALID_VALUE": "Some data is not valid.",
       "NO_ANNUAL_TYPE": "There is no annual leave type in force on that date.",
       "PAYROLL_BUSY": "Payroll is being processed right now; try again shortly.",
-      "KEEPS_HIGHER_RATE": "He has no entitlement set, and the annual leave type gives him more days than the default entitlement, so he keeps the higher rate.",
-      "EMPLOYEE_INACTIVE": "This employee is no longer active and his balance was counted in his settlement, so his entitlement does not change.",
+      "KEEPS_HIGHER_RATE": "He has no entitlement, and the annual leave type gives him more days than the default entitlement, so he stays on the annual leave type.",
+      "EMPLOYEE_INACTIVE": "This employee is not active now, so his entitlement does not change.",
       "other": "Refused for another reason; check the employee's file."
     },
     "file": {

@@ -181,7 +181,7 @@ describe('Entitlement on the employee file (T-0252 S1)', () => {
     await user.selectOptions(select, within(select).getByRole('option', { name: /Flat 21/ }));
     await user.click(within(dialog).getByRole('button', { name: 'Give' }));
     await waitFor(() =>
-      expect(within(dialog).getAllByText('This employee is no longer active and his balance was counted in his settlement, so his entitlement does not change.').length).toBeGreaterThan(0),
+      expect(within(dialog).getAllByText('This employee is not active now, so his entitlement does not change.').length).toBeGreaterThan(0),
     );
     expect(api.db.rows).toHaveLength(0);
   });

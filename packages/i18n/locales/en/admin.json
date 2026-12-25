@@ -202,7 +202,7 @@
       },
       "leave_annual_availability": {
         "label": "Annual leave balance a request may use",
-        "desc": "The balance is counted on the request's last day. \"Earned\" allows what the employee has earned by that day; \"Whole service year\" allows the full year's balance even if not earned yet. A change applies to new requests; pending requests are not checked again."
+        "desc": "The balance is counted on the request's last day. \"Earned by the request's last day\" allows what the employee has earned by that day; \"The whole service year's balance\" allows the full year even if not earned yet. A change applies to new requests; pending requests are not checked again."
       },
       "leave_annual_carry_over_max_days": {
         "label": "Annual leave carried over (max days)",
