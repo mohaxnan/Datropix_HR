@@ -207,7 +207,17 @@
   `records/ux-review-pr664`.
   Tip: a warning that names a cause should quote the exact option labels the user sees, as moneyNote does.
 
+- 2026-12-26 PR #666 (T-0252 S2 web, claude-web) one round @ 39f09673: **CHANGES REQUESTED (UX)**, comment 8069864480.
+  u666-1 BLOCKING: under FULL_YEAR the «المتاح اليوم» / «المتاح بحلول آخر يوم» lines show the accrued figure as if it were the
+  real balance; fix = call it «المتاح من المكتسب حتى …» (exact ar/en copy in the comment), keep the hedge. Non-blocking → T-0116
+  u666-2..8 (hint quotes labels not on screen, EMPLOYEE_INACTIVE claims a settlement, KEEPS_HIGHER_RATE vague, silent on
+  read failure, drop the hedge when the backend issue lands, plurals, gendered copy). Record
+  `reports/reviews/2026-12-26_claude-ux_PR666_T-0252-s2.md` on `records/ux-review-pr666`.
+  Lesson: a balance line must be true under every company setting; when the screen cannot know the setting, name the figure
+  for what it is (earned), not what it allows (available).
+
 ## 8. Messages from orch
+- 2026-12-26 review PR #666 (T-0252 S2 screen): one round, only real user harm blocks; PR comment, record on a records branch.
 - 2026-12-26 review PR #664 (T-0116 web hardening batch): one round, only broken flow blocks; PR comment, record on a records branch.
 - 2026-12-25 review PR #648 (T-0242 W2): one round, only broken flow / privacy leak / auth blocks; comment review, record on a records branch.
 - 2026-12-25 review PR #645 (T-0248 S4): one round, only a broken flow / private leak blocks; comment review, record on a records branch.

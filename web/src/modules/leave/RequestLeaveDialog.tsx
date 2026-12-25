@@ -15,6 +15,7 @@ import {
   type LeaveFormValues,
   NOTE_MAX,
   type OfferedType,
+  accrualBalanceOf,
   PAPER_FILES_MAX,
   articleNumber,
   convertTyped,
@@ -24,6 +25,7 @@ import {
   formRange,
   formatDaysX100,
   lawLineParts,
+  needsMoreThan,
   paperError,
   paperRefusal,
   paperRequired,
@@ -41,6 +43,8 @@ import { useLeaveTranslation } from './useLeaveTranslation';
 export const DAY_COUNT_DELAY_MS = 300;
 
 type Count = { status: 'idle' } | { status: 'loading' } | { status: 'ready'; data: DayCountResult } | { status: 'failed' };
+/** The balances read on the request's last day (T-0252 S2), for the dates they were read for. */
+type LastDay = { key: string; items: readonly LeaveBalance[] } | null;
 
 /**
  * Request leave: type, dates in Gregorian (date picker) or Hijri (typed, Umm al-Qura), the day count
@@ -48,12 +52,17 @@ type Count = { status: 'idle' } | { status: 'loading' } | { status: 'ready'; dat
  * T-0248 S4: the event date of a type with an event rule (its label per type), the law line under the type, the
  * server's rules R1–R7 / yearly limit / audience in words, one neutral sentence when a private type may not be
  * recorded for this employee.
- * `employeeId`: HR requesting for someone else; omitted = for myself (`types` = the caller's `requestable_types`).
+ * T-0252 S2: the server checks an annual (ACCRUAL) request against the balance on its last day (accrued by then, or the
+ * whole service year when the company says so), so the form reads the balances `as_of` the last day and warns against
+ * that figure; `balances` (today) only fills the line under the type.
+ * `employeeId`: HR requesting for someone else; omitted = for myself (`types` = the caller's `requestable_types`,
+ * `ownEmployeeId` = whose balance is read on the last day).
  */
 export function RequestLeaveDialog({
   types,
   balances,
   employeeId,
+  ownEmployeeId,
   employeeName,
   initialDate,
   onClose,
@@ -62,6 +71,8 @@ export function RequestLeaveDialog({
   types: readonly OfferedType[];
   balances: readonly LeaveBalance[];
   employeeId?: string;
+  /** My own employee id when requesting for myself: the balance on the last day is read for it. */
+  ownEmployeeId?: string;
   employeeName?: string;
   /** Starts with this one day filled in (the attendance sheet records a leave for an absent day). */
   initialDate?: string;
@@ -91,6 +102,10 @@ export function RequestLeaveDialog({
   const range = formRange(values);
   const code = values.leave_type_code;
   const rangeKey = range && code ? `${code}|${range.start}|${range.end}` : null;
+  const whose = employeeId ?? ownEmployeeId;
+  const accrual = types.find((type) => type.code === code)?.balance_rule === 'ACCRUAL';
+  const lastDayKey = whose && range && accrual ? `${whose}|${range.end}` : null;
+  const [lastDay, setLastDay] = useState<LastDay>(null);
 
   useEffect(() => {
     if (!rangeKey) {
@@ -110,6 +125,22 @@ export function RequestLeaveDialog({
       window.clearTimeout(timer);
     };
   }, [client, rangeKey]);
+
+  useEffect(() => {
+    if (!lastDayKey) return;
+    const [id, asOf] = lastDayKey.split('|') as [string, string];
+    let active = true;
+    const timer = window.setTimeout(() => {
+      // Unreadable (no right, network): the form just has no last-day line and no warning; the server still checks.
+      void callApi(() => leaveApi.balances(client, id, asOf)).then((outcome) => {
+        if (active) setLastDay(outcome.ok ? { key: lastDayKey, items: outcome.data.items } : null);
+      });
+    }, DAY_COUNT_DELAY_MS);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [client, lastDayKey]);
 
   function set<K extends keyof LeaveFormValues>(field: K, value: LeaveFormValues[K]) {
     setValues((prev) => ({ ...prev, [field]: value }));
@@ -178,7 +209,9 @@ export function RequestLeaveDialog({
   // Always in sight where a paper is usual or was chosen already; elsewhere one press away.
   const showPaper =
     !!selected && (paperAsked || needsPaper || typeof paperRule === 'number' || selected.balance_rule === 'SICK_TIERS' || paper.files.length > 0 || paperProblem !== null);
-  const short = balance && counted !== null && counted * 100 > balance.available_x100;
+  // Only the figure read for the dates in the form: a stale answer for other dates is never shown.
+  const byLastDay = lastDayKey && lastDay?.key === lastDayKey ? accrualBalanceOf(lastDay.items, code) : undefined;
+  const short = needsMoreThan(counted, byLastDay?.available_x100);
   const law = selected
     ? lawLineParts(selected).map((part) =>
         t(part.key, {
@@ -313,6 +346,11 @@ export function RequestLeaveDialog({
             <p className="text-xs">
               {t('request.countBreakdown', { working: count.data.working_days, calendar: count.data.calendar_days })}
             </p>
+            {byLastDay && range ? (
+              <p className="text-xs">
+                {t('request.availableByLastDay', { date: dates.civil(range.end), n: formatDaysX100(byLastDay.available_x100) })}
+              </p>
+            ) : null}
             {short ? <p className="mt-1 text-xs">{employeeId ? t('request.overBalanceOf', { name: employeeName }) : t('request.overBalance')}</p> : null}
           </InlineMessage>
         ) : null}

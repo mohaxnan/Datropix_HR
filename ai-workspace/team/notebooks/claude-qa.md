@@ -1535,3 +1535,10 @@
   Review `reports/reviews/2026-12-25_1530_claude-qa_T-0252-s1.md`. Lesson: when a balance formula is generalised (rate
   schedule), prove the old path is the special case (same split + one floor at the end) before trusting "existing tests
   unchanged"; and check who can write a date in the past — a retroactive row rewrites balances already settled in payroll.
+- 2026-12-25 PR #662 (T-0252 S2 server: `leave.annual_availability` ACCRUED | FULL_YEAR, checked on the last day) @ ac62da8c:
+  one round **APPROVE** (comment 8068878553), not merged. CI run 51797437386 all green (rust 26 min; new DB + law tests `ok`).
+  q662-1..9 → T-0116; q662-1 is a real regression to fix soon: reading the carry-over cap up to the LAST day cuts a request that
+  crosses an anniversary, because only APPROVED requests count before the cut. Review
+  `reports/reviews/2026-12-25_2330_claude-qa_PR662_T-0252-s2.md`. Lesson: when a check date moves later (start → end), run
+  every rule that is evaluated "up to as_of" (here the year-end cap) across the new window; the extra window can cross a
+  boundary the old one never reached.

@@ -6,7 +6,7 @@
 | Deliverable | The company sets how annual leave is earned, carried and made available, per company and per employee |
 | Role | claude-db → claude-backend → claude-web |
 | Owner | claude-backend (S1 server) |
-| Status | IN PROGRESS (S1 server merged #651; S1 screen in review (claude-web, branch task/T-0252-s1-web); S2–S6 open) |
+| Status | IN PROGRESS (S1 server merged #651, S1 screen merged #659; S1 follow-ups #658 + S2 server #662 in review; S2 screen and S3–S6 open) |
 | Priority | P1 |
 | Size | L (6 slices) |
 | Depends on | T-0248 S2 (company leave types; shares `backend/crates/leave/**`, take turns); S1 scope by group needs T-0240; S5 waits for the lawyer (Q9); S6 after T-0237 slice 2 |
@@ -68,6 +68,9 @@ The legal minimum (21 / 30 days) can never be undercut. This card takes over T-0
   `backend/crates/db/tests/common/mod.rs` (TENANT_TABLES), `tests/isolation/src/{registry,fixture}.rs` +
   `tests/isolation/tests/sql_layer.rs` (FK target), `infra/monitoring/restore-drill/synthetic-seed-tenant.sql`,
   `backend/bins/api/tests/permission_matrix.rs` (new operations)
+- S2 (claude-backend, 2026-12-25): `backend/crates/tenancy/src/settings.rs` (ONE new key `leave.annual_availability`,
+  append-only). T-0229, T-0237 and T-0242 also list this file; no open PR touches it (checked 2026-12-25), so the key is
+  added here and claude-orch is told. No migration (settings are rows of `tenant_settings`).
 - S1 screen (claude-web), added 2026-12-25 on claude-orch's dispatch ("the employee file's leave area"; the file had no
   leave tab): `web/src/modules/people/EmployeeProfilePage.tsx` (one lazy «الإجازات» tab, additive) and
   `packages/i18n/locales/{ar,en}/people.json` (`profile.tab.leave`). Also `web/src/mocks/mockApiClient.ts` (one line),
@@ -90,6 +93,11 @@ The legal minimum (21 / 30 days) can never be undercut. This card takes over T-0
 - Migration 0081 comments-stripped sha256 e3ba3e11b02c245bb04f8b657b63bb099ee89754ba794cc566616a2f7943af74: claude-db
   APPROVE (PR comment 8065919136, records PR #653, d0081-1..6 non-blocking). claude-qa APPROVE (PR comment 8067001009,
   records PR #657, q651-1..9 non-blocking → T-0116; q651-6 own-entitlement guard for claude-security).
+- Screenshots / logs: server only; the screen is the next S1 part (claude-web).
+- S1 follow-ups (PR #658, head 679303ff): q651-2 / q651-6 / q651-4 fixed; CI run 51793575520 all green at b810b745 (rust
+  incl. the 2 new DB tests and the law unit test, isolation, contract, node, e2e); claude-security APPROVE 8068200324
+  (records PR #661), s658-1..5 on T-0116. The second commit (679303ff) only adds those rows to T-0116.
+- S2 server (PR #662, stacked on #658): CI run 51797437386 all green at ac62da8c (rust incl. `the_annual_balance_is_checked_on_the_last_day_accrued_or_for_the_full_year`, `the_next_service_year_starts_on_the_first_later_anniversary`, `settings::value_checks`); claude-qa APPROVE 8068878553 (records PR #663), q662-1 fixed in a follow-up commit (no re-review per fast lane), q662-2..9 on T-0116. No migration, so no claude-db sign-off.
 - S1 screen (PR #659, claude-web): `leaveEntitlementsModel.test.ts` (form + law floor, service years, refusal mapping) and
   `entitlements.test.tsx` (10 screen tests: list + add with live law refusal, empty ar, read-only, recalculation preview /
   drop / refused / confirm, locked-payroll sentence, file assign with below-law option disabled, ended-employee sentence,
@@ -97,12 +105,24 @@ The legal minimum (21 / 30 days) can never be undercut. This card takes over T-0
   and one test (law sentence hidden after a clear) failed, both fixed; final CI state in the PR. claude-ux APPROVE
   (comment 8067887980, records PR #660; u659-3 / u659-8 fixed, rest → T-0116).
 
+- S2 screen (PR #666, claude-web, branch task/T-0252-s2-web from 03ffd7ec): settings row `leave.annual_availability`;
+  request dialog reads balances `as_of` the last day and warns against that figure; #658 codes EMPLOYEE_INACTIVE /
+  KEEPS_HIGHER_RATE with own sentences. Tests: `leaveModel.test.ts`, `leaveEntitlementsModel.test.ts`,
+  `entitlements.test.tsx`, `leave.test.tsx` (last-day line, ACCRUED refused, FULL_YEAR accepted, unreadable → no line),
+  settings label check. CI only (RAM). claude-ux CHANGES REQUESTED copy-only u666-1 (comment 8069864480, records PR
+  #668), fixed in e6b406da with u666-2..4; u666-5..8 → T-0116. FULL_YEAR exact figure: issue
+  `reports/issues/2026-12-26_T-0252-s2_balance-for-request-dates.md` (claude-backend).
+
 ## Log
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-06). Nothing built or run.
 - 2026-12-25 claude-research (for claude-orch): S4 gained the file balance cards and the booked-this-year / next-year figures (deep read of 2026-12-25). Docs only; nothing built or run.
 - 2026-12-25 claude-backend: claimed for S1 server side (branch task/T-0252-s1 from d338c478, migration 0081).
 - 2026-12-25 claude-backend: S1 server built (PR #651): migration 0081, `leave::entitlements`, `law::RateSchedule`, 7 routes, contract + client, registries, tests. Approved by claude-db and claude-qa; not merged. Decisions: rows copy the terms when written (list edits never rewrite past balances); no row = annual type version as before; recalculation moves holders of a switched-off entitlement to the default; upgrade audience group use registration deferred (T-0116).
+- 2026-12-25 claude-backend: S1 follow-ups PR #658 (q651-2 paid months + ended employees, q651-6 own entitlement, q651-4 keep a higher type rate); rows of #651 to T-0116.
+- 2026-12-25 claude-backend: S2 server (branch task/T-0252-s2, stacked on #658, no migration): setting `leave.annual_availability` ACCRUED (default) | FULL_YEAR; an ACCRUAL balance is checked on the request's last day; FULL_YEAR = the whole service year of the last day earned; the carry-over cap applies up to the request's start (q662-1) (`balances::balance_projected`, `law::next_service_year_start`). The leave year is the service year until S3. Pending requests are not re-checked when the setting changes (reference: they become invalid; left for S3/T-0116).
 - 2026-12-25 claude-web: claimed the S1 screen (branch task/T-0252-s1-web from e2ba5f84). Tab «استحقاق الإجازة السنوية»
   on `/admin/leave` (list, add / edit, one default, upgrade for all or by rules, recalculate with preview), «الإجازات» tab
   on the employee file (today, history, assign, recalculate one), settings link, refusal sentences incl. q651-2 / q651-6
   codes (folded by family until the backend names them), q651-4 drop marked in the preview.
+- 2026-12-26 claude-web: S2 screen (PR #666): availability settings row, balance on the request's last day in the request
+  dialog, #658 refusal sentences; issue for claude-backend for the FULL_YEAR figure (balance for request dates).

@@ -120,6 +120,8 @@ pub const PASSWORD_MIN_LENGTH: &str = "security.password_min_length";
 pub const ANNUAL_CARRY_OVER_MAX_DAYS: &str = "leave.annual_carry_over_max_days";
 /// 0 (nothing carried) to 366 days.
 pub const ANNUAL_CARRY_OVER_MAX_DAYS_RANGE: (i64, i64) = (0, 366);
+/// What an annual-leave request may use (T-0252 S2): `ACCRUED` (default) or `FULL_YEAR`. See [`AnnualAvailability`].
+pub const ANNUAL_AVAILABILITY: &str = "leave.annual_availability";
 /// Show the birthdays of the week on the Today board (card T-0119); off by default (personal data).
 pub const SHOW_BIRTHDAYS: &str = "today.show_birthdays";
 /// How late minutes are deducted in payroll (card T-0121): `NONE` (default) or `MINUTE_RATE`
@@ -328,7 +330,7 @@ pub const TASKS_ESCALATE_AFTER_DAYS_RANGE: (i64, i64) = (0, 30);
 pub const TASKS_REPEAT_LEAD_DAYS: &str = "tasks.repeat_lead_days";
 pub const TASKS_REPEAT_LEAD_DAYS_RANGE: (i64, i64) = (0, 30);
 
-pub const SETTINGS: [SettingDef; 64] = [
+pub const SETTINGS: [SettingDef; 65] = [
     SettingDef {
         key: TIMEZONE,
         group: SettingGroup::General,
@@ -504,6 +506,21 @@ pub const SETTINGS: [SettingDef; 64] = [
         value_type: ValueType::Boolean,
         default: || json!(false),
         check: boolean,
+    },
+    SettingDef {
+        key: ANNUAL_AVAILABILITY,
+        group: SettingGroup::Leave,
+        value_type: ValueType::String,
+        default: || json!(AnnualAvailability::Accrued.code()),
+        check: |v| {
+            one_of(
+                v,
+                &[
+                    AnnualAvailability::Accrued.code(),
+                    AnnualAvailability::FullYear.code(),
+                ],
+            )
+        },
     },
     SettingDef {
         key: SHEET_CLOSE_DAY,
@@ -939,6 +956,28 @@ impl OvertimeDayRule {
     }
 }
 
+/// What an annual-leave request may use (`leave.annual_availability`, T-0252 S2). Either way the check covers the
+/// request up to its last day.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum AnnualAvailability {
+    /// The balance accrued by the request's last day.
+    #[default]
+    Accrued,
+    /// The balance expected at the end of the leave year of the request's last day (today the service year).
+    FullYear,
+}
+
+impl AnnualAvailability {
+    pub const fn code(self) -> &'static str {
+        match self {
+            AnnualAvailability::Accrued => "ACCRUED",
+            AnnualAvailability::FullYear => "FULL_YEAR",
+        }
+    }
+}
+
 /// The company settings with defaults filled in (spec §7).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompanySettings {
@@ -962,6 +1001,8 @@ pub struct CompanySettings {
     pub password_min_length: u32,
     /// Annual-leave days that may be carried into the next service year.
     pub annual_carry_over_max_days: u32,
+    /// What an annual-leave request may use (T-0252 S2).
+    pub annual_availability: AnnualAvailability,
     /// Birthdays of the week on the Today board (opt-in, personal data).
     pub show_birthdays: bool,
     /// Payroll deducts late minutes at the minute wage (`payroll.late_deduction` = `MINUTE_RATE`).
@@ -1356,6 +1397,13 @@ pub async fn current_settings(tx: &mut TenantTx) -> Result<CompanySettings, AppE
         },
         password_min_length: minutes(PASSWORD_MIN_LENGTH),
         annual_carry_over_max_days: minutes(ANNUAL_CARRY_OVER_MAX_DAYS),
+        annual_availability: if get(ANNUAL_AVAILABILITY).as_str()
+            == Some(AnnualAvailability::FullYear.code())
+        {
+            AnnualAvailability::FullYear
+        } else {
+            AnnualAvailability::Accrued
+        },
         show_birthdays: get(SHOW_BIRTHDAYS).as_bool().unwrap_or(false),
         late_deduction_by_minute: get(LATE_DEDUCTION).as_str() == Some("MINUTE_RATE"),
         late_allowance_minutes: minutes(LATE_ALLOWANCE_MINUTES),
@@ -2299,7 +2347,7 @@ mod tests {
 
     #[test]
     fn value_checks() {
-        let cases: [(&str, Value, Result<(), &str>); 68] = [
+        let cases: [(&str, Value, Result<(), &str>); 71] = [
             (CASH_EXEMPTION_REFERENCE, json!(""), Ok(())),
             (CASH_EXEMPTION_REFERENCE, json!("M-1448/12"), Ok(())),
             (
@@ -2315,6 +2363,13 @@ mod tests {
                 Err("INVALID_VALUE"),
             ),
             (SICK_PAPER_LESS_CHOSEN, json!("yes"), Err("INVALID_VALUE")),
+            (ANNUAL_AVAILABILITY, json!("ACCRUED"), Ok(())),
+            (ANNUAL_AVAILABILITY, json!("FULL_YEAR"), Ok(())),
+            (
+                ANNUAL_AVAILABILITY,
+                json!("full_year"),
+                Err("INVALID_VALUE"),
+            ),
             (RECEIPT_REMINDER_DAYS, json!(30), Ok(())),
             (RECEIPT_REMINDER_DAYS, json!(0), Err("OUT_OF_RANGE")),
             (SHORT_ABSENCE_MONTH_MINUTES, json!(0), Ok(())),

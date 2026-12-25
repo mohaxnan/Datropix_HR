@@ -15,6 +15,12 @@
 //! every day of a row is raised to the law's 21 / 30 days for the service on that day ([`law::RateSchedule`]).
 //! Permissions: `leave.type.manage` over the whole company for the list and for a recalculation of everyone,
 //! `leave.type.manage` on the employee to assign or recalculate one, `leave.request.read` on the employee to read his.
+//! Nobody assigns or recalculates his own entitlement ([`OWN_ENTITLEMENT`], hardening q651-6).
+//!
+//! Paid months stay as they were paid (hardening q651-2): an assignment from a day inside a LOCKED pay run of the
+//! employee is refused (409 `PAYROLL_LOCKED`), a recalculation starts the day after the last such run, and an employee
+//! who is no longer active (his settlement counted the balance) is not changed (409 [`EMPLOYEE_INACTIVE`]). The runs come
+//! through the payroll port of [`crate::cancel::PayRuns`], held while a change is written.
 
 use std::collections::HashMap;
 
@@ -29,7 +35,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::law::{self, BalanceRule, HeldEntitlement};
+use crate::cancel::{LeaveDays, LeavePayRunStatus, PAYROLL_LOCKED};
+use crate::law::{self, BalanceRule, HeldEntitlement, RateSchedule};
 use crate::payroll::ANNUAL_TYPE_CODE;
 use crate::types::{LeaveType, current_versions};
 use crate::{
@@ -47,6 +54,13 @@ pub const MAX_DAYS_PER_YEAR: i32 = 366;
 /// The latest anniversary an upgrade may start on.
 pub const MAX_UPGRADE_AFTER_YEARS: i32 = 50;
 const BELOW_LAW: &str = "BELOW_STATUTORY_MINIMUM";
+/// Detail code: the caller's own entitlement (400 on one employee, a refusal in a recalculation of everyone).
+pub const OWN_ENTITLEMENT: &str = "OWN_ENTITLEMENT";
+/// 409 detail code: the employee is no longer active.
+pub const EMPLOYEE_INACTIVE: &str = "EMPLOYEE_INACTIVE";
+/// Refusal code: the employee has no entitlement and the annual type version gives him more than the default would,
+/// on some day from the start day on, so he keeps it (hardening q651-4).
+pub const KEEPS_HIGHER_RATE: &str = "KEEPS_HIGHER_RATE";
 
 /// An upgrade by service: from the `after_years` anniversary of the hire date on, `days_per_year`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -185,7 +199,7 @@ pub struct EmployeeEntitlementList {
 pub struct EmployeeEntitlementInput {
     /// An active entitlement of the list.
     pub entitlement_id: Uuid,
-    /// Not before the hire date. A row of the same date is replaced.
+    /// Not before the hire date, not inside a locked pay run (409 `PAYROLL_LOCKED`). A row of the same date is replaced.
     pub effective_from: CivilDate,
 }
 
@@ -197,7 +211,8 @@ pub struct LeaveEntitlementRecalculationInput {
     /// One employee; omit for every active employee of the company.
     #[serde(default)]
     pub employee_id: Option<Uuid>,
-    /// The day the new terms start (for an employee hired later: his hire date); default today (Saudi time).
+    /// The day the new terms start (for an employee hired later: his hire date; for one with a locked pay run on or
+    /// after it: the day after that run); default today (Saudi time).
     #[serde(default)]
     pub effective_from: Option<CivilDate>,
     /// The day the balances before and after are compared on; default the later of today and `effective_from`.
@@ -241,7 +256,8 @@ pub struct LeaveEntitlementChange {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct LeaveEntitlementRefusal {
     pub employee_id: Uuid,
-    /// `BELOW_STATUTORY_MINIMUM`: the terms give fewer days than the law on the start day.
+    /// `BELOW_STATUTORY_MINIMUM`: the terms give fewer days than the law on the start day. `OWN_ENTITLEMENT`: the
+    /// caller's own. `KEEPS_HIGHER_RATE`: no entitlement, and the annual type version gives more than the default.
     pub code: String,
 }
 
@@ -438,9 +454,22 @@ pub async fn assign(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     let employee = require_on_employee(&mut tx, caller, LEAVE_MANAGE, employee_id).await?;
+    refuse_own_or_inactive(&mut tx, caller, &employee).await?;
     ensure_setup(&mut tx).await?;
     if from < employee.hire_date {
         return Err(crate::invalid("effective_from", "BEFORE_HIRE_DATE"));
+    }
+    let entities =
+        people::entities::entity_histories(&mut tx, std::slice::from_ref(&employee)).await?;
+    if paid_through(leave, &mut tx, &employee, &entities, from, today, true)
+        .await?
+        .is_some()
+    {
+        return Err(conflict(
+            "A day from this date on is in a locked pay run.",
+            "effective_from",
+            PAYROLL_LOCKED,
+        ));
     }
     let entitlement = load_one(&mut tx, input.entitlement_id)
         .await?
@@ -526,12 +555,18 @@ async fn run(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     let employees = match input.employee_id {
-        Some(id) => vec![require_on_employee(&mut tx, caller, LEAVE_MANAGE, id).await?],
+        Some(id) => {
+            let employee = require_on_employee(&mut tx, caller, LEAVE_MANAGE, id).await?;
+            refuse_own_or_inactive(&mut tx, caller, &employee).await?;
+            vec![employee]
+        }
         None => {
             caller.require(&mut tx, LEAVE_MANAGE).await?;
             people::directory::active_employees(&mut tx).await?
         }
     };
+    let own =
+        people::directory::employee_of_membership(&mut tx, caller.principal.membership_id).await?;
     ensure_setup(&mut tx).await?;
     let entitlements: HashMap<Uuid, Stored> = load_all(&mut tx)
         .await?
@@ -541,12 +576,38 @@ async fn run(
     let default = entitlements.values().find(|row| row.is_default).cloned();
     let ids: Vec<Uuid> = employees.iter().map(|one| one.id).collect();
     let mut held = rows_of(&mut tx, &ids).await?;
+    let entities = people::entities::entity_histories(&mut tx, &employees).await?;
+    let annual = current_versions(&mut tx, as_of)
+        .await?
+        .into_iter()
+        .find(|one| one.code == ANNUAL_TYPE_CODE && one.balance_rule == BalanceRule::Accrual);
     let mut readers = Readers::default();
     let mut planned: Vec<Planned<'_>> = Vec::new();
     let mut refused = Vec::new();
     let mut unchanged = 0i64;
     for employee in employees {
-        let from = effective_from.max(employee.hire_date);
+        if own == Some(employee.id) {
+            refused.push(LeaveEntitlementRefusal {
+                employee_id: employee.id,
+                code: OWN_ENTITLEMENT.to_owned(),
+            });
+            continue;
+        }
+        let mut from = effective_from.max(employee.hire_date);
+        if let Some(paid) = paid_through(
+            leave,
+            &mut tx,
+            &employee,
+            &entities,
+            from,
+            today,
+            write.is_some(),
+        )
+        .await?
+        {
+            from = paid.succ_opt().ok_or_else(AppError::internal)?;
+        }
+        let has_rows = held.get(&employee.id).is_some_and(|rows| !rows.is_empty());
         let current = held
             .get(&employee.id)
             .and_then(|rows| rows.iter().rev().find(|row| row.from <= from))
@@ -571,6 +632,11 @@ async fn run(
         .await?;
         if current == Some(terms) {
             unchanged += 1;
+        } else if !has_rows && type_gives_more(annual.as_ref(), &employee, &terms, from) {
+            refused.push(LeaveEntitlementRefusal {
+                employee_id: employee.id,
+                code: KEEPS_HIGHER_RATE.to_owned(),
+            });
         } else if terms.held(from).below_floor_on(employee.hire_date, from) {
             refused.push(LeaveEntitlementRefusal {
                 employee_id: employee.id,
@@ -586,10 +652,6 @@ async fn run(
             });
         }
     }
-    let annual = current_versions(&mut tx, as_of)
-        .await?
-        .into_iter()
-        .find(|one| one.code == ANNUAL_TYPE_CODE && one.balance_rule == BalanceRule::Accrual);
     let changed: Vec<EmployeeFacts> = planned.iter().map(|one| one.employee.clone()).collect();
     let before = available(&mut tx, &changed, annual.as_ref(), as_of, &held).await?;
     for one in &planned {
@@ -840,6 +902,81 @@ async fn terms_for(
         entitlement_id: entitlement.id,
         days_per_year: entitlement.days_per_year,
         upgrade,
+    })
+}
+
+/// 400 [`OWN_ENTITLEMENT`] for the caller's own employee (as T-0221 `OWN_LEAVE`), then 409 [`EMPLOYEE_INACTIVE`].
+async fn refuse_own_or_inactive(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    employee: &EmployeeFacts,
+) -> Result<(), AppError> {
+    let own = people::directory::employee_of_membership(tx, caller.principal.membership_id).await?;
+    if own == Some(employee.id) {
+        return Err(crate::invalid("employee_id", OWN_ENTITLEMENT));
+    }
+    if !employee.active {
+        return Err(conflict(
+            "The employee is no longer active.",
+            "employee_id",
+            EMPLOYEE_INACTIVE,
+        ));
+    }
+    Ok(())
+}
+
+/// The last day of the latest LOCKED pay run of `employee` with a day from `from` to `today` (or `from` when later),
+/// in his legal entities of those days; None when there is none. `hold` keeps the runs from moving until the
+/// transaction ends (409 `PAYROLL_BUSY` while one is being processed). Without payroll nobody can say which months
+/// are paid, so nothing is changed.
+async fn paid_through(
+    leave: &Leave,
+    tx: &mut TenantTx,
+    employee: &EmployeeFacts,
+    entities: &HashMap<Uuid, people::entities::EntityHistory>,
+    from: NaiveDate,
+    today: NaiveDate,
+    hold: bool,
+) -> Result<Option<NaiveDate>, AppError> {
+    let runs = leave.pay_runs.as_ref().ok_or_else(|| {
+        tracing::error!("leave is not connected to payroll");
+        AppError::internal()
+    })?;
+    let to = today.max(from);
+    let legal_entities: Vec<Uuid> = entities.get(&employee.id).map_or_else(
+        || std::iter::once(employee.legal_entity_id).collect(),
+        |history| history.between(from, to).into_iter().collect(),
+    );
+    let days = LeaveDays {
+        employee_id: employee.id,
+        legal_entities: &legal_entities,
+        from,
+        to,
+    };
+    Ok(runs
+        .with_days_of(tx, days, hold)
+        .await?
+        .iter()
+        .filter(|run| run.status == LeavePayRunStatus::Locked)
+        .map(|run| run.period_end.as_naive())
+        .filter(|end| *end >= from)
+        .max())
+}
+
+/// Would `terms` from `from` on give an employee without any entitlement fewer days a year, on some day, than the
+/// annual type version he earns by now (hardening q651-4)? No annual type: no.
+fn type_gives_more(
+    annual: Option<&LeaveType>,
+    employee: &EmployeeFacts,
+    terms: &Terms,
+    from: NaiveDate,
+) -> bool {
+    annual.is_some_and(|annual| {
+        let accrual = crate::balances::accrual_of(annual);
+        let by_type = RateSchedule::of_accrual(employee.hire_date, accrual);
+        let by_terms =
+            RateSchedule::of_entitlements(employee.hire_date, accrual, &[terms.held(from)]);
+        by_terms.below_on_or_after(&by_type, from)
     })
 }
 

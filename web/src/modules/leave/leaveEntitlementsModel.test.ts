@@ -107,6 +107,11 @@ describe('refusals', () => {
     ['BEFORE_LOCKED_PAY_RUN', 'effective_from', 'ent.refusal.PAYROLL_LOCKED'],
     ['AFTER_EMPLOYMENT_END', 'effective_from', 'ent.refusal.ENDED'],
     ['INACTIVE', 'employee_id', 'ent.refusal.ENDED'],
+    // #658: the server's own names.
+    ['EMPLOYEE_INACTIVE', 'employee_id', 'ent.refusal.EMPLOYEE_INACTIVE'],
+    ['KEEPS_HIGHER_RATE', '', 'ent.refusal.KEEPS_HIGHER_RATE'],
+    ['PAYROLL_BUSY', 'effective_from', 'ent.refusal.PAYROLL_BUSY'],
+    ['OWN_ENTITLEMENT', 'employee_id', 'ent.refusal.SELF'],
     ['INACTIVE', 'entitlement_id', 'ent.refusal.INACTIVE'],
     ['NOT_FOUND', 'employee_id', 'ent.refusal.EMPLOYEE_NOT_FOUND'],
     ['BELOW_STATUTORY_MINIMUM', 'entitlement_id', 'ent.refusal.BELOW_STATUTORY_MINIMUM'],

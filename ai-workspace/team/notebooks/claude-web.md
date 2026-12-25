@@ -1358,3 +1358,16 @@
 - T-0236 lock on approvals/** was idle (no active web agent) → noted in its card and went ahead.
 - Review claude-ux APPROVE (u664-1..8 → T-0116).
 
+
+## 2026-12-26 — T-0252 S2 screen: annual availability (IN REVIEW, PR #666, branch `task/T-0252-s2-web` from 03ffd7ec)
+- Setting `leave.annual_availability` (ACCRUED | FULL_YEAR) = CHOICES `annual_availability` + AFFECTS + key/value/key_syn/
+  affects strings in admin.json; mock + `adminFixtures` rows (the settings label test reads every fixture key).
+- `RequestLeaveDialog` reads `leaveApi.balances(client, whose, lastDay)` (debounced, keyed `whose|end`, shown only for
+  the same key) → line `request.availableByLastDay` + warning via `needsMoreThan`; `accrualBalanceOf` in leaveModel.
+  `ownEmployeeId` prop for self (MyLeavePage). Unreadable → no line, no warning.
+- Copy says "earned" (u666-1): the screen cannot know FULL_YEAR (employees cannot read settings; no endpoint gives the
+  full-year figure) → issue `reports/issues/2026-12-26_T-0252-s2_balance-for-request-dates.md` for claude-backend.
+- Mock `db.annualAvailability` + `nextServiceYearStart`; the mock submit check reads balance to the last day.
+- `refusalKey`: EMPLOYEE_INACTIVE (out of ENDED_CODES) and KEEPS_HIGHER_RATE have own sentences.
+- Review claude-ux CHANGES REQUESTED copy-only (u666-1, comment 8069864480, records #668); fixed with u666-2..4 in
+  e6b406da; u666-5..8 → T-0116 (plurals «5 يوم», gendered refusal copy, unreadable-balance line, drop hedge later).

@@ -171,6 +171,21 @@ describe('Entitlement on the employee file (T-0252 S1)', () => {
     expect(api.db.rows).toHaveLength(0);
   });
 
+  it('says the #658 inactive-employee refusal (409 employee_id EMPLOYEE_INACTIVE) in English', async () => {
+    const api = mockApi();
+    api.db.next = { status: 409, code: 'CONFLICT', details: [{ field: 'employee_id', code: 'EMPLOYEE_INACTIVE' }] };
+    const { user } = renderScreen(<EmployeeEntitlementPanel employee={fileOf(api, 3)} />, { client: api.client, locale: 'en' });
+    await user.click(await screen.findByRole('button', { name: 'Give an entitlement' }));
+    const dialog = await screen.findByRole('dialog');
+    const select = await within(dialog).findByLabelText(/^Entitlement/);
+    await user.selectOptions(select, within(select).getByRole('option', { name: /Flat 21/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Give' }));
+    await waitFor(() =>
+      expect(within(dialog).getAllByText('This employee is not active now, so his entitlement does not change.').length).toBeGreaterThan(0),
+    );
+    expect(api.db.rows).toHaveLength(0);
+  });
+
   it('offers no change on his own file (q651-6) and says why', async () => {
     const api = mockApi();
     renderScreen(<EmployeeEntitlementPanel employee={fileOf(api, 0, { self: true })} />, { client: api.client });

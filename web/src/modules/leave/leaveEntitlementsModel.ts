@@ -220,11 +220,13 @@ export function lowersRate(change: LeaveEntitlementChange): boolean {
 /**
  * The codes a refusal may carry, each with its own sentence under `leave:ent.refusal.<CODE>`. The server work of
  * q651-2 (past dates over a locked pay run, ended employees) and q651-6 (one's own entitlement) adds codes; the close
- * names are folded into one sentence each so that a renamed code still reads right.
+ * names are folded into one sentence each so that a renamed code still reads right. #658 named them: `employee_id`
+ * OWN_ENTITLEMENT (SELF), `effective_from` PAYROLL_LOCKED / PAYROLL_BUSY, `employee_id` EMPLOYEE_INACTIVE (no longer
+ * active: his settlement counted the balance) and the recalculation refusal KEEPS_HIGHER_RATE, each with its own sentence.
  */
 const SELF_CODES = ['OWN_ENTITLEMENT', 'OWN_RECORD', 'OWN_EMPLOYEE', 'OWN_LEAVE', 'SELF_ASSIGNMENT', 'SELF_NOT_ALLOWED', 'SELF'];
 const LOCKED_CODES = ['PAYROLL_LOCKED', 'BEFORE_LOCKED_PAY_RUN', 'BEFORE_PAYROLL_LOCK', 'PAY_RUN_LOCKED', 'LOCKED_PERIOD'];
-const ENDED_CODES = ['AFTER_EMPLOYMENT_END', 'EMPLOYMENT_ENDED', 'EMPLOYEE_ENDED', 'EMPLOYEE_INACTIVE', 'ENDED'];
+const ENDED_CODES = ['AFTER_EMPLOYMENT_END', 'EMPLOYMENT_ENDED', 'EMPLOYEE_ENDED', 'ENDED'];
 const OWN_SENTENCE = new Set([
   'BELOW_STATUTORY_MINIMUM',
   'BEFORE_HIRE_DATE',
@@ -235,6 +237,8 @@ const OWN_SENTENCE = new Set([
   'INVALID_VALUE',
   'NO_ANNUAL_TYPE',
   'PAYROLL_BUSY',
+  'EMPLOYEE_INACTIVE',
+  'KEEPS_HIGHER_RATE',
 ]);
 
 /** One refusal code → the key of its sentence (`leave:`), or null when only the general message fits. */

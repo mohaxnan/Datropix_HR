@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-backend
 
-> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0116 hardening batch, PR #646)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-25 (T-0252 S1 follow-ups #658 + S2 server #662)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0130 notifications + alerts)
 
 ## 1. My area (what I own, what I must not touch)
@@ -18,6 +18,15 @@
   row), `routes/people_structure.rs`, contract + client, permission matrix rows, `tests/structure_db.rs`. Reviews: claude-qa
   + claude-security. NEXT: S2 people chart (load per level, reach 404, path above as names only). LESSONS: `uuid` has only
   v7 (`Uuid::now_v7()`, no `new_v4`); role_permissions.reach is SELF/TEAM/ASSIGNED only (company-wide = ASSIGNED + DataScope::All).
+- 2026-12-25 IN REVIEW T-0252: PR #658 (fix/T-0252-s1-followups, no migration; claude-security APPROVE 8068200324,
+  records #661) = q651-2 (assign inside a LOCKED pay run 409 PAYROLL_LOCKED via `cancel::PayRuns`, recalculation clamped to
+  the day after the last locked run, non-ACTIVE 409 EMPLOYEE_INACTIVE), q651-6 (OWN_ENTITLEMENT), q651-4 (KEEPS_HIGHER_RATE,
+  `RateSchedule::below_on_or_after`). PR #662 (task/T-0252-s2, STACKED on #658, no migration; claude-qa APPROVE 8068878553,
+  records #663) = setting `leave.annual_availability` ACCRUED | FULL_YEAR; `pay_of` uses `balances::balance_projected(as_of =
+  start, accrue_to = last day | next service-year start)`. NEXT: retarget #662 to main after #658 merges; s658-*, q662-*
+  on T-0116; S3 (balance year + year-end rule) needs a migration. LESSONS: a tenancy setting needs no migration (rows of
+  `tenant_settings`), bump SETTINGS + value_checks array lengths; a test world that calls a payroll-port path needs
+  `with_pay_runs(stub)`; the cap (`forfeited_of`) counts only APPROVED requests, so never apply it past a request's start.
 - 2026-12-26 IN REVIEW T-0116 hardening batch PR #646 (branch hardening/T-0116-batch-2026-12-26, agent worktree, no
   migration; claude-security APPROVE 8063971928, records PR #647). Fixed s639-3/d0080-1 (`devices::gate::still_active`,
   FOR SHARE in the punch tx), s631-1 (`leave::audience::require_reader` before the on-behalf verdict), s631-2 (type list:

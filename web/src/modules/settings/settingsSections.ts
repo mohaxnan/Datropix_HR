@@ -366,6 +366,7 @@ export const AFFECTS: Readonly<Record<string, string>> = {
   'payroll.cash_exemption_date': 'cash_exemption',
   'leave.sick_paper_less_chosen': 'sick_paper',
   'leave.annual_carry_over_max_days': 'carry_over',
+  'leave.annual_availability': 'annual_availability',
   'security.session_idle_minutes': 'session',
   'security.session_absolute_minutes': 'session',
   'security.mfa_policy': 'mfa',
