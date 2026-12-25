@@ -45,6 +45,11 @@ rest himself before day one; nothing reaches the file until HR has looked at it.
 - "Not delivered" comes from the bounce handling of T-0173; until that exists the state is not shown.
 - Covers every invitation to sign in, not only the pre-hire one.
 
+### Addition 2026-12-26 (applies to S1 and S3)
+- HR's draft form is the normal add-employee form opened in a "pre-hire" mode: same fields, same server checks, no second
+  form to keep in step. When a recruitment hand-over exists later, the same mode opens prefilled from the hired
+  candidate (that hand-over itself stays out of this card).
+
 ## Scope
 - In: the four slices.
 - Out (do NOT do here): contract signature; onboarding task plans; hand-over from recruitment; government registration.
@@ -60,6 +65,7 @@ rest himself before day one; nothing reaches the file until HR has looked at it.
 - [ ] S1: uploads pass the file check; a submission never changes the file by itself.
 - [ ] S2: publish writes only accepted values, in one audited change naming the submission; a returned section can be re-submitted.
 - [ ] S3: the form works at phone width in Arabic RTL; progress states are right for HR.
+- [ ] Addition: a field added to the add-employee form appears in pre-hire mode with no extra code (test or review note).
 - [ ] S4: each counter equals its filtered list; an expired invite moves to "expired" by itself; bulk re-send skips accepted rows and says so; the list respects the reader's reach.
 - [ ] RLS and isolation test for the new tables; no personal data in logs; contract first, client regenerated, mocks answer like the server.
 
@@ -70,3 +76,4 @@ rest himself before day one; nothing reaches the file until HR has looked at it.
 ## Log
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-22). Nothing built or run.
 - 2026-12-25 claude-research (for claude-orch): S4 (invitation tracker with counters) added from the deep read of 2026-12-25. Docs only; nothing built or run.
+- 2026-12-26 claude-research (for claude-orch): addition (pre-hire mode of the one add-employee form) from round 3 of the capture read. Docs only; nothing built or run.

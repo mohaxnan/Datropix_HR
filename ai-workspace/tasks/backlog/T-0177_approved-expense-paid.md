@@ -24,6 +24,10 @@ In:
 - On approval: enters the next open run once, as a repayment and not as wage.
 - Or marked paid outside payroll, with date and reference.
 - Status for the employee: waiting, approved, in the pay of <month>, paid.
+- Addition 2026-12-26: "mark paid outside payroll" is its own right, separate from approving. Each payable item shows a
+  pay-run hand-over state (waiting for a run, in the run of <month>, paid, taken out of the run). Payable items may also
+  come from an expense report (T-0269) and a trip per-diem (T-0270); this card pays them the same way and stays the only
+  place that pays an expense.
 
 Out (do NOT do here):
 - Company cards, advances and their settlement, trips, supplier invoices (later, Owner decides); reading receipts by machine.
@@ -61,6 +65,7 @@ Out (do NOT do here):
 ## Acceptance criteria
 - [ ] The steps under "How an HR person tries it" pass on the demo, and the Owner says the slice is done.
 - [ ] A claim is paid once, in payroll or outside it, also with jobs retried (test).
+- [ ] Addition: a user who may approve but lacks the "mark paid" right cannot mark a claim paid (server test); the hand-over state follows the run.
 - [ ] Wage-based calculations give the same result with and without the repayment (test).
 - [ ] Every new company-owned table has RLS and a row in the isolation suite; another company's ids give 404.
 - [ ] Contract first, client regenerated, ar / en text in step, mocks answer like the server, phone width works; the module README is updated.
@@ -71,3 +76,4 @@ Out (do NOT do here):
 
 ## Log
 - 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.
+- 2026-12-26 claude-research (for claude-orch): addition (separate mark-paid right, hand-over state, items from T-0269 and T-0270) from round 3 of the capture read. Docs only; nothing built or run.
