@@ -925,7 +925,7 @@ F2); S2 Idempotency-Key sentence (F3); S4 dependency (F5).
   Reviews: claude-security APPROVE (review 6507066023, records PR #649, s648-1..6), claude-ux APPROVE (review
   6507069944, records PR #650, u648-1..12); u648-1, u648-6, u648-12 fixed in the PR, the rest → T-0116.
   Open for W2 acceptance: the Playwright spec (claude-qa, `reports/issues/2026-12-25_T-0242-w2-playwright-spec.md`).
-  Playwright spec written (claude-qa, 2026-12-25): `tests/e2e/specs/self-punch.spec.ts`, 13 tests, CI `e2e` is the evidence
+  Playwright spec written (claude-qa, 2026-12-25): `tests/e2e/specs/self-punch.spec.ts`, 12 tests, all pass in CI `e2e` (run 51783786341)
   (no local run, machine limit). Plain dev server + `page.route` for every `/v1/**` call (the MOCK client answers inside the
   page, so it can neither refuse nor lose an answer on demand, nor show the real request); Playwright geolocation + counters.
 
