@@ -250,6 +250,35 @@ describe('punch places — phone binding tab (T-0242 W1 part for S3)', () => {
     });
   });
 
+  /** The paths of the new-phone request: one published path with the given steps, one draft path that the system approves. */
+  function chains(steps: Array<Record<string, unknown>>) {
+    const step = (spec: Record<string, unknown>) => ({ membership_id: null, role_code: null, manager_level: null, sla_days: 0, on_timeout: 'ESCALATE', if_no_actor: 'ESCALATE', ...spec });
+    return http.get('*/v1/approvals/request-types/:id/chains', () =>
+      HttpResponse.json({
+        items: [
+          { id: 'c1', name: 'Phones', priority: 1, active: true, condition: null, version: 1, steps: steps.map(step) },
+          { id: 'c2', name: 'Draft', priority: 2, active: false, condition: null, version: 1, steps: [step({ actor: 'AUTO_APPROVE' })] },
+        ],
+        page: { next_cursor: null },
+      }),
+    );
+  }
+  const AUTO = /approves a new-phone request without anyone looking at it/;
+
+  it('warns when a published path lets the system approve a new phone (S3-10)', async () => {
+    const api = setup([TYPES, chains([{ actor: 'DIRECT_MANAGER', sla_days: 2, on_timeout: 'AUTO_APPROVE' }])]);
+    open(api);
+    expect(await screen.findByText(AUTO)).toBeInTheDocument();
+  });
+
+  it('says nothing when a person approves every published path (a draft path does not count)', async () => {
+    const api = setup([TYPES, chains([{ actor: 'DIRECT_MANAGER', sla_days: 2, on_timeout: 'ESCALATE' }])]);
+    open(api);
+    expect(await screen.findByRole('link', { name: 'Open the approval chain' })).toBeInTheDocument();
+    await waitFor(() => expect(api.sent.some((request) => request.path.endsWith('/chains'))).toBe(true));
+    expect(screen.queryByText(AUTO)).toBeNull();
+  });
+
   it('without the right (server can_change false): the mode as text and why it cannot change', async () => {
     const row: Schemas['SettingView'] = {
       key: 'time.device_binding.mode',

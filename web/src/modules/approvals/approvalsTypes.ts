@@ -135,4 +135,26 @@ export function timeoutChoices(money: boolean, last: boolean): readonly OnTimeou
 export function actorChoices(money: boolean): readonly StepActor[] {
   return money ? STEP_ACTORS.filter((actor) => actor !== 'AUTO_APPROVE') : STEP_ACTORS;
 }
+/**
+ * The built-in request type that asks for a new phone (T-0242 S3). A path that lets the system approve it makes
+ * the binding mean nothing: anyone who signs in on another phone gets it bound (hardening S3-10).
+ */
+export const DEVICE_BINDING_TYPE_CODE = 'time.device_binding';
+
+/** A step as the editor holds it (text numbers) or as the server sends it. */
+type StepShape = { actor: StepActor; sla_days: number | string; on_timeout: OnTimeout };
+
+/**
+ * True when a request can be approved by the system alone on this path: a step the system approves, or a step whose
+ * time limit ends in an automatic approval, or a last step skipped when its time is up (the request then closes as
+ * approved). Mirrors the money guard above, which hides the same three choices.
+ */
+export function approvesWithoutPerson(steps: readonly StepShape[]): boolean {
+  return steps.some((step, index) => {
+    if (step.actor === 'AUTO_APPROVE') return true;
+    if (isAutomaticActor(step.actor) || !(Number(step.sla_days) > 0)) return false;
+    return step.on_timeout === 'AUTO_APPROVE' || (index === steps.length - 1 && step.on_timeout === 'AUTO_SKIP');
+  });
+}
+
 export const OPEN_STATUSES: readonly RequestStatus[] = ['IN_APPROVAL', 'RETURNED'];

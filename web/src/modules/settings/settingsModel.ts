@@ -176,6 +176,23 @@ export const OVERTIME_DAY_KEY = 'payroll.overtime_day_hours';
 /** Where payroll takes attendance from (T-0149). */
 export const ATTENDANCE_SOURCE_KEY = 'payroll.attendance_source';
 
+/** Self-punch on (T-0242) and the privacy contact its notice names (spec ux/18 §5.2, IR 4(1)(a)). */
+export const SELF_PUNCH_KEY = 'time.self_punch.enabled';
+export const PRIVACY_CONTACT_KEY = 'privacy.contact';
+
+/**
+ * True when self-punch is (or is about to be) on while the privacy contact is empty: the employees' privacy notice
+ * then has nobody to name for access, correction and deletion requests (u648-10). Read over every listed setting,
+ * with the unsaved values; says nothing when the caller cannot see one of the two keys.
+ */
+export function privacyContactMissing(settings: readonly SettingView[], drafts: Drafts): boolean {
+  const selfPunch = settings.find((setting) => setting.key === SELF_PUNCH_KEY);
+  const contact = settings.find((setting) => setting.key === PRIVACY_CONTACT_KEY);
+  if (!selfPunch || !contact) return false;
+  const shown = shownValue(contact, drafts);
+  return shownValue(selfPunch, drafts) === true && (typeof shown !== 'string' || shown.trim() === '');
+}
+
 /** A day as `YYYY-MM-DD`, or empty (T-0229): shown with a date field. */
 export const DATE_KEYS: ReadonlySet<string> = new Set(['payroll.cash_exemption_date']);
 

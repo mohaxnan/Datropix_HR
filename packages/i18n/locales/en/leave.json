@@ -266,9 +266,10 @@
   },
   "admin": {
     "title": "Leave types and holidays",
-    "subtitle": "The rules of each type under the labour law, and the public holidays of each year.",
+    "subtitle": "Each type's rules under the labour law, each employee's annual entitlement, and the public holidays of every year.",
     "tab": {
       "types": "Leave types",
+      "entitlements": "Annual entitlements",
       "holidays": "Public holidays"
     }
   },
@@ -535,6 +536,173 @@
       "ALWAYS": "From today every sick leave request needs a paper.",
       "AFTER": "From today a paper is needed above {{n}} days.",
       "LESS": "The answer is saved; requests still need no paper."
+    }
+  },
+  "ent": {
+    "title": "Annual leave entitlements",
+    "help": "The entitlements the company gives; each employee holds one from a date. None gives fewer than {{days}} days a year, nor fewer than {{after}} days after {{years}} years of service (Art. 109).",
+    "add": "Add an entitlement",
+    "edit": "Edit",
+    "editRow": "Edit: {{name}}",
+    "default": "Default",
+    "noDefault": "There is no default entitlement: an employee without one stays on the annual leave type when you recalculate. Make one of them the default.",
+    "emptyTitle": "No entitlements yet",
+    "empty": "Employees earn annual leave by its labour-law type. Add an entitlement ({{days}} days or more) to give it to chosen employees.",
+    "col": {
+      "name": "Entitlement",
+      "days": "Days a year",
+      "upgrade": "Increase by service",
+      "holders": "Employees",
+      "state": "State"
+    },
+    "daysYear": "{{n}} days a year",
+    "upgradeLine": {
+      "ALL_one": "{{days}} days after 1 year, for every holder",
+      "ALL_other": "{{days}} days after {{count}} years, for every holder",
+      "RULES_one": "{{days}} days after 1 year, for employees by rules",
+      "RULES_other": "{{days}} days after {{count}} years, for employees by rules"
+    },
+    "noUpgrade": "No increase",
+    "holders_one": "1 employee",
+    "holders_other": "{{count}} employees",
+    "active": "Offered",
+    "inactive": "Switched off",
+    "added": "Entitlement “{{name}}” added. Nobody's balance changes until you give it to an employee or recalculate.",
+    "saved": "Entitlement “{{name}}” saved. Nobody's balance changes until you recalculate.",
+    "dialog": {
+      "addTitle": "New entitlement",
+      "editTitle": "Edit entitlement: {{name}}",
+      "description": "Annual leave days a year, and an optional increase after some years of service.",
+      "noRewrite": "Editing changes neither current balances nor the past; employees get it when you recalculate, after a preview of the difference."
+    },
+    "field": {
+      "name_ar": "Arabic name",
+      "name_en": "English name",
+      "days_per_year": "Days a year",
+      "has_upgrade": "Increase after years of service",
+      "after_years": "After how many years of service",
+      "upgrade_days": "Days a year from then on",
+      "audience": "Who gets the increase",
+      "is_default": "Default entitlement",
+      "active": "Offered"
+    },
+    "hint": {
+      "days": "At least {{days}} days.",
+      "lawAtFive": "The labour law gives {{after}} days after {{years}} years of service: this entitlement cannot be given to someone who reached them unless an increase gives {{after}} days.",
+      "upgrade": "For example: 21 days, then 30 days after five years.",
+      "after": "1 to 50 years, from the hire-date anniversary.",
+      "upgradeDays": "More than the entitlement's days, and at least {{after}} days when it is after {{years}} years or more.",
+      "default": "Given on recalculation to anyone without an entitlement, or whose entitlement was switched off. Only one entitlement is the default.",
+      "active": "A switched-off entitlement is not given any more; recalculation moves its holders to the default."
+    },
+    "audienceAll": "Everyone who holds this entitlement",
+    "nameTooLong": "At most 100 characters.",
+    "daysMax": "At most {{max}} days.",
+    "law": {
+      "days": "The labour law gives at least {{days}} days a year.",
+      "upgrade": "The labour law gives at least {{after}} days after {{years}} years of service."
+    },
+    "afterRange": "Type a number from 1 to 50.",
+    "upgradeNotMore": "Make the increased days more than the entitlement's days.",
+    "defaultInactive": "A switched-off entitlement cannot be the default.",
+    "audienceInvalid": "Some rules of who gets the increase are not valid.",
+    "terms": "{{days}} days a year",
+    "termsUpgrade_one": "{{days}} days, then {{upgradeDays}} days after 1 year",
+    "termsUpgrade_other": "{{days}} days, then {{upgradeDays}} days after {{count}} years",
+    "byType": "By the annual leave type",
+    "source": {
+      "ASSIGNED": "Given by hand",
+      "RECALCULATED": "By recalculation"
+    },
+    "recalc": {
+      "open": "Recalculate",
+      "title": "Recalculate entitlements",
+      "titleOne": "Recalculate the entitlement of {{name}}",
+      "description": "Each employee takes the current terms of his entitlement from the list (or the default when he has none or his was switched off). You see the difference before anything is saved.",
+      "previewDescription": "Preview only: nothing is saved yet.",
+      "scope": "Who",
+      "scopeAll": "Every active employee",
+      "scopeOne": "One employee",
+      "employee": "Employee",
+      "chooseEmployee": "Choose an employee",
+      "from": "New terms start on",
+      "fromHint": "For someone hired later: from his hire date.",
+      "preview": "Preview the difference",
+      "previewing": "Calculating…",
+      "confirm_one": "Confirm and save 1 change",
+      "confirm_other": "Confirm and save {{count}} changes",
+      "writing": "Saving…",
+      "summary": "From {{date}}, balance compared on {{asOf}}: {{changes}} change · {{refused}} refused · {{unchanged}} unchanged.",
+      "drops_one": "The available balance of 1 employee goes down (still within the labour law). Check it before saving.",
+      "drops_other": "The available balance of {{count}} employees goes down (still within the labour law). Check them before saving.",
+      "nothing": "Nobody's entitlement changes: the terms are current.",
+      "changesCaption": "Changes per employee",
+      "col": {
+        "employee": "Employee",
+        "before": "Before",
+        "after": "After",
+        "availableBefore": "Available before",
+        "availableAfter": "Available after"
+      },
+      "fromDate": "From {{date}}",
+      "rateDrop": "Fewer days a year",
+      "balanceDrop": "Available goes down",
+      "refusedTitle_one": "1 employee will not change",
+      "refusedTitle_other": "{{count}} employees will not change",
+      "refusedHelp": "They keep their current entitlement. Change the entitlement's terms in the list, or give them another one from their files.",
+      "back": "Change the choices",
+      "written_one": "The entitlement of 1 employee was updated from {{date}} and recorded in the audit log.",
+      "written_other": "The entitlements of {{count}} employees were updated from {{date}} and recorded in the audit log.",
+      "differs": "Something changed since the preview, so the result differs from it (refused now: {{count}}). Check the employees' files."
+    },
+    "refusal": {
+      "SELF": "You cannot give or recalculate your own entitlement; another HR colleague does it.",
+      "PAYROLL_LOCKED": "The date falls in a locked payroll month; choose a date after the last locked pay run.",
+      "ENDED": "This employee's service has ended, so his entitlement does not change.",
+      "EMPLOYEE_NOT_FOUND": "We could not find this employee.",
+      "BELOW_STATUTORY_MINIMUM": "This entitlement gives less than the labour law gives for the employee's service on that date ({{days}} days, and {{after}} days after {{years}} years).",
+      "BEFORE_HIRE_DATE": "The date is before the employee's hire date.",
+      "NOT_FOUND": "We could not find this entitlement; the list may have changed. Refresh the page.",
+      "INACTIVE": "This entitlement is switched off, so it cannot be given.",
+      "OUT_OF_RANGE": "The value is out of the allowed range.",
+      "NOT_MORE_THAN_DAYS_PER_YEAR": "The increased days must be more than the entitlement's days.",
+      "INVALID_VALUE": "Some data is not valid.",
+      "NO_ANNUAL_TYPE": "There is no annual leave type in force on that date.",
+      "PAYROLL_BUSY": "Payroll is being processed right now; try again shortly.",
+      "other": "Refused for another reason; check the employee's file."
+    },
+    "file": {
+      "title": "Annual leave entitlement",
+      "today": "Earns {{n}} days a year today (after the labour-law minimum is applied).",
+      "noAnnual": "No annual leave type is in force today.",
+      "notAvailable": "The leave entitlement is not available for this employee.",
+      "denied": "You do not have the right to see this employee's leave entitlement.",
+      "noRow": "No entitlement from the list was given: he earns by the annual leave type.",
+      "since": "Since {{date}}",
+      "inForce": "In force today",
+      "history": "Entitlement history",
+      "col": {
+        "from": "From",
+        "name": "Entitlement",
+        "terms": "Terms",
+        "source": "How",
+        "written": "Recorded"
+      },
+      "assign": "Give an entitlement",
+      "recalc": "Recalculate",
+      "assigned": "Entitlement “{{name}}” given."
+    },
+    "assign": {
+      "title": "Give an entitlement to {{name}}",
+      "description": "It starts on the date you choose; the balance from then on follows the new terms. Recorded in the audit log.",
+      "submit": "Give",
+      "from": "Starts on",
+      "fromHint": "Not before the hire date.",
+      "entitlement": "Entitlement",
+      "choose": "Choose an entitlement",
+      "lawHint": "Anything that gives less than the labour law for his service on this date is not offered.",
+      "belowLaw": "below the law for his service",
+      "none": "No entitlements are offered. Add them under “Annual leave entitlements” in the leave settings."
     }
   }
 }

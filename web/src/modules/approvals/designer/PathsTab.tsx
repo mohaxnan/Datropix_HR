@@ -7,7 +7,15 @@ import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
 import { approvalsApi } from '../approvalsApi';
 import { chainInputOf, chainOrder, conditionModel, reorderPlan, shadowedChains } from '../approvalsForms';
-import { type Chain, type FormField, type StepSpec, isAutomaticActor, isMoneyType } from '../approvalsTypes';
+import {
+  type Chain,
+  DEVICE_BINDING_TYPE_CODE,
+  type FormField,
+  type StepSpec,
+  approvesWithoutPerson,
+  isAutomaticActor,
+  isMoneyType,
+} from '../approvalsTypes';
 import { Badge, TableRegion, tdClasses, thClasses, useChainName, usePick, useStepActorLabel } from '../approvalsUi';
 import { ChainDialog } from '../ChainDialog';
 import { useDirectory } from '../pickers';
@@ -78,6 +86,8 @@ export function PathsTab({ context }: { context: DesignerContext }) {
   const headPaths = list.filter((chain) => chain.active && chain.steps.some((step) => step.actor === 'DEPARTMENT_HEAD')).map((chain) => chainName(chain.name));
   const hasCatchAll = chains.some((chain) => chain.active && !chain.condition);
   const shadowed = new Set(shadowedChains(chains));
+  const binding = type.code === DEVICE_BINDING_TYPE_CODE;
+  const bindingAuto = binding && chains.some((chain) => chain.active && approvesWithoutPerson(chain.steps));
 
   const stepLine = (step: StepSpec) =>
     isAutomaticActor(step.actor)
@@ -136,6 +146,7 @@ export function PathsTab({ context }: { context: DesignerContext }) {
       </div>
       {headPaths.length > 0 ? <DepartmentHeadNotice paths={headPaths} /> : null}
       {isMoneyType(type) ? <InlineMessage tone="info">{t('chains.moneyNote')}</InlineMessage> : null}
+      {bindingAuto ? <InlineMessage tone="warning">{t('chains.bindingAutoPaths')}</InlineMessage> : null}
       {fields.length > 0 ? <p className="text-xs text-muted-foreground">{t('rd.paths.fields_hint')}</p> : null}
       {shadowed.size > 0 ? <InlineMessage tone="warning">{t('chains.order.shadowed', { count: shadowed.size })}</InlineMessage> : null}
       {moveFailure === 'blocked' ? (
@@ -259,6 +270,7 @@ export function PathsTab({ context }: { context: DesignerContext }) {
           existing={chains}
           formFields={fields}
           money={isMoneyType(type)}
+          binding={binding}
           onClose={() => setEditing(null)}
           onSaved={(chain) => saved(chain, editing === 'new')}
           onReload={() => {

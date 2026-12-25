@@ -1,12 +1,14 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { navigate } from '@/app/router';
 import { useApiClient } from '@/lib/api';
-import { callApi, useApiLoad } from '@/lib/apiResult';
+import { type ClientResult, callApi, useApiLoad } from '@/lib/apiResult';
+import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { APPROVALS_PATHS } from '@/modules/approvals/paths';
 import { RequestLeaveDialog } from '@/modules/leave/RequestLeaveDialog';
 import { leaveApi } from '@/modules/leave/leaveApi';
-import { requestableTypes } from '@/modules/leave/leaveModel';
+import { typesForEmployee } from '@/modules/leave/leaveModel';
 import { useLeaveTypes } from '@/modules/leave/leaveUi';
+import { peopleApi } from '@/modules/people/peopleApi';
 import { TIME_PATHS } from '../paths';
 import { CompleteTimeDialog, OpinionDialog, ReasonDialog, type SaveAnswer } from './SheetDialogs';
 import { SHEET_MAX, sheetApi } from './sheetApi';
@@ -217,11 +219,19 @@ function RecordLeave({ item, onDone, onClose }: { item: SheetItem; onDone: () =>
   const text = useSheetText();
   const { types, list } = useLeaveTypes();
   const balances = useApiLoad(() => leaveApi.balances(client, item.employee.id), [client, item.employee.id]);
-  // The form opens once both answered; without balances it only lacks the "available" line.
-  if (types.state.status === 'loading' || balances.state.status === 'loading') return null;
+  // His gender decides maternity, Iddah, paternity (u645-12); the sheet row carries no gender, so his record is read.
+  const mayReadPerson = usePermissions().can(PERMISSION.employeeRead);
+  const person = useApiLoad<{ gender: string | null } | null>(
+    (): Promise<ClientResult<{ gender: string | null } | null>> =>
+      mayReadPerson ? peopleApi.getEmployee(client, item.employee.id) : Promise.resolve({ data: null, response: new Response() }),
+    [client, item.employee.id, mayReadPerson],
+  );
+  // The form opens once all answered; without balances it only lacks the "available" line.
+  if (types.state.status === 'loading' || balances.state.status === 'loading' || person.state.status === 'loading') return null;
+  const gender = person.state.status === 'ready' && person.state.data ? person.state.data.gender : undefined;
   return (
     <RequestLeaveDialog
-      types={requestableTypes(list)}
+      types={typesForEmployee(list, gender)}
       balances={balances.state.status === 'ready' ? balances.state.data.items : []}
       employeeId={item.employee.id}
       employeeName={text.name(item.employee)}

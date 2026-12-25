@@ -142,6 +142,10 @@
     "unsaved": "You have unsaved changes in this section.",
     "readonly": "You can view settings only. The account owner can change them.",
     "saved": "Settings saved.",
+    "privacy_contact_missing": {
+      "text": "Employee self-punch is on and the privacy contact is empty: the privacy notice names nobody to ask for a copy, a correction or the deletion of their data, and says \"HR at\" and the company name instead. Enter an HR e-mail or internal number.",
+      "link": "Enter the privacy contact"
+    },
     "security_confirm": {
       "title": "Change security settings?",
       "body": "This change applies to new sessions and is recorded in the audit log.",
@@ -718,6 +722,7 @@
       "shifts": "Shifts",
       "shift_assignments": "Shift assignments",
       "leave_types": "Leave types",
+      "leave_entitlements": "Annual leave entitlements",
       "gosi_rates": "GOSI rates",
       "entry_names": "Addition and deduction names",
       "eos_rules": "End-of-service rules",
@@ -759,6 +764,7 @@
       "shifts": "shifts, الورديات، الشفتات",
       "shift_assignments": "assign shift, roster, توزيع الدوام، جدول الدوام",
       "leave_types": "sick leave, maternity, hajj, annual, الإجازة المرضية، الأمومة، الحج، الإجازة السنوية",
+      "leave_entitlements": "annual entitlement, 21 days, 30 days, recalculate, استحقاق الإجازة السنوية، إعادة احتساب",
       "gosi_rates": "gosi, social insurance, التأمينات الاجتماعية",
       "entry_names": "addition names, deduction names, payroll items, bonus, fine, أسماء الإضافات والحسميات، خصم",
       "eos_rules": "gratuity, article 84, article 85, مكافأة نهاية الخدمة، المادة 84",

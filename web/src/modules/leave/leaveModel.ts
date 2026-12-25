@@ -175,6 +175,15 @@ export function requestableTypes(types: readonly LeaveType[], gender?: string | 
 }
 
 /**
+ * Types HR may record for one employee (u645-12): `requestableTypes` with his gender, as the leave balances page does.
+ * `undefined` = his record could not be read: a type limited to one gender is then left out rather than offered to the
+ * wrong person (the server would refuse it NOT_ELIGIBLE).
+ */
+export function typesForEmployee(types: readonly LeaveType[], gender: string | null | undefined): LeaveType[] {
+  return gender === undefined ? requestableTypes(types).filter((type) => !type.gender) : requestableTypes(types, gender);
+}
+
+/**
  * A type the request form can offer: the full listing (HR on behalf) or the caller's own `requestable_types` joined
  * with the listing where it is readable (T-0248 S4). Only the code, names and day count are sure.
  */

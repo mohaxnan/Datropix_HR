@@ -1329,3 +1329,32 @@
   `RANGES` in settingsModel is not read by any control (client hint only, unused).
 - Mocks: `punchPlacesHandlers` has `positions`, `positionReads`, `devices`, `bindingMode`, `addDevice()`.
 - userEvent.setup() installs its own `navigator.clipboard`: stub the clipboard AFTER rendering.
+
+## 2026-12-25 — T-0252 S1 screen: annual entitlements (IN REVIEW, PR #659, branch `task/T-0252-s1-web` from e2ba5f84)
+- `/admin/leave?tab=entitlements` = `leave/LeaveEntitlementsPanel.tsx` (list + `EntitlementDialog`); recalculation =
+  `leave/EntitlementRecalculation.tsx` (`RecalculationDialog`, optional fixed `employee`; preview → confirm; the confirm's
+  own answer is told, "differs" sentence when counts changed). Employee file tab «الإجازات» (lazy, `leaveRead || leaveManage`)
+  = `leave/EmployeeEntitlementPanel.tsx` (today, history, `AssignDialog`); the profile passes hire/end date, active, self.
+- Rules in `leaveEntitlementsModel.ts`: `LAW_DAYS` 21 / `LAW_DAYS_AFTER` 30 / 5 years, `validateEntitlement`,
+  `surelyBelowLaw` (assign option disabled; upgrade with rules audience left to the server), `serviceYears`,
+  `refusalKey(code, field)` folds code families (SELF_*, OWN_*, PAYROLL_LOCKED-ish, ended) → `ent.refusal.*`.
+  When claude-backend names the q651-2 / q651-6 codes, check they fall in a family (else add them to the lists).
+- `LeaveAudienceFields` now takes `legend`, `allLabel`, `fieldPrefix` (`upgrade.audience`), `name`. `Flag` is exported.
+- Mock `mocks/leaveEntitlementHandlers.ts` (`db.next` forces one refusal, `db.selfCode`, rows pushable in tests).
+- Traps: web tsconfig has `erasableSyntaxOnly` → no constructor parameter properties (CI typecheck failed once).
+  i18n test: plural suffix keys (`_one`…) are reserved — `scope_one` broke parity; en plurals are exactly one/other.
+- UX review APPROVE (u659-1..10; u659-3 and u659-8 fixed in ce1e558b, the rest → T-0116).
+
+## 2026-12-26 — T-0116 web hardening batch (IN REVIEW, PR #664, branch `hardening/web-batch-2026-12-26` from 5426665d)
+- `approvesWithoutPerson(steps)` + `DEVICE_BINDING_TYPE_CODE` in `approvals/approvalsTypes.ts` (AUTO_APPROVE step,
+  overdue → AUTO_APPROVE, last step overdue → AUTO_SKIP; sla 0 = no timeout). Used by ChainDialog (`binding` prop),
+  PathsTab (active paths) and `DeviceBindingTab` (`ChainAutoWarning` reads the chains; silent if unreadable).
+- `privacyContactMissing(allSettings, drafts)` in settingsModel; SettingsSectionPage warns on any section showing
+  `time.self_punch.enabled` or `privacy.contact` (link to `general?focus=privacy.contact` when the field is elsewhere).
+- `typesForEmployee(list, gender)` in leaveModel: undefined gender (record unreadable) drops one-gender types; the sheet's
+  RecordLeave reads `peopleApi.getEmployee` when `employeeRead`.
+- Entitlements: `LAW_VALUES` passed to every refusal `t()`; `termsText` values are `{ days, upgradeDays, count }`;
+  `upgradeLine.*` and `termsUpgrade` are plural keys by years (`count`).
+- T-0236 lock on approvals/** was idle (no active web agent) → noted in its card and went ahead.
+- Review claude-ux APPROVE (u664-1..8 → T-0116).
+
