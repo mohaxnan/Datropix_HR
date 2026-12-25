@@ -111,6 +111,22 @@ pub async fn schedule_exists(tx: &mut TenantTx, name: &ScheduleName) -> Result<b
     .await?)
 }
 
+/// When the tenant's schedule with this name was first registered (None = no such schedule). Lets a
+/// module date what its schedule covers when an older payload lacks that date.
+pub async fn schedule_created_at(
+    tx: &mut TenantTx,
+    name: &ScheduleName,
+) -> Result<Option<DateTime<Utc>>, JobsError> {
+    let tenant = *tx.tenant().tenant_id.as_uuid();
+    Ok(sqlx::query_scalar(
+        "SELECT created_at FROM job_schedules WHERE tenant_id = $1 AND name = $2",
+    )
+    .bind(tenant)
+    .bind(name.as_str())
+    .fetch_optional(&mut **tx)
+    .await?)
+}
+
 /// Creates the schedule, or updates and re-enables an existing one with the same name, in the
 /// caller's transaction. Returns the schedule id.
 ///

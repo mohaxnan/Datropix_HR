@@ -17985,10 +17985,15 @@ components:
           items:
             $ref: "#/components/schemas/LeaveYearEndCorrection"
           description: HR's corrections, newest first; the newest is what the balance reads (the line itself never changes).
+        pending_request_before:
+          type: boolean
+          description: |-
+            A PENDING request of this balance starts before this year end: if it is approved, the line gets an automatic
+            correction (q681-1). Always sent (not required in the contract so that older clients stay valid).
     LeaveYearEndCorrection:
       type: object
       description: One correction of a written year end (T-0116 d669-1).
-      required: [ lapsed_x100, kept_x100, reason, corrected_by_membership_id, corrected_at ]
+      required: [ lapsed_x100, kept_x100, reason, corrected_by_membership_id, leave_request_id, corrected_at ]
       properties:
         lapsed_x100:
           type: integer
@@ -18001,8 +18006,13 @@ components:
         reason:
           type: string
         corrected_by_membership_id:
-          type: string
+          type: [ string, "null" ]
           format: uuid
+          description: HR's membership; null for an automatic correction.
+        leave_request_id:
+          type: [ string, "null" ]
+          format: uuid
+          description: The approved leave request whose late approval wrote this correction (q681-1); null for HR's.
         corrected_at:
           $ref: "#/components/schemas/Timestamp"
     LeaveYearEndCorrectionInput:

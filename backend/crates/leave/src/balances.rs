@@ -707,8 +707,8 @@ pub(crate) async fn year_ends_due(
                     continue;
                 }
                 // Waits for a PENDING request that starts before it (q669-1), at most STALE_PENDING_DAYS after it
-                // (q669-8): then the line is written without it. If the request is approved later it still counts in the
-                // year it starts in, below a lapse already written: HR corrects that line (d669-1; open: q681-1).
+                // (q669-8): then the line is written without it. If the request is approved later it counts in the year
+                // it starts in and its approval corrects the line (`years::approved_late`, q681-1).
                 let waits = first_pending
                     .get(&key)
                     .is_some_and(|first| *first < end.date);
@@ -726,6 +726,117 @@ pub(crate) async fn year_ends_due(
                     rule: policy.rule,
                 });
             }
+        }
+    }
+    Ok(out)
+}
+
+/// q681-1: the written year ends of `employee`'s `leave_type` balance whose lapse goes down once `request` (start, days),
+/// approved in this transaction (already APPROVED and in `used_x100`), counts in its leave year. Computed as the balance
+/// computes (the same rows, [`law::year_ends`]): once without the request, then, written year end by written year end
+/// after its start, with it and the lapses lowered so far; each lapse goes down by what the balance held less at that
+/// year end, never below 0. Year ends not written yet are recomputed by the balance itself. Oldest first.
+pub(crate) async fn lapses_after_late_approval(
+    tx: &mut TenantTx,
+    employee: &EmployeeFacts,
+    leave_type: &LeaveType,
+    request: (NaiveDate, i64),
+    today: NaiveDate,
+) -> Result<Vec<years::LateLapse>, AppError> {
+    let (start, days) = request;
+    let tenant = *tx.tenant().tenant_id.as_uuid();
+    let held = if leave_type.code == ANNUAL_TYPE_CODE {
+        crate::entitlements::held_of(tx, &[employee.id])
+            .await?
+            .remove(&employee.id)
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let schedule = schedule_of(employee, leave_type, &held);
+    let stored: Option<(i64, i64)> = sqlx::query_as(
+        "SELECT adjustment_x100, used_x100 FROM leave_balances \
+         WHERE tenant_id = $1 AND employee_id = $2 AND leave_type_code = $3",
+    )
+    .bind(tenant)
+    .bind(employee.id)
+    .bind(&leave_type.code)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("read balance"))?;
+    let approved: Vec<(NaiveDate, i32)> = sqlx::query_as(
+        "SELECT start_date, days FROM leave_requests \
+         WHERE tenant_id = $1 AND employee_id = $2 AND leave_type_code = $3 AND status = 'APPROVED'",
+    )
+    .bind(tenant)
+    .bind(employee.id)
+    .bind(&leave_type.code)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read approved leave"))?;
+    let with: Vec<(NaiveDate, i64)> = approved
+        .into_iter()
+        .map(|(start, days)| (start, i64::from(days)))
+        .collect();
+    // The same balance before the approval: the request out of the approved rows and of the stored total.
+    let mut without = with.clone();
+    if let Some(index) = without.iter().position(|row| *row == (start, days)) {
+        without.remove(index);
+    }
+    let stored_without = stored.map(|(adjustment, used)| (adjustment, used - days * 100));
+    let policy = years::policy_of(tx, &[employee.id]).await?;
+    let recorded = policy.recorded(employee.id, &leave_type.code);
+    // Up to the last written year end at least (they are passed year ends; the database clock decides `today` here).
+    let until = employee.end_date.map_or(today, |end| end.min(today)).max(
+        recorded
+            .keys()
+            .next_back()
+            .copied()
+            .unwrap_or(NaiveDate::MIN),
+    );
+    let ends = |approved: &[(NaiveDate, i64)],
+                stored: Option<(i64, i64)>,
+                recorded: &std::collections::BTreeMap<NaiveDate, i64>| {
+        let (adjustment, used) = stored.unwrap_or_default();
+        let explained: i64 = approved.iter().map(|(_, days)| days * 100).sum();
+        law::year_ends(
+            &law::YearEndInput {
+                hire_date: employee.hire_date,
+                until,
+                schedule: &schedule,
+                year: policy.year_of(employee.id),
+                cap_x100: policy.rule.cap_x100(),
+                opening_x100: adjustment - (used - explained).max(0),
+                approved,
+            },
+            recorded,
+        )
+    };
+    let held_before: std::collections::BTreeMap<NaiveDate, i64> =
+        ends(without.as_slice(), stored_without, &recorded)
+            .into_iter()
+            .map(|end| (end.date, end.held_x100))
+            .collect();
+    let mut lowered = recorded.clone();
+    let mut out = Vec::new();
+    for (&year_end, &before) in
+        recorded.range((std::ops::Bound::Excluded(start), std::ops::Bound::Unbounded))
+    {
+        let held_after = ends(with.as_slice(), stored, &lowered)
+            .into_iter()
+            .find(|end| end.date == year_end)
+            .map(|end| end.held_x100);
+        let (Some(held_after), Some(held_before)) = (held_after, held_before.get(&year_end)) else {
+            continue;
+        };
+        let lapsed = (before - (held_before - held_after).max(0)).max(0);
+        if lapsed < before {
+            lowered.insert(year_end, lapsed);
+            out.push(years::LateLapse {
+                year_end,
+                before_x100: before,
+                lapsed_x100: lapsed,
+            });
         }
     }
     Ok(out)
