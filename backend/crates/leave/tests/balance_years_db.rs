@@ -194,6 +194,8 @@ async fn annual(w: &World, employee: Uuid, as_of: NaiveDate) -> LeaveBalance {
 
 async fn record(w: &World, on: NaiveDate) -> usize {
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    // The company's leave types exist (any leave read seeds them; the job itself never does).
+    leave::ensure_setup(&mut tx).await.unwrap();
     let written = leave::years::record_year_ends(&mut tx, on, None)
         .await
         .unwrap();
@@ -754,6 +756,7 @@ async fn the_job_writes_from_its_first_day_and_a_leave_setting_registers_it() {
     set(&w, "leave.balance_year", "string", json!("CALENDAR")).await;
     // From 2026-01-01 on: the 2025-01-01 year end stays live, 2026-01-01 is written.
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    leave::ensure_setup(&mut tx).await.unwrap();
     leave::years::record_year_ends(&mut tx, today(), Some(day(2026, 1, 1)))
         .await
         .unwrap();
