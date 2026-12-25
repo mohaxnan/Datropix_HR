@@ -263,22 +263,28 @@ async fn insert_employee(
     location: Option<Uuid>,
 ) -> Uuid {
     let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
-    let id = sqlx::query_scalar(
+    let id: Uuid = sqlx::query_scalar(
         "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
-         family_name_en, nationality, gender, hire_date, legal_entity_id, org_unit_id, manager_id, \
-         work_location_id) \
+         family_name_en, nationality, gender, hire_date, legal_entity_id, org_unit_id, manager_id) \
          VALUES ($1, $2, 'موظف', 'تجريبي', 'Synthetic', 'Employee', 'SAU', 'MALE', DATE '2020-01-01', \
-         $3, $4, $5, $6) RETURNING id",
+         $3, $4, $5) RETURNING id",
     )
     .bind(tenant.tenant_id.as_uuid())
     .bind(code)
     .bind(entity)
     .bind(unit)
     .bind(manager)
-    .bind(location)
     .fetch_one(&mut *tx)
     .await
     .unwrap();
+    // app_user may set the work location only by UPDATE (migrations 0015 / 0046).
+    sqlx::query("UPDATE employees SET work_location_id = $3 WHERE tenant_id = $1 AND id = $2")
+        .bind(tenant.tenant_id.as_uuid())
+        .bind(id)
+        .bind(location)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
     id
 }
