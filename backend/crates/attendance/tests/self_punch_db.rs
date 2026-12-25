@@ -229,7 +229,7 @@ async fn kept_days(w: &World) -> i64 {
 }
 
 /// Runs `sql` with the tenant set, as the migrator (setup the services do not offer).
-async fn as_migrator(w: &World, sql: &str, binds: &[Uuid]) {
+async fn as_migrator(w: &World, sql: &'static str, binds: &[Uuid]) {
     let mut tx = w.db.migrator().begin().await.unwrap();
     sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
         .bind(w.tenant.tenant_id.as_uuid().to_string())
