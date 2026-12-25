@@ -3737,6 +3737,21 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
     ];
     cases.extend(employee_file_cases(fixture));
     cases.extend([
+        // T-0263 S2: the people chart within the reader's reach, before the fixture employee is
+        // deactivated (an inactive person is 404; out of reach too: crates/people tests/chart_db.rs).
+        case("GET", "/v1/people/chart", "/v1/people/chart".into(), None),
+        case(
+            "GET",
+            "/v1/people/chart/{employee_id}",
+            format!("/v1/people/chart/{employee}"),
+            None,
+        ),
+        case(
+            "GET",
+            "/v1/people/chart/{employee_id}/reports",
+            format!("/v1/people/chart/{employee}/reports"),
+            None,
+        ),
         case(
             "POST",
             "/v1/people/employees/{employee_id}/deactivate",
@@ -3785,21 +3800,6 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
             "GET",
             "/v1/people/structure/gaps",
             "/v1/people/structure/gaps?gap=WITHOUT_MANAGER".into(),
-            None,
-        ),
-        // T-0263 S2: the people chart within the reader's reach (404 out of reach: tests/chart_db.rs
-        // in crates/people).
-        case("GET", "/v1/people/chart", "/v1/people/chart".into(), None),
-        case(
-            "GET",
-            "/v1/people/chart/{employee_id}",
-            format!("/v1/people/chart/{employee}"),
-            None,
-        ),
-        case(
-            "GET",
-            "/v1/people/chart/{employee_id}/reports",
-            format!("/v1/people/chart/{employee}/reports"),
             None,
         ),
         case(
