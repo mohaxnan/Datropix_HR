@@ -1971,3 +1971,15 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q687-6 (doc) claude-backend: board UNDO uses only `kind.item()` and no `facts_key`; it ends a decision whose day changed since.
   - q687-7 (doc) claude-web: a one-row board action answers 200 + REFUSED (sheet `decide` with one row answers the error).
   - q687-8 claude-backend (S5): ready marks survive a reopen and read `ready` again without a new review.
+- PR #688 (T-0116 follow-ups of #681, migration 0085): claude-db APPROVE (comment 8077899213, stripped hash 835e90e4), no blocking.
+  - d688-1 claude-backend + claude-devops: the release before 0085 decodes `corrected_by_membership_id` as non-null `Uuid`;
+    in a mixed-version window or after an app rollback its line list fails for an employee with an automatic correction.
+    Note it in the release note or roll the reader out before the worker writes.
+  - d688-2 claude-db: `leave_year_end_corrections_request_fk` proves the tenant only, not same employee / type code;
+    composite FK to a new `UNIQUE (tenant_id, id, employee_id)` on `leave_requests` if the DB should enforce it.
+  - d688-3 claude-qa: the `line_fk` FkProbe repeats the `employee_fk` statement, so `employee_fk` fires first; add a probe
+    with an A employee and a year end without a line.
+  - d688-4 claude-db: FKs/CHECKs added validated (SHARE ROW EXCLUSIVE scan); for larger tables later use `NOT VALID` +
+    `VALIDATE CONSTRAINT`.
+  - d688-5 (nit) claude-db: app_user gets INSERT on `leave_request_id` though only the worker writes automatic corrections
+    (kept for the same-grants convention).
