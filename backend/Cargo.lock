@@ -93,6 +93,7 @@ dependencies = [
  "loans",
  "payroll",
  "people",
+ "privacy",
  "reports",
  "runtime",
  "secrets",
@@ -228,6 +229,7 @@ dependencies = [
  "jobs",
  "kernel",
  "people",
+ "privacy",
  "serde",
  "serde_json",
  "sqlx",
@@ -1361,6 +1363,7 @@ dependencies = [
  "leave",
  "payroll",
  "people",
+ "privacy",
  "serde",
  "serde_json",
  "sqlx",
@@ -4059,6 +4062,25 @@ dependencies = [
  "primefield",
  "serdect",
  "wnaf",
+]
+
+[[package]]
+name = "privacy"
+version = "0.1.0"
+dependencies = [
+ "access",
+ "audit",
+ "chrono",
+ "db",
+ "kernel",
+ "ring",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "uuid",
 ]
 
 [[package]]
@@ -7158,6 +7180,7 @@ dependencies = [
  "loans",
  "payroll",
  "people",
+ "privacy",
  "runtime",
  "secrets",
  "tasks",

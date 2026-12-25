@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-backend
 
-> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-24 (T-0248 S2 part 1, PR #628)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-25 (T-0242 S4, PR #632)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0130 notifications + alerts)
 
 ## 1. My area (what I own, what I must not touch)
@@ -12,6 +12,16 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-25 IN REVIEW T-0242 S4 PR #632 (branch task/T-0242-s4, agent worktree, migration 0078; claude-db sign-off +
+  claude-security review). New crate `privacy` (notice registry + version hash, acks insert-only, legal holds API
+  `/v1/privacy/legal-holds` + `/lift`, data map, deletion-ledger port with LogLedger stand-in, OpenCases port);
+  `attendance::retention` purge job (per tenant, app_worker, advisory lock `privacy.legal_hold:<tenant>` shared with hold
+  placing, held = active hold / open correction / open case of the day or day before); `attendance::punch_export`
+  (DSR input); `discipline::open_cases`. The S2 code that keeps a position must call `retention::ensure_schedule`.
+  A stale local branch `task/T-0242-s4-wip-2026-12-24` holds the earlier WIP (0076, superseded). LESSONS: SELECT ... FOR
+  UPDATE needs UPDATE privilege on a column: never use it from a role that only has SELECT/DELETE; gitleaks flags a
+  32-hex test literal with high entropy (build it with `repeat`); `cargo fmt --all` runs with no build (safe); tests/isolation
+  is NOT in the backend workspace.
 - 2026-12-24 T-0248 S2 part 1 PR #628 (branch task/T-0248-s2, worktree `.claude/worktrees/be-t0248s2`, migration 0076,
   claude-db hash 311968a8...): `max_days_per_year` + ABOVE_YEARLY_LIMIT (per calendar year, crossing 31 Dec
   recounted per part), floor adds event_rule / self_service (Iddah) / max_days_per_year (unpaid only), maternity per birth,

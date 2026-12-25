@@ -317,6 +317,8 @@ pub const METADATA: &[PermissionMeta] = &[
     ),
     m("tasks.template.manage", false, false, &[]),
     m("tasks.rule.manage", false, false, &[]),
+    // T-0242 S4: legal holds on kept personal data, company-wide (`Caller::require`).
+    m("privacy.hold.manage", false, true, &[]),
 ];
 
 /// The metadata of `code`; unknown codes get the safe default (not scoped, sensitive).

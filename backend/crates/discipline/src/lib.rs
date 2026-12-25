@@ -26,6 +26,7 @@ pub mod deadlines;
 pub mod decision;
 pub mod demo;
 pub mod objections;
+pub mod open_cases;
 pub mod payroll;
 pub mod reporting;
 pub mod rules;

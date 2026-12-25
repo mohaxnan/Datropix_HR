@@ -13,6 +13,8 @@ attendance = { workspace = true }
 custody = { workspace = true }
 db = { workspace = true }
 discipline = { workspace = true }
+# The deletion ledger of the punch position purge (T-0242 S4).
+privacy = { workspace = true }
 eos = { workspace = true }
 files = { workspace = true }
 jobs = { workspace = true }

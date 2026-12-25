@@ -26,6 +26,8 @@ geo = { workspace = true }
 jobs = { workspace = true }
 kernel = { workspace = true }
 people = { workspace = true }
+# Legal holds, open-case port and deletion ledger of the punch position purge (T-0242 S4).
+privacy = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sqlx = { workspace = true }

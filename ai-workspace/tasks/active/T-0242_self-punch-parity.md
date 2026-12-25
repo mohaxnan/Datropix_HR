@@ -6,7 +6,7 @@
 | Deliverable | Build-ready card: the employee records his own check-in / check-out (web now, phone app in Phase 5), checked against the company's location policy, a geofence per work location, and an optional one-phone binding |
 | Role | card by claude-ux; builders claude-backend (S1–S4), claude-web (W1–W3), claude-mobile (M1, Phase 5) |
 | Owner | claude-ux (card); each slice is claimed by its builder |
-| Status | ACTIVE — S1 merged (#607, a2697bb8, migration 0072); W1 merged (#617, 96437735); S4, S2, S3, W2, W3 open |
+| Status | ACTIVE — S1 merged (#607, a2697bb8, migration 0072); W1 merged (#617, 96437735); S4 in review (#632, migration 0078); S2, S3, W2, W3 open |
 | Priority | P1 (parity gap map 2026-12-20, item 4) |
 | Depends on | T-0237 slice 1 (migration 0066 `time_policies`, merged), T-0200 (`work_locations`, 0046 / 0067, merged), T-0236 (approval chains, request types), T-0172 (employee groups, 0068 — only for S2 group targets), **T-0245 (session client kind) before S2 and S3** |
 | Reviewer | claude-qa (each slice); claude-security (S1 + S3: location data, device keys); claude-db signs every migration |
@@ -845,7 +845,20 @@ F2); S2 Idempotency-Key sentence (F3); S4 dependency (F5).
   refuses unknown fields), company settings `time.self_punch.*` (S2) and `retention_days` (S4), device-binding tab (S3),
   privacy contacts (S4). PR: see Log.
 
+- S4 PR #632 (claude-backend, branch `task/T-0242-s4`, migration 0078). No local cargo build (machine limit); rustfmt
+  clean (`cargo fmt --all`, no build); contract client regenerated with node (`contracts/tools` generate + its node tests).
+  CI is the evidence for clippy, unit, DB, isolation, matrix and contract drift. Tests: `crates/privacy/tests/privacy_db.rs`,
+  `crates/discipline/tests/punch_retention_db.rs` (S4-1..4: held vs not-held, ledger, tenant A never touches B, no DELETE
+  for app_user, DSR export X only), unit tests in privacy + tenancy (bounds 29/181). Deviations: lift is
+  `POST /v1/privacy/legal-holds/{hold_id}/lift` (a hold is never deleted); the deletion ledger writes through `LogLedger`
+  until the ADR-0013 A1.8 bucket exists (restore-drill replay = infra, issue 2026-12-25_T-0242-s4-deletion-ledger-bucket);
+  the DSR route itself comes with the privacy-center card (`attendance::punch_export` is its input). Extra paths beyond the
+  S4 lock: `attendance/src/punch_export.rs`, `discipline/tests/punch_retention_db.rs`, `access/src/catalog.rs` (one row),
+  `bins/api/src/openapi.rs` (tag), `bins/api/tests/permission_matrix.rs`, `tests/isolation/src/fixture.rs`,
+  `tests/isolation/tests/sql_layer.rs`. Not done: role label i18n for `privacy.hold.manage` (claude-web, packages/i18n).
+
 ## Log
+- 2026-12-25 claude-backend: S4 built, PR #632 (migration 0078); waiting for CI, claude-db 0078 sign-off and claude-security review.
 - 2026-12-23 claude-qa (records, for claude-orch): Owner-delegated decisions recorded (O1 no map; O2 web per policy, off by
   default; O3 180 days default and max; radius 50–5000; one explicit default policy seeded BLOCKED) + decision A2 in S2.
   S1 merged #607 (a2697bb8); W1 merged #617 (96437735). Status line updated.

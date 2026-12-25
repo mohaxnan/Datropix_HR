@@ -32,6 +32,7 @@ pub mod people_fields;
 pub mod people_file;
 pub mod people_groups;
 pub mod people_views;
+pub mod privacy;
 pub mod punch_places;
 pub mod reports;
 pub mod roles;
@@ -108,6 +109,7 @@ pub const PERMISSION_REGISTRY: Registry = Registry::new(&[
     ::selfservice::PERMISSIONS,
     ::reports::PERMISSIONS,
     ::tasks::PERMISSIONS,
+    ::privacy::PERMISSIONS,
 ]);
 
 /// Every route of the API, each registered together with its OpenAPI operation.
@@ -127,6 +129,7 @@ pub fn documented() -> OpenApiRouter<AppState> {
     let router = custody_damage_routes(router);
     let router = workplace_routes(router);
     let router = report_routes(router);
+    let router = privacy_routes(router);
     task_routes(router)
 }
 
@@ -673,6 +676,17 @@ fn custody_damage_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppSt
         .routes(routes!(custody::answer_custody_objection))
         .routes(routes!(custody::waive_custody_charge))
         .routes(routes!(custody::record_custody_payment))
+}
+
+/// Legal holds on kept personal data (T-0242 S4).
+fn privacy_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
+    router
+        .routes(routes!(
+            privacy::list_legal_holds,
+            privacy::place_legal_hold
+        ))
+        .routes(routes!(privacy::get_legal_hold))
+        .routes(routes!(privacy::lift_legal_hold))
 }
 
 fn workplace_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {

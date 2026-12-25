@@ -11,6 +11,7 @@ members = [
     "crates/tenancy",
     "crates/secrets",
     "crates/alerts",
+    "crates/privacy",
     "crates/approvals",
     "crates/people",
     "crates/leave",
@@ -51,6 +52,7 @@ jobs = { path = "crates/jobs" }
 tenancy = { path = "crates/tenancy" }
 secrets = { path = "crates/secrets" }
 alerts = { path = "crates/alerts" }
+privacy = { path = "crates/privacy" }
 approvals = { path = "crates/approvals" }
 people = { path = "crates/people" }
 leave = { path = "crates/leave" }

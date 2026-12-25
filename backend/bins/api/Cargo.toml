@@ -40,6 +40,8 @@ letters = { workspace = true, features = ["openapi"] }
 files = { workspace = true, features = ["openapi"] }
 custody = { workspace = true, features = ["openapi"] }
 discipline = { workspace = true, features = ["openapi"] }
+# Legal holds (T-0242 S4).
+privacy = { workspace = true, features = ["openapi"] }
 people = { workspace = true, features = ["openapi"] }
 alerts = { workspace = true, features = ["openapi"] }
 runtime = { workspace = true }

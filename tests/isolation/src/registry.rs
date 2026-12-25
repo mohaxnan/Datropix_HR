@@ -578,6 +578,23 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT tenant_id, id, 24.7136, 46.6753, DATE '2026-08-01' FROM pu"
         ),
     },
+    // T-0242 S4 (0078): a notice acknowledgement and a manual legal hold of a new employee.
+    TenantTable {
+        name: "public.privacy_notice_acks",
+        insert: with_params!(
+            employee_cte!(),
+            " INSERT INTO privacy_notice_acks (tenant_id, employee_id, notice_key, text_version, channel, shown_at) \
+             SELECT e.tenant_id, e.id, 'time.self_punch', md5(p.tag), 'WEB', now() FROM e, p"
+        ),
+    },
+    TenantTable {
+        name: "public.privacy_legal_holds",
+        insert: with_params!(
+            employee_cte!(),
+            " INSERT INTO privacy_legal_holds (tenant_id, employee_id, source, reason, placed_by_membership_id) \
+             SELECT e.tenant_id, e.id, 'MANUAL', p.marker, p.membership_id FROM e, p"
+        ),
+    },
     TenantTable {
         name: "public.time_punch_location_groups",
         insert: with_params!(
@@ -1413,6 +1430,8 @@ pub enum FkTarget {
     PunchLocationGroup,
     /// T-0152: an exit case of B.
     ExitCase,
+    /// T-0242 S4: an objection (grievance) of B.
+    Objection,
 }
 
 /// I-SQL-7: one probe per foreign key between two tenant tables. Run as a runtime role inside tenant
@@ -1706,6 +1725,48 @@ pub const FK_PROBES: &[FkProbe] = &[
         statement: "INSERT INTO time_punches (tenant_id, employee_id, punched_at, direction, source, location_verdict, \
                     work_location_id) SELECT $2, e.id, TIMESTAMPTZ '2026-02-07 05:00Z', 'IN', 'SELF_WEB', 'INSIDE', \
                     $1::uuid FROM employees e WHERE e.tenant_id = $2 ORDER BY e.id LIMIT 1",
+    },
+    // T-0242 S4 (0078).
+    FkProbe {
+        constraint: "public.privacy_notice_acks.privacy_notice_acks_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO privacy_notice_acks (tenant_id, employee_id, notice_key, text_version, channel, shown_at) \
+                    VALUES ($2, $1::uuid, 'time.self_punch', '0123456789abcdef', 'WEB', now())",
+    },
+    FkProbe {
+        constraint: "public.privacy_legal_holds.privacy_legal_holds_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO privacy_legal_holds (tenant_id, employee_id, source, reason, placed_by_membership_id) \
+                    VALUES ($2, $1::uuid, 'MANUAL', 'probe', $3)",
+    },
+    FkProbe {
+        constraint: "public.privacy_legal_holds.privacy_legal_holds_violation_fk",
+        target: FkTarget::Violation,
+        statement: "INSERT INTO privacy_legal_holds (tenant_id, employee_id, source, violation_id, reason, \
+                    placed_by_membership_id) \
+                    SELECT $2, e.id, 'DISCIPLINE_VIOLATION', $1::uuid, 'probe', $3 FROM employees e \
+                    WHERE e.tenant_id = $2 ORDER BY e.id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.privacy_legal_holds.privacy_legal_holds_objection_fk",
+        target: FkTarget::Objection,
+        statement: "INSERT INTO privacy_legal_holds (tenant_id, employee_id, source, objection_id, reason, \
+                    placed_by_membership_id) \
+                    SELECT $2, e.id, 'DISCIPLINE_OBJECTION', $1::uuid, 'probe', $3 FROM employees e \
+                    WHERE e.tenant_id = $2 ORDER BY e.id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.privacy_legal_holds.privacy_legal_holds_placed_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO privacy_legal_holds (tenant_id, employee_id, source, reason, placed_by_membership_id) \
+                    SELECT $2, e.id, 'MANUAL', 'probe', $1::uuid FROM employees e \
+                    WHERE e.tenant_id = $2 ORDER BY e.id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.privacy_legal_holds.privacy_legal_holds_lifted_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE privacy_legal_holds SET lifted_by_membership_id = $1::uuid, lifted_at = now(), \
+                    lift_reason = 'probe' WHERE tenant_id = $2 AND lifted_at IS NULL",
     },
     FkProbe {
         constraint: "public.time_punch_positions.time_punch_positions_punch_fk",

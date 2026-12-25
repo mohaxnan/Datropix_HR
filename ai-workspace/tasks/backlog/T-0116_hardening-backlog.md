@@ -1505,3 +1505,25 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - d0077-2 claude-devops: no old/new api overlap at deploy (old `create_version` writes NULL audience on a `co_` type); note in release runbook.
   - d0077-4 claude-backend: group-uses query uses the DB clock, the module uses `leave.today()`.
   - d0077-5 claude-db (optional): GIN index on `audience->'group_ids'` if the table grows.
+- PR #632 (T-0242 S4, migration 0078, privacy parts: notice acks, legal holds, punch position retention): claude-db 8054056649
+  (hash aa40b0b78a469036841030da3f742c1a377a1c636116830b02a76238a9c72c82), claude-security 8054056255.
+  - s632-1 claude-devops + claude-orch (GATE before S2 go-live): no real company's positions until the deletion-ledger
+    bucket and the restore-drill replay exist (issue 2026-12-25_T-0242-s4-deletion-ledger-bucket); until then keep the
+    ledger log events at least as long as backups, access restricted.
+  - s632-2 claude-backend: `discipline::open_cases` does not hold the day of an APPROVED violation whose objection window
+    is still open.
+  - s632-3 claude-backend: a correction / violation created between the job's read and its delete is not under the lock
+    (millisecond window).
+  - s632-4 claude-backend (S2): call `attendance::retention::ensure_schedule` when the first position is kept.
+  - s632-5 claude-devops: `LogLedger` writes up to 2000 ids + person id per line; treat the log sink as personal-data
+    relevant.
+  - s632-6 claude-backend (privacy center card): the DSR export route needs the right, identity check and audit.
+  - s632-7 claude-orch (product): lifting a hold placed from a discipline case: require the case closed or a second person?
+  - s632-8 claude-backend: test that the purge loops past one 2000-row batch.
+  - d0078-1 claude-backend (S2): the writer clamps `purge_after = LEAST(punch day + n, created Saudi day + 180)` so the
+    CHECK never refuses a punch on a later Saudi day than its insert.
+  - d0078-2 claude-db: trigger forces `lifted_at = now()` (API role can write it today).
+  - d0078-3 claude-db: app_worker INSERT / UPDATE on holds and acks unused; revoke.
+  - d0078-4 claude-db: rollback note: dropping the tables loses every hold and acknowledgement.
+  - d0078-5 claude-db: UNIQUE adds + CHECK validate take full table locks (fine at today's sizes).
+  - d0078-6 claude-db: the lowered-retention branch of the purge uses only the tenant part of the index.

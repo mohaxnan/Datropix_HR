@@ -49,7 +49,7 @@ macro_rules! sheet_version_cte {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 117] = [
+pub const TENANT_TABLES: [TenantTable; 119] = [
     // T-0113 approvals: parents (type, request) are created in the same statement; codes derive
     // from the user id so the fixture can run once per runtime role in the same tenant.
     TenantTable {
@@ -361,7 +361,18 @@ pub const TENANT_TABLES: [TenantTable; 117] = [
                  * interval '1 minute'), 'IN', 'SELF_WEB', 'OUTSIDE', '{OUTSIDE_FENCE}' FROM employees LIMIT 1 \
                  RETURNING tenant_id, id) \
                  INSERT INTO time_punch_positions (tenant_id, punch_id, latitude, longitude, purge_after) \
-                 SELECT tenant_id, id, 24.7136, 46.6753, DATE '2030-07-01' FROM pu",
+                 SELECT tenant_id, id, 24.7136, 46.6753, current_date + 30 FROM pu",
+    },
+    // T-0242 S4: a notice acknowledgement (version from the user id: one per runtime role) and a manual legal hold.
+    TenantTable {
+        name: "privacy_notice_acks",
+        insert: "INSERT INTO privacy_notice_acks (tenant_id, employee_id, notice_key, text_version, channel, shown_at) \
+                 SELECT $1, id, 'time.self_punch', md5($2::text), 'WEB', now() FROM employees LIMIT 1",
+    },
+    TenantTable {
+        name: "privacy_legal_holds",
+        insert: "INSERT INTO privacy_legal_holds (tenant_id, employee_id, source, reason, placed_by_membership_id) \
+                 SELECT $1, id, 'MANUAL', 'Fixture case', $3 FROM employees LIMIT 1",
     },
     TenantTable {
         name: "time_punch_location_groups",
@@ -1157,6 +1168,11 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
         // location policy (the seed policy: the database does not check its kind).
         "INSERT INTO time_punch_positions (tenant_id, punch_id, latitude, longitude, purge_after) \
          SELECT $1, id, 24.7136, 46.6753, DATE '2026-09-01' FROM time_punches WHERE tenant_id = $1",
+        // T-0242 S4: the seed employee acknowledged the self-punch notice, and a manual legal hold on him.
+        "INSERT INTO privacy_notice_acks (tenant_id, employee_id, notice_key, text_version, channel, shown_at) \
+         SELECT $1, id, 'time.self_punch', '0123456789abcdef0123456789abcdef', 'WEB', now() FROM employees WHERE tenant_id = $1",
+        "INSERT INTO privacy_legal_holds (tenant_id, employee_id, source, reason, placed_by_membership_id) \
+         SELECT $1, id, 'MANUAL', 'Seed case', $3 FROM employees WHERE tenant_id = $1",
         "INSERT INTO time_punch_location_groups (tenant_id, name_ar, name_en) VALUES ($1, 'مواقع تجريبية', 'Seed sites')",
         "INSERT INTO time_punch_location_group_items (tenant_id, group_id, work_location_id, side) \
          SELECT $1, g.id, l.id, 'BOTH' FROM time_punch_location_groups g JOIN work_locations l ON l.tenant_id = g.tenant_id \
