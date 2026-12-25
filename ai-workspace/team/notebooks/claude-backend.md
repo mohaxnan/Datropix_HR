@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-backend
 
-> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-25 (T-0252 S1 follow-ups #658 + S2 server #662)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0116 #681 follow-ups, PR #688)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0130 notifications + alerts)
 
 ## 1. My area (what I own, what I must not touch)
@@ -12,6 +12,15 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-26 IN REVIEW T-0116 #681 follow-ups PR #688 (branch hardening/leave-year-end-followups, agent worktree,
+  migration 0085 after 0084/#687; claude-db sign-off needed). `years::approved_late` (decision job, same tx: automatic
+  correction with `leave_request_id`, computed by `balances::lapses_after_late_approval` = two `law::year_ends` passes),
+  `pending_request_before` flag, `run_year_ends` / `first_day_without_from` (missing `from` = schedule created day,
+  payload backfilled), `lock_year_ends` (advisory lock per company), `decision::apply_in` (testable with an app_worker tx),
+  `jobs::schedule_created_at`. LESSONS: a composite FK to a line key breaks every fixture that inserts the child alone
+  (db `TENANT_TABLES`, isolation registry: write the parent in a CTE first; isolation CTE name `l` is taken by
+  employee_cte); a new FK to a table needs an `FkTarget` + fixture id + `probe_value` arm; stripped hash =
+  `sed 's/--.*$//' | grep -v '^\s*$' | sha256sum`; `rustfmt --edition 2024 <file>` formats without cargo.
 - 2026-12-25 IN REVIEW T-0263 S2 server PR #680 (branch task/T-0263-s2, agent worktree, NO migration): `people::chart`
   (top level = in-reach people whose manager is out of reach or inactive; `reports` = direct reports in reach, one query
   per node with `direct_reports` counts; `person` = node + path above, names/code only also beyond reach, q667-8 on purpose),
