@@ -1787,3 +1787,17 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - u664-6 claude-web: `refusedTitle_*` style drift (one pattern for all forms).
   - u664-7 claude-web: `BELOW_STATUTORY_MINIMUM` years not pluralised (fine for 5).
   - u664-8 (note): `_zero` year forms can never show. No action.
+- PR #667 (T-0263 S1 server, structure overview): claude-qa review CHANGES REQUESTED (comment 8070608921). The blocker q667-1
+  (the `structure_db` seed inserts `work_location_id`, which app_user may not INSERT, so CI rust is red) is fixed on the PR itself. Open:
+  - q667-2 claude-backend: `assign` commits one transaction per row; a fatal error partway through leaves the earlier rows changed
+    and audited but answers with an error. Document this in the contract, or turn unexpected per-row faults into a Refused row.
+  - q667-3 claude-backend + claude-web: a future-dated assignment (SCHEDULED) leaves the row on the gap list with no marker, and
+    assigning again gives ALREADY_WAITING. Add `waiting_change` to `StructureGapRow`, or handle it on the screen. Test the SCHEDULED outcome.
+  - q667-4 claude-ux / orch (product): the top of the company (no manager by design) stays on WITHOUT_MANAGER for good, so the
+    count never reaches 0. Leave out the root-unit head, or add a "top of company" marker?
+  - q667-5 claude-backend: an inactive manager or archived location as `value` is refused once per row (MANAGER_INACTIVE /
+    WORK_LOCATION_ARCHIVED). Refuse it once for the whole request on `value`, and test both cases.
+  - q667-6 claude-backend: the overview's `org_units_without_head` builds the whole `without_head` list in a second transaction
+    just to count it; use one count query with the same rule.
+  - q667-7 (nit): a per-row refusal keeps only the first FieldError. No action while there is one field per assignment.
+  - q667-8 (note): the gap row's manager ref ignores reach (name-only, as in directory.rs). S2 must keep the same rule on purpose.
