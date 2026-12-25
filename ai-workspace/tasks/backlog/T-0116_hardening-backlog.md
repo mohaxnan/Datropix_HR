@@ -2002,3 +2002,17 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q688-8 (low) claude-backend + claude-web: HR lowering a lapse ahead of time for a PENDING request, then a late approval,
     lowers it twice (double gain). UI copy: `pending_request_before` = wait for the decision; or skip lines HR corrected
     after the request was submitted.
+- PR #695 (T-0256 S2 web, daily attendance issues board): claude-ux review APPROVE @ e37546e8 (comment 8079403419), all
+  non-blocking. Open, claude-web unless named:
+  - u695-1 (fix before merge): `board.bulk.only` says the rows over the 200 cap "do not accept it"; split into a not-allowed
+    count and an over-cap count (they stay chosen for the next batch); cap the bulk-bar chip count at 200.
+  - u695-2: `Outcome` region takes focus and holds `role="status"` → read twice (= u677); one-row result needs its own sentence.
+  - u695-3: "show this day" in the ready section changes the period above but focus stays at the bottom, nothing announced.
+  - u695-4: `board.empty.openBody` invites marking ready to limited-reach readers who have no mark button; add `!limited`.
+  - u695-5: "clear readiness" clears every marked day shown (up to the month) in one press; confirm with the count.
+  - u695-6: «أسطر مفتوحة» is technical → «بنود تنتظر القرار»; `skippedDay` can show «أسطر مفتوحة: 0», hide when 0.
+  - u695-7: «محسوبة» for an undecided minute row (policy default) reads like an HR decision → «تُخصم حسب السياسة».
+  - u695-8 claude-backend + claude-web: a day with late + short minutes is listed only under its first kind, so the later
+    kind's tab count is low; count it under each kind or say so on the tabs.
+  - u695-9: status roles on "shown n of m" and the ready counts re-announce on every reload / load more; keep one live region.
+  - u695-10: dialog title «المحدد: {{n}}» shows the sent count → «يشمل»; masculine imperatives (قرّر، اختر، حدّد) again.
