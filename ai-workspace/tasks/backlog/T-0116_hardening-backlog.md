@@ -1810,3 +1810,16 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     error though earlier rows are applied and audited. Return the partial result or list the applied rows (same root as q667-2).
   - s667-4 claude-backend / claude-devops: one request runs up to 100 transactions, each taking `lock_reporting_lines` for MANAGER
     (company-wide writers only). Keep it in mind for rate limiting.
+- PR #677 (T-0263 S1 web, structure overview): claude-ux review APPROVE (review 6509486211, records #678), all non-blocking.
+  u677-1 (refused row from a later page stays chosen but hidden) and u677-9 (copy) fixed on the PR. Open, claude-web:
+  - u677-2: when only the top person is left, the without-manager tile still shows the warning icon and «افتح القائمة لإكماله»
+    while the hint says no fix is needed (needs a top-of-company marker from the server: q667-4).
+  - u677-3: the top-person hint also shows above an empty list.
+  - u677-4: department / position choices show only «اختر…» while loading or after a failure; the department list is flat
+    (two same-named departments cannot be told apart).
+  - u677-5: a company-wide reader without the write right sees no assign controls and no reason why.
+  - u677-6: the outcome box is a live region and takes focus: read twice by screen readers.
+  - u677-7: each gap tile is one link, so its spoken name includes the long hint.
+  - u677-8: the gap list's loading state has no label; the reload after assigning drops pages already loaded.
+  - u677-10: phone width: 6–7 columns, the row's assign button only by sideways scroll; 16 px checkboxes pass 2.5.8 only by spacing.
+  - u677-11: English terms drift ("Job titles" vs "Positions", "organisation" vs "Organization").

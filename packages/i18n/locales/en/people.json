@@ -1610,7 +1610,7 @@
       "work_locations": "Open work locations"
     },
     "gaps": "What the structure is missing",
-    "gapsHelp": "Each card opens its list; from there, assign what is missing to one employee or to several at once.",
+    "gapsHelp": "Each card opens what it is about: from an employee list, assign what is missing to one employee or to several at once; the departments card opens the organization chart.",
     "clear": "Complete, nobody is missing.",
     "toFix": "Open the list to fix it",
     "gap": {
@@ -1694,7 +1694,7 @@
       "allDone": "Assigned to everyone: {{n}}.",
       "allWaiting": "Saved for everyone ({{n}}); done on {{date}}.",
       "noneDone": "Nobody was assigned. Refused: {{n}}.",
-      "some": "Done for {{done}}, refused for {{refused}}.",
+      "some": "Assigned to {{done}}, refused for {{refused}}.",
       "refusedHelp": "The refused stay on the list and chosen, so you can give them another value or fix the reason first.",
       "refusedList": "The refused and why",
       "doneList": "Done for",

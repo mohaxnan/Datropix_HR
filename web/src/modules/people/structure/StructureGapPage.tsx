@@ -103,8 +103,14 @@ function GapList({ gap }: { gap: StructureGap }) {
   /** After an assignment: the first page again, without a loading flash (the outcome keeps the focus). */
   async function refresh() {
     const again = await callApi(first);
-    if (again.ok) setData(again.data);
-    else reload();
+    if (!again.ok) {
+      reload();
+      return;
+    }
+    setData(again.data);
+    // Only people still on the screen stay chosen: a refused one from a later page is not shown again (u677-1).
+    const shown = new Set(again.data.items.map((row) => row.employee.id));
+    setChosen((previous) => new Set([...previous].filter((id) => shown.has(id))));
   }
 
   const name = (row: StructureGapRow) => pick(row.employee.full_name_ar, row.employee.full_name_en);

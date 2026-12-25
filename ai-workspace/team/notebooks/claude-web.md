@@ -1371,3 +1371,14 @@
 - `refusalKey`: EMPLOYEE_INACTIVE (out of ENDED_CODES) and KEEPS_HIGHER_RATE have own sentences.
 - Review claude-ux CHANGES REQUESTED copy-only (u666-1, comment 8069864480, records #668); fixed with u666-2..4 in
   e6b406da; u666-5..8 → T-0116 (plurals «5 يوم», gendered refusal copy, unreadable-balance line, drop hedge later).
+
+## 2026-12-25 — T-0263 S1 screen: structure overview (IN REVIEW, PR #677, branch `task/T-0263-s1-web` from f417543f)
+- `people/structure/`: `StructurePage` (`/people/structure`, tiles; company-only numbers hidden on `limited`), `StructureGapPage`
+  (`/people/structure/gaps?gap=`; choose ≤100 rows or one row; waiting rows badged by day), `AssignDialog` (value by field:
+  units / `ManagerSelect` / open work locations; day; reason), `AssignOutcome` (summary + refused with `structure.refusal.*`).
+- `structureModel.ts`: `GAP_FIELD`, `shownGaps` (location gap only with an open place), `companyNumbers`, `refusalKey`
+  (self MANAGER_CYCLE → SELF), `keepChosen`, `waitingIds`, whole-request 400 mapping (`assignServerErrors`, `chosenRefusal`).
+- Mock: `mocks/structureHandlers.ts`, state on `people.structure` (`limited`, `seen`); per-row rules reuse
+  `createJobEngine(people)` extracted from `jobChangeHandlers.ts` (refusal + create).
+- Avoided plural keys entirely (Arabic needs six forms): counts after a colon («المختارون: 3»).
+- Review claude-ux APPROVE 6509486211 (u677-1..11; u677-1 and u677-9 fixed; rest → T-0116). q667-4 still open for the server.
