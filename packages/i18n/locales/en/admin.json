@@ -200,6 +200,10 @@
         "label": "Minimum password length",
         "desc": "The fewest characters a password may have (12–128)."
       },
+      "leave_annual_availability": {
+        "label": "Annual leave balance a request may use",
+        "desc": "The balance is counted on the request's last day. \"Earned by the request's last day\" allows what the employee has earned by that day; \"The whole service year's balance\" allows the full year even if not earned yet. A change applies to new requests; pending requests are not checked again."
+      },
       "leave_annual_carry_over_max_days": {
         "label": "Annual leave carried over (max days)",
         "desc": "Unused annual leave days moved to the next year at most (0–366). The rest lapses."
@@ -415,6 +419,10 @@
       "difference_recovery": {
         "ONE_BY_ONE": "Yes, with a decision for each difference",
         "OFF": "No, a difference against the employee is not deducted"
+      },
+      "annual_availability": {
+        "ACCRUED": "Earned by the request's last day",
+        "FULL_YEAR": "The whole service year's balance"
       },
       "open_exceptions": {
         "WARN": "Warn",
@@ -799,6 +807,7 @@
       "time_late_rounding_minutes": "rounding, late minutes, تقريب التأخير",
       "time_short_absence_month_minutes": "short absence, leave early, limit, استئذان، حد شهري",
       "time_short_absence_over_limit": "short absence, limit, stop, warn, استئذان، تجاوز الحد",
+      "leave_annual_availability": "annual leave, accrued, full year, balance, رصيد الإجازة، المكتسب، السنة كاملة",
       "leave_annual_carry_over_max_days": "carry over, balance, الترحيل، رصيد الإجازة",
       "security_session_idle_minutes": "session, timeout, auto sign out, الجلسة، تسجيل الخروج التلقائي، المهلة",
       "security_session_absolute_minutes": "session, timeout, الجلسة، المهلة",
@@ -857,6 +866,7 @@
       "week_start": "how weeks show in schedules and reports",
       "weekly_hours": "overtime and hourly wage calculations",
       "late": "late deductions in payroll",
+      "annual_availability": "new annual leave requests",
       "carry_over": "the annual leave balance at the start of the year",
       "session": "new sessions of all users",
       "mfa": "sign-in of the users concerned",

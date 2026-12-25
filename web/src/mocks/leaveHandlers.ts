@@ -54,6 +54,8 @@ export interface LeaveDb {
   asksPaper?: boolean;
   /** Imported requests whose days are not in the used days. */
   uncounted: Set<string>;
+  /** `leave.annual_availability` (T-0252 S2); absent = ACCRUED. The submit check reads it like the server. */
+  annualAvailability?: 'ACCRUED' | 'FULL_YEAR';
   today: string;
   seq: number;
 }
@@ -365,6 +367,17 @@ function accruedX100(hire: string, asOf: string, leaveType: LeaveType): number {
   return Math.floor(((before * base + after * later) * 100) / 365);
 }
 
+/** The first anniversary of `hire` later than `day` (the hire date for a day before it); 29 Feb → 28 Feb. */
+export function nextServiceYearStart(hire: string, day: string): string {
+  if (day < hire) return hire;
+  const [year, month, date] = hire.split('-') as [string, string, string];
+  for (let y = Math.max(Number(year), Number(day.slice(0, 4)) - 1); ; y += 1) {
+    const leap = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+    const next = `${String(y).padStart(4, '0')}-${month}-${month === '02' && date === '29' && !leap ? '28' : date}`;
+    if (next > day) return next;
+  }
+}
+
 export function balancesOf(db: LeaveDb, employee: Employee, asOf = db.today): LeaveBalance[] {
   db.requests.forEach((r) => syncStatus(db, r));
   const sum = (code: string, status: LeaveRequest['status']) =>
@@ -549,7 +562,9 @@ function create(db: LeaveDb, employee: string, input: LeaveRequestInput, request
       throw invalid('leave_type_code', 'ALREADY_TAKEN');
     }
     if (leaveType.balance_rule === 'ACCRUAL') {
-      const balance = balancesOf(db, person, input.start_date).find((b) => b.leave_type_code === leaveType.code);
+      // T-0252 S2: earned up to the last day, or the whole service year of the last day with FULL_YEAR.
+      const accrueTo = db.annualAvailability === 'FULL_YEAR' ? nextServiceYearStart(person.hire_date, input.end_date) : input.end_date;
+      const balance = balancesOf(db, person, accrueTo).find((b) => b.leave_type_code === leaveType.code);
       if (balance && count.days * 100 > balance.available_x100) throw invalid('leave_type_code', 'INSUFFICIENT_BALANCE');
     }
   }
