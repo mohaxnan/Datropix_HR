@@ -212,8 +212,8 @@ pub struct RosterAssignment {
     pub published_at: Option<Timestamp>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub publish_batch_id: Option<Uuid>,
-    /// The place of the shift (T-0242 slice 2); null = the employee's own work location. Always sent; not
-    /// `required` in the contract yet so older web mocks compile.
+    /// The place of the shift (T-0242 slice 2); null = the employee's own work location. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
     pub work_location_id: Option<Uuid>,
 }
 

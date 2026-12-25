@@ -26473,6 +26473,11 @@ components:
         - "source"
         - "recorded_by_membership_id"
         - "created_at"
+        - "verdict"
+        - "location"
+        - "distance_m"
+        - "accuracy_m"
+        - "flags"
       properties:
         created_at:
           $ref: "#/components/schemas/Timestamp"
@@ -27369,7 +27374,7 @@ components:
       type: object
       required: [id, employee_id, org_unit_id, kind, status, shift_id, rest_day, effective_from, effective_to,
         weekdays, note, change_reason, drafted_by_membership_id, published_by_membership_id, published_at,
-        publish_batch_id]
+        publish_batch_id, work_location_id]
       properties:
         id:
           type: string

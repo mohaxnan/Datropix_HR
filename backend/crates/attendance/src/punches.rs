@@ -112,20 +112,21 @@ pub struct PunchRecord {
     pub created_at: Timestamp,
     /// The note of a punch entered by hand (T-0149). Always sent.
     pub note: Option<String>,
-    // T-0242 S2: the five fields below are always sent but not `required` in the contract yet, like `note`, so
-    // the web mocks written before them still compile; slice W2 marks them required.
     /// Inside / outside a fence for a self-punch; NOT_CHECKED for HR entry and imports (T-0242).
-    #[cfg_attr(feature = "openapi", schema(required = false))]
+    #[cfg_attr(feature = "openapi", schema(required = true))]
     pub verdict: LocationVerdict,
     /// The fenced location a self-punch was inside; null otherwise.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
     pub location: Option<PunchPlace>,
     /// Metres to the matched fence, or to the nearest one when outside; null when not checked or no fence exists.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
     pub distance_m: Option<i32>,
     /// The accuracy the device reported, metres (self-punches only).
+    #[cfg_attr(feature = "openapi", schema(required = true))]
     pub accuracy_m: Option<i32>,
     /// OUTSIDE_FENCE / LOW_ACCURACY / MOCKED_POSITION of an accepted self-punch; empty otherwise. A punch never carries
     /// coordinates here (they are read one by one with time.punch_position.read).
-    #[cfg_attr(feature = "openapi", schema(required = false))]
+    #[cfg_attr(feature = "openapi", schema(required = true))]
     pub flags: Vec<PunchFlag>,
 }
 

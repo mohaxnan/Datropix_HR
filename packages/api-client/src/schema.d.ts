@@ -15118,29 +15118,29 @@ export interface components {
              * Format: int32
              * @description The accuracy the device reported, metres (self-punches only).
              */
-            accuracy_m?: number | null;
+            accuracy_m: number | null;
             created_at: components["schemas"]["Timestamp"];
             direction: components["schemas"]["PunchDirection"];
             /**
              * Format: int32
              * @description Metres to the matched fence, or to the nearest one when outside.
              */
-            distance_m?: number | null;
+            distance_m: number | null;
             /** Format: uuid */
             employee_id: string;
             /** @description Flags of an accepted self-punch; never coordinates. */
-            flags?: components["schemas"]["PunchFlag"][];
+            flags: components["schemas"]["PunchFlag"][];
             /** Format: uuid */
             id: string;
             /** @description The fenced location a self-punch was inside; null otherwise. */
-            location?: null | components["schemas"]["PunchPlace"];
+            location: null | components["schemas"]["PunchPlace"];
             /** @description The note of a punch entered by hand (T-0149). Always sent. */
             note?: string | null;
             punched_at: components["schemas"]["Timestamp"];
             /** Format: uuid */
             recorded_by_membership_id: string | null;
             source: components["schemas"]["PunchSource"];
-            verdict?: components["schemas"]["LocationVerdict"];
+            verdict: components["schemas"]["LocationVerdict"];
         };
         /**
          * @description For which direction a place counts: IN = check-in only, OUT = check-out only, BOTH.
@@ -15710,7 +15710,7 @@ export interface components {
              * Format: uuid
              * @description The place of the shift (T-0242 S2); null = the employee's own work location.
              */
-            work_location_id?: string | null;
+            work_location_id: string | null;
         };
         /** @description A schedule change for some employees or one org unit (with sub-units), as a DRAFT. */
         RosterChangeInput: {
