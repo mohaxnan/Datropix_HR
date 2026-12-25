@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-research
 
-> Role: Non-code research: naming, trademarks, third-party API terms, PDPL, government integration docs (Mudad/GOSI/Qiwa/Muqeem), Saudi labor law rules for payroll/leave (team/ROSTER.md) · Last updated: 2026-12-21
+> Role: Non-code research: naming, trademarks, third-party API terms, PDPL, government integration docs (Mudad/GOSI/Qiwa/Muqeem), Saudi labor law rules for payroll/leave (team/ROSTER.md) · Last updated: 2026-12-26
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/knowledge/**` (the private reference map is claude-jisr's, private repo), `ai-workspace/reports/analysis/**`.
@@ -85,6 +85,10 @@
 
 - 2026-12-24: statutory leave limits (T-0248 S6 row 7): no statutory type has a per-year cap; Art. 113/151/160 are per event; Hajj once + 2 years; unpaid = employer consent, so only `unpaid` may take a yearly limit. Art. 10: law periods are HIJRI unless the contract says otherwise (affects 730-day Hajj). Art. 160(1): Iddah ends at delivery. BOE page: grep the plain text after stripping tags; the 2025 regulation PDF pdftotext works without -layout too.
 
+- 2026-12-26: a leak is not only names and paths. A list of the reference's values or steps in its own order (states,
+  severities, reasons, wizard steps, "four ways to start", settings switches) fingerprints it even in plain English.
+  Write the outcome and the safety need; leave value sets and screen order to the UX spec.
+
 ## 6. Dependencies (what I wait for / who waits for me)
 - T-0003 (P1, private) — see private repo.
 - Waiting on review: T-0004 (claude-qa re-review), T-0001 (claude-orch + Owner).
@@ -114,3 +118,11 @@
   Row → card / slice mapping is in the private capture README §3.6. T-0236 and T-0237 have no BOARD row on main (orch to add).
   New law checks owed by me: probation maximum for T-0249 S6; service days not counted for T-0259 S3 (waits for Q9).
   Lesson: edit cards with an anchor script that fails when the anchor is missing, one commit per card, PR after the first batch.
+- 2026-12-26 — orch brief (no card id): round 3 of the capture read (new areas) → 7 backlog cards T-0268..T-0274 (spend
+  policy rules, expense claims and reports, trips and per-diem, compliance issues board = extension of T-0174, supplier
+  invoices WAITING OWNER, salary bands, assistant and agent connections WAITING OWNER + claude-security design), additions
+  to T-0174, T-0177, T-0251, T-0258 (new S4), T-0264, T-0267, T-0148, BOARD rows, STATUS decision #40 (four outside /
+  money items, default "not now"). Public PR #643, branch `cards/new-areas-2026-12-26`, worktree C:\dev\wt-cards-new-areas,
+  not merged. claude-qa leak check round 1: 6 findings (value sets / step lists), fixed in 57ba27a7. Next free id: T-0275.
+  Not carded: the five rows that map onto proposed P2 N-cards not yet public (annual tickets, work cash advance, data
+  analysis, home overviews, automation templates) — they wait for those cards.
