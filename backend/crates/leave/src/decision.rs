@@ -113,6 +113,11 @@ pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
         .execute(&mut *tx)
         .await
         .map_err(failed)?;
+        // A company that takes annual leave gets its daily year-end job (T-0252 S3).
+        crate::years::ensure_schedule(&mut tx).await.map_err(|error| {
+            tracing::error!(code = ?error.code, "the leave year-end schedule was not registered");
+            JobFailure::retry("the leave year-end schedule was not registered")
+        })?;
     }
     if status == LeaveStatus::Approved {
         let fact = FactDays {

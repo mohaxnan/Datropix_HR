@@ -258,6 +258,13 @@ INSERT INTO leave_employee_entitlements (tenant_id, employee_id, entitlement_id,
                                          upgrade_after_years, upgrade_days, source)
 SELECT e.tenant_id, e.id, x.id, e.hire_date, 26, 3, 30, 'ASSIGNED'
 FROM employees AS e JOIN leave_entitlements AS x ON x.tenant_id = e.tenant_id WHERE e.tenant_id = :'tenant'::uuid;
+-- T-0252 S3 (migration 0082): calendar leave years for every synthetic employee, and one written year end each.
+INSERT INTO leave_employee_balance_years (tenant_id, employee_id, balance_year)
+SELECT e.tenant_id, e.id, 'CALENDAR' FROM employees AS e WHERE e.tenant_id = :'tenant'::uuid;
+INSERT INTO leave_year_end_lines (tenant_id, employee_id, leave_type_code, year_end, held_x100, kept_x100, lapsed_x100,
+                                  rule, cap_days)
+SELECT e.tenant_id, e.id, 'annual', DATE '2026-01-01', 3500, 3000, 500, 'CARRY_UP_TO', 30
+FROM employees AS e WHERE e.tenant_id = :'tenant'::uuid;
 -- T-0120 attendance (migration 0019): a default shift, an assignment, two punches and a correction per employee.
 INSERT INTO time_shifts (tenant_id, code, name_ar, name_en, start_time, end_time, grace_minutes, work_days, is_default)
 VALUES (:'tenant'::uuid, 'DEFAULT', 'الدوام الرسمي', 'Standard shift', TIME '08:00', TIME '17:00', 15, '{7,1,2,3,4}', true);

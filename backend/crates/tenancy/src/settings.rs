@@ -122,6 +122,14 @@ pub const ANNUAL_CARRY_OVER_MAX_DAYS: &str = "leave.annual_carry_over_max_days";
 pub const ANNUAL_CARRY_OVER_MAX_DAYS_RANGE: (i64, i64) = (0, 366);
 /// What an annual-leave request may use (T-0252 S2): `ACCRUED` (default) or `FULL_YEAR`. See [`AnnualAvailability`].
 pub const ANNUAL_AVAILABILITY: &str = "leave.annual_availability";
+/// How the leave years of an ACCRUAL balance are cut (T-0252 S3): `JOINING_DATE` (default, the service year),
+/// `CALENDAR` or `CUSTOM` (from [`BALANCE_YEAR_START`]). An employee may have his own (leave crate).
+pub const BALANCE_YEAR: &str = "leave.balance_year";
+/// The first day of a `CUSTOM` leave year, `MM-DD` (February at most 28); default `01-01`.
+pub const BALANCE_YEAR_START: &str = "leave.balance_year_start";
+/// What happens at the end of a leave year (T-0252 S3): `CARRY_UP_TO` (default; up to
+/// [`ANNUAL_CARRY_OVER_MAX_DAYS`]), `CARRY_ALL` or `RESET`.
+pub const ANNUAL_YEAR_END: &str = "leave.annual_year_end";
 /// Show the birthdays of the week on the Today board (card T-0119); off by default (personal data).
 pub const SHOW_BIRTHDAYS: &str = "today.show_birthdays";
 /// How late minutes are deducted in payroll (card T-0121): `NONE` (default) or `MINUTE_RATE`
@@ -330,7 +338,7 @@ pub const TASKS_ESCALATE_AFTER_DAYS_RANGE: (i64, i64) = (0, 30);
 pub const TASKS_REPEAT_LEAD_DAYS: &str = "tasks.repeat_lead_days";
 pub const TASKS_REPEAT_LEAD_DAYS_RANGE: (i64, i64) = (0, 30);
 
-pub const SETTINGS: [SettingDef; 65] = [
+pub const SETTINGS: [SettingDef; 68] = [
     SettingDef {
         key: TIMEZONE,
         group: SettingGroup::General,
@@ -506,6 +514,30 @@ pub const SETTINGS: [SettingDef; 65] = [
         value_type: ValueType::Boolean,
         default: || json!(false),
         check: boolean,
+    },
+    SettingDef {
+        key: BALANCE_YEAR,
+        group: SettingGroup::Leave,
+        value_type: ValueType::String,
+        default: || json!("JOINING_DATE"),
+        check: |v| one_of(v, &["JOINING_DATE", "CALENDAR", "CUSTOM"]),
+    },
+    SettingDef {
+        key: BALANCE_YEAR_START,
+        group: SettingGroup::Leave,
+        value_type: ValueType::String,
+        default: || json!("01-01"),
+        check: |v| match v.as_str().and_then(month_day) {
+            Some(_) => Ok(()),
+            None => Err("INVALID_VALUE"),
+        },
+    },
+    SettingDef {
+        key: ANNUAL_YEAR_END,
+        group: SettingGroup::Leave,
+        value_type: ValueType::String,
+        default: || json!("CARRY_UP_TO"),
+        check: |v| one_of(v, &["CARRY_UP_TO", "CARRY_ALL", "RESET"]),
     },
     SettingDef {
         key: ANNUAL_AVAILABILITY,
@@ -978,6 +1010,48 @@ impl AnnualAvailability {
     }
 }
 
+/// How the company cuts its leave years (`leave.balance_year`, T-0252 S3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BalanceYearSetting {
+    /// From the hire date's anniversary (the service year).
+    #[default]
+    JoiningDate,
+    Calendar,
+    /// From this month and day (`leave.balance_year_start`).
+    Custom {
+        month: u32,
+        day: u32,
+    },
+}
+
+/// What happens at the end of a leave year (`leave.annual_year_end`, T-0252 S3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AnnualYearEnd {
+    /// Up to `annual_carry_over_max_days`.
+    #[default]
+    CarryUpTo,
+    CarryAll,
+    Reset,
+}
+
+/// `MM-DD` with a day every year has (February at most 28): (month, day).
+pub fn month_day(text: &str) -> Option<(u32, u32)> {
+    let (month, day) = text.split_once('-')?;
+    let two_digits = |part: &str| part.len() == 2 && part.bytes().all(|b| b.is_ascii_digit());
+    if !two_digits(month) || !two_digits(day) {
+        return None;
+    }
+    let month: u32 = month.parse().ok()?;
+    let day: u32 = day.parse().ok()?;
+    let last = match month {
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        1..=12 => 31,
+        _ => return None,
+    };
+    (1..=last).contains(&day).then_some((month, day))
+}
+
 /// The company settings with defaults filled in (spec §7).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompanySettings {
@@ -1003,6 +1077,10 @@ pub struct CompanySettings {
     pub annual_carry_over_max_days: u32,
     /// What an annual-leave request may use (T-0252 S2).
     pub annual_availability: AnnualAvailability,
+    /// How the leave years are cut (T-0252 S3).
+    pub balance_year: BalanceYearSetting,
+    /// What happens at a leave year end (T-0252 S3).
+    pub annual_year_end: AnnualYearEnd,
     /// Birthdays of the week on the Today board (opt-in, personal data).
     pub show_birthdays: bool,
     /// Payroll deducts late minutes at the minute wage (`payroll.late_deduction` = `MINUTE_RATE`).
@@ -1403,6 +1481,21 @@ pub async fn current_settings(tx: &mut TenantTx) -> Result<CompanySettings, AppE
             AnnualAvailability::FullYear
         } else {
             AnnualAvailability::Accrued
+        },
+        balance_year: match get(BALANCE_YEAR).as_str() {
+            Some("CALENDAR") => BalanceYearSetting::Calendar,
+            Some("CUSTOM") => get(BALANCE_YEAR_START)
+                .as_str()
+                .and_then(month_day)
+                .map_or(BalanceYearSetting::JoiningDate, |(month, day)| {
+                    BalanceYearSetting::Custom { month, day }
+                }),
+            _ => BalanceYearSetting::JoiningDate,
+        },
+        annual_year_end: match get(ANNUAL_YEAR_END).as_str() {
+            Some("CARRY_ALL") => AnnualYearEnd::CarryAll,
+            Some("RESET") => AnnualYearEnd::Reset,
+            _ => AnnualYearEnd::CarryUpTo,
         },
         show_birthdays: get(SHOW_BIRTHDAYS).as_bool().unwrap_or(false),
         late_deduction_by_minute: get(LATE_DEDUCTION).as_str() == Some("MINUTE_RATE"),
@@ -2347,7 +2440,7 @@ mod tests {
 
     #[test]
     fn value_checks() {
-        let cases: [(&str, Value, Result<(), &str>); 71] = [
+        let cases: [(&str, Value, Result<(), &str>); 78] = [
             (CASH_EXEMPTION_REFERENCE, json!(""), Ok(())),
             (CASH_EXEMPTION_REFERENCE, json!("M-1448/12"), Ok(())),
             (
@@ -2364,6 +2457,13 @@ mod tests {
             ),
             (SICK_PAPER_LESS_CHOSEN, json!("yes"), Err("INVALID_VALUE")),
             (ANNUAL_AVAILABILITY, json!("ACCRUED"), Ok(())),
+            (BALANCE_YEAR, json!("CUSTOM"), Ok(())),
+            (BALANCE_YEAR, json!("FISCAL"), Err("INVALID_VALUE")),
+            (BALANCE_YEAR_START, json!("04-01"), Ok(())),
+            (BALANCE_YEAR_START, json!("02-29"), Err("INVALID_VALUE")),
+            (BALANCE_YEAR_START, json!("4-1"), Err("INVALID_VALUE")),
+            (ANNUAL_YEAR_END, json!("RESET"), Ok(())),
+            (ANNUAL_YEAR_END, json!("LAPSE"), Err("INVALID_VALUE")),
             (ANNUAL_AVAILABILITY, json!("FULL_YEAR"), Ok(())),
             (
                 ANNUAL_AVAILABILITY,

@@ -49,7 +49,7 @@ macro_rules! sheet_version_cte {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 122] = [
+pub const TENANT_TABLES: [TenantTable; 124] = [
     // T-0113 approvals: parents (type, request) are created in the same statement; codes derive
     // from the user id so the fixture can run once per runtime role in the same tenant.
     TenantTable {
@@ -214,6 +214,16 @@ pub const TENANT_TABLES: [TenantTable; 122] = [
         insert: "INSERT INTO leave_balances (tenant_id, employee_id, leave_type_code, adjustment_x100) \
                  SELECT $1, id, 'fx_' || left(md5($2::text), 12), 100 FROM employees LIMIT 1",
     },
+    // T-0252 S3: an employee's own leave year (a fresh employee: one row per employee).
+    TenantTable {
+        name: "leave_employee_balance_years",
+        insert: "WITH e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+                 family_name_en, nationality, gender, hire_date, legal_entity_id) \
+                 SELECT $1, 'FY' || left(md5(random()::text), 20), 'أ', 'ب', 'A', 'B', 'SAU', 'MALE', DATE '2026-01-01', id \
+                 FROM legal_entities LIMIT 1 RETURNING tenant_id, id) \
+                 INSERT INTO leave_employee_balance_years (tenant_id, employee_id, balance_year, start_month, start_day) \
+                 SELECT tenant_id, id, 'CUSTOM', 4, 1 FROM e",
+    },
     // T-0252 S1: an employee's dated entitlement (the entitlement in the same statement; the date from the user id).
     TenantTable {
         name: "leave_employee_entitlements",
@@ -246,6 +256,17 @@ pub const TENANT_TABLES: [TenantTable; 122] = [
         name: "leave_types",
         insert: "INSERT INTO leave_types (tenant_id, code, effective_from, name_ar, name_en, balance_rule, day_count) \
                  VALUES ($1, 'fx_' || left(md5($2::text), 12), DATE '2026-01-01', 'نوع', 'Fixture type', 'NONE', 'CALENDAR')",
+    },
+    // T-0252 S3: one year-end line (a fresh employee, so the key never repeats).
+    TenantTable {
+        name: "leave_year_end_lines",
+        insert: "WITH e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+                 family_name_en, nationality, gender, hire_date, legal_entity_id) \
+                 SELECT $1, 'FL' || left(md5(random()::text), 20), 'أ', 'ب', 'A', 'B', 'SAU', 'MALE', DATE '2026-01-01', id \
+                 FROM legal_entities LIMIT 1 RETURNING tenant_id, id) \
+                 INSERT INTO leave_year_end_lines (tenant_id, employee_id, leave_type_code, year_end, held_x100, kept_x100, \
+                 lapsed_x100, rule, cap_days) \
+                 SELECT tenant_id, id, 'annual', DATE '2027-01-01', 4000, 3000, 1000, 'CARRY_UP_TO', 30 FROM e",
     },
     TenantTable {
         name: "legal_entities",
@@ -1169,6 +1190,12 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
            source) \
          SELECT $1, e.id, x.id, DATE '2026-01-01', 26, 'ASSIGNED' \
          FROM employees e JOIN leave_entitlements x ON x.tenant_id = e.tenant_id WHERE e.tenant_id = $1",
+        // T-0252 S3: the seed employee's own leave year and one written year end.
+        "INSERT INTO leave_employee_balance_years (tenant_id, employee_id, balance_year) \
+         SELECT $1, id, 'CALENDAR' FROM employees WHERE tenant_id = $1",
+        "INSERT INTO leave_year_end_lines (tenant_id, employee_id, leave_type_code, year_end, held_x100, kept_x100, \
+           lapsed_x100, rule, cap_days) \
+         SELECT $1, id, 'annual', DATE '2026-01-01', 3500, 3000, 500, 'CARRY_UP_TO', 30 FROM employees WHERE tenant_id = $1",
         "INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_code, start_date, end_date, \
            days, pay_breakdown, requested_by_membership_id) \
          SELECT $1, e.id, t.id, t.code, DATE '2026-03-01', DATE '2026-03-02', 2, '[]', $3 \

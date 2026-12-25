@@ -241,6 +241,15 @@ fn registry(
         },
         JobOptions::default(),
     )?;
+    // Leave year ends (T-0252 S3): one line per ACCRUAL balance and passed year end, what was carried and what lapsed
+    // (daily per company, idempotent).
+    registry.register_job(
+        leave::years::YEAR_END_JOB,
+        leave::years::YearEndHandler {
+            clock: Arc::new(kernel::SystemClock),
+        },
+        JobOptions::default(),
+    )?;
     Ok(registry)
 }
 

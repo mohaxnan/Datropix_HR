@@ -22,6 +22,7 @@ use leave::requests::{
     RequestFilter,
 };
 use leave::types::{LeaveType, LeaveTypeCreateInput, LeaveTypeList, LeaveTypeVersionInput};
+use leave::years::{EmployeeBalanceYear, EmployeeBalanceYearInput};
 use serde::Deserialize;
 use utoipa::IntoParams;
 use uuid::Uuid;
@@ -472,6 +473,55 @@ pub async fn recalculate_leave_entitlements(
     let caller = caller(&state, principal);
     Ok(ApiJson(
         leave::entitlements::recalculate(&module(&state), &caller, &meta, &input).await?,
+    ))
+}
+
+// --- leave years (T-0252 S3) ---------------------------------------------------------------------
+
+#[utoipa::path(
+    get,
+    path = "/v1/leave/employees/{employee_id}/balance-year",
+    tag = "leave",
+    operation_id = "getEmployeeLeaveBalanceYear",
+    params(LeaveEmployeePath),
+    responses(
+        (status = 200, description = "The employee's leave year (the company's or his own) and his written year ends.", body = EmployeeBalanceYear),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_employee_leave_balance_year(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<LeaveEmployeePath>,
+) -> Result<ApiJson<EmployeeBalanceYear>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        leave::years::of_employee(&module(&state), &caller, path.employee_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/leave/employees/{employee_id}/balance-year",
+    tag = "leave",
+    operation_id = "setEmployeeLeaveBalanceYear",
+    params(LeaveEmployeePath),
+    request_body = EmployeeBalanceYearInput,
+    responses(
+        (status = 200, description = "The employee's leave year after the change; written year ends stay.", body = EmployeeBalanceYear),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn set_employee_leave_balance_year(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<LeaveEmployeePath>,
+    ApiJson(input): ApiJson<EmployeeBalanceYearInput>,
+) -> Result<ApiJson<EmployeeBalanceYear>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        leave::years::set_own(&module(&state), &caller, &meta, path.employee_id, &input).await?,
     ))
 }
 
