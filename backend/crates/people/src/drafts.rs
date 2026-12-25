@@ -104,6 +104,10 @@ pub struct EmployeeDraftData {
     pub org_unit_id: Option<Uuid>,
     pub position_id: Option<Uuid>,
     pub manager_id: Option<Uuid>,
+    /// T-0249.
+    pub business_unit_id: Option<Uuid>,
+    /// T-0249.
+    pub grade_id: Option<Uuid>,
     /// Left out = the person is finished without a contract.
     pub contract: Option<EmployeeDraftContract>,
 }
@@ -561,6 +565,8 @@ fn employee_input(data: &EmployeeDraftData) -> Result<EmployeeInput, Vec<FieldEr
         position_id: Some(data.position_id),
         manager_id: Some(data.manager_id),
         work_location_id: None,
+        business_unit_id: Some(data.business_unit_id),
+        grade_id: Some(data.grade_id),
     })
 }
 

@@ -52,6 +52,8 @@ const FIELDS: &[(&str, &str)] = &[
     ("org_unit_id", "org_unit_id"),
     ("position_id", "position_id"),
     ("manager_id", "manager_id"),
+    ("business_unit", "business_unit_id"),
+    ("grade", "grade_id"),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -107,7 +109,7 @@ impl Gender {
 /// The writable fields of an employee (create and full replace). Status changes only through
 /// deactivate. Optional fields may be omitted or null; an empty string is invalid.
 ///
-/// Unit, position, manager and work location are set on creation (the work location only
+/// Unit, position, manager, business unit and grade are set on creation (the work location only
 /// afterwards) and then move with an employment change only. When an employee is replaced, a field
 /// left out or sent with its present value stays; another value, null included, is 409
 /// `USE_EMPLOYMENT_CHANGE` on that field and nothing is saved.
@@ -165,6 +167,14 @@ pub struct EmployeeInput {
     #[cfg_attr(feature = "openapi", schema(value_type = Option<Uuid>))]
     #[serde(default, deserialize_with = "present")]
     pub work_location_id: Option<Option<Uuid>>,
+    /// One of the company's business units that is switched on (T-0249).
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<Uuid>))]
+    #[serde(default, deserialize_with = "present")]
+    pub business_unit_id: Option<Option<Uuid>>,
+    /// One of the company's grades that is switched on (T-0249).
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<Uuid>))]
+    #[serde(default, deserialize_with = "present")]
+    pub grade_id: Option<Option<Uuid>>,
 }
 
 /// An employee with every field (identity numbers and IBAN decrypted for the reader).
@@ -214,6 +224,12 @@ pub struct Employee {
     pub position_id: Option<Uuid>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub manager_id: Option<Uuid>,
+    /// T-0249. Always sent (not required in the contract so that older clients and mocks stay valid).
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub business_unit_id: Option<Uuid>,
+    /// T-0249. Always sent (see `business_unit_id`).
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub grade_id: Option<Uuid>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
@@ -304,6 +320,19 @@ pub struct EmployeeSummary {
     #[cfg_attr(feature = "openapi", schema(required = false))]
     /// The same shape as the employee file's `birth_date` (civil date + Hijri as written).
     pub birth_date: Option<RecordedDate>,
+    // T-0249: always sent (not required in the contract so that older clients and mocks stay valid).
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub business_unit_id: Option<Uuid>,
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub business_unit_name_ar: Option<String>,
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub business_unit_name_en: Option<String>,
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub grade_id: Option<Uuid>,
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub grade_name_ar: Option<String>,
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub grade_name_en: Option<String>,
 }
 
 /// A page of employees, by employee code.
@@ -359,6 +388,10 @@ pub struct EmployeeFilter {
     pub columns: Vec<EmployeeColumn>,
     /// The order (`None` = by employee code). Only for the list and its file; counts ignore it.
     pub sort: Option<EmployeeSort>,
+    /// T-0249: employees of this business unit.
+    pub business_unit_id: Option<Uuid>,
+    /// T-0249: employees of this grade.
+    pub grade_id: Option<Uuid>,
 }
 
 impl EmployeeFilter {
@@ -489,7 +522,8 @@ pub const LIST_COLUMNS_READ: Action = Action::new("people.personal.list_view");
 /// from/to · $13 allowed ids (reach ∩ custom-field conditions ∩ group; NULL = all) · $14 today ·
 /// $15 employment state · $16 document expiry · $17 expiry document · $18 window days ·
 /// $19 payment details · $20 contract type · $21/$22 hire date from/to · $23 user account ·
-/// $24 days a hire is NEW. Adding a filter = one line here and one bind in [`bind_filter!`].
+/// $24 days a hire is NEW · $25 business unit · $26 grade. Adding a filter = one line here and one
+/// bind in [`bind_filter!`] (and the list's own parameters after them move up by one).
 macro_rules! filtered {
     () => {
         "WITH f AS ( \
@@ -536,7 +570,9 @@ macro_rules! filtered {
              AND ($19::text IS NULL OR ($19 = 'PRESENT') = (e.iban_enc IS NOT NULL)) \
              AND ($20::text IS NULL OR c.contract_type = $20) \
              AND ($21::date IS NULL OR e.hire_date >= $21) AND ($22::date IS NULL OR e.hire_date <= $22) \
-             AND ($23::text IS NULL OR ($23 = 'LINKED') = (e.membership_id IS NOT NULL))), \
+             AND ($23::text IS NULL OR ($23 = 'LINKED') = (e.membership_id IS NOT NULL)) \
+             AND ($25::uuid IS NULL OR e.business_unit_id = $25) \
+             AND ($26::uuid IS NULL OR e.grade_id = $26)), \
          s AS ( \
            SELECT f.*, \
              array_remove(ARRAY[ \
@@ -563,11 +599,12 @@ macro_rules! filtered {
     };
 }
 
-/// The text key of a sort by a text column ($28 = the column code); NULL for any other order. Every
-/// column of [`EmployeeColumn::sort_kind`] `Text` has its line (unit test).
+/// The text key of a sort by a text column ($30 = the column code); NULL for any other order. Every
+/// column of [`EmployeeColumn::sort_kind`] `Text` has its line (unit test). Grades sort by the
+/// company's ladder (`sort_order`, as three digits).
 macro_rules! text_sort_key {
     () => {
-        "CASE $28::text \
+        "CASE $30::text \
            WHEN 'EMPLOYEE_CODE' THEN e.employee_code \
            WHEN 'NAME_AR' THEN concat_ws(' ', e.first_name_ar, e.second_name_ar, e.third_name_ar, e.family_name_ar) \
            WHEN 'NAME_EN' THEN concat_ws(' ', e.first_name_en, e.second_name_en, e.third_name_en, e.family_name_en) \
@@ -577,6 +614,8 @@ macro_rules! text_sort_key {
            WHEN 'MANAGER' THEN nullif(concat_ws(' ', mg.first_name_ar, mg.second_name_ar, mg.third_name_ar, \
                                                   mg.family_name_ar), '') \
            WHEN 'WORK_LOCATION' THEN w.name_ar \
+           WHEN 'BUSINESS_UNIT' THEN bu.name_ar \
+           WHEN 'GRADE' THEN lpad(gr.sort_order::text, 3, '0') \
            WHEN 'NATIONALITY' THEN e.nationality \
            WHEN 'GENDER' THEN e.gender \
            WHEN 'CONTRACT_TYPE' THEN m.contract_type \
@@ -584,10 +623,10 @@ macro_rules! text_sort_key {
     };
 }
 
-/// The date key of a sort by a date column ($28), as [`text_sort_key!`].
+/// The date key of a sort by a date column ($30), as [`text_sort_key!`].
 macro_rules! date_sort_key {
     () => {
-        "CASE $28::text \
+        "CASE $30::text \
            WHEN 'HIRE_DATE' THEN e.hire_date \
            WHEN 'END_DATE' THEN e.end_date \
            WHEN 'CONTRACT_END' THEN m.contract_end_date \
@@ -646,7 +685,7 @@ fn sort_text(sort: EmployeeSort) -> String {
     )
 }
 
-/// Binds the values of [`filtered!`] ($1–$24) in order.
+/// Binds the values of [`filtered!`] ($1–$26) in order.
 macro_rules! bind_filter {
     ($query:expr, $binds:expr) => {{
         let binds = &$binds;
@@ -675,6 +714,8 @@ macro_rules! bind_filter {
             .bind(binds.hire_date_to)
             .bind(binds.user_account)
             .bind(binds.new_days)
+            .bind(binds.business_unit_id)
+            .bind(binds.grade_id)
     }};
 }
 
@@ -704,6 +745,8 @@ struct Binds {
     hire_date_to: Option<NaiveDate>,
     user_account: Option<&'static str>,
     new_days: i32,
+    business_unit_id: Option<Uuid>,
+    grade_id: Option<Uuid>,
 }
 
 /// Needs `people.employee.read` at any scope: a reader of some employees sees only those
@@ -871,13 +914,17 @@ pub async fn matching(
                e.work_email, m.contract_type, m.contract_end_date, m.probation_end_date, m.id_expiry_date, \
                m.passport_expiry_date, m.has_iban, (m.membership_id IS NOT NULL) AS has_user_account, m.states, \
                e.mobile, e.birth_date, e.birth_date_hijri, e.national_id_enc, e.iqama_number_enc, e.passport_number_enc, \
-               pd.id AS private_id, pd.personal_email_enc, t.reason AS leaving_reason \
+               pd.id AS private_id, pd.personal_email_enc, t.reason AS leaving_reason, \
+               e.business_unit_id, bu.name_ar AS business_unit_name_ar, bu.name_en AS business_unit_name_en, \
+               e.grade_id, gr.name_ar AS grade_name_ar, gr.name_en AS grade_name_en \
              FROM m \
              JOIN employees e ON e.tenant_id = $1 AND e.id = m.id \
              LEFT JOIN org_units u ON u.tenant_id = e.tenant_id AND u.id = e.org_unit_id \
              LEFT JOIN positions p ON p.tenant_id = e.tenant_id AND p.id = e.position_id \
              LEFT JOIN employees mg ON mg.tenant_id = e.tenant_id AND mg.id = e.manager_id \
              LEFT JOIN work_locations w ON w.tenant_id = e.tenant_id AND w.id = e.work_location_id \
+             LEFT JOIN business_units bu ON bu.tenant_id = e.tenant_id AND bu.id = e.business_unit_id \
+             LEFT JOIN grades gr ON gr.tenant_id = e.tenant_id AND gr.id = e.grade_id \
              LEFT JOIN employee_private_details pd ON pd.tenant_id = e.tenant_id AND pd.employee_id = e.id \
              LEFT JOIN LATERAL ( \
                SELECT coalesce(ev.reason, (SELECT ch ->> 'after' FROM jsonb_array_elements(ev.changes) AS ch \
@@ -885,22 +932,22 @@ pub async fn matching(
                FROM employment_events ev \
                WHERE ev.tenant_id = e.tenant_id AND ev.employee_id = e.id AND ev.event_type = 'TERMINATION' \
                ORDER BY ev.effective_date DESC, ev.created_at DESC, ev.id DESC LIMIT 1) t ON true \
-             WHERE ($25::text IS NULL OR (e.employee_code, e.id) > ($25::text, $26::uuid)) \
+             WHERE ($27::text IS NULL OR (e.employee_code, e.id) > ($27::text, $28::uuid)) \
              ORDER BY \
-               CASE WHEN NOT $29 THEN ",
+               CASE WHEN NOT $31 THEN ",
             text_sort_key!(),
             " END ASC NULLS LAST, \
-               CASE WHEN $29 THEN ",
+               CASE WHEN $31 THEN ",
             text_sort_key!(),
             " END DESC NULLS LAST, \
-               CASE WHEN NOT $29 THEN ",
+               CASE WHEN NOT $31 THEN ",
             date_sort_key!(),
             " END ASC NULLS LAST, \
-               CASE WHEN $29 THEN ",
+               CASE WHEN $31 THEN ",
             date_sort_key!(),
             " END DESC NULLS LAST, \
                e.employee_code, e.id \
-             OFFSET $30 LIMIT $27"
+             OFFSET $32 LIMIT $29"
         )),
         binds
     )
@@ -982,7 +1029,7 @@ pub async fn matching(
     Ok(items)
 }
 
-/// The values of the list's filter part (`filtered!`, parameters $1–$24), or `None` when nobody
+/// The values of the list's filter part (`filtered!`, parameters $1–$26), or `None` when nobody
 /// can match (an empty reach, group or custom-field condition).
 async fn binds(
     tx: &mut TenantTx,
@@ -1042,6 +1089,8 @@ async fn binds(
         hire_date_to: filter.hire_date_to.map(|day| day.as_naive()),
         user_account: filter.user_account.map(UserAccount::db_value),
         new_days: NEW_DAYS,
+        business_unit_id: filter.business_unit_id,
+        grade_id: filter.grade_id,
     };
     Ok(Some((binds, custom)))
 }
@@ -1120,6 +1169,7 @@ pub(crate) async fn create_in(
 ) -> Result<Employee, AppError> {
     refuse_moves(input, &at_creation(input))?;
     let input = validate(input)?;
+    refuse_inactive_values(tx, &input).await?;
     let employee = insert(tx, ctx.keyring, &input).await?;
     events::append(
         tx,
@@ -1142,6 +1192,29 @@ pub(crate) async fn create_in(
     Ok(employee)
 }
 
+/// 400 INACTIVE on `business_unit_id` / `grade_id` for a value that is switched off: it stays on the
+/// files that have it, a new file does not get it (T-0249). An unknown id is left to its foreign key.
+async fn refuse_inactive_values(tx: &mut TenantTx, input: &Validated) -> Result<(), AppError> {
+    let switched_off: (bool, bool) = sqlx::query_as(
+        "SELECT EXISTS (SELECT 1 FROM business_units WHERE tenant_id = $1 AND id = $2 AND NOT active), \
+                EXISTS (SELECT 1 FROM grades WHERE tenant_id = $1 AND id = $3 AND NOT active)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(input.business_unit_id)
+    .bind(input.grade_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("check catalogue values"))?;
+    let mut check = Check::default();
+    if switched_off.0 {
+        check.fail("business_unit_id", "INACTIVE");
+    }
+    if switched_off.1 {
+        check.fail("grade_id", "INACTIVE");
+    }
+    check.finish()
+}
+
 /// The insert of a validated employee (also used by the demo seed): row first, then the sealed
 /// columns (their binding needs the row id).
 pub(crate) async fn insert(
@@ -1153,8 +1226,9 @@ pub(crate) async fn insert(
         "INSERT INTO employees (tenant_id, employee_code, first_name_ar, second_name_ar, third_name_ar, \
            family_name_ar, first_name_en, second_name_en, third_name_en, family_name_en, nationality, gender, \
            birth_date, birth_date_hijri, mobile, status, hire_date, legal_entity_id, org_unit_id, position_id, \
-           manager_id) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, 'ACTIVE', $16, $17, $18, $19, $20) \
+           manager_id, business_unit_id, grade_id) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, 'ACTIVE', $16, $17, $18, $19, $20, \
+           $21, $22) \
          RETURNING id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -1177,6 +1251,8 @@ pub(crate) async fn insert(
     .bind(input.org_unit_id)
     .bind(input.position_id)
     .bind(input.manager_id)
+    .bind(input.business_unit_id)
+    .bind(input.grade_id)
     .fetch_one(&mut **tx)
     .await
     .map_err(write_failed("create employee", FIELDS))?;
@@ -1187,7 +1263,7 @@ pub(crate) async fn insert(
 }
 
 /// Replaces every writable field but the placement. Needs `people.employee.write`. Unit,
-/// position, manager and work location are never written here: they move with
+/// position, manager, work location, business unit and grade are never written here: they move with
 /// [`crate::employment_changes`] only, and another value is 409 `USE_EMPLOYMENT_CHANGE` (T-0220).
 /// Writes a TRANSFER event (effective today) for another legal entity. Audited. `follows` hears of
 /// a changed hire date in the same transaction.
@@ -1433,6 +1509,8 @@ pub(crate) struct Validated {
     pub org_unit_id: Option<Uuid>,
     pub position_id: Option<Uuid>,
     pub manager_id: Option<Uuid>,
+    pub business_unit_id: Option<Uuid>,
+    pub grade_id: Option<Uuid>,
 }
 
 /// Where a new employee starts: what the input says, without a work location.
@@ -1442,6 +1520,8 @@ fn at_creation(input: &EmployeeInput) -> EmploymentPlacement {
         position_id: input.position_id.flatten(),
         manager_id: input.manager_id.flatten(),
         work_location_id: None,
+        business_unit_id: input.business_unit_id.flatten(),
+        grade_id: input.grade_id.flatten(),
     }
 }
 
@@ -1456,6 +1536,12 @@ fn refuse_moves(input: &EmployeeInput, now: &EmploymentPlacement) -> Result<(), 
             input.work_location_id,
             now.work_location_id,
         ),
+        (
+            "business_unit_id",
+            input.business_unit_id,
+            now.business_unit_id,
+        ),
+        ("grade_id", input.grade_id, now.grade_id),
     ]
     .into_iter()
     .filter(|(_, sent, now)| sent.is_some_and(|value| value != *now))
@@ -1466,7 +1552,8 @@ fn refuse_moves(input: &EmployeeInput, now: &EmploymentPlacement) -> Result<(), 
     }
     Err(AppError {
         code: kernel::ErrorCode::Conflict,
-        message: "Unit, position, manager and work location move with an employment change."
+        message: "Unit, position, manager, work location, business unit and grade move with an \
+                  employment change."
             .to_owned(),
         details,
     })
@@ -1509,6 +1596,8 @@ pub(crate) fn validate(input: &EmployeeInput) -> Result<Validated, AppError> {
         org_unit_id: input.org_unit_id.flatten(),
         position_id: input.position_id.flatten(),
         manager_id: input.manager_id.flatten(),
+        business_unit_id: input.business_unit_id.flatten(),
+        grade_id: input.grade_id.flatten(),
     };
     check.finish()?;
     Ok(validated)
@@ -1594,7 +1683,8 @@ macro_rules! columns {
         "id, employee_code, first_name_ar, second_name_ar, third_name_ar, family_name_ar, first_name_en, \
          second_name_en, third_name_en, family_name_en, national_id_enc, iqama_number_enc, \
          passport_number_enc, iban_enc, nationality, gender, birth_date, birth_date_hijri, mobile, status, \
-         hire_date, end_date, legal_entity_id, org_unit_id, position_id, manager_id, created_at, updated_at"
+         hire_date, end_date, legal_entity_id, org_unit_id, position_id, manager_id, business_unit_id, grade_id, \
+         created_at, updated_at"
     };
 }
 
@@ -1704,6 +1794,8 @@ fn to_employee(row: &sqlx::postgres::PgRow) -> Result<Employee, sqlx::Error> {
         org_unit_id: row.try_get("org_unit_id")?,
         position_id: row.try_get("position_id")?,
         manager_id: row.try_get("manager_id")?,
+        business_unit_id: row.try_get("business_unit_id")?,
+        grade_id: row.try_get("grade_id")?,
         created_at: Timestamp::from(created_at),
         updated_at: Timestamp::from(updated_at),
     })
@@ -1791,6 +1883,12 @@ fn to_summary(row: &sqlx::postgres::PgRow) -> Result<EmployeeSummary, sqlx::Erro
         mobile: None,
         personal_email: None,
         birth_date: None,
+        business_unit_id: row.try_get("business_unit_id")?,
+        business_unit_name_ar: row.try_get("business_unit_name_ar")?,
+        business_unit_name_en: row.try_get("business_unit_name_en")?,
+        grade_id: row.try_get("grade_id")?,
+        grade_name_ar: row.try_get("grade_name_ar")?,
+        grade_name_en: row.try_get("grade_name_en")?,
     })
 }
 
@@ -1810,6 +1908,8 @@ fn snapshot(employee: &Employee, identity_changed: &[&str]) -> serde_json::Value
         "org_unit_id": employee.org_unit_id,
         "position_id": employee.position_id,
         "manager_id": employee.manager_id,
+        "business_unit_id": employee.business_unit_id,
+        "grade_id": employee.grade_id,
     });
     if !identity_changed.is_empty()
         && let Some(object) = value.as_object_mut()

@@ -531,6 +531,9 @@ struct FileIds {
     custom_field: Uuid,
     /// T-0242 S4: an open MANUAL legal hold on the fixture employee (read, lifted once).
     legal_hold: Uuid,
+    /// T-0249 S1: an unused business unit and grade (replaced with their own values, then deleted).
+    business_unit: Uuid,
+    grade: Uuid,
 }
 
 #[derive(Clone, Copy)]
@@ -3879,6 +3882,8 @@ fn employee_file_cases(fixture: &Fixture) -> Vec<Case> {
         change,
         group,
         custom_field,
+        business_unit,
+        grade,
         ..
     } = fixture.file;
     let case = |method, template: &'static str, row: Uuid, body| Case {
@@ -3891,7 +3896,9 @@ fn employee_file_cases(fixture: &Fixture) -> Vec<Case> {
             .replace("{qualification_id}", &row.to_string())
             .replace("{work_location_id}", &row.to_string())
             .replace("{change_id}", &row.to_string())
-            .replace("{field_id}", &row.to_string()),
+            .replace("{field_id}", &row.to_string())
+            .replace("{business_unit_id}", &row.to_string())
+            .replace("{grade_id}", &row.to_string()),
         body,
         allowed: HR,
     };
@@ -3900,6 +3907,8 @@ fn employee_file_cases(fixture: &Fixture) -> Vec<Case> {
     let child = json!({"name": "Synthetic Child", "relationship": "SON", "purposes": ["MEDICAL_INSURANCE"]});
     let degree = json!({"level": "BACHELOR", "subject": "Accounting"});
     let location = json!({"name_ar": "موقع", "name_en": "Location", "status": "ACTIVE"});
+    let unit_body = json!({"code": null, "name_ar": "وحدة عمل", "name_en": "Business unit", "manager_employee_id": null, "active": true});
+    let grade_body = json!({"code": null, "name_ar": "درجة", "name_en": "Grade", "sort_order": 1, "active": true});
     vec![
         case(
             "GET",
@@ -4028,6 +4037,35 @@ fn employee_file_cases(fixture: &Fixture) -> Vec<Case> {
                 None,
             )
         },
+        // T-0249 S1: the company's business units and grades; the fixture rows are unused, so DELETE removes them.
+        case("GET", "/v1/people/business-units", none, None),
+        case(
+            "POST",
+            "/v1/people/business-units",
+            none,
+            Some(unit_body.clone()),
+        ),
+        case(
+            "PUT",
+            "/v1/people/business-units/{business_unit_id}",
+            business_unit,
+            Some(unit_body),
+        ),
+        case(
+            "DELETE",
+            "/v1/people/business-units/{business_unit_id}",
+            business_unit,
+            None,
+        ),
+        case("GET", "/v1/people/grades", none, None),
+        case("POST", "/v1/people/grades", none, Some(grade_body.clone())),
+        case(
+            "PUT",
+            "/v1/people/grades/{grade_id}",
+            grade,
+            Some(grade_body),
+        ),
+        case("DELETE", "/v1/people/grades/{grade_id}", grade, None),
         // T-0238: the company's own fields. The PUT sends the fixture's values (version stays 1), the value makes the
         // DELETE archive the field; restoring an active field changes nothing.
         case("GET", "/v1/people/custom-fields", none, None),
@@ -4842,6 +4880,20 @@ async fn file_ids(
     ids.group = sqlx::query_scalar(
         "INSERT INTO employee_groups (tenant_id, name_ar, name_en, kind) \
          VALUES ($1, 'مجموعة', 'Matrix group', 'STATIC') RETURNING id",
+    )
+    .bind(tenant.tenant_id.as_uuid())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    ids.business_unit = sqlx::query_scalar(
+        "INSERT INTO business_units (tenant_id, name_ar, name_en) VALUES ($1, 'وحدة عمل', 'Business unit') RETURNING id",
+    )
+    .bind(tenant.tenant_id.as_uuid())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    ids.grade = sqlx::query_scalar(
+        "INSERT INTO grades (tenant_id, name_ar, name_en, sort_order) VALUES ($1, 'درجة', 'Grade', 1) RETURNING id",
     )
     .bind(tenant.tenant_id.as_uuid())
     .fetch_one(&mut *tx)

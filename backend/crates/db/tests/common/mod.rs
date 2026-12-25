@@ -49,7 +49,7 @@ macro_rules! sheet_version_cte {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 125] = [
+pub const TENANT_TABLES: [TenantTable; 127] = [
     // T-0113 approvals: parents (type, request) are created in the same statement; codes derive
     // from the user id so the fixture can run once per runtime role in the same tenant.
     TenantTable {
@@ -99,6 +99,11 @@ pub const TENANT_TABLES: [TenantTable; 125] = [
         name: "audit_events",
         insert: "INSERT INTO audit_events (tenant_id, actor_kind, actor_user_id, actor_membership_id, action, entity_type) \
                  VALUES ($1, 'USER', $2, $3, 'platform.fixture.create', 'fixture')",
+    },
+    // T-0249 S1: the company's own business units and grades (no code: nothing unique to collide).
+    TenantTable {
+        name: "business_units",
+        insert: "INSERT INTO business_units (tenant_id, name_ar, name_en) VALUES ($1, 'وحدة عمل', 'fixture')",
     },
     // T-0117 people tables: the parent row is the attacker's own seeded one (no tenant filter), so
     // with B's tenant id the row is (B, A's parent) and WITH CHECK refuses it.
@@ -183,6 +188,10 @@ pub const TENANT_TABLES: [TenantTable; 125] = [
     TenantTable {
         name: "feature_flags",
         insert: "INSERT INTO feature_flags (tenant_id, key, enabled) VALUES ($1, 'fixture.flag', true)",
+    },
+    TenantTable {
+        name: "grades",
+        insert: "INSERT INTO grades (tenant_id, name_ar, name_en, sort_order) VALUES ($1, 'درجة', 'fixture', 1)",
     },
     // The ledger row needs a run-once job of the same tenant: created in the same statement (T-0110).
     TenantTable {
@@ -1164,6 +1173,10 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          SELECT $1, id, 'INDEFINITE', DATE '2026-01-01', 48, 500000 FROM employees WHERE tenant_id = $1",
         "INSERT INTO employment_events (tenant_id, employee_id, event_type, effective_date) \
          SELECT $1, id, 'HIRE', DATE '2026-01-01' FROM employees WHERE tenant_id = $1",
+        // T-0249 S1: a business unit managed by the seed employee, and a grade.
+        "INSERT INTO business_units (tenant_id, code, name_ar, name_en, manager_employee_id) \
+         SELECT $1, 'SEED', 'وحدة عمل تجريبية', 'Seed business unit', id FROM employees WHERE tenant_id = $1",
+        "INSERT INTO grades (tenant_id, code, name_ar, name_en, sort_order) VALUES ($1, 'SEED', 'درجة', 'Seed grade', 1)",
         // T-0200 employee file: one row per table, nothing encrypted.
         "INSERT INTO work_locations (tenant_id, name_ar, name_en) VALUES ($1, 'موقع تجريبي', 'Synthetic location')",
         "INSERT INTO employee_private_details (tenant_id, employee_id) SELECT $1, id FROM employees WHERE tenant_id = $1",

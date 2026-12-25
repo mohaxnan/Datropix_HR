@@ -219,6 +219,21 @@ pub const TENANT_TABLES: &[TenantTable] = &[
     },
     // T-0117 people tables: every fixture creates its own parents first (CTE), so with B's id (or no
     // tenant context) the FIRST insert is already refused by RLS.
+    // T-0249 S1 (0086): the company's own business units and grades.
+    TenantTable {
+        name: "public.business_units",
+        insert: with_params!(
+            "INSERT INTO business_units (tenant_id, code, name_ar, name_en) \
+             SELECT tenant_id, 'qa_' || tag, 'وحدة عمل', marker FROM p"
+        ),
+    },
+    TenantTable {
+        name: "public.grades",
+        insert: with_params!(
+            "INSERT INTO grades (tenant_id, code, name_ar, name_en, sort_order) \
+             SELECT tenant_id, 'qa_' || tag, 'درجة', marker, 1 FROM p"
+        ),
+    },
     TenantTable {
         name: "public.contracts",
         insert: with_params!(
@@ -1490,6 +1505,9 @@ pub enum FkTarget {
     TimeDevice,
     /// T-0252 S1: an annual leave entitlement of B.
     LeaveEntitlement,
+    /// T-0249 S1: a business unit and a grade of B.
+    BusinessUnit,
+    Grade,
 }
 
 /// I-SQL-7: one probe per foreign key between two tenant tables. Run as a runtime role inside tenant
@@ -2424,6 +2442,39 @@ pub const FK_PROBES: &[FkProbe] = &[
         target: FkTarget::WorkLocation,
         statement: "UPDATE employees SET work_location_id = $1::uuid WHERE tenant_id = $2 \
                     AND id = (SELECT id FROM employees WHERE tenant_id = $2 ORDER BY id LIMIT 1)",
+    },
+    // T-0249 S1 (0086): a business unit's manager; an employee's and a change's business unit and grade.
+    FkProbe {
+        constraint: "public.business_units.business_units_manager_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO business_units (tenant_id, name_ar, name_en, manager_employee_id) \
+                    VALUES ($2, 'وحدة', 'probe', $1::uuid)",
+    },
+    FkProbe {
+        constraint: "public.employees.employees_business_unit_fk",
+        target: FkTarget::BusinessUnit,
+        statement: "UPDATE employees SET business_unit_id = $1::uuid WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM employees WHERE tenant_id = $2 ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.employees.employees_grade_fk",
+        target: FkTarget::Grade,
+        statement: "UPDATE employees SET grade_id = $1::uuid WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM employees WHERE tenant_id = $2 ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.employment_changes.employment_changes_business_unit_fk",
+        target: FkTarget::BusinessUnit,
+        statement: "INSERT INTO employment_changes (tenant_id, employee_id, effective_date, reason, fields, \
+                    business_unit_id, requested_by_membership_id) SELECT $2, e.id, DATE '2027-01-01', 'probe', \
+                    '{BUSINESS_UNIT}', $1::uuid, $3 FROM employees e WHERE e.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.employment_changes.employment_changes_grade_fk",
+        target: FkTarget::Grade,
+        statement: "INSERT INTO employment_changes (tenant_id, employee_id, effective_date, reason, fields, grade_id, \
+                    requested_by_membership_id) SELECT $2, e.id, DATE '2027-01-01', 'probe', '{GRADE}', $1::uuid, $3 \
+                    FROM employees e WHERE e.tenant_id = $2 LIMIT 1",
     },
     // T-0238 (0069): the value of a company field belongs to an employee and a field of the same company.
     FkProbe {

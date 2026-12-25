@@ -44,11 +44,11 @@ contract block in `contracts/openapi.yaml`).
 - `papers` (T-0208): the paper of a decision. A move: owner type `employment_change_paper`. A change of pay or contract: its line in
   the history, `employment_event_paper` (`Contract.history_event_id` names the line a save wrote). `people.employee.read` opens,
   `people.employee.write` adds and removes, never on one's own record; closed with a CANCELLED or FAILED move.
-- `employment_changes`: unit, position, manager, work location from a date with a reason. Up to today → at once; ahead →
+- `employment_changes`: unit, position, manager, work location, business unit, grade from a date with a reason. Up to today → at once; ahead →
   waits for the hourly job `people.employment_changes.apply` (worker). The same checks run on entry and on the day.
   Lock order: the company's reporting-line lock (manager changes only), the employee row, the change row.
   Calculated pay and attendance do not move; nobody is notified.
-- `PUT /employees/{id}` never writes unit, position, manager or work location: left out or the same = kept, another value (null too) =
+- `PUT /employees/{id}` never writes unit, position, manager, work location, business unit or grade: left out or the same = kept, another value (null too) =
   409 `USE_EMPLOYMENT_CHANGE` (T-0220). Its only history line is another legal entity, without a reason.
 - A change answers with the names of the old and new values; whoever enters one without `people.employee.read` gets null. Names are
   neither stored in `applied_changes` nor audited.
@@ -58,6 +58,21 @@ contract block in `contracts/openapi.yaml`).
 
 - `drafts` (T-0210, migration 0053): half-entered people, sealed as one JSON, deleted 30 days after the last save. Never read that table elsewhere.
   A new field of `EmployeeInput` also belongs in `EmployeeDraftData`.
+
+## Organization catalogues (T-0249, migration 0086)
+- `business_units` (names ar / en, optional code unique in the company, optional manager = an ACTIVE employee when set, on / off)
+  and `grades` (names ar / en, optional code, `sort_order` 1–999 = the company's own ladder, ties allowed, on / off).
+  Company data, no fixed list. `/v1/people/business-units`, `/v1/people/grades` (list, create, replace, delete).
+- An employee's business unit and grade are dated job fields: given on creation (`EmployeeInput`, drafts too), then moved
+  only by an employment change (fields BUSINESS_UNIT → TRANSFER line, GRADE → POSITION_CHANGE line; also the structure
+  overview's assign). Employee list: columns `BUSINESS_UNIT`, `GRADE` (sorted by the ladder), filters `business_unit_id`,
+  `grade_id` (list, counts, Excel file, saved views).
+- Switched off = kept on the files that have it, refused for new ones (new file 400 INACTIVE; a change 409 VALUE_INACTIVE;
+  a waiting change FAILED VALUE_INACTIVE on its day). In use (an employee or any change names it) = never deleted, 409 IN_USE.
+- Rights: read with `people.employee.read` at any scope (names are configuration the list filters need); the manager is
+  shown and the people are counted only within the reader's reach (`limited`). Changed with `people.employee.write` for the
+  whole company. Every change is audited (`people.business_unit.*`, `people.grade.*`). Not here: group criteria on these
+  catalogues (T-0260); areas, employment types, supply companies (T-0249 S2/S3).
 
 ## Employee groups (T-0172, migration 0068)
 - `groups`: a named group, DYNAMIC (include rule sets OR-ed, each an AND of conditions; exclude rule sets) or STATIC (a named
@@ -84,6 +99,8 @@ contract block in `contracts/openapi.yaml`).
 stale version, the request-type audience by group, delete refused while used, a reader with a limited reach.
 T-0240 in the same file: extra managers checked and read back, UNDER_EMPLOYEE at every level and with a circle in old data,
 choice-field groups and the personal right. API: `bins/api/tests/people_groups_api.rs`.
+`tests/catalogues_db.rs` (T-0249 S1): defined, moved onto files, list column / filter / ladder sort, switched off not deleted,
+a waiting change failing on its day, unique codes, the manager rule, a narrow reader's reach, another company.
 `tests/drafts_db.rs`: counted nowhere, finished all or nothing, ended, rights, another company.
 `tests/people_db.rs` (real PostgreSQL + test keyring): lifecycle, encryption at rest, search, history,
 contracts, documents expiry, cross-tenant 404, permissions, demo seed + paging.

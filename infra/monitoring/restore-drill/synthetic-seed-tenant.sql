@@ -203,6 +203,16 @@ INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, weekly
 SELECT tenant_id, id, 'INDEFINITE', DATE '2026-01-01', 48, 800000 FROM employees WHERE tenant_id = :'tenant'::uuid;
 INSERT INTO employment_events (tenant_id, employee_id, event_type, effective_date)
 SELECT tenant_id, id, 'HIRE', DATE '2026-01-01' FROM employees WHERE tenant_id = :'tenant'::uuid;
+-- T-0249 S1 (migration 0086): a business unit managed by the first employee, two grades; everybody in both.
+INSERT INTO business_units (tenant_id, code, name_ar, name_en, manager_employee_id)
+SELECT tenant_id, 'BU1', 'وحدة عمل اصطناعية', 'Synthetic business unit', id
+FROM employees WHERE tenant_id = :'tenant'::uuid ORDER BY employee_code LIMIT 1;
+INSERT INTO grades (tenant_id, code, name_ar, name_en, sort_order)
+VALUES (:'tenant'::uuid, 'G1', 'الدرجة الأولى', 'Grade one', 1),
+       (:'tenant'::uuid, 'G2', 'الدرجة الثانية', 'Grade two', 2);
+UPDATE employees SET business_unit_id = (SELECT id FROM business_units WHERE tenant_id = :'tenant'::uuid),
+                     grade_id = (SELECT id FROM grades WHERE tenant_id = :'tenant'::uuid AND code = 'G1')
+WHERE tenant_id = :'tenant'::uuid;
 -- T-0200 employee file (migration 0046): a location, a row per employee in each part, a waiting change each.
 INSERT INTO work_locations (tenant_id, code, name_ar, name_en, city)
 VALUES (:'tenant'::uuid, 'HQ', 'موقع تجريبي', 'Synthetic location', 'Riyadh');

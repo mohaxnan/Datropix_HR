@@ -5,14 +5,14 @@
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md` (reference parity, capture 2026-12-24) |
 | Deliverable | The company defines its own organization catalogues; each is an employee field, a list column and a filter |
 | Role | claude-db → claude-backend → claude-web |
-| Owner | _(unclaimed)_ |
-| Status | BACKLOG |
+| Owner | claude-backend (S1 server) |
+| Status | ACTIVE — S1 server (task/T-0249-s1, migration 0086); S1 screen = later dispatch (claude-web) |
 | Priority | P1 (S5 is P2) |
 | Size | L (6 slices) |
 | Depends on | T-0200 (employee file), T-0240 (groups slice 2), T-0242 (work locations and fences); S3 after T-0211 (contract type); S5 after T-0244 S8 |
 | Reviewer | claude-qa (each slice) · claude-db signs each migration |
 | Branch | task/T-0249-<slice>, for example task/T-0249-s1-units-grades |
-| Created / Started / Done | 2026-12-24 / — / — |
+| Created / Started / Done | 2026-12-24 / 2026-12-26 (S1 server) / — |
 
 evidence: private repo, indexed in its README.md
 
@@ -64,6 +64,12 @@ on an employee file, shown as a list column, filtered on, and (after T-0260) use
   accounting dimensions (T-0267); settings that differ per legal entity.
 
 ## Files / areas locked
+S1 server (claude-backend, 2026-12-26) holds: `backend/migrations/0086_organization_catalogues.sql` + `backend/migrations/AREA.md`
+(one row); `backend/crates/people/**`; `backend/bins/api/src/routes.rs`, `routes/people.rs`, `routes/people_catalogues.rs`
+(new), `routes/reports.rs` (export filters only); `backend/bins/api/tests/permission_matrix.rs`; registries
+`backend/crates/db/tests/common/mod.rs`, `tests/isolation/src/{registry,fixture}.rs`, `tests/isolation/tests/sql_layer.rs`,
+`infra/monitoring/restore-drill/synthetic-seed-tenant.sql`; `backend/crates/{attendance,reports}/tests/*` (struct literals
+only); `contracts/openapi.yaml`, `packages/api-client/src/**`.
 - `backend/migrations/` (one new migration per slice; number reserved by claude-orch)
 - `backend/crates/people/**`, the people / company routes under `backend/bins/api/src/routes/`
 - `backend/crates/payroll/**` (S5 only)

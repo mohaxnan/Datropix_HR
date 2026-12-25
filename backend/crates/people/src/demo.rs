@@ -236,6 +236,8 @@ async fn seed_count(
             } else {
                 managers.first().copied()
             },
+            business_unit_id: None,
+            grade_id: None,
         };
         let employee = employees::insert(tx, Some(keyring), &input).await?;
         crate::events::append(

@@ -2080,6 +2080,20 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: business_unit_id
+          in: query
+          description: Only employees of this business unit (T-0249).
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: grade_id
+          in: query
+          description: Only employees of this grade (T-0249).
+          required: false
+          schema:
+            type: string
+            format: uuid
         - name: nationality
           in: query
           description: Only employees of this nationality (ISO 3166-1 alpha-3, e.g. `SAU`).
@@ -2358,6 +2372,20 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: business_unit_id
+          in: query
+          description: Only employees of this business unit (T-0249).
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: grade_id
+          in: query
+          description: Only employees of this grade (T-0249).
+          required: false
+          schema:
+            type: string
+            format: uuid
         - name: nationality
           in: query
           description: Only employees of this nationality (ISO 3166-1 alpha-3, e.g. `SAU`).
@@ -2606,6 +2634,20 @@ paths:
         - name: work_location_id
           in: query
           description: Only employees of this work location.
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: business_unit_id
+          in: query
+          description: Only employees of this business unit (T-0249).
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: grade_id
+          in: query
+          description: Only employees of this grade (T-0249).
           required: false
           schema:
             type: string
@@ -5090,6 +5132,191 @@ paths:
       responses:
         "204":
           description: Deleted.
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  # --- organization catalogues (T-0249): business units and grades ---
+  /v1/people/business-units:
+    get:
+      tags:
+        - people
+      operationId: listBusinessUnits
+      responses:
+        "200":
+          description: "Every business unit, switched-on ones first. Needs people.employee.read at any scope: the manager is shown and the employees are counted only within the reader's reach (`limited`)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BusinessUnitList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - people
+      operationId: createBusinessUnit
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BusinessUnitInput"
+        required: true
+      responses:
+        "201":
+          description: "The created business unit. Needs people.employee.write for the whole company; 409 `code` DUPLICATE. Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BusinessUnit"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/business-units/{business_unit_id}:
+    put:
+      tags:
+        - people
+      operationId: updateBusinessUnit
+      parameters:
+        - name: business_unit_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BusinessUnitInput"
+        required: true
+      responses:
+        "200":
+          description: "The updated business unit (switched off or on through `active`). Needs people.employee.write for the whole company. Audited when something changes."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BusinessUnit"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags:
+        - people
+      operationId: deleteBusinessUnit
+      parameters:
+        - name: business_unit_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: "Deleted. 409 `id` IN_USE while an employee or an employment change names it: switch it off instead. Audited."
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/grades:
+    get:
+      tags:
+        - people
+      operationId: listGrades
+      responses:
+        "200":
+          description: "Every grade, in the company's order. Needs people.employee.read at any scope: the employees are counted only within the reader's reach (`limited`)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GradeList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - people
+      operationId: createGrade
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GradeInput"
+        required: true
+      responses:
+        "201":
+          description: "The created grade. Needs people.employee.write for the whole company; 409 `code` DUPLICATE. Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Grade"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/grades/{grade_id}:
+    put:
+      tags:
+        - people
+      operationId: updateGrade
+      parameters:
+        - name: grade_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GradeInput"
+        required: true
+      responses:
+        "200":
+          description: "The updated grade (switched off or on through `active`). Needs people.employee.write for the whole company. Audited when something changes."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Grade"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags:
+        - people
+      operationId: deleteGrade
+      parameters:
+        - name: grade_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: "Deleted. 409 `id` IN_USE while an employee or an employment change names it: switch it off instead. Audited."
         default:
           description: Any error, in the standard error format.
           content:
@@ -17447,6 +17674,18 @@ components:
         The filters of the employee list as one request names them (also what a saved view stores):
         every one optional, all combined with AND. The same names as the list's query parameters.
       properties:
+        business_unit_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "T-0249: employees of this business unit."
+        grade_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "T-0249: employees of this grade."
         contract_end_from:
           type:
             - string
@@ -20283,6 +20522,18 @@ components:
         - created_at
         - updated_at
       properties:
+        business_unit_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "T-0249. Always sent."
+        grade_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "T-0249. Always sent."
         birth_date:
           oneOf:
             - $ref: "#/components/schemas/RecordedDate"
@@ -20397,6 +20648,18 @@ components:
         - hire_date
         - legal_entity_id
       properties:
+        business_unit_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "One of the company's business units that is switched on (T-0249)."
+        grade_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "One of the company's grades that is switched on (T-0249)."
         birth_date:
           oneOf:
             - $ref: "#/components/schemas/RecordedDate"
@@ -20926,6 +21189,34 @@ components:
         - position_title_en
         - manager_id
       properties:
+        business_unit_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "T-0249. Always sent."
+        business_unit_name_ar:
+          type:
+            - string
+            - "null"
+        business_unit_name_en:
+          type:
+            - string
+            - "null"
+        grade_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "T-0249. Always sent."
+        grade_name_ar:
+          type:
+            - string
+            - "null"
+        grade_name_en:
+          type:
+            - string
+            - "null"
         birth_date:
           oneOf:
             - $ref: "#/components/schemas/RecordedDate"
@@ -22000,6 +22291,8 @@ components:
         - POSITION
         - MANAGER
         - WORK_LOCATION
+        - BUSINESS_UNIT
+        - GRADE
     EmploymentChangeStatus:
       type: string
       enum:
@@ -22017,6 +22310,7 @@ components:
         - MANAGER_CYCLE
         - WORK_LOCATION_ARCHIVED
         - LATER_CHANGE
+        - VALUE_INACTIVE
     EmploymentFieldRequest:
       type: object
       description: One field to change and its new value.
@@ -22031,7 +22325,7 @@ components:
             - string
             - "null"
           format: uuid
-          description: The id of the unit, position, manager (employee) or work location; null = none.
+          description: The id of the unit, position, manager (employee), work location, business unit or grade; null = none.
       additionalProperties: false
     EmploymentChangeInput:
       type: object
@@ -22051,7 +22345,7 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/EmploymentFieldRequest"
-          description: 1–4 different fields, each with a value that differs from the present one.
+          description: 1–6 different fields, each with a value that differs from the present one.
       additionalProperties: false
     EmploymentPlacement:
       type: object
@@ -22082,6 +22376,18 @@ components:
             - string
             - "null"
           format: uuid
+        business_unit_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: T-0249. Always sent.
+        grade_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: T-0249. Always sent.
     OverviewPartState:
       type: string
       description: "Whether a part of the page could be read. `CLOSED`: The reader has no right to it. The part is empty and tells nothing. `FAILED`: It could not be loaded. The part is empty."
@@ -22874,6 +23180,14 @@ components:
         manager_id:
           type: [string, "null"]
           format: uuid
+        business_unit_id:
+          type: [string, "null"]
+          format: uuid
+          description: T-0249.
+        grade_id:
+          type: [string, "null"]
+          format: uuid
+          description: T-0249.
         contract:
           oneOf:
             - type: "null"
@@ -23569,6 +23883,174 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Position"
+    # --- organization catalogues (T-0249) ---
+    BusinessUnit:
+      type: object
+      description: A business unit of the company.
+      required:
+        - id
+        - code
+        - name_ar
+        - name_en
+        - manager
+        - active
+        - active_employee_count
+        - created_at
+        - updated_at
+      properties:
+        active:
+          type: boolean
+        active_employee_count:
+          type: integer
+          format: int64
+          description: ACTIVE employees with it today, among those the reader may read.
+        code:
+          type:
+            - string
+            - "null"
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        id:
+          type: string
+          format: uuid
+        name_ar:
+          type: string
+        name_en:
+          type: string
+        updated_at:
+          $ref: "#/components/schemas/Timestamp"
+        manager:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmployeeRef"
+          description: The manager; null when there is none or when the reader may not read that employee.
+    BusinessUnitInput:
+      type: object
+      description: The writable fields of a business unit (create and full replace).
+      required:
+        - name_ar
+        - name_en
+        - active
+      properties:
+        code:
+          type:
+            - string
+            - "null"
+          description: 1–30 letters, digits, `_` or `-`; unique in the company.
+          pattern: ^[A-Za-z0-9_-]{1,30}$
+        name_ar:
+          type: string
+          description: 1–200 characters.
+        name_en:
+          type: string
+          description: 1–200 characters.
+        manager_employee_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: An ACTIVE employee of the company (when set or changed); null = none.
+        active:
+          type: boolean
+          description: "false = switched off: kept on the files that have it, not offered for new ones."
+      additionalProperties: false
+    BusinessUnitList:
+      type: object
+      description: "Every business unit of the company: switched-on ones first, then by Arabic name."
+      required:
+        - items
+        - limited
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/BusinessUnit"
+        limited:
+          type: boolean
+          description: "True when the reader may read only some employees: managers and counts cover only those."
+    Grade:
+      type: object
+      description: A grade of the company (its own ladder, by `sort_order`).
+      required:
+        - id
+        - code
+        - name_ar
+        - name_en
+        - sort_order
+        - active
+        - active_employee_count
+        - created_at
+        - updated_at
+      properties:
+        active:
+          type: boolean
+        active_employee_count:
+          type: integer
+          format: int64
+          description: ACTIVE employees with it today, among those the reader may read.
+        code:
+          type:
+            - string
+            - "null"
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        id:
+          type: string
+          format: uuid
+        name_ar:
+          type: string
+        name_en:
+          type: string
+        updated_at:
+          $ref: "#/components/schemas/Timestamp"
+        sort_order:
+          type: integer
+          format: int32
+    GradeInput:
+      type: object
+      description: The writable fields of a grade (create and full replace).
+      required:
+        - name_ar
+        - name_en
+        - sort_order
+        - active
+      properties:
+        code:
+          type:
+            - string
+            - "null"
+          description: 1–30 letters, digits, `_` or `-`; unique in the company.
+          pattern: ^[A-Za-z0-9_-]{1,30}$
+        name_ar:
+          type: string
+          description: 1–200 characters.
+        name_en:
+          type: string
+          description: 1–200 characters.
+        sort_order:
+          type: integer
+          format: int32
+          description: The place on the company's ladder, 1–999 (lower first); ties by Arabic name.
+          maximum: 999
+          minimum: 1
+        active:
+          type: boolean
+          description: "false = switched off: kept on the files that have it, not offered for new ones."
+      additionalProperties: false
+    GradeList:
+      type: object
+      description: "Every grade of the company, in the company's order (`sort_order`, then Arabic name)."
+      required:
+        - items
+        - limited
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Grade"
+        limited:
+          type: boolean
+          description: "True when the reader may read only some employees: counts cover only those."
     # --- approvals (T-0113) ---
     ApprovalRequest:
       type: "object"

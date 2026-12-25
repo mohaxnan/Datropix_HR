@@ -97,6 +97,9 @@ pub struct Tenant {
     pub time_device: Uuid,
     /// T-0252 S1: an annual leave entitlement, held by the tenant's employee (entitlement FK probes).
     pub leave_entitlement: Uuid,
+    /// T-0249 S1: a business unit (managed by the tenant's employee) and a grade (catalogue FK probes).
+    pub business_unit: Uuid,
+    pub grade: Uuid,
     /// A user who is a member of this tenant only.
     pub only_user: Uuid,
 }
@@ -558,6 +561,8 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
         objection: Uuid::nil(),
         time_device: Uuid::nil(),
         leave_entitlement: Uuid::nil(),
+        business_unit: Uuid::nil(),
+        grade: Uuid::nil(),
         only_user: Uuid::nil(),
     };
     for code in DEFAULT_ROLES {
@@ -876,6 +881,25 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .fetch_one(&mut *tx)
     .await
     .expect("employment change");
+    // T-0249 S1: a business unit managed by the employee, and a grade.
+    tenant.business_unit = sqlx::query_scalar(
+        "INSERT INTO business_units (tenant_id, name_ar, name_en, manager_employee_id) \
+         VALUES ($1, 'وحدة عمل', $2, $3) RETURNING id",
+    )
+    .bind(id)
+    .bind(&tenant.marker)
+    .bind(tenant.employee)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("business unit");
+    tenant.grade = sqlx::query_scalar(
+        "INSERT INTO grades (tenant_id, name_ar, name_en, sort_order) VALUES ($1, 'درجة', $2, 1) RETURNING id",
+    )
+    .bind(id)
+    .bind(&tenant.marker)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("grade");
     // T-0242: a punch of the tenant's employee and a location group naming the work location.
     tenant.time_punch = sqlx::query_scalar(
         "INSERT INTO time_punches (tenant_id, employee_id, punched_at, direction, source) \

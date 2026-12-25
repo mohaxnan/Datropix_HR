@@ -884,6 +884,8 @@ fn same(now: &Employee) -> EmployeeInput {
         position_id: None,
         manager_id: None,
         work_location_id: None,
+        business_unit_id: None,
+        grade_id: None,
     }
 }
 

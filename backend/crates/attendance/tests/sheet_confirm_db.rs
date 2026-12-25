@@ -1152,6 +1152,8 @@ async fn hired_on(w: &World, employee: Uuid, day: NaiveDate) {
         position_id: None,
         manager_id: None,
         work_location_id: None,
+        business_unit_id: None,
+        grade_id: None,
     };
     people::employees::update(&ctx, &RequestMeta::default(), employee, &input, &dates(w))
         .await

@@ -30,6 +30,7 @@ pub mod payroll_month;
 pub mod payroll_open;
 pub mod payroll_payments;
 pub mod people;
+pub mod people_catalogues;
 pub mod people_chart;
 pub mod people_fields;
 pub mod people_file;
@@ -303,6 +304,23 @@ fn people_field_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppStat
         .routes(routes!(
             people_fields::get_employee_custom_fields,
             people_fields::update_employee_custom_fields
+        ))
+        // T-0249 S1: the company's business units and grades.
+        .routes(routes!(
+            people_catalogues::list_business_units,
+            people_catalogues::create_business_unit
+        ))
+        .routes(routes!(
+            people_catalogues::update_business_unit,
+            people_catalogues::delete_business_unit
+        ))
+        .routes(routes!(
+            people_catalogues::list_grades,
+            people_catalogues::create_grade
+        ))
+        .routes(routes!(
+            people_catalogues::update_grade,
+            people_catalogues::delete_grade
         ))
 }
 
