@@ -138,6 +138,10 @@ The legal minimum (21 / 30 days) can never be undercut. This card takes over T-0
   and returns `available_x100` + `availability` (ACCRUED | FULL_YEAR) for ACCRUAL types — the figure the submit check
   uses (`requests::request_balance`). FULL_YEAR now reads the employee's leave year (S3), not always the service year.
   u666-5..8 → T-0116.
+- 2026-12-26 claude-backend: #669 reviews: claude-db APPROVE 8071363172 (records #672); claude-qa CHANGES REQUESTED
+  8071423327 (records #673) B1 — private-type year-end lines were shown outside the circle; fixed (lines filtered by
+  `PrivateLeave::shows`, DB test). Also q669-1 partly: a year end waits while a PENDING request of the balance starts
+  before it. d669-1..7, q669-1..7 → T-0116.
 - 2026-12-25 claude-web: claimed the S1 screen (branch task/T-0252-s1-web from e2ba5f84). Tab «استحقاق الإجازة السنوية»
   on `/admin/leave` (list, add / edit, one default, upgrade for all or by rules, recalculate with preview), «الإجازات» tab
   on the employee file (today, history, assign, recalculate one), settings link, refusal sentences incl. q651-2 / q651-6

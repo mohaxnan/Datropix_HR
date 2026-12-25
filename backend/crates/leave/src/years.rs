@@ -34,6 +34,7 @@ use tenancy::settings::{AnnualYearEnd, BalanceYearSetting, CompanySettings};
 use uuid::Uuid;
 
 use crate::law::{BalanceRule, BalanceYear, YearEndRule};
+use crate::privacy::PrivateLeave;
 use crate::types::current_versions;
 use crate::{LEAVE_MANAGE, LEAVE_READ, Leave, ensure_setup, query_failed, require_on_employee};
 
@@ -246,7 +247,7 @@ pub async fn of_employee(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     let employee = require_on_employee(&mut tx, caller, LEAVE_READ, employee_id).await?;
-    let view = view_of(&mut tx, &employee, today).await?;
+    let view = view_of(&mut tx, caller, &employee, today).await?;
     tx.commit().await?;
     Ok(view)
 }
@@ -326,7 +327,7 @@ pub async fn set_own(
         },
     )
     .await?;
-    let view = view_of(&mut tx, &employee, today).await?;
+    let view = view_of(&mut tx, caller, &employee, today).await?;
     tx.commit().await?;
     Ok(view)
 }
@@ -341,14 +342,26 @@ fn year_columns(year: BalanceYear) -> (&'static str, Option<i16>, Option<i16>) {
     }
 }
 
-/// The year of `employee` on `today` (after his written year ends, as the balance counts) and his lines.
+/// The year of `employee` on `today` (after his written year ends, as the balance counts) and his lines: none of a
+/// private type for a reader outside its circle (T-0247 B10, as the balance list; review q669 B1).
 async fn view_of(
     tx: &mut TenantTx,
+    caller: &Caller<'_>,
     employee: &EmployeeFacts,
     today: NaiveDate,
 ) -> Result<EmployeeBalanceYear, AppError> {
     let policy = policy_of(tx, &[employee.id]).await?;
-    let lines = lines_of(tx, employee.id).await?;
+    let all = lines_of(tx, employee.id).await?;
+    let mut private = PrivateLeave::load(tx).await?;
+    let mut lines = Vec::with_capacity(all.len());
+    for line in all {
+        if private
+            .shows(tx, caller, employee.id, &line.leave_type_code)
+            .await?
+        {
+            lines.push(line);
+        }
+    }
     let year = policy.year_of(employee.id);
     let last_written = lines
         .iter()
@@ -439,7 +452,9 @@ pub(crate) async fn ensure_schedule(tx: &mut TenantTx) -> Result<(), AppError> {
 }
 
 /// Writes every passed year end of every ACCRUAL balance that has no line yet, up to `today`: employees employed now
-/// or who left within a year. Idempotent (one line per balance and year end). Returns the lines written.
+/// or who left within a year. Idempotent (one line per balance and year end). A year end with a PENDING request of the
+/// balance starting before it waits until that request is decided (a line is final; review q669-1). Returns the lines
+/// written.
 pub async fn record_year_ends(tx: &mut TenantTx, today: NaiveDate) -> Result<usize, AppError> {
     let types: Vec<_> = current_versions(tx, today)
         .await?

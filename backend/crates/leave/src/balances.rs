@@ -435,9 +435,10 @@ pub(crate) async fn year_ends_due(
         .into_iter()
         .map(|(employee, code, adjustment, used)| ((employee, code), (adjustment, used)))
         .collect();
-    let approved: Vec<(Uuid, String, NaiveDate, i32)> = sqlx::query_as(
-        "SELECT employee_id, leave_type_code, start_date, days FROM leave_requests \
-         WHERE tenant_id = $1 AND employee_id = ANY($2) AND leave_type_code = ANY($3) AND status = 'APPROVED'",
+    let requests: Vec<(Uuid, String, String, NaiveDate, i32)> = sqlx::query_as(
+        "SELECT employee_id, leave_type_code, status, start_date, days FROM leave_requests \
+         WHERE tenant_id = $1 AND employee_id = ANY($2) AND leave_type_code = ANY($3) \
+           AND status IN ('APPROVED', 'PENDING')",
     )
     .bind(tenant)
     .bind(&ids)
@@ -446,11 +447,19 @@ pub(crate) async fn year_ends_due(
     .await
     .map_err(query_failed("read approved leave"))?;
     let mut by_key: HashMap<(Uuid, String), Vec<(NaiveDate, i64)>> = HashMap::new();
-    for (employee, code, start, days) in approved {
-        by_key
-            .entry((employee, code))
-            .or_default()
-            .push((start, i64::from(days)));
+    // The earliest start of a PENDING request per balance: a year end after it is not written yet (a line is final,
+    // and the request may still be approved and count in that year; review q669-1).
+    let mut first_pending: HashMap<(Uuid, String), NaiveDate> = HashMap::new();
+    for (employee, code, status, start, days) in requests {
+        if status == "PENDING" {
+            let first = first_pending.entry((employee, code)).or_insert(start);
+            *first = (*first).min(start);
+        } else {
+            by_key
+                .entry((employee, code))
+                .or_default()
+                .push((start, i64::from(days)));
+        }
     }
     let held = if types.iter().any(|t| t.code == ANNUAL_TYPE_CODE) {
         crate::entitlements::held_of(tx, &ids).await?
@@ -481,6 +490,12 @@ pub(crate) async fn year_ends_due(
                 by_key.get(&key).unwrap_or(&none),
                 &policy,
             ) {
+                let waits = first_pending
+                    .get(&key)
+                    .is_some_and(|first| *first < end.date);
+                if waits {
+                    break;
+                }
                 if !recorded.contains_key(&end.date) {
                     due.push(DueYearEnd {
                         employee_id: employee.id,

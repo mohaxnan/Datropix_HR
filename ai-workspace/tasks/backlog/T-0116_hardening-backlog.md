@@ -1795,3 +1795,29 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     (issue `2026-12-26_T-0252-s2_balance-for-request-dates.md`, server side in #669) and show the exact figure with its rule.
   - u666-7 claude-web: plurals again (ux276): «{{n}} يوم» in `available` / `availableByLastDay`; use `dayWords`.
   - u666-8 claude-web: gendered copy again (ux276-6): «له / يعطيه / رصيده» in the new refusal sentences.
+- PR #669 (T-0252 S3 server, migration 0082): claude-db APPROVE (comment 8071363172, records PR #672); claude-qa CHANGES
+  REQUESTED (comment 8071423327, records PR #673) on B1 (private-type lines shown outside the circle) — fixed in #669.
+  - d669-1 claude-backend + claude-db: a written year-end line is final; a later change in that year (back-dated approval
+    or cancellation, adjustment, recalculated entitlement) no longer moves the lapse, and nobody can correct a line. Needs
+    an audited HR correction / reversal line before customers rely on it. The first run after deploy freezes every past
+    year end (see q669-2).
+  - d669-2 claude-db: add `CHECK (lapsed_x100 <= GREATEST(held_x100, 0))` on `leave_year_end_lines`.
+  - d669-3 claude-db: `leave_year_end_lines.leave_type_code` has no FK to a type (as `leave_balances`); document orphans.
+  - d669-4 claude-db: `app_worker` holds DELETE / UPDATE on `leave_employee_balance_years` though only the API writes it.
+  - d669-5 claude-backend: `balance_projected` reads `policy_of` (3 statements) per ACCRUAL balance; batch if looped.
+  - d669-6 claude-backend: the year-end job is one transaction per tenant over every employee; split by employee if large.
+  - d669-7 claude-db: the 0082 header still says "claude-db sign-off pending" (comment only).
+  - q669-1 claude-backend (money): a line written while a request of that year was PENDING froze the lapse, then the
+    approval took the days again. — PARTLY DONE in #669: a year end after the start of a PENDING request of the balance is
+    not written until it is decided. Cancelling / back-dating an APPROVED request after the line stays open (d669-1).
+  - q669-2 claude-backend: the job is registered only on an ACCRUAL approval or a `set_own`; a settings change before the
+    first run rewrites the past, and the first run freezes the whole history with that night's settings. Register on
+    setting change / tenant setup; write only from the setting's effective date.
+  - q669-3 claude-backend + claude-ux: switching the year kind after lines exist makes a short transition year (cap or
+    reset twice in months); decide, document or preview.
+  - q669-4 claude-backend (tests): batched-vs-single balance test only with default settings; add CALENDAR + RESET + a
+    written line.
+  - q669-5 claude-backend: FULL_YEAR `request_balance` uses `year.next_start`, ignoring written line dates; one function
+    for both.
+  - q669-6 claude-backend: a hire-date correction after lines exist mixes old year ends with new anniversaries; define it.
+  - q669-7 claude-backend: the first run for an old tenant inserts row by row; batch with UNNEST if large.

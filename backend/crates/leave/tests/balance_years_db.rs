@@ -8,7 +8,10 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use access::testing::{member, member_with_role, tenant_with_roles};
-use access::{Caller, DataScope, DefaultRole, Principal, Registry, RoleAccess};
+use access::{
+    AccessControl, Caller, DataScope, DefaultRole, Grants, GrantsFuture, Permission, Principal,
+    Registry, RoleAccess,
+};
 use audit::RequestMeta;
 use chrono::{NaiveDate, TimeZone, Utc};
 use db::testing::TestDb;
@@ -16,6 +19,7 @@ use kernel::{AppError, CivilDate, ErrorCode, FakeClock, TenantContext};
 use leave::Leave;
 use leave::balances::LeaveBalance;
 use leave::law::{self, Accrual, BalanceYear, RateSchedule};
+use leave::requests::LeaveRequestInput;
 use leave::years::{EmployeeBalanceYearInput, LeaveYearEndRule};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -29,6 +33,25 @@ const REGISTRY: Registry = Registry::new(&[
     people::PERMISSIONS,
     leave::PERMISSIONS,
 ]);
+
+/// The default roles without `leave.paper.open`: outside the circle of a private type (T-0247).
+struct WithoutPaper;
+
+impl AccessControl for WithoutPaper {
+    fn grants<'a>(
+        &'a self,
+        tx: &'a mut db::TenantTx,
+        principal: &'a Principal,
+        permission: Permission,
+    ) -> GrantsFuture<'a> {
+        if permission == leave::PAPER_OPEN {
+            return Box::pin(async { Ok(Grants::none()) });
+        }
+        ACCESS.grants(tx, principal, permission)
+    }
+}
+
+static WITHOUT_PAPER: WithoutPaper = WithoutPaper;
 
 struct World {
     db: TestDb,
@@ -495,4 +518,67 @@ async fn the_day_count_gives_the_balance_the_request_is_checked_against() {
     .await
     .unwrap_err();
     assert_eq!(error.code, ErrorCode::NotFound);
+}
+
+#[tokio::test]
+async fn a_year_end_waits_for_a_pending_request_and_private_lines_stay_in_their_circle() {
+    let w = world().await;
+    set(&w, "leave.balance_year", "string", json!("CALENDAR")).await;
+    set(&w, "leave.annual_carry_over_max_days", "integer", json!(5)).await;
+    // A request over the 2027-01-01 year end, still PENDING when the job runs on 2027-01-02.
+    leave::requests::submit(
+        &w.leave,
+        &caller(&w.hr),
+        &RequestMeta::default(),
+        &LeaveRequestInput {
+            employee_id: Some(w.joiner),
+            leave_type_code: "annual".into(),
+            start_date: CivilDate::from_ymd(2026, 12, 28).unwrap(),
+            end_date: CivilDate::from_ymd(2027, 1, 5).unwrap(),
+            note: None,
+            paper_file_ids: Vec::new(),
+            event_date: None,
+        },
+    )
+    .await
+    .unwrap();
+    record(&w, day(2027, 1, 2)).await;
+    let annual_lines = |view: &leave::years::EmployeeBalanceYear| {
+        view.lines
+            .iter()
+            .filter(|line| line.leave_type_code == "annual")
+            .map(|line| line.year_end)
+            .collect::<Vec<_>>()
+    };
+    let view = leave::years::of_employee(&w.leave, &caller(&w.hr), w.joiner)
+        .await
+        .unwrap();
+    // 2025-01-01 and 2026-01-01 are written; 2027-01-01 waits for the decision.
+    assert_eq!(
+        annual_lines(&view),
+        [
+            CivilDate::from_ymd(2026, 1, 1).unwrap(),
+            CivilDate::from_ymd(2025, 1, 1).unwrap()
+        ]
+    );
+
+    // With annual made private, a reader without `leave.paper.open` sees none of its lines.
+    let admin = w.db.admin_pool().await;
+    sqlx::query("UPDATE leave_types SET private = true WHERE tenant_id = $1 AND code = 'annual'")
+        .bind(w.tenant.tenant_id.as_uuid())
+        .execute(&admin)
+        .await
+        .unwrap();
+    let outside = Caller {
+        principal: w.hr,
+        access: &WITHOUT_PAPER,
+    };
+    let view = leave::years::of_employee(&w.leave, &outside, w.joiner)
+        .await
+        .unwrap();
+    assert!(annual_lines(&view).is_empty());
+    let view = leave::years::of_employee(&w.leave, &caller(&w.hr), w.joiner)
+        .await
+        .unwrap();
+    assert_eq!(annual_lines(&view).len(), 2);
 }
