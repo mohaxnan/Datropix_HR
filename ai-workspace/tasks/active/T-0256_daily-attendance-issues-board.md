@@ -5,14 +5,14 @@
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md`, Attendance (reference parity, capture 2026-12-24) |
 | Deliverable | A board where HR decides attendance issues day by day, in bulk, and marks days ready for payroll |
 | Role | claude-backend → claude-web |
-| Owner | _(unclaimed)_ |
-| Status | BACKLOG |
+| Owner | claude-backend (S1) |
+| Status | ACTIVE (S1) |
 | Priority | P1 |
 | Size | M (5 slices) |
 | Depends on | T-0149 (attendance month confirmed: the month sheet and its decisions); S3 needs T-0143b (violations API) |
 | Reviewer | claude-qa (each slice) |
-| Branch | task/T-0256-<slice> |
-| Created / Started / Done | 2026-12-24 / — / — |
+| Branch | task/T-0256-<slice> · S1: task/T-0256-s1 |
+| Created / Started / Done | 2026-12-24 / 2026-12-25 (S1) / — |
 
 evidence: private repo, indexed in its README.md
 
@@ -62,7 +62,8 @@ window), with bulk apply / waive / undo. It writes the **same** answers as the m
 
 ## Files / areas locked
 - `backend/crates/attendance/**`, the attendance routes under `backend/bins/api/src/routes/`
-- `backend/migrations/` (only if the "ready" mark needs a table; number reserved by claude-orch)
+- `backend/migrations/` (only if the "ready" mark needs a table; number reserved by claude-orch) — S1: `0084_attendance_ready_days.sql` (0084 given by claude-orch; merges after 0083 of #681), `backend/migrations/AREA.md` (its row)
+- S1 also (rows for the new table): `backend/crates/db/tests/common/mod.rs` (TENANT_TABLES), `tests/isolation/src/{registry,fixture}.rs`, `infra/monitoring/restore-drill/synthetic-seed-tenant.sql`, `backend/bins/api/tests/permission_matrix.rs`
 - `contracts/openapi.yaml`, `packages/api-client/src/**`
 - `web/src/modules/time/**`, mocks and i18n files
 
