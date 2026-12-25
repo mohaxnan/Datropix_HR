@@ -246,7 +246,7 @@ fn people_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             people::update_position,
             people::delete_position
         ))
-        .routes(routes!(leave::list_leave_types))
+        .routes(routes!(leave::list_leave_types, leave::create_leave_type))
         .routes(routes!(leave::create_leave_type_version))
         .routes(routes!(leave::list_holidays, leave::create_holiday))
         .routes(routes!(leave::delete_holiday))

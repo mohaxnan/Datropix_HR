@@ -4054,6 +4054,18 @@ fn leave_cases(fixture: &Fixture) -> Vec<Case> {
         ),
         case(
             "POST",
+            "/v1/leave/types",
+            "/v1/leave/types".into(),
+            Some(json!({
+                "code": "co_matrix_day", "name_ar": "يوم المنشأة", "name_en": "Company day off",
+                "effective_from": "2027-01-01", "day_count": "CALENDAR", "pay_bp": 10000, "max_days": 1,
+                "once_per_employment": false, "min_service_days": 0, "event_rule": "NONE", "private": false,
+                "self_service": true
+            })),
+            ADMINS,
+        ),
+        case(
+            "POST",
             "/v1/leave/types/{leave_type_code}/versions",
             "/v1/leave/types/annual/versions".into(),
             Some(version),

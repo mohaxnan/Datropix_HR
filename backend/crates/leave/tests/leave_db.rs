@@ -1369,6 +1369,7 @@ async fn a_medical_paper_is_required_and_its_manager_sees_only_that_it_is_there(
         min_notice_days: None,
         law_ref: None,
         max_days_per_year: None,
+        audience: None,
     };
     let hr = caller(&w.hr);
     let error = leave::types::create_version(&w.leave, &hr, &meta, "sick", &version(Some(367)))
@@ -1834,6 +1835,7 @@ async fn paternity_keeps_its_window_and_a_statutory_type_is_not_lowered() {
         min_notice_days: None,
         law_ref: None,
         max_days_per_year: None,
+        audience: None,
     };
     let error =
         leave::types::create_version(&w.leave, &hr, &meta, "bereavement_sibling", &version(2))
@@ -2201,6 +2203,7 @@ async fn version_input(
         min_notice_days: None,
         law_ref: None,
         max_days_per_year: None,
+        audience: None,
     }
 }
 
@@ -2423,4 +2426,302 @@ async fn a_later_version_made_before_t0178_gets_the_event_rules() {
         later("bereavement", "2031-01-01").await,
         ("REQUIRED".to_owned(), 0, None)
     );
+}
+
+/// A company type as T-0248 R10 makes it: one day off at full pay, 2 days per request at most.
+fn company_type(
+    code: &str,
+    audience: Option<approvals::audience::Audience>,
+) -> leave::types::LeaveTypeCreateInput {
+    leave::types::LeaveTypeCreateInput {
+        code: code.into(),
+        name_ar: "يوم المنشأة".into(),
+        name_en: "Company day off".into(),
+        effective_from: date(2026, 1, 1),
+        day_count: leave::law::DayCount::Calendar,
+        pay_bp: leave::law::FULL_PAY_BP,
+        max_days: Some(2),
+        max_days_per_year: None,
+        once_per_employment: false,
+        min_service_days: 0,
+        event_rule: leave::law::EventRule::None,
+        paper_after_days: None,
+        private: false,
+        self_service: true,
+        audience,
+    }
+}
+
+/// T-0248 S2 part 2 (R10, R11): HR makes the company's own type; only its audience may ask for it (by org unit, by
+/// group, self and on behalf alike) and sees it in `requestable_types`; a group an audience names is in use and is
+/// not deleted; a stopped type's PENDING request is still decided; another company does not find the code.
+#[tokio::test]
+async fn company_types_are_made_by_hr_and_asked_for_only_by_their_audience() {
+    use approvals::audience::Audience;
+    let w = world().await;
+    let meta = RequestMeta::default();
+    let hr = caller(&w.hr);
+    let t = *w.tenant.tenant_id.as_uuid();
+    let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap();
+    let unit: Uuid = sqlx::query_scalar(
+        "INSERT INTO org_units (tenant_id, name_ar, name_en) VALUES ($1, 'المستودع', 'Warehouse') RETURNING id",
+    )
+    .bind(t)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE employees SET org_unit_id = $3 WHERE tenant_id = $1 AND id = $2")
+        .bind(t)
+        .bind(w.staff_employee)
+        .bind(unit)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    // The code and the pay of a company type.
+    let error = leave::types::create_type(&w.leave, &hr, &meta, &company_type("day_off", None))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        field_codes(&error),
+        [("code".to_owned(), "INVALID_VALUE".to_owned())]
+    );
+    let mut half = company_type("co_half", None);
+    half.pay_bp = 5_000;
+    let error = leave::types::create_type(&w.leave, &hr, &meta, &half)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        field_codes(&error),
+        [("pay_bp".to_owned(), "INVALID_VALUE".to_owned())]
+    );
+    let error = leave::types::create_type(
+        &w.leave,
+        &caller(&w.staff),
+        &meta,
+        &company_type("co_mine", None),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+
+    // By org unit: the warehouse only.
+    let warehouse = Audience {
+        org_unit_ids: vec![unit],
+        ..Audience::default()
+    };
+    let created = leave::types::create_type(
+        &w.leave,
+        &hr,
+        &meta,
+        &company_type("co_unit_day", Some(warehouse.clone())),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        (
+            created.origin,
+            created.balance_rule,
+            created.floor.is_none()
+        ),
+        (
+            leave::law::LeaveOrigin::Company,
+            leave::law::BalanceRule::None,
+            true
+        )
+    );
+    assert_eq!(created.audience, Some(warehouse));
+    let error = leave::types::create_type(&w.leave, &hr, &meta, &company_type("co_unit_day", None))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        (error.code, field_codes(&error)),
+        (
+            ErrorCode::Conflict,
+            vec![("code".to_owned(), "DUPLICATE".to_owned())]
+        )
+    );
+    let requestable = |who: &Principal| {
+        let who = *who;
+        let leave = w.leave.clone();
+        async move {
+            leave::requests::me(&leave, &caller(&who))
+                .await
+                .unwrap()
+                .requestable_types
+                .into_iter()
+                .map(|one| one.code)
+                .collect::<Vec<_>>()
+        }
+    };
+    assert!(
+        requestable(&w.staff)
+            .await
+            .contains(&"co_unit_day".to_owned())
+    );
+    assert!(
+        !requestable(&w.manager)
+            .await
+            .contains(&"co_unit_day".to_owned())
+    );
+    let day = |code: &str, employee: Option<Uuid>, d: u32| {
+        input(employee, code, date(2026, 12, d), date(2026, 12, d))
+    };
+    let pending = leave::requests::submit(
+        &w.leave,
+        &caller(&w.staff),
+        &meta,
+        &day("co_unit_day", None, 20),
+    )
+    .await
+    .unwrap();
+    let not_eligible = vec![("leave_type_code".to_owned(), "NOT_ELIGIBLE".to_owned())];
+    let error = leave::requests::submit(
+        &w.leave,
+        &caller(&w.manager),
+        &meta,
+        &day("co_unit_day", None, 20),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(field_codes(&error), not_eligible);
+    let error = leave::requests::submit(
+        &w.leave,
+        &hr,
+        &meta,
+        &day("co_unit_day", Some(w.manager_employee), 20),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(field_codes(&error), not_eligible, "on behalf alike");
+
+    // By group: a list holding the new hire only.
+    let owner = caller(&w.owner);
+    let people_ctx = people::Ctx {
+        database: &w.leave.database,
+        keyring: None,
+        caller: &owner,
+    };
+    let group = people::groups::create(
+        &people_ctx,
+        &meta,
+        &people::groups::GroupInput {
+            name_ar: "قائمة".into(),
+            name_en: "List".into(),
+            description: None,
+            kind: people::groups::GroupKind::Static,
+            rules: people::groups::rules::GroupRules::default(),
+            people: vec![people::groups::NamedPersonInput {
+                employee_id: w.newbie_employee,
+                mode: people::groups::rules::NamedMode::Include,
+            }],
+            manager_employee_id: None,
+            extra_manager_ids: Vec::new(),
+        },
+    )
+    .await
+    .unwrap();
+    let unknown = Audience {
+        group_ids: vec![Uuid::now_v7()],
+        ..Audience::default()
+    };
+    let error = leave::types::create_type(
+        &w.leave,
+        &hr,
+        &meta,
+        &company_type("co_group_day", Some(unknown)),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        field_codes(&error),
+        [("audience.group_ids[0]".to_owned(), "NOT_FOUND".to_owned())]
+    );
+    let listed = Audience {
+        group_ids: vec![group.id],
+        ..Audience::default()
+    };
+    leave::types::create_type(
+        &w.leave,
+        &hr,
+        &meta,
+        &company_type("co_group_day", Some(listed.clone())),
+    )
+    .await
+    .unwrap();
+    leave::requests::submit(
+        &w.leave,
+        &hr,
+        &meta,
+        &day("co_group_day", Some(w.newbie_employee), 22),
+    )
+    .await
+    .unwrap();
+    let error = leave::requests::submit(
+        &w.leave,
+        &hr,
+        &meta,
+        &day("co_group_day", Some(w.staff_employee), 22),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(field_codes(&error), not_eligible);
+    // The group is in use: listed, and not deleted.
+    people::groups::uses::register(Arc::new(leave::audience::LeaveTypeGroupUses));
+    let uses = people::groups::list_uses(&people_ctx, group.id)
+        .await
+        .unwrap()
+        .items;
+    assert!(
+        uses.iter().any(
+            |one| one.kind == people::groups::uses::GroupUseKind::LeaveTypeAudience
+                && one.code.as_deref() == Some("co_group_day")
+        ),
+        "{uses:?}"
+    );
+    let error = people::groups::delete(&people_ctx, &meta, group.id, group.version)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Conflict);
+
+    // A statutory type takes no audience.
+    let mut statutory = version_input(&w, "marriage", date(2027, 1, 1)).await;
+    statutory.audience = Some(Some(listed));
+    let error = leave::types::create_version(&w.leave, &hr, &meta, "marriage", &statutory)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        field_codes(&error),
+        [("audience".to_owned(), "NOT_ALLOWED".to_owned())]
+    );
+
+    // Stopped from the 21st (a new version, never a delete): the PENDING request of the 20th is still decided.
+    let mut stop = version_input(&w, "co_unit_day", date(2026, 12, 21)).await;
+    stop.enabled = false;
+    let stopped = leave::types::create_version(&w.leave, &hr, &meta, "co_unit_day", &stop)
+        .await
+        .unwrap();
+    assert!(!stopped.enabled);
+    decide(&w, &w.manager, &pending, Decision::Approve).await;
+    decide(&w, &w.hr, &pending, Decision::Approve).await;
+    drain(&w).await;
+    assert_eq!(reload(&w, &pending).await.status, LeaveStatus::Approved);
+
+    // Another company does not find the code.
+    let other = tenant_with_roles(w.db.migrator(), w.db.app_user(), &REGISTRY).await;
+    let other_hr = member_with_role(
+        w.db.migrator(),
+        w.db.app_user(),
+        other,
+        DefaultRole::HrAdmin,
+    )
+    .await;
+    let error =
+        leave::types::create_version(&w.leave, &caller(&other_hr), &meta, "co_unit_day", &stop)
+            .await
+            .unwrap_err();
+    assert_eq!(error.code, ErrorCode::NotFound);
 }

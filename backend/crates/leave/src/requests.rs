@@ -289,6 +289,12 @@ pub async fn submit(
             return Err(access::AccessDenied.into());
         }
     }
+    // R11 (T-0248): who may ask for a company type, for herself and on her behalf alike.
+    if let Some(audience) = &leave_type.audience
+        && !crate::audience::admits(leave, &mut tx, audience, employee.id, leave.today()).await?
+    {
+        return Err(invalid("leave_type_code", "NOT_ELIGIBLE"));
+    }
     check_employment(&employee, &leave_type, start, end)?;
     if !on_behalf
         && !leave_type.self_service
@@ -862,19 +868,24 @@ pub async fn me(leave: &Leave, caller: &Caller<'_>) -> Result<MyLeave, AppError>
     if let Some(employee) = employee {
         ensure_setup(&mut tx).await?;
         let today = leave.today();
-        requestable_types = current_versions(&mut tx, today)
-            .await?
-            .into_iter()
-            .filter(|one| requestable(&employee, one, today))
-            .map(|one| RequestableLeaveType {
+        for one in current_versions(&mut tx, today).await? {
+            if !requestable(&employee, &one, today) {
+                continue;
+            }
+            if let Some(audience) = &one.audience
+                && !crate::audience::admits(leave, &mut tx, audience, employee.id, today).await?
+            {
+                continue;
+            }
+            requestable_types.push(RequestableLeaveType {
                 code: one.code,
                 name_ar: one.name_ar,
                 name_en: one.name_en,
                 event_rule: one.event_rule,
                 day_count: one.day_count,
                 law_ref: one.law_ref,
-            })
-            .collect();
+            });
+        }
     }
     tx.commit().await?;
     Ok(MyLeave {

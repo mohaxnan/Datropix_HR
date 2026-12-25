@@ -3,6 +3,7 @@
 //! start date and keeps a reference to it.
 
 use access::Caller;
+use approvals::audience::Audience;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::NaiveDate;
 use db::TenantTx;
@@ -18,6 +19,8 @@ use crate::{
 };
 
 pub const TYPE_VERSION_CREATE: Action = Action::new("leave.type.version_create");
+/// A company's own leave type made (T-0248 R10).
+pub const TYPE_CREATE: Action = Action::new("leave.type.create");
 /// The detail code of a value below the statutory floor (T-0178 R9).
 pub const BELOW_STATUTORY_MINIMUM: &str = "BELOW_STATUTORY_MINIMUM";
 
@@ -26,7 +29,7 @@ macro_rules! type_columns {
         "id, code, effective_from, name_ar, name_en, enabled, balance_rule, day_count, annual_days, \
          annual_days_after, threshold_years, pay_tiers, pay_bp, min_days, max_days, once_per_employment, \
          min_service_days, gender, paper_after_days, origin, event_rule, event_window_days, self_service, private, \
-         min_notice_days, law_ref, max_days_per_year"
+         min_notice_days, law_ref, max_days_per_year, audience"
     };
 }
 
@@ -100,6 +103,10 @@ pub struct LeaveType {
     /// `unpaid` may have one (T-0248). Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub max_days_per_year: Option<i32>,
+    /// Who may ask for a company type (R11): null = every active employee. Always null for a statutory type (the law
+    /// says who may take it). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub audience: Option<Audience>,
     /// The law's minimum of a statutory type: a new version below it is refused with `BELOW_STATUTORY_MINIMUM` on the
     /// field. Null for a company type.
     #[cfg_attr(feature = "openapi", schema(required = false))]
@@ -239,6 +246,47 @@ pub struct LeaveTypeVersionInput {
     #[cfg_attr(feature = "openapi", schema(value_type = Option<i32>))]
     #[serde(default, deserialize_with = "present")]
     pub max_days_per_year: Option<Option<i32>>,
+    /// Who may ask for a company type; null = every active employee. Omit = as the version before. A statutory type:
+    /// 400 `audience` NOT_ALLOWED. 400 `audience.<field>` for a bad rule, NOT_FOUND for an unknown role or group (T-0248).
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<Audience>))]
+    #[serde(default, deserialize_with = "present")]
+    pub audience: Option<Option<Audience>>,
+}
+
+/// A company's own leave type (T-0248 R10): version 1 from `effective_from`, origin COMPANY, no balance (per request
+/// and per year limits only). Later changes are new versions (`POST /v1/leave/types/{code}/versions`); a type stops
+/// with `enabled` false and is never deleted.
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct LeaveTypeCreateInput {
+    /// `co_` and then 1–27 of `a-z`, `0-9`, `_`. 409 DUPLICATE when the company has the code already.
+    pub code: String,
+    pub name_ar: String,
+    pub name_en: String,
+    pub effective_from: CivilDate,
+    pub day_count: DayCount,
+    /// 10000 = full pay, 0 = unpaid (no partial pay).
+    pub pay_bp: i32,
+    /// 1–366 counted days per request; null = no limit.
+    #[serde(default)]
+    pub max_days: Option<i32>,
+    /// 1–366 counted days per calendar year; null = no limit.
+    #[serde(default)]
+    pub max_days_per_year: Option<i32>,
+    pub once_per_employment: bool,
+    /// 0–36600.
+    pub min_service_days: i32,
+    pub event_rule: EventRule,
+    /// 0–366: a paper must come with a request of more counted days than this (0 = always); null = never.
+    #[serde(default)]
+    pub paper_after_days: Option<i32>,
+    pub private: bool,
+    /// false = only HR records it, on behalf of the employee.
+    pub self_service: bool,
+    /// Who may ask for it; null = every active employee.
+    #[serde(default)]
+    pub audience: Option<Audience>,
 }
 
 /// A field that is present (`Some`), with its value or null.
@@ -258,6 +306,12 @@ struct Kept {
     min_notice_days: i32,
     law_ref: Option<String>,
     max_days_per_year: Option<i32>,
+    audience: Option<Audience>,
+}
+
+/// An audience that admits everyone is stored as none.
+fn narrowing(audience: Option<&Audience>) -> Option<Audience> {
+    audience.filter(|one| !one.is_everyone()).cloned()
 }
 
 impl Kept {
@@ -274,6 +328,10 @@ impl Kept {
                 None => before.law_ref.clone(),
             },
             max_days_per_year: input.max_days_per_year.unwrap_or(before.max_days_per_year),
+            audience: match &input.audience {
+                Some(sent) => narrowing(sent.as_ref()),
+                None => before.audience.clone(),
+            },
         }
     }
 }
@@ -312,6 +370,7 @@ async fn ask_for_the_paper_rule(
 /// Needs `leave.manage` (company-wide). 404 for an unknown code; 409 when a version with the same
 /// `effective_from` exists; 400 `BELOW_STATUTORY_MINIMUM` on every field of a statutory type that gives less than the
 /// law (T-0178 R9, [`law::below_floor`]). Audited.
+/// A company type (`co_…`) takes new versions the same way, without a floor; its audience is checked when sent.
 pub async fn create_version(
     leave: &Leave,
     caller: &Caller<'_>,
@@ -337,10 +396,147 @@ pub async fn create_version(
     let kept = Kept::of(input, &before);
     validate(input, &kept)?;
     if kept.origin == LeaveOrigin::Statutory {
+        if kept.audience.is_some() {
+            return Err(crate::invalid("audience", "NOT_ALLOWED"));
+        }
         check_floor(code, input, &kept)?;
     }
+    if let Some(audience) = &kept.audience
+        && input.audience.is_some()
+    {
+        crate::audience::check(leave, &mut tx, caller, audience).await?;
+    }
+    let Some(mut created) = insert_version(&mut tx, code, input, &kept).await? else {
+        return Err(AppError {
+            code: ErrorCode::Conflict,
+            message: "A version of this type with the same start date exists.".to_owned(),
+            details: vec![field_error("effective_from", "DUPLICATE")],
+        });
+    };
+    ask_for_the_paper_rule(&mut tx, std::slice::from_mut(&mut created)).await?;
+    record(&mut tx, caller, meta, TYPE_VERSION_CREATE, &created).await?;
+    tx.commit().await?;
+    Ok(created)
+}
+
+/// Needs `leave.manage` (company-wide). A company's own leave type (T-0248 R10): version 1, origin COMPANY, balance
+/// rule NONE, enabled. 400 `code` INVALID_VALUE unless `co_` + 1–27 of `a-z0-9_`; 400 `pay_bp` INVALID_VALUE unless 0
+/// or 10000; the field checks of a version; the audience checks ([`crate::audience::check`]); 409 `code` DUPLICATE when
+/// the company has the code. Audited (`leave.type.create`).
+pub async fn create_type(
+    leave: &Leave,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    input: &LeaveTypeCreateInput,
+) -> Result<LeaveType, AppError> {
+    let mut tx = leave
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, LEAVE_MANAGE).await?;
+    ensure_setup(&mut tx).await?;
+    let mut problems = Vec::new();
+    if !is_company_code(&input.code) {
+        problems.push(field_error("code", "INVALID_VALUE"));
+    }
+    if !matches!(input.pay_bp, 0 | law::FULL_PAY_BP) {
+        problems.push(field_error("pay_bp", "INVALID_VALUE"));
+    }
+    if !problems.is_empty() {
+        return Err(AppError::validation(problems));
+    }
+    let version = LeaveTypeVersionInput {
+        effective_from: input.effective_from,
+        name_ar: input.name_ar.clone(),
+        name_en: input.name_en.clone(),
+        enabled: true,
+        balance_rule: BalanceRule::None,
+        day_count: input.day_count,
+        annual_days: None,
+        annual_days_after: None,
+        threshold_years: None,
+        pay_tiers: None,
+        pay_bp: input.pay_bp,
+        min_days: None,
+        max_days: input.max_days,
+        once_per_employment: input.once_per_employment,
+        min_service_days: input.min_service_days,
+        gender: None,
+        paper_after_days: input.paper_after_days,
+        event_rule: Some(input.event_rule),
+        event_window_days: Some(None),
+        self_service: Some(input.self_service),
+        private: Some(input.private),
+        min_notice_days: Some(0),
+        law_ref: Some(None),
+        max_days_per_year: Some(input.max_days_per_year),
+        audience: Some(input.audience.clone()),
+    };
+    let kept = Kept {
+        origin: LeaveOrigin::Company,
+        event_rule: input.event_rule,
+        event_window_days: None,
+        self_service: input.self_service,
+        private: input.private,
+        min_notice_days: 0,
+        law_ref: None,
+        max_days_per_year: input.max_days_per_year,
+        audience: narrowing(input.audience.as_ref()),
+    };
+    validate(&version, &kept)?;
+    if let Some(audience) = &kept.audience {
+        crate::audience::check(leave, &mut tx, caller, audience).await?;
+    }
+    let taken: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM leave_types WHERE tenant_id = $1 AND code = $2)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(&input.code)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(query_failed("check leave type code"))?;
+    let created = if taken {
+        None
+    } else {
+        insert_version(&mut tx, &input.code, &version, &kept).await?
+    };
+    let Some(created) = created else {
+        return Err(crate::conflict(
+            "The company has a leave type with this code.",
+            "code",
+            "DUPLICATE",
+        ));
+    };
+    record(&mut tx, caller, meta, TYPE_CREATE, &created).await?;
+    tx.commit().await?;
+    Ok(created)
+}
+
+/// `co_` and then 1–27 of `a-z`, `0-9`, `_` (the code of a company type; never a statutory one).
+pub fn is_company_code(code: &str) -> bool {
+    code.strip_prefix("co_").is_some_and(|rest| {
+        (1..=27).contains(&rest.len())
+            && rest
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+    })
+}
+
+/// Inserts a version; `None` when one with the same code and start date exists.
+async fn insert_version(
+    tx: &mut TenantTx,
+    code: &str,
+    input: &LeaveTypeVersionInput,
+    kept: &Kept,
+) -> Result<Option<LeaveType>, AppError> {
     let tiers = input
         .pay_tiers
+        .as_ref()
+        .map(serde_json::to_value)
+        .transpose()
+        .map_err(|_| AppError::internal())?;
+    let audience_value = kept
+        .audience
         .as_ref()
         .map(serde_json::to_value)
         .transpose()
@@ -349,9 +545,9 @@ pub async fn create_version(
         "INSERT INTO leave_types (tenant_id, code, effective_from, name_ar, name_en, enabled, balance_rule, \
          day_count, annual_days, annual_days_after, threshold_years, pay_tiers, pay_bp, min_days, max_days, \
          once_per_employment, min_service_days, gender, paper_after_days, origin, event_rule, event_window_days, \
-         self_service, private, min_notice_days, law_ref, max_days_per_year) \
+         self_service, private, min_notice_days, law_ref, max_days_per_year, audience) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, \
-         $23, $24, $25, $26, $27) \
+         $23, $24, $25, $26, $27, $28) \
          ON CONFLICT DO NOTHING RETURNING ",
         type_columns!()
     ))
@@ -382,24 +578,30 @@ pub async fn create_version(
     .bind(kept.min_notice_days)
     .bind(&kept.law_ref)
     .bind(kept.max_days_per_year)
-    .fetch_optional(&mut *tx)
+    .bind(audience_value)
+    .fetch_optional(&mut **tx)
     .await
     .map_err(query_failed("insert leave type version"))?;
-    let Some(row) = row else {
-        return Err(AppError {
-            code: ErrorCode::Conflict,
-            message: "A version of this type with the same start date exists.".to_owned(),
-            details: vec![field_error("effective_from", "DUPLICATE")],
-        });
-    };
-    let mut created = to_type(&row).map_err(query_failed("read leave type"))?;
-    ask_for_the_paper_rule(&mut tx, std::slice::from_mut(&mut created)).await?;
+    row.as_ref()
+        .map(to_type)
+        .transpose()
+        .map_err(query_failed("read leave type"))
+}
+
+/// The audit entry of a new type or version: every term of it (ids and codes only in the audience).
+async fn record(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    action: Action,
+    created: &LeaveType,
+) -> Result<(), AppError> {
     audit::record(
-        &mut tx,
+        tx,
         &Actor::from_principal(&caller.principal),
         meta,
         AuditEvent {
-            action: TYPE_VERSION_CREATE,
+            action,
             entity_type: "leave_type",
             entity_id: Some(created.id),
             before: None,
@@ -415,13 +617,12 @@ pub async fn create_version(
                 "origin": created.origin, "event_rule": created.event_rule,
                 "event_window_days": created.event_window_days, "self_service": created.self_service,
                 "private": created.private, "min_notice_days": created.min_notice_days, "law_ref": created.law_ref,
-                "max_days_per_year": created.max_days_per_year,
+                "max_days_per_year": created.max_days_per_year, "audience": created.audience,
             })),
         },
     )
     .await?;
-    tx.commit().await?;
-    Ok(created)
+    Ok(())
 }
 
 /// R9: every field of the version below the law, refused at once.
@@ -672,6 +873,11 @@ pub(crate) fn to_type(row: &sqlx::postgres::PgRow) -> Result<LeaveType, sqlx::Er
         min_notice_days: row.try_get("min_notice_days")?,
         law_ref: row.try_get("law_ref")?,
         max_days_per_year: row.try_get("max_days_per_year")?,
+        audience: row
+            .try_get::<Option<serde_json::Value>, _>("audience")?
+            .map(serde_json::from_value)
+            .transpose()
+            .map_err(|_| decode("audience"))?,
         floor,
     })
 }
