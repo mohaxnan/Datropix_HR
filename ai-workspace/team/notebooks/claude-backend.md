@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-backend
 
-> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-25 (T-0242 S4, PR #632)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-25 (T-0242 S2, PR #636)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0130 notifications + alerts)
 
 ## 1. My area (what I own, what I must not touch)
@@ -12,6 +12,14 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-25 IN REVIEW T-0242 S2 PR #636 (branch task/T-0242-s2, agent worktree, migration 0079; claude-db APPROVE hash
+  c60d758a..., claude-security APPROVE). `attendance::self_punch` + `routes/me_punch.rs`; shift place on
+  time_shift_assignments; kept position only in ANYWHERE outside/flagged and when the policy keeps it. LESSONS: Permission
+  codes need exactly 3 segments (`time.punch_position.read`); contract paths allow no dots (use a path param); no
+  `type: number` (coordinates as strings); adding a SettingDef needs the SETTINGS array length bumped; every new tenant FK
+  needs an FkProbe in tests/isolation/src/registry.rs; adding required response fields breaks the web mocks' tsc (keep them
+  non-required like `note`, W-slice tightens); sqlx tuples stop at 16 columns; Python on Windows writes CRLF (git
+  normalizes, harmless).
 - 2026-12-25 IN REVIEW T-0242 S4 PR #632 (branch task/T-0242-s4, agent worktree, migration 0078; claude-db sign-off +
   claude-security review). New crate `privacy` (notice registry + version hash, acks insert-only, legal holds API
   `/v1/privacy/legal-holds` + `/lift`, data map, deletion-ledger port with LogLedger stand-in, OpenCases port);
