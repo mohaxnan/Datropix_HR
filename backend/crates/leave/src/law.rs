@@ -1032,6 +1032,26 @@ fn anniversary(hire_date: NaiveDate, years: i32) -> NaiveDate {
         .unwrap_or(NaiveDate::MAX)
 }
 
+/// The first day of the service year after the one `day` falls in: the first anniversary of `hire_date` later than
+/// `day` (the hire date itself for a day before it). `NaiveDate::MAX` when out of range. The leave year of the
+/// carry-over cap ([`forfeited_x100`]) and of T-0252 S2 `FULL_YEAR`.
+pub fn next_service_year_start(hire_date: NaiveDate, day: NaiveDate) -> NaiveDate {
+    if day < hire_date {
+        return hire_date;
+    }
+    let mut years = (day.year() - hire_date.year()).max(0);
+    loop {
+        let next = anniversary(hire_date, years);
+        if next > day {
+            return next;
+        }
+        if next == NaiveDate::MAX {
+            return next;
+        }
+        years += 1;
+    }
+}
+
 /// The annual leave the law gives (Art. 109): 21 days a year, 30 from the fifth anniversary of the hire date on. Read
 /// from the statutory default of `annual`, so the floor and the seeded type can never disagree.
 pub fn annual_floor() -> Accrual {
@@ -1235,6 +1255,31 @@ mod tests {
         }
         // Without entitlements, the employee schedule is the type's.
         assert_eq!(RateSchedule::of_entitlements(hire, accrual, &[]), schedule);
+    }
+
+    #[test]
+    fn the_next_service_year_starts_on_the_first_later_anniversary() {
+        let hire = date(2019, 3, 17);
+        assert_eq!(next_service_year_start(hire, date(2019, 1, 1)), hire);
+        assert_eq!(next_service_year_start(hire, hire), date(2020, 3, 17));
+        assert_eq!(
+            next_service_year_start(hire, date(2026, 3, 16)),
+            date(2026, 3, 17)
+        );
+        assert_eq!(
+            next_service_year_start(hire, date(2026, 3, 17)),
+            date(2027, 3, 17)
+        );
+        assert_eq!(
+            next_service_year_start(hire, date(2026, 12, 31)),
+            date(2027, 3, 17)
+        );
+        // 29 February: the anniversary falls on 28 February in a common year (as the carry-over cap counts).
+        let leap = date(2024, 2, 29);
+        assert_eq!(
+            next_service_year_start(leap, date(2025, 1, 10)),
+            date(2025, 2, 28)
+        );
     }
 
     #[test]

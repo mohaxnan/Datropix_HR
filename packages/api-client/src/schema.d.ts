@@ -5812,6 +5812,8 @@ export interface paths {
          *     `payroll.receipt_reminder_days` 1–30 (default 3) ·
          *     `payroll.cash_exemption_reference` up to 120 characters and `payroll.cash_exemption_date` `YYYY-MM-DD`, both empty by
          *     default (with both, payroll offers cash, T-0229) · `leave.sick_paper_less_chosen` true | false (default) ·
+         *     `leave.annual_availability` `ACCRUED` (default: the balance accrued by the request's last day) | `FULL_YEAR`
+         *     (the balance expected at the end of the service year of the last day; T-0252 S2) ·
          *     `payroll.missing_punch_deduction` `UNSET` | `NONE` · `payroll.attendance_difference_recovery`
          *     `ONE_BY_ONE` | `OFF` · `time.sheet_open_exceptions` `WARN` | `STOP` · `time.sheet_close_day` `MONTH_END`
          *     | `"20"`–`"28"` (text) · `approvals.remind_before_days` 0–14 (default 1; 0 = off) · `time.late_rounding_minutes` 0 | 5 | 10 | 15 ·

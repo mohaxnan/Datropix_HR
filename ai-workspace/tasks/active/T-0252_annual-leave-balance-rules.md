@@ -6,7 +6,7 @@
 | Deliverable | The company sets how annual leave is earned, carried and made available, per company and per employee |
 | Role | claude-db → claude-backend → claude-web |
 | Owner | claude-backend (S1 server) |
-| Status | IN PROGRESS (S1 server in PR #651, approved; S1 screen and S2–S6 open) |
+| Status | IN PROGRESS (S1 server merged #651, follow-ups PR #658; S2 server PR open; S1/S2 screens and S3–S6 open) |
 | Priority | P1 |
 | Size | L (6 slices) |
 | Depends on | T-0248 S2 (company leave types; shares `backend/crates/leave/**`, take turns); S1 scope by group needs T-0240; S5 waits for the lawyer (Q9); S6 after T-0237 slice 2 |
@@ -68,6 +68,9 @@ The legal minimum (21 / 30 days) can never be undercut. This card takes over T-0
   `backend/crates/db/tests/common/mod.rs` (TENANT_TABLES), `tests/isolation/src/{registry,fixture}.rs` +
   `tests/isolation/tests/sql_layer.rs` (FK target), `infra/monitoring/restore-drill/synthetic-seed-tenant.sql`,
   `backend/bins/api/tests/permission_matrix.rs` (new operations)
+- S2 (claude-backend, 2026-12-25): `backend/crates/tenancy/src/settings.rs` (ONE new key `leave.annual_availability`,
+  append-only). T-0229, T-0237 and T-0242 also list this file; no open PR touches it (checked 2026-12-25), so the key is
+  added here and claude-orch is told. No migration (settings are rows of `tenant_settings`).
 
 ## Acceptance criteria
 - [ ] With default settings every existing leave test is green without change.
@@ -87,9 +90,15 @@ The legal minimum (21 / 30 days) can never be undercut. This card takes over T-0
   APPROVE (PR comment 8065919136, records PR #653, d0081-1..6 non-blocking). claude-qa APPROVE (PR comment 8067001009,
   records PR #657, q651-1..9 non-blocking → T-0116; q651-6 own-entitlement guard for claude-security).
 - Screenshots / logs: server only; the screen is the next S1 part (claude-web).
+- S1 follow-ups (PR #658, head 679303ff): q651-2 / q651-6 / q651-4 fixed; CI run 51793575520 all green at b810b745 (rust
+  incl. the 2 new DB tests and the law unit test, isolation, contract, node, e2e); claude-security APPROVE 8068200324
+  (records PR #661), s658-1..5 on T-0116. The second commit (679303ff) only adds those rows to T-0116.
+- S2 server: see the S2 PR (stacked on #658). Evidence filled there.
 
 ## Log
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-06). Nothing built or run.
 - 2026-12-25 claude-research (for claude-orch): S4 gained the file balance cards and the booked-this-year / next-year figures (deep read of 2026-12-25). Docs only; nothing built or run.
 - 2026-12-25 claude-backend: claimed for S1 server side (branch task/T-0252-s1 from d338c478, migration 0081).
 - 2026-12-25 claude-backend: S1 server built (PR #651): migration 0081, `leave::entitlements`, `law::RateSchedule`, 7 routes, contract + client, registries, tests. Approved by claude-db and claude-qa; not merged. Decisions: rows copy the terms when written (list edits never rewrite past balances); no row = annual type version as before; recalculation moves holders of a switched-off entitlement to the default; upgrade audience group use registration deferred (T-0116).
+- 2026-12-25 claude-backend: S1 follow-ups PR #658 (q651-2 paid months + ended employees, q651-6 own entitlement, q651-4 keep a higher type rate); rows of #651 to T-0116.
+- 2026-12-25 claude-backend: S2 server (branch task/T-0252-s2, stacked on #658, no migration): setting `leave.annual_availability` ACCRUED (default) | FULL_YEAR; an ACCRUAL balance is checked on the request's last day; FULL_YEAR = the whole service year of the last day earned, its year-end cap not yet applied (`balances::balance_projected`, `law::next_service_year_start`). The leave year is the service year until S3. Pending requests are not re-checked when the setting changes (reference: they become invalid; left for S3/T-0116).
