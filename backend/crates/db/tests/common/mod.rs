@@ -49,7 +49,7 @@ macro_rules! sheet_version_cte {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 120] = [
+pub const TENANT_TABLES: [TenantTable; 122] = [
     // T-0113 approvals: parents (type, request) are created in the same statement; codes derive
     // from the user id so the fixture can run once per runtime role in the same tenant.
     TenantTable {
@@ -213,6 +213,21 @@ pub const TENANT_TABLES: [TenantTable; 120] = [
         name: "leave_balances",
         insert: "INSERT INTO leave_balances (tenant_id, employee_id, leave_type_code, adjustment_x100) \
                  SELECT $1, id, 'fx_' || left(md5($2::text), 12), 100 FROM employees LIMIT 1",
+    },
+    // T-0252 S1: an employee's dated entitlement (the entitlement in the same statement; the date from the user id).
+    TenantTable {
+        name: "leave_employee_entitlements",
+        insert: "WITH x AS (INSERT INTO leave_entitlements (tenant_id, name_ar, name_en, days_per_year) \
+                 VALUES ($1, 'استحقاق', 'Fixture ' || left(md5($2::text), 12), 21) RETURNING tenant_id, id) \
+                 INSERT INTO leave_employee_entitlements (tenant_id, employee_id, entitlement_id, effective_from, \
+                 days_per_year, source) \
+                 SELECT x.tenant_id, e.id, x.id, DATE '2030-01-01' + (('x' || left(md5($2::text), 6))::bit(24)::int % 3000), \
+                 21, 'ASSIGNED' FROM x, employees e LIMIT 1",
+    },
+    TenantTable {
+        name: "leave_entitlements",
+        insert: "INSERT INTO leave_entitlements (tenant_id, name_ar, name_en, days_per_year) \
+                 VALUES ($1, 'استحقاق', 'Fixture ' || left(md5($2::text), 12), 21)",
     },
     TenantTable {
         name: "leave_holidays",
@@ -1147,6 +1162,13 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          VALUES ($1, DATE '2026-09-23', 'NATIONAL_DAY', 'اليوم الوطني', 'National Day')",
         "INSERT INTO leave_balances (tenant_id, employee_id, leave_type_code, adjustment_x100) \
          SELECT $1, id, 'seed', 500 FROM employees WHERE tenant_id = $1",
+        // T-0252 S1: the default entitlement, held by the seed employee.
+        "INSERT INTO leave_entitlements (tenant_id, name_ar, name_en, days_per_year, is_default) \
+         VALUES ($1, 'استحقاق تجريبي', 'Seed entitlement', 26, true)",
+        "INSERT INTO leave_employee_entitlements (tenant_id, employee_id, entitlement_id, effective_from, days_per_year, \
+           source) \
+         SELECT $1, e.id, x.id, DATE '2026-01-01', 26, 'ASSIGNED' \
+         FROM employees e JOIN leave_entitlements x ON x.tenant_id = e.tenant_id WHERE e.tenant_id = $1",
         "INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_code, start_date, end_date, \
            days, pay_breakdown, requested_by_membership_id) \
          SELECT $1, e.id, t.id, t.code, DATE '2026-03-01', DATE '2026-03-02', 2, '[]', $3 \

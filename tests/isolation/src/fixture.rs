@@ -95,6 +95,8 @@ pub struct Tenant {
     pub objection: Uuid,
     /// T-0242 S3: the ACTIVE phone of the tenant's employee (device FK probes).
     pub time_device: Uuid,
+    /// T-0252 S1: an annual leave entitlement, held by the tenant's employee (entitlement FK probes).
+    pub leave_entitlement: Uuid,
     /// A user who is a member of this tenant only.
     pub only_user: Uuid,
 }
@@ -555,6 +557,7 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
         exit_case: Uuid::nil(),
         objection: Uuid::nil(),
         time_device: Uuid::nil(),
+        leave_entitlement: Uuid::nil(),
         only_user: Uuid::nil(),
     };
     for code in DEFAULT_ROLES {
@@ -894,6 +897,26 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .fetch_one(&mut *tx)
     .await
     .expect("phone");
+    // T-0252 S1: an annual entitlement, held by the employee.
+    tenant.leave_entitlement = sqlx::query_scalar(
+        "INSERT INTO leave_entitlements (tenant_id, name_ar, name_en, days_per_year, is_default) \
+         VALUES ($1, 'استحقاق', $2, 26, true) RETURNING id",
+    )
+    .bind(id)
+    .bind(&tenant.marker)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("leave entitlement");
+    sqlx::query(
+        "INSERT INTO leave_employee_entitlements (tenant_id, employee_id, entitlement_id, effective_from, \
+         days_per_year, source) VALUES ($1, $2, $3, DATE '2026-01-01', 26, 'ASSIGNED')",
+    )
+    .bind(id)
+    .bind(tenant.employee)
+    .bind(tenant.leave_entitlement)
+    .execute(&mut *tx)
+    .await
+    .expect("employee leave entitlement");
     tenant.punch_location_group = sqlx::query_scalar(
         "INSERT INTO time_punch_location_groups (tenant_id, name_ar, name_en) VALUES ($1, 'مجموعة مواقع', $2) \
          RETURNING id",

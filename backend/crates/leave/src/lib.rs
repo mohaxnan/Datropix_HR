@@ -8,6 +8,8 @@
 //! - [`types`] / [`holidays`] — the company's data (seeded from [`law`] on first use, see
 //!   [`ensure_setup`]);
 //! - [`balances`] — per employee: accrued / adjustments / used / pending / available;
+//! - [`entitlements`] — the company's annual entitlements and the one each employee holds from a date on, with the
+//!   recalculate action (T-0252 S1);
 //! - [`requests`] — submit (the leave row and its approval request in ONE transaction), read, list;
 //! - [`paper`] — the paper of a request, and who may open it (T-0208);
 //! - `tiers` — the leaves with pay tiers and the sick year they make, read in one place (T-0228);
@@ -29,6 +31,7 @@ pub mod calendar;
 pub mod cancel;
 pub mod decision;
 pub mod demo;
+pub mod entitlements;
 pub mod events;
 pub mod holidays;
 pub mod law;
