@@ -1410,4 +1410,5 @@
   gap rows with `top_of_company` get a badge. `without_manager_top` / `top_of_company` are optional in the contract.
 - Mock: `mocks/chartHandlers.ts` (`topOfCompany(people, e)` = head of a unit with no parent; reader = `people.structure.limited`).
 - Menu: «مخطط الموظفين» `/people/chart` (UsersRoundIcon) after the structure item.
-- Review: claude-ux (one round) — see card.
+- Review: claude-ux APPROVE 6510125578 (u686-1 spoken name starts with the visible words, u686-8 bdi: fixed; rest → T-0116).
+- CI green at 02a01f73 (run 51841987379). Trap: the lint rule `logical-properties-only` flags a JS object key named `left` (even an i18n value).

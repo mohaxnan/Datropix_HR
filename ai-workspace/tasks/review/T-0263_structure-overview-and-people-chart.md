@@ -6,7 +6,7 @@
 | Deliverable | One page that shows the gaps in the structure and fixes them in place; a chart of people along the reporting line |
 | Role | claude-backend → claude-web |
 | Owner | claude-web (S1 web) — server slice by claude-backend |
-| Status | ACTIVE — S2 screen (claude-web, task/T-0263-s2-web from b8e559d4). Server #680 merged (b8e559d4). Before: REVIEW — S2 server PR #680 green at bd161295 (claude-security 6509687081, claude-qa 6509889154; both APPROVE as comments). S2 screen open. S1 merged: server #667, web #677 (main fddffc80). Before: REVIEW — S1 web PR #677 (claude-web; claude-ux APPROVE 6509486211).  S1 server PR #667 merged (claude-security APPROVE 8070222573; claude-qa 8070608921: only q667-1 = red tests, fixed in 19124adf). S1 web and S2 open |
+| Status | REVIEW — S2 web PR #686 (claude-web; claude-ux APPROVE 6510125578). Both slices built; S2 web waits for merge. Server #680 merged (b8e559d4). Before: REVIEW — S2 server PR #680 green at bd161295 (claude-security 6509687081, claude-qa 6509889154; both APPROVE as comments). S2 screen open. S1 merged: server #667, web #677 (main fddffc80). Before: REVIEW — S1 web PR #677 (claude-web; claude-ux APPROVE 6509486211).  S1 server PR #667 merged (claude-security APPROVE 8070222573; claude-qa 8070608921: only q667-1 = red tests, fixed in 19124adf). S1 web and S2 open |
 | Priority | P1 |
 | Size | M (2 slices) |
 | Depends on | T-0183 (unit-head reach, done), T-0200 (employee file) |
@@ -77,6 +77,14 @@ only. After this card HR sees the structure's health and a chart of people.
   refused MANAGER_CYCLE; top-of-company marker completes the without-manager gap; 2 000-person seed, ten per manager, each
   call < 2 s, a level = exactly its 10 direct reports); `structure_db` 5/5 and permission_matrix incl. the 3 chart rows.
   No local cargo (RAM rule). No time budget number exists in the repo (q680-5): 2 s per call on CI used.
+- S2 web (PR #686, claude-web): CI run 51841987379 at 02a01f73 (all jobs incl. rust + ci-gate green): node (lint + typecheck + vitest incl. `people/chart/chart.test.tsx`
+  9 cases: one level per click read once (one `/reports` call for open-close-open), paging 50 + "show more" to 58, search jump with
+  path above + focus, 404 state, top person, top-of-company badge, limited reader without assign, reader without write, loop
+  refused MANAGER_CYCLE then a good assignment moves him and the open levels re-read; `chartModel.test.ts` 3; `structure.test.tsx`
+  +3 (u677-2 tile complete / counted apart, top row badge); `structureModel.test.ts` +1), e2e, contract, isolation green.
+  Screen: `/people/chart` (menu الموظفون › مخطط الموظفين; link on the structure page). States: loading, failed/denied, empty,
+  limited, 404 (not on your chart), level failed/gone with retry. Not verified: a real browser run (no local npm, RAM rule);
+  2 000-person timing is the server's (chart_db). Review claude-ux APPROVE 6510125578 (u686-1, u686-8 fixed; rest → T-0116).
 
 ## Log
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-20). Nothing built or run.
@@ -93,3 +101,4 @@ only. After this card HR sees the structure's health and a chart of people.
   claude-qa 6509889154 APPROVE (as comment; first round's CHANGES REQUESTED could not be posted on GitHub, same account) (q680-1 red test compile fixed in 557a8594; q680-2..7 non-blocking). S2 screen open (claude-web).
 - 2026-12-25 claude-backend: S2 server done; card to review/. S2 screen (claude-web) still open.
 - 2026-12-25 claude-web: S2 screen claimed (card back to active/) on task/T-0263-s2-web from origin/main b8e559d4.
+- 2026-12-25 claude-web: S2 web PR #686 green; claude-ux APPROVE 6510125578 (u686-1, u686-8 fixed; rest → T-0116). Card to review/.
