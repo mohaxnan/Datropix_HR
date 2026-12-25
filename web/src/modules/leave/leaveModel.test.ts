@@ -9,6 +9,7 @@ import {
   monthRange,
   parseDaysX100,
   requestableTypes,
+  typesForEmployee,
   serverFieldErrors,
   shiftMonth,
   toCivil,
@@ -107,6 +108,17 @@ describe('request form', () => {
     expect(codes('FEMALE')).not.toContain('PATERNITY');
     expect(codes('MALE')).toContain('PATERNITY');
     expect(codes()).not.toContain('EXAM');
+  });
+
+  it('records for one person by his gender; an unreadable record drops the one-gender types (u645-12)', () => {
+    const types = defaultLeaveTypes();
+    const codes = (gender: string | null | undefined) => typesForEmployee(types, gender).map((t) => t.code);
+    expect(codes('MALE')).toContain('PATERNITY');
+    expect(codes('MALE')).not.toContain('MATERNITY');
+    expect(codes('FEMALE')).toContain('MATERNITY');
+    expect(codes(undefined)).not.toContain('PATERNITY');
+    expect(codes(undefined)).not.toContain('MATERNITY');
+    expect(codes(undefined)).toContain('UNPAID');
   });
 });
 

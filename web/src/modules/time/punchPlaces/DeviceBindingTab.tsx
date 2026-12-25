@@ -6,6 +6,7 @@ import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { approvalsApi } from '@/modules/approvals/approvalsApi';
+import { DEVICE_BINDING_TYPE_CODE, approvesWithoutPerson } from '@/modules/approvals/approvalsTypes';
 import { Notice } from '@/modules/approvals/approvalsUi';
 import { APPROVALS_PATHS } from '@/modules/approvals/paths';
 import { useTimeTranslation } from '../useTimeTranslation';
@@ -14,9 +15,6 @@ import type { DeviceBindingMode } from './punchPlacesApi';
 /** The company setting this tab edits (backend `tenancy::settings::DEVICE_BINDING_MODE`). */
 export const DEVICE_BINDING_KEY = 'time.device_binding.mode';
 export const DEVICE_BINDING_MODES: readonly DeviceBindingMode[] = ['OFF', 'BLOCK_PUNCH', 'BLOCK_APP'];
-/** The built-in request type that asks for a new phone (T-0242 S3). */
-const BINDING_REQUEST_CODE = 'time.device_binding';
-
 const modeOf = (value: unknown): DeviceBindingMode | null =>
   DEVICE_BINDING_MODES.find((mode) => mode === value) ?? null;
 
@@ -129,13 +127,14 @@ function ChainLine() {
   const { t } = useTimeTranslation();
   const client = useApiClient();
   const types = useApiLoad(() => approvalsApi.listRequestTypes(client), [client]);
-  const found = types.state.status === 'ready' ? types.state.data.items.find((type) => type.code === BINDING_REQUEST_CODE) : undefined;
+  const found = types.state.status === 'ready' ? types.state.data.items.find((type) => type.code === DEVICE_BINDING_TYPE_CODE) : undefined;
   return (
     <section aria-labelledby="binding-chain" className="flex flex-col gap-1 rounded-card border border-border p-4 text-sm">
       <h2 id="binding-chain" className="font-semibold">
         {t('punchPlaces.devices.chainTitle')}
       </h2>
       <p>{t('punchPlaces.devices.chain')}</p>
+      {found ? <ChainAutoWarning typeId={found.id} /> : null}
       {types.state.status === 'loading' ? null : (
         <Link
           href={found ? APPROVALS_PATHS.type(found.id, 'paths') : APPROVALS_PATHS.types}
@@ -146,4 +145,17 @@ function ChainLine() {
       )}
     </section>
   );
+}
+
+/**
+ * Hardening S3-10: a published path of the new-phone request that the system approves alone makes binding mean
+ * nothing. Said here, before the phone app goes live. A path list the caller may not read says nothing (the link stays).
+ */
+function ChainAutoWarning({ typeId }: { typeId: string }) {
+  const { t } = useTimeTranslation();
+  const client = useApiClient();
+  const chains = useApiLoad(() => approvalsApi.listChains(client, typeId), [client, typeId]);
+  if (chains.state.status !== 'ready') return null;
+  const auto = chains.state.data.items.some((chain) => chain.active && approvesWithoutPerson(chain.steps));
+  return auto ? <InlineMessage tone="warning">{t('punchPlaces.devices.chainAuto')}</InlineMessage> : null;
 }

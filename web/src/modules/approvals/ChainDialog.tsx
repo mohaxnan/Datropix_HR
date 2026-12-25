@@ -30,6 +30,7 @@ import {
   type OnTimeout,
   type StepActor,
   actorChoices,
+  approvesWithoutPerson,
   isAutomaticActor,
   timeoutChoices,
 } from './approvalsTypes';
@@ -48,6 +49,7 @@ export function ChainDialog({
   existing,
   formFields = [],
   money = false,
+  binding = false,
   onClose,
   onSaved,
   onReload,
@@ -59,6 +61,8 @@ export function ChainDialog({
   formFields?: readonly FormField[];
   /** Payroll, loans, end of service (T-0160): no step choice that lets the clock approve. */
   money?: boolean;
+  /** The new-phone request (T-0242 S3-10): warn while the path lets the system approve it. */
+  binding?: boolean;
   onClose: () => void;
   onSaved: (chain: Chain) => void;
   /** The path changed since the screen read it (409 STALE_VERSION): close and read the paths again. */
@@ -229,6 +233,7 @@ export function ChainDialog({
       <fieldset className="flex flex-col gap-3 rounded-card border border-border p-4">
         <legend className="px-1 text-sm font-semibold">{t('chains.steps')}</legend>
         {money ? <InlineMessage tone="info">{t('chains.moneyNote')}</InlineMessage> : null}
+        {binding && approvesWithoutPerson(values.steps) ? <InlineMessage tone="warning">{t('chains.bindingAuto')}</InlineMessage> : null}
         {errors.steps ? (
           <p className="text-xs font-medium text-danger-fg" role="alert">
             {t(errors.steps)}

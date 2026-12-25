@@ -242,3 +242,4 @@ my notebook, my daily report.
 - 2026-12-20 claude-qa: fast-lane review of PR #573 (slice 3 web) @ b0343daa → APPROVE, merged locally (noreply, --no-ff)
   onto 924a0602; review reports/reviews/PR-573_T-0236-s3-web_review.md; backlog q573-1..4. Card stays ACTIVE (later slices).
 - 2026-12-25 claude-research (for claude-orch): Slice 6 (A1–A4) written from the deep read of 2026-12-25: audience per sub-type, condition fact catalogue, step record and reader actions, checks for claude-qa. Docs only; nothing built or run.
+- 2026-12-26 claude-web: T-0116 batch PR #664 touches `web/src/modules/approvals/{approvalsTypes.ts,ChainDialog.tsx,designer/PathsTab.tsx}` (S3-10 warning on an auto-approving `time.device_binding` path). No agent was active on this card's web part (last web slice merged 2026-12-20), so no lock clash.

@@ -10,7 +10,7 @@ import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { FormDialog, Notice, TableRegion, usePick } from '@/modules/approvals/approvalsUi';
 import { type Errors } from './leaveModel';
 import { leaveApi } from './leaveApi';
-import { type AssignValues, failureRefusalKey, refusalKey, surelyBelowLaw, termsText, validateAssign } from './leaveEntitlementsModel';
+import { type AssignValues, LAW_VALUES, failureRefusalKey, refusalKey, surelyBelowLaw, termsText, validateAssign } from './leaveEntitlementsModel';
 import type { EmployeeEntitlementList, LeaveEntitlement } from './leaveTypes';
 import { leaveTdClasses, leaveThClasses } from './leaveUi';
 import { RecalculationDialog } from './EntitlementRecalculation';
@@ -30,7 +30,7 @@ export interface EntitlementEmployee {
 /**
  * The leave part of the employee file (T-0252 S1): the annual entitlement he earns today, and every dated row of it
  * (assigned or recalculated). HR with `leave.type.manage` assigns one from the company list from a date, or
- * recalculates him with a preview. 403 → the part is not shown; 404 → not available.
+ * recalculates him with a preview. 403 → a one-line "no right" (u659-4); 404 → not available.
  */
 export function EmployeeEntitlementPanel({ employee }: { employee: EntitlementEmployee }) {
   const { t } = useLeaveTranslation();
@@ -47,7 +47,7 @@ export function EmployeeEntitlementPanel({ employee }: { employee: EntitlementEm
 
   if (state.status === 'loading') return <LoadingState lines={4} />;
   if (state.status === 'failed') {
-    if (state.failure.kind === 'denied') return null;
+    if (state.failure.kind === 'denied') return <InlineMessage tone="info">{t('ent.file.denied')}</InlineMessage>;
     if (state.failure.code === 'NOT_FOUND') return <EmptyState icon={ScaleIcon} title={t('ent.file.title')} description={t('ent.file.notAvailable')} />;
     return <ApiFailureState failure={state.failure} onRetry={reload} />;
   }
@@ -203,7 +203,7 @@ function AssignDialog({
       return false;
     }
     const key = failureRefusalKey(outcome.failure);
-    setRefusal(key ? t(key) : null);
+    setRefusal(key ? t(key, LAW_VALUES) : null);
     setFailure(key ? null : outcome.failure);
     // The refusal is also said under its field, so the focus goes there.
     const onField = outcome.failure.details.find((detail) => detail.field === 'effective_from' || detail.field === 'entitlement_id');
@@ -213,7 +213,7 @@ function AssignDialog({
     return true;
   }
 
-  const error = (field: keyof AssignValues) => (errors[field] ? t(errors[field]!) : undefined);
+  const error = (field: keyof AssignValues) => (errors[field] ? t(errors[field]!, LAW_VALUES) : undefined);
 
   return (
     <FormDialog
@@ -225,6 +225,8 @@ function AssignDialog({
       onClose={onClose}
       onSubmit={submit}
       submitLabel={t('ent.assign.submit')}
+      // Until the list is read there is nothing to choose, so nothing to check or send (u659-5).
+      hideSubmit={active.length === 0}
     >
       {refusal ? (
         <InlineMessage tone="danger" role="alert">
@@ -262,7 +264,7 @@ function AssignDialog({
               {active.map((item) => {
                 const below = surelyBelowLaw(item, employee.hireDate, date);
                 const terms = item.upgrade
-                  ? t('ent.termsUpgrade', { days: item.days_per_year, after: item.upgrade.days_per_year, years: item.upgrade.after_years })
+                  ? t('ent.termsUpgrade', { days: item.days_per_year, upgradeDays: item.upgrade.days_per_year, count: item.upgrade.after_years })
                   : t('ent.terms', { days: item.days_per_year });
                 return (
                   <option key={item.id} value={item.id} disabled={below}>

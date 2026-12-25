@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Chain } from './approvalsTypes';
+import { type Chain, approvesWithoutPerson } from './approvalsTypes';
 import {
   chainInputOf,
   chainOrder,
@@ -248,5 +248,23 @@ describe('types, delegations, server errors', () => {
       ),
     ).toEqual({ code: 'approvals:types.duplicate', priority: 'approvals:chains.priorityTaken' });
     expect(stepErrorPath('steps[3].role_code')).toEqual({ index: 3, field: 'role_code' });
+  });
+});
+
+describe('approvesWithoutPerson (T-0242 S3-10)', () => {
+  const step = (actor: string, sla_days: number | string = 0, on_timeout = 'ESCALATE') =>
+    ({ actor, sla_days, on_timeout }) as Parameters<typeof approvesWithoutPerson>[0][number];
+
+  it('a system approval, an approval when overdue, or a skipped last step', () => {
+    expect(approvesWithoutPerson([step('DIRECT_MANAGER'), step('AUTO_APPROVE')])).toBe(true);
+    expect(approvesWithoutPerson([step('ROLE', 3, 'AUTO_APPROVE'), step('PERSON')])).toBe(true);
+    expect(approvesWithoutPerson([step('ROLE'), step('PERSON', '2', 'AUTO_SKIP')])).toBe(true);
+  });
+
+  it('not when a person decides: a skip before the last step, a limit without days, an automatic rejection', () => {
+    expect(approvesWithoutPerson([step('ROLE', 2, 'AUTO_SKIP'), step('PERSON')])).toBe(false);
+    expect(approvesWithoutPerson([step('ROLE', 0, 'AUTO_APPROVE')])).toBe(false);
+    expect(approvesWithoutPerson([step('AUTO_REJECT')])).toBe(false);
+    expect(approvesWithoutPerson([])).toBe(false);
   });
 });

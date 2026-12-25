@@ -557,8 +557,10 @@
     },
     "daysYear": "{{n}} days a year",
     "upgradeLine": {
-      "ALL": "{{days}} days after {{years}} years, for every holder",
-      "RULES": "{{days}} days after {{years}} years, for employees by rules"
+      "ALL_one": "{{days}} days after 1 year, for every holder",
+      "ALL_other": "{{days}} days after {{count}} years, for every holder",
+      "RULES_one": "{{days}} days after 1 year, for employees by rules",
+      "RULES_other": "{{days}} days after {{count}} years, for employees by rules"
     },
     "noUpgrade": "No increase",
     "holders_one": "1 employee",
@@ -605,7 +607,8 @@
     "defaultInactive": "A switched-off entitlement cannot be the default.",
     "audienceInvalid": "Some rules of who gets the increase are not valid.",
     "terms": "{{days}} days a year",
-    "termsUpgrade": "{{days}} days, then {{after}} after {{years}} years",
+    "termsUpgrade_one": "{{days}} days, then {{upgradeDays}} days after 1 year",
+    "termsUpgrade_other": "{{days}} days, then {{upgradeDays}} days after {{count}} years",
     "byType": "By the annual leave type",
     "source": {
       "ASSIGNED": "Given by hand",
@@ -657,7 +660,7 @@
       "PAYROLL_LOCKED": "The date falls in a locked payroll month; choose a date after the last locked pay run.",
       "ENDED": "This employee's service has ended, so his entitlement does not change.",
       "EMPLOYEE_NOT_FOUND": "We could not find this employee.",
-      "BELOW_STATUTORY_MINIMUM": "This entitlement gives less than the labour law gives for the employee's service on that date (21 days, and 30 after five years).",
+      "BELOW_STATUTORY_MINIMUM": "This entitlement gives less than the labour law gives for the employee's service on that date ({{days}} days, and {{after}} days after {{years}} years).",
       "BEFORE_HIRE_DATE": "The date is before the employee's hire date.",
       "NOT_FOUND": "We could not find this entitlement; the list may have changed. Refresh the page.",
       "INACTIVE": "This entitlement is switched off, so it cannot be given.",
@@ -670,9 +673,10 @@
     },
     "file": {
       "title": "Annual leave entitlement",
-      "today": "Earns {{n}} days a year today (the labour-law floor included).",
+      "today": "Earns {{n}} days a year today (after the labour-law minimum is applied).",
       "noAnnual": "No annual leave type is in force today.",
       "notAvailable": "The leave entitlement is not available for this employee.",
+      "denied": "You do not have the right to see this employee's leave entitlement.",
       "noRow": "No entitlement from the list was given: he earns by the annual leave type.",
       "since": "Since {{date}}",
       "inForce": "In force today",

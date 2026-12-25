@@ -733,6 +733,7 @@
       "chainTitle": "Who approves a new phone?",
       "chain": "The approval chain of the \"Link a new phone\" request decides.",
       "chainLink": "Open the approval chain",
+      "chainAuto": "The current approval chain approves a new-phone request without anyone looking at it, so any phone someone signs in on gets linked and binding protects nothing. A person needs to approve it.",
       "save": "Save the binding mode",
       "saved": "Phone binding mode saved.",
       "readOnly": "Changing it needs the punch devices right.",

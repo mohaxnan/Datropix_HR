@@ -111,7 +111,7 @@ export function LeaveEntitlementsPanel() {
                     <td className={leaveTdClasses}>{t('ent.daysYear', { n: item.days_per_year })}</td>
                     <td className={leaveTdClasses}>
                       {item.upgrade
-                        ? t(`ent.upgradeLine.${upgradeAudienceKind(item)}`, { days: item.upgrade.days_per_year, years: item.upgrade.after_years })
+                        ? t(`ent.upgradeLine.${upgradeAudienceKind(item)}`, { days: item.upgrade.days_per_year, count: item.upgrade.after_years })
                         : t('ent.noUpgrade')}
                     </td>
                     <td className={leaveTdClasses}>{t('ent.holders', { count: item.holder_count })}</td>

@@ -563,6 +563,8 @@
       "SKIP": "Skip this step"
     },
     "moneyNote": "This is a money request (payroll, loans or end of service): a person always approves it. So \"The system approves it\", \"Approve automatically\" on overdue, and \"skip\" on the last step are not offered.",
+    "bindingAuto": "On this path a new-phone request is approved without anyone looking at it: approved by the system, approved when overdue, or the last step skipped. Any phone someone signs in on then gets linked, so binding protects nothing. A person needs to approve it.",
+    "bindingAutoPaths": "At least one published path approves a new-phone request without anyone looking at it, so any phone someone signs in on gets linked and binding protects nothing. A person needs to approve it on that path.",
     "moneyNotAllowed": "Not allowed on a money request: money is never approved automatically.",
     "heads": {
       "checking": "Checking the department heads…",
