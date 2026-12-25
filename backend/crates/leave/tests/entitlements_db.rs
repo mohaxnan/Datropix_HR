@@ -11,7 +11,7 @@ use approvals::audience::Audience;
 use audit::RequestMeta;
 use chrono::{NaiveDate, TimeZone, Utc};
 use db::testing::TestDb;
-use kernel::{AppError, CivilDate, ErrorCode, FakeClock, TenantContext};
+use kernel::{AppError, CivilDate, ErrorCode, FakeClock};
 use leave::Leave;
 use leave::entitlements::{
     EmployeeEntitlementInput, EntitlementSource, LeaveEntitlementInput,
@@ -32,7 +32,6 @@ const REGISTRY: Registry = Registry::new(&[
 
 struct World {
     db: TestDb,
-    tenant: TenantContext,
     leave: Leave,
     hr: Principal,
     staff: Principal,
@@ -130,7 +129,6 @@ async fn world() -> World {
     World {
         leave: Leave::new(db.app_user().clone(), clock),
         db,
-        tenant,
         hr,
         staff,
         senior_employee: ids[0],
