@@ -70,6 +70,10 @@ export const PERMISSION = {
   timeShiftManage: 'time.shift.manage',
   timeCorrectionSubmit: 'time.correction.submit',
   timeCorrectionSubmitOnBehalf: 'time.correction.submit_on_behalf',
+  /** The kept coordinates of an exceptional self-punch (T-0242 S2): HR admin only, every read audited. */
+  timePunchPositionRead: 'time.punch_position.read',
+  /** An employee's punch phones, their release and the binding mode (T-0242 S3). */
+  timeDeviceManage: 'time.device.manage',
   // Monthly attendance sheet (T-0149 contract).
   timeSheetReview: 'time.sheet.review',
   timeSheetManage: 'time.sheet.manage',

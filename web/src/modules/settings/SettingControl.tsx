@@ -179,7 +179,9 @@ export function SettingControl({
       ) : null}
       {errorCode ? (
         <p id={errorId} className="text-xs font-medium text-danger-fg">
-          {t(`settings.error.${errorCode}`, { defaultValue: t('settings.error.generic') })}
+          {t(`settings.key.${known}.error.${errorCode}`, {
+            defaultValue: t(`settings.error.${errorCode}`, { defaultValue: t('settings.error.generic') }),
+          })}
         </p>
       ) : null}
     </>

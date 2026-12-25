@@ -506,6 +506,21 @@ function LocationFields({ form, update, error, wasDefault }: PartProps & { wasDe
         ))}
         <GroupError text={error('punch_location.channels')} />
       </Group>
+      {blocked ? null : (
+        <Group legend={t('policies.location.keepLegend')}>
+          <CheckboxField
+            name="keep_outside_position"
+            label={t('policies.location.keepOutside')}
+            checked={form.keep_outside_position}
+            onChange={(keep_outside_position) => update({ keep_outside_position }, 'punch_location')}
+          />
+          <p className="text-xs text-muted-foreground">{t('policies.location.keepOutsideHint')}</p>
+          {form.mode === 'ANYWHERE' && form.keep_outside_position ? (
+            <InlineMessage tone="warning">{t('policies.location.keepOutsideAnywhere')}</InlineMessage>
+          ) : null}
+          <p className="text-xs text-muted-foreground">{t('policies.location.keepOutsideNotice')}</p>
+        </Group>
+      )}
       <Group legend={t('policies.location.default')}>
         <CheckboxField
           name="is_default"

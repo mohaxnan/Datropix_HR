@@ -11,6 +11,17 @@ import { policiesApi } from '@/modules/time/policies/policiesApi';
 import { type EffectivePunchPolicy, punchPlacesApi } from '@/modules/time/punchPlaces/punchPlacesApi';
 import { PunchPlacesRefusal } from '@/modules/time/punchPlaces/punchPlacesUi';
 import { useTimeTranslation } from '@/modules/time/useTimeTranslation';
+import { EmployeeDevicesPanel } from './attendanceDevices';
+
+/** Employee file → attendance (T-0242): where he may punch himself, and his punch phones (W3). */
+export function EmployeePunchPolicy({ employeeId }: { employeeId: string }) {
+  return (
+    <div className="flex flex-col gap-4">
+      <PunchPolicySection employeeId={employeeId} />
+      <EmployeeDevicesPanel employeeId={employeeId} />
+    </div>
+  );
+}
 
 /**
  * Employee file → attendance: the location policy that applies to him now and where it comes from (T-0242 S1:
@@ -18,7 +29,7 @@ import { useTimeTranslation } from '@/modules/time/useTimeTranslation';
  * may be a private place, security s607-5). HR with `time.shift.manage` sets a policy for him by name or removes it.
  * Reading needs `time.attendance.read` covering him: out of reach the server answers 404, shown as "not available".
  */
-export function EmployeePunchPolicy({ employeeId }: { employeeId: string }) {
+function PunchPolicySection({ employeeId }: { employeeId: string }) {
   const { t } = useTimeTranslation();
   const client = useApiClient();
   const pick = usePick();

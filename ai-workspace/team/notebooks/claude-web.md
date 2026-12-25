@@ -1312,3 +1312,20 @@
 - Lesson: contracts/** and backend are claude-backend's even for "required" flags: a claude-backend subagent made that
   commit on my branch (it pushed with `HEAD:<branch>` because my worktree held the branch name).
 - e2e lives in `tests/e2e/specs` (claude-qa), not `web/e2e`: write an issue instead.
+
+## 2026-12-25 — T-0242 W3 HR punch views + W1 leftovers (IN REVIEW, branch `task/T-0242-w3-hr` from 3d57e3f1)
+- HR punch facts live in `time/punchPlaces/`: `punchFactsModel.ts` (`placeLine`, `mayHavePosition` = self-punch not plainly
+  inside, `outsideByDay`, filters, release reason 3–300) and `PunchFacts.tsx` (`PunchPlaceFacts` chip + accuracy + flags,
+  `PositionButton` only with `time.punch_position.read`, `PunchPositionDialog`: audit line first, coordinates read on the
+  second press, text + copy, gone on close). Used by `PunchesPage` (column + filters + per-day count) and the live board.
+  NEVER put a coordinate in a list; `PunchRecord` has no nearest place name, so outside reads "N m from the nearest place".
+- Model file names: `PunchFacts.tsx` and `punchFactsModel.ts` (not `punchFacts.ts`: Windows resolves `./PunchFacts` to it).
+- Employee file attendance tab = `EmployeePunchPolicy` wrapper → `PunchPolicySection` + `EmployeeDevicesPanel`
+  (`people/file/attendanceDevices.tsx`, `time.device.manage` only, 403 → nothing, 404 → not available).
+- Tab `devices` on `/admin/time/punch-places` (`DeviceBindingTab.tsx`) edits `time.device_binding.mode` through
+  `/v1/tenancy/settings`, read-only when the row's `can_change` is false; chain link finds request type `time.device_binding`.
+- Policy form: `keep_outside_position` is ALWAYS sent (rules replaced whole; absent = true would undo an untick).
+- Settings: per-key error sentence via `settings.key.<k>.error.<CODE>` (SettingControl falls back to `settings.error.*`).
+  `RANGES` in settingsModel is not read by any control (client hint only, unused).
+- Mocks: `punchPlacesHandlers` has `positions`, `positionReads`, `devices`, `bindingMode`, `addDevice()`.
+- userEvent.setup() installs its own `navigator.clipboard`: stub the clipboard AFTER rendering.

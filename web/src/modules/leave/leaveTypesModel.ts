@@ -17,8 +17,12 @@ export function groupTypes(types: readonly LeaveType[]): { statutory: LeaveType[
   };
 }
 
-/** Who may ask, as the list says it: never names or ids (the list is read by more people than HR). */
-export function audienceKind(audience: LeaveAudience | null | undefined): 'ALL' | 'RULES' {
+/**
+ * Who may ask, as the list says it: never names or ids (the list is read by more people than HR). `hidden` = the
+ * server withheld the audience from this reader (`audience_hidden`, s631-2): "restricted", never "every employee".
+ */
+export function audienceKind(audience: LeaveAudience | null | undefined, hidden = false): 'ALL' | 'RULES' | 'HIDDEN' {
+  if (hidden) return 'HIDDEN';
   if (!audience) return 'ALL';
   const lists = [audience.legal_entity_ids, audience.org_unit_ids, audience.role_codes, audience.group_ids, audience.include, audience.exclude];
   return lists.some((list) => (list?.length ?? 0) > 0) || !!audience.min_service_months ? 'RULES' : 'ALL';

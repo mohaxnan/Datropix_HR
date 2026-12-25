@@ -83,7 +83,7 @@ describe('location group form (T-0242 W1)', () => {
 describe('location policy form (T-0242 W1, policyModel)', () => {
   it('a new one is closed and phone-only; channels and group are checked by mode', () => {
     const form = { ...formOf(null), name: 'Field', applies_to_all: true };
-    expect(form).toMatchObject({ mode: 'BLOCKED', channels: ['MOBILE'], location_group_id: '', is_default: false });
+    expect(form).toMatchObject({ mode: 'BLOCKED', channels: ['MOBILE'], location_group_id: '', keep_outside_position: true, is_default: false });
     expect(validatePolicy('PUNCH_LOCATION', { ...form, channels: [] })).toEqual({});
     expect(validatePolicy('PUNCH_LOCATION', { ...form, mode: 'ANYWHERE', channels: [] })).toEqual({ 'punch_location.channels': 'policies.err.channels' });
     expect(validatePolicy('PUNCH_LOCATION', { ...form, mode: 'LOCATION_GROUP' })).toEqual({ 'punch_location.location_group_id': 'policies.err.group' });
@@ -92,7 +92,9 @@ describe('location policy form (T-0242 W1, policyModel)', () => {
   it('sends the group only with LOCATION_GROUP, channels in contract order, is_default only when marked', () => {
     const form = { ...formOf(null), name: 'Field', applies_to_all: true, mode: 'ANYWHERE' as const, channels: ['WEB' as const, 'MOBILE' as const], location_group_id: 'g' };
     const input = toPolicyInput('PUNCH_LOCATION', form);
-    expect(input.punch_location).toEqual({ mode: 'ANYWHERE', channels: ['MOBILE', 'WEB'], location_group_id: null });
+    expect(input.punch_location).toEqual({ mode: 'ANYWHERE', channels: ['MOBILE', 'WEB'], location_group_id: null, keep_outside_position: true });
+    // Unticked stays unticked on every save: the rules are replaced whole (S2: absent = keep).
+    expect(toPolicyInput('PUNCH_LOCATION', { ...form, keep_outside_position: false }).punch_location).toMatchObject({ keep_outside_position: false });
     expect('is_default' in input).toBe(false);
     expect(toPolicyInput('PUNCH_LOCATION', { ...form, is_default: true }, 2)).toMatchObject({ is_default: true, expected_version: 2 });
     expect(toPolicyInput('OVERTIME', form).punch_location).toBeUndefined();

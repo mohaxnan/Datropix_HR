@@ -315,6 +315,36 @@
       "time_overtime_time_off_valid_days": {
         "label": "Days time off for overtime stays valid",
         "desc": "How many days time off given instead of overtime pay can be used, counted from the day of the overtime. 1 to 365, default 90. Saved now, not applied yet: this time-off balance is not built so far, and approved overtime is paid in money."
+      },
+      "time_self_punch_enabled": {
+        "label": "Employees check in themselves",
+        "desc": "Off refuses every self check-in; other ways are unchanged. Turning it on is not enough: the employee's policy decides whether and from where."
+      },
+      "time_self_punch_max_accuracy_m": {
+        "label": "Largest accepted location error (m)",
+        "desc": "20–500 m. Worse accuracy is refused where a fence is required and flagged \"low accuracy\" under \"from anywhere\". Common value 100.",
+        "error": {
+          "OUT_OF_RANGE": "20 to 500 metres."
+        }
+      },
+      "time_punch_position_retention_days": {
+        "label": "How long coordinates outside the fence are kept (days)",
+        "desc": "You can lower it, not raise it above 180. They are deleted automatically, except those tied to an open case or grievance. Changing it shows the privacy notice to employees again.",
+        "error": {
+          "OUT_OF_RANGE": "30 to 180 days."
+        }
+      },
+      "time_device_binding_mode": {
+        "label": "Tie an employee's punches to his phone",
+        "desc": "Whether punches are accepted from any phone or only from the employee's linked phone. Changed by holders of the punch devices right. Works once the phone app is released."
+      },
+      "privacy_contact": {
+        "label": "Privacy contact",
+        "desc": "Shown to employees in the privacy notice for access, correction and destruction requests. An HR mailbox or extension, not a person's mail. Changing it shows the notice again."
+      },
+      "privacy_dpo_contact": {
+        "label": "Data protection officer (optional)",
+        "desc": "Shown in the notice if set; otherwise the line is hidden."
       }
     },
     "ramadan": {
@@ -415,6 +445,11 @@
       "late": {
         "NONE": "Do not deduct",
         "MINUTE_RATE": "Deduct per minute of wage"
+      },
+      "device_binding": {
+        "OFF": "No binding",
+        "BLOCK_PUNCH": "Block punches from an unlinked phone",
+        "BLOCK_APP": "Block the whole app on an unlinked phone"
       }
     },
     "weekday": {
@@ -783,7 +818,13 @@
       "payroll_cash_exemption_date": "نقد، كاش، cash, exemption",
       "leave_sick_paper_less_chosen": "تقرير طبي، sick leave, medical report, paper",
       "payroll_receipt_reminder_days": "salary receipt, confirm salary, reminder, received, استلام الراتب، تأكيد الراتب، تذكير",
-      "time_overtime_time_off_valid_days": "time off, overtime, valid days, إجازة بديلة"
+      "time_overtime_time_off_valid_days": "time off, overtime, valid days, إجازة بديلة",
+      "time_self_punch_enabled": "self check-in, self punch, phone punch, browser punch",
+      "time_self_punch_max_accuracy_m": "location accuracy, gps, error",
+      "time_punch_position_retention_days": "coordinates, retention, privacy, keep",
+      "time_device_binding_mode": "device binding, phone, link",
+      "privacy_contact": "privacy, notice, contact",
+      "privacy_dpo_contact": "dpo, data protection officer, privacy"
     },
     "perm": {
       "platform_company_update": "Change company profile",
