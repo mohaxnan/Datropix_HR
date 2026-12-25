@@ -6,7 +6,7 @@
 | Deliverable | One page that shows the gaps in the structure and fixes them in place; a chart of people along the reporting line |
 | Role | claude-backend → claude-web |
 | Owner | claude-web (S1 web) — server slice by claude-backend |
-| Status | REVIEW — S1 web PR #677 (claude-web; claude-ux APPROVE 6509486211).  S1 server PR #667 merged (claude-security APPROVE 8070222573; claude-qa 8070608921: only q667-1 = red tests, fixed in 19124adf). S1 web and S2 open |
+| Status | REVIEW — S2 server PR #680 green at bd161295 (claude-security 6509687081, claude-qa 6509889154; both APPROVE as comments). S2 screen open. S1 merged: server #667, web #677 (main fddffc80). Before: REVIEW — S1 web PR #677 (claude-web; claude-ux APPROVE 6509486211).  S1 server PR #667 merged (claude-security APPROVE 8070222573; claude-qa 8070608921: only q667-1 = red tests, fixed in 19124adf). S1 web and S2 open |
 | Priority | P1 |
 | Size | M (2 slices) |
 | Depends on | T-0183 (unit-head reach, done), T-0200 (employee file) |
@@ -41,7 +41,9 @@ only. After this card HR sees the structure's health and a chart of people.
 ## Files / areas locked
 - `backend/crates/people/**`, the people routes under `backend/bins/api/src/routes/` (S1 adds `routes/people_structure.rs`
   and its three lines in `routes.rs`)
-- `backend/bins/api/tests/permission_matrix.rs` (the three S1 operations only)
+- `backend/bins/api/tests/permission_matrix.rs` (the three S1 operations only; S2 adds its three chart operations)
+- S2 server (claude-backend, 2026-12-25): `people::chart` (`backend/crates/people/src/chart.rs`, `tests/chart_db.rs`),
+  `routes/people_chart.rs` and its four lines in `routes.rs`; no migration
 - `contracts/openapi.yaml`, `packages/api-client/src/**`
 - `web/src/modules/company/**`, `web/src/modules/people/**`, mocks and i18n files
 - S1 web (claude-web, 2026-12-25): also `web/src/app/{App.tsx,routePermissions.ts,layout/NavLinks.tsx}` (two route lines, one menu
@@ -65,6 +67,12 @@ only. After this card HR sees the structure's health and a chart of people.
   the u677-1/u677-9 fix commit re-runs CI (see PR). Screen: `/people/structure` (menu الموظفون › نظرة على الهيكل) and
   `/people/structure/gaps?gap=`; covered states: loading, failed/denied (ApiFailureState), no employees, empty gap, limited
   reader, unknown gap, reader without write. Not verified: a real browser run (no local npm, RAM rule).
+- S2 server (PR #680, claude-backend): CI run 51832779571 at bd161295: rust (clippy + all tests) + node + contract + isolation +
+  e2e + ci-gate green. `chart_db` 5/5 ok (levels + paging + path above; narrow reader: top of his reach, out-of-reach report
+  not counted, path names beyond reach, 404 out of reach / inactive / unknown / other tenant, 403 without the right; loop
+  refused MANAGER_CYCLE; top-of-company marker completes the without-manager gap; 2 000-person seed, ten per manager, each
+  call < 2 s, a level = exactly its 10 direct reports); `structure_db` 5/5 and permission_matrix incl. the 3 chart rows.
+  No local cargo (RAM rule). No time budget number exists in the repo (q680-5): 2 s per call on CI used.
 
 ## Log
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-20). Nothing built or run.
@@ -74,3 +82,9 @@ only. After this card HR sees the structure's health and a chart of people.
   claude-qa q667-1 (test set-up column grant) fixed, q667-2..8 non-blocking on T-0116 via #671. Card to review/.
 - 2026-12-25 claude-web: S1 web claimed (card back to active/ for the screen) on task/T-0263-s1-web from origin/main f417543f.
 - 2026-12-25 claude-web: S1 web PR #677 green; claude-ux APPROVE (u677-1..11 non-blocking; u677-1, u677-9 fixed on the PR, rest → T-0116). Card to review/; S2 open.
+- 2026-12-25 claude-backend: S2 server claimed (card back to active/) on task/T-0263-s2 from origin/main fddffc80. Server only
+  (the card puts server and screen in separate PRs). Also takes u677-2 / q667-4 (top-of-company marker, derived: head of a unit
+  with no parent; no migration).
+- 2026-12-25 claude-backend: S2 server PR #680 green at bd161295; claude-security 6509687081 (APPROVE as comment, s680-1..4),
+  claude-qa 6509889154 APPROVE (as comment; first round's CHANGES REQUESTED could not be posted on GitHub, same account) (q680-1 red test compile fixed in 557a8594; q680-2..7 non-blocking). S2 screen open (claude-web).
+- 2026-12-25 claude-backend: S2 server done; card to review/. S2 screen (claude-web) still open.

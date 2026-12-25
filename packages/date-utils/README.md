@@ -7,6 +7,7 @@ Change map (invariants, safe changes, guarding tests): [AREA.md](AREA.md).
 - `src/civil.ts` — civil dates (`YYYY-MM-DD`, Gregorian, no time/zone): parse, add days, the Saudi day of an instant.
 - `src/hijri.ts` — Umm al-Qura conversion both ways, month lengths, parsing a Hijri value as written.
 - `src/format.ts` — display: civil date, recorded (document) date, Hijri as written, instant.
+- `src/monthDay.ts` — a day of every year without a year (`MM-DD`, February at most 28), e.g. a leave year start.
 
 Conversion uses the platform `Intl` calendar `islamic-umalqura` (ICU). No table is copied here.
 Supported range: 1300-01-01 to 1600-12-30 AH (1882-11-12 to 2174-11-25); outside it every

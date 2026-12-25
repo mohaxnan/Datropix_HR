@@ -30,6 +30,7 @@ pub mod payroll_month;
 pub mod payroll_open;
 pub mod payroll_payments;
 pub mod people;
+pub mod people_chart;
 pub mod people_fields;
 pub mod people_file;
 pub mod people_groups;
@@ -351,6 +352,10 @@ fn people_file_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState
         .routes(routes!(people_structure::get_structure_overview))
         .routes(routes!(people_structure::list_structure_gap))
         .routes(routes!(people_structure::assign_structure))
+        // T-0263 S2: the people chart, level by level.
+        .routes(routes!(people_chart::list_chart_top))
+        .routes(routes!(people_chart::get_chart_person))
+        .routes(routes!(people_chart::list_chart_reports))
         // T-0239: saved views of the employee list.
         .routes(routes!(
             people_views::list_employee_views,

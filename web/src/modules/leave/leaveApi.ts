@@ -1,6 +1,7 @@
 import type { ApiClient } from '@datropix/api-client';
 import type {
   BalanceAdjustmentInput,
+  EmployeeBalanceYearInput,
   EmployeeEntitlementInput,
   HolidayInput,
   LeaveEntitlementInput,
@@ -36,8 +37,9 @@ export const leaveApi = {
       params: { path: { employee_id: employeeId } },
       body,
     }),
-  dayCount: (client: ApiClient, query: { leave_type_code: string; start_date: string; end_date: string }) =>
-    client.GET('/v1/leave/day-count', { params: { query } }),
+  /** With an ACCRUAL type also the balance a request for these dates is checked against; `employee_id` omitted = mine. */
+  dayCount: (client: ApiClient, query: { leave_type_code: string; start_date: string; end_date: string; employee_id?: string }) =>
+    client.GET('/v1/leave/day-count', { params: { query: compact(query) } }),
   listRequests: (client: ApiClient, query: RequestQuery = {}) =>
     client.GET('/v1/leave/requests', { params: { query: compact({ limit: LEAVE_PAGE_SIZE, ...query }) } }),
   getRequest: (client: ApiClient, id: string) =>
@@ -68,4 +70,10 @@ export const leaveApi = {
     client.POST('/v1/leave/entitlement-recalculations/preview', { body }),
   recalculate: (client: ApiClient, body: LeaveEntitlementRecalculationInput) =>
     client.POST('/v1/leave/entitlement-recalculations', { body }),
+  /** T-0252 S3: his leave year and the year ends written for him (`leave.request.read` on him). */
+  balanceYear: (client: ApiClient, employeeId: string) =>
+    client.GET('/v1/leave/employees/{employee_id}/balance-year', { params: { path: { employee_id: employeeId } } }),
+  /** His own year, or `own: null` for the company's (`leave.type.manage`; never one's own: OWN_BALANCE_YEAR). */
+  setBalanceYear: (client: ApiClient, employeeId: string, body: EmployeeBalanceYearInput) =>
+    client.PUT('/v1/leave/employees/{employee_id}/balance-year', { params: { path: { employee_id: employeeId } }, body }),
 };

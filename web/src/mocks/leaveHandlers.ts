@@ -291,7 +291,8 @@ export function createLeaveDb({
   return db;
 }
 
-function seed(db: LeaveDb, employee: string, code: string, start: string, end: string, status: LeaveRequest['status'], requester?: string) {
+/** A request already decided (or waiting), as the demo and tests seed them. */
+export function seed(db: LeaveDb, employee: string, code: string, start: string, end: string, status: LeaveRequest['status'], requester?: string) {
   const request = create(db, employee, { leave_type_code: code, start_date: start, end_date: end }, requester ?? MOCK_ME, false);
   request.status = status;
   if (status !== 'PENDING') request.decided_at = T0;
@@ -415,6 +416,64 @@ export function balancesOf(db: LeaveDb, employee: Employee, asOf = db.today): Le
     });
   }
   return items;
+}
+
+/** The carry cap the mock's year-end rule keeps (the default `leave.annual_carry_over_max_days`, CARRY_UP_TO). */
+export const MOCK_CARRY_CAP_DAYS = 30;
+
+/**
+ * T-0252 S4, as the server adds it to the balance list only: each ACCRUAL balance gets the breakdown of its leave year
+ * (the mock cuts service years, JOINING_DATE) and each SICK_TIERS balance what is left of each pay tier. The figures add
+ * up the way the server's do: available = opening + earned − taken − booked − pending.
+ */
+export function withBalanceDetail(db: LeaveDb, employee: Employee, items: LeaveBalance[], asOf = db.today): LeaveBalance[] {
+  return items.map((balance) => {
+    const leaveType = findType(db, balance.leave_type_code);
+    const requests = db.requests.filter((r) => r.employee_id === employee.id && r.leave_type_code === balance.leave_type_code);
+    if (balance.balance_rule === 'SICK_TIERS') {
+      let spent = requests.filter((r) => r.status === 'APPROVED' || r.status === 'PENDING').reduce((n, r) => n + r.days * 100, 0);
+      const tiers_left = (leaveType.pay_tiers ?? []).map((tier) => {
+        const fromThis = Math.min(spent, tier.days * 100);
+        spent -= fromThis;
+        return { days: tier.days, pay_bp: tier.pay_bp, left_x100: tier.days * 100 - fromThis };
+      });
+      return { ...balance, tiers_left };
+    }
+    if (balance.balance_rule !== 'ACCRUAL' || asOf < employee.hire_date) return balance;
+    const next = nextServiceYearStart(employee.hire_date, asOf);
+    const lastYearStart = `${String(Number(next.slice(0, 4)) - 1).padStart(4, '0')}${next.slice(4)}`;
+    const yearStart = lastYearStart < employee.hire_date ? employee.hire_date : lastYearStart;
+    const yearLastDay = addDays(next, -1);
+    const approved = requests.filter((r) => r.status === 'APPROVED');
+    const days = (list: LeaveRequest[]) => list.reduce((n, r) => n + r.days * 100, 0);
+    const taken = days(approved.filter((r) => r.start_date >= yearStart && r.start_date <= asOf));
+    const booked = days(approved.filter((r) => r.start_date > asOf));
+    const bookedNextYear = days(approved.filter((r) => r.start_date >= next));
+    const pendingThisYear = days(requests.filter((r) => r.status === 'PENDING' && r.start_date < next));
+    const earned = accruedX100(employee.hire_date, asOf, leaveType) - accruedX100(employee.hire_date, yearStart, leaveType);
+    const opening = balance.available_x100 - earned + taken + booked + balance.pending_x100;
+    const projected =
+      opening +
+      accruedX100(employee.hire_date, yearLastDay, leaveType) -
+      accruedX100(employee.hire_date, yearStart, leaveType) -
+      taken -
+      (booked - bookedNextYear) -
+      pendingThisYear;
+    return {
+      ...balance,
+      breakdown: {
+        year_start: yearStart,
+        year_last_day: yearLastDay,
+        opening_x100: opening,
+        earned_x100: earned,
+        taken_x100: taken,
+        booked_x100: booked,
+        booked_next_year_x100: bookedNextYear,
+        projected_year_end_x100: projected,
+        projected_lapse_x100: Math.max(0, projected - MOCK_CARRY_CAP_DAYS * 100),
+      },
+    };
+  });
 }
 
 /** T-0221: an approved leave the caller may take back, or the server's refusal. */
@@ -718,7 +777,7 @@ export function createLeaveHandlers(db: LeaveDb = createLeaveDb()): RequestHandl
       guard(() => {
         const person = employee(params.id);
         const asOf = new URL(request.url).searchParams.get('as_of') ?? db.today;
-        return HttpResponse.json({ employee_id: person.id, as_of: asOf, items: balancesOf(db, person, asOf) });
+        return HttpResponse.json({ employee_id: person.id, as_of: asOf, items: withBalanceDetail(db, person, balancesOf(db, person, asOf), asOf) });
       }),
     ),
     http.post('*/v1/leave/employees/:id/balance-adjustments', ({ params, request }) =>
@@ -740,11 +799,22 @@ export function createLeaveHandlers(db: LeaveDb = createLeaveDb()): RequestHandl
         if (end < start) throw invalid('end_date', 'BEFORE_START_DATE');
         const counted = countDays(db, leaveType, start, end);
         const after = leaveType.paper_after_days;
+        // T-0252 (u666-6): an ACCRUAL type also gives the balance a request for these dates is checked against, by the
+        // same rule as the submit check (pending requests already taken off); the employee is the caller's own if omitted.
+        const person = db.employees.find((e) => e.id === (url.searchParams.get('employee_id') ?? db.me));
+        const availability = db.annualAvailability ?? 'ACCRUED';
+        const balance =
+          leaveType.balance_rule === 'ACCRUAL' && person && end >= start
+            ? balancesOf(db, person, availability === 'FULL_YEAR' ? nextServiceYearStart(person.hire_date, end) : end).find(
+                (b) => b.leave_type_code === leaveType.code,
+              )
+            : undefined;
         return HttpResponse.json({
           leave_type_code: leaveType.code,
           day_count: leaveType.day_count,
           ...counted,
           paper_required: typeof after === 'number' && counted.days > after,
+          ...(balance ? { available_x100: balance.available_x100, availability } : {}),
         });
       }),
     ),

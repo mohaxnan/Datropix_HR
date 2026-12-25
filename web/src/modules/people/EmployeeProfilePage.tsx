@@ -52,10 +52,8 @@ const DisciplineTab = lazy(() =>
 const AttendanceTab = lazy(() =>
   import('./file/attendancePunchPolicy').then((module) => ({ default: module.EmployeePunchPolicy })),
 );
-// His annual leave entitlement and its history (T-0252 S1): the leave module's panel, its own chunk.
-const LeaveTab = lazy(() =>
-  import('@/modules/leave/EmployeeEntitlementPanel').then((module) => ({ default: module.EmployeeEntitlementPanel })),
-);
+// His annual leave entitlement (T-0252 S1) and leave year (S3): the leave module's tab, its own chunk.
+const LeaveTab = lazy(() => import('@/modules/leave/EmployeeLeaveTab').then((module) => ({ default: module.EmployeeLeaveTab })));
 type Tab = (typeof TABS)[number];
 
 /** The tab named by `?tab=` when it is one of ours. */

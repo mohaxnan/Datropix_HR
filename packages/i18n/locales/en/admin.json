@@ -202,11 +202,26 @@
       },
       "leave_annual_availability": {
         "label": "Annual leave balance a request may use",
-        "desc": "The balance is counted on the request's last day. \"Earned by the request's last day\" allows what the employee has earned by that day; \"The whole service year's balance\" allows the full year even if not earned yet. A change applies to new requests; pending requests are not checked again."
+        "desc": "The balance is counted on the request's last day. \"Earned by the request's last day\" allows what the employee has earned by that day; \"The whole year's balance\" allows the full balance year of the request's last day even if not earned yet. A change applies to new requests; pending requests are not checked again."
+      },
+      "leave_balance_year": {
+        "label": "Annual leave balance year",
+        "desc": "The day the balance year starts; the year-end rule applies at its end. An employee can have an own year, set on the employee's file, \"Leave\" tab. Year ends already recorded stay as they are. After a change, the current year of every employee on the company's year ends on the first day of the new year, and the year-end rule applies then."
+      },
+      "leave_balance_year_start": {
+        "label": "First day of the balance year",
+        "desc": "Every employee's balance year starts on this day each year. Shown when \"From a day the company sets\" is chosen.",
+        "error": {
+          "INVALID_VALUE": "Choose a day every year has (February up to 28)."
+        }
+      },
+      "leave_annual_year_end": {
+        "label": "The balance at the end of the balance year",
+        "desc": "Applied automatically on the first day of each new balance year, and recorded as a line in the employee's balance history showing what was carried and what lapsed; it is not recalculated afterwards. Two of the three choices drop days: \"Carry up to the cap\" drops what is above the cap, and \"Reset the balance\" drops the whole balance. Make sure this agrees with the labor law and your company's work rules before choosing either."
       },
       "leave_annual_carry_over_max_days": {
         "label": "Annual leave carried over (max days)",
-        "desc": "Unused annual leave days moved to the next year at most (0–366). The rest lapses."
+        "desc": "Unused annual leave days moved to the next balance year at most (0–366). The rest lapses. Shown when the year end is \"Carry up to the cap\"."
       },
       "today_show_birthdays": {
         "label": "Show birthdays on the Today board",
@@ -420,9 +435,19 @@
         "ONE_BY_ONE": "Yes, with a decision for each difference",
         "OFF": "No, a difference against the employee is not deducted"
       },
+      "balance_year": {
+        "JOINING_DATE": "From each employee's hire date",
+        "CALENDAR": "Calendar year (from 1 January)",
+        "CUSTOM": "From a day the company sets"
+      },
+      "annual_year_end": {
+        "CARRY_UP_TO": "Carry up to the cap, the rest lapses",
+        "CARRY_ALL": "Carry the whole balance",
+        "RESET": "Reset the balance (nothing carried)"
+      },
       "annual_availability": {
         "ACCRUED": "Earned by the request's last day",
-        "FULL_YEAR": "The whole service year's balance"
+        "FULL_YEAR": "The whole year's balance"
       },
       "open_exceptions": {
         "WARN": "Warn",
@@ -808,6 +833,9 @@
       "time_short_absence_month_minutes": "short absence, leave early, limit, استئذان، حد شهري",
       "time_short_absence_over_limit": "short absence, limit, stop, warn, استئذان، تجاوز الحد",
       "leave_annual_availability": "annual leave, accrued, full year, balance, رصيد الإجازة، المكتسب، السنة كاملة",
+      "leave_balance_year": "balance year, calendar year, joining date, year start, سنة الرصيد، السنة الميلادية، تاريخ التعيين",
+      "leave_balance_year_start": "balance year start, custom date, أول يوم في سنة الرصيد",
+      "leave_annual_year_end": "year end, carry over, reset, lapse, نهاية السنة، الترحيل، تصفير الرصيد",
       "leave_annual_carry_over_max_days": "carry over, balance, الترحيل، رصيد الإجازة",
       "security_session_idle_minutes": "session, timeout, auto sign out, الجلسة، تسجيل الخروج التلقائي، المهلة",
       "security_session_absolute_minutes": "session, timeout, الجلسة، المهلة",
@@ -867,6 +895,7 @@
       "weekly_hours": "overtime and hourly wage calculations",
       "late": "late deductions in payroll",
       "annual_availability": "new annual leave requests",
+      "balance_year": "the annual leave balance and its year end",
       "carry_over": "the annual leave balance at the start of the year",
       "session": "new sessions of all users",
       "mfa": "sign-in of the users concerned",

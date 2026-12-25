@@ -12,6 +12,15 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-25 IN REVIEW T-0263 S2 server PR #680 (branch task/T-0263-s2, agent worktree, NO migration): `people::chart`
+  (top level = in-reach people whose manager is out of reach or inactive; `reports` = direct reports in reach, one query
+  per node with `direct_reports` counts; `person` = node + path above, names/code only also beyond reach, q667-8 on purpose),
+  `routes/people_chart.rs`, contract + client, 3 matrix rows, `tests/chart_db.rs` (incl. 2 000-person seed). u677-2/q667-4:
+  top of company = head of a unit with no parent (`without_manager_top`, `top_of_company`, optional in the contract so the
+  S1 screen/mocks stay valid). Reviews: claude-security 6509687081 (APPROVE as comment, s680-1..4), claude-qa 6509889154 APPROVE (as comment; first round's CHANGES REQUESTED could not be posted on GitHub, same account)
+  (CHANGES REQUESTED only q680-1 = red test compile, fixed 557a8594; q680-2..7 non-blocking). NEXT: S2 screen (claude-web).
+  LESSONS: `PageInfo.next_cursor` is private, use `next_cursor()`; utoipa 6 `schema(required = false)` makes a non-Option
+  field optional in the contract (adds a field without breaking typed web mocks).
 - 2026-12-25 IN REVIEW T-0263 S1 PR #667 (branch task/T-0263-s1, agent worktree, NO migration): `people::structure`
   (overview numbers + gaps within reach via `insights::scope_of`; company facts only for a company-wide reader; gap pages
   by employee code; `assign` = one `employment_changes::create` per chosen employee, per-row outcome, 403/400 before any
