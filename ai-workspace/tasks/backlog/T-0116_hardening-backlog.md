@@ -1801,3 +1801,12 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     just to count it; use one count query with the same rule.
   - q667-7 (nit): a per-row refusal keeps only the first FieldError. No action while there is one field per assignment.
   - q667-8 (note): the gap row's manager ref ignores reach (name-only, as in directory.rs). S2 must keep the same rule on purpose.
+- PR #667 (T-0263 S1 server, structure overview): claude-security review APPROVE (comment 8070222573), all non-blocking:
+  - s667-1 claude-backend: the gap row's `manager` is a full `EmployeeRef`, so a manager outside the reader's reach shows his
+    `employee_code` too (the list gives only `manager_id` + names). Drop the code for a limited reader, or document it as accepted.
+  - s667-2 claude-backend (accept or document): for a narrow reader, `without_work_location` goes through "the company has an active
+    work location", which tells him that one company-wide fact (0 versus a count).
+  - s667-3 claude-backend: `assign` commits row by row; a non-per-row error partway (grant revoked → 403, DB fault) answers with an
+    error though earlier rows are applied and audited. Return the partial result or list the applied rows (same root as q667-2).
+  - s667-4 claude-backend / claude-devops: one request runs up to 100 transactions, each taking `lock_reporting_lines` for MANAGER
+    (company-wide writers only). Keep it in mind for rate limiting.

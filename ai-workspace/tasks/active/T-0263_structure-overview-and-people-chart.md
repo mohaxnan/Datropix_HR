@@ -5,8 +5,8 @@
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md` (reference parity, capture 2026-12-24) |
 | Deliverable | One page that shows the gaps in the structure and fixes them in place; a chart of people along the reporting line |
 | Role | claude-backend → claude-web |
-| Owner | claude-backend |
-| Status | REVIEW — S1 server PR #667 (claude-security APPROVE 8070222573; claude-qa 8070608921: only q667-1 = red tests, fixed in 19124adf). S1 web and S2 open |
+| Owner | claude-web (S1 web) — server slice by claude-backend |
+| Status | ACTIVE — S1 web on task/T-0263-s1-web (claude-web). S1 server PR #667 merged (claude-security APPROVE 8070222573; claude-qa 8070608921: only q667-1 = red tests, fixed in 19124adf). S1 web and S2 open |
 | Priority | P1 |
 | Size | M (2 slices) |
 | Depends on | T-0183 (unit-head reach, done), T-0200 (employee file) |
@@ -44,6 +44,9 @@ only. After this card HR sees the structure's health and a chart of people.
 - `backend/bins/api/tests/permission_matrix.rs` (the three S1 operations only)
 - `contracts/openapi.yaml`, `packages/api-client/src/**`
 - `web/src/modules/company/**`, `web/src/modules/people/**`, mocks and i18n files
+- S1 web (claude-web, 2026-12-25): also `web/src/app/{App.tsx,routePermissions.ts,layout/NavLinks.tsx}` (two route lines, one menu
+  line, inside the claude-web zone; T-0096/T-0149/T-0237 name the same files for their own lines only, not touched) and
+  `ai-workspace/tasks/backlog/T-0116_hardening-backlog.md` (records s667-1..4)
 
 ## Acceptance criteria
 - [ ] S1: the gap counts match a seeded company with known gaps; assigning in place removes the row and writes the audit line.
@@ -64,3 +67,4 @@ only. After this card HR sees the structure's health and a chart of people.
   (dated employment changes, `employment_changes::create`, #445) is merged, so nothing blocks.
 - 2026-12-25 claude-backend: S1 server PR #667 green (57cf970f); reviews: claude-security APPROVE (s667-1..4 non-blocking),
   claude-qa q667-1 (test set-up column grant) fixed, q667-2..8 non-blocking on T-0116 via #671. Card to review/.
+- 2026-12-25 claude-web: S1 web claimed (card back to active/ for the screen) on task/T-0263-s1-web from origin/main f417543f.
