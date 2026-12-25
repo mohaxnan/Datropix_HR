@@ -1519,3 +1519,8 @@
 - 2026-12-23 records batch for claude-orch (docs only): T-0178 → done (#592 merged 3888e347; S2–S6 not built, a follow-up
   card is owed — flagged to orch); T-0242 decisions O1–O3 + radius + BLOCKED default + A2 recorded; STATUS current lines.
   Lesson: a multi-slice card moved to done/ after its first slice must say in Status which slices are still unbuilt.
+- 2026-12-25 PR #640 (T-0247 S2 web: private leave type reads «إجازة» / "Leave") @ 938717bf: one round **APPROVE** (review
+  6506459882), not merged (caller's rule). Node, e2e, contract and isolation pass; rust failed on a Docker Hub rate limit at container
+  start (infra) → `gh run rerun --failed`. Backlog q640-1..6. Review: `reports/reviews/2026-12-25_claude-qa_PR640_T-0247-s2.md`.
+  Lesson: for a masking label, follow the code into the condition builder too. A choice list built from the catalogue offers codes
+  the facts never carry (the facts hold `private`), so the right fix is to fold them into one choice, not to hide them.
