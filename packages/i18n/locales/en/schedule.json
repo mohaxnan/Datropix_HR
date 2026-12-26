@@ -346,7 +346,16 @@
       "pattern": "Pattern",
       "all": "All",
       "search": "Search for an employee",
-      "label": "Roster filters"
+      "label": "Roster filters",
+      "location": "Work location",
+      "closedPlace": "{{name}} (archived)",
+      "unassigned": "Only people without a schedule",
+      "unassignedHint": "No pattern on at least one day of the period.",
+      "group": "Group by",
+      "groupNone": "No grouping",
+      "groupOrgUnit": "Unit",
+      "groupWorkLocation": "Work location",
+      "clear": "Clear filters"
     },
     "show_draft": "Show draft",
     "legend": {
@@ -436,7 +445,23 @@
     },
     "loadMore": "Show more employees",
     "loadingMore": "Loading…",
-    "printTitle": "Roster — {{range}}"
+    "printTitle": "Roster — {{range}}",
+    "group": {
+      "header": "{{name}} · {{employees}}",
+      "noOrgUnit": "No unit",
+      "noWorkLocation": "No work location",
+      "unknown": "Unknown group"
+    },
+    "counts": {
+      "label": "Employees per day",
+      "row": "Daily count",
+      "day": "Employees on {{date}}",
+      "planned": "Working: {{n}}",
+      "off": "Off: {{n}}",
+      "on_leave": "On leave: {{n}}",
+      "unassigned": "No schedule: {{n}}",
+      "note": "Counts cover every employee of the filter in the published roster, not only the page shown."
+    }
   },
   "assign": {
     "title": "Set schedule",
@@ -532,7 +557,45 @@
     "done_other": "{{count}} changes published.",
     "notified_one": "{{count}} employee notified.",
     "notified_other": "{{count}} employees notified.",
-    "unpublish": "Return to draft"
+    "unpublish": "Return to draft",
+    "blocking_one": "{{count}} legal breach blocks publishing",
+    "blocking_other": "{{count}} legal breaches block publishing",
+    "blockingNote": "A roster that breaks the Labor Law is not published unless the company holds an approved exception, recorded below. Or change the draft.",
+    "conflictWarnings_one": "{{count}} warning across days",
+    "conflictWarnings_other": "{{count}} warnings across days",
+    "conflict": {
+      "blocks": "Blocks publishing",
+      "warns": "Warning",
+      "line": "{{name}} — {{date}}: {{reason}}",
+      "weekLine": "{{name}} — week starting {{date}}: {{reason}}",
+      "article": "{{reason}} (Art. {{article}})",
+      "WEEKLY_HOURS_OVER_LEGAL": "The week has {{minutes}} of work; the legal limit is {{limit}}",
+      "WEEKLY_HOURS_OVER_LEGAL_plain": "The week is over the legal working hours",
+      "SHORT_DAILY_REST": "Only {{minutes}} of rest between two shifts, under {{limit}}",
+      "SHORT_DAILY_REST_plain": "Short rest between two shifts",
+      "OVERLAPPING_SHIFTS": "Two shifts overlap by {{minutes}}",
+      "OVERLAPPING_SHIFTS_plain": "Two shifts overlap",
+      "SHIFT_ON_LEAVE": "A shift on an approved leave day",
+      "SHIFT_ON_LEAVE_plain": "A shift on an approved leave day"
+    },
+    "exception": {
+      "legend": "Approved exception",
+      "accept": "The company holds an approved exception from this limit; publish anyway",
+      "acceptHint": "The exception, its reason and the breaches are recorded in the audit log under your name.",
+      "reason": "Reason for the exception",
+      "reasonHint": "For example the approval number or what it covers; no personal data.",
+      "count": "{{n}} of 300 characters",
+      "REQUIRED": "Write the reason for the exception.",
+      "TOO_LONG": "The reason is longer than 300 characters.",
+      "ONLY_WITH_ACCEPT": "The reason is sent only with the exception switched on.",
+      "needed": "Publishing waits until you switch on the exception and write its reason, or change the draft.",
+      "do": "Publish and record the exception"
+    },
+    "refused": {
+      "title": "Publishing was refused: the roster changed after the review and now breaks the Labor Law. Check the updated list.",
+      "line": "{{name}} — {{date}}: {{reason}}"
+    },
+    "scopeNote": "Publishing covers every draft of the period within the chosen entity, unit and pattern; the work location and \"only people without a schedule\" do not narrow it."
   },
   "special": {
     "title": "Special cases",

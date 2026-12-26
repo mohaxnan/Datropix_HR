@@ -22,14 +22,17 @@ import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
-import { FilterTabs, LoadMore, Notice, usePick } from '@/modules/approvals/approvalsUi';
+import { CheckboxField, FilterTabs, LoadMore, Notice, usePick } from '@/modules/approvals/approvalsUi';
 import { peopleApi } from '@/modules/people/peopleApi';
 import { reportsApi } from '@/modules/reports/reportsApi';
 import { AssignDialog, type AssignTarget } from './AssignDialog';
 import { TIME_PATHS, readRosterLink } from './paths';
 import { PublishDialog } from './PublishDialog';
-import { type RosterFilters, scheduleApi } from './scheduleApi';
+import { DayCounts, RosterViewFields, useGroupHeader, useGroupName, useWorkLocations } from './RosterTools';
+import { type RosterSection, dayCountsByDate, rosterSections } from './rosterToolsModel';
+import { type RosterFilters, type RosterViewFilters, scheduleApi } from './scheduleApi';
 import {
+  NO_ROSTER_FILTERS,
   ROSTER_VIEWS,
   type RosterView,
   cellKey,
@@ -42,7 +45,7 @@ import {
   selectionSummary,
   stepAnchor,
 } from './scheduleModel';
-import type { Roster, RosterDraft, RosterRow, ScheduleDay, WorkPattern } from './scheduleTypes';
+import type { Roster, RosterDayCount, RosterDraft, RosterRow, ScheduleDay, WorkPattern } from './scheduleTypes';
 import {
   ConfirmDialog,
   PatternSwatch,
@@ -92,7 +95,7 @@ export function RosterPage() {
   const [filters, setFilters] = useState(() => {
     const stored = readSavedFilters(safeLocalStorage());
     // A link to one person must find him whatever was filtered last time.
-    const saved = link.q ? { ...stored, legal_entity_id: '', org_unit_id: '', shift_id: '' } : stored;
+    const saved = link.q ? { ...NO_ROSTER_FILTERS, group_by: stored.group_by } : stored;
     const fromLink = new URLSearchParams(search).get('pattern');
     return { ...saved, shift_id: fromLink && /^[0-9a-f-]{36}$/i.test(fromLink) ? fromLink : saved.shift_id };
   });
@@ -115,6 +118,9 @@ export function RosterPage() {
   const units = useApiLoad(() => peopleApi.listOrgUnits(client), [client]);
   const entityList = entities.state.status === 'ready' ? entities.state.data.items.map((item) => ({ id: item.id, name: pick(item.name_ar, item.name_en) })) : [];
   const unitList = units.state.status === 'ready' ? units.state.data.items.map((item) => ({ id: item.id, name: pick(item.name_ar, item.name_en) })) : [];
+  const locationList = useWorkLocations();
+  const groupName = useGroupName(filters.group_by, unitList, locationList);
+  const groupHeader = useGroupHeader(groupName);
 
   useEffect(() => {
     const id = window.setTimeout(() => setQuery(typed.trim()), 300);
@@ -130,10 +136,19 @@ export function RosterPage() {
     shift_id: filters.shift_id || undefined,
     q: query || undefined,
   };
+  // The roster read alone takes the work location, «unassigned» and the grouping (T-0262 S1).
+  const viewFilters: RosterViewFilters = {
+    ...rosterFilters,
+    work_location_id: filters.work_location_id || undefined,
+    unassigned: filters.unassigned || undefined,
+    group_by: filters.group_by || undefined,
+  };
+  const narrowedByView = Boolean(filters.work_location_id || filters.unassigned);
+  const anyFilter = Boolean(filters.legal_entity_id || filters.org_unit_id || filters.shift_id || narrowedByView);
   const includeDrafts = canAssign && showDraft;
   const first = useApiLoad(
-    () => scheduleApi.roster(client, { ...rosterFilters, ...range, include_drafts: includeDrafts }),
-    [client, range.from, range.to, JSON.stringify(rosterFilters), includeDrafts, version],
+    () => scheduleApi.roster(client, { ...viewFilters, ...range, include_drafts: includeDrafts }),
+    [client, range.from, range.to, JSON.stringify(viewFilters), includeDrafts, version],
   );
 
   useEffect(() => {
@@ -152,7 +167,7 @@ export function RosterPage() {
     setMoreBusy(true);
     setMoreFailure(null);
     const outcome = await callApi(() =>
-      scheduleApi.roster(client, { ...rosterFilters, ...range, include_drafts: includeDrafts, cursor: loaded.cursor ?? undefined }),
+      scheduleApi.roster(client, { ...viewFilters, ...range, include_drafts: includeDrafts, cursor: loaded.cursor ?? undefined }),
     );
     setMoreBusy(false);
     if (!outcome.ok) {
@@ -167,6 +182,8 @@ export function RosterPage() {
   }
 
   const rows = useMemo(() => loaded?.rows ?? [], [loaded]);
+  const sections = useMemo(() => rosterSections(rows, loaded?.first.groups ?? [], filters.group_by), [rows, loaded, filters.group_by]);
+  const counts = useMemo(() => dayCountsByDate(loaded?.first.day_counts ?? []), [loaded]);
   const names = useMemo(() => new Map(rows.map((row) => [row.employee_id, pick(row.full_name_ar, row.full_name_en)])), [rows, pick]);
   const employeeName = (id: string) => names.get(id) ?? t('common.unknownEmployee');
   const unitName = (id: string) => unitList.find((unit) => unit.id === id)?.name ?? t('common.unknownEmployee');
@@ -280,7 +297,7 @@ export function RosterPage() {
             {t('roster.today')}
           </Button>
         </div>
-        <div role="group" aria-label={t('roster.filter.label')} className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <div role="group" aria-label={t('roster.filter.label')} className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Field label={t('roster.view.label')}>
             {(control) => (
               <Select {...control} name="view" value={view} onChange={(event) => setView(event.target.value as RosterView)}>
@@ -331,6 +348,18 @@ export function RosterPage() {
           <Field label={t('roster.filter.search')}>
             {(control) => <Input {...control} type="search" name="q" value={typed} onChange={(event) => setTyped(event.target.value)} />}
           </Field>
+          <RosterViewFields filters={filters} locations={locationList} onChange={(patch) => setFilters({ ...filters, ...patch })} />
+        </div>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <div className="flex flex-col">
+            <CheckboxField name="unassigned" label={t('roster.filter.unassigned')} checked={filters.unassigned} onChange={(unassigned) => setFilters({ ...filters, unassigned })} />
+            <p className="text-xs text-muted-foreground">{t('roster.filter.unassignedHint')}</p>
+          </div>
+          {anyFilter ? (
+            <Button type="button" variant="ghost" size="sm" onClick={() => setFilters({ ...NO_ROSTER_FILTERS, group_by: filters.group_by })}>
+              {t('roster.filter.clear')}
+            </Button>
+          ) : null}
         </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
           {canAssign ? (
@@ -390,7 +419,10 @@ export function RosterPage() {
           ) : null}
           {wide ? (
             <RosterGrid
-              rows={rows}
+              sections={sections}
+              grouped={Boolean(filters.group_by)}
+              groupHeader={groupHeader}
+              counts={counts}
               dates={datesBetween(range.from, range.to)}
               today={today}
               caption={t('roster.caption', { range: rangeLabel })}
@@ -403,7 +435,10 @@ export function RosterPage() {
             />
           ) : (
             <RosterLists
-              rows={rows}
+              sections={sections}
+              grouped={Boolean(filters.group_by)}
+              groupHeader={groupHeader}
+              counts={counts}
               dates={datesBetween(range.from, range.to)}
               today={today}
               showDraft={includeDrafts}
@@ -416,6 +451,7 @@ export function RosterPage() {
               onOpen={(ref) => setMenu(ref)}
             />
           )}
+          {counts.size > 0 ? <p className="mt-2 text-xs text-muted-foreground">{t('roster.counts.note')}</p> : null}
           <LoadMore hasMore={Boolean(loaded.cursor)} loading={moreBusy} failure={moreFailure} onClick={() => void loadMore()} />
         </>
       )}
@@ -494,6 +530,7 @@ export function RosterPage() {
           patterns={patterns.byId}
           employeeName={employeeName}
           unitName={unitName}
+          narrowedByView={narrowedByView}
           onClose={() => setPublishScope(null)}
           onPublished={(text) => {
             setPublishScope(null);
@@ -625,7 +662,10 @@ function useCellName() {
 
 /** Desktop grid: `role=grid`, arrows move (RTL: ← = next day), Enter opens the cell menu, Space selects. */
 function RosterGrid({
-  rows,
+  sections,
+  grouped,
+  groupHeader,
+  counts,
   dates,
   today,
   caption,
@@ -636,7 +676,11 @@ function RosterGrid({
   onToggle,
   onOpen,
 }: {
-  rows: RosterRow[];
+  sections: RosterSection[];
+  /** Group header rows (T-0262 S1) between the sections. */
+  grouped: boolean;
+  groupHeader: (section: RosterSection) => string;
+  counts: ReadonlyMap<string, RosterDayCount>;
   dates: string[];
   today: string;
   caption: string;
@@ -654,6 +698,9 @@ function RosterGrid({
   const [active, setActive] = useState({ row: 0, col: 0 });
   const gridRef = useRef<HTMLTableElement>(null);
   const rtl = i18n.dir() === 'rtl';
+  const rows = sections.flatMap((section) => section.rows);
+  const hasCounts = counts.size > 0;
+  const headerRows = 1 + (hasCounts ? 1 : 0) + (grouped ? sections.length : 0);
 
   function focusCell(row: number, col: number) {
     const r = Math.max(0, Math.min(rows.length - 1, row));
@@ -694,7 +741,7 @@ function RosterGrid({
 
   return (
     <div className="overflow-x-auto rounded-card border border-border" role="region" aria-label={caption} tabIndex={-1}>
-      <table ref={gridRef} role="grid" aria-label={caption} aria-rowcount={rows.length + 1} className="w-full border-collapse text-sm">
+      <table ref={gridRef} role="grid" aria-label={caption} aria-rowcount={rows.length + headerRows} className="w-full border-collapse text-sm">
         <thead className="bg-muted text-muted-foreground">
           <tr>
             <th scope="col" className="sticky start-0 z-10 min-w-44 bg-muted px-3 py-2 text-start font-medium">
@@ -722,61 +769,86 @@ function RosterGrid({
               );
             })}
           </tr>
-        </thead>
-        <tbody>
-          {rows.map((row, r) => {
-            const name = pick(row.full_name_ar, row.full_name_en);
-            const rowKeys = row.days.map((day) => cellKey(row.employee_id, day.date));
-            return (
-              <tr key={row.employee_id} className="border-t border-border">
-                <th scope="row" className="sticky start-0 z-10 bg-card px-3 py-2 text-start align-top font-medium">
-                  <span className="flex items-start gap-2">
-                    {canSelect ? (
-                      <input
-                        type="checkbox"
-                        className="mt-1 size-4 accent-primary"
-                        aria-label={t('roster.selectRow', { name })}
-                        checked={rowKeys.every((key) => selected.has(key))}
-                        onChange={(event) => onToggle(rowKeys, event.target.checked)}
-                      />
-                    ) : null}
-                    <span>
-                      {name}
-                      <span className="block text-xs font-normal text-muted-foreground">{row.employee_code}</span>
-                    </span>
-                  </span>
+          {hasCounts ? (
+            <tr className="border-t border-border">
+              <th scope="row" className="sticky start-0 z-10 bg-muted px-3 py-2 text-start text-xs font-medium">
+                {t('roster.counts.row')}
+              </th>
+              {dates.map((date) => (
+                <th key={date} scope="col" className="px-2 py-2 text-start align-top font-normal">
+                  <DayCounts count={counts.get(date)} label={t('roster.counts.day', { date: formatters.civil(date) })} />
                 </th>
-                {row.days.map((day, c) => {
-                  const key = cellKey(row.employee_id, day.date);
-                  const isSelected = selected.has(key);
-                  const past = day.date < today;
-                  return (
-                    <td
-                      key={day.date}
-                      role="gridcell"
-                      data-cell={`${r}-${c}`}
-                      tabIndex={active.row === r && active.col === c ? 0 : -1}
-                      aria-selected={canSelect ? isSelected : undefined}
-                      aria-label={cellName(row, day, showDraft, patterns)}
-                      onFocus={() => setActive({ row: r, col: c })}
-                      onKeyDown={(event) => onKeyDown(event, r, c)}
-                      onClick={(event) => (event.shiftKey && canSelect ? onToggle([key]) : onOpen({ row, day }))}
-                      className={cn(
-                        'cursor-pointer border-s border-border px-2 py-2 align-top text-xs outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
-                        past && 'bg-muted/40',
-                        showDraft && day.draft && 'bg-card',
-                        isSelected && 'bg-accent ring-2 ring-primary ring-inset',
-                      )}
-                    >
-                      <CellBody day={day} showDraft={showDraft} patterns={patterns} compact />
-                      {isSelected ? <span className="sr-only">{t('roster.cell.selected')}</span> : null}
-                    </td>
-                  );
-                })}
-              </tr>
-            );
-          })}
-        </tbody>
+              ))}
+            </tr>
+          ) : null}
+        </thead>
+        {sections.map((section, sectionIndex) => {
+          const offset = sections.slice(0, sectionIndex).reduce((sum, previous) => sum + previous.rows.length, 0);
+          return (
+            <tbody key={section.id ?? `none-${sectionIndex}`}>
+              {grouped ? (
+                <tr className="border-t border-border bg-muted/60">
+                  <th scope="rowgroup" colSpan={dates.length + 1} className="px-3 py-2 text-start text-sm font-semibold">
+                    <span className="sticky start-3">{groupHeader(section)}</span>
+                  </th>
+                </tr>
+              ) : null}
+              {section.rows.map((row, index) => {
+                const r = offset + index;
+                const name = pick(row.full_name_ar, row.full_name_en);
+                const rowKeys = row.days.map((day) => cellKey(row.employee_id, day.date));
+                return (
+                  <tr key={row.employee_id} className="border-t border-border">
+                    <th scope="row" className="sticky start-0 z-10 bg-card px-3 py-2 text-start align-top font-medium">
+                      <span className="flex items-start gap-2">
+                        {canSelect ? (
+                          <input
+                            type="checkbox"
+                            className="mt-1 size-4 accent-primary"
+                            aria-label={t('roster.selectRow', { name })}
+                            checked={rowKeys.every((key) => selected.has(key))}
+                            onChange={(event) => onToggle(rowKeys, event.target.checked)}
+                          />
+                        ) : null}
+                        <span>
+                          {name}
+                          <span className="block text-xs font-normal text-muted-foreground">{row.employee_code}</span>
+                        </span>
+                      </span>
+                    </th>
+                    {row.days.map((day, c) => {
+                      const key = cellKey(row.employee_id, day.date);
+                      const isSelected = selected.has(key);
+                      const past = day.date < today;
+                      return (
+                        <td
+                          key={day.date}
+                          role="gridcell"
+                          data-cell={`${r}-${c}`}
+                          tabIndex={active.row === r && active.col === c ? 0 : -1}
+                          aria-selected={canSelect ? isSelected : undefined}
+                          aria-label={cellName(row, day, showDraft, patterns)}
+                          onFocus={() => setActive({ row: r, col: c })}
+                          onKeyDown={(event) => onKeyDown(event, r, c)}
+                          onClick={(event) => (event.shiftKey && canSelect ? onToggle([key]) : onOpen({ row, day }))}
+                          className={cn(
+                            'cursor-pointer border-s border-border px-2 py-2 align-top text-xs outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
+                            past && 'bg-muted/40',
+                            showDraft && day.draft && 'bg-card',
+                            isSelected && 'bg-accent ring-2 ring-primary ring-inset',
+                          )}
+                        >
+                          <CellBody day={day} showDraft={showDraft} patterns={patterns} compact />
+                          {isSelected ? <span className="sr-only">{t('roster.cell.selected')}</span> : null}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                );
+              })}
+            </tbody>
+          );
+        })}
       </table>
     </div>
   );
@@ -784,7 +856,10 @@ function RosterGrid({
 
 /** Phone (< 768 px, D5): «عرض اليوم» = a date strip + everyone on that day; «عرض الموظف» = one person's days. */
 function RosterLists({
-  rows,
+  sections,
+  grouped,
+  groupHeader,
+  counts,
   dates,
   today,
   showDraft,
@@ -796,7 +871,10 @@ function RosterLists({
   onToggle,
   onOpen,
 }: {
-  rows: RosterRow[];
+  sections: RosterSection[];
+  grouped: boolean;
+  groupHeader: (section: RosterSection) => string;
+  counts: ReadonlyMap<string, RosterDayCount>;
   dates: string[];
   today: string;
   showDraft: boolean;
@@ -811,6 +889,7 @@ function RosterLists({
   const { t } = useScheduleTranslation();
   const pick = usePick();
   const formatters = useDateFormatters();
+  const rows = sections.flatMap((section) => section.rows);
   const [mode, setMode] = useState<'day' | 'person'>('day');
   const [date, setDate] = useState(dates.includes(today) ? today : dates[0]!);
   const [person, setPerson] = useState(rows[0]?.employee_id ?? '');
@@ -892,12 +971,22 @@ function RosterLists({
           </div>
           <section aria-label={t('roster.mobile.list', { date: formatters.civil(shownDate) })} className="rounded-card border border-border bg-card">
             <h3 className="border-b border-border px-3 py-2 text-sm font-semibold">{`${t(`weekday.${isoWeekday(shownDate)}`)} ${formatters.civil(shownDate)}`}</h3>
-            <ul>
-              {rows.map((row) => {
-                const day = row.days.find((candidate) => candidate.date === shownDate);
-                return day ? item(row, day, pick(row.full_name_ar, row.full_name_en)) : null;
-              })}
-            </ul>
+            <DayCounts
+              count={counts.get(shownDate)}
+              label={t('roster.counts.day', { date: formatters.civil(shownDate) })}
+              className="flex-row flex-wrap gap-x-3 border-b border-border px-3 py-2"
+            />
+            {sections.map((section, index) => (
+              <div key={section.id ?? `none-${index}`}>
+                {grouped ? <h4 className="border-b border-border bg-muted px-3 py-1.5 text-xs font-semibold">{groupHeader(section)}</h4> : null}
+                <ul>
+                  {section.rows.map((row) => {
+                    const day = row.days.find((candidate) => candidate.date === shownDate);
+                    return day ? item(row, day, pick(row.full_name_ar, row.full_name_en)) : null;
+                  })}
+                </ul>
+              </div>
+            ))}
           </section>
         </>
       ) : (
@@ -905,11 +994,20 @@ function RosterLists({
           <Field label={t('roster.mobile.employee')}>
             {(control) => (
               <Select {...control} name="person" value={personRow?.employee_id ?? ''} onChange={(event) => setPerson(event.target.value)}>
-                {rows.map((row) => (
-                  <option key={row.employee_id} value={row.employee_id}>
-                    {pick(row.full_name_ar, row.full_name_en)} · {row.employee_code}
-                  </option>
-                ))}
+                {sections.map((section, index) => {
+                  const options = section.rows.map((row) => (
+                    <option key={row.employee_id} value={row.employee_id}>
+                      {pick(row.full_name_ar, row.full_name_en)} · {row.employee_code}
+                    </option>
+                  ));
+                  return grouped ? (
+                    <optgroup key={section.id ?? `none-${index}`} label={groupHeader(section)}>
+                      {options}
+                    </optgroup>
+                  ) : (
+                    options
+                  );
+                })}
               </Select>
             )}
           </Field>
