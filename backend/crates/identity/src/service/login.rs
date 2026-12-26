@@ -408,7 +408,7 @@ impl Identity {
         )
         .await?
         .ok_or(refused)?;
-        let membership_id = Store::membership_id_in(&mut tx, user.user_id)
+        let (membership_id, membership_kind) = Store::membership_in(&mut tx, user.user_id)
             .await?
             .ok_or(refused)?;
         audit::record(
@@ -445,7 +445,12 @@ impl Identity {
             .security_event(kind, Some(user.user_id), info.source, info.request_id)
             .await;
         Ok(Outcome::SignedIn(SignedIn {
-            view: session_view(&created, membership_id, &session_token, memberships),
+            view: session_view(
+                &created,
+                (membership_id, membership_kind),
+                &session_token,
+                memberships,
+            ),
             session_token,
         }))
     }

@@ -89,6 +89,8 @@ pub fn file_owners(database: &Database) -> files::Owners {
         .with(std::sync::Arc::new(loans::paper::LoanPapers))
         .with(std::sync::Arc::new(people::papers::ChangePapers))
         .with(std::sync::Arc::new(people::papers::EventPapers))
+        // T-0264 S1: the papers a new hire uploads into his pre-hire space.
+        .with(std::sync::Arc::new(people::prehire::papers::PrehirePapers))
         .with_unsent(&[
             approvals::REQUEST_SUBMIT,
             approvals::REQUEST_SUBMIT_ON_BEHALF,

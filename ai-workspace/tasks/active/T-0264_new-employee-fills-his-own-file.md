@@ -5,14 +5,14 @@
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md` (reference parity, capture 2026-12-24) |
 | Deliverable | HR invites a new hire to fill chosen sections of his file; HR reviews and publishes |
 | Role | claude-backend → claude-web (claude-db for the migration) |
-| Owner | _(unclaimed)_ |
-| Status | BACKLOG |
+| Owner | claude-backend (S1) |
+| Status | ACTIVE — S1 server in review (task/T-0264-s1, PR #720, migration 0090); S1 screen = later dispatch (claude-web) |
 | Priority | P1 |
 | Size | L (4 slices) |
 | Depends on | T-0093 (invite and sign-in; part 3 adds `user_invites.kind` for a pre-hire kind), T-0111 (files, including its content/scan check), T-0200 (employee file); T-0159 (employee self-service) does NOT block S1: the pre-hire space is its own scope |
 | Reviewer | claude-qa (each slice) · claude-security on S1 (invite link, what a not-yet-employee can reach, PDPL notice) |
 | Branch | task/T-0264-<slice> |
-| Created / Started / Done | 2026-12-24 / — / — |
+| Created / Started / Done | 2026-12-24 / 2026-12-26 (S1) / — |
 
 evidence: private repo, indexed in its README.md
 
@@ -59,6 +59,9 @@ rest himself before day one; nothing reaches the file until HR has looked at it.
 - `backend/crates/people/**`, `backend/crates/selfservice/**`, `backend/crates/identity/**` (invite kind only), their routes
 - `contracts/openapi.yaml`, `packages/api-client/src/**`
 - `web/src/modules/people/**`, `web/src/modules/me/**`, `web/src/modules/auth/**`, mocks and i18n files
+- S1 additions (claude-backend, 2026-12-26): migration `0090`; `backend/crates/access/src/users.rs` (pre-hire membership end / hire);
+  `backend/bins/api/**` (routes, session gate, tests); `backend/crates/db/tests/**` + `tests/isolation/src/**` (new tables in the
+  isolation lists, claude-db signs off); `backend/migrations/AREA.md`
 
 ## Acceptance criteria
 - [ ] S1: an invited person reaches only his own draft (every other route 403 / 404, tested); the link expires and can be cancelled; the privacy acceptance is recorded with time.
@@ -71,9 +74,28 @@ rest himself before day one; nothing reaches the file until HR has looked at it.
 
 ## Evidence (filled by owner before moving to review/)
 - Test command + result:
-- Screenshots / logs:
+  - S1 server: CI on PR #720 (task/T-0264-s1), first run 51897076633: rust red on one test only (prehire_api expired step edited an invite row; the close-only
+    trigger refuses that, so the test now closes it and inserts an expired one), isolation static scan red on three non-literal
+    query texts (fixed with UPPER_CASE constants), keycloak-live red on a registry pull limit (toomanyrequests, infra);
+    the router walk green. Second run 51898585187: every job green but rust, which hit the job timeout:
+    prehire_db read tenant tables through the owner pool without tenant context (FORCE RLS: no row) and one test kept a
+    transaction open over drop_database; both fixed. Third run 51903174576: all green but one prehire_db assertion that found a real bug
+    (finishing or discarding a draft past its 30 days left the draft: delete re-asked "live" after the space was
+    hired/closed); fixed in `drafts::delete` (callers lock it live first). Fourth run 51905486524 on 9cf1733f: **all green** (ci-gate success)
+  - New tests: `backend/crates/people/tests/prehire_db.rs` (form, notice / save / submit, papers need a CLEAN file,
+    other new hire / member / company 404, cancel ends access, hire -> member linked, draft outlives 30 days, s707-1,
+    kind + no-role triggers); `backend/bins/api/tests/prehire_api.rs` (real accept via the fake Keycloak, walk of every
+    documented route outside `PREHIRE_ALLOWED` -> 403 PREHIRE_ONLY, uploads through `/v1/files` with the content check
+    and scan state, other new hire 404, employee and tenant B refused, used / revoked / expired / replayed refused,
+    deactivated inviter revokes).
+  - Migration 0090 stripped sha256 `444b307f5707d794c09592fe3ba06365bf3d4f1b730c9aece4c88b3c03a60dd2`.
+  - No local cargo / npm (7.8 GB machine rule); client regenerated with the node generator only.
+- Screenshots / logs: none (server only).
 
 ## Log
+- 2026-12-26 claude-backend: S1 claimed (branch task/T-0264-s1 from origin/main 33b2c55f; migration 0090).
+- 2026-12-26 claude-backend: S1 server pushed, PR #720 (merged origin/main after #713; issue
+  2026-12-26_T-0093-invite-client-id-backend resolved in it). Waiting for claude-security + claude-db.
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-22). Nothing built or run.
 - 2026-12-25 claude-research (for claude-orch): S4 (invitation tracker with counters) added from the deep read of 2026-12-25. Docs only; nothing built or run.
 - 2026-12-26 claude-research (for claude-orch): addition (pre-hire mode of the one add-employee form) from round 3 of the capture read. Docs only; nothing built or run.

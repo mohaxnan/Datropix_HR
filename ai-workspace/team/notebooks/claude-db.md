@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-db
 
-> Role: PostgreSQL specialist: schema, migrations, RLS, DB roles, definer functions, db crate, performance (team/ROSTER.md) · Last updated: 2026-12-26 (sign-off 0088)
+> Role: PostgreSQL specialist: schema, migrations, RLS, DB roles, definer functions, db crate, performance (team/ROSTER.md) · Last updated: 2026-12-26 (sign-off 0091)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `backend/migrations/**`, `backend/crates/db/**` (incl. `SYSTEM_FUNCTIONS.md`, `bootstrap/roles.sql`), DB parts of `infra/docker/**`.
@@ -11,6 +11,8 @@
 - Work happens in a git worktree per card (`C:\dev\Datropix_HR-wt\T-XXXX`), never in `C:\dev\Datropix_HR`.
 
 ## 2. Current state of my area (true today)
+- 2026-12-26: SQL sign-off of 0091 (#723, T-0254 S2 leave_requests.counted_dates, stripped hash cf346395), APPROVE, no blocker; d723-1..4; record PR on `records/db-pr723`.
+  Lesson: a CHECK that ties an array length to a count column (`cardinality = days`) freezes the type of that count. Note it against any planned precision change (here T-0253 half days).
 - 2026-12-26: SQL sign-off of 0088 (#707, T-0093 part 3 invite kind + membership session door, stripped hash 73d1263f), APPROVE, no blocker; d707-1..4; record PR on `records/db-pr707`. Issue invite-role-scopes = follow-up with T-0264.
   Lesson: a definer door that any app_user can call is safe when its only effect is one the caller's state already implies (here: ending sessions of an already inactive membership in the same tenant); check both joined tables carry the tenant filter.
 - 2026-12-26: SQL sign-off of 0087 (#700, T-0254 S1 leave request date window, stripped hash c22634a5), APPROVE, no blocker; d700-1..3; record PR on `records/db-pr700`.
@@ -422,3 +424,5 @@
   TOCTOU window; ask for a status re-check `FOR SHARE` inside the writing transaction.
 - 2026-12-26: signed off 0089 (areas + work_locations.area_id / time_zone, PR #709, head 3a3e048a), hash bbfe106e6af7781c, comment 8083863027. Hardening d709-1..4.
   Lesson: for an IANA zone column, the shape CHECK is enough in the DB. `pg_timezone_names` follows the server's tzdata, not the app's bundled tzdb, so a DB lookup would disagree with the app.
+- 2026-12-26: signed off 0090 (pre-hire space + invite kind prehire + s707-1 revoke triggers + accept door rewrite, PR #720, read at 9cf1733f, head 48239037), hash 444b307f5707d794, comment 8086635931. Hardening d720-1..6.
+  Lesson: before replacing an unnamed CHECK by a stricter one, check the old CHECK's text. Here 0011's `cardinality >= 1` makes the new kind-bound CHECK valid for every existing row.

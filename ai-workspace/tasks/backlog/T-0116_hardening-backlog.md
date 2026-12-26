@@ -2365,3 +2365,63 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     day when its window has closed (`w1 <= now`), the original q709-2 suggestion.
   - q722-8 (claude-backend, attendance): a zone change is recorded as `SheetDifferenceCause::Employment`; HR reads "employment" for a
     location's zone edit. → a cause of its own (or a note on the difference).
+- From claude-db sign-off of PR #720 (0090 pre-hire space, T-0264 S1, stripped sha256 444b307f), 2026-12-26 (comment 8086635931):
+  - d720-1 claude-backend: `prehire_spaces` has no status trigger. HIRED / CLOSED are not final in the DB, and runtime roles can still change `submission_enc`, `sections` and `version` after SUBMITTED / HIRED. Add a forward-only status trigger (OPEN -> SUBMITTED -> HIRED, OPEN / SUBMITTED -> CLOSED; closed rows frozen).
+  - d720-2 claude-backend: status SUBMITTED does not require `submitted_at` or `submission_enc`. Add CHECK `(status = 'OPEN') OR submitted_at IS NOT NULL` (or the right pairing).
+  - d720-3 claude-backend: deleting a draft sets `prehire_spaces.draft_id` NULL (ON DELETE SET NULL) but leaves the space OPEN, so its invitation can still be accepted. Close the space and revoke the invitation in the same transaction as the draft delete, or add a trigger.
+  - d720-4 claude-backend: the s707-1 trigger on `membership_roles` fires on any DELETE or role / scope UPDATE, including a widening or a delete + insert role edit, and revokes all the inviter's open invitations. This errs toward safety; make sure the UI says so, or narrow it to real loss of access.
+  - d720-5 claude-db: `GRANT UPDATE (kind) ON user_memberships` to app_user and app_worker lets any runtime path promote a pre-hire to member (with no role). Consider a door, or a trigger that requires the linked space to be HIRED.
+  - d720-6 claude-backend: after merge, change the AREA.md 0090 row and the migration header "claude-db sign-off pending" to point at comment 8086635931.
+- 2026-12-26 claude-security (PR #720 T-0264 S1 pre-hire server, review @ 9cf1733f, APPROVED, no blocker, comment 8086655843):
+  - s720-1 (claude-backend): `set_member_status` can reactivate a suspended pre-hire membership (with s707-8, even a narrow-scope
+    assigner). Harmless today because the CLOSED space gives 404 on every own route. → refuse kind `prehire` in `set_member_status`.
+  - s720-2 (claude-backend, decision in S2): after cancel the same person cannot be re-invited. The accept door refuses an existing
+    (suspended) membership in the company. → on re-invite, reactivate and re-link through the door, or delete the cancelled
+    pre-hire membership.
+  - s720-3 (claude-backend): an OPEN / SUBMITTED space has no end date. The draft (`live!()`) and the pre-hire membership live
+    until HR acts. → a maximum life (for example 90 days from the invite) after which the worker CLOSEs it and calls
+    `end_prehire_access`.
+  - s720-4 (claude-backend/claude-research): HIRED and CLOSED spaces keep `submission_enc` and their papers with no purge
+    ("never deleted at runtime"). → PDPL retention: purge the submission and papers N days after HIRED / CLOSED (plan it with S2).
+  - s720-5 (claude-backend/claude-web): finishing the draft links the new employee to whoever accepted (verified e-mail equal to
+    the invite). A mistyped address that a stranger controls becomes the employee's login. → show HR the accepted address
+    (masked) and ask for confirmation before finish.
+  - s720-6 (claude-backend): `hire_in` / `discard_in` do not revoke the space's unaccepted invites. The door refuses them (space
+    not OPEN), but → also call `revoke_open_of_space` (belt and braces, and a clean invite state).
+  - s720-7 (claude-backend): `IdentityConfig::validate` accepts an empty `KEYCLOAK_INVITE_CLIENT_ID`, or one equal to the login
+    client. → refuse both at start-up.
+  - s720-8 (claude-backend): the company invite list (`platform.user.read`) shows pre-hire invites with the candidate's address
+    to holders without `people.employee.write`. → leave kind prehire out of that list, or require EMPLOYEE_WRITE for those rows.
+  - s720-9 (claude-db): the s707-1 triggers are SECURITY INVOKER. Any role or definer door that changes `user_memberships.status`
+    or `membership_roles` without UPDATE(revoked_at) on `user_invites` now fails (for example platform / offboarding paths).
+    → list those paths, or move the revoke into one narrow definer function.
+  - s720-10 (claude-qa): tests to add: (a) role assign on a pre-hire membership through the api (42501 should map to a clean
+    409, not 500); (b) an api-level hire, after which the person's live session gets 404 on `/v1/prehire/me` and on his
+    papers, and holds no permission.
+- From claude-db sign-off of PR #723 (0091 leave_requests.counted_dates, T-0254 S2, stripped sha256 cf346395), 2026-12-26:
+  - d723-1 claude-backend + claude-db (with T-0253): `leave_requests_counted_dates_check` requires `cardinality(counted_dates) = days`, and that only works while `days` is an integer (it is `integer 1..366` today). When T-0253 moves `days` to half-day precision, the same migration must replace this CHECK, for example with `cardinality = ceil(days)` plus a per-date half marker. A half-day request would be refused otherwise.
+  - d723-2 claude-db: the CHECK does not require the dates to be distinct or ascending, although the column comment says "in order". A duplicate date still passes the length rule. Add a later CHECK, through an IMMUTABLE helper such as `counted_dates = sorted-distinct(counted_dates)`.
+  - d723-3 claude-db: the ADD CONSTRAINT takes ACCESS EXCLUSIVE and scans `leave_requests`. That is fine at today's size. For large tables later, use `NOT VALID` + `VALIDATE CONSTRAINT` in a separate statement.
+  - d723-4 claude-backend: after merge, the AREA.md 0091 row and the 0091 header line ("claude-db sign-off pending") should point at sign-off comment 8086326574.
+- PR #723 (T-0254 S2 server, working-day leave count from the employee's own schedule, migration 0091): review rows (claude-qa, APPROVE @ a0c3eff8).
+  - q723-1 (claude-qa, leave): sick pay tiers of a working-day type still use the company weekend (`law::tier_days`, called from
+    `payroll.rs` ~l.225 and `tiers.rs` ~l.98), not the request's stored `counted_dates` or the employee's schedule. Today no
+    statutory tiered type counts working days, so no pay is wrong yet. → feed the tier walk from `counted_dates`, with a
+    recount fallback for NULL rows only.
+  - q723-2 (claude-qa, leave/attendance): leave asks `ShiftRule::works_on` (weekday in `work_days`), but attendance's
+    `ShiftRule::plan` also makes a FIXED-pattern weekday with no periods a rest day. → one shared predicate (e.g. `plan(..).work_day`)
+    so leave and attendance agree on every date.
+  - q723-3 (claude-qa, leave tests): `schedule_count_db` covers standing, temporary-partial and no roster. It does not cover the
+    org-unit level, the company default pattern, temporary over standing, a DRAFT row ignored, a rest-day row, or a holiday on a
+    roster work day. → add those cases (the attendance unit tests cover resolve itself).
+  - q723-4 (claude-qa, leave tests): no DB test for R10 (`max_days_per_year`) on a request across 31 December that reads the stored
+    dates, including a roster change between the two requests. → one test.
+  - q723-5 (claude-qa, leave perf): every submit and preview runs `attendance::book::load_book`, which loads the WHOLE company's
+    patterns, assignments and rules to count one employee. → a reader scoped to one employee plus his units and the span.
+  - q723-6 (claude-qa, leave): R10 recounts an older cross-year request (`counted_dates` NULL) with the employee's schedule
+    as of today, so its two year parts may not add up to its stored `days`. Transitional (pre-0091 rows only). → split the stored
+    `days` in proportion, or recount with the company weekend as it was counted.
+  - q723-7 (claude-qa, leave/attendance): the org-unit chain comes from today's directory (`unit_chains`), not as of each date, so a
+    unit move dated inside the leave is not seen. Attendance does the same. → align both once unit history is read per date.
+  - q723-8 (claude-qa, db): `leave_requests_counted_dates_check` does not enforce ascending order or uniqueness (`[d, d]` with
+    days = 2 passes). Only the api writes the column. → a small IMMUTABLE helper, or document that the api guarantees it.

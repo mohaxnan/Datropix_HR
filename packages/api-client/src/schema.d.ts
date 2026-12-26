@@ -4367,6 +4367,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/people/employee-drafts/{draft_id}/prehire": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `people.employee.write` for the whole company. The draft's pre-hire space (T-0264): the live one, or else the newest; null when the draft was never sent. Never the person's values. */
+        get: operations["getPrehireStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/employee-drafts/{draft_id}/prehire/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Needs `people.employee.write` for the whole company. Closes the live space: open invitations stop working, the person's sign-in and sessions end now. What he entered stays for HR. Audited. */
+        post: operations["cancelPrehire"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/employee-drafts/{draft_id}/prehire/invite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Needs `people.employee.write` for the whole company. Sends the draft to its person: opens the space with the chosen sections (a copy of the company's form) and e-mails a 48-hour invitation. While nobody has joined it, the sections may change and the open invitation is replaced. 409 `space` ALREADY_JOINED, 409 `email` INVITE_OPEN. Audited. */
+        post: operations["invitePrehire"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/employee-drafts/{draft_id}/prehire/resend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Needs `people.employee.write` for the whole company. A new link to the same address; the open one stops working. Audited. */
+        post: operations["resendPrehireInvite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/people/employee-views": {
         parameters: {
             query?: never;
@@ -5049,6 +5117,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/people/prehire-form": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `people.employee.write` for the whole company. What a new hire fills himself (T-0264). */
+        get: operations["getPrehireForm"];
+        /** @description Needs `people.employee.write` for the whole company. Full replace of the company's new-hire form: catalogue field codes (400 `fields[i].code` UNKNOWN / DUPLICATE) and up to 30 papers. Audited. */
+        put: operations["updatePrehireForm"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/people/structure": {
         parameters: {
             query?: never;
@@ -5179,6 +5265,74 @@ export interface paths {
         get?: never;
         put: operations["setWorkLocationHead"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/prehire/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description A pre-hire session only (any session may call it; others get 404). His own space and his entries. */
+        get: operations["getOwnPrehire"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/prehire/me/privacy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Records that he read the privacy notice of the version shown (409 `version` NOTICE_CHANGED for another). Nothing can be entered before. Audited. */
+        post: operations["acceptOwnPrehirePrivacy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/prehire/me/submission": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Full replace of his entries while OPEN (409 `space` SUBMITTED), after the notice (409 `privacy` NOT_ACCEPTED), on the version read (409 `version` CHANGED). 400 `<code>` NOT_ON_FORM or a wrong value. Audited with field names only. */
+        put: operations["saveOwnPrehire"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/prehire/me/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Sends his file to HR: every required field (400 `<code>` REQUIRED) and every required paper with a checked file (400 `papers.<id>` REQUIRED or BEING_CHECKED). Then SUBMITTED. Audited. */
+        post: operations["submitOwnPrehire"];
         delete?: never;
         options?: never;
         head?: never;
@@ -12183,10 +12337,10 @@ export interface components {
             role_codes: string[];
         };
         /**
-         * @description What accepting the invitation does. MEMBER: the person becomes a user of the company with the invitation's roles.
+         * @description What accepting the invitation does. MEMBER: the person becomes a user of the company with the invitation's roles. PREHIRE (T-0264): the person fills his own file before he starts; no role, only his pre-hire space. Sent only from an employee draft (`invitePrehire`), refused by `createInvite` (400 `kind` PREHIRE_INVITE).
          * @enum {string}
          */
-        InviteKind: "MEMBER";
+        InviteKind: "MEMBER" | "PREHIRE";
         /** @description A page of invitations, newest first. */
         InvitePage: {
             items: components["schemas"]["InviteView"][];
@@ -12579,6 +12733,12 @@ export interface components {
             approval_request_id: string | null;
             /** @description Only when HR took the leave back after it was approved. Left out otherwise. */
             cancellation?: null | components["schemas"]["LeaveCancellation"];
+            /**
+             * @description The dates `days` was counted from at submit, in order (T-0254 S2): for a type counted in working days the work
+             *     days of the employee's own schedule (else the company weekend), without holidays. Stored with the request and
+             *     never counted again, so a later roster change does not move it. Left out for requests sent before it was kept.
+             */
+            counted_dates?: components["schemas"]["CivilDate"][] | null;
             created_at: components["schemas"]["Timestamp"];
             /**
              * Format: int32
@@ -13819,6 +13979,11 @@ export interface components {
          * @enum {string}
          */
         MemberReason: "NAMED" | "RULE_SET";
+        /**
+         * @description What a membership is. MEMBER: a user of the company (his roles decide what he may do). PREHIRE (T-0264): a person invited to fill his own file before he starts; no role, only his pre-hire space; becomes MEMBER when he is hired.
+         * @enum {string}
+         */
+        MembershipKind: "MEMBER" | "PREHIRE";
         /**
          * @description Status of a membership in this company.
          * @enum {string}
@@ -16179,6 +16344,188 @@ export interface components {
              */
             schedule_version: number;
         };
+        /** @description What the new hire entered so far. Every field is optional until he sends it; the names are the catalogue codes. */
+        PrehireData: {
+            birth_date?: null | components["schemas"]["RecordedDate"];
+            dependants?: components["schemas"]["DependantInput"][] | null;
+            emergency_contacts?: components["schemas"]["EmergencyContactInput"][] | null;
+            family_name_ar?: string | null;
+            family_name_en?: string | null;
+            first_name_ar?: string | null;
+            first_name_en?: string | null;
+            gender?: null | components["schemas"]["Gender"];
+            home_country_address?: null | components["schemas"]["HomeCountryAddress"];
+            iban?: string | null;
+            iqama_number?: string | null;
+            mobile?: string | null;
+            national_address?: null | components["schemas"]["NationalAddress"];
+            national_id?: string | null;
+            nationality?: string | null;
+            passport_number?: string | null;
+            personal_email?: string | null;
+            qualifications?: components["schemas"]["QualificationInput"][] | null;
+            second_name_ar?: string | null;
+            second_name_en?: string | null;
+            third_name_ar?: string | null;
+            third_name_en?: string | null;
+        };
+        /** @description The company's form. */
+        PrehireForm: {
+            /** @description True while the company has saved nothing: these are the built-in fields. */
+            built_in: boolean;
+            /** @description In catalogue order. */
+            fields: components["schemas"]["PrehireFormField"][];
+            /** @description In the company's order. */
+            papers: components["schemas"]["PrehirePaperType"][];
+        };
+        /** @description One field of the form. */
+        PrehireFormField: {
+            /** @description A catalogue code (`first_name_ar`, `iban`, `emergency_contacts`, ...): the name of the field in the submission. */
+            code: string;
+            /** @description The new hire cannot send his file without it. */
+            required: boolean;
+            section: components["schemas"]["PrehireSection"];
+        };
+        /** @description One field of a new form. */
+        PrehireFormFieldInput: {
+            /** @description A catalogue code; 400 `fields[i].code` UNKNOWN otherwise, DUPLICATE when listed twice. */
+            code: string;
+            required: boolean;
+        };
+        /** @description Full replace of the company's form. A field that is not listed is not asked. */
+        PrehireFormInput: {
+            /** @description At least one. */
+            fields: components["schemas"]["PrehireFormFieldInput"][];
+            /** @description At most 30, in this order. */
+            papers: components["schemas"]["PrehirePaperType"][];
+        };
+        /** @description Invite (or invite again with other sections, while nobody has joined). */
+        PrehireInviteInput: {
+            /** @description Where the invitation goes (ASCII; compared in lower case). Not stored on the draft. */
+            email: string;
+            /** @description At least one; duplicates are ignored. */
+            sections: components["schemas"]["PrehireSection"][];
+        };
+        /** @description The space and the invitation that was just sent, resent or revoked. */
+        PrehireInviteResponse: {
+            invite: null | components["schemas"]["InviteView"];
+            space: components["schemas"]["PrehireSpace"];
+        };
+        /** @description His space with what he entered so far. */
+        PrehireOwn: {
+            data: components["schemas"]["PrehireData"];
+            space: components["schemas"]["PrehireSpace"];
+        };
+        /** @description One paper of a space. Its files: `/v1/files` with `owner_type` `prehire_paper` and `owner_id` this id. */
+        PrehirePaper: {
+            files: components["schemas"]["PrehirePaperFiles"];
+            /** Format: uuid */
+            id: string;
+            name_ar: string;
+            name_en: string;
+            required: boolean;
+        };
+        /** @description How many files a paper holds (the files module's check). */
+        PrehirePaperFiles: {
+            /**
+             * Format: int64
+             * @description Of the usable ones: still being checked.
+             */
+            being_checked: number;
+            /**
+             * Format: int64
+             * @description Refused by the check (harmful, or the check failed).
+             */
+            refused: number;
+            /**
+             * Format: int64
+             * @description Passed the check, or still being checked.
+             */
+            usable: number;
+        };
+        /** @description One paper on the company's list. */
+        PrehirePaperType: {
+            /** @description 1–200 characters. */
+            name_ar: string;
+            /** @description 1–200 characters. */
+            name_en: string;
+            /** @description The new hire cannot send his file without at least one checked file of it. */
+            required: boolean;
+        };
+        /** @description "I have read the privacy notice" for the version shown. */
+        PrehirePrivacyInput: {
+            /** @description The version that was shown (`space.privacy_notice_version`); 409 NOTICE_CHANGED otherwise. */
+            version: string;
+        };
+        /** @description Full replace of his entries. */
+        PrehireSaveInput: {
+            data: components["schemas"]["PrehireData"];
+            /**
+             * Format: int32
+             * @description `space.version` as read; 409 `version` CHANGED when it moved meanwhile.
+             */
+            version: number;
+        };
+        /**
+         * @description A part of the file a new hire may be asked to fill. PERSONAL: names, nationality, gender, birth date, identity numbers, mobile, personal e-mail. ADDRESS: national address and the address in the home country. BANK: the salary IBAN. EMERGENCY_CONTACTS, DEPENDANTS, EDUCATION (qualifications). PAPERS: the papers of the company's list.
+         * @enum {string}
+         */
+        PrehireSection: "PERSONAL" | "ADDRESS" | "BANK" | "EMERGENCY_CONTACTS" | "DEPENDANTS" | "EDUCATION" | "PAPERS";
+        /** @description A pre-hire space, as HR and its person see it (never the values: see PrehireOwn). */
+        PrehireSpace: {
+            created_at: components["schemas"]["Timestamp"];
+            /**
+             * Format: uuid
+             * @description Null once the draft is finished or deleted.
+             */
+            draft_id: string | null;
+            /**
+             * Format: uuid
+             * @description The employee the draft became (status HIRED).
+             */
+            employee_id: string | null;
+            /** @description The fields of those parts, from the company's form at the time of the invitation. */
+            fields: components["schemas"]["PrehireFormField"][];
+            /** Format: uuid */
+            id: string;
+            /** @description True once the person accepted the invitation (he has a sign-in for this space). */
+            joined: boolean;
+            /** @description The papers to upload; empty unless PAPERS is asked. */
+            papers: components["schemas"]["PrehirePaper"][];
+            privacy_accepted_at: null | components["schemas"]["Timestamp"];
+            /** @description The version he accepted, and when; null = not accepted yet. */
+            privacy_accepted_version: string | null;
+            /** @description The notice version he must accept before he enters anything. */
+            privacy_notice_version: string;
+            /** @description The parts HR asked for, in form order. */
+            sections: components["schemas"]["PrehireSection"][];
+            status: components["schemas"]["PrehireStatus"];
+            submitted_at: null | components["schemas"]["Timestamp"];
+            updated_at: components["schemas"]["Timestamp"];
+            /**
+             * Format: int32
+             * @description +1 on every save of his submission; send it back with the next save.
+             */
+            version: number;
+        };
+        /**
+         * @description OPEN = invited, he fills · SUBMITTED = he sent his file · HIRED = the draft was finished · CLOSED = cancelled or the draft discarded; his access has ended.
+         * @enum {string}
+         */
+        PrehireStatus: "OPEN" | "SUBMITTED" | "HIRED" | "CLOSED";
+        /** @description A draft's pre-hire space and its newest invitation. */
+        PrehireStatusResponse: {
+            invite: null | components["schemas"]["InviteView"];
+            space: null | components["schemas"]["PrehireSpace"];
+        };
+        /** @description Send the file to HR. */
+        PrehireSubmitInput: {
+            /**
+             * Format: int32
+             * @description `space.version` as read.
+             */
+            version: number;
+        };
         /**
          * @description Where an employee is today. `AT_WORK`: Checked in and not out again, also on a day off. `CHECKED_OUT`: Was at work today and checked out. `NOT_CHECKED_IN`: A work day without a check-in, and the working hours are not over. `ABSENT`: The working hours are over without a check-in. `ON_LEAVE`: Approved leave. `HOLIDAY`: A public holiday. `DAY_OFF`: Not a work day of his pattern. `NOT_SCHEDULED`: No work pattern applies, or it names no days. `EXEMPT`: Does not have to check in. `NOT_EMPLOYED`: Before the first or after the last day of employment.
          * @enum {string}
@@ -18143,6 +18490,8 @@ export interface components {
             idle_expires_at: components["schemas"]["Timestamp"];
             /** Format: uuid */
             membership_id: string;
+            /** @description `PREHIRE`: the person fills his own file before he starts and reaches only his pre-hire space (`/v1/prehire/*`, his uploads, sign-out); every other route answers 403 `session` PREHIRE_ONLY. */
+            membership_kind: components["schemas"]["MembershipKind"];
             /** @description Every company the user may switch to (this one included). */
             memberships: components["schemas"]["MembershipView"][];
             /**
@@ -31487,6 +31836,134 @@ export interface operations {
             };
         };
     };
+    getPrehireStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draft_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The draft's pre-hire space (live one first) and its newest invitation; never the person's values. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrehireStatusResponse"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    cancelPrehire: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draft_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The space is closed: open invitations stop working and the person's access ends now. What he entered stays for HR. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrehireInviteResponse"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    invitePrehire: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draft_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PrehireInviteInput"];
+            };
+        };
+        responses: {
+            /** @description The space is open and the invitation sent (48 hours). An open invitation of the same space is replaced; another open invitation to the address: 409 INVITE_OPEN; the person already joined: 409 ALREADY_JOINED. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrehireInviteResponse"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    resendPrehireInvite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draft_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A new link (48 hours) to the same address; the open one stops working. Accepted already: 409 INVITE_ACCEPTED. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrehireInviteResponse"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listEmployeeViews: {
         parameters: {
             query?: never;
@@ -33968,6 +34445,68 @@ export interface operations {
             };
         };
     };
+    getPrehireForm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What a new hire fills himself: the company's fields (or the built-in ones) and papers. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrehireForm"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updatePrehireForm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PrehireFormInput"];
+            };
+        };
+        responses: {
+            /** @description The saved form. Spaces already sent keep the form they got. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrehireForm"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     getStructureOverview: {
         parameters: {
             query?: never;
@@ -34283,6 +34822,134 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WorkLocation"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getOwnPrehire: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Your pre-hire space and what you entered so far. 404 when you have none. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrehireOwn"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    acceptOwnPrehirePrivacy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PrehirePrivacyInput"];
+            };
+        };
+        responses: {
+            /** @description Your acceptance of this notice version is recorded with its time. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrehireOwn"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    saveOwnPrehire: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PrehireSaveInput"];
+            };
+        };
+        responses: {
+            /** @description Saved (not sent): continue later. Only the fields of your form. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrehireOwn"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    submitOwnPrehire: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PrehireSubmitInput"];
+            };
+        };
+        responses: {
+            /** @description Sent to HR; no more changes until HR answers. Missing required fields or papers: 400 naming each. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrehireOwn"];
                 };
             };
             /** @description Any error, in the standard error format. */

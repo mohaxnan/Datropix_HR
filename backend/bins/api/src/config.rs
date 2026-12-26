@@ -26,6 +26,8 @@ pub const OIDC_CLIENT_SECRET_VAR: &str = "OIDC_CLIENT_SECRET";
 pub const OIDC_REDIRECT_URI_VAR: &str = "OIDC_REDIRECT_URI";
 pub const KEYCLOAK_PROVISIONING_CLIENT_ID_VAR: &str = "KEYCLOAK_PROVISIONING_CLIENT_ID";
 pub const KEYCLOAK_PROVISIONING_CLIENT_SECRET_VAR: &str = "KEYCLOAK_PROVISIONING_CLIENT_SECRET";
+/// Optional: the realm client named in invite e-mails (default `datropix-invite`).
+pub const KEYCLOAK_INVITE_CLIENT_ID_VAR: &str = "KEYCLOAK_INVITE_CLIENT_ID";
 pub const WEB_ORIGIN_VAR: &str = "WEB_ORIGIN";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -192,6 +194,10 @@ fn identity_from_env(env: &impl EnvSource) -> Result<Option<IdentityConfig>, Con
         web_origin: required(WEB_ORIGIN_VAR)?.trim().to_owned(),
         // T-0245: the login client is the browser client; no phone-app client before Phase 5.
         client_kinds: identity::ClientKinds::web_only(required(OIDC_CLIENT_ID_VAR)?.trim()),
+        invite_client_id: value(KEYCLOAK_INVITE_CLIENT_ID_VAR).map_or_else(
+            || identity::config::DEFAULT_INVITE_CLIENT_ID.to_owned(),
+            |id| id.trim().to_owned(),
+        ),
     };
     config.validate().map_err(|problem| ConfigError {
         name: match problem {

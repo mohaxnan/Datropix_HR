@@ -189,7 +189,7 @@ async fn insert(tx: &mut TenantTx, employee_id: Uuid) -> Result<Uuid, AppError> 
     .map_err(write_failed("create home data", &[]))
 }
 
-fn validate(input: &EmployeeHomeInput) -> Result<EmployeeHome, AppError> {
+pub(crate) fn validate(input: &EmployeeHomeInput) -> Result<EmployeeHome, AppError> {
     let mut check = Check::default();
     let personal_email = check.opt_format(
         "personal_email",

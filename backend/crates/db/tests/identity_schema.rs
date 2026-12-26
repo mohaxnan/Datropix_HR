@@ -95,6 +95,8 @@ const IDENTITY_COLUMNS: &[(&str, &[(&str, &str)])] = &[
             ("invited_by_membership_id", "uuid"),
             // 0088 (T-0093 part 3): what accepting does; configuration, not personal data.
             ("kind", "text"),
+            // 0090 (T-0264 S1): the pre-hire space a `prehire` invitation opens; an id, no personal data.
+            ("prehire_space_id", "uuid"),
             ("revoked_at", TS),
             ("role_codes", "text[]"),
             ("tenant_id", "uuid"),

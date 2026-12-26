@@ -66,6 +66,11 @@ impl ClientKinds {
 /// The web route of an invite link (the SPA's accept page).
 pub const INVITE_ACCEPT_PATH: &str = "/invite/accept";
 
+/// The realm client named in an invite's actions e-mail (`execute-actions-email` `client_id`): a
+/// client with every flow off whose one redirect URI is `{web origin}/invite/accept*`. The login
+/// client keeps exact redirect URIs only (ADR-0017 D2.1), so it cannot carry the per-invite query.
+pub const DEFAULT_INVITE_CLIENT_ID: &str = "datropix-invite";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IdentityConfig {
     /// The realm issuer exactly as the ID token's `iss`, e.g. `https://auth.example/realms/datropix`.
@@ -82,6 +87,9 @@ pub struct IdentityConfig {
     pub web_origin: String,
     /// OIDC client id → the kind of client its sessions are (T-0245); stored with each session.
     pub client_kinds: ClientKinds,
+    /// The client named in invite e-mails ([`DEFAULT_INVITE_CLIENT_ID`] unless configured); never
+    /// the login client.
+    pub invite_client_id: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -202,6 +210,7 @@ mod tests {
             redirect_uri: Url::parse("https://app.example/auth/callback").unwrap(),
             web_origin: "https://app.example".into(),
             client_kinds: ClientKinds::web_only("datropix-api"),
+            invite_client_id: DEFAULT_INVITE_CLIENT_ID.into(),
         }
     }
 

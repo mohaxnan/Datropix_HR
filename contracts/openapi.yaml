@@ -90,6 +90,8 @@ tags:
     description: Sign-in through Keycloak, the session, company switch and sign-out.
   - name: people
     description: Employees, org units, positions, identity documents, contracts and employment history.
+  - name: prehire
+    description: A new hire fills his own file before day one (T-0264). His pre-hire space only, the privacy notice, save and send. Nothing reaches the employee file until HR reviews it.
   - name: leave
     description: Leave types (labour-law parameters as data), public holidays, balances and leave requests (T-0118).
   - name: time
@@ -3320,6 +3322,253 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Employee"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employee-drafts/{draft_id}/prehire:
+    get:
+      tags:
+        - people
+      operationId: getPrehireStatus
+      description: "Needs `people.employee.write` for the whole company. The draft's pre-hire space (T-0264): the live one, or else the newest; null when the draft was never sent. Never the person's values."
+      parameters:
+        - name: draft_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "The draft's pre-hire space (live one first) and its newest invitation; never the person's values."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrehireStatusResponse"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employee-drafts/{draft_id}/prehire/invite:
+    post:
+      tags:
+        - people
+      operationId: invitePrehire
+      description: "Needs `people.employee.write` for the whole company. Sends the draft to its person: opens the space with the chosen sections (a copy of the company's form) and e-mails a 48-hour invitation. While nobody has joined it, the sections may change and the open invitation is replaced. 409 `space` ALREADY_JOINED, 409 `email` INVITE_OPEN. Audited."
+      parameters:
+        - name: draft_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PrehireInviteInput"
+        required: true
+      responses:
+        "201":
+          description: "The space is open and the invitation sent (48 hours). An open invitation of the same space is replaced; another open invitation to the address: 409 INVITE_OPEN; the person already joined: 409 ALREADY_JOINED."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrehireInviteResponse"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employee-drafts/{draft_id}/prehire/resend:
+    post:
+      tags:
+        - people
+      operationId: resendPrehireInvite
+      description: "Needs `people.employee.write` for the whole company. A new link to the same address; the open one stops working. Audited."
+      parameters:
+        - name: draft_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "201":
+          description: "A new link (48 hours) to the same address; the open one stops working. Accepted already: 409 INVITE_ACCEPTED."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrehireInviteResponse"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employee-drafts/{draft_id}/prehire/cancel:
+    post:
+      tags:
+        - people
+      operationId: cancelPrehire
+      description: "Needs `people.employee.write` for the whole company. Closes the live space: open invitations stop working, the person's sign-in and sessions end now. What he entered stays for HR. Audited."
+      parameters:
+        - name: draft_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "The space is closed: open invitations stop working and the person's access ends now. What he entered stays for HR."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrehireInviteResponse"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/prehire-form:
+    get:
+      tags:
+        - people
+      operationId: getPrehireForm
+      description: "Needs `people.employee.write` for the whole company. What a new hire fills himself (T-0264)."
+      responses:
+        "200":
+          description: "What a new hire fills himself: the company's fields (or the built-in ones) and papers."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrehireForm"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      tags:
+        - people
+      operationId: updatePrehireForm
+      description: "Needs `people.employee.write` for the whole company. Full replace of the company's new-hire form: catalogue field codes (400 `fields[i].code` UNKNOWN / DUPLICATE) and up to 30 papers. Audited."
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PrehireFormInput"
+        required: true
+      responses:
+        "200":
+          description: "The saved form. Spaces already sent keep the form they got."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrehireForm"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/prehire/me:
+    get:
+      tags:
+        - prehire
+      operationId: getOwnPrehire
+      description: "A pre-hire session only (any session may call it; others get 404). His own space and his entries."
+      responses:
+        "200":
+          description: "Your pre-hire space and what you entered so far. 404 when you have none."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrehireOwn"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/prehire/me/privacy:
+    post:
+      tags:
+        - prehire
+      operationId: acceptOwnPrehirePrivacy
+      description: "Records that he read the privacy notice of the version shown (409 `version` NOTICE_CHANGED for another). Nothing can be entered before. Audited."
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PrehirePrivacyInput"
+        required: true
+      responses:
+        "200":
+          description: "Your acceptance of this notice version is recorded with its time."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrehireOwn"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/prehire/me/submission:
+    put:
+      tags:
+        - prehire
+      operationId: saveOwnPrehire
+      description: "Full replace of his entries while OPEN (409 `space` SUBMITTED), after the notice (409 `privacy` NOT_ACCEPTED), on the version read (409 `version` CHANGED). 400 `<code>` NOT_ON_FORM or a wrong value. Audited with field names only."
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PrehireSaveInput"
+        required: true
+      responses:
+        "200":
+          description: "Saved (not sent): continue later. Only the fields of your form."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrehireOwn"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/prehire/me/submit:
+    post:
+      tags:
+        - prehire
+      operationId: submitOwnPrehire
+      description: "Sends his file to HR: every required field (400 `<code>` REQUIRED) and every required paper with a checked file (400 `papers.<id>` REQUIRED or BEING_CHECKED). Then SUBMITTED. Audited."
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PrehireSubmitInput"
+        required: true
+      responses:
+        "200":
+          description: "Sent to HR; no more changes until HR answers. Missing required fields or papers: 400 naming each."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrehireOwn"
         default:
           description: Any error, in the standard error format.
           content:
@@ -19350,6 +19599,14 @@ components:
             - type: "null"
             - $ref: "#/components/schemas/LeaveCancellation"
           description: Only when HR took the leave back after it was approved. Left out otherwise.
+        counted_dates:
+          type: [ array, "null" ]
+          items:
+            $ref: "#/components/schemas/CivilDate"
+          description: |-
+            The dates `days` was counted from at submit, in order (T-0254 S2): for a type counted in working days the work
+            days of the employee's own schedule (else the company weekend), without holidays. Stored with the request and
+            never counted again, so a later roster change does not move it. Left out for requests sent before it was kept.
         created_at:
           $ref: "#/components/schemas/Timestamp"
         days:
@@ -20665,8 +20922,8 @@ components:
     # --- access: invitations + membership deactivate (T-0093 part 3) ---------------------------
     InviteKind:
       type: string
-      description: "What accepting the invitation does. MEMBER: the person becomes a user of the company with the invitation's roles."
-      enum: [MEMBER]
+      description: "What accepting the invitation does. MEMBER: the person becomes a user of the company with the invitation's roles. PREHIRE (T-0264): the person fills his own file before he starts; no role, only his pre-hire space. Sent only from an employee draft (`invitePrehire`), refused by `createInvite` (400 `kind` PREHIRE_INVITE)."
+      enum: [MEMBER, PREHIRE]
     InviteState:
       type: string
       description: |
@@ -21126,6 +21383,10 @@ components:
           type: [string, "null"]
         csrf_token:
           type: [string, "null"]
+    MembershipKind:
+      type: string
+      description: "What a membership is. MEMBER: a user of the company (his roles decide what he may do). PREHIRE (T-0264): a person invited to fill his own file before he starts; no role, only his pre-hire space; becomes MEMBER when he is hired."
+      enum: [MEMBER, PREHIRE]
     MembershipView:
       type: object
       description: One company the user may enter.
@@ -21149,7 +21410,7 @@ components:
     SessionView:
       type: object
       description: The signed-in session as the SPA sees it.
-      required: [user_id, tenant_id, membership_id, expires_at, idle_expires_at, csrf_token, memberships, permissions]
+      required: [user_id, tenant_id, membership_id, membership_kind, expires_at, idle_expires_at, csrf_token, memberships, permissions]
       properties:
         permissions:
           type: array
@@ -21169,6 +21430,9 @@ components:
         membership_id:
           type: string
           format: uuid
+        membership_kind:
+          $ref: "#/components/schemas/MembershipKind"
+          description: "`PREHIRE`: the person fills his own file before he starts and reaches only his pre-hire space (`/v1/prehire/*`, his uploads, sign-out); every other route answers 403 `session` PREHIRE_ONLY."
         expires_at:
           $ref: "#/components/schemas/Timestamp"
           description: Absolute end of the session (counted from the Keycloak `auth_time`).
@@ -24191,6 +24455,320 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/EmployeeDraftItem"
+    # --- pre-hire space (T-0264 S1) ---------------------------------------------------------------
+    PrehireSection:
+      type: string
+      description: "A part of the file a new hire may be asked to fill. PERSONAL: names, nationality, gender, birth date, identity numbers, mobile, personal e-mail. ADDRESS: national address and the address in the home country. BANK: the salary IBAN. EMERGENCY_CONTACTS, DEPENDANTS, EDUCATION (qualifications). PAPERS: the papers of the company's list."
+      enum: [PERSONAL, ADDRESS, BANK, EMERGENCY_CONTACTS, DEPENDANTS, EDUCATION, PAPERS]
+    PrehireStatus:
+      type: string
+      description: "OPEN = invited, he fills · SUBMITTED = he sent his file · HIRED = the draft was finished · CLOSED = cancelled or the draft discarded; his access has ended."
+      enum: [OPEN, SUBMITTED, HIRED, CLOSED]
+    PrehireFormField:
+      type: object
+      description: One field of the form.
+      required: [code, section, required]
+      properties:
+        code:
+          type: string
+          description: "A catalogue code (`first_name_ar`, `iban`, `emergency_contacts`, ...): the name of the field in the submission."
+        section:
+          $ref: "#/components/schemas/PrehireSection"
+        required:
+          type: boolean
+          description: The new hire cannot send his file without it.
+    PrehirePaperType:
+      type: object
+      description: One paper on the company's list.
+      required: [name_ar, name_en, required]
+      properties:
+        name_ar:
+          type: string
+          description: 1–200 characters.
+        name_en:
+          type: string
+          description: 1–200 characters.
+        required:
+          type: boolean
+          description: The new hire cannot send his file without at least one checked file of it.
+      additionalProperties: false
+    PrehireForm:
+      type: object
+      description: The company's form.
+      required: [fields, papers, built_in]
+      properties:
+        fields:
+          type: array
+          description: In catalogue order.
+          items:
+            $ref: "#/components/schemas/PrehireFormField"
+        papers:
+          type: array
+          description: In the company's order.
+          items:
+            $ref: "#/components/schemas/PrehirePaperType"
+        built_in:
+          type: boolean
+          description: "True while the company has saved nothing: these are the built-in fields."
+    PrehireFormFieldInput:
+      type: object
+      description: One field of a new form.
+      required: [code, required]
+      properties:
+        code:
+          type: string
+          description: "A catalogue code; 400 `fields[i].code` UNKNOWN otherwise, DUPLICATE when listed twice."
+        required:
+          type: boolean
+      additionalProperties: false
+    PrehireFormInput:
+      type: object
+      description: "Full replace of the company's form. A field that is not listed is not asked."
+      required: [fields, papers]
+      properties:
+        fields:
+          type: array
+          description: At least one.
+          items:
+            $ref: "#/components/schemas/PrehireFormFieldInput"
+        papers:
+          type: array
+          description: At most 30, in this order.
+          items:
+            $ref: "#/components/schemas/PrehirePaperType"
+      additionalProperties: false
+    PrehirePaperFiles:
+      type: object
+      description: "How many files a paper holds (the files module's check)."
+      required: [usable, being_checked, refused]
+      properties:
+        usable:
+          type: integer
+          format: int64
+          description: Passed the check, or still being checked.
+        being_checked:
+          type: integer
+          format: int64
+          description: "Of the usable ones: still being checked."
+        refused:
+          type: integer
+          format: int64
+          description: Refused by the check (harmful, or the check failed).
+    PrehirePaper:
+      type: object
+      description: "One paper of a space. Its files: `/v1/files` with `owner_type` `prehire_paper` and `owner_id` this id."
+      required: [id, name_ar, name_en, required, files]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name_ar:
+          type: string
+        name_en:
+          type: string
+        required:
+          type: boolean
+        files:
+          $ref: "#/components/schemas/PrehirePaperFiles"
+    PrehireSpace:
+      type: object
+      description: "A pre-hire space, as HR and its person see it (never the values: see PrehireOwn)."
+      required: [id, draft_id, employee_id, status, sections, fields, papers, joined, privacy_notice_version, privacy_accepted_version, privacy_accepted_at, submitted_at, version, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        draft_id:
+          type: [string, "null"]
+          format: uuid
+          description: Null once the draft is finished or deleted.
+        employee_id:
+          type: [string, "null"]
+          format: uuid
+          description: The employee the draft became (status HIRED).
+        status:
+          $ref: "#/components/schemas/PrehireStatus"
+        sections:
+          type: array
+          description: The parts HR asked for, in form order.
+          items:
+            $ref: "#/components/schemas/PrehireSection"
+        fields:
+          type: array
+          description: "The fields of those parts, from the company's form at the time of the invitation."
+          items:
+            $ref: "#/components/schemas/PrehireFormField"
+        papers:
+          type: array
+          description: The papers to upload; empty unless PAPERS is asked.
+          items:
+            $ref: "#/components/schemas/PrehirePaper"
+        joined:
+          type: boolean
+          description: True once the person accepted the invitation (he has a sign-in for this space).
+        privacy_notice_version:
+          type: string
+          description: The notice version he must accept before he enters anything.
+        privacy_accepted_version:
+          type: [string, "null"]
+          description: "The version he accepted, and when; null = not accepted yet."
+        privacy_accepted_at:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Timestamp"
+        submitted_at:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Timestamp"
+        version:
+          type: integer
+          format: int32
+          description: "+1 on every save of his submission; send it back with the next save."
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        updated_at:
+          $ref: "#/components/schemas/Timestamp"
+    PrehireInviteInput:
+      type: object
+      description: "Invite (or invite again with other sections, while nobody has joined)."
+      required: [email, sections]
+      properties:
+        email:
+          type: string
+          description: "Where the invitation goes (ASCII; compared in lower case). Not stored on the draft."
+        sections:
+          type: array
+          description: At least one; duplicates are ignored.
+          items:
+            $ref: "#/components/schemas/PrehireSection"
+      additionalProperties: false
+    PrehireStatusResponse:
+      type: object
+      description: "A draft's pre-hire space and its newest invitation."
+      required: [space, invite]
+      properties:
+        space:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/PrehireSpace"
+        invite:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/InviteView"
+    PrehireInviteResponse:
+      type: object
+      description: "The space and the invitation that was just sent, resent or revoked."
+      required: [space, invite]
+      properties:
+        space:
+          $ref: "#/components/schemas/PrehireSpace"
+        invite:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/InviteView"
+    PrehireData:
+      type: object
+      description: "What the new hire entered so far. Every field is optional until he sends it; the names are the catalogue codes."
+      properties:
+        first_name_ar:
+          type: [string, "null"]
+        second_name_ar:
+          type: [string, "null"]
+        third_name_ar:
+          type: [string, "null"]
+        family_name_ar:
+          type: [string, "null"]
+        first_name_en:
+          type: [string, "null"]
+        second_name_en:
+          type: [string, "null"]
+        third_name_en:
+          type: [string, "null"]
+        family_name_en:
+          type: [string, "null"]
+        nationality:
+          type: [string, "null"]
+        gender:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Gender"
+        birth_date:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/RecordedDate"
+        national_id:
+          type: [string, "null"]
+        iqama_number:
+          type: [string, "null"]
+        passport_number:
+          type: [string, "null"]
+        mobile:
+          type: [string, "null"]
+        personal_email:
+          type: [string, "null"]
+        national_address:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/NationalAddress"
+        home_country_address:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/HomeCountryAddress"
+        iban:
+          type: [string, "null"]
+        emergency_contacts:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/EmergencyContactInput"
+        dependants:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/DependantInput"
+        qualifications:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/QualificationInput"
+      additionalProperties: false
+    PrehireOwn:
+      type: object
+      description: His space with what he entered so far.
+      required: [space, data]
+      properties:
+        space:
+          $ref: "#/components/schemas/PrehireSpace"
+        data:
+          $ref: "#/components/schemas/PrehireData"
+    PrehirePrivacyInput:
+      type: object
+      description: '"I have read the privacy notice" for the version shown.'
+      required: [version]
+      properties:
+        version:
+          type: string
+          description: "The version that was shown (`space.privacy_notice_version`); 409 NOTICE_CHANGED otherwise."
+      additionalProperties: false
+    PrehireSaveInput:
+      type: object
+      description: Full replace of his entries.
+      required: [version, data]
+      properties:
+        version:
+          type: integer
+          format: int32
+          description: "`space.version` as read; 409 `version` CHANGED when it moved meanwhile."
+        data:
+          $ref: "#/components/schemas/PrehireData"
+      additionalProperties: false
+    PrehireSubmitInput:
+      type: object
+      description: Send the file to HR.
+      required: [version]
+      properties:
+        version:
+          type: integer
+          format: int32
+          description: "`space.version` as read."
+      additionalProperties: false
     SummaryPart:
       type: string
       description: "A part of the printed summary. HOME, EMERGENCY and DEPENDANTS need `people.personal.read`. `PERSONAL`: Names, nationality, gender, birth date, mobile. `IDENTITY_NUMBERS`: National ID, iqama and passport number. `JOB`: Company, unit, position, manager, work location, dates of service. `CONTACT`: Work e-mail and phone. `CONTRACT`: The contracts without pay. `PAY`: Salary and allowances of the latest contract, and the IBAN. `DOCUMENTS`: Identity documents with their dates, without numbers."
