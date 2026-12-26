@@ -1107,12 +1107,12 @@
     "saved": "Area saved.",
     "emptyTitle": "No areas yet",
     "empty": "Add the first area, then choose the area of each work location.",
-    "switchOffKeep": "The work locations in it ({{n}}) stay as they are, and it is not offered for any other work location.",
+    "switchOffKeep": "The work locations in it ({{n}}) stay as they are, and the area is not offered when choosing the area of another work location.",
     "switchOnGives": "It can be chosen again when editing a work location.",
     "switchOffDone": "Switched off. The work locations in it stay as they are.",
     "deleteDescription": "It is deleted for good. An area with a work location, also a closed one, is not deleted: switch it off instead.",
-    "IN_USE": "It cannot be deleted: work locations, also closed ones, are in it. Switch it off instead: its work locations stay in it and it is not offered for any other work location.",
-    "IN_USE_OFF": "It cannot be deleted: work locations, also closed ones, are in it. It is already switched off: its work locations stay in it and it is not offered for any other work location.",
+    "IN_USE": "It cannot be deleted: work locations, also closed ones, are in it. Switch it off instead: its work locations stay in it and the area is not offered when choosing the area of another work location.",
+    "IN_USE_OFF": "It cannot be deleted: work locations, also closed ones, are in it. It is already switched off: its work locations stay in it and the area is not offered when choosing the area of another work location.",
     "field": {
       "label": "Area",
       "empty": "No area",
@@ -1123,7 +1123,7 @@
     },
     "zone": {
       "label": "Time zone",
-      "company": "Company time (Saudi time)",
+      "company": "Saudi time (default)",
       "hint": "The time zone decides when the attendance day starts and ends for the people who work here (at midnight in that zone), and their work hours are read in it. Keep the company time unless the place is in a country with another time."
     },
     "tz": {
