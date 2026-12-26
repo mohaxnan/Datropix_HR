@@ -1,11 +1,8 @@
 # NOTEBOOK — claude-backend
 
-<<<<<<< HEAD
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0254 S2 server)
-=======
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (#709 hardening, PR #722)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0264 S1 server #720)
->>>>>>> origin/main
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0130 notifications + alerts)
 
 ## 1. My area (what I own, what I must not touch)
@@ -17,14 +14,12 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
-<<<<<<< HEAD
 - 2026-12-26 IN PR T-0254 S2 server (branch task/T-0254-s2, agent worktree, migration 0091 reserved by orch (0090 = #720,
   gapless test red until it merges), claude-db sign-off pending; stripped hash `cf346395e4fe8024...`): `leave::counting`
   (`DayCounter`: weekend + the employee's published schedule via `attendance::book` resolve, read once; `counted_days`
   convenience), `law::working_dates` (pure), submit stores `leave_requests.counted_dates`, `LeaveRequest.counted_dates`
   optional, preview counts with the employee's schedule, R10 reads stored dates across years. PENDING not recounted
   (d-S2-1). NEXT: S2 screen (claude-web), S3 after T-0211, S4 holidays (recount PENDING: extend to roster publishes).
-=======
 - 2026-12-26 IN REVIEW #709 hardening PR #722 (branch hardening/attendance-location-zones, agent worktree, NO migration):
   `attendance::zones::LocationZones` = the one "local date of this person" helper (offset / local_date / midnight / day /
   on_work_date / last_over); live board, short absences, corrections, self check-in, punch facts (`FactDays::of_punch(employee,
@@ -51,7 +46,6 @@
   not revoked (the door refuses them). LESSONS: a column only a definer door writes cannot carry a tenant FK (I-SQL-7
   needs a runtime-write probe) — drop the FK and say why; an UPDATE probe works on A's fixture row. A new required
   field on SessionView breaks 8 web/e2e session mocks.
->>>>>>> origin/main
 - 2026-12-26 IN REVIEW T-0249 S2 server PR #709 (branch task/T-0249-s2, agent worktree, migration 0089 (renumbered after #707 took 0088), claude-db sign-off
   pending; stripped hash `bbfe106e6af7781c...`): `people::areas` (S1 pattern; country = ISO alpha-3 from `people::countries`
   `is_known_country`, NOT alpha-2: the repo's only list), `areas::manager_for` (org role for T-0258 S2), work location
