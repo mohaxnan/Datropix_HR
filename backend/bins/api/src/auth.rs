@@ -91,6 +91,7 @@ mod tests {
             expires_at: now,
             idle_expires_at: now,
             client_kind,
+            membership_kind: identity::MembershipKind::Member,
         }
     }
 

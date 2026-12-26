@@ -57,6 +57,16 @@ const PAYLOAD: SealedText = SealedText {
     column: "payload_enc",
 };
 
+/// A draft is live while its 30 days run, or while it has a live pre-hire space (T-0264: the new
+/// hire fills his file; the draft must not end under him). SQL text only, no value.
+macro_rules! live {
+    () => {
+        "(expires_at > now() OR EXISTS (SELECT 1 FROM prehire_spaces s \
+           WHERE s.tenant_id = employee_drafts.tenant_id AND s.draft_id = employee_drafts.id \
+           AND s.status IN ('OPEN', 'SUBMITTED')))"
+    };
+}
+
 /// The first contract of a half-entered person. Nothing is required before the person is finished.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -177,9 +187,12 @@ pub struct EmployeeDraftList {
 pub async fn list(ctx: &Ctx<'_>) -> Result<EmployeeDraftList, AppError> {
     let mut tx = ctx.begin(EMPLOYEE_WRITE).await?;
     let rows = sqlx::query(
-        "SELECT id, version, created_by_membership_id, payload_enc, created_at, updated_at, expires_at \
-         FROM employee_drafts WHERE tenant_id = $1 AND expires_at > now() \
-         ORDER BY updated_at DESC, id DESC LIMIT $2",
+        concat!(
+            "SELECT id, version, created_by_membership_id, payload_enc, created_at, updated_at, expires_at \
+             FROM employee_drafts WHERE tenant_id = $1 AND ",
+            live!(),
+            " ORDER BY updated_at DESC, id DESC LIMIT $2"
+        ),
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(MAX_OPEN)
@@ -230,9 +243,10 @@ pub async fn create(
 ) -> Result<EmployeeDraft, AppError> {
     let mut tx = ctx.begin(EMPLOYEE_WRITE).await?;
     let payload = encode(data)?;
-    let open_now: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM employee_drafts WHERE tenant_id = $1 AND expires_at > now()",
-    )
+    let open_now: i64 = sqlx::query_scalar(concat!(
+        "SELECT count(*) FROM employee_drafts WHERE tenant_id = $1 AND ",
+        live!()
+    ))
     .bind(tx.tenant().tenant_id.as_uuid())
     .fetch_one(&mut *tx)
     .await
@@ -316,6 +330,8 @@ pub async fn update(
 /// Deletes the draft for good. Needs `people.employee.write`. Audited.
 pub async fn discard(ctx: &Ctx<'_>, meta: &RequestMeta, id: Uuid) -> Result<(), AppError> {
     let mut tx = ctx.begin(EMPLOYEE_WRITE).await?;
+    lock_live(&mut tx, id).await?;
+    crate::prehire::discard_in(&mut tx, ctx, meta, id).await?;
     if !delete(&mut tx, id).await? {
         return Err(AppError::not_found());
     }
@@ -340,6 +356,7 @@ pub async fn finish(
     if let Some(contract) = &contract {
         contracts::create_in(&mut tx, ctx, meta, employee.id, contract).await?;
     }
+    crate::prehire::hire_in(&mut tx, ctx, meta, id, employee.id).await?;
     delete(&mut tx, id).await?;
     let after = json!({ "employee_id": employee.id });
     record(&mut tx, ctx, meta, DRAFT_FINISH, id, after).await?;
@@ -351,9 +368,11 @@ pub async fn finish(
 
 /// Deletes the ended drafts of the transaction's company; how many. A second run finds none.
 pub async fn clean(tx: &mut TenantTx) -> Result<usize, AppError> {
-    let ended: Vec<Uuid> = sqlx::query_scalar(
-        "DELETE FROM employee_drafts WHERE tenant_id = $1 AND expires_at <= now() RETURNING id",
-    )
+    let ended: Vec<Uuid> = sqlx::query_scalar(concat!(
+        "DELETE FROM employee_drafts WHERE tenant_id = $1 AND NOT ",
+        live!(),
+        " RETURNING id"
+    ))
     .bind(tx.tenant().tenant_id.as_uuid())
     .fetch_all(&mut **tx)
     .await
@@ -611,8 +630,11 @@ async fn find(
     id: Uuid,
 ) -> Result<Option<Draft>, AppError> {
     let row = sqlx::query(
-        "SELECT id, version, created_by_membership_id, payload_enc, created_at, updated_at, expires_at \
-         FROM employee_drafts WHERE tenant_id = $1 AND id = $2 AND expires_at > now()",
+        concat!(
+            "SELECT id, version, created_by_membership_id, payload_enc, created_at, updated_at, expires_at \
+             FROM employee_drafts WHERE tenant_id = $1 AND id = $2 AND ",
+            live!()
+        ),
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(id)
@@ -652,15 +674,51 @@ async fn lock(
     Ok(draft)
 }
 
+/// 404 unless draft `id` is live (T-0264: the pre-hire space hangs on it).
+pub(crate) async fn ensure_live(tx: &mut TenantTx, id: Uuid) -> Result<(), AppError> {
+    live_id(tx, id, false).await
+}
+
+/// [`ensure_live`] under the draft's row lock.
+pub(crate) async fn lock_live(tx: &mut TenantTx, id: Uuid) -> Result<(), AppError> {
+    live_id(tx, id, true).await
+}
+
+async fn live_id(tx: &mut TenantTx, id: Uuid, lock: bool) -> Result<(), AppError> {
+    const LIVE: &str = concat!(
+        "SELECT id FROM employee_drafts WHERE tenant_id = $1 AND id = $2 AND ",
+        live!()
+    );
+    const LIVE_LOCKED: &str = concat!(
+        "SELECT id FROM employee_drafts WHERE tenant_id = $1 AND id = $2 AND ",
+        live!(),
+        " FOR UPDATE OF employee_drafts"
+    );
+    let query = if lock {
+        sqlx::query_scalar::<_, Uuid>(LIVE_LOCKED)
+    } else {
+        sqlx::query_scalar::<_, Uuid>(LIVE)
+    };
+    query
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(id)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(query_failed("find live employee draft"))?
+        .ok_or_else(AppError::not_found)?;
+    Ok(())
+}
+
+/// Both callers locked the draft as live in this transaction first; the pre-hire space is closed or hired
+/// just before, so the live condition is not asked again here (it would no longer hold for a draft past its
+/// 30 days that only its space kept).
 async fn delete(tx: &mut TenantTx, id: Uuid) -> Result<bool, AppError> {
-    let deleted = sqlx::query(
-        "DELETE FROM employee_drafts WHERE tenant_id = $1 AND id = $2 AND expires_at > now()",
-    )
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(id)
-    .execute(&mut **tx)
-    .await
-    .map_err(write_failed("delete employee draft", &[]))?;
+    let deleted = sqlx::query("DELETE FROM employee_drafts WHERE tenant_id = $1 AND id = $2")
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(id)
+        .execute(&mut **tx)
+        .await
+        .map_err(write_failed("delete employee draft", &[]))?;
     Ok(deleted.rows_affected() > 0)
 }
 

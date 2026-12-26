@@ -20,7 +20,7 @@ mod login;
 
 pub use invites::{
     INVITE_ACCEPT, INVITE_CREATE, INVITE_LIFETIME, INVITE_RESEND, INVITE_REVOKE, InviteCreateInput,
-    InviteKind, InvitePage, InviteStart, InviteState, InviteView, MAX_INVITE_ROLES,
+    InviteKind, InvitePage, InviteStart, InviteState, InviteView, MAX_INVITE_ROLES, PREHIRE_INVITE,
     normalized_email,
 };
 
@@ -73,6 +73,41 @@ pub struct CurrentSession {
     /// The client this session was opened through (T-0245): stored at sign-in from the checked
     /// OIDC client, read back from the session row. Never taken from the request.
     pub client_kind: ClientKind,
+    /// What the membership is (T-0264): a pre-hire session reaches only the pre-hire routes (the
+    /// api's session layer). Read from the membership row, never from the request.
+    pub membership_kind: MembershipKind,
+}
+
+/// What a membership is (`user_memberships.kind`, migration 0090).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum MembershipKind {
+    /// A user of the company (his roles decide what he may do).
+    #[default]
+    Member,
+    /// A person invited to fill his own file before he starts (T-0264): no role, only his own
+    /// pre-hire space. Becomes `MEMBER` when he is hired.
+    Prehire,
+}
+
+impl MembershipKind {
+    /// The `user_memberships.kind` value.
+    pub const fn db_value(self) -> &'static str {
+        match self {
+            MembershipKind::Member => "member",
+            MembershipKind::Prehire => "prehire",
+        }
+    }
+
+    /// `None` for a value this code does not know.
+    pub fn from_db(value: &str) -> Option<Self> {
+        match value {
+            "member" => Some(MembershipKind::Member),
+            "prehire" => Some(MembershipKind::Prehire),
+            _ => None,
+        }
+    }
 }
 
 impl CurrentSession {
@@ -150,6 +185,9 @@ pub struct SessionView {
     #[cfg_attr(feature = "openapi", schema(value_type = uuid::Uuid))]
     pub tenant_id: TenantId,
     pub membership_id: Uuid,
+    /// `PREHIRE`: the person fills his own file before he starts and reaches only his pre-hire
+    /// space (`/v1/prehire/*`, his uploads, sign-out); every other route answers 403.
+    pub membership_kind: MembershipKind,
     /// Absolute end of the session (counted from the Keycloak `auth_time`).
     pub expires_at: kernel::Timestamp,
     /// End of the session if no request arrives before then (extended by every request).
@@ -234,7 +272,9 @@ impl Identity {
         let tenant = TenantContext {
             tenant_id: resolved.tenant_id,
         };
-        let Some(membership_id) = self.store.membership_id(tenant, resolved.user_id).await? else {
+        let Some((membership_id, membership_kind)) =
+            self.store.membership(tenant, resolved.user_id).await?
+        else {
             return Ok(None);
         };
         Ok(Some(CurrentSession {
@@ -246,6 +286,7 @@ impl Identity {
             expires_at: resolved.expires_at,
             idle_expires_at,
             client_kind: resolved.client_kind,
+            membership_kind,
         }))
     }
 
@@ -283,7 +324,7 @@ impl Identity {
             }
             return Err(AppError::not_found());
         };
-        let membership_id = Store::membership_id_in(&mut tx, session.user_id)
+        let (membership_id, membership_kind) = Store::membership_in(&mut tx, session.user_id)
             .await?
             .ok_or_else(AppError::internal)?;
         audit::record(
@@ -304,7 +345,12 @@ impl Identity {
         .await?;
         tx.commit().await?;
         Ok(Outcome::SignedIn(SignedIn {
-            view: session_view(&created, membership_id, &session_token, memberships),
+            view: session_view(
+                &created,
+                (membership_id, membership_kind),
+                &session_token,
+                memberships,
+            ),
             session_token,
         }))
     }
@@ -316,6 +362,7 @@ impl Identity {
             user_id: session.user_id,
             tenant_id: session.tenant_id,
             membership_id: session.membership_id,
+            membership_kind: session.membership_kind,
             expires_at: session.expires_at.into(),
             idle_expires_at: session.idle_expires_at.into(),
             csrf_token: session.csrf_token.clone(),
@@ -399,7 +446,7 @@ fn membership_view(row: MembershipRow) -> MembershipView {
 
 fn session_view(
     created: &NewSession,
-    membership_id: Uuid,
+    (membership_id, membership_kind): (Uuid, MembershipKind),
     session_token: &str,
     memberships: Vec<MembershipRow>,
 ) -> SessionView {
@@ -407,6 +454,7 @@ fn session_view(
         user_id: created.user_id,
         tenant_id: created.tenant_id,
         membership_id,
+        membership_kind,
         expires_at: created.expires_at.into(),
         idle_expires_at: created.idle_expires_at.into(),
         csrf_token: csrf_token_for(session_token),

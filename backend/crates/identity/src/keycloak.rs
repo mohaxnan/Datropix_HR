@@ -332,7 +332,8 @@ impl Keycloak {
         let url = self.admin_url(&["users", user_id, "execute-actions-email"])?;
         let lifespan = lifespan.as_secs().max(1).to_string();
         let query = [
-            ("client_id", self.config.login_client.client_id.as_str()),
+            // The invite client (its redirect URIs allow the invite page), never the login client.
+            ("client_id", self.config.invite_client_id.as_str()),
             ("redirect_uri", redirect.as_str()),
             ("lifespan", lifespan.as_str()),
         ];

@@ -32,8 +32,8 @@ pub use config::{ClientCredentials, ClientKinds, ConfigProblem, IdentityConfig, 
 pub use service::{
     CallbackInput, CurrentSession, INVITE_ACCEPT, INVITE_CREATE, INVITE_LIFETIME, INVITE_RESEND,
     INVITE_REVOKE, Identity, InviteCreateInput, InviteKind, InvitePage, InviteStart, InviteState,
-    InviteView, LoginStart, MAX_INVITE_ROLES, MembershipView, Outcome, Purpose, RequestInfo,
-    SessionView, SignedIn, normalized_email,
+    InviteView, LoginStart, MAX_INVITE_ROLES, MembershipKind, MembershipView, Outcome,
+    PREHIRE_INVITE, Purpose, RequestInfo, SessionView, SignedIn, normalized_email,
 };
 
 /// The session cookie (AC-S3: `__Host-` prefix, `Secure; HttpOnly; SameSite=Lax; Path=/`, no

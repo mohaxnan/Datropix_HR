@@ -46,6 +46,7 @@ pub mod papers;
 pub mod payroll;
 mod personal;
 pub mod positions;
+pub mod prehire;
 pub mod qualifications;
 pub mod reporting;
 pub mod service_dates;

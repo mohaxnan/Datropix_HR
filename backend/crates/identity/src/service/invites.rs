@@ -16,9 +16,16 @@
 //! - one open invitation per address and company: a new one (or a resend) revokes the open one;
 //! - the token (256 bits) is stored only as SHA-256; e-mail addresses and tokens are never logged
 //!   or audited (the audit rows carry ids, role codes and dates).
+//!
+//! **Pre-hire invitations** (card T-0264 S1, kind `PREHIRE`): sent from an employee draft by
+//! whoever may enter employees. The people module checks that right and holds the pre-hire space
+//! in the same transaction, then calls [`Identity::prehire_invite_in`] /
+//! [`Identity::prehire_resend_in`] / [`Identity::prehire_revoke_in`]. Such an invitation hands
+//! out no role; accepting it makes a pre-hire membership linked to the space (accept door, 0090).
+//! The company invitation routes neither send nor resend one (400 / 409 `PREHIRE_INVITE`).
 
 use access::roles::{ensure_can_grant, find_role};
-use access::{Caller, DataScope, DefaultRole, ROLE_ASSIGN, USER_READ};
+use access::{Caller, DataScope, DefaultRole, Principal, ROLE_ASSIGN, USER_READ};
 use chrono::TimeZone;
 use kernel::{FieldError, PageInfo, PageRequest, Pii, Timestamp};
 use sqlx::Row;
@@ -47,18 +54,24 @@ pub enum InviteKind {
     /// The person becomes a user of the company with the invitation's roles.
     #[default]
     Member,
+    /// The person fills his own file before he starts (T-0264): no role, only his pre-hire space.
+    /// Sent from an employee draft (`/v1/people/employee-drafts/{draft_id}/prehire/*`), never from
+    /// the company invitation routes.
+    Prehire,
 }
 
 impl InviteKind {
     fn db_value(self) -> &'static str {
         match self {
             InviteKind::Member => "member",
+            InviteKind::Prehire => "prehire",
         }
     }
 
     fn from_db(value: &str) -> Option<Self> {
         match value {
             "member" => Some(InviteKind::Member),
+            "prehire" => Some(InviteKind::Prehire),
             _ => None,
         }
     }
@@ -119,10 +132,14 @@ pub struct InviteCreateInput {
     pub email: String,
     /// 1 to 20 role codes of the company; each must be one the caller may hand out, never `owner`.
     pub role_codes: Vec<String>,
-    /// Omitted: MEMBER.
+    /// Omitted: MEMBER. PREHIRE is refused here (400 `PREHIRE_INVITE`): it is sent from an employee
+    /// draft.
     #[serde(default)]
     pub kind: Option<InviteKind>,
 }
+
+/// 409 / 400 detail code: a pre-hire invitation is sent and resent from its employee draft.
+pub const PREHIRE_INVITE: &str = "PREHIRE_INVITE";
 
 /// The invitation behind a token, for the person who opened the link, plus the Keycloak round
 /// trip that accepts it.
@@ -205,6 +222,9 @@ fn validate(input: &InviteCreateInput) -> Result<(String, Vec<String>, InviteKin
         problems.push(field("role_codes", "INVALID_VALUE"));
     } else if codes.iter().any(|code| code == DefaultRole::Owner.code()) {
         problems.push(field("role_codes", "OWNER_NOT_INVITABLE"));
+    }
+    if input.kind == Some(InviteKind::Prehire) {
+        problems.push(field("kind", PREHIRE_INVITE));
     }
     match email {
         Some(email) if problems.is_empty() => Ok((email, codes, input.kind.unwrap_or_default())),
@@ -296,17 +316,18 @@ async fn revoke_open(tx: &mut db::TenantTx, email: &str) -> Result<Vec<Uuid>, Ap
 /// than the CHECK allows after the row's own `created_at`). Answers the row and its token.
 async fn insert_invite(
     tx: &mut db::TenantTx,
-    caller: &Caller<'_>,
+    inviter: &Principal,
     email: &str,
     codes: &[String],
     kind: InviteKind,
+    prehire_space_id: Option<Uuid>,
 ) -> Result<(InviteView, String), AppError> {
     let token = crypto::random_token().map_err(|_| AppError::internal())?;
     let token_hash = sha256(token.as_bytes());
     let row = sqlx::query(
         "INSERT INTO user_invites (tenant_id, email, role_codes, token_hash, expires_at, \
-                                   invited_by_membership_id, kind) \
-         VALUES ($1, $2, $3, $4, now() + interval '48 hours', $5, $6) \
+                                   invited_by_membership_id, kind, prehire_space_id) \
+         VALUES ($1, $2, $3, $4, now() + interval '48 hours', $5, $6, $7) \
          RETURNING id, kind, email, role_codes, created_at, expires_at, accepted_at, revoked_at, \
                    invited_by_membership_id, clock_timestamp() AS now",
     )
@@ -314,8 +335,9 @@ async fn insert_invite(
     .bind(email)
     .bind(codes)
     .bind(token_hash.as_slice())
-    .bind(caller.principal.membership_id)
+    .bind(inviter.membership_id)
     .bind(kind.db_value())
+    .bind(prehire_space_id)
     .fetch_one(&mut **tx)
     .await
     .map_err(|error| {
@@ -412,7 +434,8 @@ impl Identity {
         let (email, codes, kind) = validate(input)?;
         ensure_can_invite(&mut tx, caller, &codes).await?;
         let replaced = revoke_open(&mut tx, &email).await?;
-        let (view, token) = insert_invite(&mut tx, caller, &email, &codes, kind).await?;
+        let (view, token) =
+            insert_invite(&mut tx, &caller.principal, &email, &codes, kind, None).await?;
         let mut after = audited(&view);
         after["replaced_invite_ids"] = json!(replaced);
         audit_sent(
@@ -449,10 +472,20 @@ impl Identity {
         if let Some(code) = closed_code(old.state) {
             return Err(closed(code));
         }
+        if old.kind == InviteKind::Prehire {
+            return Err(closed(PREHIRE_INVITE));
+        }
         ensure_can_invite(&mut tx, caller, &old.role_codes).await?;
         revoke_open(&mut tx, &old.email).await?;
-        let (view, token) =
-            insert_invite(&mut tx, caller, &old.email, &old.role_codes, old.kind).await?;
+        let (view, token) = insert_invite(
+            &mut tx,
+            &caller.principal,
+            &old.email,
+            &old.role_codes,
+            old.kind,
+            None,
+        )
+        .await?;
         audit_sent(
             &mut tx,
             caller,
@@ -612,6 +645,102 @@ impl Identity {
         Ok(Some(invite.tenant_id))
     }
 
+    /// Sends the pre-hire invitation of space `space_id` to `raw_email`, in the caller's
+    /// transaction (the people module checked `people.employee.write` and locked the space). The
+    /// open invitations of the same space are revoked first. Another open invitation to the same
+    /// address (a company invitation, or another space) is not touched: 409 `email` INVITE_OPEN.
+    /// The e-mail is ordered from Keycloak before the caller commits. Audited (ids and dates only).
+    pub async fn prehire_invite_in(
+        &self,
+        tx: &mut db::TenantTx,
+        inviter: &Principal,
+        raw_email: &str,
+        space_id: Uuid,
+        info: RequestInfo,
+    ) -> Result<InviteView, AppError> {
+        let email = normalized_email(raw_email)
+            .ok_or_else(|| AppError::validation(vec![field("email", "INVALID_EMAIL")]))?;
+        let replaced = revoke_open_of_space(tx, space_id).await?;
+        refuse_other_open(tx, &email).await?;
+        let (view, token) = insert_invite(
+            tx,
+            inviter,
+            &email,
+            &[],
+            InviteKind::Prehire,
+            Some(space_id),
+        )
+        .await?;
+        let mut after = audited(&view);
+        after["prehire_space_id"] = json!(space_id);
+        after["replaced_invite_ids"] = json!(replaced);
+        record_invite(tx, inviter, info, INVITE_CREATE, view.id, None, after).await?;
+        self.deliver(&email, &token).await?;
+        Ok(view)
+    }
+
+    /// Sends the newest invitation of space `space_id` again: a new link and 48 hours, the same
+    /// address; the open one is revoked. Pending, expired or revoked (for example when its sender
+    /// lost his access) may be sent again; accepted: 409 INVITE_ACCEPTED; none: 404.
+    pub async fn prehire_resend_in(
+        &self,
+        tx: &mut db::TenantTx,
+        inviter: &Principal,
+        space_id: Uuid,
+        info: RequestInfo,
+    ) -> Result<InviteView, AppError> {
+        let old = latest_of_space(tx, space_id, true)
+            .await?
+            .ok_or_else(AppError::not_found)?;
+        if old.state == InviteState::Accepted {
+            return Err(closed("INVITE_ACCEPTED"));
+        }
+        revoke_open_of_space(tx, space_id).await?;
+        refuse_other_open(tx, &old.email).await?;
+        let (view, token) = insert_invite(
+            tx,
+            inviter,
+            &old.email,
+            &[],
+            InviteKind::Prehire,
+            Some(space_id),
+        )
+        .await?;
+        let mut after = audited(&view);
+        after["prehire_space_id"] = json!(space_id);
+        let before = Some(json!({ "invite_id": old.id }));
+        record_invite(tx, inviter, info, INVITE_RESEND, view.id, before, after).await?;
+        self.deliver(&old.email, &token).await?;
+        Ok(view)
+    }
+
+    /// Revokes the open invitations of space `space_id` (their links stop at once); answers how
+    /// many. Each is audited.
+    pub async fn prehire_revoke_in(
+        &self,
+        tx: &mut db::TenantTx,
+        inviter: &Principal,
+        space_id: Uuid,
+        info: RequestInfo,
+    ) -> Result<usize, AppError> {
+        let revoked = revoke_open_of_space(tx, space_id).await?;
+        for id in &revoked {
+            let before = Some(json!({ "revoked": false }));
+            let after = json!({ "revoked": true });
+            record_invite(tx, inviter, info, INVITE_REVOKE, *id, before, after).await?;
+        }
+        Ok(revoked.len())
+    }
+
+    /// The newest invitation of space `space_id`, if any (no right checked: the caller did).
+    pub async fn prehire_invite_of(
+        &self,
+        tx: &mut db::TenantTx,
+        space_id: Uuid,
+    ) -> Result<Option<InviteView>, AppError> {
+        latest_of_space(tx, space_id, false).await
+    }
+
     /// The Keycloak account and its actions e-mail for one new invitation (D4.5).
     async fn deliver(&self, email: &str, token: &str) -> Result<(), AppError> {
         let redirect = self.config.invite_accept_url(token).ok_or_else(|| {
@@ -629,6 +758,103 @@ impl Identity {
             .await
             .map_err(delivery_failed)
     }
+}
+
+/// The open invitations of space `space_id` are revoked; answers their ids.
+async fn revoke_open_of_space(
+    tx: &mut db::TenantTx,
+    space_id: Uuid,
+) -> Result<Vec<Uuid>, AppError> {
+    sqlx::query_scalar(
+        "UPDATE user_invites SET revoked_at = clock_timestamp() \
+         WHERE tenant_id = $1 AND prehire_space_id = $2 AND accepted_at IS NULL AND revoked_at IS NULL \
+         RETURNING id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(space_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("revoke open pre-hire invites"))
+}
+
+/// 409 `email` INVITE_OPEN when another invitation to this address is open in the company.
+async fn refuse_other_open(tx: &mut db::TenantTx, email: &str) -> Result<(), AppError> {
+    let open: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM user_invites WHERE tenant_id = $1 AND email = $2 \
+           AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > clock_timestamp())",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(email)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("find open invites"))?;
+    if open {
+        return Err(AppError {
+            code: ErrorCode::Conflict,
+            message: "Another invitation to this address is open.".to_owned(),
+            details: vec![field("email", "INVITE_OPEN")],
+        });
+    }
+    // An expired one that nobody revoked still holds the address (one open row per address).
+    revoke_open(tx, email).await?;
+    Ok(())
+}
+
+/// The newest invitation of a space (locked when `lock`).
+async fn latest_of_space(
+    tx: &mut db::TenantTx,
+    space_id: Uuid,
+    lock: bool,
+) -> Result<Option<InviteView>, AppError> {
+    const LATEST: &str = "SELECT id, kind, email, role_codes, created_at, expires_at, accepted_at, revoked_at, \
+                invited_by_membership_id, clock_timestamp() AS now \
+         FROM user_invites WHERE tenant_id = $1 AND prehire_space_id = $2 \
+         ORDER BY created_at DESC, id DESC LIMIT 1";
+    const LATEST_LOCKED: &str = "SELECT id, kind, email, role_codes, created_at, expires_at, accepted_at, revoked_at, \
+                invited_by_membership_id, clock_timestamp() AS now \
+         FROM user_invites WHERE tenant_id = $1 AND prehire_space_id = $2 \
+         ORDER BY created_at DESC, id DESC LIMIT 1 FOR UPDATE";
+    let query = if lock {
+        sqlx::query(LATEST_LOCKED)
+    } else {
+        sqlx::query(LATEST)
+    };
+    let row = query
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(space_id)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(query_failed("find pre-hire invite"))?;
+    row.as_ref()
+        .map(view_of)
+        .transpose()
+        .map_err(query_failed("read pre-hire invite"))
+}
+
+/// One audit row of a pre-hire invitation (no security alert: it hands out no role).
+async fn record_invite(
+    tx: &mut db::TenantTx,
+    inviter: &Principal,
+    info: RequestInfo,
+    action: Action,
+    invite_id: Uuid,
+    before: Option<serde_json::Value>,
+    after: serde_json::Value,
+) -> Result<(), AppError> {
+    audit::record(
+        tx,
+        &Actor::from_principal(inviter),
+        &info.meta(),
+        AuditEvent {
+            action,
+            entity_type: "user_invite",
+            entity_id: Some(invite_id),
+            before,
+            after: Some(after),
+        },
+    )
+    .await
+    .map(|_| ())
 }
 
 /// The audit row and the security alert of a sent invitation, in `tx`.
@@ -767,6 +993,19 @@ mod tests {
             codes_of(validate(&input("bad", &["employee"])).unwrap_err()),
             vec!["INVALID_EMAIL"]
         );
+    }
+
+    #[test]
+    fn a_prehire_invitation_is_not_sent_from_the_company_routes() {
+        let mut prehire = input("p@example.test", &["employee"]);
+        prehire.kind = Some(InviteKind::Prehire);
+        assert_eq!(
+            codes_of(validate(&prehire).unwrap_err()),
+            vec![PREHIRE_INVITE]
+        );
+        assert_eq!(InviteKind::from_db("prehire"), Some(InviteKind::Prehire));
+        assert_eq!(InviteKind::Prehire.db_value(), "prehire");
+        assert_eq!(InviteKind::from_db("guest"), None);
     }
 
     #[test]
