@@ -2008,3 +2008,19 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - d689-3 claude-backend: a unit / grade that only appears in `applied_changes` jsonb (the "before" value of an applied change) or in the audit log is not held by any FK, so DELETE succeeds and the history then shows an unknown id; either keep the name in `applied_changes` or refuse delete when the id appears in history (switch off instead).
   - d689-4 claude-db: `code` uniqueness is case-sensitive (`BU1` and `bu1` both allowed); consider a unique index on `(tenant_id, lower(code))` if codes are typed by users.
   - d689-5 claude-db: an employee who manages a business unit cannot be hard-deleted (FK, NO ACTION); confirm no runtime delete path of employees (draft cleanup, PDPL erasure) expects to succeed, or clear the manager first.
+- PR #689 (T-0249 S1 server, business units and grades, migration 0086): claude-qa review APPROVE (merge gate: #688 / 0085 in first,
+  then rust + node + ci-gate green on the PR head with catalogues_db 5/5 visible), all non-blocking:
+  - q689-1 claude-backend: `grades::update` answers `active_employee_count: 0` for a grade in use (`grades.rs` `find` builds it with 0
+    at :297 and update returns it without `count`); business units use `present`. Count in the PUT answer too, or drop the field there.
+  - q689-2 claude-backend: business unit create / update answers with `EmployeeScope::All` (`business_units.rs:157`, `:209`): a
+    company-wide writer without company-wide read sees the manager's name and the full head count. Use the writer's read scope.
+  - q689-3 claude-backend: delete is check-then-act; a change naming the value committed between the IN_USE check and the DELETE
+    hits the FK and `write_failed(.., &[])` (`business_units.rs:243`, `grades.rs` delete) answers a generic error. Map the FK
+    violation to 409 `id` IN_USE (no data loss: the FK holds).
+  - q689-4 claude-backend (contract): `business_unit_id` / `grade_id` (+ names) on Employee, EmployeeSummary and EmploymentPlacement
+    are always sent but not `required` in OpenAPI (`employees.rs:227`, `employment_changes.rs:186`). Make them required once the
+    web mocks send them (S1 screen).
+  - q689-5 claude-backend (tests): no HTTP-level test of `listEmployees?business_unit_id=&grade_id=&sort=GRADE` nor of the export
+    filters (`routes/reports.rs` `EmployeeExportQuery`); no test that a draft naming a switched-off unit / grade is refused on finish.
+  - q689-6 (doc) claude-web (S1 screen): a scheduled change to a unit / grade that is switched off before its day fails with
+    VALUE_INACTIVE on that day; the switch-off dialog should say how many waiting changes name the value.
