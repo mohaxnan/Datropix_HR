@@ -19,10 +19,14 @@ approvals = { workspace = true }
 audit = { workspace = true }
 # The phone key of device binding (T-0242 S3): base64url text of 32 bytes. Already in the tree (identity).
 base64 = "0.22.1"
+# Reads an uploaded roster workbook (T-0262 S2); MIT, already in the graph through payroll (T-0170).
+calamine = { workspace = true }
 chrono = { workspace = true }
 # The biometric export file (T-0120): a maintained CSV reader instead of hand-split lines.
 csv = { workspace = true }
 db = { workspace = true }
+# The gate of an uploaded workbook (type, size, unpacked size, no macros) before it is read (T-0262 S2).
+files = { workspace = true }
 # Distance of a punch to a geofence (T-0242): `geo::{Distance, Haversine}`, no hand-written trigonometry.
 geo = { workspace = true }
 jobs = { workspace = true }
@@ -32,12 +36,16 @@ kernel = { workspace = true }
 people = { workspace = true }
 # Legal holds, open-case port and deletion ledger of the punch position purge (T-0242 S4).
 privacy = { workspace = true }
+# The roster template and the file of rejected rows (T-0262 S2); MIT/Apache-2.0, already in the graph.
+rust_xlsxwriter = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 # SHA-256 of (tenant id || phone key), the only form of the key that is stored (T-0242 S3). Already in the tree.
 sha2 = "0.10.9"
 sqlx = { workspace = true }
 tenancy = { workspace = true }
+# Reads an uploaded workbook off the async threads, a few at a time (T-0262 S2).
+tokio = { workspace = true }
 tracing = { workspace = true }
 utoipa = { workspace = true, optional = true, features = ["uuid"] }
 uuid = { workspace = true }
@@ -47,6 +55,8 @@ access = { workspace = true, features = ["test-util"] }
 db = { workspace = true, features = ["test-util"] }
 kernel = { workspace = true, features = ["test-util"] }
 tokio = { workspace = true }
+# Builds a workbook with a macro part to prove the upload refuses it (T-0262 S2); already in the graph.
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 
 [lints]
 workspace = true
