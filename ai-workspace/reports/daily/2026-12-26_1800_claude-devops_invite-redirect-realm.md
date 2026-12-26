@@ -20,7 +20,8 @@ Short Title: invite-link Keycloak client `datropix-invite` + CloudFront Referrer
   invite redirect + lifespan 172800 → 204, one mail, action token ~172800 s, `azp` = invite client; following the
   link and setting the password ends at exactly the invite URL (redirect or back-to-app link), no `code=`.
   Refused with 400: same redirect on `datropix-api`, other origin, other port, `/auth/callback`, `/invite/other`.
-  The invite client gets no code at authorize, no token by client_credentials, no post-logout redirect to the app.
+  The invite client gets no code at authorize, no token by client_credentials, no post-logout redirect to the app
+  (first CI run: import had set `post.logout.redirect.uris` = `+` by default → now pinned to "" in the file).
 - s707-5: `infra/modules/platform/web.tf` — own `aws_cloudfront_response_headers_policy` (managed
   SecurityHeadersPolicy values, Referrer-Policy `no-referrer`) replaces the managed policy id; module output
   `web_url_secret_facts` + staging tftest `web_never_passes_url_secrets_on` (no-referrer, no access logs).

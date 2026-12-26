@@ -326,7 +326,8 @@
         "oidc.ciba.grant.enabled": "false",
         "standard.token.exchange.enabled": "false",
         "use.refresh.tokens": "false",
-        "client_credentials.use_refresh_token": "false"
+        "client_credentials.use_refresh_token": "false",
+        "post.logout.redirect.uris": ""
       },
       "defaultClientScopes": [],
       "optionalClientScopes": []

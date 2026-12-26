@@ -214,7 +214,8 @@ test('invite-link client: every flow off, one redirect = the invite page prefix 
   assert.equal(c.protocolMappers, undefined);
   assert.equal(c.rootUrl, undefined);
   assert.equal(c.baseUrl, undefined);
-  assert.equal(c.attributes['post.logout.redirect.uris'], undefined, 'no post-logout redirect');
+  // Empty on purpose: without the attribute, import sets '+' (= the redirect URIs), seen live on 26.8.2.
+  assert.equal(c.attributes['post.logout.redirect.uris'], '', 'no post-logout redirect');
   for (const k of ['oauth2.device.authorization.grant.enabled', 'oidc.ciba.grant.enabled', 'standard.token.exchange.enabled']) {
     assert.equal(c.attributes[k], 'false', `${INVITE_CLIENT}: ${k}`);
   }
