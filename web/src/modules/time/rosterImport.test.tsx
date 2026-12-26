@@ -110,6 +110,7 @@ describe('roster from one Excel file', () => {
   it('goes from the template to drafts on the roster, publishes nothing, and gives the rejected rows as a file', async () => {
     const { db, staff, start } = setup();
     const published = db.assignments.filter((item) => item.status === 'PUBLISHED').length;
+    const drafted = db.assignments.filter((item) => item.status === 'DRAFT').length;
     const { user } = start();
     const found = await openDialog(user);
     expect(within(found).getByText(/الأيام الماضية تُرفض/)).toBeInTheDocument();
@@ -130,7 +131,7 @@ describe('roster from one Excel file', () => {
     );
     expect(dialog().getByText('roster.xlsx')).toBeInTheDocument();
     // Choosing writes nothing: only the upload button does.
-    expect(db.assignments.filter((item) => item.status === 'DRAFT')).toHaveLength(1);
+    expect(db.assignments.filter((item) => item.status === 'DRAFT')).toHaveLength(drafted);
     await user.click(dialog().getByRole('button', { name: 'ارفع الملف' }));
 
     expect(await dialog().findByText('كُتبت مسودتان في الجدول.')).toBeInTheDocument();
@@ -177,12 +178,13 @@ describe('roster from one Excel file', () => {
     [413, 'PAYLOAD_TOO_LARGE', 'TOO_LARGE', /الملف أكبر من المسموح \(2 ميجابايت\)/],
   ])('says in words why a %i %s file is refused', async (status, code, detail, words) => {
     const { db, staff, start } = setup([http.post(IMPORT, () => refusal(status, code, [{ field: 'file', code: detail }]))]);
+    const drafted = db.assignments.filter((item) => item.status === 'DRAFT').length;
     const { user } = start();
     await openDialog(user);
     await pick(user, xlsx([[staff[0]!.employee_code, TOMORROW, 'OFFICE']]));
     await user.click(dialog().getByRole('button', { name: 'ارفع الملف' }));
     expect(await dialog().findByRole('alert')).toHaveTextContent(words);
-    expect(db.assignments.filter((item) => item.status === 'DRAFT')).toHaveLength(1);
+    expect(db.assignments.filter((item) => item.status === 'DRAFT')).toHaveLength(drafted);
   });
 
   it('says plainly when the account may not upload (403)', async () => {
@@ -204,6 +206,19 @@ describe('roster from one Excel file', () => {
     await pick(user, xlsx([['E1', TOMORROW]], ['الموظف', 'something']));
     await user.click(dialog().getByRole('button', { name: 'ارفع الملف' }));
     expect(await dialog().findByRole('alert')).toHaveTextContent('ينقص الملف أعمدة: التاريخ، النمط. استخدم النموذج.');
+  });
+
+  it('refuses, like the server, a workbook with a macro part', async () => {
+    const { start } = setup();
+    const { user } = start();
+    await openDialog(user);
+    const book = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['x']]), 'S');
+    book.vbaraw = new Uint8Array([0xd0, 0xcf, 0x11, 0xe0]);
+    const bytes = XLSX.write(book, { type: 'array', bookType: 'xlsm', bookVBA: true }) as ArrayBuffer;
+    await pick(user, new File([bytes], 'roster.xlsx'));
+    await user.click(dialog().getByRole('button', { name: 'ارفع الملف' }));
+    expect(await dialog().findByRole('alert')).toHaveTextContent(/وحدات ماكرو/);
   });
 
   it('asks to upload the same file again when no answer came, which is safe', async () => {

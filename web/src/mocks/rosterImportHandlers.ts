@@ -25,7 +25,20 @@ const COLUMNS: Array<{ field: 'employee_code' | 'date' | 'pattern'; header: stri
 ];
 const REST_WORDS = ['راحة', 'يوم راحة', 'rest', 'rest day', 'off'];
 /** Parts of a package that refuse it as a whole (macros, ActiveX, embedded objects). */
-const MACRO_MARKS = ['vbaProject', 'macroEnabled', 'xl/macrosheets/', 'xl/dialogsheets/', 'xl/activeX/', 'xl/embeddings/'];
+const MACRO_PARTS = [/vbaProject\.bin$/i, /^xl\/macrosheets\//i, /^xl\/dialogsheets\//i, /^xl\/activeX\//i, /^xl\/embeddings\//i];
+
+/** The part names of a ZIP package, from its central directory (no unpacking). */
+function partNames(bytes: Uint8Array): string[] {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const names: string[] = [];
+  for (let at = 0; at + 46 <= bytes.length; at += 1) {
+    if (view.getUint32(at, true) !== 0x02014b50) continue;
+    const length = view.getUint16(at + 28, true);
+    names.push(new TextDecoder().decode(bytes.subarray(at + 46, at + 46 + length)));
+    at += 45 + length;
+  }
+  return names;
+}
 
 /** The Arabic reason of the rejected-rows file, worded as the server's. */
 function reasonOf({ field, code }: Problem): string {
@@ -75,12 +88,15 @@ function civilDate(cell: unknown): string | 'REQUIRED' | 'INVALID_DATE' {
 function gate(bytes: Uint8Array): Response | null {
   if (bytes.length > MAX_FILE) return error(413, 'PAYLOAD_TOO_LARGE', [{ field: 'file', code: 'TOO_LARGE' }]);
   if (bytes.length === 0) return unfit('EMPTY_FILE');
-  const text = new TextDecoder('latin1').decode(bytes);
   const zip = bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04;
-  if (!zip || !text.includes('[Content_Types].xml') || !text.includes('xl/workbook.xml')) {
+  const names = zip ? partNames(bytes) : [];
+  if (!names.includes('[Content_Types].xml') || !names.includes('xl/workbook.xml')) {
     return error(415, 'UNSUPPORTED_MEDIA_TYPE', [{ field: 'file', code: 'NOT_XLSX' }]);
   }
-  if (MACRO_MARKS.some((mark) => text.includes(mark))) return error(415, 'UNSUPPORTED_MEDIA_TYPE', [{ field: 'file', code: 'MACROS_NOT_ALLOWED' }]);
+  // The server also refuses a macro-enabled content type; the mock looks at the part names only.
+  if (names.some((name) => MACRO_PARTS.some((part) => part.test(name)))) {
+    return error(415, 'UNSUPPORTED_MEDIA_TYPE', [{ field: 'file', code: 'MACROS_NOT_ALLOWED' }]);
+  }
   return null;
 }
 
