@@ -426,3 +426,6 @@
   Lesson: for an IANA zone column, the shape CHECK is enough in the DB. `pg_timezone_names` follows the server's tzdata, not the app's bundled tzdb, so a DB lookup would disagree with the app.
 - 2026-12-26: signed off 0090 (pre-hire space + invite kind prehire + s707-1 revoke triggers + accept door rewrite, PR #720, read at 9cf1733f, head 48239037), hash 444b307f5707d794, comment 8086635931. Hardening d720-1..6.
   Lesson: before replacing an unnamed CHECK by a stricter one, check the old CHECK's text. Here 0011's `cardinality >= 1` makes the new kind-bound CHECK valid for every existing row.
+- 2026-12-26: signed off 0093 (leave_holidays ranges + scope + PROPOSED/CONFIRMED, leave_requests recount UPDATE grant; PR #736, head 9cd92165), hash 90394540c1bf85d2, comment 8090232192. Hardening d736-1..6.
+  Lesson: a NO FORCE / FORCE backfill is safe only when the file runs in one transaction (no `-- no-transaction` marker). Check that marker before you accept the window.
+  Lesson: an id array without an FK is safe for isolation when every reader only compares it with a tenant-filtered value and never joins out through it. Check the readers, not just the writers.

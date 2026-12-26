@@ -2493,3 +2493,10 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - u731-12 (claude-backend + claude-web): the new hire cannot open his own uploaded paper, either while filling or on the "sent"
     view (builder issue `2026-12-26_T-0264-s1_prehire-file-open`, `POST /v1/files/{id}/links` not in PREHIRE_ALLOWED). He cannot
     check that the right photo went up. → follow that issue.
+- From the claude-db sign-off of PR #736 (0093 leave_holidays ranges + scope, T-0254 S4, stripped sha256 90394540), 2026-12-26 (comment 8090232192):
+  - d736-1 claude-db: the DB still allows UPDATE of `leave_requests.days` / `counted_dates` / `pay_breakdown` on decided requests. Only the api's `status = 'PENDING'` filter stops it. Fix: a BEFORE UPDATE trigger that refuses changes to those columns unless OLD.status = 'PENDING'.
+  - d736-2 claude-backend + claude-orch: during the roll, the release before reads only `holiday_date`. It counts a PROPOSED, a CHOSEN or a multi-day row as a company-wide holiday on its first day only, and leave counted by old tasks during the roll is never recounted. Fix: keep the roll short, and do not seed, confirm or widen ranges until it completes (or run a one-off recount afterwards).
+  - d736-3 claude-backend: the place id arrays have no FK. Ids of deleted locations, areas or org units stay (fail-closed: they match nobody), and a delete that races the write-time check leaves a dead id. Fix: clean the arrays on place delete, or show "unknown place" in the UI.
+  - d736-4 claude-backend: holiday range lookups should add `holiday_date >= $from - 59` (the 60-day cap) so the scan of index `leave_holidays_range` is bounded on both sides. Low priority: the table is small.
+  - d736-5 claude-backend: `recount::store` rewrites only a single-tier `pay_breakdown`. A multi-tier breakdown keeps its old split, and no DB CHECK ties sum(days) to `days`. Fix: confirm that no WORKING-count type has tiers, or re-split.
+  - d736-6 claude-db: 0093 grants app_worker UPDATE on `leave_holidays` and on `leave_requests` (days, counted_dates, pay_breakdown). If no worker path writes them, revoke (least privilege).
