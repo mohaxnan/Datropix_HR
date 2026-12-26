@@ -2312,7 +2312,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        put?: never;
+        put: operations["updateHoliday"];
         post?: never;
         delete: operations["deleteHoliday"];
         options?: never;
@@ -12587,23 +12587,113 @@ export interface components {
             file_name: string;
         };
         Holiday: {
+            /** @description Always sent. */
+            applies_to?: components["schemas"]["HolidayScope"];
+            /** @description With `applies_to` CHOSEN: the people of the work locations of these areas. Always sent. */
+            area_ids?: string[];
             /** @description e.g. `EID_AL_FITR`, `NATIONAL_DAY`. */
             code: string;
+            /** @description Null when none. Always sent. */
+            description?: string | null;
+            /** @description The last day (inclusive; the first day for a one-day holiday). Always sent. */
+            end_date?: components["schemas"]["CivilDate"];
+            /** @description The holiday moves the probation end of whom it applies to (read by T-0254 S3 and T-0211). Always sent. */
+            extends_probation?: boolean;
+            /** @description The first day of the holiday. */
             holiday_date: components["schemas"]["CivilDate"];
             /** Format: uuid */
             id: string;
             name_ar: string;
             name_en: string;
+            /** @description With `applies_to` CHOSEN: the people of these org units (departments) and their sub-units. Always sent. */
+            org_unit_ids?: string[];
+            /** @description Always sent. */
+            status?: components["schemas"]["HolidayStatus"];
+            /** @description With `applies_to` CHOSEN: the people of these work locations. Always sent. */
+            work_location_ids?: string[];
         };
+        /** @description An edited holiday and what it did to the leave requests of its old and new days. */
+        HolidayEdit: {
+            /**
+             * @description APPROVED requests whose count the change touches. Not changed: a change of an approved leave goes
+             *     through HR (T-0153).
+             */
+            approved: components["schemas"]["HolidayTouchedLeave"][];
+            holiday: components["schemas"]["Holiday"];
+            /** @description PENDING requests that would count no day at all: left as they were, for HR to look at. */
+            pending_without_days: components["schemas"]["HolidayTouchedLeave"][];
+            /** @description PENDING requests counted again: their days and counted dates now follow the holidays after the change. */
+            recounted: components["schemas"]["HolidayTouchedLeave"][];
+        };
+        /**
+         * @description A new holiday, or all of an edited one (PUT: a field left out takes its default, `status` excepted). The
+         *     optional fields are left out rather than sent as null.
+         */
         HolidayInput: {
+            /**
+             * @description Omit: COMPANY when no place is named, else CHOSEN. 400 `applies_to` NOTHING_CHOSEN (CHOSEN without a
+             *     place), PLACES_WITH_COMPANY (COMPANY with places).
+             */
+            applies_to?: components["schemas"]["HolidayScope"];
+            /** @description At most 200; 400 `area_ids` TOO_MANY, `area_ids[i]` NOT_FOUND. */
+            area_ids?: string[];
             /** @description `^[A-Z][A-Z0-9_]{0,40}$`. */
             code: string;
+            /** @description Up to 500 characters (400 `description` TOO_LONG); empty = none. */
+            description?: string | null;
+            /**
+             * @description The last day (inclusive), at most 60 days after the first; omit for a one-day holiday. 400 `end_date`
+             *     BEFORE_START_DATE, SPAN_TOO_LONG.
+             */
+            end_date?: components["schemas"]["CivilDate"];
+            /** @description Default false. */
+            extends_probation?: boolean;
+            /** @description The first day. */
             holiday_date: components["schemas"]["CivilDate"];
             name_ar: string;
             name_en: string;
+            /** @description At most 200; 400 `org_unit_ids` TOO_MANY, `org_unit_ids[i]` NOT_FOUND. */
+            org_unit_ids?: string[];
+            /** @description New holiday: default CONFIRMED. Edit: omit to keep it; CONFIRMED confirms a proposed holiday. */
+            status?: components["schemas"]["HolidayStatus"];
+            /** @description At most 200; 400 `work_location_ids` TOO_MANY, `work_location_ids[i]` NOT_FOUND. */
+            work_location_ids?: string[];
         };
         HolidayList: {
             items: components["schemas"]["Holiday"][];
+        };
+        /**
+         * @description COMPANY = everybody; CHOSEN = only the people of the chosen work locations, areas or org units.
+         * @enum {string}
+         */
+        HolidayScope: "COMPANY" | "CHOSEN";
+        /**
+         * @description PROPOSED = shown, never applied (the seeded holidays until HR confirms their dates); CONFIRMED = applied.
+         * @enum {string}
+         */
+        HolidayStatus: "PROPOSED" | "CONFIRMED";
+        /** @description A leave request whose counted days an edited holiday touches. */
+        HolidayTouchedLeave: {
+            /**
+             * Format: int32
+             * @description The days it counts with the holidays after the change: stored for a recounted PENDING request, only told
+             *     for an APPROVED one.
+             */
+            days_after: number;
+            /**
+             * Format: int32
+             * @description The days stored before the change.
+             */
+            days_before: number;
+            /** Format: uuid */
+            employee_id: string;
+            end_date: components["schemas"]["CivilDate"];
+            /** @description `private` for a private type the reader may not see (T-0247). */
+            leave_type_code: string;
+            /** Format: uuid */
+            request_id: string;
+            start_date: components["schemas"]["CivilDate"];
+            status: components["schemas"]["LeaveStatus"];
         };
         /** @description An address outside Saudi Arabia. */
         HomeCountryAddress: {
@@ -23958,7 +24048,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The request after the decision. After a step of the request was given away or decided in somebody's place: 409 `member` DECIDES_TWICE (you approved another step of this round or gave it away) or PREPARED_THE_RUN (you prepared or calculated the payroll run). */
+            /** @description The request after the decision. After a step of the request was given away or decided in somebody's place: 409 `member` DECIDES_TWICE (you approved another step of this round or gave it away) or PREPARED_THE_RUN (you prepared or calculated the payroll run). The last approval of a leave request whose days the balance no longer covers (a holiday edit counted it again): 409 `request_id` INSUFFICIENT_BALANCE. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -27437,7 +27527,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The public holidays of one year, by date. */
+            /** @description The public holidays that touch one year (proposed ones included), by first day. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -27477,6 +27567,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Holiday"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateHoliday: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                holiday_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HolidayInput"];
+            };
+        };
+        responses: {
+            /** @description The edited holiday, the PENDING requests counted again and the APPROVED ones it touches. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HolidayEdit"];
                 };
             };
             /** @description Any error, in the standard error format. */

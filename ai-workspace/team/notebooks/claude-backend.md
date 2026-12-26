@@ -2,6 +2,7 @@
 
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0211 S1 server #747; pre-hire follow-ups)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0173 S1 server #727)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0254 S4 server; T-0173 S1 server #727)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0254 S2 server)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (#709 hardening, PR #722)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0264 S1 server #720)
@@ -37,6 +38,14 @@
   people -> tenancy dep, Cargo.lock hand edit); `ConfigProblem::InviteClient` (blank or = login client; a set but blank
   env var is refused). Rows closed: u731-1, u731-12, s720-7; issue prehire-file-open RESOLVED. LESSON: a route that hands
   out a URL needs the URL's own route on an allow-list too.
+- 2026-12-26 IN PR T-0254 S4 server PR #736 (branch task/T-0254-s4, agent worktree, migration 0093 reserved by orch (0092 = #727,
+  gapless red until it merges), claude-db sign-off pending; stripped hash `90394540c1bf85d2...`): holidays = ranges (`holiday_date`
+  first day + `end_date` <= 60 days, trigger fills it for old writers), description, status PROPOSED / CONFIRMED, scope COMPANY /
+  CHOSEN (uuid arrays: work locations, areas, org units incl. sub-units), `extends_probation` stored only; PUT edit -> `HolidayEdit`;
+  seeds PROPOSED. `leave::holidays::{HolidayRanges, Place, places_of}`, `leave::recount` (PENDING working-day requests on old + new
+  days get new days / counted_dates / one-rate pay share, audited; APPROVED listed only). Attendance port
+  `AbsenceCalendar::holidays_of` -> `HolidayDates::on(employee, date)`; `holidays()` = company only (roster until #730 merges).
+  `people::places` (read only). NEXT: S4 screen (claude-web); roster -> `holidays_of` after #730. OPEN q-S4-1..4 (card log).
 - 2026-12-26 IN REVIEW T-0173 S1 server PR #727 (branch task/T-0173-s1-mail-settings, agent worktree, migration 0092 after 0090 =
   #720 and 0091 = #723: gapless test red until both merge; stripped hash `2b4276299123164d...` (door also refuses pre-hire, 0090); claude-db sign-off + claude-security
   review asked). PORTED the unpushed 2026-12-21 WIP of local branch `task/T-0173-s1-email` (was migration 0077, never pushed) with
@@ -1497,6 +1506,11 @@
   matrix wants a 2xx for allowed roles, so "mark ready" skips days with open rows instead of refusing. Client
   generation without npm install: a temporary junction to another worktree's node_modules, removed right after.
   A migration number ahead of an open PR keeps the db gapless test red until that PR merges.
+- 2026-12-26 T-0254 S4 (PR #736, migration 0093): to keep the web compiling without touching it, new output fields are
+  `schema(required = false)` ("Always sent") and optional input fields `schema(nullable = false)` (a mock that spreads the input
+  into the output type breaks on `null`). Keep an old column name when every fixture / raw insert in other crates names it, and
+  complete old-shape inserts with defaults + a BEFORE INSERT trigger. A backfill needs NO FORCE RLS inside the file (0033).
+  A port widened with a default method (`holidays_of` calling `holidays`) leaves every fake calendar compiling.
 - 2026-12-26 T-0254 S2 (migration 0091): the attendance schedule is read from leave through the public `attendance::book`
   (`load_book`, `unit_chains`, `ShiftBook::resolve`); no new attendance reader was needed. A snapshot column with a
   CHECK tying it to `days` is safe only because nothing updates `days`. `x <= ALL(arr)` is NULL for a NULL element: add

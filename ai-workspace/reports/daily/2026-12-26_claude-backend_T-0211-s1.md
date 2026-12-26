@@ -40,6 +40,11 @@ decides nothing and renews nothing by itself.
   probation candidate.
 - q747-9: INDEFINITE refused for a non-Saudi at contract create and update (400 `contract_type` `NON_SAUDI_FIXED_ONLY`).
 
+## Merge of main with 0093 (#736)
+- `leave_holidays` became ranges with a status: `LeaveProbationDays` now reads every day of a CONFIRMED holiday range
+  (a PROPOSED one is shown, never applied, as for leave counting). Not yet read: `extends_probation` (a holiday HR marks
+  as moving probation, outside the R-PR-09 codes) and `applies_to = CHOSEN` (holidays of some places only): rows for orch.
+
 ## Not verified / limits
 - No local cargo (machine rule): compile, clippy and tests proven only by CI on #747.
 - The two writes of END / NOT_RENEW (exit case, then decision) are two transactions: if the second fails, a DRAFT exit

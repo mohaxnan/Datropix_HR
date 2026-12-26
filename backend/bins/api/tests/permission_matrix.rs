@@ -4438,6 +4438,15 @@ fn leave_cases(fixture: &Fixture) -> Vec<Case> {
             ADMINS,
         ),
         case(
+            "PUT",
+            "/v1/leave/holidays/{holiday_id}",
+            format!("/v1/leave/holidays/{holiday}"),
+            Some(
+                json!({"holiday_date": "2026-12-30", "end_date": "2026-12-31", "code": "MATRIX_DAY", "name_ar": "يوم", "name_en": "Matrix day"}),
+            ),
+            ADMINS,
+        ),
+        case(
             "DELETE",
             "/v1/leave/holidays/{holiday_id}",
             format!("/v1/leave/holidays/{holiday}"),
@@ -5474,12 +5483,12 @@ async fn leave_ids(db: &TestDb, tenant: TenantContext, employee_id: Uuid) -> Lea
         &module,
         &as_owner,
         &meta,
-        &leave::holidays::HolidayInput {
-            holiday_date: kernel::CivilDate::from_ymd(2026, 12, 30).unwrap(),
-            code: "MATRIX_DAY".into(),
-            name_ar: "يوم".into(),
-            name_en: "Matrix day".into(),
-        },
+        &leave::holidays::HolidayInput::one_day(
+            kernel::CivilDate::from_ymd(2026, 12, 30).unwrap(),
+            "MATRIX_DAY",
+            "يوم",
+            "Matrix day",
+        ),
     )
     .await
     .unwrap();

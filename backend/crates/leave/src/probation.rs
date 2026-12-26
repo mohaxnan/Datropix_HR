@@ -31,9 +31,12 @@ impl ProbationCalendar for LeaveProbationDays {
         Box::pin(async move {
             // The Saudi holidays are seeded on first use of leave.
             ensure_setup(tx).await?;
-            let holidays: Vec<(NaiveDate, String)> = sqlx::query_as(
-                "SELECT holiday_date, code FROM leave_holidays \
-                 WHERE tenant_id = $1 AND holiday_date BETWEEN $2 AND $3",
+            // A holiday is a range (0093) and counts only once CONFIRMED (a PROPOSED one is shown,
+            // never applied).
+            let holidays: Vec<(NaiveDate, NaiveDate, String)> = sqlx::query_as(
+                "SELECT holiday_date, end_date, code FROM leave_holidays \
+                 WHERE tenant_id = $1 AND status = 'CONFIRMED' \
+                   AND holiday_date <= $3 AND end_date >= $2",
             )
             .bind(tx.tenant().tenant_id.as_uuid())
             .bind(from)
@@ -43,8 +46,15 @@ impl ProbationCalendar for LeaveProbationDays {
             .map_err(query_failed("read probation holidays"))?;
             let holidays: BTreeMap<NaiveDate, ProbationPause> = holidays
                 .into_iter()
-                .filter_map(|(date, code)| {
-                    ProbationPause::of_holiday_code(&code).map(|pause| (date, pause))
+                .filter_map(|(start, end, code)| {
+                    ProbationPause::of_holiday_code(&code).map(|pause| (start, end, pause))
+                })
+                .flat_map(|(start, end, pause)| {
+                    start
+                        .iter_days()
+                        .take_while(move |day| *day <= end)
+                        .filter(move |day| (from..=to).contains(day))
+                        .map(move |day| (day, pause))
                 })
                 .collect();
             let sick: Vec<(Uuid, NaiveDate, NaiveDate)> = sqlx::query_as(

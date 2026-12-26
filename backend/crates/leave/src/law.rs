@@ -666,27 +666,14 @@ pub fn days_from(birth: NaiveDate, start: NaiveDate, end: NaiveDate) -> i64 {
     calendar_days(start.max(birth), end)
 }
 
-/// One default public holiday.
+/// One default public holiday: a range of days (inclusive).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HolidayDefault {
-    pub date: (i32, u32, u32),
+    pub start: (i32, u32, u32),
+    pub end: (i32, u32, u32),
     pub code: &'static str,
     pub name_ar: &'static str,
     pub name_en: &'static str,
-}
-
-const fn holiday(
-    date: (i32, u32, u32),
-    code: &'static str,
-    name_ar: &'static str,
-    name_en: &'static str,
-) -> HolidayDefault {
-    HolidayDefault {
-        date,
-        code,
-        name_ar,
-        name_en,
-    }
 }
 
 const FITR: (&str, &str, &str) = ("EID_AL_FITR", "عيد الفطر", "Eid al-Fitr");
@@ -694,37 +681,44 @@ const ADHA: (&str, &str, &str) = ("EID_AL_ADHA", "عيد الأضحى", "Eid al-
 const FOUNDING: (&str, &str, &str) = ("FOUNDING_DAY", "يوم التأسيس", "Founding Day");
 const NATIONAL: (&str, &str, &str) = ("NATIONAL_DAY", "اليوم الوطني", "National Day");
 
-/// Saudi official holidays 2025–2027: Founding Day (22 Feb), National Day (23 Sep), Eid al-Fitr
-/// (4 days from the day after 29 Ramadan) and Eid al-Adha (4 days from the Day of Arafah). The Eid
-/// dates are the Umm al-Qura projections; a company corrects them when the official announcement
-/// differs (`/v1/leave/holidays`).
+/// Saudi official holidays 2025–2027, one range each: Founding Day (22 Feb), National Day (23 Sep), Eid al-Fitr
+/// (4 days from the day after 29 Ramadan) and Eid al-Adha (4 days from the Day of Arafah). The Eid dates are the
+/// Umm al-Qura projections: they are seeded as PROPOSED and apply once HR confirms (or corrects) them when the
+/// official announcement is out (`/v1/leave/holidays`, T-0254 S4).
 pub fn default_holidays() -> Vec<HolidayDefault> {
-    let mut days = Vec::new();
-    let eid = |days: &mut Vec<HolidayDefault>,
-               (code, ar, en): (&'static str, &'static str, &'static str),
-               y,
-               m,
-               d| {
-        if let Some(first) = NaiveDate::from_ymd_opt(y, m, d) {
-            for offset in 0..4 {
-                if let Some(day) = first.checked_add_days(chrono::Days::new(offset)) {
-                    days.push(holiday((day.year(), day.month(), day.day()), code, ar, en));
-                }
-            }
-        }
+    let ymd = |day: NaiveDate| (day.year(), day.month(), day.day());
+    let range = |(code, name_ar, name_en): (&'static str, &'static str, &'static str),
+                 (y, m, d): (i32, u32, u32),
+                 days: u64| {
+        let first = NaiveDate::from_ymd_opt(y, m, d)?;
+        let last = first.checked_add_days(chrono::Days::new(days - 1))?;
+        Some(HolidayDefault {
+            start: ymd(first),
+            end: ymd(last),
+            code,
+            name_ar,
+            name_en,
+        })
     };
-    for year in 2025..=2027 {
-        days.push(holiday((year, 2, 22), FOUNDING.0, FOUNDING.1, FOUNDING.2));
-        days.push(holiday((year, 9, 23), NATIONAL.0, NATIONAL.1, NATIONAL.2));
-    }
-    eid(&mut days, FITR, 2025, 3, 30);
-    eid(&mut days, ADHA, 2025, 6, 5);
-    eid(&mut days, FITR, 2026, 3, 19);
-    eid(&mut days, ADHA, 2026, 5, 26);
-    eid(&mut days, FITR, 2027, 3, 9);
-    eid(&mut days, ADHA, 2027, 5, 15);
-    days.sort_by_key(|day| day.date);
-    days
+    let mut ranges: Vec<HolidayDefault> = (2025..=2027)
+        .flat_map(|year| {
+            [
+                range(FOUNDING, (year, 2, 22), 1),
+                range(NATIONAL, (year, 9, 23), 1),
+            ]
+        })
+        .chain([
+            range(FITR, (2025, 3, 30), 4),
+            range(ADHA, (2025, 6, 5), 4),
+            range(FITR, (2026, 3, 19), 4),
+            range(ADHA, (2026, 5, 26), 4),
+            range(FITR, (2027, 3, 9), 4),
+            range(ADHA, (2027, 5, 15), 4),
+        ])
+        .flatten()
+        .collect();
+    ranges.sort_by_key(|range| range.start);
+    ranges
 }
 
 // --- arithmetic -------------------------------------------------------------------------------------
@@ -2066,10 +2060,24 @@ mod tests {
         assert!(types.iter().all(|t| crate::is_type_code(t.code)));
 
         let holidays = default_holidays();
-        assert_eq!(holidays.len(), 3 * 2 + 6 * 4);
-        let dates: BTreeSet<_> = holidays.iter().map(|h| h.date).collect();
-        assert_eq!(dates.len(), holidays.len(), "no duplicate date");
-        assert!(dates.contains(&(2026, 3, 22)) && dates.contains(&(2026, 9, 23)));
+        assert_eq!(holidays.len(), 3 * 2 + 6, "one range per holiday and year");
+        let days: BTreeSet<_> = holidays
+            .iter()
+            .flat_map(|h| {
+                let day = |(y, m, d)| NaiveDate::from_ymd_opt(y, m, d).unwrap();
+                day(h.start)
+                    .iter_days()
+                    .take_while(move |date| *date <= day(h.end))
+            })
+            .collect();
+        assert_eq!(days.len(), 3 * 2 + 6 * 4, "no day in two ranges");
+        let ymd = |y, m, d| NaiveDate::from_ymd_opt(y, m, d).unwrap();
+        assert!(days.contains(&ymd(2026, 3, 22)) && days.contains(&ymd(2026, 9, 23)));
+        let fitr = holidays
+            .iter()
+            .find(|h| h.code == "EID_AL_FITR" && h.start.0 == 2026)
+            .unwrap();
+        assert_eq!((fitr.start, fitr.end), ((2026, 3, 19), (2026, 3, 22)));
     }
 
     /// One row per statutory type (card T-0178 "one test per type"): days per request, pay, day count, who, event.

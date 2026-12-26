@@ -664,7 +664,7 @@ impl RunMonth {
         let ids: Vec<Uuid> = self.people.keys().copied().collect();
         let calendar = module.attendance.calendar.clone();
         let leaves = calendar.approved_leave(tx, &ids, first, last).await?;
-        let holidays = calendar.holidays(tx, first, last).await?;
+        let holidays = calendar.holidays_of(tx, &ids, first, last).await?;
         let unpaid_types = leave::payroll::unpaid_type_codes(tx).await?;
         for (employee, person) in &self.people {
             for day in &person.confirmed {
@@ -679,7 +679,7 @@ impl RunMonth {
                 let now = now.map(|leave| leave.leave_type_code.as_str());
                 let on_sheet = day.leave.as_deref();
                 // A holiday entered since ends the unpaid share of a sick day, as taking the leave back does.
-                if now == on_sheet && !(on_sheet.is_some() && holidays.contains(date)) {
+                if now == on_sheet && !(on_sheet.is_some() && holidays.on(*employee, *date)) {
                     continue;
                 }
                 if let Some(code) = on_sheet.filter(|code| !unpaid_types.contains(*code)) {
