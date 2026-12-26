@@ -280,6 +280,56 @@ describe('section page (spec 08 §2.2)', () => {
     });
   });
 
+  it('the leave request window: no limit or a number of days, and who may pass it (T-0254 S1, d700-3)', async () => {
+    const { client, requests } = api();
+    const { user } = renderScreen(<SettingsSectionPage def={def('leave')} />, { client, locale: 'en' });
+    const past = await screen.findByRole('group', { name: 'Earliest start of a leave request' });
+    expect(within(past).getByRole('radio', { name: 'No limit' })).toBeChecked();
+    expect(within(past).queryByRole('textbox')).toBeNull();
+    // Nobody passes the window without the right, said where the window is set.
+    expect(
+      within(past).getByText(/^Nobody can pass this window unless their role holds “Request leave outside the allowed date window”\. .+ at least one role holds this right before leave outside it needs recording\.$/),
+    ).toBeInTheDocument();
+
+    await user.click(within(past).getByRole('radio', { name: 'A number of days' }));
+    const days = within(past).getByRole('textbox', { name: 'Number of days' });
+    await user.type(days, '0');
+    expect(within(past).getByText('Not before the day of the request')).toBeInTheDocument();
+    await user.clear(days);
+    await user.type(days, '3');
+    expect(within(past).getByText('Up to 3 days before the day of the request')).toBeInTheDocument();
+    const future = screen.getByRole('group', { name: 'Latest start of a leave request' });
+    await user.click(within(future).getByRole('radio', { name: 'A number of days' }));
+    await user.type(within(future).getByRole('textbox', { name: 'Number of days' }), '1');
+    expect(within(future).getByText('Up to 1 day after the day of the request')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Review changes' });
+    expect(within(dialog).getByText('Earliest start of a leave request: No limit (default) → Up to 3 days before the day of the request')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Save 2 changes' }));
+    await waitFor(() =>
+      expect(requests.find((request) => request.method === 'PATCH')?.body).toEqual({
+        changes: [
+          { key: 'leave.request_max_past_days', value: 3 },
+          { key: 'leave.request_max_future_days', value: 1 },
+        ],
+      }),
+    );
+  });
+
+  it('the leave request window in Arabic, and a refused value is said under it', async () => {
+    const { client } = api({
+      'PATCH /v1/tenancy/settings': () => errorResponse(400, 'VALIDATION_FAILED', [{ field: 'changes[0].value', code: 'OUT_OF_RANGE' }]),
+    });
+    const { user } = renderScreen(<SettingsSectionPage def={def('leave')} />, { client });
+    const future = await screen.findByRole('group', { name: 'أبعد بداية لطلب الإجازة' });
+    await user.click(within(future).getByRole('radio', { name: 'عدد أيام محدد' }));
+    await user.type(within(future).getByRole('textbox', { name: 'عدد الأيام' }), '4000');
+    await user.click(screen.getByRole('button', { name: 'حفظ التغييرات' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /^حفظ/ }));
+    expect(await within(future).findByText('اكتب عددًا صحيحًا من 0 إلى 3650، أو اختر «بلا حد».')).toBeInTheDocument();
+  });
+
   it('a first day typed for a company day is not sent once the company day is given up (T-0252 S3)', async () => {
     const { client, requests } = api();
     const { user } = renderScreen(<SettingsSectionPage def={def('leave')} />, { client, locale: 'en' });

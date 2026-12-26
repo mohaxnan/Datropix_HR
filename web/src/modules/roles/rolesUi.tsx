@@ -67,6 +67,15 @@ export function usePermissionLabel() {
   return (code: string): string => t(`perm.${keyOf(code)}`, { defaultValue: code });
 }
 
+/**
+ * A sentence some permissions carry in the editor (`permNote.<code>`), shown under the row: what happens to the company
+ * while no role holds it (d700-3: no request outside the leave window can be recorded). Empty for the others.
+ */
+export function usePermissionNote() {
+  const { t } = useRolesTranslation();
+  return (code: string): string => t(`permNote.${keyOf(code)}`, { defaultValue: '' });
+}
+
 export function useGroupLabel() {
   const { t } = useRolesTranslation();
   return (group: string): string => t(`group.${group}`, { defaultValue: t('group.other') });

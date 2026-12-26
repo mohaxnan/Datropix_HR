@@ -750,6 +750,11 @@
       "clearTitle": "Remove the ready mark?",
       "clearBody": "The ready mark is removed from days: {{n}} (from {{from}} to {{to}}). They can be marked again.",
       "clearConfirm": "Remove the mark"
+    },
+    "place": {
+      "label": "Place of work",
+      "all": "All places of work",
+      "closed": "{{name}} (closed)"
     }
   }
 }

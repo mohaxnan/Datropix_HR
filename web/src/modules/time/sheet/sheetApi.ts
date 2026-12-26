@@ -56,6 +56,8 @@ export interface BoardQuery {
   kind?: SheetBoardKind;
   state?: SheetBoardState;
   org_unit_id?: string;
+  /** People whose work location on their record (today) is this one; the counts follow it (T-0254 add-on). */
+  work_location_id?: string;
   employee_id?: string;
   q?: string;
   limit?: number;

@@ -24,6 +24,7 @@ import {
   validateCompanyType,
 } from './leaveTypesModel';
 import { LeaveAudienceFields } from './LeaveAudienceFields';
+import type { WindowMode, WindowRule } from './requestWindowModel';
 import { useLeaveTranslation } from './useLeaveTranslation';
 
 type PaperRule = TypeVersionValues['paper_rule'];
@@ -139,6 +140,71 @@ function EventRuleField({ value, onChange, error }: { value: EventRule; onChange
   );
 }
 
+type WindowSide = 'past' | 'future';
+
+/**
+ * The type's own request window (T-0254 S1): each side as the company setting, no limit, or a number of days (0 = not
+ * before / after today). The values of the version before are kept unless changed.
+ */
+export function RequestWindowFields({
+  past,
+  future,
+  onChange,
+  errors,
+}: {
+  past: WindowRule;
+  future: WindowRule;
+  onChange: (side: WindowSide, rule: WindowRule) => void;
+  errors: { past?: string; future?: string };
+}) {
+  const { t } = useLeaveTranslation();
+  const side = (which: WindowSide, rule: WindowRule) => (
+    <div className="flex flex-col gap-3">
+      <Field label={t(`window.type.${which}`)}>
+        {(control) => (
+          <Select
+            {...control}
+            name={`request_max_${which}_days_mode`}
+            value={rule.mode}
+            onChange={(event) => onChange(which, { ...rule, mode: event.target.value as WindowMode })}
+          >
+            <option value="COMPANY">{t('window.type.COMPANY')}</option>
+            <option value="NONE">{t('window.type.NONE')}</option>
+            <option value="DAYS">{t('window.type.DAYS')}</option>
+          </Select>
+        )}
+      </Field>
+      {rule.mode === 'DAYS' ? (
+        <Field label={t(`window.type.${which}Days`)} required hint={t(`window.type.${which}Zero`)} error={errors[which]}>
+          {(control) => (
+            <Input
+              {...control}
+              name={`request_max_${which}_days`}
+              dir="ltr"
+              inputMode="numeric"
+              autoComplete="off"
+              value={rule.days}
+              onChange={(event) => onChange(which, { ...rule, days: event.target.value })}
+            />
+          )}
+        </Field>
+      ) : null}
+    </div>
+  );
+  return (
+    <fieldset className="flex flex-col gap-3 rounded-card border border-border p-4">
+      <legend className="px-1 text-sm font-medium">{t('window.type.legend')}</legend>
+      <p className="text-xs text-muted-foreground">{t('window.type.hint')}</p>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        {side('past', past)}
+        {side('future', future)}
+      </div>
+    </fieldset>
+  );
+}
+
+const WINDOW_FIELD = { past: 'request_max_past_days', future: 'request_max_future_days' } as const;
+
 /** A new version of a type from a date. Statutory: what gives less than the law is refused as it is typed, with the law's value. */
 export function TypeVersionDialog({ type, onClose, onSaved }: { type: LeaveType; onClose: () => void; onSaved: (type: LeaveType) => void }) {
   const { t } = useLeaveTranslation();
@@ -195,10 +261,17 @@ export function TypeVersionDialog({ type, onClose, onSaved }: { type: LeaveType;
       'max_days_per_year',
     ];
     const details = outcome.failure.details.filter((detail) => detail.code !== 'BELOW_STATUTORY_MINIMUM');
+    const windowFields = serverFieldErrors(details, ['request_max_past_days', 'request_max_future_days'] as const);
     const server = serverFieldErrors(details, fields);
     const pay = serverFieldErrors(details, ['pay_bp'] as const);
     const paper = serverFieldErrors(details, ['paper_after_days'] as const);
-    const all = { ...server, ...(pay.pay_bp ? { pay_percent: pay.pay_bp } : {}), ...(paper.paper_after_days ? { paper_days: paper.paper_after_days } : {}) };
+    const all = {
+      ...server,
+      ...(pay.pay_bp ? { pay_percent: pay.pay_bp } : {}),
+      ...(paper.paper_after_days ? { paper_days: paper.paper_after_days } : {}),
+      ...(windowFields.request_max_past_days ? { request_max_past_days: 'leave:window.daysRange' } : {}),
+      ...(windowFields.request_max_future_days ? { request_max_future_days: 'leave:window.daysRange' } : {}),
+    };
     const refusedByLaw = serverBelowFloor(outcome.failure.details);
     setErrors(all);
     setServerBelow(refusedByLaw);
@@ -320,6 +393,12 @@ export function TypeVersionDialog({ type, onClose, onSaved }: { type: LeaveType;
         onChange={(v) => set('enabled', v)}
         error={lawText('enabled')}
       />
+      <RequestWindowFields
+        past={values.request_max_past_days}
+        future={values.request_max_future_days}
+        onChange={(which, rule) => set(WINDOW_FIELD[which], rule)}
+        errors={{ past: error('request_max_past_days'), future: error('request_max_future_days') }}
+      />
       {company ? (
         <LeaveAudienceFields
           value={audience}
@@ -378,7 +457,11 @@ export function CompanyTypeDialog({ onClose, onSaved }: { onClose: () => void; o
   }
 
   const error = (field: CompanyTypeField) => (errors[field] ? t(errors[field]!) : undefined);
-  const text = (field: CompanyTypeField, label: string, options: { required?: boolean; hint?: string; numeric?: boolean; ltr?: boolean } = {}) => (
+  const text = (
+    field: Exclude<CompanyTypeField, 'request_max_past_days' | 'request_max_future_days'>,
+    label: string,
+    options: { required?: boolean; hint?: string; numeric?: boolean; ltr?: boolean } = {},
+  ) => (
     <Field label={label} required={options.required} hint={options.hint} error={error(field)}>
       {(control) => (
         <Input
@@ -447,6 +530,12 @@ export function CompanyTypeDialog({ onClose, onSaved }: { onClose: () => void; o
       <Flag name="once_per_employment" label={t('types.field.once')} checked={values.once_per_employment} onChange={(v) => set('once_per_employment', v)} />
       <Flag name="self_service" label={t('types.field.self_service')} hint={t('types.hint.self_service')} checked={values.self_service} onChange={(v) => set('self_service', v)} />
       <Flag name="private" label={t('types.field.private')} hint={t('types.hint.private')} checked={values.private} onChange={(v) => set('private', v)} />
+      <RequestWindowFields
+        past={values.request_max_past_days}
+        future={values.request_max_future_days}
+        onChange={(which, rule) => set(WINDOW_FIELD[which], rule)}
+        errors={{ past: error('request_max_past_days'), future: error('request_max_future_days') }}
+      />
       <LeaveAudienceFields
         value={audience}
         onChange={(next) => {

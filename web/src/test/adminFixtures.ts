@@ -80,6 +80,8 @@ export function allSettings(): Schemas['SettingView'][] {
     setting('leave.balance_year_start', 'LEAVE', 'STRING', '01-01'),
     setting('leave.annual_year_end', 'LEAVE', 'STRING', 'CARRY_UP_TO'),
     setting('leave.annual_availability', 'LEAVE', 'STRING', 'ACCRUED'),
+    setting('leave.request_max_past_days', 'LEAVE', 'INTEGER', -1),
+    setting('leave.request_max_future_days', 'LEAVE', 'INTEGER', -1),
     setting('today.show_birthdays', 'TODAY', 'BOOLEAN', false),
     setting('payroll.late_deduction', 'ATTENDANCE', 'STRING', 'NONE'),
     setting('payroll.late_allowance_minutes', 'ATTENDANCE', 'INTEGER', 0),

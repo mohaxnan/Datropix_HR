@@ -370,6 +370,8 @@ export const AFFECTS: Readonly<Record<string, string>> = {
   'leave.sick_paper_less_chosen': 'sick_paper',
   'leave.annual_carry_over_max_days': 'carry_over',
   'leave.annual_availability': 'annual_availability',
+  'leave.request_max_past_days': 'request_window',
+  'leave.request_max_future_days': 'request_window',
   'leave.balance_year': 'balance_year',
   'leave.balance_year_start': 'balance_year',
   'leave.annual_year_end': 'carry_over',

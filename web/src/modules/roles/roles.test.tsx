@@ -185,6 +185,21 @@ describe('role page: permission tree (spec 06 §2.1)', () => {
     expect(screen.getAllByText('على مستوى الشركة').length).toBeGreaterThan(0);
   });
 
+  it('says what no role holding the leave window right means (T-0254 S1, d700-3)', async () => {
+    const { client } = fakeApi(
+      baseRoutes({
+        'GET /v1/access/permissions': () => jsonResponse(200, { permissions: [...CATALOG, perm('leave.request.outside_window', { scoped: true })] }),
+      }),
+    );
+    const { user } = renderScreen(<RolePage code="c_ab12cd34" />, { client, permissions: MANAGER });
+    expect(await screen.findByRole('heading', { level: 1, name: 'مشرف الفرع' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'توسيع الكل' }));
+    expect(screen.getByText('طلب إجازة نيابةً عن موظف بتاريخ بداية خارج المدة المسموحة، مع ذكر السبب')).toBeInTheDocument();
+    expect(screen.getByText(/^بدونها لا يستطيع أحد تسجيل إجازة يقع تاريخ بدايتها خارج المدة/)).toBeInTheDocument();
+    // Only that permission carries a note.
+    expect(screen.getAllByText(/^بدونها/)).toHaveLength(1);
+  });
+
   it('saves through the review dialog with the version read; shows each server refusal in words', async () => {
     let attempt = 0;
     const { client, requests } = fakeApi(

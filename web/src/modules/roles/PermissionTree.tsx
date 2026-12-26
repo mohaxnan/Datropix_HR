@@ -17,7 +17,7 @@ import {
   reachMode,
   removeAll,
 } from './rolesModel';
-import { Badge, Ltr, SensitiveMark, useGroupLabel, usePermissionLabel } from './rolesUi';
+import { Badge, Ltr, SensitiveMark, useGroupLabel, usePermissionLabel, usePermissionNote } from './rolesUi';
 import { useRolesTranslation } from './useRolesTranslation';
 
 /**
@@ -215,9 +215,11 @@ function PermissionRow({
 }) {
   const { t } = useRolesTranslation();
   const label = usePermissionLabel();
+  const noteOf = usePermissionNote();
   const [info, setInfo] = useState(false);
   const id = useId();
   const name = label(permission.code);
+  const note = noteOf(permission.code);
   const mode = reachMode(permission);
   const granted = reach !== null;
   const missing = granted ? permission.requires.filter((code) => !draft.has(code)) : [];
@@ -260,6 +262,7 @@ function PermissionRow({
         </div>
       </div>
       {granted && permission.sensitive ? <p className="text-xs text-warning-fg">{t('sensitiveNote')}</p> : null}
+      {note ? <p className="text-xs text-muted-foreground">{note}</p> : null}
       {missing.length > 0 ? (
         <p className="text-xs text-muted-foreground">{t('tree.requiresMissing', { list: missing.map(label).join('، ') })}</p>
       ) : null}

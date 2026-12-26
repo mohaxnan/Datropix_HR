@@ -2,6 +2,7 @@ import { isCivilDate } from '@datropix/date-utils';
 import { toLatinDigits } from '@/lib/digits';
 import { type Errors, type TypeVersionValues, optionalInt, payPercent } from './leaveModel';
 import type { DayCount, EventRule, LeaveAudience, LeaveType, LeaveTypeCreateInput, LeaveTypeFloor } from './leaveTypes';
+import { COMPANY_RULE, type WindowRule, windowRuleError, windowRuleValue } from './requestWindowModel';
 
 /** The rules of the leave types settings page (T-0248 S3): the two lists, the law's minimum, the company's own type. */
 
@@ -239,9 +240,22 @@ export interface CompanyTypeValues {
   paper_days: string;
   private: boolean;
   self_service: boolean;
+  /** T-0254 S1: the type's own request window (the company's by default). */
+  request_max_past_days: WindowRule;
+  request_max_future_days: WindowRule;
 }
 
-export type CompanyTypeField = 'name_ar' | 'name_en' | 'code' | 'effective_from' | 'max_days' | 'max_days_per_year' | 'min_service_days' | 'paper_days';
+export type CompanyTypeField =
+  | 'name_ar'
+  | 'name_en'
+  | 'code'
+  | 'effective_from'
+  | 'max_days'
+  | 'max_days_per_year'
+  | 'min_service_days'
+  | 'paper_days'
+  | 'request_max_past_days'
+  | 'request_max_future_days';
 
 export function emptyCompanyType(today: string): CompanyTypeValues {
   return {
@@ -261,6 +275,8 @@ export function emptyCompanyType(today: string): CompanyTypeValues {
     paper_days: '',
     private: false,
     self_service: true,
+    request_max_past_days: COMPANY_RULE,
+    request_max_future_days: COMPANY_RULE,
   };
 }
 
@@ -303,6 +319,10 @@ export function validateCompanyType(values: CompanyTypeValues): Errors<CompanyTy
     if (days === null) errors.paper_days = REQUIRED;
     else if (Number.isNaN(days) || days < 1 || days > 366) errors.paper_days = 'leave:types.paperRange';
   }
+  for (const field of ['request_max_past_days', 'request_max_future_days'] as const) {
+    const problem = windowRuleError(values[field]);
+    if (problem) errors[field] = problem;
+  }
   return errors;
 }
 
@@ -322,6 +342,8 @@ export function toCreateInput(values: CompanyTypeValues, audience: LeaveAudience
     paper_after_days: values.paper_rule === 'NEVER' ? null : values.paper_rule === 'ALWAYS' ? 0 : optionalInt(values.paper_days),
     private: values.private,
     self_service: values.self_service,
+    request_max_past_days: windowRuleValue(values.request_max_past_days),
+    request_max_future_days: windowRuleValue(values.request_max_future_days),
     audience,
   };
 }
@@ -332,6 +354,7 @@ export function companyTypeServerErrors(details: ReadonlyArray<{ field: string; 
   for (const { field, code } of details) {
     if (field === 'code') errors.code = code === 'DUPLICATE' ? 'leave:types.create.codeTaken' : 'leave:types.create.codeInvalid';
     else if (field === 'paper_after_days') errors.paper_days = 'leave:types.paperRange';
+    else if (field === 'request_max_past_days' || field === 'request_max_future_days') errors[field] = 'leave:window.daysRange';
     else if (['name_ar', 'name_en', 'effective_from', 'max_days', 'max_days_per_year', 'min_service_days'].includes(field)) {
       errors[field as CompanyTypeField] = code === 'OUT_OF_RANGE' ? 'leave:error.OUT_OF_RANGE' : 'leave:form.invalid';
     }

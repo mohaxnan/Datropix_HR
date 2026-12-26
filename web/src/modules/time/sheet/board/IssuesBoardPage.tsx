@@ -12,6 +12,7 @@ import { useTodayCivilDate } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { FilterTabs, LoadMore, usePick } from '@/modules/approvals/approvalsUi';
 import { monthDays, monthOf } from '@/modules/leave/leaveModel';
+import { jobApi } from '@/modules/people/job/jobApi';
 import { peopleApi } from '@/modules/people/peopleApi';
 import { TIME_PATHS, readIssuesQuery } from '../../paths';
 import { MonthNav, useMonthLabel } from '../../timeUi';
@@ -154,6 +155,7 @@ function Board({
   const [kind, setKind] = useState<SheetBoardKind | 'ALL'>('ALL');
   const [state, setState] = useState<SheetBoardState | ''>('OPEN');
   const [unit, setUnit] = useState('');
+  const [place, setPlace] = useState('');
   const search = useTyped();
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [dialog, setDialog] = useState<{ action: SheetBoardAction; sent: SheetBoardIssue[]; notApplicable: number; later: number } | null>(null);
@@ -172,6 +174,9 @@ function Board({
   const units = useApiLoad(() => peopleApi.listOrgUnits(client), [client]);
   const unitList: UnitOption[] =
     units.state.status === 'ready' ? units.state.data.items.map((item) => ({ id: item.id, name: pick(item.name_ar, item.name_en) })) : [];
+  // Every place, closed ones too: people may still carry a closed place on their record.
+  const places = useApiLoad(() => jobApi.listWorkLocations(client), [client]);
+  const placeList = places.state.status === 'ready' ? places.state.data.items : [];
 
   const valid = period.from <= period.to;
   const boardQuery: BoardQuery = {
@@ -180,6 +185,7 @@ function Board({
     kind: kind === 'ALL' ? undefined : kind,
     state: state || undefined,
     org_unit_id: unit || undefined,
+    work_location_id: place || undefined,
     employee_id: employee ?? undefined,
     q: search.query || undefined,
   };
@@ -255,10 +261,11 @@ function Board({
     { key: 'ALL' as const, label: t('chip', { label: t('board.kind.ALL'), n: countOf(counts, 'ALL', state) }) },
     ...BOARD_KINDS.map((code) => ({ key: code, label: t('chip', { label: t(`board.kind.${code}`), n: countOf(counts, code, state) }) })),
   ];
-  const filtered = kind !== 'ALL' || unit !== '' || search.query !== '' || state !== 'OPEN';
+  const filtered = kind !== 'ALL' || unit !== '' || place !== '' || search.query !== '' || state !== 'OPEN';
   function clearFilters() {
     setKind('ALL');
     setUnit('');
+    setPlace('');
     setState('OPEN');
     search.clear();
     setPicked(new Set());
@@ -366,6 +373,21 @@ function Board({
             </Select>
           )}
         </Field>
+        {/* A company without work locations (or a reader who may not list them) has nothing to choose here. */}
+        {placeList.length > 0 || place ? (
+          <Field label={t('board.place.label')} className="w-full sm:w-56">
+            {(control) => (
+              <Select {...control} value={place} onChange={(event) => choose(setPlace)(event.target.value)}>
+                <option value="">{t('board.place.all')}</option>
+                {placeList.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.status === 'ARCHIVED' ? t('board.place.closed', { name: pick(item.name_ar, item.name_en) }) : pick(item.name_ar, item.name_en)}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
+        ) : null}
       </div>
       {employee ? (
         <InlineMessage tone="info" className="mb-4">

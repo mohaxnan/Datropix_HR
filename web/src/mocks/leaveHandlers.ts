@@ -56,6 +56,12 @@ export interface LeaveDb {
   uncounted: Set<string>;
   /** `leave.annual_availability` (T-0252 S2); absent = ACCRUED. The submit check reads it like the server. */
   annualAvailability?: 'ACCRUED' | 'FULL_YEAR';
+  /** T-0254 S1: `leave.request_max_past_days` / `_future_days` (-1 = no limit); absent = no limit on both sides. */
+  requestWindow?: { past: number; future: number };
+  /** The caller holds `leave.request.outside_window` with the employees in scope. */
+  outsideWindow?: boolean;
+  /** The reasons given to pass the window, by request id (the server writes them in the audit entry). */
+  windowReasons?: Map<string, string>;
   today: string;
   seq: number;
 }
@@ -114,6 +120,8 @@ function type(code: string, name_ar: string, name_en: string, extra: Partial<Lea
     law_ref: null,
     max_days_per_year: null,
     audience: null,
+    request_max_past_days: null,
+    request_max_future_days: null,
     ...extra,
   };
   return made.origin === 'COMPANY' ? { ...made, floor: null } : { ...made, floor: extra.floor ?? floorOf(made) };
@@ -537,6 +545,28 @@ function admits(db: LeaveDb, leaveType: LeaveType, person: Employee): boolean {
   return !audience.min_service_months || serviceMonths(person.hire_date, db.today) >= audience.min_service_months;
 }
 
+/** T-0254 S1: the start dates a request of the type may take today (backend `window::of`); null = no limit. */
+export function startWindow(db: LeaveDb, leaveType: LeaveType): { earliest: string | null; latest: string | null } {
+  const days = (own: number | null | undefined, company: number | undefined) => {
+    const value = own ?? company ?? -1;
+    return value < 0 ? null : value;
+  };
+  const past = days(leaveType.request_max_past_days, db.requestWindow?.past);
+  const future = days(leaveType.request_max_future_days, db.requestWindow?.future);
+  return { earliest: past === null ? null : addDays(db.today, -past), latest: future === null ? null : addDays(db.today, future) };
+}
+
+/** The window check of a submit: 400 with the range, or the reason of a holder of `leave.request.outside_window`. */
+function checkWindow(db: LeaveDb, leaveType: LeaveType, start: string, reason: string | null | undefined): string | null {
+  const { earliest, latest } = startWindow(db, leaveType);
+  const miss = earliest && start < earliest ? 'BEFORE_REQUEST_WINDOW' : latest && start > latest ? 'AFTER_REQUEST_WINDOW' : null;
+  if (!miss) return null;
+  if (!db.outsideWindow) throw invalid('start_date', miss);
+  const given = reason?.trim();
+  if (!given) throw invalid('outside_window_reason', 'REQUIRED');
+  return given;
+}
+
 /** The types the signed-in employee may ask for himself (`GET /v1/leave/me` `requestable_types`). */
 function requestableOf(db: LeaveDb) {
   const person = db.employees.find((e) => e.id === db.me);
@@ -552,7 +582,19 @@ function requestableOf(db: LeaveDb) {
         daysBetween(person.hire_date, db.today) >= t.min_service_days &&
         admits(db, t, person),
     )
-    .map((t) => ({ code: t.code, name_ar: t.name_ar, name_en: t.name_en, event_rule: t.event_rule ?? 'NONE', day_count: t.day_count, law_ref: t.law_ref ?? null }));
+    .map((t) => {
+      const { earliest, latest } = startWindow(db, t);
+      return {
+        code: t.code,
+        name_ar: t.name_ar,
+        name_en: t.name_en,
+        event_rule: t.event_rule ?? 'NONE',
+        day_count: t.day_count,
+        law_ref: t.law_ref ?? null,
+        earliest_start_date: earliest,
+        latest_start_date: latest,
+      };
+    });
 }
 
 /** The event date rules (backend `events::check_dates`). */
@@ -598,6 +640,9 @@ function create(db: LeaveDb, employee: string, input: LeaveRequestInput, request
   const leaveType = findType(db, input.leave_type_code);
   if (input.end_date < input.start_date) throw invalid('end_date', 'BEFORE_START_DATE');
   const count = countDays(db, leaveType, input.start_date, input.end_date);
+  const reason = input.outside_window_reason?.trim();
+  if (reason && [...reason].length > 500) throw invalid('outside_window_reason', 'TOO_LONG');
+  let windowReason: string | null = null;
   if (check) {
     const onBehalf = !!input.employee_id && input.employee_id !== db.me;
     // s592-6: a private type on behalf of an employee outside the caller's paper circle: one 403, before every rule.
@@ -610,6 +655,7 @@ function create(db: LeaveDb, employee: string, input: LeaveRequestInput, request
     if (!onBehalf && leaveType.min_notice_days && input.start_date < addDays(db.today, leaveType.min_notice_days)) {
       throw invalid('start_date', 'NOTICE_TOO_SHORT');
     }
+    windowReason = checkWindow(db, leaveType, input.start_date, reason);
     checkEvent(leaveType, input.event_date, input.start_date, input.end_date);
     if (count.days === 0) throw invalid('end_date', 'NO_LEAVE_DAYS');
     if (leaveType.min_days && count.days < leaveType.min_days) throw invalid('end_date', 'BELOW_MIN_DAYS');
@@ -672,6 +718,7 @@ function create(db: LeaveDb, employee: string, input: LeaveRequestInput, request
     created_at: `${db.today}T08:00:00.000Z`,
   };
   db.requests.push(request);
+  if (windowReason) (db.windowReasons ??= new Map()).set(id, windowReason);
   return request;
 }
 
@@ -686,6 +733,13 @@ export function maskLeave(db: LeaveDb, id: string): LeaveRequest {
   const approval = db.approvals?.requests.find((r) => r.id === request.approval_request_id);
   if (approval) approval.facts = asApiObject({ leave_type_code: 'private', days: request.days });
   return request;
+}
+
+/** -1 to 3650 for the type's own request window (T-0254 S1); omitted / null pass. */
+function windowProblems(body: { request_max_past_days?: number | null; request_max_future_days?: number | null }) {
+  return (['request_max_past_days', 'request_max_future_days'] as const)
+    .filter((field) => typeof body[field] === 'number' && (body[field]! < -1 || body[field]! > 3650))
+    .map((field) => ({ field, code: 'OUT_OF_RANGE' }));
 }
 
 // --- handlers ------------------------------------------------------------------------------------
@@ -722,6 +776,7 @@ export function createLeaveHandlers(db: LeaveDb = createLeaveDb()): RequestHandl
           ...(/^co_[a-z0-9_]{1,27}$/.test(body.code) ? [] : [{ field: 'code', code: 'INVALID_VALUE' }]),
           ...(body.pay_bp === 0 || body.pay_bp === 10000 ? [] : [{ field: 'pay_bp', code: 'INVALID_VALUE' }]),
         ];
+        problems.push(...windowProblems(body));
         if (problems.length > 0) throw new MockError(400, 'VALIDATION_FAILED', problems);
         if (db.types.some((t) => t.code === body.code)) throw conflict('code', 'DUPLICATE');
         db.seq += 1;
@@ -740,6 +795,8 @@ export function createLeaveHandlers(db: LeaveDb = createLeaveDb()): RequestHandl
           private: body.private,
           self_service: body.self_service,
           audience: narrowAudience(body.audience),
+          request_max_past_days: body.request_max_past_days ?? null,
+          request_max_future_days: body.request_max_future_days ?? null,
         });
         db.types.push(created);
         return HttpResponse.json(created, { status: 201 });
@@ -751,6 +808,8 @@ export function createLeaveHandlers(db: LeaveDb = createLeaveDb()): RequestHandl
         const body = (await request.json()) as LeaveTypeVersionInput;
         if (body.effective_from <= current.effective_from) throw invalid('effective_from', 'OUT_OF_RANGE');
         if (current.origin !== 'COMPANY' && body.audience) throw invalid('audience', 'NOT_ALLOWED');
+        const windowRefused = windowProblems(body);
+        if (windowRefused.length > 0) throw new MockError(400, 'VALIDATION_FAILED', windowRefused);
         db.seq += 1;
         const created: LeaveType = {
           ...current,
