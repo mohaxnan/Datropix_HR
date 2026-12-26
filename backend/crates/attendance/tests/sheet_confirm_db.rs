@@ -640,7 +640,7 @@ async fn leave_holidays_and_corrections_reach_a_confirmed_day() {
             }
         }
         let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
-        sheet::holiday_changed(w.calendar.as_ref(), &mut tx, nov(1))
+        sheet::holiday_changed(w.calendar.as_ref(), &mut tx, nov(1), nov(1))
             .await
             .unwrap();
         tx.commit().await.unwrap();

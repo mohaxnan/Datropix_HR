@@ -276,6 +276,27 @@ pub struct PendingLeave {
     pub leave_type_code: String,
 }
 
+/// The public holidays of some employees over some dates (T-0254 S4): those of the whole company, and
+/// those of each employee's own work location, area or org unit. Only holidays HR confirmed.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HolidayDates {
+    /// The holidays of everybody.
+    pub everyone: BTreeSet<NaiveDate>,
+    /// Per employee: the holidays of his own places only (not repeated from `everyone`).
+    pub own: std::collections::HashMap<Uuid, BTreeSet<NaiveDate>>,
+}
+
+impl HolidayDates {
+    /// Is `date` a public holiday of `employee`?
+    pub fn on(&self, employee: Uuid, date: NaiveDate) -> bool {
+        self.everyone.contains(&date)
+            || self
+                .own
+                .get(&employee)
+                .is_some_and(|dates| dates.contains(&date))
+    }
+}
+
 /// What one reader may see of the leave types of a read (T-0247, T-0178 R8): a leave of a private type (Iddah,
 /// newborn care, dialysis, a company type marked private) shows as [`LeaveMask::PRIVATE`] to every reader outside
 /// the employee herself and the holders of `leave.paper.open` with her in scope. Built by
@@ -357,13 +378,31 @@ pub(crate) async fn mask_spans(
 /// Leave and public holidays as attendance sees them. Implemented by the `leave` module (which
 /// depends on `time`), read in the caller's tenant transaction.
 pub trait AbsenceCalendar: Send + Sync {
-    /// The public holidays between `from` and `to` (inclusive).
+    /// The public holidays of the whole company between `from` and `to` (inclusive). A holiday of chosen
+    /// places only is not among them: a reader that knows the employees asks [`Self::holidays_of`].
     fn holidays<'a>(
         &'a self,
         tx: &'a mut TenantTx,
         from: NaiveDate,
         to: NaiveDate,
     ) -> CalendarFuture<'a, BTreeSet<NaiveDate>>;
+
+    /// The public holidays of `employees` between `from` and `to` (inclusive): the company's and those of
+    /// their own places (T-0254 S4). Only the company's unless the implementation knows scoped holidays.
+    fn holidays_of<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        _employees: &'a [Uuid],
+        from: NaiveDate,
+        to: NaiveDate,
+    ) -> CalendarFuture<'a, HolidayDates> {
+        Box::pin(async move {
+            Ok(HolidayDates {
+                everyone: self.holidays(tx, from, to).await?,
+                own: std::collections::HashMap::new(),
+            })
+        })
+    }
 
     /// The APPROVED leave of `employees` that overlaps `from..=to`.
     fn approved_leave<'a>(

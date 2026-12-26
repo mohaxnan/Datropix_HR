@@ -1,18 +1,21 @@
 //! The leave module as attendance sees it (card T-0120): `leave` depends on `time`
 //! (architecture/module-boundaries.md), so attendance defines the port
-//! [`attendance::AbsenceCalendar`] and this crate implements it — public holidays and APPROVED
-//! leave, read in the caller's tenant transaction. The binaries wire it in. The monthly attendance
+//! [`attendance::AbsenceCalendar`] and this crate implements it — public holidays (CONFIRMED; the company's, and per
+//! employee those of his own places, T-0254 S4) and APPROVED leave, read in the caller's tenant transaction. The binaries wire it in. The monthly attendance
 //! sheet also sees the requests that wait for approval (T-0149). The spans keep the real type (payroll reads them);
 //! what a reader may see of it is [`AbsenceCalendar::leave_mask`] ([`crate::privacy`], T-0247).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use access::Caller;
-use attendance::{AbsenceCalendar, CalendarFuture, LeaveMask, LeaveSpan, PendingLeave};
+use attendance::{
+    AbsenceCalendar, CalendarFuture, HolidayDates, LeaveMask, LeaveSpan, PendingLeave,
+};
 use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
 use uuid::Uuid;
 
+use crate::holidays::HolidayRanges;
 use crate::privacy::PrivateLeave;
 use crate::{ensure_setup, query_failed};
 
@@ -30,7 +33,37 @@ impl AbsenceCalendar for LeaveCalendar {
         Box::pin(async move {
             // The Saudi holidays are seeded on first use of leave.
             ensure_setup(tx).await?;
-            crate::holidays::dates_between(tx, from, to).await
+            crate::holidays::company_dates(tx, from, to).await
+        })
+    }
+
+    fn holidays_of<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        employees: &'a [Uuid],
+        from: NaiveDate,
+        to: NaiveDate,
+    ) -> CalendarFuture<'a, HolidayDates> {
+        Box::pin(async move {
+            ensure_setup(tx).await?;
+            let ranges = HolidayRanges::read(tx, from, to).await?;
+            let everyone = ranges.dates(None, from, to);
+            let mut own = HashMap::new();
+            // Most companies have holidays of the whole company only: no person is read then.
+            if !ranges.only_company() {
+                let places = crate::holidays::places_of(tx, employees).await?;
+                for (employee, place) in &places {
+                    let mine: BTreeSet<NaiveDate> = ranges
+                        .dates(Some(place), from, to)
+                        .difference(&everyone)
+                        .copied()
+                        .collect();
+                    if !mine.is_empty() {
+                        own.insert(*employee, mine);
+                    }
+                }
+            }
+            Ok(HolidayDates { everyone, own })
         })
     }
 

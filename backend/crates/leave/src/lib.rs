@@ -11,7 +11,9 @@
 //! - [`entitlements`] — the company's annual entitlements and the one each employee holds from a date on, with the
 //!   recalculate action (T-0252 S1);
 //! - [`years`] — the leave year of a balance (company or employee), the year-end rule and its daily job (T-0252 S3);
-//! - `counting` — the days a leave counts: the employee's own schedule, else the company weekend (T-0254 S2);
+//! - `counting` — the days a leave counts: the employee's own schedule, else the company weekend (T-0254 S2), and the
+//!   holidays that apply to him (T-0254 S4);
+//! - `recount` — a changed holiday counts the PENDING requests it touches again and lists the APPROVED ones (T-0254 S4);
 //! - [`requests`] — submit (the leave row and its approval request in ONE transaction), read, list;
 //! - [`window`] — how many days before and after today a request may start (company setting, per type; T-0254);
 //! - [`paper`] — the paper of a request, and who may open it (T-0208);
@@ -42,6 +44,7 @@ pub mod law;
 pub mod paper;
 pub mod payroll;
 pub mod privacy;
+mod recount;
 pub mod reporting;
 pub mod requests;
 mod tiers;
@@ -188,7 +191,7 @@ impl Leave {
 /// Seeds the company's leave data the first time leave is used: the default types (one version
 /// each), the Saudi public holidays and the approvals type `leave` with its default chain. Runs
 /// in the caller's transaction; concurrent first uses are safe (unique keys + ON CONFLICT).
-/// Holidays are only seeded here, so a holiday a company deleted never comes back.
+/// Holidays are only seeded here, so a holiday a company deleted never comes back; they are seeded PROPOSED (T-0254 S4).
 ///
 /// A company that uses leave already gets, once, what a later release added to the defaults (T-0178): every default
 /// code it does not have yet (one version from the law's date), and for the codes of [`law::UPGRADED_CODES`] one new
@@ -236,15 +239,18 @@ pub async fn ensure_setup(tx: &mut TenantTx) -> Result<(), AppError> {
         }
         return Ok(());
     }
+    // T-0254 S4: PROPOSED, as projected; they apply once HR confirms the dates.
     for holiday in law::default_holidays() {
-        let (y, m, d) = holiday.date;
-        let date = NaiveDate::from_ymd_opt(y, m, d).ok_or_else(AppError::internal)?;
+        let day = |(y, m, d): (i32, u32, u32)| {
+            NaiveDate::from_ymd_opt(y, m, d).ok_or_else(AppError::internal)
+        };
         sqlx::query(
-            "INSERT INTO leave_holidays (tenant_id, holiday_date, code, name_ar, name_en) \
-             VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING",
+            "INSERT INTO leave_holidays (tenant_id, holiday_date, end_date, code, name_ar, name_en, status) \
+             VALUES ($1, $2, $3, $4, $5, $6, 'PROPOSED') ON CONFLICT DO NOTHING",
         )
         .bind(tenant)
-        .bind(date)
+        .bind(day(holiday.start)?)
+        .bind(day(holiday.end)?)
         .bind(holiday.code)
         .bind(holiday.name_ar)
         .bind(holiday.name_en)

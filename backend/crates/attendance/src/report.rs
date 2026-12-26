@@ -401,7 +401,7 @@ pub(crate) async fn compute_days(
         .await?
         .late_rounding_minutes;
     let book = load_book(tx).await?;
-    let holidays: BTreeSet<NaiveDate> = calendar.holidays(tx, read_from, to).await?;
+    let holidays = calendar.holidays_of(tx, &ids, read_from, to).await?;
     let leaves = calendar.approved_leave(tx, &ids, read_from, to).await?;
     let units = unit_chains(tx, employees).await?;
     let zones = LocationZones::read(tx, employees).await?;
@@ -444,7 +444,7 @@ pub(crate) async fn compute_days(
             let facts = DayFacts {
                 date,
                 employed,
-                holiday: holidays.contains(&date),
+                holiday: holidays.on(employee.id, date),
                 leave: leave.is_some(),
                 exempt: book.exempt(employee.id, date),
                 plan: plan.as_ref(),
