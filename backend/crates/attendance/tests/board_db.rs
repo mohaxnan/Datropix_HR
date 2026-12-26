@@ -919,3 +919,50 @@ async fn another_company_finds_nothing() {
     assert_eq!(boss_now.state, SheetBoardState::Open);
     w.db.drop_database().await;
 }
+
+/// Issue 2026-12-26 (T-0256 S2): the work-location filter keeps the people whose record names that place, and the
+/// counts follow it like the other filters; a place nobody works at gives an empty board.
+#[tokio::test]
+async fn the_location_filter_keeps_the_people_of_that_place() {
+    use SheetBoardKind::*;
+    let w = world().await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let place = || {
+        sqlx::query_scalar::<_, Uuid>(
+            "INSERT INTO work_locations (tenant_id, name_ar, name_en) VALUES ($1, 'فرع', 'Branch') RETURNING id",
+        )
+        .bind(w.tenant.tenant_id.as_uuid())
+    };
+    let branch = place().fetch_one(&mut *tx).await.unwrap();
+    let empty = place().fetch_one(&mut *tx).await.unwrap();
+    sqlx::query("UPDATE employees SET work_location_id = $2 WHERE tenant_id = $1 AND id = $3")
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(branch)
+        .bind(w.staff_employee)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let at = |location| BoardFilter {
+        work_location_id: Some(location),
+        ..BoardFilter::default()
+    };
+    let branch_board = board_of(&w, &w.hr, at(branch)).await;
+    assert_eq!(branch_board.total, 3);
+    assert!(
+        branch_board
+            .items
+            .iter()
+            .all(|i| i.employee.id == w.staff_employee)
+    );
+    assert_eq!(counted(&branch_board, Absence), (1, 0, 0));
+    assert_eq!(counted(&branch_board, Late), (0, 1, 0));
+    assert_eq!(counted(&branch_board, MissingPunch), (1, 0, 0));
+    let nobody = board_of(&w, &w.hr, at(empty)).await;
+    assert_eq!(nobody.total, 0);
+    assert_eq!(counted(&nobody, Absence), (0, 0, 0));
+    // The filter never widens the reader's reach: the manager still sees only his team there.
+    assert_eq!(board_of(&w, &w.manager, at(branch)).await.total, 3);
+    assert_eq!(board_of(&w, &w.manager, at(empty)).await.total, 0);
+}

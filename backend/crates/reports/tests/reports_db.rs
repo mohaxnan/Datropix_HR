@@ -1596,6 +1596,8 @@ async fn private_leave_types_stay_out_of_the_managers_reports() {
         &meta(),
         "annual",
         &leave::types::LeaveTypeVersionInput {
+            request_max_past_days: None,
+            request_max_future_days: None,
             effective_from: CivilDate::from_naive(
                 module.today().checked_add_days(Days::new(1)).unwrap(),
             ),

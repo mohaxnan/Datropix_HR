@@ -130,6 +130,15 @@ pub const BALANCE_YEAR_START: &str = "leave.balance_year_start";
 /// What happens at the end of a leave year (T-0252 S3): `CARRY_UP_TO` (default; up to
 /// [`ANNUAL_CARRY_OVER_MAX_DAYS`]), `CARRY_ALL` or `RESET`.
 pub const ANNUAL_YEAR_END: &str = "leave.annual_year_end";
+/// How many days before today a leave request may start (T-0254 S1): `-1` = no limit (default), `0` = never before
+/// today, up to 3650. A leave type may have its own value ([`REQUEST_WINDOW_NO_LIMIT`] too).
+pub const LEAVE_REQUEST_MAX_PAST_DAYS: &str = "leave.request_max_past_days";
+/// How many days after today a leave request may start (T-0254 S1): `-1` = no limit (default), 0 to 3650.
+pub const LEAVE_REQUEST_MAX_FUTURE_DAYS: &str = "leave.request_max_future_days";
+/// The value of both window keys that sets no limit.
+pub const REQUEST_WINDOW_NO_LIMIT: i64 = -1;
+/// The range of both window keys (and of a leave type's own values).
+pub const REQUEST_WINDOW_DAYS_RANGE: (i64, i64) = (REQUEST_WINDOW_NO_LIMIT, 3650);
 /// Show the birthdays of the week on the Today board (card T-0119); off by default (personal data).
 pub const SHOW_BIRTHDAYS: &str = "today.show_birthdays";
 /// How late minutes are deducted in payroll (card T-0121): `NONE` (default) or `MINUTE_RATE`
@@ -338,7 +347,7 @@ pub const TASKS_ESCALATE_AFTER_DAYS_RANGE: (i64, i64) = (0, 30);
 pub const TASKS_REPEAT_LEAD_DAYS: &str = "tasks.repeat_lead_days";
 pub const TASKS_REPEAT_LEAD_DAYS_RANGE: (i64, i64) = (0, 30);
 
-pub const SETTINGS: [SettingDef; 68] = [
+pub const SETTINGS: [SettingDef; 70] = [
     SettingDef {
         key: TIMEZONE,
         group: SettingGroup::General,
@@ -552,6 +561,26 @@ pub const SETTINGS: [SettingDef; 68] = [
                     AnnualAvailability::FullYear.code(),
                 ],
             )
+        },
+    },
+    SettingDef {
+        key: LEAVE_REQUEST_MAX_PAST_DAYS,
+        group: SettingGroup::Leave,
+        value_type: ValueType::Integer,
+        default: || json!(REQUEST_WINDOW_NO_LIMIT),
+        check: |v| {
+            let (min, max) = REQUEST_WINDOW_DAYS_RANGE;
+            int_in(v, min, max)
+        },
+    },
+    SettingDef {
+        key: LEAVE_REQUEST_MAX_FUTURE_DAYS,
+        group: SettingGroup::Leave,
+        value_type: ValueType::Integer,
+        default: || json!(REQUEST_WINDOW_NO_LIMIT),
+        check: |v| {
+            let (min, max) = REQUEST_WINDOW_DAYS_RANGE;
+            int_in(v, min, max)
         },
     },
     SettingDef {
@@ -1304,6 +1333,28 @@ pub async fn privacy_contacts(tx: &mut TenantTx) -> Result<PrivacyContacts, AppE
 pub async fn sick_paper_less_chosen(tx: &mut TenantTx) -> Result<bool, AppError> {
     let stored = load_stored(tx).await?;
     Ok(effective(&stored, SICK_PAPER_LESS_CHOSEN).as_bool() == Some(true))
+}
+
+/// The company's date window of a leave request (T-0254 S1): how many days before and after today a request may
+/// start. `None` = no limit. A leave type may replace either value (leave crate).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct LeaveRequestWindow {
+    pub max_past_days: Option<i64>,
+    pub max_future_days: Option<i64>,
+}
+
+/// The leave request window of the transaction's tenant, defaults filled in.
+pub async fn leave_request_window(tx: &mut TenantTx) -> Result<LeaveRequestWindow, AppError> {
+    let stored = load_stored(tx).await?;
+    Ok(leave_request_window_of(|key| effective(&stored, key)))
+}
+
+fn leave_request_window_of(get: impl Fn(&str) -> Value) -> LeaveRequestWindow {
+    let limit = |key: &str| get(key).as_i64().filter(|days| *days >= 0);
+    LeaveRequestWindow {
+        max_past_days: limit(LEAVE_REQUEST_MAX_PAST_DAYS),
+        max_future_days: limit(LEAVE_REQUEST_MAX_FUTURE_DAYS),
+    }
 }
 
 /// The company's limit for short absences (T-0207).
@@ -2419,6 +2470,34 @@ mod tests {
         assert_eq!(chosen.difference_recovery, SheetDifferenceRecovery::Off);
     }
 
+    /// T-0254 S1: no window by default (nothing changes on upgrade); 0 is a limit, -1 none.
+    #[test]
+    fn leave_request_window_defaults_and_choices() {
+        let default = |key: &str| {
+            SETTINGS
+                .iter()
+                .find(|def| def.key == key)
+                .map(SettingDef::default_value)
+                .unwrap()
+        };
+        assert_eq!(
+            leave_request_window_of(default),
+            LeaveRequestWindow::default()
+        );
+        let chosen = leave_request_window_of(|key| match key {
+            LEAVE_REQUEST_MAX_PAST_DAYS => json!(0),
+            LEAVE_REQUEST_MAX_FUTURE_DAYS => json!(90),
+            other => default(other),
+        });
+        assert_eq!(
+            chosen,
+            LeaveRequestWindow {
+                max_past_days: Some(0),
+                max_future_days: Some(90),
+            }
+        );
+    }
+
     #[test]
     fn keys_are_unique_and_match_the_table_check() {
         let mut keys = HashSet::new();
@@ -2440,7 +2519,21 @@ mod tests {
 
     #[test]
     fn value_checks() {
-        let cases: [(&str, Value, Result<(), &str>); 78] = [
+        let cases: [(&str, Value, Result<(), &str>); 84] = [
+            (LEAVE_REQUEST_MAX_PAST_DAYS, json!(-1), Ok(())),
+            (LEAVE_REQUEST_MAX_PAST_DAYS, json!(0), Ok(())),
+            (LEAVE_REQUEST_MAX_PAST_DAYS, json!(3650), Ok(())),
+            (LEAVE_REQUEST_MAX_PAST_DAYS, json!(-2), Err("OUT_OF_RANGE")),
+            (
+                LEAVE_REQUEST_MAX_FUTURE_DAYS,
+                json!(3651),
+                Err("OUT_OF_RANGE"),
+            ),
+            (
+                LEAVE_REQUEST_MAX_FUTURE_DAYS,
+                json!("30"),
+                Err("INVALID_VALUE"),
+            ),
             (CASH_EXEMPTION_REFERENCE, json!(""), Ok(())),
             (CASH_EXEMPTION_REFERENCE, json!("M-1448/12"), Ok(())),
             (

@@ -1638,6 +1638,8 @@ pub struct SheetBoardQuery {
     pub state: Option<SheetBoardState>,
     /// People of this org unit and the units below it.
     pub org_unit_id: Option<Uuid>,
+    /// People whose work location on their record (today) is this one; the counts follow it too.
+    pub work_location_id: Option<Uuid>,
     /// One person.
     pub employee_id: Option<Uuid>,
     /// Employee code or name, 1–100 characters.
@@ -1686,6 +1688,7 @@ pub async fn list_time_sheet_board(
         kind: query.kind,
         state: query.state,
         org_unit_id: query.org_unit_id,
+        work_location_id: query.work_location_id,
         employee_id: query.employee_id,
         q: query.q,
     };

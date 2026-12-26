@@ -229,6 +229,7 @@ impl World {
             &caller(&self.hr),
             &RequestMeta::default(),
             &LeaveRequestInput {
+                outside_window_reason: None,
                 employee_id: Some(self.staff),
                 leave_type_code: "annual".into(),
                 start_date: date(2026, 12, 20),

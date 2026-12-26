@@ -12,6 +12,7 @@
 //!   recalculate action (T-0252 S1);
 //! - [`years`] — the leave year of a balance (company or employee), the year-end rule and its daily job (T-0252 S3);
 //! - [`requests`] — submit (the leave row and its approval request in ONE transaction), read, list;
+//! - [`window`] — how many days before and after today a request may start (company setting, per type; T-0254);
 //! - [`paper`] — the paper of a request, and who may open it (T-0208);
 //! - `tiers` — the leaves with pay tiers and the sick year they make, read in one place (T-0228);
 //! - [`calendar`] — holidays and approved leave for the attendance module (its port, T-0120);
@@ -43,6 +44,7 @@ pub mod reporting;
 pub mod requests;
 mod tiers;
 pub mod types;
+pub mod window;
 pub mod years;
 
 use std::sync::Arc;
@@ -64,6 +66,8 @@ pub const REQUEST_SUBMIT: Permission = Permission::new("leave.request.submit");
 pub const REQUEST_SUBMIT_ON_BEHALF: Permission = Permission::new("leave.request.submit_on_behalf");
 /// Manage leave types, public holidays and balance adjustments.
 pub const LEAVE_MANAGE: Permission = Permission::new("leave.type.manage");
+/// Send a request for an employee in scope whose start date lies outside the request window, with a reason (T-0254).
+pub const REQUEST_OUTSIDE_WINDOW: Permission = Permission::new("leave.request.outside_window");
 /// Open the paper of a leave request (T-0208). Apart from [`LEAVE_READ`], which a manager has too: he
 /// sees only that a paper is there ([`paper`]).
 pub const PAPER_OPEN: Permission = Permission::new("leave.paper.open");
@@ -76,7 +80,7 @@ const EVERYONE: &[DefaultRole] = &[
 ];
 
 /// Every permission this crate checks, with its default roles (OWNER holds every permission). The
-/// descriptions equal the catalog rows of migrations 0017 and 0050.
+/// descriptions equal the catalog rows of migrations 0017, 0050 and 0087.
 pub const PERMISSIONS: &[PermissionDef] = &[
     PermissionDef {
         permission: LEAVE_READ,
@@ -97,6 +101,11 @@ pub const PERMISSIONS: &[PermissionDef] = &[
         permission: LEAVE_MANAGE,
         description: "Manage leave types, public holidays and balance adjustments",
         roles: &[DefaultRole::HrAdmin],
+    },
+    PermissionDef {
+        permission: REQUEST_OUTSIDE_WINDOW,
+        description: "Request leave for an employee in scope with a start date outside the request window, with a reason",
+        roles: &[DefaultRole::HrAdmin, DefaultRole::HrOfficer],
     },
     PermissionDef {
         permission: PAPER_OPEN,
@@ -295,18 +304,19 @@ async fn seed_type(tx: &mut TenantTx, default: &law::TypeDefault) -> Result<(), 
 }
 
 /// A new version from today of a type that existed before T-0178: the version in force today with the event rule,
-/// window, notice and law reference of the default. Everything else (days, pay, names, paper, enabled) stays as the
-/// company has it. A version that starts today already: nothing now, again on a later day. "Today" is the Saudi date
+/// window, notice and law reference of the default. Everything else (days, pay, names, paper, enabled, request window)
+/// stays as the company has it. A version that starts today already: nothing now, again on a later day. "Today" is the Saudi date
 /// of the database clock: this runs where no clock of the service is at hand (every module calls it).
 async fn upgrade_type(tx: &mut TenantTx, default: &law::TypeDefault) -> Result<(), AppError> {
     sqlx::query(
         "INSERT INTO leave_types (tenant_id, code, effective_from, name_ar, name_en, enabled, balance_rule, day_count, \
          annual_days, annual_days_after, threshold_years, pay_tiers, pay_bp, min_days, max_days, once_per_employment, \
          min_service_days, gender, paper_after_days, origin, event_rule, event_window_days, self_service, private, \
-         min_notice_days, law_ref) \
+         min_notice_days, law_ref, request_max_past_days, request_max_future_days) \
          SELECT tenant_id, code, (now() AT TIME ZONE 'Asia/Riyadh')::date, name_ar, name_en, enabled, balance_rule, day_count, annual_days, annual_days_after, \
                 threshold_years, pay_tiers, pay_bp, min_days, max_days, once_per_employment, min_service_days, gender, \
-                paper_after_days, origin, $3, $4, self_service, private, $5, $6 \
+                paper_after_days, origin, $3, $4, self_service, private, $5, $6, request_max_past_days, \
+                request_max_future_days \
          FROM leave_types WHERE tenant_id = $1 AND code = $2 \
            AND effective_from <= (now() AT TIME ZONE 'Asia/Riyadh')::date \
          ORDER BY effective_from DESC LIMIT 1 \

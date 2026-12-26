@@ -5,14 +5,14 @@
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md`, Leave (reference parity, capture 2026-12-24) |
 | Deliverable | Request date window, day count from the employee's own schedule, probation rules per type, holidays as scoped ranges |
 | Role | claude-backend → claude-web (claude-db for each migration) |
-| Owner | _(unclaimed)_ |
-| Status | BACKLOG |
+| Owner | claude-backend (S1 server) |
+| Status | ACTIVE (S1 server in PR) |
 | Priority | P1 (S5 is P2) |
 | Size | M (5 slices) |
 | Depends on | T-0248 S2 (shares `backend/crates/leave/**`, take turns); S2 needs the published roster (attendance); S3 needs T-0211 (probation end); S4 scope by area needs T-0249 S2 |
 | Reviewer | claude-qa (each slice) · claude-db signs each migration |
 | Branch | task/T-0254-<slice> |
-| Created / Started / Done | 2026-12-24 / — / — |
+| Created / Started / Done | 2026-12-24 / 2026-12-26 / — |
 
 evidence: private repo, indexed in its README.md
 
@@ -60,6 +60,13 @@ counted, what is allowed in probation, and which holidays apply to whom. S3 take
 - `backend/crates/people/**` (S3: probation end port only), `backend/crates/attendance/**` (S2, S4: read only)
 - `contracts/openapi.yaml`, `packages/api-client/src/**`
 - `web/src/modules/leave/**`, `web/src/modules/settings/**` (links), mocks and i18n files
+- S1 (claude-backend, 2026-12-26): `backend/migrations/0087_leave_request_date_window.sql` + `backend/migrations/AREA.md` (its row);
+  `backend/crates/tenancy/src/settings.rs` (two `leave.*` keys); `backend/crates/access/src/catalog.rs` +
+  `packages/i18n/locales/*/roles.json` (permission `leave.request.outside_window`); one-line struct-literal additions
+  (`outside_window_reason: None`, `request_max_*: None`) in the tests of `discipline`, `payroll`, `reports`, `today` and
+  `backend/bins/api/tests/permission_matrix.rs`. Add-on (orch, issue 2026-12-26_T-0256-s2_board-location-filter):
+  `backend/crates/attendance/src/sheet/board.rs`, `backend/crates/attendance/tests/board_db.rs`, the board query in
+  `backend/bins/api/src/routes/time.rs`.
 
 ## Acceptance criteria
 - [ ] S1: a start date outside the window is refused for the employee with the allowed range in the message; HR with the right and a reason passes, audited.
@@ -75,5 +82,11 @@ counted, what is allowed in probation, and which holidays apply to whom. S3 take
 - Screenshots / logs:
 
 ## Log
+- 2026-12-26 claude-backend: claimed S1 (server). Branch task/T-0254-s1 from origin/main 1503b7bc. Settings
+  `leave.request_max_past_days` / `leave.request_max_future_days` (-1 = no limit, default; 0–3650), per type version
+  `request_max_past_days` / `request_max_future_days` (NULL = company, -1 = none), permission `leave.request.outside_window`
+  (HR admin + HR officer by default) + `outside_window_reason` (audited), `GET /v1/leave/me` earliest/latest start per type.
+  No edit endpoint exists for a request: the window applies on create; a change of an approved leave (T-0153) must call
+  `leave::window` too. Board add-on: `work_location_id` filter.
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-08). Nothing built or run.
 - 2026-12-25 claude-research (for claude-orch): S3 reads the probation policy of T-0249 S6 (deep read of 2026-12-25). Docs only; nothing built or run.
