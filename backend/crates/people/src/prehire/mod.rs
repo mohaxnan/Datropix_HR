@@ -15,14 +15,20 @@
 //!   membership linked to the space, nothing else ([`own`]); another person's space, an employee or
 //!   any HR route is out of his reach.
 //! - **Nothing reaches the file** from here: the submission stays beside the draft until HR
-//!   reviews it (S2). Finishing the draft makes the person's membership an ordinary one (no role)
-//!   and links it to the new employee; cancelling ends his access at once.
+//!   reviews it ([`review`], S2): per section HR accepts it as sent or with its own values (which
+//!   the new hire never sees), sends the whole file back with a reason (OPEN again), or publishes
+//!   it: the accepted values go into the draft and, through the people write paths, into the new
+//!   employee's file, the papers to his file (files module), all in the draft's finish. HR decides
+//!   there whether the person's sign-in becomes the employee's (s720-5). A draft whose person has
+//!   joined is finished only by publishing (or after cancelling); cancelling ends his access at once.
+//! - The database keeps the statuses forward-only and final rows frozen (migration 0096).
 //! - The audit keeps sections, field codes and counts, never a value.
 
 pub mod data;
 pub mod form;
 pub mod own;
 pub mod papers;
+pub mod review;
 
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{DateTime, Utc};
@@ -47,6 +53,9 @@ pub const SPACE_HIRE: Action = Action::new("people.prehire.hire");
 pub const PRIVACY_ACCEPT: Action = Action::new("people.prehire.privacy_accept");
 pub const SUBMISSION_SAVE: Action = Action::new("people.prehire.save");
 pub const SUBMISSION_SEND: Action = Action::new("people.prehire.submit");
+pub const SECTION_REVIEW: Action = Action::new("people.prehire.review");
+pub const SUBMISSION_RETURN: Action = Action::new("people.prehire.return");
+pub const SUBMISSION_PUBLISH: Action = Action::new("people.prehire.publish");
 const ENTITY_TYPE: &str = "prehire_space";
 
 /// The version of the privacy notice shown before the new hire enters anything (its texts are the
@@ -57,6 +66,16 @@ pub const PRIVACY_NOTICE_VERSION: &str = "prehire-2026-12-26";
 pub(crate) const SUBMISSION: SealedText = SealedText {
     table: "prehire_spaces",
     column: "submission_enc",
+};
+/// HR's values of the sections it edited (never shown to the new hire).
+pub(crate) const REVIEW: SealedText = SealedText {
+    table: "prehire_spaces",
+    column: "review_enc",
+};
+/// HR's reason for sending the file back.
+pub(crate) const RETURN_NOTE: SealedText = SealedText {
+    table: "prehire_spaces",
+    column: "return_note_enc",
 };
 
 /// Where a space stands.
@@ -143,7 +162,12 @@ pub struct PrehireSpace {
     pub privacy_accepted_at: Option<Timestamp>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub submitted_at: Option<Timestamp>,
-    /// +1 on every save of his submission; send it back with the next save.
+    /// When HR last sent the file back (T-0264 S2); null = never.
+    pub returned_at: Option<Timestamp>,
+    /// When HR published the file into the employee file (status HIRED); null otherwise.
+    pub published_at: Option<Timestamp>,
+    /// +1 on every save of his submission and every step of HR's review; send it back with the
+    /// next change.
     pub version: i32,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
@@ -313,8 +337,22 @@ pub async fn cancel(
 
 // --- the draft's end (called by `drafts` in its transaction) ------------------------------------------
 
-/// The draft was finished into `employee_id`: its live space becomes HIRED, the person's
-/// membership an ordinary one (no role) linked to the new employee. Audited when there was one.
+/// s720-5: a draft whose person has joined its space is finished only through
+/// [`review::publish`], where HR decides about his sign-in. 409 `space` JOINED otherwise.
+pub(crate) async fn refuse_joined(tx: &mut TenantTx, draft_id: Uuid) -> Result<(), AppError> {
+    if let Some((_, Some(_))) = live_of_draft(tx, draft_id).await? {
+        return Err(conflict(
+            "space",
+            "JOINED",
+            "The new hire has joined: publish his file, or cancel his invitation, to finish.",
+        ));
+    }
+    Ok(())
+}
+
+/// The draft was finished into `employee_id` without the person (nobody joined its live space):
+/// the space becomes HIRED and its invitation stops working (the accept door wants OPEN). Audited
+/// when there was one.
 pub(crate) async fn hire_in(
     tx: &mut TenantTx,
     ctx: &Ctx<'_>,
@@ -325,20 +363,43 @@ pub(crate) async fn hire_in(
     let Some((id, membership)) = live_of_draft(tx, draft_id).await? else {
         return Ok(());
     };
+    if membership.is_some() {
+        return refuse_joined(tx, draft_id).await;
+    }
+    mark_hired(tx, id, employee_id, false).await?;
+    let after = json!({ "employee_id": employee_id, "joined": false });
+    record(tx, ctx, meta, SPACE_HIRE, id, after).await
+}
+
+/// HIRED with its employee (and the publish time when `published`).
+pub(crate) async fn mark_hired(
+    tx: &mut TenantTx,
+    id: Uuid,
+    employee_id: Uuid,
+    published: bool,
+) -> Result<(), AppError> {
     sqlx::query(
-        "UPDATE prehire_spaces SET status = 'HIRED', employee_id = $3, closed_at = now() \
-         WHERE tenant_id = $1 AND id = $2",
+        "UPDATE prehire_spaces SET status = 'HIRED', employee_id = $3, closed_at = now(), \
+         published_at = CASE WHEN $4 THEN now() END WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(id)
     .bind(employee_id)
+    .bind(published)
     .execute(&mut **tx)
     .await
     .map_err(write_failed("hire pre-hire space", &[]))?;
-    if let Some(membership) = membership
-        && access::users::prehire_to_member(tx, membership).await?
-    {
-        // His own sign-in becomes the employee's user (self-service once he holds a role).
+    Ok(())
+}
+
+/// The person's sign-in becomes the user of employee `employee_id`: his membership an ordinary
+/// one (no role: he sees nothing until somebody gives him one), linked to the employee.
+pub(crate) async fn link_sign_in(
+    tx: &mut TenantTx,
+    membership: Uuid,
+    employee_id: Uuid,
+) -> Result<(), AppError> {
+    if access::users::prehire_to_member(tx, membership).await? {
         sqlx::query("UPDATE employees SET membership_id = $3 WHERE tenant_id = $1 AND id = $2")
             .bind(tx.tenant().tenant_id.as_uuid())
             .bind(employee_id)
@@ -347,8 +408,13 @@ pub(crate) async fn hire_in(
             .await
             .map_err(write_failed("link hired employee user", &[]))?;
     }
-    let after = json!({ "employee_id": employee_id, "joined": membership.is_some() });
-    record(tx, ctx, meta, SPACE_HIRE, id, after).await
+    Ok(())
+}
+
+/// His access ends: the pre-hire membership suspended, its sessions ended.
+pub(crate) async fn end_access(tx: &mut TenantTx, membership: Uuid) -> Result<(), AppError> {
+    access::users::end_prehire_access(tx, membership).await?;
+    Ok(())
 }
 
 /// The draft is discarded: its live space is closed (access ended). Audited when there was one.
@@ -376,7 +442,7 @@ pub(crate) async fn discard_in(
 // --- rows ---------------------------------------------------------------------------------------------
 
 /// The draft's live space (locked): id and the person's membership.
-async fn live_of_draft(
+pub(crate) async fn live_of_draft(
     tx: &mut TenantTx,
     draft_id: Uuid,
 ) -> Result<Option<(Uuid, Option<Uuid>)>, AppError> {
@@ -403,7 +469,7 @@ async fn close(tx: &mut TenantTx, id: Uuid) -> Result<(), AppError> {
     .await
     .map_err(write_failed("close pre-hire space", &[]))?;
     if let Some(membership) = membership {
-        access::users::end_prehire_access(tx, membership).await?;
+        end_access(tx, membership).await?;
     }
     Ok(())
 }
@@ -432,33 +498,66 @@ pub(crate) struct SpaceRow {
     pub version: i32,
     pub privacy_notice_version: Option<String>,
     pub submission_enc: Option<Vec<u8>>,
+    /// T-0264 S2: HR's review.
+    pub accepted_sections: Vec<PrehireSection>,
+    pub edited_sections: Vec<PrehireSection>,
+    pub review_enc: Option<Vec<u8>>,
+    pub return_note_enc: Option<Vec<u8>>,
 }
 
-const SPACE_COLUMNS: &str = "SELECT id, draft_id, employee_id, membership_id, status, sections, field_codes, \
-     required_codes, version, submission_enc, privacy_notice_version, privacy_accepted_at, submitted_at, \
-     created_at, updated_at FROM prehire_spaces WHERE tenant_id = $1 AND id = $2";
+/// The columns [`decode_row`] reads (each statement adds its condition). SQL text only.
+macro_rules! space_columns {
+    () => {
+        "SELECT id, draft_id, employee_id, membership_id, status, sections, field_codes, \
+         required_codes, version, submission_enc, privacy_notice_version, privacy_accepted_at, submitted_at, \
+         accepted_sections, edited_sections, review_enc, return_note_enc, returned_at, published_at, \
+         created_at, updated_at FROM prehire_spaces "
+    };
+}
+pub(crate) use space_columns;
+
+const SPACE_COLUMNS: &str = concat!(space_columns!(), "WHERE tenant_id = $1 AND id = $2");
+
+/// The facts of space `id`; 404 when there is none.
+pub(crate) async fn row_of(tx: &mut TenantTx, id: Uuid) -> Result<SpaceRow, AppError> {
+    let row = sqlx::query(SPACE_COLUMNS)
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(id)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(query_failed("read pre-hire space"))?
+        .ok_or_else(AppError::not_found)?;
+    decode_row(&row).map_err(query_failed("decode pre-hire space"))
+}
 
 pub(crate) fn decode_row(row: &sqlx::postgres::PgRow) -> Result<SpaceRow, sqlx::Error> {
     let status: String = row.try_get("status")?;
-    let sections: Vec<String> = row.try_get("sections")?;
-    let mut sections: Vec<PrehireSection> = sections
-        .iter()
-        .map(|text| {
-            PrehireSection::from_db(text)
-                .ok_or_else(|| sqlx::Error::Decode("unknown pre-hire section".into()))
-        })
-        .collect::<Result<_, _>>()?;
-    sections.sort();
+    let sections_of = |column: &str| -> Result<Vec<PrehireSection>, sqlx::Error> {
+        let texts: Vec<String> = row.try_get(column)?;
+        let mut sections: Vec<PrehireSection> = texts
+            .iter()
+            .map(|text| {
+                PrehireSection::from_db(text)
+                    .ok_or_else(|| sqlx::Error::Decode("unknown pre-hire section".into()))
+            })
+            .collect::<Result<_, _>>()?;
+        sections.sort();
+        Ok(sections)
+    };
     Ok(SpaceRow {
         id: row.try_get("id")?,
         status: PrehireStatus::from_db(&status)?,
         membership_id: row.try_get("membership_id")?,
         field_codes: row.try_get("field_codes")?,
         required_codes: row.try_get("required_codes")?,
-        sections,
+        sections: sections_of("sections")?,
         version: row.try_get("version")?,
         privacy_notice_version: row.try_get("privacy_notice_version")?,
         submission_enc: row.try_get("submission_enc")?,
+        accepted_sections: sections_of("accepted_sections")?,
+        edited_sections: sections_of("edited_sections")?,
+        review_enc: row.try_get("review_enc")?,
+        return_note_enc: row.try_get("return_note_enc")?,
     })
 }
 
@@ -484,12 +583,20 @@ pub(crate) async fn present(tx: &mut TenantTx, id: Uuid) -> Result<PrehireSpace,
             row.try_get::<Option<Uuid>, _>("employee_id")?,
             at("privacy_accepted_at")?,
             at("submitted_at")?,
+            (at("returned_at")?, at("published_at")?),
             Timestamp::from(created),
             Timestamp::from(updated),
         ))
     };
-    let (draft_id, employee_id, privacy_accepted_at, submitted_at, created_at, updated_at) =
-        decode().map_err(query_failed("decode pre-hire space"))?;
+    let (
+        draft_id,
+        employee_id,
+        privacy_accepted_at,
+        submitted_at,
+        (returned_at, published_at),
+        created_at,
+        updated_at,
+    ) = decode().map_err(query_failed("decode pre-hire space"))?;
     let fields = facts
         .field_codes
         .iter()
@@ -519,6 +626,8 @@ pub(crate) async fn present(tx: &mut TenantTx, id: Uuid) -> Result<PrehireSpace,
         privacy_accepted_version: facts.privacy_notice_version,
         privacy_accepted_at,
         submitted_at,
+        returned_at,
+        published_at,
         version: facts.version,
         created_at,
         updated_at,

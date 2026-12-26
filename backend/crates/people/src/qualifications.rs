@@ -107,14 +107,27 @@ pub async fn create(
     input: &QualificationInput,
 ) -> Result<Qualification, AppError> {
     let mut tx = ctx.begin(EMPLOYEE_WRITE).await?;
-    let input = validate(&mut tx, input).await?;
-    lock(&mut tx, employee_id).await?;
+    let after = create_in(&mut tx, ctx, meta, employee_id, input).await?;
+    tx.commit().await?;
+    Ok(after)
+}
+
+/// [`create`] in the caller's transaction, after his check of `people.employee.write` (T-0264 S2: publishing a new hire's file).
+pub(crate) async fn create_in(
+    tx: &mut TenantTx,
+    ctx: &Ctx<'_>,
+    meta: &RequestMeta,
+    employee_id: Uuid,
+    input: &QualificationInput,
+) -> Result<Qualification, AppError> {
+    let input = validate(tx, input).await?;
+    lock(tx, employee_id).await?;
     let count: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM employee_qualifications WHERE tenant_id = $1 AND employee_id = $2",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employee_id)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("count qualifications"))?;
     if count >= MAX_QUALIFICATIONS {
@@ -136,13 +149,12 @@ pub async fn create(
     .bind(&input.country)
     .bind(input.obtained_on.map(|date| date.as_naive()))
     .bind(input.expires_on.map(|date| date.as_naive()))
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut **tx)
     .await
     .map_err(write_failed("create qualification", &[]))?;
-    let after = find(&mut tx, employee_id, id).await?;
+    let after = find(tx, employee_id, id).await?;
     let values = (None, Some(snapshot(employee_id, &after)));
-    record(&mut tx, ctx, meta, QUALIFICATION_CREATE, id, values).await?;
-    tx.commit().await?;
+    record(tx, ctx, meta, QUALIFICATION_CREATE, id, values).await?;
     Ok(after)
 }
 

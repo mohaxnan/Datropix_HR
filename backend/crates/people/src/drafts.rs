@@ -343,6 +343,8 @@ pub async fn discard(ctx: &Ctx<'_>, meta: &RequestMeta, id: Uuid) -> Result<(), 
 /// Makes the employee, and his first contract when one is filled in, and deletes the draft, all or
 /// nothing. Needs `people.employee.write`. 400 names every field that is missing (REQUIRED) or wrong;
 /// those of the contract begin with `contract.`. The other refusals are those of creating an employee.
+/// 409 `space` JOINED while a new hire has joined the draft's pre-hire space: his file is published
+/// (`prehire::review::publish`, which asks HR about his sign-in) or his invitation cancelled first.
 pub async fn finish(
     ctx: &Ctx<'_>,
     meta: &RequestMeta,
@@ -351,17 +353,65 @@ pub async fn finish(
 ) -> Result<Employee, AppError> {
     let mut tx = ctx.begin(EMPLOYEE_WRITE).await?;
     let draft = lock(&mut tx, ctx.keyring, id, input.version).await?;
-    let (employee, contract) = complete(&draft.data)?;
-    let employee = employees::create_in(&mut tx, ctx, meta, &employee).await?;
-    if let Some(contract) = &contract {
-        contracts::create_in(&mut tx, ctx, meta, employee.id, contract).await?;
-    }
+    crate::prehire::refuse_joined(&mut tx, id).await?;
+    let employee = employee_from(&mut tx, ctx, meta, &draft.data).await?;
     crate::prehire::hire_in(&mut tx, ctx, meta, id, employee.id).await?;
-    delete(&mut tx, id).await?;
-    let after = json!({ "employee_id": employee.id });
-    record(&mut tx, ctx, meta, DRAFT_FINISH, id, after).await?;
+    end_finished(&mut tx, ctx, meta, id, employee.id).await?;
     tx.commit().await?;
     Ok(employee)
+}
+
+/// T-0264 S2: the content of draft `id` under its row lock, for a publish that finishes it; 404 when
+/// it is gone or ended, 409 `version` DRAFT_CHANGED for another version.
+pub(crate) async fn lock_data(
+    tx: &mut TenantTx,
+    keyring: Option<&Keyring>,
+    id: Uuid,
+    version: i32,
+) -> Result<EmployeeDraftData, AppError> {
+    Ok(lock(tx, keyring, id, version).await?.data)
+}
+
+/// T-0264 S2: the content and version of live draft `id` (HR's review shows it beside the
+/// submission). 404 when it is gone or ended.
+pub(crate) async fn data_of(
+    tx: &mut TenantTx,
+    keyring: Option<&Keyring>,
+    id: Uuid,
+) -> Result<(i32, EmployeeDraftData), AppError> {
+    let draft = find(tx, keyring, id)
+        .await?
+        .ok_or_else(AppError::not_found)?;
+    Ok((draft.version, draft.data))
+}
+
+/// The employee, and his first contract when one is filled in, from `data`: the checks of
+/// [`finish`] (400 names every missing or wrong field).
+pub(crate) async fn employee_from(
+    tx: &mut TenantTx,
+    ctx: &Ctx<'_>,
+    meta: &RequestMeta,
+    data: &EmployeeDraftData,
+) -> Result<Employee, AppError> {
+    let (employee, contract) = complete(data)?;
+    let employee = employees::create_in(tx, ctx, meta, &employee).await?;
+    if let Some(contract) = &contract {
+        contracts::create_in(tx, ctx, meta, employee.id, contract).await?;
+    }
+    Ok(employee)
+}
+
+/// The draft became `employee_id`: deleted and recorded. Its pre-hire space was hired just before.
+pub(crate) async fn end_finished(
+    tx: &mut TenantTx,
+    ctx: &Ctx<'_>,
+    meta: &RequestMeta,
+    id: Uuid,
+    employee_id: Uuid,
+) -> Result<(), AppError> {
+    delete(tx, id).await?;
+    let after = json!({ "employee_id": employee_id });
+    record(tx, ctx, meta, DRAFT_FINISH, id, after).await
 }
 
 // --- the job ----------------------------------------------------------------------------------------

@@ -1,5 +1,6 @@
 # NOTEBOOK — claude-backend
 
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0264 S2 server #750)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0173 S2 server #752)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (pre-hire follow-ups)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0211 S1 server #747; pre-hire follow-ups)
@@ -19,6 +20,20 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-26 IN REVIEW T-0264 S2 server PR #750 (branch task/T-0264-s2, agent worktree, migration 0096 reserved by orch (renumbered from 0097); 0094/0095
+  open PRs, gapless red until they merge; stripped hash `a8ffbb8d8165e96c...`; claude-db sign-off + claude-qa asked).
+  `people::prehire::review`: get (submitted / reviewed / draft values + per-section decision), decide (accept, HR's own values sealed in
+  `review_enc`, never in the own view), send_back (whole file, reason sealed in `return_note_enc`, OPEN again, review dropped),
+  publish (= the draft's finish split: `drafts::lock_data` / `employee_from` / `end_finished`; draft-held fields merged into the
+  draft, the rest via new `home::update_in`, `emergency/dependants/qualifications::create_in`; papers via new
+  `files::lifecycle::move_of_record` to owner `employee_hire_paper` (`papers::HirePapers`, list `GET /v1/people/employees/{id}/hire-papers`);
+  sign-in LINK / DROP). A joined draft: plain finish 409 `space` JOINED (s720-5). 0096: trigger `prehire_spaces_forward`
+  (d720-1), SUBMITTED CHECKs (d720-2, content NOT VALID), BEFORE DELETE `employee_drafts_close_prehire` (d720-3). Open: s720-2,
+  s720-4, b264-1..5. #740 conflicts in own.rs (PrehireOwn) with whichever merges second.
+  LESSONS: a forward-only trigger must still allow the FK ON DELETE SET NULL write on final rows (`draft_id` -> NULL) and a later
+  purge (sealed columns -> NULL): compare `to_jsonb(NEW) - purgeable` with OLD. New fields on an existing response struct stay
+  Option WITHOUT `schema(required)` so the web mocks keep compiling. Splitting `pub async fn x` into wrapper + `x_in(tx, ..)` is a
+  mechanical script: `&mut tx` -> `tx`, `&mut *tx` -> `&mut **tx`, drop the commit.
 - 2026-12-26 IN REVIEW T-0173 S2 server PR #752 (branch task/T-0173-s2-outbox, agent worktree, migration 0095 reserved by orch;
   0093-0095 may be open PRs, gapless test red until they merge; stripped hash `c64dda2e59145226...`; claude-db sign-off +
   claude-security asked). `alerts::email` + outbox (states, D1 waits, ensure_setup of the per-minute collector schedule) /
