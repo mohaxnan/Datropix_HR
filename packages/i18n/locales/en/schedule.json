@@ -469,10 +469,10 @@
     "title": "Upload the roster from Excel",
     "about": "Upload many days for many employees from one file. Every valid row becomes a one-day draft; nothing is published from here.",
     "step1": "Download the template",
-    "step1Text": "It has the columns employee code, date and pattern. Its second sheet lists the company's active patterns and the rest word.",
+    "step1Text": "It has the columns employee code, date and pattern. Its second sheet lists the company's active patterns and the word for a rest day (راحة).",
     "template": "Download the template",
     "step2": "Choose the filled file and upload it",
-    "step2Text": "Each row: the employee code, the date like 2027-01-31, and the pattern code or name, or \"rest\". Up to {{max}} rows and 2 MB, as .xlsx without macros.",
+    "step2Text": "Each row: the employee code, the Gregorian date like 2027-01-31, and the pattern code or name, or \"rest\". Up to {{max}} rows and 2 MB, as .xlsx without macros. A row replaces an existing one-day draft of the same employee and day.",
     "pastRejected": "Past days are rejected: the file is for today onwards only, up to one year ahead. To change a past day, edit it on the roster itself with its permission and a written reason.",
     "choose": "Choose the file",
     "chooseOther": "Choose another file",
@@ -485,7 +485,7 @@
     "templateDone": "The template was downloaded. Fill it in, then choose it here.",
     "rejectedDone": "The rejected rows were downloaded. Correct them in that file, then upload it again.",
     "again": "Upload the same file again",
-    "unsure": "No answer came from the server, so we don't know whether the drafts were written. Upload the same file again: it replaces its own drafts and doesn't repeat them.",
+    "unsure": "No answer came from the server, so we don't know whether the drafts were written. Upload the same file again: each row replaces the draft of its day and doesn't repeat it.",
     "denied": "You don't have permission to upload the roster from a file. It needs the permission to assign schedules.",
     "column": {
       "employee_code": "Employee code",
@@ -532,7 +532,7 @@
       },
       "date": {
         "REQUIRED": "The date is required.",
-        "INVALID_DATE": "The date can't be read. Write it like 2027-01-31.",
+        "INVALID_DATE": "The date can't be read. Write it as a Gregorian date like 2027-01-31.",
         "PAST_DATE": "The date has passed. The file is for today onwards only.",
         "OUT_OF_RANGE": "The date is more than a year from today.",
         "other": "The date isn't valid."

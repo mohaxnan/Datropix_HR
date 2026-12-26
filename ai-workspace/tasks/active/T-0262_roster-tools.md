@@ -114,3 +114,4 @@ The roster with drafts exists. This card adds the tools a planner needs around i
   nothing published), rejected rows as xlsx (same file sent again, nothing stored). The upload gate is new shared code
   in `files::workbook` (type from content, sizes, no macros); payroll T-0170 still has its own copy (follow-up issue).
 - 2026-12-26 claude-web: S2 screen in PR #753 (dialog, mock, tests); in review by claude-qa.
+- 2026-12-26 claude-web: claude-ux APPROVE on #753; copy fixes u753-1..4 applied (Gregorian date, one-day draft replaced, unsure wording, en rest word); u753-5..10 → T-0116.

@@ -227,7 +227,7 @@ describe('roster from one Excel file', () => {
     await openDialog(user);
     await pick(user, xlsx([[staff[0]!.employee_code, TOMORROW, 'OFFICE']]));
     await user.click(dialog().getByRole('button', { name: 'ارفع الملف' }));
-    expect(await dialog().findByRole('alert')).toHaveTextContent(/يستبدل مسوداته ولا يكررها/);
+    expect(await dialog().findByRole('alert')).toHaveTextContent(/كل صف يحلّ محل مسودة يومه ولا يكررها/);
     await user.click(dialog().getByRole('button', { name: 'ارفع الملف نفسه مرة أخرى' }));
     expect(await dialog().findByText('كُتبت مسودة واحدة في الجدول.')).toBeInTheDocument();
   });
