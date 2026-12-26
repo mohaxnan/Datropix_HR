@@ -809,6 +809,69 @@ test('KC-10 baseline: provisioning = users only, events-reader = events only, lo
   assert.ok([400, 401].includes(lc.status), 'login client has no service account');
 });
 
+// ADR-0017 D4.5 (issue 2026-12-26 invite redirect): the API sends the invite with the provisioning token,
+// client_id = datropix-invite, redirect = {web origin}/invite/accept?token=…, lifespan 48 h.
+test('KC-7 invite e-mail (D4.5): accepted on datropix-invite with the invite redirect, refused elsewhere; link ends at the invite page', async () => {
+  const INVITE_CLIENT = 'datropix-invite';
+  const ORIGIN = 'http://localhost:5173';
+  const inviteRedirect = `${ORIGIN}/invite/accept?token=kct-${Date.now().toString(36)}`;
+  const tok = await fetch(`${KC}/realms/${TENANT}/protocol/openid-connect/token`, { method: 'POST', body: new URLSearchParams({ grant_type: 'client_credentials', client_id: 'datropix-provisioning', client_secret: await clientSecret(TENANT, 'datropix-provisioning') }) });
+  const prov = (await tok.json()).access_token;
+  const u = await user(TENANT);
+  const send = async (client, redirect) => {
+    const q = new URLSearchParams({ client_id: client, redirect_uri: redirect, lifespan: '172800' });
+    return (await api('PUT', `/realms/${TENANT}/users/${u.id}/execute-actions-email?${q}`, ['UPDATE_PASSWORD'], { token: prov, raw: true })).status;
+  };
+  await fetch(`${MAILPIT}/api/v1/messages`, { method: 'DELETE' });
+  // Refused: the login client keeps its one exact redirect; other origins / paths on the invite client.
+  for (const [client, redirect] of [
+    ['datropix-api', inviteRedirect],
+    [INVITE_CLIENT, `http://evil.invalid/invite/accept?token=x`],
+    [INVITE_CLIENT, `http://localhost:5174/invite/accept?token=x`],
+    [INVITE_CLIENT, `${ORIGIN}/auth/callback?code=x`],
+    [INVITE_CLIENT, `${ORIGIN}/invite/other?token=x`],
+  ]) {
+    assert.equal(await send(client, redirect), 400, `${client} ${redirect} must be refused`);
+  }
+  assert.equal(await send(INVITE_CLIENT, inviteRedirect), 204, 'the invite redirect is accepted');
+  await sleep(1500);
+  const msgs = (await (await fetch(`${MAILPIT}/api/v1/messages`)).json()).messages;
+  assert.equal(msgs.length, 1, 'one mail: only the accepted call sent one');
+  assert.equal(msgs[0].To[0].Address, `${u.username}@kct.datropix.invalid`);
+  const text = (await (await fetch(`${MAILPIT}/api/v1/message/${msgs[0].ID}`)).json()).Text;
+  const m = /(https?:\/\/\S+login-actions\/action-token\?\S+)/.exec(text);
+  assert.ok(m, 'action link in the mail text');
+  const link = m[1].replace(/&amp;/g, '&');
+  const c = claims(new URL(link).searchParams.get('key'));
+  assert.ok(Math.abs(c.exp - c.iat - 172800) <= 1, `lifespan 48 h (= the user_invites limit): ${c.exp - c.iat} s`);
+  assert.equal(c.azp, INVITE_CLIENT);
+  facts.inviteActionTokenRedirectClaim = c.reduri === inviteRedirect ? 'reduri = invite redirect' : `reduri ${JSON.stringify(c.reduri)}`;
+  // Complete the action in a fresh browser: it must end at the invite page (redirect or "back to application" link).
+  const b = new Browser();
+  let r = await b.go(link, { stopAt: ORIGIN });
+  for (let i = 0; i < 3 && r.status === 200 && pageKind(r.body) !== 'update-password'; i++) {
+    const next = /href="([^"]*login-actions\/action-token[^"]*)"/.exec(r.body)?.[1]?.replace(/&amp;/g, '&');
+    if (next) r = await b.go(new URL(next, KC).href, { stopAt: ORIGIN });
+    else if (formAction(r.body)) r = await b.go(formAction(r.body), { method: 'POST', form: formFields(r.body), stopAt: ORIGIN });
+    else break;
+  }
+  assert.equal(pageKind(r.body), 'update-password', 'the link leads to the set-password form');
+  const pw = strongPassword();
+  r = await b.go(formAction(r.body), { method: 'POST', form: { ...formFields(r.body), 'password-new': pw, 'password-confirm': pw }, stopAt: ORIGIN });
+  const end = r.status >= 300 && r.status < 400 ? r.location : (/href="([^"]*\/invite\/accept[^"]*)"/.exec(r.body)?.[1] ?? '').replace(/&amp;/g, '&');
+  assert.equal(end, inviteRedirect, `the actions end at the invite page (HTTP ${r.status})`);
+  assert.doesNotMatch(end, /[?&](code|session_state)=/, 'no code on the invite page');
+
+  // The invite client can never receive a code or a token, nor be a post-logout target.
+  const az = await new Browser().req(authUrl(TENANT, INVITE_CLIENT, inviteRedirect));
+  assert.doesNotMatch(az.location ?? '', /[?&]code=/, 'no authorization code for the invite client');
+  assert.ok(az.status === 400 || /[?&]error=unauthorized_client/.test(az.location ?? ''), `authorize refused (HTTP ${az.status} ${az.location})`);
+  const cc = await fetch(`${KC}/realms/${TENANT}/protocol/openid-connect/token`, { method: 'POST', body: new URLSearchParams({ grant_type: 'client_credentials', client_id: INVITE_CLIENT, client_secret: await clientSecret(TENANT, INVITE_CLIENT) }) });
+  assert.ok([400, 401].includes(cc.status), `client_credentials refused (HTTP ${cc.status})`);
+  const lo = await new Browser().req(`${KC}/realms/${TENANT}/protocol/openid-connect/logout?${new URLSearchParams({ client_id: INVITE_CLIENT, post_logout_redirect_uri: inviteRedirect })}`);
+  assert.ok(!(lo.location ?? '').startsWith(ORIGIN), `no post-logout redirect to the app (HTTP ${lo.status} ${lo.location})`);
+});
+
 test('platform realm: OTP is mandatory at first login; tenant-realm token is not a platform-realm token', async () => {
   const u = await user(PLATFORM);
   const r = await login(PLATFORM, 'datropix-platform-api', PLATFORM_REDIRECT, u);
