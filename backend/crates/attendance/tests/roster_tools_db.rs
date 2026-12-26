@@ -5,6 +5,7 @@
 //! 2. The conflict check before publishing: each kind is listed by the preview; a legal conflict
 //!    (weekly hours, Art. 98) refuses the publish with the article named, warnings never do, and an
 //!    approved exception with a reason publishes and is audited.
+//! 3. Publish, discard and export take the work-location and unassigned filters of the roster read.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::collections::BTreeSet;
@@ -268,6 +269,8 @@ fn publish_input(employees: Option<Vec<Uuid>>) -> RosterPublishInput {
         org_unit_id: None,
         shift_id: None,
         employee_ids: employees,
+        work_location_id: None,
+        unassigned: None,
         notify: Some(false),
         accept_legal_conflicts: None,
         legal_exception_reason: None,
@@ -538,6 +541,8 @@ async fn a_legal_conflict_blocks_publish_warnings_do_not() {
         org_unit_id: None,
         shift_id: None,
         employee_ids: None,
+        work_location_id: None,
+        unassigned: None,
     };
     let preview = attendance::roster::preview(&module, &owner, &scope)
         .await
@@ -660,6 +665,8 @@ fn scope_of(employee: Uuid, from: u32, to: u32) -> RosterScopeInput {
         org_unit_id: None,
         shift_id: None,
         employee_ids: Some(vec![employee]),
+        work_location_id: None,
+        unassigned: None,
     }
 }
 
@@ -820,5 +827,209 @@ async fn drafts_outside_the_publish_are_not_judged_as_published() {
         .unwrap();
     assert!(weekly.blocking);
     assert_eq!(weekly.minutes, Some(49 * 60));
+    w.db.drop_database().await;
+}
+
+fn scope_all() -> RosterScopeInput {
+    RosterScopeInput {
+        from: civil(13),
+        to: civil(19),
+        legal_entity_id: None,
+        org_unit_id: None,
+        shift_id: None,
+        employee_ids: None,
+        work_location_id: None,
+        unassigned: None,
+    }
+}
+
+/// The employees (by id) whose drafts a preview of `scope` lists; `None` for org-unit drafts.
+async fn drafted(module: &Attendance, w: &World, scope: &RosterScopeInput) -> Vec<Option<Uuid>> {
+    let mut who: Vec<Option<Uuid>> = attendance::roster::preview(module, &caller(&w.owner), scope)
+        .await
+        .unwrap()
+        .changes
+        .iter()
+        .map(|c| c.employee_id)
+        .collect();
+    who.sort();
+    who
+}
+
+async fn export_of(
+    module: &Attendance,
+    w: &World,
+    filter: RosterFilter,
+) -> attendance::roster::RosterExport {
+    attendance::roster::export(
+        module,
+        &caller(&w.owner),
+        &RequestMeta::default(),
+        civil(13),
+        civil(19),
+        &filter,
+    )
+    .await
+    .unwrap()
+}
+
+fn export_codes(content: &str) -> BTreeSet<String> {
+    content
+        .lines()
+        .skip(1)
+        .filter_map(|line| line.split(',').next())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// u737-9: publish, discard and export take the roster's work-location and unassigned filters,
+/// with the roster read's meaning. Without them, the whole scope as before.
+#[tokio::test]
+async fn publish_discard_and_export_follow_the_view_filters() {
+    let w = world().await;
+    let meta = RequestMeta::default();
+    // No company default: only what is published here is a schedule.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("UPDATE time_shifts SET is_default = false WHERE tenant_id = $1")
+        .bind(w.tenant.tenant_id.as_uuid())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let module = module(
+        &w,
+        TestCalendar {
+            leave: Vec::new(),
+            holidays: BTreeSet::new(),
+        },
+    );
+    let owner = caller(&w.owner);
+    let office =
+        attendance::patterns::create(&module, &owner, &meta, &pattern("Office", "08:00", "16:00"))
+            .await
+            .unwrap();
+    let late =
+        attendance::patterns::create(&module, &owner, &meta, &pattern("Late", "10:00", "18:00"))
+            .await
+            .unwrap();
+    // Published: A1 and C1 (the place) work Office; B1 has no schedule (unassigned).
+    for person in [w.a, w.c] {
+        attendance::roster::create_changes(
+            &module,
+            &owner,
+            &meta,
+            &change(person, Some(office.id), 13, None),
+        )
+        .await
+        .unwrap();
+    }
+    attendance::roster::publish(&module, &owner, &meta, &publish_input(None))
+        .await
+        .unwrap();
+
+    // Export: the filters pick the rows, as in the roster read.
+    let every = export_of(&module, &w, RosterFilter::default()).await;
+    assert_eq!(
+        export_codes(&every.content),
+        BTreeSet::from(["A1".to_owned(), "B1".to_owned(), "C1".to_owned()])
+    );
+    assert_eq!(every.row_count, 21);
+    let placed = export_of(
+        &module,
+        &w,
+        RosterFilter {
+            work_location_id: Some(w.place),
+            ..RosterFilter::default()
+        },
+    )
+    .await;
+    assert_eq!(
+        export_codes(&placed.content),
+        BTreeSet::from(["A1".to_owned(), "C1".to_owned()])
+    );
+    assert_eq!(placed.row_count, 14);
+    let unassigned = export_of(
+        &module,
+        &w,
+        RosterFilter {
+            unassigned: true,
+            ..RosterFilter::default()
+        },
+    )
+    .await;
+    assert_eq!(
+        export_codes(&unassigned.content),
+        BTreeSet::from(["B1".to_owned()])
+    );
+
+    // Drafts for all three, and a standing one for the whole unit.
+    for person in [w.a, w.b, w.c] {
+        attendance::roster::create_changes(
+            &module,
+            &owner,
+            &meta,
+            &change(person, Some(late.id), 14, Some(15)),
+        )
+        .await
+        .unwrap();
+    }
+    let mut unit_change = change(w.a, Some(late.id), 17, None);
+    unit_change.employee_ids = None;
+    unit_change.org_unit_id = Some(w.unit);
+    attendance::roster::create_changes(&module, &owner, &meta, &unit_change)
+        .await
+        .unwrap();
+    let mut wanted = vec![None, Some(w.a), Some(w.b), Some(w.c)];
+    wanted.sort();
+    assert_eq!(
+        drafted(&module, &w, &scope_all()).await,
+        wanted,
+        "no filter: all"
+    );
+    let mut at_place = scope_all();
+    at_place.work_location_id = Some(w.place);
+    let mut placed_drafts = vec![Some(w.a), Some(w.c)];
+    placed_drafts.sort();
+    assert_eq!(
+        drafted(&module, &w, &at_place).await,
+        placed_drafts,
+        "the place: A1 and C1, never the unit's draft"
+    );
+    let mut without = scope_all();
+    without.unassigned = Some(true);
+    assert_eq!(drafted(&module, &w, &without).await, [Some(w.b)]);
+
+    // Publish one location: only its drafts; the others stay drafts.
+    let mut input = publish_input(None);
+    input.work_location_id = Some(w.place);
+    let done = attendance::roster::publish(&module, &owner, &meta, &input)
+        .await
+        .unwrap();
+    assert_eq!(done.published, 2);
+    let mut left = vec![None, Some(w.b)];
+    left.sort();
+    assert_eq!(drafted(&module, &w, &scope_all()).await, left);
+
+    // Discard the unassigned: only B1's draft; the unit's draft stays.
+    let gone = attendance::roster::discard(&module, &owner, &meta, &without)
+        .await
+        .unwrap();
+    assert_eq!(gone.discarded, 1);
+    assert_eq!(drafted(&module, &w, &scope_all()).await, [None]);
+
+    // Without the filters: the whole scope, as before.
+    attendance::roster::create_changes(
+        &module,
+        &owner,
+        &meta,
+        &change(w.b, Some(late.id), 16, Some(16)),
+    )
+    .await
+    .unwrap();
+    let gone = attendance::roster::discard(&module, &owner, &meta, &scope_all())
+        .await
+        .unwrap();
+    assert_eq!(gone.discarded, 2);
+    assert!(drafted(&module, &w, &scope_all()).await.is_empty());
     w.db.drop_database().await;
 }

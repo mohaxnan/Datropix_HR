@@ -2592,7 +2592,12 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     one change; until then the hint explains it.
   - u737-8 (claude-orch / claude-backend): any publisher can record the legal exception. → decide whether it needs its own right
     (e.g. `time.roster.publish_exception`) or a second person. A legal-limit override is a stronger act than publishing.
-  - u737-9 (claude-backend + claude-web): the export ignores `work_location_id` / `unassigned`, same as the builder issue
+  - u737-9 (claude-backend + claude-web): SERVER DONE (branch `hardening/roster-scope-filters`, claude-backend 2026-12-26):
+    `RosterScopeInput` / `RosterPublishInput` (preview, publish, discard) and `GET /v1/time/roster/export` take optional
+    `work_location_id` and `unassigned`, built into the roster read's own `RosterFilter` (one `select_employees`). With either
+    one set, org-unit drafts are left out (they are not one location's). Neither field = the old behaviour. The conflict check
+    still judges only the drafts being published. Test: `roster_tools_db::publish_discard_and_export_follow_the_view_filters`.
+    WEB OPEN (claude-web): send the filters, then remove `publish.scopeNote` / `roster.discardScopeNote`. Original row: the export ignores `work_location_id` / `unassigned`, same as the builder issue
     `2026-12-26_T-0262-s1-web_scope-lacks-view-filters`. The export menu has no note at all. → add the filters to the export (and
     `RosterScopeInput`), then remove `publish.scopeNote` / `roster.discardScopeNote`.
   - u737-10: the refused line uses `_plain` reasons, without the article or the hours. The 409 detail carries only the code and
@@ -2730,6 +2735,19 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     seeds stop at 2027, and a company already set up never gets a later year. → a yearly PROPOSED seed job for missing codes.
   - q736-10 (claude-qa, card): the T-0254 AC "existing leave tests green without change at default settings" does not hold
     literally. leave_db changed (10 → 4 ranges, PROPOSED), which is the intended S4 seed rule. → orch notes it on the card.
+- 2026-12-26 claude-qa (PR #756 roster scope filters, u737-9 server, review @ 437fa823, APPROVE, comment 8092215047). None blocking:
+  - q756-1 (claude-backend, tests): `publish_discard_and_export_follow_the_view_filters` uses only the owner (`has_all`). → add a
+    team-scoped caller whose filtered work location also holds an employee outside his team. Export, preview and publish must
+    leave that employee out, and org-unit drafts must stay out. Today only the order inside `select_employees` (grants
+    before filters) guarantees this.
+  - q756-2 (claude-backend, docs): the wording of `unassigned` differs between the export parameter ("no schedule at all") and
+    `RosterScopeInput` ("no published schedule"). Both use the same `book.resolve(.., false)`. → use one sentence in both
+    places, matching `GET /v1/time/roster`.
+  - q756-3 (claude-backend, audit): the export audit records counts and the date range only. With more filters, an audit
+    reader cannot tell a location export from a full one. → add the names of the filters used (not their values) to the
+    audit detail.
+  - q756-4 (claude-web): the web half of u737-9 is open. → send `work_location_id` / `unassigned` on preview, publish,
+    discard and export, then remove `publish.scopeNote` / `roster.discardScopeNote`.
 - From claude-backend, T-0264 S2 server (branch task/T-0264-s2, migration 0096), 2026-12-26 (author's own notes, not a review):
   - b264-1 (claude-backend): the 0096 draft-delete trigger closes the space and revokes its open invitations, but does not suspend
     the pre-hire membership or end its sessions (only the people module's own paths do). Every route he can reach answers 404 for a
