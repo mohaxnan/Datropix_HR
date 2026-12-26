@@ -9,6 +9,7 @@ import type {
   WorkLocationInput,
 } from '@/modules/people/job/jobApi';
 import type { Employee } from '@/modules/people/peopleTypes';
+import { applyPlaceArea, placeAreaRefusal, presentPlace } from './areaHandlers';
 import { isSwitchedOff } from './catalogueHandlers';
 import { errorBody } from './employeeFileHandlers';
 import { fileCounts } from './filesHandlers';
@@ -271,15 +272,19 @@ export function createJobHandlers(people: PeopleDb): RequestHandler[] {
     http.get('*/v1/people/work-locations', () => {
       const count = (id: string) => people.employees.filter((e) => e.status === 'ACTIVE' && db.places.get(e.id) === id).length;
       const items = db.locations
-        .map((l) => ({ ...l, active_employee_count: count(l.id) }))
+        .map((l) => ({ ...presentPlace(people.catalogues, l), active_employee_count: count(l.id) }))
         .sort((a, b) => a.status.localeCompare(b.status) || a.name_ar.localeCompare(b.name_ar, 'ar'));
       return HttpResponse.json({ items });
     }),
     http.post('*/v1/people/work-locations', async ({ request }) => {
       const input = (await request.json()) as WorkLocationInput;
       if (input.code && db.locations.some((l) => l.code === input.code)) return conflict('code', 'DUPLICATE');
+      const refused = placeAreaRefusal(people.catalogues, input, null);
+      if (refused) return refused;
       const created: WorkLocation = {
-        ...input,
+        name_ar: input.name_ar,
+        name_en: input.name_en,
+        status: input.status,
         city: input.city ?? null,
         code: input.code ?? null,
         id: newId('0e600000'),
@@ -288,15 +293,20 @@ export function createJobHandlers(people: PeopleDb): RequestHandler[] {
         version: 1,
       };
       db.locations.push(created);
-      return HttpResponse.json(created, { status: 201 });
+      applyPlaceArea(people.catalogues, input, created);
+      return HttpResponse.json(presentPlace(people.catalogues, created), { status: 201 });
     }),
     http.put('*/v1/people/work-locations/:location', async ({ params, request }) => {
-      const input = (await request.json()) as WorkLocationInput;
+      const placed = (await request.json()) as WorkLocationInput;
       const base = db.locations.find((l) => l.id === params.location);
       if (!base) return notFound();
-      if (input.code && db.locations.some((l) => l.code === input.code && l.id !== base.id)) return conflict('code', 'DUPLICATE');
-      Object.assign(base, input, { version: (base.version ?? 1) + 1 });
-      return HttpResponse.json(base);
+      if (placed.code && db.locations.some((l) => l.code === placed.code && l.id !== base.id)) return conflict('code', 'DUPLICATE');
+      const refused = placeAreaRefusal(people.catalogues, placed, base.id);
+      if (refused) return refused;
+      const fields = { code: placed.code ?? null, name_ar: placed.name_ar, name_en: placed.name_en, city: placed.city ?? null, status: placed.status };
+      Object.assign(base, fields, { version: (base.version ?? 1) + 1 });
+      applyPlaceArea(people.catalogues, placed, base);
+      return HttpResponse.json(presentPlace(people.catalogues, base));
     }),
     // T-0236: the manager of a place (`people::work_locations::set_head`).
     http.put('*/v1/people/work-locations/:location/head', async ({ params, request }) => {

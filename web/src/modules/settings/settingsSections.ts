@@ -70,6 +70,8 @@ export const SECTIONS: readonly SectionDef[] = [
       // The company's own catalogues (T-0249 S1): changed only by a company-wide writer, so offered to writers.
       { id: 'business_units', href: '/people/business-units', needs: 'people.employee.write' },
       { id: 'grades', href: '/people/grades', needs: 'people.employee.write' },
+      // T-0249 S2: areas above the work locations, same rule.
+      { id: 'areas', href: '/people/areas', needs: 'people.employee.write' },
       // The company's own employee fields (T-0238): defined with the file's write right.
       { id: 'employee_fields', href: '/people/fields' },
       // Employee groups (T-0172): who a setting applies to, defined once.

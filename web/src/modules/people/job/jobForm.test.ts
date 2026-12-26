@@ -75,9 +75,19 @@ describe('a change from a date', () => {
 });
 
 it('a work location needs both names; Arabic digits in the code are written in Latin', () => {
-  const form = { name_ar: 'فرع المثال', name_en: 'Example branch', city: ' ', code: 'B٢' };
+  const form = { name_ar: 'فرع المثال', name_en: 'Example branch', city: ' ', code: 'B٢', area_id: '', time_zone: '' };
   expect(validateWorkLocation(form)).toEqual({});
-  expect(toWorkLocation(form, 'ACTIVE')).toEqual({ name_ar: 'فرع المثال', name_en: 'Example branch', city: null, code: 'B2', status: 'ACTIVE' });
+  expect(toWorkLocation(form, 'ACTIVE')).toEqual({
+    name_ar: 'فرع المثال',
+    name_en: 'Example branch',
+    city: null,
+    code: 'B2',
+    status: 'ACTIVE',
+    area_id: null,
+    time_zone: null,
+  });
+  // T-0249 S2: an area and a zone of its own go as they are.
+  expect(toWorkLocation({ ...form, area_id: 'a1', time_zone: 'Asia/Dubai' }, 'ARCHIVED')).toMatchObject({ area_id: 'a1', time_zone: 'Asia/Dubai', status: 'ARCHIVED' });
   expect(validateWorkLocation({ ...form, name_en: '', code: 'a b' })).toEqual({
     name_en: 'people:form.error.required',
     code: 'people:form.error.code',

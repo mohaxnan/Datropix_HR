@@ -14,7 +14,8 @@ import { usePeopleTranslation } from '../usePeopleTranslation';
 import { cataloguesApi } from './cataloguesApi';
 import { type CatalogueKind, isInUse, waitingNaming } from './cataloguesModel';
 
-// What the business unit and grade pages share (T-0249 S1): rights, the switch, the delete, the reach note.
+// What the catalogue pages share (T-0249 S1 business units and grades, S2 areas): rights, the switch, the
+// delete, the reach note.
 
 /** Pages of waiting changes read before saying "at least" (200 each). */
 const WAITING_PAGES = 5;
@@ -119,11 +120,11 @@ export function CatalogueCard({
 type Waiting = { status: 'checking' } | { status: 'known'; count: number; more: boolean } | { status: 'unknown' };
 
 /** q689-6: how many waiting dated changes would give this value (read page by page, at most `WAITING_PAGES`). */
-function useWaitingNaming(kind: CatalogueKind, id: string, asked: boolean): Waiting {
+function useWaitingNaming(kind: CatalogueKind | undefined, id: string, asked: boolean): Waiting {
   const client = useApiClient();
   const [waiting, setWaiting] = useState<Waiting>({ status: 'checking' });
   useEffect(() => {
-    if (!asked) return;
+    if (!asked || !kind) return;
     let live = true;
     void (async () => {
       const seen: EmploymentChange[] = [];
@@ -155,12 +156,16 @@ function useWaitingNaming(kind: CatalogueKind, id: string, asked: boolean): Wait
 export function SwitchDialog<T>({
   kind,
   item,
+  texts,
   send,
   onClose,
   onSaved,
 }: {
-  kind: CatalogueKind;
+  /** The dated-change field that gives the value; none (an area) = no waiting changes to count. */
+  kind?: CatalogueKind;
   item: CatalogueItem;
+  /** What switching off keeps and switching on gives back, where the value is not on employee files. */
+  texts?: { keep: string; on: string };
   /** The whole value with the switch turned. */
   send: () => Promise<ClientResult<T>>;
   onClose: () => void;
@@ -185,7 +190,7 @@ export function SwitchDialog<T>({
   return (
     <FormDialog
       title={t(`catalogue.${verb}.title`, { name: pick(item.name_ar, item.name_en) })}
-      description={off ? t('catalogue.switchOff.keep', { n: item.active_employee_count }) : t('catalogue.switchOn.description')}
+      description={off ? (texts?.keep ?? t('catalogue.switchOff.keep', { n: item.active_employee_count })) : (texts?.on ?? t('catalogue.switchOn.description'))}
       saving={saving}
       failure={failure}
       hasErrors={false}
@@ -193,7 +198,7 @@ export function SwitchDialog<T>({
       onSubmit={submit}
       submitLabel={t(`catalogue.${verb}.action`)}
     >
-      {off ? <WaitingLine waiting={waiting} /> : null}
+      {off && kind ? <WaitingLine waiting={waiting} /> : null}
     </FormDialog>
   );
 }
@@ -247,12 +252,15 @@ async function callNoContent(run: () => Promise<{ response: Response; error?: un
  */
 export function DeleteDialog({
   item,
+  texts,
   remove,
   onClose,
   onDeleted,
   onSwitchOff,
 }: {
   item: CatalogueItem;
+  /** What "in use" means, where the value is not on employee files (an area holds work locations). */
+  texts?: { description: string; inUse: string; inUseOff: string };
   remove: (id: string) => Promise<{ response: Response; error?: unknown }>;
   onClose: () => void;
   onDeleted: () => void;
@@ -276,7 +284,7 @@ export function DeleteDialog({
   return (
     <FormDialog
       title={t('catalogue.delete.title', { name: pick(item.name_ar, item.name_en) })}
-      description={t('catalogue.delete.description')}
+      description={texts?.description ?? t('catalogue.delete.description')}
       saving={saving}
       failure={inUse ? null : failure}
       hasErrors={false}
@@ -289,7 +297,7 @@ export function DeleteDialog({
       {inUse ? (
         <InlineMessage tone="danger" role="alert">
           {/* u699-2: a value already switched off is not told to be switched off. */}
-          <p>{t(item.active ? 'catalogue.delete.IN_USE' : 'catalogue.delete.IN_USE_OFF')}</p>
+          <p>{item.active ? (texts?.inUse ?? t('catalogue.delete.IN_USE')) : (texts?.inUseOff ?? t('catalogue.delete.IN_USE_OFF'))}</p>
           {item.active ? (
             <Button type="button" variant="outline" size="sm" className="mt-2" onClick={onSwitchOff}>
               {t('catalogue.delete.switchOffInstead')}

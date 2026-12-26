@@ -8,6 +8,8 @@ import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
+import { workLocationRefusals } from '../catalogues/areasModel';
+import { LocationAreaFields, useZoneLabel } from '../catalogues/LocationAreaFields';
 import { OptionalFields, TextField } from '../file/fileFields';
 import { useRecordForm } from '../file/useRecordForm';
 import { FormDialog } from '../FormDialog';
@@ -97,6 +99,7 @@ export function WorkLocationsPage() {
                     </span>
                   ) : null}
                 </p>
+                <AreaLine location={location} />
                 <HeadLine location={location} />
                 {mayWrite ? (
                   <div className="flex flex-wrap gap-1">
@@ -140,6 +143,28 @@ export function WorkLocationsPage() {
         />
       ) : null}
     </>
+  );
+}
+
+/** The area of a place and its own time zone (T-0249 S2); an older server sends neither: nothing is said. */
+function AreaLine({ location }: { location: WorkLocation }) {
+  const { t } = usePeopleTranslation();
+  const { pick } = useBilingual();
+  const zoneLabel = useZoneLabel();
+  const { area, time_zone: zone } = location;
+  if (area === undefined && zone === undefined) return null;
+  const areaName = area ? pick(area.name_ar, area.name_en) : null;
+  return (
+    <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+      <span className={area ? undefined : 'text-muted-foreground'}>
+        {t('area.field.label')}: {areaName ? <bdi className="font-medium">{area?.active ? areaName : t('catalogue.offOption', { name: areaName })}</bdi> : t('area.field.empty')}
+      </span>
+      {zone ? (
+        <span>
+          {t('area.zone.label')}: <bdi className="font-medium">{zoneLabel(zone).label}</bdi>
+        </span>
+      ) : null}
+    </p>
   );
 }
 
@@ -188,6 +213,7 @@ function WorkLocationDialog({
     initial: () => workLocationValues(location),
     validate: validateWorkLocation,
     send: (values) => jobApi.saveWorkLocation(client, location?.id ?? null, toWorkLocation(values, location?.status ?? 'ACTIVE')),
+    refusals: workLocationRefusals,
     onSaved,
   });
   return (
@@ -199,6 +225,7 @@ function WorkLocationDialog({
     >
       <TextField form={record} field="name_ar" label={t('workLocation.nameAr')} required lang="ar" dir="rtl" maxLength={200} />
       <TextField form={record} field="name_en" label={t('workLocation.nameEn')} required lang="en" dir="ltr" maxLength={200} />
+      <LocationAreaFields record={record} location={location} />
       <OptionalFields summary={t('workLocation.more')} open={Boolean(location?.city ?? location?.code ?? record.error('code') ?? record.error('city'))}>
         <TextField form={record} field="city" label={t('workLocation.city')} maxLength={100} />
         <TextField form={record} field="code" label={t('workLocation.code')} dir="ltr" maxLength={30} />

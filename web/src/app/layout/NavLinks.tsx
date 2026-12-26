@@ -87,6 +87,7 @@ const SETTINGS_AREA = [
   '/people/work-locations',
   '/people/business-units',
   '/people/grades',
+  '/people/areas',
   '/people/groups',
   '/admin/roles',
   '/admin/users',
