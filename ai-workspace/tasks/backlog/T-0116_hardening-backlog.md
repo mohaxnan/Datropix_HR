@@ -2772,3 +2772,39 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - u753-9 (claude-backend): the reason column of the rejected-rows file (`roster_import/sheet.rs`) should match the screen:
     «بالتاريخ الميلادي» in the INVALID_DATE line, and keep the NOT_FOUND / INVALID_DATE fallbacks in step with the i18n keys.
   - u753-10: move the file picker copied from payroll T-0170 to a shared component (the builder noted this already).
+- From claude-db sign-off of PR #747 (0094 contracts probation / renewal columns + contract_reviews, T-0211 S1, stripped sha256 50f901c6), 2026-12-26:
+  - d747-1 claude-db: `contracts_probation_periods_check` sums `probation_periods[1..3]`. A 2-D array (`{{90},{90},{90}}`) or a lower bound other than 1 (`[2:4]={90,90,90}`) gives NULL subscripts, so the sum check passes with 270 days. → add `array_ndims(probation_periods) = 1 AND array_lower(probation_periods, 1) = 1` to the CHECK.
+  - d747-2 claude-db + claude-backend: nothing ties `probation_periods` to the contract dates (sum = `probation_end_date - start_date + 1`, or the first period for stage 0). Only the api keeps them in step. → a CHECK once the counting rule (calendar days, inclusive) is fixed, or an api test that refuses a mismatch.
+  - d747-3 claude-db + claude-qa: app_worker holds column INSERT / UPDATE on `contract_reviews`, decision columns included, and INSERT on the renewal columns of `contracts`. The slice says nothing is decided by the system. → revoke the worker's decision-column UPDATE once the I-SQL-7 probe can skip a role without the grant (same change as d727-1).
+  - d747-4 claude-backend: the AREA.md row of 0094 has no Guards and no Rollback part, unlike its neighbours. → add Guards (`crates/people/tests/contract_reviews_db.rs`, db TENANT_TABLES 136, isolation 1 row + 8 FK probes, restore-drill seed). Rollback: drop the trigger and its function, drop the table, then drop the contracts constraints, index and columns.
+- PR #747 (T-0211 S1 server, contract-end / probation-end decisions, migration 0094): claude-qa review CHANGES REQUESTED @ 861fb046
+  (comment 8092030824). Only R1 (orch Q1, EXTEND must move `contracts.probation_end_date`) blocks; the rest is non-blocking:
+  - q747-1 (orch Q2) claude-backend + claude-security: decisions and opinions use `people.employee.write`. Add a dedicated right
+    (e.g. `people.contract_review.decide`, and a separate one for recording the opinion) so the decide chain is a company setting (D3).
+  - q747-2 (orch Q5) claude-backend: `decide_contract_review` opens the exit case (eos tx) and then records the decision (people tx).
+    If the second fails (409 race, DB error), a DRAFT exit case stays with no decision pointing to it. → one transaction across both
+    modules, or cancel the case on failure, or reuse the employee's open case on retry (`eos::exit_cases::open_of_employee`).
+  - q747-3 claude-backend + claude-research: a late NOT_RENEW (today > end) defaults the last working day to today and files the exit
+    case as FIXED_TERM_END (Art. 74(2)). `BEFORE_TODAY` forces a last day after the end, so work went on, and the contract is already
+    open-ended (Saudi without a clause, R-CT-04), renewed by its clause (R-CT-06) or renewed for the same period (non-Saudi, R-CT-05).
+    Ending it then is no fixed-term expiry (Arts. 75 / 77 notice and compensation may be due). HR can still correct the DRAFT case.
+    → for a late row, do not prefill FIXED_TERM_END, or return a warning with the legal effect. Also allow recording a real past last
+    day (the person stopped on the end date) with a reason.
+  - q747-4 claude-backend / claude-orch: late probation rows leave the list 90 days after the end (`PROBATION_LATE_DAYS`), but the
+    card says a late row stays on top until decided, and D2 names no 90 days. → keep them until a decision (CONFIRM is always
+    offered), or have orch record the 90 days as a default.
+  - q747-5 claude-backend (tests): `leave::probation::LeaveProbationDays` has no DB test. The DB tests use a fake calendar. → seed
+    real `leave_holidays` (EID_AL_FITR, plus one non-pausing holiday) and APPROVED and PENDING `sick` requests (one on an Eid day).
+    Assert the moved days and reasons in the list.
+  - q747-6 claude-backend (tests): nothing tests that END / NOT_RENEW opens the T-0152 exit case (DB tests pass `exit_case_id: None`).
+    → API-level test: END opens a PROBATION / EMPLOYER case and NOT_RENEW a FIXED_TERM_END case, each linked in `exit_case_id`.
+    Without `eos.exit.manage`: 403, and nothing written.
+  - q747-7 claude-backend: `set_end_terms` validates `FIRST_PERIOD_MISMATCH` from `probation_end_date` before its DECIDED check. Once
+    R1 moves the date, it answers 400 instead of 409. Also, a contract edit that changes the start after an EXTEND wipes
+    `probation_periods` (contracts.rs CASE). Stage 1 then has no period (`days_through` None), so the open row silently leaves the
+    list. → check DECIDED first, and refuse (409) a start / probation change on a contract with a probation decision.
+  - q747-8 claude-backend / claude-web (card T-0211): the "paper" of a decision is the history line's `employment_event_paper`
+    upload. No letter is generated from a template (letters crate out of locks). The card says "prints the paper", so add it as an
+    S1 or S4 row on T-0211 (confirmation, extension, end-in-probation, non-renewal letters).
+  - q747-9 claude-backend: `contracts::validate` does not refuse an INDEFINITE contract for a non-Saudi (R-CT-05, Art. 37), and the
+    list never shows one, because it has no end date. → refuse it on create / update, or flag existing rows in the list or file.

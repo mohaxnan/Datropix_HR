@@ -4302,6 +4302,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/people/contract-reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listContractReviews"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/contract-reviews/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["decideContractReview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/contract-reviews/opinion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["recordContractReviewOpinion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/people/custom-fields": {
         parameters: {
             query?: never;
@@ -4661,6 +4709,22 @@ export interface paths {
         };
         get?: never;
         put: operations["updateContract"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/employees/{employee_id}/contracts/{contract_id}/end-terms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getContractEndTerms"];
+        put: operations["setContractEndTerms"];
         post?: never;
         delete?: never;
         options?: never;
@@ -9171,6 +9235,59 @@ export interface components {
         ContractDateList: {
             items: components["schemas"]["ContractDate"][];
         };
+        /** @description A recorded decision. */
+        ContractDecision: {
+            /** Format: uuid */
+            contract_id: string;
+            decided_on: components["schemas"]["CivilDate"];
+            decision: components["schemas"]["ReviewDecision"];
+            due_date: components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            employee_id: string;
+            /**
+             * Format: uuid
+             * @description END / NOT_RENEW: the exit case opened for it.
+             */
+            exit_case_id: string | null;
+            /**
+             * Format: uuid
+             * @description The line in the employment history; the paper of the decision is a file of it (`/v1/files`, owner type `employment_event_paper`).
+             */
+            history_event_id: string;
+            /** Format: uuid */
+            id: string;
+            last_working_day: components["schemas"]["CivilDate"] | null;
+            new_probation_end_date: components["schemas"]["CivilDate"] | null;
+            next_contract: components["schemas"]["Contract"] | null;
+            reason: string;
+            /** Format: int32 */
+            stage: number;
+            subject: components["schemas"]["ReviewSubject"];
+        };
+        /** @description A decision. */
+        ContractDecisionInput: {
+            /** Format: uuid */
+            contract_id: string;
+            /** @description One of the row's `offered`. */
+            decision: components["schemas"]["ReviewDecision"];
+            /** Format: uuid */
+            employee_id: string;
+            last_working_day?: components["schemas"]["CivilDate"] | null;
+            /** @description 1–500 characters. */
+            reason: string;
+            renewal?: components["schemas"]["RenewalInput"] | null;
+            subject: components["schemas"]["ReviewSubject"];
+        };
+        /** @description The terms of a contract that decide what its end allows (R-PR-02, R-PR-08, R-CT-06). */
+        ContractEndTerms: {
+            /** @description The consecutive probation periods in days named at signing: 1–3 periods, the first one the period `probation_end_date` closes, together at most 180 days. Null = one period. */
+            probation_periods: number[] | null;
+            /**
+             * Format: int32
+             * @description The contract renews itself for this many months (1–120); null = no renewal clause.
+             */
+            renewal_clause_months: number | null;
+        };
         /** @description The writable fields of a contract (create and full replace). */
         ContractInput: {
             /** @description Monthly basic salary in halalas, ≥ 0. */
@@ -9192,6 +9309,57 @@ export interface components {
         /** @description An employee's contracts, newest start first. */
         ContractList: {
             items: components["schemas"]["Contract"][];
+        };
+        /** @description The decisions due, late ones first, then by date. */
+        ContractReviewList: {
+            /** @description Today in Saudi Arabia, the day `days_left` counts from. */
+            as_of: components["schemas"]["CivilDate"];
+            items: components["schemas"]["ContractReviewRow"][];
+        };
+        /** @description One decision due. */
+        ContractReviewRow: {
+            /** Format: uuid */
+            contract_id: string;
+            contract_start_date: components["schemas"]["CivilDate"];
+            contract_type: components["schemas"]["ContractType"];
+            /**
+             * Format: int64
+             * @description `due_date` minus today; negative when late.
+             */
+            days_left: number;
+            /** @description The last day of probation (moved by `moved_days`) or of the contract. */
+            due_date: components["schemas"]["CivilDate"];
+            employee_code: string;
+            /** Format: uuid */
+            employee_id: string;
+            full_name_ar: string;
+            full_name_en: string;
+            /** @description The date passed without a decision. */
+            late: boolean;
+            legal_effect: components["schemas"]["LegalEffect"] | null;
+            /** @description The rule behind `legal_effect` (e.g. `R-CT-04`). */
+            legal_rule: string | null;
+            /** @description R-CT-06: a Saudi contract with a renewal clause that reached three renewals or four years. Never for a non-Saudi (R-CT-05). */
+            may_become_open_ended: boolean;
+            /** @description The days that moved the end of probation, and why (R-PR-09). Empty for a contract end. */
+            moved_days: components["schemas"]["MovedDay"][];
+            /** @description The decisions that may be recorded now (D6). */
+            offered: components["schemas"]["ReviewDecision"][];
+            opinion: components["schemas"]["ReviewOpinion"] | null;
+            /** @description The end before any day moved it (equal to `due_date` for a contract end). */
+            plain_due_date: components["schemas"]["CivilDate"];
+            /**
+             * Format: int32
+             * @description How many renewals in a row this contract is (0 = the first term).
+             */
+            renewal_no: number;
+            saudi: boolean;
+            /**
+             * Format: int32
+             * @description PROBATION_END: the period reached (0 = the first one); CONTRACT_END: 0.
+             */
+            stage: number;
+            subject: components["schemas"]["ReviewSubject"];
         };
         ContractRow: {
             /** Format: uuid */
@@ -13639,6 +13807,11 @@ export interface components {
          * @enum {string}
          */
         LeaveYearEndRule: "CARRY_ALL" | "CARRY_UP_TO" | "RESET";
+        /**
+         * @description What the law makes of a date that passed without a decision (D5). The system records nothing.
+         * @enum {string}
+         */
+        LegalEffect: "PROBATION_OVER" | "OPEN_ENDED_IF_WORK_GOES_ON" | "RENEWED_BY_CLAUSE_IF_WORK_GOES_ON" | "RENEWED_SAME_PERIOD_IF_WORK_GOES_ON";
         /** @description A legal entity (establishment) of the company. */
         LegalEntity: {
             address_additional_no: string | null;
@@ -14410,6 +14583,11 @@ export interface components {
             leavers: number;
             /** @description `YYYY-MM`. */
             month: string;
+        };
+        /** @description One day that moved the end of probation, and why. */
+        MovedDay: {
+            date: components["schemas"]["CivilDate"];
+            reason: components["schemas"]["ProbationPause"];
         };
         /** @description A day of this month that changed after the confirmation and was added to a later salary. */
         MyAttendanceDifference: {
@@ -17023,6 +17201,11 @@ export interface components {
              */
             people: number | null;
         };
+        /**
+         * @description Why a day does not count in probation (R-PR-09, a closed list).
+         * @enum {string}
+         */
+        ProbationPause: "EID_AL_FITR" | "EID_AL_ADHA" | "NATIONAL_DAY" | "FOUNDING_DAY" | "SICK_LEAVE";
         PublishCheck: {
             changes: components["schemas"]["FormChange"][];
             /** @description Blocking: NO_FIELDS, NO_FALLBACK, CONDITION_FIELD_MISSING, AUDIENCE_EMPTY, NOTHING_TO_PUBLISH. */
@@ -17334,6 +17517,16 @@ export interface components {
             calendar_source: components["schemas"]["CalendarSource"];
             gregorian: components["schemas"]["CivilDate"];
             hijri: null | components["schemas"]["HijriDate"];
+        };
+        /** @description The terms of the next contract. Unset values are taken from the contract renewed. There is no probation in a renewal (R-PR-12): a `probation_end_date` is refused. */
+        RenewalInput: {
+            basic_salary?: components["schemas"]["Money"] | null;
+            contract_type?: components["schemas"]["ContractType"] | null;
+            end_date?: components["schemas"]["CivilDate"] | null;
+            housing_allowance?: components["schemas"]["Money"] | null;
+            other_allowances?: components["schemas"]["Money"] | null;
+            /** Format: int32 */
+            weekly_hours?: number | null;
         };
         /** @description The reports the caller may open (the report menu). */
         ReportCatalog: {
@@ -17673,6 +17866,34 @@ export interface components {
             /** @description On or after the assignment date, not after today. */
             returned_on: components["schemas"]["CivilDate"];
         };
+        /**
+         * @description A decision (and an opinion): CONFIRM / EXTEND / END for a probation end, RENEW / NOT_RENEW for a contract end.
+         * @enum {string}
+         */
+        ReviewDecision: "CONFIRM" | "EXTEND" | "END" | "RENEW" | "NOT_RENEW";
+        /** @description The manager's opinion, as HR recorded it. */
+        ReviewOpinion: {
+            note: string | null;
+            opinion: components["schemas"]["ReviewDecision"];
+            recorded_at: components["schemas"]["Timestamp"];
+        };
+        /** @description The manager's opinion on a decision due. Replaces an earlier one until the decision. */
+        ReviewOpinionInput: {
+            /** Format: uuid */
+            contract_id: string;
+            /** Format: uuid */
+            employee_id: string;
+            /** @description 1–500 characters. */
+            note?: string | null;
+            /** @description Must fit the subject. */
+            opinion: components["schemas"]["ReviewDecision"];
+            subject: components["schemas"]["ReviewSubject"];
+        };
+        /**
+         * @description What is decided.
+         * @enum {string}
+         */
+        ReviewSubject: "PROBATION_END" | "CONTRACT_END";
         /** @description One role held by a membership. */
         RoleAssignment: {
             created_at: components["schemas"]["Timestamp"];
@@ -32226,6 +32447,104 @@ export interface operations {
             };
         };
     };
+    listContractReviews: {
+        parameters: {
+            query?: {
+                /** @description 1–365. Default: 30 days ahead for a probation end, 90 for a contract end. */
+                within_days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The probation ends and contract ends to decide: late ones on top, then the soonest. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContractReviewList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    decideContractReview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContractDecisionInput"];
+            };
+        };
+        responses: {
+            /** @description The decision; RENEW with the next contract, END / NOT_RENEW with the exit case opened (409 ALREADY_DECIDED, NOT_DUE). */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContractDecision"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    recordContractReviewOpinion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewOpinionInput"];
+            };
+        };
+        responses: {
+            /** @description The row with the opinion (409 NOT_DUE when nothing is open there). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContractReviewRow"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listCustomFields: {
         parameters: {
             query?: {
@@ -33398,6 +33717,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Contract"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getContractEndTerms: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contract_id: string;
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The probation periods the contract names and its renewal clause. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContractEndTerms"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    setContractEndTerms: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contract_id: string;
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContractEndTerms"];
+            };
+        };
+        responses: {
+            /** @description The end terms stored (409 DECIDED: a probation decision is recorded on the contract). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContractEndTerms"];
                 };
             };
             /** @description Any error, in the standard error format. */

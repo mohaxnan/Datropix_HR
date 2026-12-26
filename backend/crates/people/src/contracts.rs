@@ -163,6 +163,7 @@ pub(crate) async fn create_in(
 ) -> Result<Contract, AppError> {
     validate(input)?;
     ensure_exists(tx, employee_id).await?;
+    refuse_open_ended_for_non_saudi(tx, employee_id, input).await?;
     let contract = insert(tx, employee_id, input).await?;
     record(
         tx,
@@ -182,10 +183,31 @@ pub(crate) async fn insert(
     employee_id: Uuid,
     input: &ContractInput,
 ) -> Result<Contract, AppError> {
+    insert_with(tx, employee_id, input, None).await
+}
+
+/// What a renewal made by a decision (T-0211) adds to the new contract: the contract it continues,
+/// its number in the row of renewals, the start of the first term and the renewal clause it keeps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Renewal {
+    pub from: Uuid,
+    pub renewal_no: i32,
+    pub first_term_start: NaiveDate,
+    pub clause_months: Option<i32>,
+}
+
+/// [`insert`], with the renewal columns when `renewal` is given.
+pub(crate) async fn insert_with(
+    tx: &mut TenantTx,
+    employee_id: Uuid,
+    input: &ContractInput,
+    renewal: Option<Renewal>,
+) -> Result<Contract, AppError> {
     let row = sqlx::query(concat!(
         "INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, end_date, probation_end_date, \
-           weekly_hours, basic_salary, housing_allowance, other_allowances) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING ",
+           weekly_hours, basic_salary, housing_allowance, other_allowances, renewed_from_contract_id, renewal_no, \
+           first_term_start_date, renewal_clause_months) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING ",
         columns!()
     ))
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -198,6 +220,10 @@ pub(crate) async fn insert(
     .bind(input.basic_salary.halalas())
     .bind(input.housing_allowance.halalas())
     .bind(input.other_allowances.halalas())
+    .bind(renewal.map(|r| r.from))
+    .bind(renewal.map_or(0, |r| r.renewal_no))
+    .bind(renewal.map(|r| r.first_term_start))
+    .bind(renewal.and_then(|r| r.clause_months))
     .fetch_one(&mut **tx)
     .await
     .map_err(write_failed("create contract", &[]))?;
@@ -215,6 +241,8 @@ pub(crate) async fn insert(
 }
 
 /// Replaces every writable field. Needs `people.employee.write`. Audited when something changes.
+/// A new start or probation end forgets the probation periods the contract named (T-0211): they
+/// were counted from the old ones; HR names them again on the end terms.
 pub async fn update(
     ctx: &Ctx<'_>,
     meta: &RequestMeta,
@@ -231,9 +259,12 @@ pub async fn update(
     let before = find(&mut tx, employee_id, id)
         .await?
         .ok_or_else(AppError::not_found)?;
+    refuse_open_ended_for_non_saudi(&mut tx, employee_id, input).await?;
     let row = sqlx::query(concat!(
         "UPDATE contracts SET contract_type = $3, start_date = $4, end_date = $5, probation_end_date = $6, \
-           weekly_hours = $7, basic_salary = $8, housing_allowance = $9, other_allowances = $10 \
+           weekly_hours = $7, basic_salary = $8, housing_allowance = $9, other_allowances = $10, \
+           probation_periods = CASE WHEN start_date = $4 AND probation_end_date IS NOT DISTINCT FROM $6 \
+                                    THEN probation_periods END \
          WHERE tenant_id = $1 AND id = $2 RETURNING ",
         columns!()
     ))
@@ -299,6 +330,32 @@ async fn find(
         .map(to_contract)
         .transpose()
         .map_err(query_failed("read contract"))
+}
+
+/// R-CT-05: a non-Saudi's contract is always for a fixed term (400 `contract_type`
+/// `NON_SAUDI_FIXED_ONLY`). Read from the employee row, so the rule holds for every caller.
+async fn refuse_open_ended_for_non_saudi(
+    tx: &mut TenantTx,
+    employee_id: Uuid,
+    input: &ContractInput,
+) -> Result<(), AppError> {
+    if input.contract_type != ContractType::Indefinite {
+        return Ok(());
+    }
+    let nationality: Option<String> = sqlx::query_scalar::<_, String>(
+        "SELECT nationality FROM employees WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("read nationality"))?;
+    if nationality.as_deref().is_some_and(|code| code != "SAU") {
+        let mut check = Check::default();
+        check.fail("contract_type", "NON_SAUDI_FIXED_ONLY");
+        check.finish()?;
+    }
+    Ok(())
 }
 
 pub(crate) fn validate(input: &ContractInput) -> Result<(), AppError> {
@@ -442,7 +499,7 @@ fn to_contract(row: &sqlx::postgres::PgRow) -> Result<Contract, sqlx::Error> {
     })
 }
 
-fn snapshot(contract: &Contract) -> serde_json::Value {
+pub(crate) fn snapshot(contract: &Contract) -> serde_json::Value {
     serde_json::json!({
         "employee_id": contract.employee_id,
         "contract_type": contract.contract_type,
@@ -456,7 +513,7 @@ fn snapshot(contract: &Contract) -> serde_json::Value {
     })
 }
 
-async fn record(
+pub(crate) async fn record(
     tx: &mut TenantTx,
     ctx: &Ctx<'_>,
     meta: &RequestMeta,
