@@ -978,3 +978,8 @@
 - Backlog s639-1..10: S3-6 test never makes the requester the actor; WEB can create binding requests; gate/punch two-tx race (released phone on a punch); silent first bind (S3-9); S3-10 limits + AUTO_APPROVE; release reason audit hint; per-request settings load; BLOCK_APP locks out members without employee; two-tenant test; worker log capture.
 - Lesson: a "self-decision refused" test only proves something when the requester IS the step actor; otherwise it proves "not an actor". Check who the actor is in the test chain.
 - Lesson: when a check (gate) and the write (punch) run in separate transactions, ask what changes in between can make the written reference stale.
+
+## 7k. 2026-12-26 — PR #707 T-0093 part 3 invites + deactivate (0088)
+- APPROVED @ 5fa8c94d (comment 8082635778). Token 256-bit, SHA-256 only, never returned. Accept: non-brokered + email_verified + equal to invite + door never links by e-mail + existing membership refuses. Realm: registration off, e-mail admin-only. Session lookup/create/switch already join m.status='active' (0075), so 0088 revoke is belt and braces.
+- Backlog s707-1..9: pending invite outlives the inviter's rights; revoke lacks grant ≤ own; no mail rate limit; 503/timing existence signals; token in query string (logs/Referer); no server auth_time check; lower() locale folding; deactivate scope; tests.
+- Lesson: for an invitation, grant ≤ own is checked at send time but takes effect at accept time. Ask what happens to pending grants when the granter loses the right in between.

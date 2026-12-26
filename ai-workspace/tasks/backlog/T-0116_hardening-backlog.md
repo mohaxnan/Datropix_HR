@@ -2121,3 +2121,35 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q700-9: the board location filter reads today's work location also for a past month → say so in the contract.
   - q700-10 (claude-db/claude-backend): 0087 header says "no runtime grant"; the default roles hr_admin + hr_officer DO get
     `leave.request.outside_window` through `sync_system_roles` (registry) → reword so reviewers do not read "no role has it".
+- 2026-12-26 claude-security (PR #707 T-0093 part 3 invites + deactivate, review @ 5fa8c94d, APPROVED, no blocker):
+  - s707-1 (claude-backend): grant ≤ own is checked only when the invite is sent or resent. A pending invite keeps its roles
+    after the inviter loses them or is deactivated (up to 48 h). → in `set_member_status(active=false)` and on role removal,
+    revoke the open invites whose `invited_by_membership_id` is that membership, or re-check at accept.
+  - s707-2 (claude-backend): `revoke_invite` needs only `platform.role.assign`, without grant ≤ own over the invite's roles.
+    Effect: someone with a narrow scope can cancel an invite for a stronger role. Denial of service only. → run
+    `ensure_can_invite` before the revoke.
+  - s707-3 (claude-backend): there is no per-company or per-address limit on create/resend. Each call makes Keycloak send a
+    mail, so a looping admin can flood one mailbox (and Keycloak's SMTP). Any company admin can also send a VERIFY_EMAIL mail to
+    any account in the realm, other companies' users included. → limit per (tenant, address) and per tenant per hour, with 429.
+  - s707-4 (claude-backend): small "account exists" signals to the inviter. The new-address path makes one more Admin API call
+    (find + create + send against find + send). A disabled Keycloak account makes `execute-actions-email` fail, which comes
+    back as 503 instead of 201. → answer 201 and queue the delivery (worker job with retry), or at least pad the timing and map
+    a disabled-account refusal to the same answer.
+  - s707-5 (claude-web/claude-devops): the token sits in the query string of `/invite/accept?token=`. Static-host or CDN access
+    logs can record it. A non-strict Referrer-Policy can leak it to Keycloak when the SPA navigates to `authorize_url`.
+    → `Referrer-Policy: no-referrer` on the accept page, `history.replaceState` to drop the token after reading it, and no
+    query logging on the web host. Better: move the token to the fragment (`#token=`) if Keycloak's redirect_uri check allows it.
+  - s707-6 (claude-backend): the Invite attempt sends `prompt=login&max_age=0`, but the callback never checks `auth_time`
+    server-side the way reauth does. A browser that strips the parameters reuses an SSO session. Not exploitable: identity
+    binding rests on the verified e-mail. → refuse an invite callback whose `auth_time` is before the login state was created
+    (defence in depth, and it makes the builder's "fresh login" claim true server-side).
+  - s707-7 (claude-db): the accept door compares `v_invite.email <> lower(btrim(p_verified_email))`. PostgreSQL `lower()`
+    depends on the locale and can fold some non-ASCII code points to ASCII (for example U+212A KELVIN SIGN → `k`). Exploiting it
+    needs the token AND a verified mailbox with such an address, so it is theoretical. → in the next door touch, refuse
+    `p_verified_email` that is not ASCII (`p_verified_email ~ '^[\x21-\x7e]+$'`) before comparing.
+  - s707-8 (claude-backend): `set_member_status` checks `platform.role.assign` with `caller.require`, not at scope ALL as the
+    doc comment says. A member with no roles can be (de)activated by a narrow-scope assigner, because the per-role grant loop is
+    empty. → require the right at ALL, or fix the doc and add a test.
+  - s707-9 (claude-qa): tests to add: (a) a deactivated member's pending invites (pins s707-1 once decided); (b) a second accept
+    of the same login state replayed (state already taken → 401); (c) an existing user with a deactivated membership is refused
+    on invite accept (door rule "membership exists"), so an invite never reactivates around grant ≤ own.
