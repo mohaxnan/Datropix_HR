@@ -2250,3 +2250,41 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     while every flow, scope and mapper stays off (static test enforces).
   - s713-6 (claude-devops, low): `datropix-invite` gets a generated client secret; a confidential client can call token
     introspection with it. Nobody holds it (provisioning has no view-clients); optionally remove the credential.
+- PR #714 (T-0093 p3 web: users screen, invitations, invite link page, audit labels): UX review rows (claude-ux, APPROVE @ 181b0e4e,
+  comment 8084321643). Owner claude-web unless noted.
+  - u714-1 (claude-web + claude-ux spec): the revoke dialog puts «إلغاء الدعوة» (destructive) next to «إلغاء» (cancel). Two "cancel"
+    buttons for opposite outcomes. The wording comes from spec ux/02 §2 (claude-ux). → revoke = «سحب الدعوة» (action, title, submit,
+    done «سُحبت الدعوة إلى …», state «سُحبت», audit «سحب دعوة»); claude-ux updates spec 02 §2 + string table.
+  - u714-2: `members.refusal.FORBIDDEN` «…منح كل دور فيه»: «فيه» has no clear referent → «…وأن تستطيع أنت منح كل دور يحمله هذا
+    المستخدم أو تمنحه الدعوة.» (skip if fixed before merge).
+  - u714-3: deactivate / reactivate is offered on every other row, also where the reader cannot grant the person's roles (an owner
+    row for an HR admin). `selfNote` says so, but the menu still offers it, so the 403 only comes after confirming. → use the same
+    grant ≤ own check as `invitableRoles` (own effective permissions at ALL): hide the item or show it disabled with the reason.
+    Keep it offered while `mine` is unknown.
+  - u714-4: `members.revoke.body` «يتوقف رابط الدعوة فوراً» is shown for an EXPIRED invitation too, but that link stopped already.
+    → a body per state, e.g. expired: «تُغلق الدعوة المنتهية ولا يمكن إعادة إرسالها بعد ذلك. يمكنك دعوة الشخص مرة أخرى لاحقاً.»
+  - u714-5 (verify in browser): resend / revoke / deactivate / reactivate dialogs open from a row ⋮ menu that is gone when they close,
+    so focus may fall to `body`. → return focus to the row trigger (or to the Notice) on close and on done.
+  - u714-6: `/invite/accept` swaps loading → ready / invalid / failed and changes the h1, but nothing is announced and focus is not
+    moved. → focus the h1 (tabIndex -1) when the view settles, or wrap the result in a mounted `role="status"`.
+  - u714-7: `acceptInvite.test.tsx` has no case for 429 (locked state, no retry button) or for a `continueInvite` failure. Add both.
+  - u714-8: `members.deactivate.body` «ولا يتأثر حسابه ولا الشركات الأخرى» (verb agreement) → «ولا يتأثر حسابه ولا دخوله إلى
+    الشركات الأخرى». (skip if fixed before merge)
+  - u714-9: gendered copy again: «ادعُ زملاءك»، «لا تملك» (readOnly, FORBIDDEN)، «اطلب»، «حدّث»، auth «دخلت قبل قليل»، «الشخص الذي
+    دعاك». → neutral forms as in earlier rows («يمكن دعوة الزملاء…»، «لا توجد لديك صلاحية…»، «يُرجى تحديث الصفحة»، «حتى لو سبق
+    الدخول قبل قليل»، «من أرسل الدعوة»).
+  - u714-10: INVITE_ACCEPTED / UNKNOWN_ROLE / NOT_FOUND tell the person «حدّث الصفحة». The screen can reload the list (or the roles)
+    itself when the dialog closes on those codes, and the sentence can then say «حدّثنا القائمة».
+  - u714-11 (builder open item 4; claude-backend contract first): spec ux/02 §2 shows search by name or e-mail, role and status
+    filters, and e-mail on member rows. The contract's `Member` has no e-mail or last sign-in. → contract fields, then filters.
+  - u714-12 (verify vs #707): spec ux/02 §2 row "Invite errors": an address that is already a member → `users.invite.exists`. No refusal
+    code is mapped in `usersRefusal`, so if the server refuses it the person sees the generic failure. → check what #707 answers,
+    then add the sentence «هذا البريد لديه حساب في الشركة.» (or show the member).
+  - u714-13 (builder open item 2; claude-backend): after accepting, a person with several companies passes «اختيار الشركة» once,
+    because the callback does not say it opened the invite's company. → a flag in the callback answer to skip it.
+  - u714-14 (builder open item 3): the pre-tenant security events `invite_accepted` / `invite_accept_refused` have no screen, so they
+    have no labels. Label them when a platform security-events screen exists.
+  - u714-15: invite roles `<fieldset>`: the required «*» is `aria-hidden` and there is no non-visual "required". → add sr-only «(مطلوب)»
+    to the legend (as `Field` does).
+  - u714-16: accepted / revoked invitation rows say the state twice (badge «قُبلت» + «قُبلت في …»). → time line «في {{time}}» for
+    those two states (keep «صالحة حتى» / «انتهت في» for the others).
