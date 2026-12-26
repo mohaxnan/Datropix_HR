@@ -20,7 +20,7 @@
   (0093 = #736: gapless test red until it merges); claude-db sign-off needed; stripped hash in the AREA row). `people::probation`
   (calendar days, day N = start + N - 1, pauses of R-PR-09 only, port `ProbationCalendar`, `leave::probation::LeaveProbationDays`
   implements it: holiday codes EID_AL_FITR / EID_AL_ADHA / NATIONAL_DAY / FOUNDING_DAY + APPROVED `sick`). `people::contract_reviews`:
-  list of the latest contract of ACTIVE people (D1 90 / D2 30 days, probation late <= 90 days, contract late until decided),
+  list of the latest contract of ACTIVE people (D1 90 / D2 30 days, late rows of both until decided (q747-4), EXTEND moves the contract date (R1)),
   opinion (HR records it), decision once (UNIQUE contract + subject + stage; stage = EXTEND count), RENEW = `contracts::insert_with`
   + `Renewal` (renewal_no, first_term_start_date, clause kept), END / NOT_RENEW: route does `plan_end` -> `eos::exit_cases::create`
   -> `decide(.., Some(case))` (two transactions; DRAFT case can stay if the second fails). Paper = history line
@@ -1502,3 +1502,8 @@
   overrides a spec "warnings only" decision gets an audited exception switch + reason, and an issue for the spec owner.
   No law source = warning only, constant named in one place. `#[param(inline)]` on `Option<Enum>` in IntoParams =
   `type: string, enum` in the YAML, with no component. Run `rustfmt --edition 2024 <file>` (no cargo) before pushing.
+- 2026-12-26 T-0211 S1 QA R1 (9732c76f): a decision that changes a date other screens read (EXTEND -> probation end)
+  must write that date on its own row in the same transaction; do it with a direct UPDATE + audit when the normal
+  update service has side effects (here a CASE that forgets named periods). Answer "already decided" (409) before
+  any field check, so a locked row never reads as a 400. A law rule on a record type (non-Saudi = fixed term) goes in
+  the shared create/update path, read from the DB row, not only in the new feature.

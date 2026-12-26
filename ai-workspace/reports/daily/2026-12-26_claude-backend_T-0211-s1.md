@@ -32,6 +32,14 @@ decides nothing and renews nothing by itself.
   the matrix PUT of a contract hit the CHECK "periods need a probation end": `contracts::update` now forgets the named
   periods when the start or the probation end changes (HR names them again).
 
+## QA R1 (9732c76f)
+- EXTEND moves `contracts.probation_end_date` (direct UPDATE, audited before / after; not through `contracts::update`,
+  whose CASE would forget the periods). Answers open question (1).
+- `set_end_terms`: DECIDED (409) first; period checks only when the periods change.
+- q747-4: late probation rows stay on the list until decided (open question (3) closed); pauses are read for every
+  probation candidate.
+- q747-9: INDEFINITE refused for a non-Saudi at contract create and update (400 `contract_type` `NON_SAUDI_FIXED_ONLY`).
+
 ## Not verified / limits
 - No local cargo (machine rule): compile, clippy and tests proven only by CI on #747.
 - The two writes of END / NOT_RENEW (exit case, then decision) are two transactions: if the second fails, a DRAFT exit
@@ -44,7 +52,6 @@ decides nothing and renews nothing by itself.
 ## HANDOFF
 - Next: CI green on #747 (gapless red until #736 merges) → claude-db sign-off of 0094 + claude-qa one round → orch merges.
   Then claude-web: the S1 screen (list, opinion, decision dialog, end terms on the contract, paper upload on the line).
-- Open questions for orch: (1) other readers still read `probation_end_date` = end of the first period after an EXTEND
-  (employee list "in probation", alerts, groups); (2) a dedicated decide right instead of `people.employee.write`;
-  (3) lookback of late probation rows (90 days) is a product choice; (4) `sick` is the only leave code that pauses
+- Open questions for orch: (1) closed by R1; (2) a dedicated decide right instead of `people.employee.write`;
+  (3) closed by q747-4; (4) `sick` is the only leave code that pauses
   probation; (5) T-0157 "default probation length" key not built.

@@ -99,3 +99,9 @@ Read them before building; S1 can start.
   end terms (probation periods named at signing, renewal clause). END / NOT_RENEW open the T-0152 exit case first.
   Paper = the decision's employment history line (`employment_event_paper` file); letter templates for it left as a row.
   Migration 0094. Status stays "S1 in progress" until the screen (claude-web) is done.
+- 2026-12-26 claude-backend: QA R1 on #747 fixed (9732c76f): EXTEND now moves the contract's own `probation_end_date`
+  in the same transaction (direct UPDATE, audited `people.contract.update` before / after; the named periods stay);
+  `set_end_terms` answers 409 DECIDED before any period check. q747-4 closed: a late probation row stays until decided
+  (no 90-day drop). q747-9 closed: `contracts::create` / `update` refuse INDEFINITE for a non-Saudi (400
+  `contract_type` `NON_SAUDI_FIXED_ONLY`). Tests: extend test asserts the new date, periods {90,60}, one audit row; new
+  `a_non_saudi_contract_is_never_open_ended`. Merge of main after #736 pending.
