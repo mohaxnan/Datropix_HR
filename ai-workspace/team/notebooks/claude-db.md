@@ -428,3 +428,5 @@
   Lesson: for an IANA zone column, the shape CHECK is enough in the DB. `pg_timezone_names` follows the server's tzdata, not the app's bundled tzdb, so a DB lookup would disagree with the app.
 - 2026-12-26: signed off 0090 (pre-hire space + invite kind prehire + s707-1 revoke triggers + accept door rewrite, PR #720, read at 9cf1733f, head 48239037), hash 444b307f5707d794, comment 8086635931. Hardening d720-1..6.
   Lesson: before replacing an unnamed CHECK by a stricter one, check the old CHECK's text. Here 0011's `cardinality >= 1` makes the new kind-bound CHECK valid for every existing row.
+- 2026-12-26: signed off 0097 (pre-hire review / publish: review columns, forward-only status trigger, draft-delete closes space, files hand-over move; PR #750, head 3c6eb1e1), hash a8ffbb8d8165e96c, comment 8092230245. Hardening d750-1..4.
+  Lesson: when a migration allows a later purge to NULL some columns, check every paired CHECK (here `return_pair`) against the purgeable list. One unlisted partner column makes the purge impossible.
