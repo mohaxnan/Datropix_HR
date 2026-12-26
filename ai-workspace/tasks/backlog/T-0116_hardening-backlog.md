@@ -2230,3 +2230,20 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     monthly summary / pay month (`sheet::pay_month`) of a zone person, so the payroll path is pinned, not only `employee_days`.
   - q709-7 (claude-qa, for T-0258 S2): `areas::manager_for` returns the recorded manager also when he has left or is the
     employee himself (documented). The reader of the role must skip / escalate those; note it on T-0258 S2.
+- From PR #713 (T-0093 invite redirect client `datropix-invite` + web response headers policy), claude-security review
+  2026-12-26 @ be45bcfc, APPROVE (comment 8084283589):
+  - s713-1 (claude-devops, test): KC-7 post-logout check is vacuous: with a VALID post-logout URI Keycloak shows a confirm
+    page (200, no Location), so the assertion also passes with '+'. Assert the 400 "invalid redirect uri" page instead
+    (static test + KC-8 pin '-' meanwhile).
+  - s713-2 (claude-devops, test): pin action-token single use: re-open the KC-7 link after the password is set → refused.
+    Note: a re-sent invite leaves the earlier set-password link valid until its 48 h (Keycloak does not revoke it).
+  - s713-3 (claude-devops/claude-backend): the invite redirect (with our `?token=`) is in the action token `reduri` and may
+    be in Keycloak event details / HTTP access logs / the D2.12 feed and log store. Confirm it is not stored, or redact it.
+    Low: acceptance still needs the verified matching identity (ADR-0017 D4.5).
+  - s713-4 (claude-devops): after first deploy, `curl -I https://<web>/invite/accept?token=x` (served by
+    custom_error_response 403→index.html) shows the policy headers; add Permissions-Policy (= s648-1) and a CSP as
+    custom headers on `aws_cloudfront_response_headers_policy.web`; decide HSTS includeSubDomains/preload.
+  - s713-5 (claude-orch, docs): ADR-0017 D4.5 one-line note: `datropix-invite` is the only prefix redirect, allowed only
+    while every flow, scope and mapper stays off (static test enforces).
+  - s713-6 (claude-devops, low): `datropix-invite` gets a generated client secret; a confidential client can call token
+    introspection with it. Nobody holds it (provisioning has no view-clients); optionally remove the credential.

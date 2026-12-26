@@ -13,6 +13,11 @@
 - Never review my own work.
 
 ## 2. Current state of my area (true today)
+- **2026-12-26 PR #713 T-0093 invite client `datropix-invite` + web headers policy @ be45bcfc: APPROVED, no blocker**
+  (comment 8084283589; not merged by me; CI green incl. keycloak-live). Invite client has every flow off, one prefix
+  redirect on the exact web origin, post-logout '-'; D2.1 kept for the login client. s713-1..6 to T-0116. LESSON: a
+  prefix redirect is safe when the client can issue nothing and the redirect is sealed in a signed token; check that
+  negative live tests are not vacuous (a 200 confirm page has no Location either).
 - **2026-12-26 PR #702 s697-1..5 CI mirror follow-ups @ a64e520e: APPROVED, no blocker** (comment 8081333501; not
   merged by me; CI green). verify (read) on PR / mirror (write) on push|dispatch|schedule, step-local DOCKER_CONFIG
   removed if: always(), github.token everywhere. s702-1..4 to T-0116. LESSON: packages: write cannot be scoped by
