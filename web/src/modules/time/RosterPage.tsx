@@ -138,16 +138,22 @@ export function RosterPage() {
     org_unit_id: filters.org_unit_id || undefined,
     shift_id: filters.shift_id || undefined,
     q: query || undefined,
-  };
-  // The roster read alone takes the work location, «unassigned» and the grouping (T-0262 S1).
-  const viewFilters: RosterViewFilters = {
-    ...rosterFilters,
     work_location_id: filters.work_location_id || undefined,
     unassigned: filters.unassigned || undefined,
-    group_by: filters.group_by || undefined,
   };
-  const narrowedByView = Boolean(filters.work_location_id || filters.unassigned);
-  const anyFilter = Boolean(filters.legal_entity_id || filters.org_unit_id || filters.shift_id || narrowedByView);
+  // The roster read alone takes the grouping (T-0262 S1).
+  const viewFilters: RosterViewFilters = { ...rosterFilters, group_by: filters.group_by || undefined };
+  // Publish and discard cover the drafts of the filter the roster shows (the search box is not a scope).
+  const scopeFilters = {
+    legal_entity_id: rosterFilters.legal_entity_id ?? null,
+    org_unit_id: rosterFilters.org_unit_id ?? null,
+    shift_id: rosterFilters.shift_id ?? null,
+    work_location_id: rosterFilters.work_location_id ?? null,
+    unassigned: rosterFilters.unassigned ?? null,
+  };
+  // With either filter the server leaves drafts made for a whole org unit out of the scope.
+  const unitDraftsLeftOut = Boolean(filters.work_location_id || filters.unassigned);
+  const anyFilter = Boolean(filters.legal_entity_id || filters.org_unit_id || filters.shift_id || unitDraftsLeftOut);
   const includeDrafts = canAssign && showDraft;
   const first = useApiLoad(
     () => scheduleApi.roster(client, { ...viewFilters, ...range, include_drafts: includeDrafts }),
@@ -537,11 +543,11 @@ export function RosterPage() {
       ) : null}
       {publishScope ? (
         <PublishDialog
-          scope={{ ...publishScope, legal_entity_id: rosterFilters.legal_entity_id ?? null, org_unit_id: rosterFilters.org_unit_id ?? null, shift_id: rosterFilters.shift_id ?? null }}
+          scope={{ ...publishScope, ...scopeFilters }}
           patterns={patterns.byId}
           employeeName={employeeName}
           unitName={unitName}
-          narrowedByView={narrowedByView}
+          unitDraftsLeftOut={unitDraftsLeftOut}
           onClose={() => setPublishScope(null)}
           onPublished={(text) => {
             setPublishScope(null);
@@ -571,7 +577,7 @@ export function RosterPage() {
           onClose={() => setPending(null)}
           onConfirm={async () => {
             const outcome = await callApi(() =>
-              scheduleApi.discardDrafts(client, { ...range, legal_entity_id: rosterFilters.legal_entity_id ?? null, org_unit_id: rosterFilters.org_unit_id ?? null, shift_id: rosterFilters.shift_id ?? null }),
+              scheduleApi.discardDrafts(client, { ...range, ...scopeFilters }),
             );
             if (!outcome.ok) return outcome.failure;
             setPending(null);
@@ -580,10 +586,8 @@ export function RosterPage() {
           }}
         >
           <p>{t('roster.discardConfirm')}</p>
-          {narrowedByView ? (
-            <InlineMessage tone="warning" role="status">
-              {t('roster.discardScopeNote')}
-            </InlineMessage>
+          {unitDraftsLeftOut ? (
+            <InlineMessage role="status">{t('roster.discardUnitDraftsNote')}</InlineMessage>
           ) : null}
         </ConfirmDialog>
       ) : null}

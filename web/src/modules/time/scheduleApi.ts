@@ -8,18 +8,21 @@ import type {
   WorkPatternInput,
 } from './scheduleTypes';
 
-/** Filters shared by the roster read, its export and its draft scope. */
+/**
+ * Filters shared by the roster read, its export and its draft scope (`q` not in the scope). With `work_location_id`
+ * or `unassigned` set, the scope leaves org-unit drafts out (T-0116 u737-9).
+ */
 export interface RosterFilters {
   legal_entity_id?: string;
   org_unit_id?: string;
   shift_id?: string;
   q?: string;
-}
-
-/** The roster read's own filters and grouping (T-0262 S1); the export and the draft scope do not take them. */
-export interface RosterViewFilters extends RosterFilters {
   work_location_id?: string;
   unassigned?: boolean;
+}
+
+/** The roster read alone takes the grouping (T-0262 S1). */
+export interface RosterViewFilters extends RosterFilters {
   group_by?: RosterGroupBy;
 }
 export type RosterGroupBy = 'ORG_UNIT' | 'WORK_LOCATION';

@@ -158,6 +158,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   window.matchMedia = originalMatchMedia;
+  vi.restoreAllMocks();
 });
 
 const lastRosterQuery = (requests: ReturnType<typeof fakeApi>['requests']) => requests.filter((request) => request.path === '/v1/time/roster').at(-1)!.query;
@@ -214,18 +215,55 @@ describe('Roster quick filters, grouping and counters', () => {
 });
 
 describe('Publish review with conflicts across days', () => {
-  it('warns in the review and in the discard confirm that a work-location filter does not narrow them', async () => {
-    window.localStorage.setItem(ROSTER_FILTERS_KEY, JSON.stringify({ work_location_id: PLACE }));
-    const { client } = rosterApi({ 'POST /v1/time/roster/publish/preview': () => jsonResponse(200, cleanPreview) });
+  it('sends the work location and «unassigned» on export, discard, preview and publish, and says unit drafts stay out', async () => {
+    window.localStorage.setItem(ROSTER_FILTERS_KEY, JSON.stringify({ work_location_id: PLACE, unassigned: true }));
+    Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:x'), revokeObjectURL: vi.fn() });
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const { client, requests } = rosterApi({
+      'GET /v1/time/roster/export': () => jsonResponse(200, { file_name: 'roster.csv', content_type: 'text/csv', content: 'x', row_count: 1 }),
+      'POST /v1/time/roster/discard': () => jsonResponse(200, { discarded: 1 }),
+      'POST /v1/time/roster/publish/preview': () => jsonResponse(200, cleanPreview),
+      'POST /v1/time/roster/publish': () => jsonResponse(200, { batch_id: 'dddddddd-0000-4000-8000-000000000001', published: 1, notified: 1 }),
+    });
+    const { user } = renderScreen(<RosterPage />, { client });
+    const filters = { work_location_id: PLACE, unassigned: true };
+
+    await user.click(await screen.findByRole('button', { name: 'خيارات الجدول' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'تصدير الجدول (CSV)' }));
+    await screen.findByText('نُزّل الملف roster.csv.');
+    const exported = requests.find((request) => request.path === '/v1/time/roster/export')!.query;
+    expect(exported.get('work_location_id')).toBe(PLACE);
+    expect(exported.get('unassigned')).toBe('true');
+
+    await user.click(await screen.findByRole('button', { name: 'تجاهل المسودة' }));
+    const discard = await screen.findByRole('dialog', { name: 'تجاهل المسودة؟' });
+    expect(within(discard).getByRole('status')).toHaveTextContent('مع تصفية موقع العمل أو «من ليس له دوام فقط» تُحذف مسودات موظفي التصفية فقط، وتبقى المسودات المعمولة لوحدة كاملة.');
+    await user.click(within(discard).getByRole('button', { name: 'تجاهل المسودة' }));
+    await waitFor(() => expect(requests.find((request) => request.path === '/v1/time/roster/discard')?.body).toMatchObject({ from: WEEK.from, to: WEEK.to, ...filters }));
+
+    await user.click(await screen.findByRole('button', { name: 'مراجعة ونشر' }));
+    const review = await screen.findByRole('dialog', { name: /^مراجعة ونشر الجدول/ });
+    expect(await within(review).findByText(/^مع تصفية موقع العمل أو «من ليس له دوام فقط» تُنشر مسودات موظفي التصفية فقط/)).toBeInTheDocument();
+    expect(requests.find((request) => request.path === '/v1/time/roster/publish/preview')!.body).toMatchObject(filters);
+    await user.click(within(review).getByRole('button', { name: 'نشر تغيير واحد' }));
+    await screen.findByText('نُشر تغيير واحد. أُشعر موظف واحد.');
+    expect(requests.find((request) => request.path === '/v1/time/roster/publish')!.body).toMatchObject(filters);
+  });
+
+  it('without those filters sends neither and shows no note (the old scope)', async () => {
+    const { client, requests } = rosterApi({ 'POST /v1/time/roster/publish/preview': () => jsonResponse(200, cleanPreview) });
     const { user } = renderScreen(<RosterPage />, { client });
     await user.click(await screen.findByRole('button', { name: 'تجاهل المسودة' }));
     const discard = await screen.findByRole('dialog', { name: 'تجاهل المسودة؟' });
-    expect(within(discard).getByRole('status')).toHaveTextContent(/^تصفية موقع العمل و«من ليس له دوام فقط» لا تحصر الحذف/);
+    expect(within(discard).queryByText(/^مع تصفية موقع العمل/)).toBeNull();
     await user.click(within(discard).getByRole('button', { name: 'إلغاء' }));
     await user.click(await screen.findByRole('button', { name: 'مراجعة ونشر' }));
     const review = await screen.findByRole('dialog', { name: /^مراجعة ونشر الجدول/ });
-    const note = await within(review).findByText(/^انتبه: يشمل النشر كل مسودات الفترة/);
-    expect(note).toHaveClass('text-warning-fg');
+    await within(review).findByRole('button', { name: 'نشر تغيير واحد' });
+    expect(within(review).queryByText(/^مع تصفية موقع العمل/)).toBeNull();
+    const body = requests.find((request) => request.path === '/v1/time/roster/publish/preview')!.body as Record<string, unknown>;
+    expect(body.work_location_id ?? null).toBeNull();
+    expect(body.unassigned ?? null).toBeNull();
   });
 
   it('marks the legal conflict as blocking, keeps the warning apart, and publishes only with the recorded exception', async () => {
@@ -324,6 +362,37 @@ describe('Roster mock answers like the server (T-0262 S1)', () => {
     const filtered = (await scheduleApi.roster(client, { from: WEEK.from, to: WEEK.to, work_location_id: place })).data!;
     expect(filtered.items.length).toBeGreaterThan(0);
     expect(filtered.items.every((row) => row.work_location_id === place)).toBe(true);
+  });
+
+  it('scopes preview, discard and export to the view filters; a unit-wide draft is left out only when filtered', async () => {
+    const { client, db, people } = mock();
+    const inDb = new Set(db.employees.map((employee) => employee.id));
+    const [employeeId, place] = [...people.job.places.entries()].find(([id, at]) => at !== null && inDb.has(id))! as [string, string];
+    const from = addDays(TODAY, 2);
+    const to = addDays(TODAY, 8);
+    const base = db.assignments[0]!;
+    const unitDraft: RosterAssignment = { ...base, id: 'cccccccc-0000-4000-8000-0000000000f1', employee_id: null, org_unit_id: people.orgUnits[0]!.id, status: 'DRAFT', effective_from: from };
+    const ownDraft: RosterAssignment = { ...base, id: 'cccccccc-0000-4000-8000-0000000000e1', employee_id: employeeId, kind: 'TEMPORARY', status: 'DRAFT', effective_from: from, effective_to: from };
+    db.assignments.push(unitDraft, ownDraft);
+    const ids = (preview: { changes: RosterAssignment[] }) => preview.changes.map((change) => change.id);
+
+    // No filter: the old scope, unit drafts included.
+    expect(ids((await scheduleApi.previewPublish(client, { from, to })).data!)).toEqual(expect.arrayContaining([unitDraft.id, ownDraft.id]));
+    const atPlace = (await scheduleApi.previewPublish(client, { from, to, work_location_id: place })).data!;
+    expect(ids(atPlace)).toContain(ownDraft.id);
+    expect(ids(atPlace)).not.toContain(unitDraft.id);
+    expect(atPlace.changes.every((change) => change.employee_id !== null && people.job.places.get(change.employee_id) === place)).toBe(true);
+    expect(ids((await scheduleApi.previewPublish(client, { from, to, unassigned: true })).data!)).not.toContain(unitDraft.id);
+
+    const shown = (await scheduleApi.roster(client, { from, to, work_location_id: place })).data!.items.length;
+    const exported = (await scheduleApi.exportRoster(client, { from, to, work_location_id: place })).data!;
+    expect(exported.row_count).toBe(shown);
+    expect(shown).toBeLessThan(db.employees.length);
+
+    const discarded = (await scheduleApi.discardDrafts(client, { from, to, work_location_id: place })).data!;
+    expect(discarded.discarded).toBe(atPlace.changes.length);
+    expect(db.assignments.some((assignment) => assignment.id === unitDraft.id)).toBe(true);
+    expect(db.assignments.some((assignment) => assignment.id === ownDraft.id)).toBe(false);
   });
 
   it('blocks a 54-hour week with 409 naming each conflict, refuses a bad exception, and records a good one', async () => {
