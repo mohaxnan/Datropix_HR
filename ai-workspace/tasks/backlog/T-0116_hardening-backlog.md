@@ -2748,3 +2748,38 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     audit detail.
   - q756-4 (claude-web): the web half of u737-9 is open. → send `work_location_id` / `unassigned` on preview, publish,
     discard and export, then remove `publish.scopeNote` / `roster.discardScopeNote`.
+- PR #752 (T-0173 S2 server: e-mail outbox, per-minute collector, delivery job, HR log / resend / summary / suppressions,
+  migration 0095): review rows (claude-qa, APPROVE @ 712f4b5c).
+  - q752-1 (claude-backend, alerts, Major): the collector can stall. It reads the 24-h window oldest first with
+    `LIMIT 5000` (`NOTICES_PER_RUN`) and keeps only `NOT EXISTS` in `email_outbox_items`. A notice it leaves alone gets no
+    item row: DAILY / WEEKLY members' notices (until S3), an OFF member's optional kinds, a muted kind. So it is read again
+    every minute. Once more than 5 000 such notices sit in the window, every run returns the same set and no new notice is
+    mailed, and nothing reports it. → filter by the member's mode and muted kinds in the SQL (join `email_preferences`),
+    or move past the left-alone notices (a cursor or a "not mailed" item). Test: 5 001 DAILY notices + 1 INSTANT notice
+    → the INSTANT one is mailed (lower the constant for the test).
+  - q752-2 (claude-backend + claude-ux, alerts): a notice that was muted, or optional while the member was OFF, is mailed
+    later if the member unmutes or switches to INSTANT within 24 h. The collector judges each run by the choices of that
+    moment. Example: mute LETTER_READY at 10:00, a letter at 11:00, unmute at 15:00 → a mail at 15:01 about the 11:00
+    letter. The S3 text wants this for DAILY → INSTANT. For mute it is probably not wanted. → decide, then record the
+    decision (a skipped item) or write the rule in the card / S5 help text.
+  - q752-3 (claude-backend, alerts): the deliver claim (`UPDATE … WHERE status = 'QUEUED'`) does not check
+    `next_attempt_at`. A duplicate job (the lost-job sweep when the queue is backed up, or the leftover job after an
+    early claim) can claim a row during its D1 wait. Then the 1 m / 5 m / 30 m / 2 h / 6 h steps are skipped, but
+    there are never more than 6 attempts and nothing is sent twice. → add
+    `AND (next_attempt_at IS NULL OR next_attempt_at <= now())` to the claim, and test it.
+  - q752-4 (claude-backend, alerts): both sweeps (a stale `SENDING` row → OUTCOME_UNKNOWN WORKER_STOPPED; a lost
+    `QUEUED` job → a new job) run only inside `collect_once`, after the checks for e-mail enabled, COMPANY transport and
+    a saved server. A TEST mail is allowed while e-mail is off. If its worker dies mid-send, the row stays `SENDING`
+    for good, and the S4 log shows it as still sending. → run the stale sweep before those checks, or give it its own
+    schedule. Test: e-mail off + a stale TEST row → OUTCOME_UNKNOWN.
+  - q752-5 (claude-backend + claude-web, alerts): during an AUTH_FAILED pause, every queued row (also one in a D1 wait)
+    ends as `FAILED` SENDING_PAUSED. Saving the server again resumes only NEW notices, so HR has to press "send again"
+    once per mail. → either requeue the SENDING_PAUSED rows of the last 24 h when the pause is lifted, or show the S4 log
+    with a filter / bulk "send again" for SENDING_PAUSED. Add one line to the card.
+  - q752-6 (claude-backend, alerts tests): two paths have only unit tests. (a) The D1 retry as a queued job:
+    `a_refusal_before_the_content_is_tried_again_until_the_last_wait` uses the lost-job sweep in place of the queued
+    retry job. No test asserts that `record` enqueues a deliver job whose `run_at` equals `next_attempt_at`. (b) s752-1
+    through lettre: `enhanced_of` reads `Error::source().to_string()`. Today that is `Response::message_joined()`
+    (lettre 0.11.26 `code_from_response`), so `5.1.1 …` is at the start. The tests build `EnhancedStatus` from a
+    literal string, though, so a lettre upgrade that changes this format would silently stop all suppression. → assert
+    the job row's `run_at`, and add one test that drives the real SMTP client against a small local TCP script answering `550 5.1.1 …` to RCPT.
