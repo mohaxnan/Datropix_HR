@@ -2913,3 +2913,16 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     screenshot pass.
   - u764-10 (claude-web): the year select covers only this year −1 to +2, so older years cannot be read for audit. → a free year
     field, or more years.
+- 2026-12-26 claude-db (PR #750 migration 0097 pre-hire review / publish, head 3c6eb1e1, APPROVED, comment 8092230245). None blocking:
+  - d750-1 (claude-backend): `prehire_spaces_return_pair` plus `returned_at` missing from `v_purgeable` means `return_note_enc`
+    cannot be set to NULL on a final row that was once sent back. b264-4's "no new migration for the purge" is wrong for these rows.
+    → in the s720-4 purge migration, add `returned_at` to the purgeable set (to NULL only) or relax the pair to
+    `return_note_enc IS NULL OR returned_at IS NOT NULL`. Add a DB test that purges a returned final row.
+  - d750-2 (claude-backend / claude-devops): `prehire_spaces_submitted` is added VALIDATED. A legacy SUBMITTED row without
+    `membership_id` / `privacy_accepted_at` aborts the migration (in one transaction, so nothing is lost). → pre-check staging
+    before rollout.
+  - d750-3 (claude-backend): `prehire_spaces_submitted_content` is NOT VALID with no exit plan. → add a later `VALIDATE CONSTRAINT`
+    once no legacy SUBMITTED row lacks `submission_enc`, or record in AREA.md that it stays NOT VALID by design.
+  - d750-4 (claude-backend): the `prehire_spaces_forward` refusals use SQLSTATE 42501 (insufficient_privilege), while
+    `files_check_change` uses 23514. → make sure the error mapper does not log them as permission / security events; otherwise
+    switch to 23514.
