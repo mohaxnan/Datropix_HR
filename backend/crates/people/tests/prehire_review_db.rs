@@ -9,8 +9,12 @@
 use std::sync::Arc;
 
 use access::testing::{member_with_role, tenant_with_roles};
-use access::{Caller, DefaultRole, Principal, Registry, RoleAccess};
+use access::{
+    AccessControl, Caller, DataScope, DefaultRole, Grants, GrantsFuture, Permission, Principal,
+    Registry, RoleAccess,
+};
 use audit::RequestMeta;
+use db::TenantTx;
 use db::testing::TestDb;
 use files::{FileAction, FileOwner};
 use kernel::{AppError, CivilDate, ErrorCode, TenantContext, UserId};
@@ -35,6 +39,30 @@ use uuid::Uuid;
 const REGISTRY: Registry = Registry::new(&[access::PERMISSIONS, people::PERMISSIONS]);
 static ACCESS: RoleAccess = RoleAccess;
 const IBAN: &str = "SA0380000000608010167519";
+
+/// Every right of the company except the ones named (s750-1: an HR member without the
+/// personal-data rights).
+struct AllBut(&'static [Permission]);
+
+impl AccessControl for AllBut {
+    fn grants<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _principal: &'a Principal,
+        permission: Permission,
+    ) -> GrantsFuture<'a> {
+        let allowed = !self.0.contains(&permission);
+        Box::pin(async move {
+            Ok(if allowed {
+                Grants::new([DataScope::All])
+            } else {
+                Grants::none()
+            })
+        })
+    }
+}
+static NO_PERSONAL: AllBut = AllBut(&[people::PERSONAL_READ, people::PERSONAL_WRITE]);
+static NO_PERSONAL_WRITE: AllBut = AllBut(&[people::PERSONAL_WRITE]);
 
 struct Company {
     tenant: TenantContext,
@@ -314,7 +342,7 @@ async fn a_file_sent_back_is_sent_again_and_hr_edits_never_reach_the_new_hire() 
     context!(me, db, keyring, person);
 
     // Nothing to review before he sends.
-    let error = review::get(&hr, draft.id).await.unwrap_err();
+    let error = review::get(&hr, &meta(), draft.id).await.unwrap_err();
     assert_eq!(
         detail(&error),
         (ErrorCode::Conflict, "space", "NOT_SUBMITTED")
@@ -322,7 +350,7 @@ async fn a_file_sent_back_is_sent_again_and_hr_edits_never_reach_the_new_hire() 
     fill_and_send(&db, &me, person, his_entries()).await;
 
     // His values beside the draft's; nothing accepted yet.
-    let first = review::get(&hr, draft.id).await.unwrap();
+    let first = review::get(&hr, &meta(), draft.id).await.unwrap();
     assert_eq!(first.space.status, PrehireStatus::Submitted);
     assert_eq!(first.submitted.first_name_ar.as_deref(), Some("سارة"));
     assert_eq!(first.draft.first_name_ar.as_deref(), Some("موظف"));
@@ -491,7 +519,7 @@ async fn a_file_sent_back_is_sent_again_and_hr_edits_never_reach_the_new_hire() 
         ..his_entries()
     };
     fill_and_send(&db, &me, person, again).await;
-    let second = review::get(&hr, draft.id).await.unwrap();
+    let second = review::get(&hr, &meta(), draft.id).await.unwrap();
     assert_eq!(second.submitted.iban.as_deref(), Some(hr_iban));
     assert!(
         second
@@ -556,7 +584,7 @@ async fn publish_writes_only_the_accepted_sections_and_moves_the_papers() {
     fill_and_send(&db, &me, person, his_entries()).await;
     let paper = own::get(&me).await.unwrap().space.papers[0].id;
 
-    let start = review::get(&hr, draft.id).await.unwrap();
+    let start = review::get(&hr, &meta(), draft.id).await.unwrap();
     // PERSONAL with HR's spelling of his name; ADDRESS, contacts and papers as sent; BANK not accepted.
     let step = decide(
         &hr,
@@ -880,7 +908,7 @@ async fn another_company_and_a_member_without_the_right_reach_no_review() {
     let person = join(&db, a.tenant, space.id).await;
     context!(me, db, keyring, person);
     fill_and_send(&db, &me, person, his_entries()).await;
-    let current = review::get(&hr_a, draft.id).await.unwrap();
+    let current = review::get(&hr_a, &meta(), draft.id).await.unwrap();
     let section = PrehireSectionInput {
         version: current.space.version,
         accepted: true,
@@ -896,7 +924,7 @@ async fn another_company_and_a_member_without_the_right_reach_no_review() {
         sign_in: PrehireSignIn::Link,
     };
     for result in [
-        review::get(&hr_b, draft.id).await.map(|_| ()),
+        review::get(&hr_b, &meta(), draft.id).await.map(|_| ()),
         review::decide(&hr_b, &meta(), draft.id, PrehireSection::Bank, &section)
             .await
             .map(|_| ()),
@@ -920,7 +948,7 @@ async fn another_company_and_a_member_without_the_right_reach_no_review() {
     context!(plain, db, keyring, employee);
     for ctx in [&me, &plain] {
         assert_eq!(
-            review::get(ctx, draft.id).await.unwrap_err().code,
+            review::get(ctx, &meta(), draft.id).await.unwrap_err().code,
             ErrorCode::Forbidden
         );
         assert_eq!(
@@ -952,5 +980,129 @@ async fn another_company_and_a_member_without_the_right_reach_no_review() {
         .unwrap_err();
     assert_eq!(error.code, ErrorCode::NotFound);
     tx.commit().await.unwrap();
+    db.drop_database().await;
+}
+
+#[tokio::test]
+async fn private_fields_of_a_review_need_the_personal_rights_and_their_opening_is_audited() {
+    let db = TestDb::create().await;
+    let company = company(&db).await;
+    let keyring = keyring();
+    context!(hr, db, keyring, company.hr);
+    set_form(&hr).await;
+    let draft = drafts::create(&hr, &meta(), &draft_data(&company, "PR-P"))
+        .await
+        .unwrap();
+    let space = open_space(&hr, draft.id).await;
+    let person = join(&db, company.tenant, space.id).await;
+    context!(me, db, keyring, person);
+    fill_and_send(&db, &me, person, his_entries()).await;
+    let current = review::get(&hr, &meta(), draft.id).await.unwrap();
+    let accept = |data: Option<PrehireData>| PrehireSectionInput {
+        version: current.space.version,
+        accepted: true,
+        data,
+    };
+
+    // People rights without the personal ones: his form has private fields, so no review.
+    let caller = Caller {
+        principal: company.hr,
+        access: &NO_PERSONAL,
+    };
+    let no_personal = Ctx {
+        database: db.app_user(),
+        keyring: Some(&keyring),
+        caller: &caller,
+    };
+    assert_eq!(
+        review::get(&no_personal, &meta(), draft.id)
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::Forbidden
+    );
+    assert_eq!(
+        review::decide(
+            &no_personal,
+            &meta(),
+            draft.id,
+            PrehireSection::Bank,
+            &accept(None)
+        )
+        .await
+        .unwrap_err()
+        .code,
+        ErrorCode::Forbidden
+    );
+
+    // Reading but not writing personal data: he may accept a private section as sent, not with
+    // HR's own values.
+    let caller = Caller {
+        principal: company.hr,
+        access: &NO_PERSONAL_WRITE,
+    };
+    let reader = Ctx {
+        database: db.app_user(),
+        keyring: Some(&keyring),
+        caller: &caller,
+    };
+    let edit = PrehireData {
+        national_address: Some(NationalAddress {
+            city: Some("Jeddah".into()),
+            ..NationalAddress::default()
+        }),
+        ..PrehireData::default()
+    };
+    assert_eq!(
+        review::decide(
+            &reader,
+            &meta(),
+            draft.id,
+            PrehireSection::Address,
+            &accept(Some(edit))
+        )
+        .await
+        .unwrap_err()
+        .code,
+        ErrorCode::Forbidden
+    );
+    let accepted = review::decide(
+        &reader,
+        &meta(),
+        draft.id,
+        PrehireSection::Address,
+        &accept(None),
+    )
+    .await
+    .unwrap();
+    assert!(section_of(&accepted, PrehireSection::Address).accepted);
+
+    // Every opening that showed private fields is on the space: the codes, never a value.
+    let mut owner = db::testing::owner_tenant_tx(db.migrator(), &company.tenant)
+        .await
+        .unwrap();
+    let views: Vec<String> = sqlx::query_scalar(
+        "SELECT after_data::text FROM audit_events WHERE action = 'people.personal.view' \
+         AND entity_id = $1",
+    )
+    .bind(space.id)
+    .fetch_all(&mut *owner)
+    .await
+    .unwrap();
+    owner.commit().await.unwrap();
+    // HR's get, and the reader's accepted decision; the refused calls left nothing.
+    assert_eq!(views.len(), 2);
+    for text in &views {
+        let after: serde_json::Value = serde_json::from_str(text).unwrap();
+        assert_eq!(
+            after["fields"],
+            serde_json::json!([
+                "personal_email",
+                "national_address",
+                "emergency_contacts"
+            ])
+        );
+        assert!(!text.contains("own-address") && !text.contains("Riyadh"), "{text}");
+    }
     db.drop_database().await;
 }

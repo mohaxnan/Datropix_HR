@@ -292,11 +292,12 @@ pub async fn cancel_prehire(
 pub async fn get_prehire_review(
     State(state): State<AppState>,
     Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
     ApiPath(path): ApiPath<DraftPath>,
 ) -> Result<ApiJson<PrehireReview>, ApiError> {
     let caller = caller(&state, principal);
     Ok(ApiJson(
-        people::prehire::review::get(&ctx(&state, &caller), path.draft_id).await?,
+        people::prehire::review::get(&ctx(&state, &caller), &meta, path.draft_id).await?,
     ))
 }
 

@@ -4529,7 +4529,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Needs `people.employee.write` for the whole company (T-0264 S2). The sent file per section: what he sent (`submitted`), what publishing writes for an accepted section (`reviewed`: his values with HR's edits), the draft's values of the same fields (`draft`), and HR's decisions. 404 without a live space; 409 `space` NOT_SUBMITTED while he has not sent it. */
+        /** @description Needs `people.employee.write` for the whole company (T-0264 S2), and `people.personal.read` when his form has a private field (personal e-mail, addresses, emergency contacts, dependants; 403 otherwise; each opening is audited as `people.personal.view` on the space, field codes only). Saving HR's own values of a private field also needs `people.personal.write`. The sent file per section: what he sent (`submitted`), what publishing writes for an accepted section (`reviewed`: his values with HR's edits), the draft's values of the same fields (`draft`), and HR's decisions. 404 without a live space; 409 `space` NOT_SUBMITTED while he has not sent it. */
         get: operations["getPrehireReview"];
         put?: never;
         post?: never;

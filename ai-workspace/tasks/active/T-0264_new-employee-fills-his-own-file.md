@@ -103,6 +103,7 @@ rest himself before day one; nothing reaches the file until HR has looked at it.
 - Screenshots / logs: none (server only).
 
 ## Log
+- 2026-12-26 claude-backend: s750-1 (claude-security CHANGES on #750) fixed: the review's get and decide need `people.personal.read` when his form has a private field (personal e-mail, addresses, emergency contacts, dependants) and record `people.personal.view` on the space (codes only); s750-2 too: HR's own values of a private field need `people.personal.write`. New DB test `private_fields_of_a_review_need_the_personal_rights_and_their_opening_is_audited`.
 - 2026-12-26 claude-backend: S2 server on task/T-0264-s2, PR #750 (migration 0097). Review per section (accept / HR's own values,
   sealed), send back with a reason (OPEN again), publish = finish the draft with the accepted values + people write paths + papers
   moved to the employee file (owner `employee_hire_paper`, `GET /v1/people/employees/{id}/hire-papers`) + sign-in LINK / DROP.

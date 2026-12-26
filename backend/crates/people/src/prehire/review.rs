@@ -39,10 +39,22 @@ use crate::emergency;
 use crate::employees::Employee;
 use crate::home::{self, EmployeeHomeInput};
 use crate::qualifications;
-use crate::{Ctx, EMPLOYEE_WRITE, PERSONAL_WRITE};
+use crate::personal;
+use crate::{Ctx, EMPLOYEE_WRITE, PERSONAL_READ, PERSONAL_WRITE};
 
 /// HR's reason when it sends a file back, at most this many characters.
 pub const MAX_REASON_CHARS: usize = 1000;
+
+/// The fields of his form that belong to the private part of an employee file (`people.personal.*`,
+/// like home data, emergency contacts and dependants): reading them in a review needs
+/// `people.personal.read` and is audited; HR's own values of them need `people.personal.write`.
+const PERSONAL_CODES: [&str; 5] = [
+    "personal_email",
+    "national_address",
+    "home_country_address",
+    "emergency_contacts",
+    "dependants",
+];
 
 /// The fields a draft holds: publishing writes them into the draft before it is finished.
 const DRAFT_CODES: [&str; 16] = [
@@ -154,18 +166,28 @@ pub struct PrehirePublishInput {
     pub sign_in: PrehireSignIn,
 }
 
-/// Needs `people.employee.write`. The draft's sent file with HR's review. 404 without a live
-/// space; 409 `space` NOT_SUBMITTED while the person has not sent it.
-pub async fn get(ctx: &Ctx<'_>, draft_id: Uuid) -> Result<PrehireReview, AppError> {
+/// Needs `people.employee.write`, and `people.personal.read` when his form has a private field
+/// (personal e-mail, addresses, emergency contacts, dependants; 403 otherwise). The draft's sent
+/// file with HR's review. 404 without a live space; 409 `space` NOT_SUBMITTED while the person has
+/// not sent it. Opening private fields is audited (`people.personal.view` on the space, field codes
+/// only).
+pub async fn get(
+    ctx: &Ctx<'_>,
+    meta: &RequestMeta,
+    draft_id: Uuid,
+) -> Result<PrehireReview, AppError> {
     let mut tx = ctx.begin(EMPLOYEE_WRITE).await?;
     crate::drafts::ensure_live(&mut tx, draft_id).await?;
     let row = sent(&mut tx, draft_id, None).await?;
+    let private = open_private(&mut tx, ctx, &row).await?;
     let review = view(&mut tx, ctx, draft_id, &row).await?;
+    record_view(&mut tx, ctx, meta, &row, &private).await?;
     tx.commit().await?;
     Ok(review)
 }
 
-/// Needs `people.employee.write`. Accepts a section (as sent, or with HR's values of it) or takes
+/// Needs `people.employee.write`, `people.personal.read` like [`get`], and `people.personal.write`
+/// for HR's own values of a private field. Accepts a section (as sent, or with HR's values of it) or takes
 /// the acceptance back. 400 `section` NOT_ASKED, `data` NOT_EDITABLE (PAPERS), the field errors of
 /// his own checks (`<code>` NOT_ON_FORM for a field outside the section or his form). Audited
 /// (section, accepted, changed field codes).
@@ -185,7 +207,11 @@ pub async fn decide(
             "NOT_ASKED",
         )]));
     }
+    let private = open_private(&mut tx, ctx, &row).await?;
     let codes = codes_of(&row, section);
+    if input.data.is_some() && codes.iter().any(|code| is_private(code)) {
+        ctx.caller.require(&mut tx, PERSONAL_WRITE).await?;
+    }
     let code_refs: Vec<&str> = codes.iter().map(String::as_str).collect();
     let submitted = submitted(&mut tx, ctx, &row).await?;
     let mut edits = edits(&mut tx, ctx, &row).await?;
@@ -247,6 +273,7 @@ pub async fn decide(
     record(&mut tx, ctx, meta, SECTION_REVIEW, row.id, after).await?;
     let row = row_of(&mut tx, row.id).await?;
     let review = view(&mut tx, ctx, draft_id, &row).await?;
+    record_view(&mut tx, ctx, meta, &row, &private).await?;
     tx.commit().await?;
     Ok(review)
 }
@@ -444,6 +471,43 @@ async fn view(
     })
 }
 
+fn is_private(code: &str) -> bool {
+    PERSONAL_CODES.contains(&code)
+}
+
+/// The private codes on his form; when there are any, the caller must hold `people.personal.read`.
+async fn open_private(
+    tx: &mut TenantTx,
+    ctx: &Ctx<'_>,
+    row: &SpaceRow,
+) -> Result<Vec<String>, AppError> {
+    let private: Vec<String> = row
+        .field_codes
+        .iter()
+        .filter(|code| is_private(code))
+        .cloned()
+        .collect();
+    if !private.is_empty() {
+        ctx.caller.require(tx, PERSONAL_READ).await?;
+    }
+    Ok(private)
+}
+
+/// `people.personal.view` on the space for an opening that showed private fields: codes only.
+async fn record_view(
+    tx: &mut TenantTx,
+    ctx: &Ctx<'_>,
+    meta: &RequestMeta,
+    row: &SpaceRow,
+    private: &[String],
+) -> Result<(), AppError> {
+    if private.is_empty() {
+        return Ok(());
+    }
+    let after = json!({ "section": "PREHIRE_REVIEW", "fields": private });
+    record(tx, ctx, meta, personal::VIEW, row.id, after).await
+}
+
 /// The codes of `section` on his form.
 fn codes_of(row: &SpaceRow, section: PrehireSection) -> Vec<String> {
     row.field_codes
@@ -595,6 +659,14 @@ async fn write_rest(
 mod tests {
     use super::*;
     use crate::employees::Gender;
+
+    #[test]
+    fn every_private_code_is_a_catalogue_code_outside_the_draft() {
+        for code in PERSONAL_CODES {
+            assert!(section_of(code).is_some(), "{code}");
+            assert!(!DRAFT_CODES.contains(&code), "{code}");
+        }
+    }
 
     #[test]
     fn every_draft_code_is_a_catalogue_code_and_a_draft_field() {
