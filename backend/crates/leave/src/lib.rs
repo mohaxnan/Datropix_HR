@@ -19,6 +19,8 @@
 //! - [`paper`] — the paper of a request, and who may open it (T-0208);
 //! - `tiers` — the leaves with pay tiers and the sick year they make, read in one place (T-0228);
 //! - [`calendar`] — holidays and approved leave for the attendance module (its port, T-0120);
+//! - [`approval_check`] — the last APPROVE of a request checks the balance again (its days may have grown since submit:
+//!   a holiday edit recounts PENDING requests; T-0116 q736-1);
 //! - [`decision`] — the worker job that applies an approval decision (status; the balance on
 //!   APPROVED), subscribed to the approvals outbox events;
 //! - [`cancel`] — HR takes back an approved leave (T-0221);
@@ -30,6 +32,7 @@
 //! transaction. People data comes only through `people::directory`.
 
 pub mod absences;
+pub mod approval_check;
 pub mod audience;
 pub mod balances;
 pub mod calendar;

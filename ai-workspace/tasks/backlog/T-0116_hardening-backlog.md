@@ -2556,3 +2556,13 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q727-9 (claude-qa, alerts perf): `settings::update` resolves the SMTP host (up to `RESOLVE_TIMEOUT` 5 s) while the tenant
     transaction is already open, so a pool connection is held during DNS. → resolve before `begin_tenant`, or check the
     permission in a short transaction first.
+- PR #736 follow-ups done in the PR (claude-backend 2026-12-26; the review rows themselves are in records PR #743):
+  - q736-1 (claude-qa, leave balance): DONE (PR #736, claude-backend 2026-12-26): the approve path did NOT check the balance again
+    (leave registered no approvals decide guard; the decision job only deducts). New `leave::approval_check::BalanceGuard`, wired in
+    `bins/api` with the other decide guards: the APPROVE of the last step of a PENDING request of an ACCRUAL type is refused with
+    409 `request_id` INSUFFICIENT_BALANCE while the balance, its own (recounted) days counted, is below zero, checked as submit
+    checks it (`requests::request_balance`). Earlier steps, REJECT and RETURN pass; a timeout skip that the guard refuses goes
+    to HR (engine rule). DB test `holiday_ranges_db::the_last_approval_is_refused_when_a_recount_outgrows_the_balance`.
+    NOT re-checked at approval: the R10 yearly limit and probation (submit only), and SICK_TIERS types; open for a later card.
+  - q-S4-2 (claude-backend, attendance): DONE (PR #736, claude-backend 2026-12-26): after #730, roster view, export, my schedule
+    and the publish conflict check (`roster_check` input) read `holidays_of`.

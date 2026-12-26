@@ -634,3 +634,94 @@ async fn another_company_never_sees_or_changes_a_holiday() {
     assert_eq!(still, ours);
     w.db.drop_database().await;
 }
+
+/// What [`leave::approval_check::BalanceGuard`] says about the APPROVE of `request` (last step or not).
+async fn approve_check(w: &World, request: &LeaveRequest, last_step: bool) -> Result<(), AppError> {
+    use approvals::DecideGuard;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let attempt = approvals::DecideAttempt {
+        request_type_code: leave::APPROVAL_TYPE_CODE,
+        module: Some(leave::MODULE),
+        entity_ref: Some(request.id),
+        decision: approvals::requests::Decision::Approve,
+        last_step,
+    };
+    let answer = leave::approval_check::BalanceGuard
+        .check(&mut tx, attempt)
+        .await;
+    tx.rollback().await.unwrap();
+    answer
+}
+
+async fn left_x100(w: &World, request: &LeaveRequest) -> i64 {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let left = leave::approval_check::left_with(&mut tx, request.id)
+        .await
+        .unwrap()
+        .expect("a pending annual request keeps a balance");
+    tx.rollback().await.unwrap();
+    left
+}
+
+/// T-0116 q736-1: a holiday edit gives a PENDING request more days than the balance covers; its last approval is
+/// refused, an earlier step and a rejection are not.
+#[tokio::test]
+async fn the_last_approval_is_refused_when_a_recount_outgrows_the_balance() {
+    let w = world().await;
+    let company_day = create(&w, &holiday("COMPANY_DAY", 22, 22)).await;
+    let pending = submit(&w, &annual(w.in_jeddah, dec(20), dec(24))).await;
+    assert_eq!(pending.days, 4);
+
+    // An adjustment leaves exactly nothing beyond this request: it still fits.
+    let left = left_x100(&w, &pending).await;
+    let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO leave_balances (tenant_id, employee_id, leave_type_code, adjustment_x100) \
+         VALUES ($1, $2, 'annual', $3) ON CONFLICT (tenant_id, employee_id, leave_type_code) \
+         DO UPDATE SET adjustment_x100 = leave_balances.adjustment_x100 + EXCLUDED.adjustment_x100",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(w.in_jeddah)
+    .bind(-left)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(left_x100(&w, &pending).await, 0);
+    approve_check(&w, &pending, true).await.unwrap();
+
+    // The holiday moves to the weekend: the request now counts 5 days, one more than the balance holds.
+    let edit = update(&w, company_day.id, &holiday("COMPANY_DAY", 25, 25)).await;
+    assert_eq!(edit.recounted.len(), 1);
+    assert_eq!(reload(&w, &pending).await.days, 5);
+    assert_eq!(left_x100(&w, &pending).await, -100);
+    let refused = approve_check(&w, &pending, true).await.unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Conflict);
+    assert_eq!(
+        field_codes(&refused),
+        vec![("request_id".to_owned(), "INSUFFICIENT_BALANCE".to_owned())]
+    );
+    // The manager's step does not deduct anything; rejecting is always possible.
+    approve_check(&w, &pending, false).await.unwrap();
+    {
+        use approvals::DecideGuard;
+        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+        leave::approval_check::BalanceGuard
+            .check(
+                &mut tx,
+                approvals::DecideAttempt {
+                    request_type_code: leave::APPROVAL_TYPE_CODE,
+                    module: Some(leave::MODULE),
+                    entity_ref: Some(pending.id),
+                    decision: approvals::requests::Decision::Reject,
+                    last_step: true,
+                },
+            )
+            .await
+            .unwrap();
+        tx.rollback().await.unwrap();
+    }
+    w.db.drop_database().await;
+}

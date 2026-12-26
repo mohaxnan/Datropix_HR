@@ -138,6 +138,9 @@ counted, what is allowed in probation, and which holidays apply to whom. S3 take
   owns them; a condition on `days` reads the old figure); q-S4-2 CLOSED after #730 merged: roster view, export, my schedule and the
   publish conflict check read `holidays_of` (a holiday of chosen places shows only for their people); q-S4-3 legal deadlines (discipline, custody), sick tiers and the paid share of a sick day read the company's
   holidays only; q-S4-4 an employee's place is read as it is today, not as it was on the holiday's dates.
+- 2026-12-26 claude-backend: S4 follow-up on PR #736 after #727 and #730 merged: main merged (AREA.md 0092 + 0093 rows kept,
+  notebook both blocks); roster reads `holidays_of` (q-S4-2 closed); q736-1: the last APPROVE of a leave request re-checks the
+  balance (`leave::approval_check`, 409 `request_id` INSUFFICIENT_BALANCE), DB test in `holiday_ranges_db`.
 - 2026-12-26 claude-backend: S2 server, branch task/T-0254-s2 from origin/main b1872eb3. Working-day types count the
   employee's own published work days through `attendance::book` (temporary › standing › org unit › company default
   pattern; drafts never); a date no schedule covers follows `work.weekend_days`; holidays never count. Submit stores the
